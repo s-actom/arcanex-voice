@@ -32,7 +32,7 @@ export const ANALYSIS_TIMEOUT_MS = 30_000;
 export const ANALYSIS_TRANSCRIPT_LIMIT = 24_000;
 const ANALYSIS_TRANSCRIPT_HEAD = 8_000;
 const ANALYSIS_TRANSCRIPT_TAIL = 16_000;
-export const OMITTED_TURNS_MARK = "[… falas omitidas …]";
+export const OMITTED_TURNS_MARK = "[… speech omitted …]";
 
 /**
  * Corta a transcrição do pedido completo.
@@ -139,21 +139,21 @@ export function analysisPrompt(input: { transcript: string; tools: readonly stri
   return [
     ...outcomeInstructions(input),
     "",
-    "Além do desfecho, avalie o atendimento do AGENTE por esta régua. Para cada critério, diga met (cumpriu), partial (cumpriu em parte) ou missed (não cumpriu), e em evidence copie a fala que mostra isso:",
-    "- opening: abriu se identificando e entendeu o motivo do contato. Não cumpre quem não disse quem é, ou seguiu sem entender o que a pessoa queria.",
-    "- discovery: perguntou antes de oferecer ou responder, e confirmou o que entendeu. Não cumpre quem respondeu no escuro, ou empurrou uma oferta sem perguntar.",
-    "- objections: respondeu cada objeção com informação, sem ignorar nem pressionar. Sem objeção na conversa, é met.",
-    "- accuracy: só afirmou o que sabia, usou a ferramenta quando ela existia para isso, e disse quando não sabia. Não cumpre quem inventou informação, prometeu o que não pode cumprir, ou deixou de usar a ferramenta disponível.",
-    "- closing: encerrou com um próximo passo claro e combinado com a pessoa. Não cumpre quem encerrou sem combinar nada.",
+    "Along with the outcome, assess the agent against the following criteria. Mark each criterion met, partial or missed and quote the supporting speech in evidence:",
+    "- opening: the agent introduced themselves and understood why the caller contacted them. Mark missed if the agent skipped either step.",
+    "- discovery: the agent asked questions before offering or answering and confirmed their understanding. Mark missed if they answered without enough information or pushed an offer without asking.",
+    "- objections: the agent addressed each objection with information and without pressure. Mark met if the caller raised no objection.",
+    "- accuracy: the agent stuck to what they knew, used relevant tools when available and acknowledged uncertainty. Mark missed for fabricated information, promises they could not keep or failure to use an available relevant tool.",
+    "- closing: the agent and caller agreed on a clear next step before ending the call. Mark missed if they agreed on no next step.",
     "",
-    "Regras da análise:",
-    "- Baseie-se somente nas falas transcritas.",
-    "- temperature: o interesse do CLIENTE no começo, no meio e no fim da conversa (cold, warm ou hot). Use unknown no trecho sem fala do cliente.",
-    `- objections: cada objeção do CLIENTE (até ${MAX_OBJECTIONS}). Em quote, copie literalmente a fala do CLIENTE onde ela aparece. Em response, o que o agente respondeu. Cada campo com até ${MAX_OBJECTION_FIELD} caracteres. Sem objeção, lista vazia.`,
-    "- strengths e weaknesses: até 3 cada, até 200 caracteres cada, sobre o atendimento do agente.",
-    "- nextStep: o que fazer em seguida com este cliente, até 280 caracteres. Vazio quando a conversa não pede nada.",
+    "Analysis rules:",
+    "- Use only what was said in the transcript. Write any descriptive response text in the language of the call and leave quotations as spoken.",
+    "- temperature: the caller's interest at the beginning, middle and end of the conversation (cold, warm or hot). Use unknown for any section where the caller did not speak.",
+    `- objections: each objection raised by the caller, up to ${MAX_OBJECTIONS}. In quote, copy the caller's exact words. In response, write how the agent responded. Limit each field to ${MAX_OBJECTION_FIELD} characters. Use an empty list if there were no objections.`,
+    "- strengths and weaknesses: up to 3 per list and 200 characters per item, covering how the agent handled the call.",
+    "- nextStep: the next step for this caller, up to 280 characters. Leave empty if the call requires no follow-up.",
     "",
-    "Transcrição:",
+    "Transcript:",
     clipTranscriptForAnalysis(input.transcript),
   ].join("\n");
 }

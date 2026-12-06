@@ -1,3 +1,4 @@
+import { spokenLanguageOf, type SpokenLanguage } from "@deskvoice/core";
 import { z } from "zod";
 import { KEY_CHECK_RESULTS, TranscriberOpenError, type StreamingTranscriber, type StreamingTranscription, type StreamingTranscriptionEvents, type TranscriptPiece } from "../types";
 
@@ -40,10 +41,11 @@ export function setSimulatedTranscriptScript(script: SimulatedTranscriptScript |
   globalScript = script === undefined ? undefined : scriptSchema.parse(script);
 }
 
-const DEMO_SCRIPT: SimulatedTranscriptScript = [
-  { afterAudioMs: 500, text: "(fala" },
-  { afterAudioMs: 1000, text: "(fala de quem ligou)", final: true },
-];
+const DEMO_TEXT: Record<SpokenLanguage, readonly [string, string]> = {
+  "pt-BR": ["(fala", "(fala de quem ligou)"],
+  en: ["(caller", "(caller speech)"],
+  es: ["(habla", "(habla de la persona que llama)"],
+};
 
 type AnyHandler = (...args: unknown[]) => void;
 
@@ -125,16 +127,20 @@ export function createSimulatedTranscriber(options: SimulatedTranscriberOptions 
   const refuse = options.refuse === undefined ? undefined : refuseSchema.parse(options.refuse);
   return {
     id: "simulated",
-    label: "Transcritor simulado (sem chave)",
+    label: "Simulated transcriber (no key required)",
     provider: "none",
     // Roda neste processo: o áudio não sai da instalação.
     processingLocation: { kind: "this-server" },
     keyless: true,
     maxVocabulary: 100,
-    pricing: { centsPerMinute: 0, checkedOn: "2026-11-15", source: "transcritor simulado: não chama serviço, não tem custo" },
-    async connect() {
+    pricing: { centsPerMinute: 0, checkedOn: "2026-11-15", source: "simulated transcriber: no service calls or charges" },
+    async connect(config) {
       if (refuse) throw new TranscriberOpenError(refuse, `simulated transcriber: refused to open (${refuse})`);
-      const session = new SimulatedTranscription(script ?? globalScript ?? DEMO_SCRIPT, schedule);
+      const [partial, final] = DEMO_TEXT[spokenLanguageOf(config.language)];
+      const session = new SimulatedTranscription(script ?? globalScript ?? [
+        { afterAudioMs: 500, text: partial },
+        { afterAudioMs: 1000, text: final, final: true },
+      ], schedule);
       options.onSession?.(session);
       return session;
     },

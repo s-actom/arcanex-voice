@@ -49,19 +49,19 @@ for reply in 'update=maybe' 'run=rm -rf /' 'update=true; reboot' ''; do
   out="$(agent)"; equal "resposta '$reply': sai com erro" 1 "$?"
   equal "resposta '$reply': não roda o atualizador" 0 "$(updates_run)"
 done
-contains "resposta estranha: fica no registro" "$(cat "$S/agent.log")" "não é um sim nem um não"
+contains "resposta estranha: fica no registro" "$(cat "$S/agent.log")" "The dashboard returned an invalid answer"
 
 # ── Não é o dono da instalação: nem anuncia a versão ──
-fresh; rm -f "$S/last-failure"; echo /outra/pasta/deploy > "$FAKE_DIR/project_dir"
+fresh; rm -f "$S/last-failure"; echo /other/directory/deploy > "$FAKE_DIR/project_dir"
 out="$(agent)"; equal "outra pasta é a dona: sai com erro" 1 "$?"
 equal "outra pasta é a dona: não fala com o painel" 0 "$(calls_made)"
-contains "outra pasta é a dona: diz por quê" "$out" "foi instalado a partir de /outra/pasta/deploy"
-contains "outra pasta é a dona: fica no registro que persiste" "$(cat "$S/agent.log")" "FALHA: o DeskVoice que roda nesta máquina foi instalado a partir de /outra/pasta/deploy"
+contains "outra pasta é a dona: diz por quê" "$out" "The running installation was set up from /other/directory/deploy"
+contains "outra pasta é a dona: fica no registro que persiste" "$(cat "$S/agent.log")" "FAIL: The running installation was set up from /other/directory/deploy"
 rm "$FAKE_DIR/project_dir"
 fresh; printf '%s\n' postgres asterisk voice routines caddy > "$FAKE_DIR/running"
 out="$(agent)"; equal "painel parado: sai com erro" 1 "$?"
 equal "painel parado: não fala com ninguém" 0 "$(calls_made)"
-contains "painel parado: diz por quê" "$out" "o painel não está rodando"
+contains "painel parado: diz por quê" "$out" "The dashboard is stopped"
 printf '%s\n' postgres asterisk panel voice routines caddy > "$FAKE_DIR/running"
 fresh; mv "$D/migrate.env" "$D/migrate.env.away"
 out="$(agent)"; equal "pasta sem instalação: sai com erro" 1 "$?"
@@ -69,9 +69,9 @@ equal "pasta sem instalação: não fala com o painel" 0 "$(calls_made)"
 mv "$D/migrate.env.away" "$D/migrate.env"
 
 # ── A falha de comunicação vai ao painel na passada seguinte que der certo ──
-fresh; echo '!error=o painel respondeu HTTP 401 unauthenticated' > "$FAKE_DIR/agent_replies"
+fresh; echo '!error=the dashboard returned HTTP 401 unauthenticated' > "$FAKE_DIR/agent_replies"
 out="$(agent)"; equal "painel recusou: sai com erro" 1 "$?"
-contains "painel recusou: o motivo fica no registro" "$(cat "$S/agent.log")" "não consegui falar com o painel (o painel respondeu HTTP 401 unauthenticated)"
+contains "painel recusou: o motivo fica no registro" "$(cat "$S/agent.log")" "Could not reach the dashboard (the dashboard returned HTTP 401 unauthenticated)"
 fresh
 out="$(agent)"; equal "passada seguinte: zero" 0 "$?"
 check "passada seguinte: conta quando falhou" test -n "$(said 1 6)"
@@ -91,14 +91,14 @@ equal "anuncia para qual versão iria, que ele mesmo descobriu" 0.2.0 "$(said 1 
 equal "depois de atualizar, não há mais alvo a anunciar" "" "$(said 2 3)"
 equal "resultado: funcionou" succeeded "$(said 2 4)"
 equal "resultado: para qual versão foi" 0.2.0 "$(said 2 5)"
-contains "resultado: leva a saída do atualizador" "$(sed 1,7d "$FAKE_DIR/agent_call.2")" "Atualizado para 0.2.0"
+contains "resultado: leva a saída do atualizador" "$(sed 1,7d "$FAKE_DIR/agent_call.2")" "Updated to 0.2.0"
 refuse "resultado entregue não fica pendente" test -e "$S/pending-result"
-contains "a saída inteira fica no servidor" "$(cat "$S/last-update.log")" "Atualizado para 0.2.0"
+contains "a saída inteira fica no servidor" "$(cat "$S/last-update.log")" "Updated to 0.2.0"
 equal "só o dono lê a saída guardada" 600 "$(mode_of "$S/last-update.log")"
 equal "o resultado diz que a saída inteira ficou guardada" 1 "$(said 2 18)"
 refuse "entregue: a marca da saída guardada sai junto" test -e "$S/pending-result.kept"
 refuse "a trava sai no fim" test -e "$S/lock"
-contains "a atualização fica no registro" "$(cat "$S/agent.log")" "atualização terminou: succeeded (de 0.1.0 para 0.2.0"
+contains "a atualização fica no registro" "$(cat "$S/agent.log")" "Update finished: succeeded (from 0.1.0 to 0.2.0"
 
 fresh; echo 'update=true' > "$FAKE_DIR/agent_replies"
 out="$(agent)"; equal "já na mais recente: zero" 0 "$?"
@@ -122,15 +122,15 @@ equal "na consulta seguinte, passa a anunciar a mais nova" 0.4.0 "$(said 1 3)"
 env_set "$E" DESKVOICE_VERSION 0.2.0; with_versions v0.3.0 v0.2.0 v0.1.0; rm -f "$S/last-fetch"
 touch "$FAKE_DIR/git_fetch_fail"; fresh; agent >/dev/null
 equal "sem rede para consultar: anuncia o que o clone já conhece" 0.3.0 "$(said 1 3)"
-contains "sem rede para consultar: fica no registro" "$(cat "$S/agent.log")" "não consegui consultar as versões publicadas"
+contains "sem rede para consultar: fica no registro" "$(cat "$S/agent.log")" "Could not fetch releases with git fetch"
 rm "$FAKE_DIR/git_fetch_fail"
 
 # ── O painel que não responde não segura a passada ──
 touch "$FAKE_DIR/agent_hang"; fresh; started=$SECONDS
 out="$(DESKVOICE_AGENT_DEADLINE=2 bash "$KIT/agent.sh" 2>&1)"; equal "painel travado: sai com erro" 1 "$?"
 check "painel travado: desiste no prazo, sem esperar o painel" test "$((SECONDS - started))" -lt 30
-contains "painel travado: conta como falha de comunicação no registro" "$(cat "$S/agent.log")" "o painel não respondeu em 2s"
-contains "painel travado: a falha vai ao painel depois" "$(sed -n 2p "$S/last-failure")" "não respondeu em 2s"
+contains "painel travado: conta como falha de comunicação no registro" "$(cat "$S/agent.log")" "the dashboard did not respond within 2s"
+contains "painel travado: a falha vai ao painel depois" "$(sed -n 2p "$S/last-failure")" "did not respond within 2s"
 refuse "painel travado: a trava é liberada" test -e "$S/lock"
 equal "painel travado: nada é executado" 0 "$(updates_run)"
 rm "$FAKE_DIR/agent_hang"; fresh; agent >/dev/null
@@ -143,16 +143,16 @@ out="$(agent)"; equal "imagem não baixa: a passada termina" 0 "$?"
 equal "imagem não baixa: a versão não muda" 0.2.0 "$(env_get "$E" DESKVOICE_VERSION)"
 equal "imagem não baixa: não aplicada, sistema de pé" rolled_back "$(said 2 4)"
 detail="$(sed 1,7d "$FAKE_DIR/agent_call.2")"
-contains "imagem não baixa: diz por quê" "$detail" "Não consegui baixar as imagens da versão 0.3.0"
+contains "imagem não baixa: diz por quê" "$detail" "Could not pull the images for version 0.3.0"
 lacks "o resultado não leva o segredo do agente" "$detail" "$token"
 lacks "o resultado não leva a senha do banco" "$detail" "$(env_get "$E" POSTGRES_PASSWORD)"
 kept="$(cat "$S/last-update.log")"
-contains "a saída guardada diz por quê" "$kept" "Não consegui baixar as imagens da versão 0.3.0"
+contains "a saída guardada diz por quê" "$kept" "Could not pull the images for version 0.3.0"
 lacks "a saída guardada não leva o segredo do agente" "$kept" "$token"
 lacks "a saída guardada não leva a senha do banco" "$kept" "$(env_get "$E" POSTGRES_PASSWORD)"
 # Quatro atualizações até aqui: ficam as três últimas, a mais nova sem número.
-contains "a anterior vai para .1" "$(cat "$S/last-update.log.1")" "Atualizado para 0.3.0"
-contains "a de antes dela vai para .2" "$(cat "$S/last-update.log.2")" "Não há versão mais nova que a 0.2.0"
+contains "a anterior vai para .1" "$(cat "$S/last-update.log.1")" "Updated to 0.3.0"
+contains "a de antes dela vai para .2" "$(cat "$S/last-update.log.2")" "No release newer than 0.2.0 is available for this server"
 refuse "nunca mais que três" test -e "$S/last-update.log.3"
 equal "a .1 segue só para o dono" 600 "$(mode_of "$S/last-update.log.1")"
 equal "a .2 segue só para o dono" 600 "$(mode_of "$S/last-update.log.2")"
@@ -162,7 +162,7 @@ echo 1 > "$FAKE_DIR/migrate_exit"
 fresh; echo 'update=true' > "$FAKE_DIR/agent_replies"
 out="$(agent)"
 equal "migration falhou e a volta respondeu: voltou" rolled_back "$(said 2 4)"
-contains "migration falhou: diz que foi desfeita" "$(sed 1,7d "$FAKE_DIR/agent_call.2")" "foi desfeita"
+contains "migration falhou: diz que rolled back to version" "$(sed 1,7d "$FAKE_DIR/agent_call.2")" "rolled back to version"
 echo 0 > "$FAKE_DIR/migrate_exit"
 
 # A volta também não respondeu: é falha, e a tela não pode dizer "voltou".
@@ -170,7 +170,7 @@ echo 1 > "$FAKE_DIR/pg_isready_exit"
 fresh; echo 'update=true' > "$FAKE_DIR/agent_replies"
 out="$(agent)"
 equal "a volta não respondeu: falhou" failed "$(said 2 4)"
-contains "a volta não respondeu: diz onde estão os dados" "$(sed 1,7d "$FAKE_DIR/agent_call.2")" "Seus dados estão no backup"
+contains "a volta não respondeu: diz onde estão os dados" "$(sed 1,7d "$FAKE_DIR/agent_call.2")" "Your data is in the backup"
 echo 0 > "$FAKE_DIR/pg_isready_exit"
 
 # ── O resultado que não foi entregue espera a passada seguinte ──
@@ -187,15 +187,15 @@ echo 0 > "$FAKE_DIR/migrate_exit"
 
 # ── Não morre calado: interrompido no meio, ainda reporta ──
 # Um kit igual a este, com um atualizador que derruba o agente no meio.
-K="$SANDBOX/kit"; mkdir -p "$K"; cp "$KIT"/*.sh "$KIT"/*.env "$KIT"/deskvoice-agent.* "$K/"
+K="$SANDBOX/kit"; mkdir -p "$K"; cp "$KIT"/*.sh "$KIT"/deskvoice-agent.* "$K/"
 # shellcheck disable=SC2016  # o $(cat ...) é do script gerado, não deste
-killer() { printf '#!/usr/bin/env bash\necho "começando a atualizar"\nkill -%s "$(cat "%s/lock/pid")"\nsleep 1\n' "$1" "$S" > "$K/update.sh"; }
+killer() { printf '#!/usr/bin/env bash\necho "Starting the update"\nkill -%s "$(cat "%s/lock/pid")"\nsleep 1\n' "$1" "$S" > "$K/update.sh"; }
 killer TERM
 fresh; echo 'update=true' > "$FAKE_DIR/agent_replies"
 out="$(bash "$K/agent.sh" 2>&1)"; equal "interrompido (TERM): sai com o código do sinal" 143 "$?"
 equal "interrompido (TERM): mesmo assim fala de novo com o painel" 2 "$(calls_made)"
 equal "interrompido (TERM): reporta falha" failed "$(said 2 4)"
-contains "interrompido (TERM): diz que parou no meio" "$(sed 1,7d "$FAKE_DIR/agent_call.2")" "parou antes de terminar"
+contains "interrompido (TERM): diz que parou no meio" "$(sed 1,7d "$FAKE_DIR/agent_call.2")" "The agent stopped before the update completed"
 equal "interrompido (TERM): não diz que guardou uma saída que não houve" "" "$(said 2 18)"
 refuse "interrompido (TERM): a trava sai" test -e "$S/lock"
 
@@ -208,7 +208,7 @@ check "morto (KILL): a trava ficou para trás" test -d "$S/lock"
 fresh
 out="$(agent)"; equal "passada seguinte ao KILL: assume a trava que sobrou e termina" 0 "$?"
 equal "passada seguinte ao KILL: reporta falha" failed "$(said 1 4)"
-contains "passada seguinte ao KILL: diz que parou no meio" "$(sed 1,7d "$FAKE_DIR/agent_call.1")" "parou antes de terminar"
+contains "passada seguinte ao KILL: diz que parou no meio" "$(sed 1,7d "$FAKE_DIR/agent_call.1")" "The agent stopped before the update completed"
 equal "passada seguinte ao KILL: não diz que guardou uma saída que não houve" "" "$(said 1 18)"
 
 # ── Duas passadas não se sobrepõem ──
@@ -229,7 +229,7 @@ fresh; agent >/dev/null
 units="$DESKVOICE_SYSTEMD_DIR"
 rm -f "$units"/deskvoice-agent.* "$FAKE_DIR/timer_enabled"; : > "$FAKE_DIR/calls.log"
 out="$(agent --install --dry-run)"; equal "simulação do agendamento: zero" 0 "$?"
-contains "simulação: diz o que faria" "$out" "faria: gravar $units/deskvoice-agent.service"
+contains "simulação: diz o que faria" "$out" "would: write $units/deskvoice-agent.service"
 refuse "simulação: não grava nada" test -e "$units/deskvoice-agent.service"
 equal "simulação: não chama o systemd" 0 "$(grep -c '^systemctl ' "$FAKE_DIR/calls.log")"
 
@@ -258,17 +258,17 @@ check "sem permissão: tentou o sudo sem pedir senha" grep -q '^sudo -n install 
 chmod 755 "$units"; rm "$FAKE_DIR/sudo_fail"
 
 # A checagem de saúde diz se o agente está agendado e quando falou pela última vez.
-health() { NO_COLOR=1 bash "$KIT/healthcheck.sh" 2>&1 | grep 'Agente de atualização'; }
+health() { NO_COLOR=1 bash "$KIT/healthcheck.sh" 2>&1 | grep 'Update agent'; }
 agent --install >/dev/null; fresh; agent >/dev/null
 line="$(health)"
-contains "saúde: agendado e falando" "$line" "ok     Agente de atualização"
-contains "saúde: diz quando falou pela última vez" "$line" "pela última vez em $(cat "$S/last-ok")"
+contains "saúde: agendado e falando" "$line" "ok     Update agent"
+contains "saúde: diz quando falou pela última vez" "$line" "Last dashboard contact: $(cat "$S/last-ok")"
 touch -t 202001010000 "$S/last-ok"
-contains "saúde: agendado mas calado é aviso, com desde quando" "$(health)" "aviso  Agente de atualização agendado (timer do systemd), mas não fala com o painel desde"
+contains "saúde: agendado mas calado é aviso, com desde quando" "$(health | tr -s ' ')" "warn Update agent Scheduled (systemd timer), but it has not reached the dashboard since"
 rm -f "$units"/deskvoice-agent.*
 contains "saúde: não agendado é aviso, com o comando" "$(health)" "sudo bash install/agent.sh --install"
 NO_COLOR=1 bash "$KIT/healthcheck.sh" >/dev/null 2>&1; equal "saúde: agente fora não vira falha" 0 "$?"
-check "saúde: a linha do agente não entra nas peças essenciais" test -z "$(NO_COLOR=1 bash "$KIT/healthcheck.sh" --essential 2>&1 | grep 'Agente')"
+check "saúde: a linha do agente não entra nas peças essenciais" test -z "$(NO_COLOR=1 bash "$KIT/healthcheck.sh" --essential 2>&1 | grep 'Update agent')"
 
 # Máquina sem systemd: uma linha no cron. Sem nenhum dos dois: avisa.
 rmdir "$DESKVOICE_SYSTEMD_RUN_DIR"; mkdir -p "$DESKVOICE_CRON_DIR"
@@ -278,6 +278,6 @@ contains "sem systemd: a linha do cron roda o agente a cada minuto" "$cron" "* *
 refuse "sem systemd: não grava unidade" test -e "$units/deskvoice-agent.service"
 rm -rf "$DESKVOICE_CRON_DIR"
 out="$(agent --install)"; equal "sem systemd nem cron: zero" 0 "$?"
-contains "sem systemd nem cron: avisa que a tela vai mostrar agente não instalado" "$out" "agente não instalado"
+contains "sem systemd nem cron: avisa que a tela vai mostrar update agent as not installed" "$out" "update agent as not installed"
 refuse "opção desconhecida é recusada" bash "$KIT/agent.sh" --run 'rm -rf /'
 finish

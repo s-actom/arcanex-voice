@@ -1,4 +1,4 @@
-// dono: @DeskLabs-OpenSource/maintainers
+// dono: @s-actom
 // motivo: a regra 6 do AGENTS.md diz que quem consome tarefa acorda por `listenTasks` e reivindica
 //   com `claimTask`. Um consumidor que só reivindica vira laço de espera: a fila é consultada sem
 //   parar, e a tarefa nova espera até o próximo ciclo. O código funciona e ninguém percebe.

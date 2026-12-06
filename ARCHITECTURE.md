@@ -1,132 +1,139 @@
-# Arquitetura do DeskVoice
+<a name="arquitetura-do-deskvoice"></a>
 
-> Visão de uma página. A profundidade está no
-> [desenho da fundação](docs/specs/2026-11-10-fundacao-design.md) e nos contratos do
-> [plano de implementação](docs/plans/2026-11-10-fundacao.md).
+# Arcanex Voice architecture
 
-## O desenho
+> For the underlying design and exact contracts, see the
+> [foundation design](docs/specs/2026-11-10-fundacao-design.md) and
+> [implementation plan](docs/plans/2026-11-10-fundacao.md).
 
+<a name="o-desenho"></a>
+
+## System diagram
+
+```text
+          SIP trunk (carrier)
+                 │ SIP + RTP (UDP)
+          ┌──────▼──────┐
+          │  Asterisk   │  telephony edge, with no public HTTP interface
+          └──┬───────┬──┘
+     ARI (WS)│       │AudioSocket (TCP, PCM16 at 8 kHz)
+          ┌──▼───────▼──┐        ┌─────────────────┐
+          │  apps/voice │◄──────►│ Voice engine    │ Gemini Live / OpenAI Realtime / simulated
+          │             │        └─────────────────┘
+          │  Tools      │──► human notification, approval, transfer, webhook, WhatsApp
+          └──────┬──────┘
+                 │ Events and tasks
+          ┌──────▼──────┐    LISTEN/NOTIFY   ┌──────────────┐
+          │  Postgres   │◄─────────────────►│ apps/routines │ Post-call tasks
+          └──────▲──────┘                   └──────────────┘
+                 │
+          ┌──────┴──────┐
+          │  apps/panel │  Next.js panel and API, served through Caddy
+          └─────────────┘
 ```
-        tronco SIP (operadora)
-               │ SIP + RTP (UDP)
-        ┌──────▼──────┐
-        │  Asterisk   │  borda de telefonia; nunca fala com a internet por HTTP
-        └──┬───────┬──┘
-   ARI (WS)│       │AudioSocket (TCP, PCM16 8 kHz)
-        ┌──▼───────▼──┐        ┌──────────────────┐
-        │  apps/voice │◄──────►│ motor de voz     │ Gemini Live / OpenAI Realtime / simulado
-        │             │        └──────────────────┘
-        │  ferramentas│──► avisar humano, pedir aprovação, transferir, webhook, WhatsApp
-        └──────┬──────┘
-               │ eventos + tarefas
-        ┌──────▼──────┐   LISTEN/NOTIFY   ┌──────────────┐
-        │  Postgres   │◄─────────────────►│ apps/routines │ tarefas pós-chamada
-        └──────▲──────┘                   └──────────────┘
-               │
-        ┌──────┴──────┐
-        │  apps/panel │  Next.js: painel + API; publicado pelo Caddy
-        └─────────────┘
-```
 
-São três processos Node sobre três pacotes, um Asterisk na borda e um Postgres na mesma VPS.
+Three Node.js processes share three packages and run on the same VPS as Asterisk and Postgres.
 
-## Peças
+<a name="peças"></a>
 
-| Peça | Responsabilidade |
+## Components
+
+| Component | Responsibility |
 |---|---|
-| `packages/core` | Conexão com o banco, executor de migrations, `withOrg`, registro de eventos, fila, cifra de segredos, configuração |
-| `packages/voice-engine` | Interface `VoiceEngine`, os motores `simulated`, `gemini-live` e `openai-realtime`, conversão de áudio |
-| `packages/tools` | Interface `Tool`, descoberta por pasta, ferramentas da fundação |
-| `apps/voice` | Controle do Asterisk (ARI), servidor AudioSocket, ciclo de vida da chamada, política de saída, medição de custo |
-| `apps/routines` | Consumidor da fila: resumo pós-chamada, entrega de avisos, tarefas de acompanhamento, expiração de aprovação, prazo de guarda da transcrição |
-| `apps/panel` | Painel e API: entrar, agentes, linha telefônica, chamadas ao vivo, linha do tempo, aprovações, ligações de saída, custo |
-| `deploy/` | Compose, Caddy, modelos de configuração do Asterisk |
-| WAHA (serviço `waha`) | Peça de terceiros que mantém a sessão do WhatsApp conectado por QR Code. Fica num perfil do Compose e **só existe na instalação que o pediu** em Configurações → WhatsApp (sem número conectado, custa cerca de 323 MiB de memória e 3,2 GB em disco, quase o mesmo que os cerca de 380 MiB do DeskVoice inteiro parado; medidos na 0.3.0, em 12/11/2026). O painel grava o pedido; quem baixa a imagem, sobe e remove o contêiner é o agente do kit, que lê do painel um segundo sim ou não e conta o estado do serviço na fala seguinte ([registro 0010](docs/decisions/0010-atualizar-pela-tela.md)). Quem fala com ele são o painel (conectar, QR Code, estado, mensagem de teste), a voz (`send_whatsapp`) e as rotinas (entrega de avisos), por um cliente só, `packages/tools/src/connectors/waha.ts`, num endereço fixo da rede interna. Ele não chama ninguém: nesta versão não há webhook, e o painel percebe "conectou" e "caiu" comparando o estado a cada consulta da tela ([registro 0012](docs/decisions/0012-whatsapp-por-qr-code.md)) |
-| WaCalls (serviço `wacalls`) | Peça de terceiros da ligação pelo WhatsApp: conecta o número como mais um aparelho vinculado. Num perfil próprio (`whatsapp-calls`), **só existe na instalação que o pediu** em Configurações → Ligação pelo WhatsApp; memória e disco ainda não medidos. Instalado e removido pelo agente do kit, pelo terceiro sim ou não ([registro 0010](docs/decisions/0010-atualizar-pela-tela.md)). Só o processo de voz fala com ele (`apps/voice/src/wacalls-client.ts`, token no cabeçalho, SSE para o QR Code); o painel pede ao processo de voz. Nesta versão só conecta o número: o atendimento chega na fatia seguinte ([desenho](docs/specs/2026-11-12-ligacao-pelo-whatsapp.md)) |
-| `install/` | Instalação, atualização, checagem de saúde, backup e restauração. Inclui o agente de atualização (`agent.sh`), o único processo do DeskVoice que roda fora de contêiner: passa a cada minuto, anuncia a versão ao painel e lê três sins ou nãos (há atualização pedida; a instalação quer o serviço de WhatsApp; quer o de ligação pelo WhatsApp). O painel pede; quem executa é ele ([registro 0010](docs/decisions/0010-atualizar-pela-tela.md)) |
+| `packages/core` | Database connection, migration runner, `withOrg`, event recording, task queue, secret encryption, and configuration |
+| `packages/voice-engine` | `VoiceEngine` interface, the `simulated`, `gemini-live`, and `openai-realtime` engines, and audio conversion |
+| `packages/tools` | `Tool` interface, directory-based discovery, and built-in tools |
+| `apps/voice` | Asterisk control (ARI), AudioSocket server, call lifecycle, outbound policy, and cost tracking |
+| `apps/routines` | Queue consumer for post-call summaries, notifications, follow-up tasks, approval expiry, and transcript retention |
+| `apps/panel` | Panel and API for sign-in, agents, lines, live calls, timelines, approvals, outbound calls, and cost |
+| `deploy/` | Compose, Caddy, and Asterisk configuration templates |
+| WAHA (`waha` service) | Third-party service that keeps the WhatsApp session paired by QR code. Its Compose profile runs only where an operator enables it in **Settings → WhatsApp**. On November 12, 2026, measurements on upstream release 0.3.0 with no number connected were about 323 MiB RAM and 3.2 GB disk, compared with about 380 MiB RAM for idle Arcanex Voice. The panel saves the request. The update agent reads the second Boolean in the response, pulls the image, starts or removes the container, and returns the service status on its next check-in. The panel (connection, QR code, status, test message), voice process (`send_whatsapp`), and routines (notification delivery) use the same client at `packages/tools/src/connectors/waha.ts`, on a fixed internal address. This version has no webhook. The panel detects connection changes when the screen next checks status. [Update decision](docs/decisions/0010-atualizar-pela-tela.md), [WhatsApp messaging decision](docs/decisions/0012-whatsapp-por-qr-code.md) |
+| WaCalls (`wacalls` service) | Third-party service for WhatsApp calling that pairs the number as a linked device. The `whatsapp-calls` Compose profile builds the service locally from the [pinned WaCalls source](deploy/wacalls/README.md) only where requested in **Phone line → WhatsApp calls**. Memory and disk use have yet to be measured. The update agent installs or removes the service based on the third Boolean in the response. The voice process communicates with the service through `apps/voice/src/wacalls-client.ts`, with a token header and SSE for the QR code. The panel communicates through the voice process. The initial design slice pairs the number; call handling follows in the next slice. [Update decision](docs/decisions/0010-atualizar-pela-tela.md), [WhatsApp calling design](docs/specs/2026-11-12-ligacao-pelo-whatsapp.md) |
+| `install/` | Installation, updates, health checks, backup, and restore. Includes `agent.sh`, the update agent and only Arcanex Voice process that runs outside a container. Every minute it reports the version to the panel and reads three flags: whether an update is requested, whether WhatsApp messaging is enabled, and whether WhatsApp calling is enabled. The panel requests each operation, and the update agent executes it. [Update decision](docs/decisions/0010-atualizar-pela-tela.md) |
 
-## O caminho de uma ligação
+<a name="o-caminho-de-uma-ligação"></a>
 
-Do toque ao pós-chamada. Entre parênteses, o evento que cada passo grava em `call_events`.
+## Call flow
 
-1. **Toque.** A operadora entrega a chamada ao Asterisk pelo tronco SIP. A sinalização chega por
-   SIP e o áudio por RTP, em UDP.
-2. **Entrada.** O Asterisk entrega o controle da chamada a `apps/voice` pela interface ARI. O
-   número chamado aponta para um agente. Nasce o registro da chamada (`call_started`).
-3. **Recusa com motivo.** Se o agente não tem motor de voz configurado ou a chave não está salva,
-   a chamada não fica muda: é recusada com o motivo `engine_not_configured` e o painel recebe um
-   aviso (`call_refused`). Se a chave está salva e o provedor recusa a sessão (chave recusada,
-   crédito esgotado) ou não é alcançado pela rede da VPS, o motivo é `engine_refused`, e o aviso
-   traz o que o provedor ou a rede disse. Se o provedor não responde no prazo, `engine_not_responding`. Antes disso, na entrada, a chamada que passa do limite de ligações
-   recebidas ao mesmo tempo da organização recebe sinal de ocupado, com o motivo
-   `inbound_limit_reached`.
-4. **Atendimento.** O áudio passa a trafegar entre o Asterisk e `apps/voice` por AudioSocket: uma
-   conexão TCP com PCM16 mono a 8 kHz, em quadros de 20 ms (`call_answered`).
-5. **Sessão com o motor.** `apps/voice` abre uma sessão no motor de voz do agente, com as
-   instruções, a saudação e a lista de ferramentas. Quem ligou ouve o aviso de gravação
-   (`recording_notice`) e a saudação.
-6. **Conversa.** O áudio de quem ligou segue para o motor, e a fala do agente volta. Cada motor
-   converte o áudio para o formato que o provedor pede. Cada turno entra na linha do tempo
-   (`transcript_user`, `transcript_agent`). Se a pessoa fala por cima, o áudio pendente é
-   descartado.
-7. **Ferramenta.** Quando o modelo pede uma ferramenta, `apps/voice` valida a entrada, executa e
-   devolve o resultado ao modelo, com o que ele deve dizer a quem está na linha (`tool_called`,
-   `tool_result`).
-8. **Humano no meio.** `notify_human` avisa a equipe pelo painel e, quando há conector e a pessoa
-   cadastrou o próprio WhatsApp, também por WhatsApp (`human_notified`). `request_approval` cria um pedido com prazo e resposta padrão, e a chamada
-   espera (`approval_requested`). A decisão tomada na tela libera a chamada
-   (`approval_decided`). Sem decisão no prazo, o pedido expira e vale a resposta padrão.
-9. **Transferência.** `transfer_to_human` passa a ligação para uma pessoa (`transfer_started`,
+The event names in parentheses are recorded in `call_events`.
+
+1. **Incoming call.** The carrier delivers the call to Asterisk over a SIP trunk. Signaling uses
+   SIP and audio uses RTP over UDP.
+2. **Call setup.** Asterisk hands call control to `apps/voice` via ARI. The called number selects
+   an agent, and Arcanex Voice records the call (`call_started`).
+3. **Refusal.** If the agent has no configured engine or its key is missing, the call is refused
+   with `engine_not_configured`, and the panel gets an alert (`call_refused`). If the provider
+   rejects the session (for example, because of an invalid key or exhausted credit), or the VPS
+   cannot reach it, the reason is `engine_refused` and the alert includes the provider or network
+   error. Use `engine_not_responding` for a provider timeout. At intake, calls beyond the
+   organization's concurrent inbound call limit receive a busy signal with `inbound_limit_reached`.
+4. **Answer.** Asterisk and `apps/voice` exchange audio over AudioSocket, a TCP connection that
+   carries 8 kHz mono PCM16 in 20 ms frames (`call_answered`).
+5. **Engine session.** `apps/voice` opens a voice engine session with the agent's instructions,
+   greeting, and tools. The caller hears the recording notice (`recording_notice`) and greeting.
+6. **Conversation.** Caller audio goes to the engine and the agent's speech comes back. Each
+   engine converts audio to the provider's format. Each turn appears in the timeline
+   (`transcript_user`, `transcript_agent`). If the caller interrupts, Arcanex Voice discards pending audio.
+7. **Tool use.** `apps/voice` validates the model's input, executes the tool, and returns the
+   result and speaking instructions to the model (`tool_called`, `tool_result`).
+8. **Human input.** `notify_human` alerts the team in the panel. It also sends a WhatsApp message
+   if a connector is available and the recipient registered a WhatsApp number (`human_notified`).
+   `request_approval` creates a request with a deadline and a default response, and the call
+   waits (`approval_requested`). The decision in the panel lets the call proceed
+   (`approval_decided`). If the request expires, the default response applies.
+9. **Transfer.** `transfer_to_human` routes the call to a person (`transfer_started`,
    `transfer_completed`).
-10. **Limites.** O motor informa o uso, o medidor converte em custo e grava no livro de uso. Ao
-    atingir a duração máxima ou o teto de custo do agente, a chamada é encerrada
+10. **Limits.** The engine reports usage, which the cost meter converts and records in the usage
+    ledger. Arcanex Voice ends the call when it reaches the agent's duration or cost limit
     (`cost_ceiling_reached`).
-11. **Falha do motor.** Se a sessão com o provedor cai no meio da conversa, quem ligou ouve um
-    sinal de aviso (o motor caído não consegue falar), e a chamada é transferida ou encerrada
-    (`engine_failed`).
-12. **Fim.** A chamada fecha com estado e motivo (`call_ended`), e o resumo pós-chamada entra na
-    fila (`task_queued`).
-13. **Pós-chamada.** O Postgres notifica `apps/routines`, que reivindica a tarefa, executa, tenta
-    de novo se falhar e registra o desfecho (`task_finished`). Dois processos nunca executam a
-    mesma tarefa.
-14. **Tela.** O painel lê os mesmos eventos. A linha do tempo de uma chamada é a tabela
-    `call_events`, e as chamadas ao vivo chegam por um fluxo de eventos do servidor.
+11. **Engine failure.** If the provider session drops mid-conversation, the caller hears a tone.
+    Arcanex Voice then transfers or ends the call (`engine_failed`).
+12. **Hang-up.** Arcanex Voice closes the call with a status and reason (`call_ended`) and queues the
+    post-call summary (`task_queued`).
+13. **Post-call work.** Postgres notifies `apps/routines`. A consumer claims and runs the task,
+    retries failures, and logs the outcome (`task_finished`). Only one process can claim a task
+    at a time.
+14. **Panel.** The panel reads the same events. `call_events` is the timeline, and live calls
+    reach the panel through a server-sent event stream.
 
-## Regras de forma
+<a name="regras-de-forma"></a>
 
-Seis regras decidem onde cada coisa mora. Cada uma tem a sua doutrina.
+## Implementation rules
 
-| Regra | Em uma frase | Doutrina |
+| Rule | Summary | Reference |
 |---|---|---|
-| Um caminho de schema | Instalar é aplicar todas as migrations em ordem. Não há baseline separado | [`um-caminho-de-schema.md`](docs/doctrine/um-caminho-de-schema.md) |
-| Um arquivo por peça | Ferramenta, motor, rotina e dicionário de tela são descobertos por pasta. Não há lista central | [`um-arquivo-por-peca.md`](docs/doctrine/um-arquivo-por-peca.md) |
-| Uma camada de autorização | Todo dado de produto passa por `withOrg`, com teste de isolamento gerado para toda tabela | [`isolamento.md`](docs/doctrine/isolamento.md) |
-| Fila por notificação | O banco avisa quando há tarefa. Não há polling de intervalo curto | [`sistema-vivo.md`](docs/doctrine/sistema-vivo.md) |
-| Configuração tem tela | O `.env` só guarda o que o instalador gera | [`cercas.md`](docs/doctrine/cercas.md) |
-| Tudo tem log | `call_events` é a linha do tempo da chamada e a fonte da tela; o que acontece fora de uma chamada vai para `organization_events` | [`sistema-vivo.md`](docs/doctrine/sistema-vivo.md) |
+| One schema path | Installation applies all migrations in order. The migrations are the source of the schema | [Schema migrations](docs/doctrine/um-caminho-de-schema.md) |
+| One file per component | Discover tools, engines, routines, and interface dictionaries by directory | [Component discovery](docs/doctrine/um-arquivo-por-peca.md) |
+| One authorization layer | Access product data through `withOrg`. Generate an isolation test for each table | [Isolation](docs/doctrine/isolamento.md) |
+| Notification-based queue | The database notifies workers when it has tasks. Workers avoid short-interval polling | [System integration](docs/doctrine/sistema-vivo.md) |
+| Configuration in the panel | `.env` stores values generated by the installer | [Repository checks](docs/doctrine/cercas.md) |
+| Event logging | `call_events` drives the call timeline. Activity outside calls goes in `organization_events` | [System integration](docs/doctrine/sistema-vivo.md) |
 
-## O que fica exposto na VPS
+<a name="o-que-fica-exposto-na-vps"></a>
 
-| Porta | Para quê | Publicada |
+## Network exposure on the VPS
+
+| Port or route | Purpose | Published |
 |---|---|---|
-| 80 e 443 | Painel e API, atrás do Caddy | Sim |
-| 5060 | Sinalização SIP com a operadora | Sim |
-| Faixa de RTP (UDP) | Áudio da chamada | Sim |
-| Controle do Asterisk (ARI) | `apps/voice` comanda as chamadas | **Nunca.** Só na rede interna do Docker |
-| AudioSocket | Áudio entre o Asterisk e `apps/voice` | Não. Só na rede interna |
-| Postgres | Banco | Não. Só na rede interna |
-| WAHA (porta 3000), só onde foi instalado pela tela | Sessão do WhatsApp conectado por QR Code | **Nunca.** Só na rede interna, com chave; o navegador recebe o QR Code do painel e nunca fala com ele |
-| WaCalls (porta 8080), só onde foi instalado pela tela | Pareamento do número para a ligação pelo WhatsApp | **Nunca**, nem TCP nem UDP. Só na rede interna, com token; só o processo de voz fala com ele |
-| Rota do agente de atualização (`/api/v1/system/agent`) | O agente do servidor anuncia a versão e lê o pedido | **Nunca.** O agente fala de dentro do contêiner do painel; o Caddy responde 404 nesse caminho, e o painel recusa pedido que veio por proxy |
+| 80 and 443 | Panel and API, behind Caddy | Yes |
+| 5060 | Carrier SIP signaling | Yes |
+| RTP range (UDP) | Call audio | Yes |
+| Asterisk control (ARI) | `apps/voice` controls calls | Internal Docker network only |
+| AudioSocket | Audio between Asterisk and `apps/voice` | Internal network only |
+| Postgres | Database | Internal network only |
+| WAHA (port 3000), only where enabled in the panel | WhatsApp session paired by QR code | Internal network only, with an API key. The browser receives the QR code from the panel |
+| WaCalls (port 8080), only where enabled in the panel | Pairing the number for WhatsApp calls | Internal network only over both TCP and UDP. The voice process connects with a token |
+| Update agent route (`/api/v1/system/agent`) | The server-side agent reports its version and reads requests | The agent calls the route from inside the panel container. Caddy returns 404, and the panel rejects proxied requests |
 
-Segredos do operador, como a senha do tronco e a chave de IA, ficam cifrados em repouso com
-AES-256-GCM.
+Arcanex Voice encrypts operator secrets such as the trunk password and AI key at rest with AES-256-GCM.
 
-## Onde olhar a fundo
+<a name="onde-olhar-a-fundo"></a>
 
-- [`docs/specs/2026-11-10-fundacao-design.md`](docs/specs/2026-11-10-fundacao-design.md): intenção, objetivos, antiobjetivos e os erros do Deskcomm que a fundação fecha.
-- [`docs/plans/2026-11-10-fundacao.md`](docs/plans/2026-11-10-fundacao.md): contratos exatos de tabelas, interfaces, eventos, rotas e variáveis.
-- [`docs/decisions/`](docs/decisions/0001-fronteira-com-o-deskcomm.md): por que cada escolha grande foi feita e o que foi descartado.
-- [`docs/doctrine/`](docs/doctrine/sistema-vivo.md): as leis do projeto.
-- [`AGENTS.md`](AGENTS.md): convenções para quem escreve código, pessoa ou assistente.
-- [`docs/guides/adicionar-uma-ferramenta.md`](docs/guides/adicionar-uma-ferramenta.md) e [`docs/guides/adicionar-um-motor-de-voz.md`](docs/guides/adicionar-um-motor-de-voz.md): os dois pontos de extensão, na prática.
+## Further reading
+
+- [Foundation design](docs/specs/2026-11-10-fundacao-design.md) covers goals, non-goals, and past failures addressed in the design.
+- [Implementation plan](docs/plans/2026-11-10-fundacao.md) defines tables, interfaces, events, routes, and variables.
+- [Decision records](docs/decisions/0001-fronteira-com-o-deskcomm.md) explain the major choices and the options considered.
+- [Project rules](docs/doctrine/sistema-vivo.md) describe the conventions that govern the codebase.
+- [`AGENTS.md`](AGENTS.md) records conventions for contributors and coding assistants.
+- [Adding a tool](docs/guides/adicionar-uma-ferramenta.md) and [adding a voice engine](docs/guides/adicionar-um-motor-de-voz.md) explain the two extension points.

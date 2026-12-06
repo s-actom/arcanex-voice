@@ -1,7 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
-import agentTests from "../../src/i18n/pt-BR/agent-tests";
-import agents from "../../src/i18n/pt-BR/agents";
-import common from "../../src/i18n/pt-BR/common";
+import agentTests from "../../src/i18n/en/agent-tests";
+import agents from "../../src/i18n/en/agents";
+import common from "../../src/i18n/en/common";
+import { fill } from "../../src/i18n/locales";
 import { signIn, unique } from "./session";
 
 // A tela do agente em abas (desenho docs/specs/2026-11-26-construtor-de-agentes-abas.md, fatia 1):
@@ -15,14 +16,14 @@ const createAgent = async (page: Page, name: string): Promise<string> => {
 
 const tab = (page: Page, name: string) => page.getByRole("tab", { name, exact: true });
 
-test("abas: teclado, três abas mudadas e um salvar só, ?aba= ao recarregar", async ({ page }) => {
+test("navigates tabs by keyboard, saves changes from three tabs, and restores the selected tab on reload", async ({ page }) => {
   await signIn(page);
   const name = `Abas ${unique()}`;
   const agentId = await createAgent(page, name);
   await page.goto(`/agents/${agentId}`);
 
   // Sem `aba`, abre Agente. A fatia 1 não tem Ligações.
-  const list = page.getByRole("tablist", { name: `Configuração de ${name}` });
+  const list = page.getByRole("tablist", { name: fill(agents.tabsLabel, { name }) });
   await expect(list.getByRole("tab")).toHaveText([agents.tabs.agente, agents.tabs.ferramentas, agents.tabs.depois, agents.tabs.testes, agents.tabs.avancado]);
   await expect(tab(page, agents.tabs.agente)).toHaveAttribute("aria-selected", "true");
 
@@ -69,7 +70,7 @@ test("abas: teclado, três abas mudadas e um salvar só, ?aba= ao recarregar", a
   await expect(page.getByRole("textbox", { name: agents.name, exact: true })).toBeVisible();
 });
 
-test("abas: o teto vazio em aba fechada abre Avançado, com o foco e a mensagem, e nada é enviado", async ({ page }) => {
+test("opens Advanced and focuses an empty cost ceiling instead of submitting", async ({ page }) => {
   await signIn(page);
   const agentId = await createAgent(page, `Teto ${unique()}`);
   await page.goto(`/agents/${agentId}?aba=avancado`);
@@ -94,7 +95,7 @@ test("abas: o teto vazio em aba fechada abre Avançado, com o foco e a mensagem,
   expect(patches).toBe(0);
 });
 
-test("abas: o endereço antigo dos testes abre a aba Testes, sem o Salvar do agente, e avisa da mudança não salva", async ({ page }) => {
+test("opens Tests from the legacy URL and prompts before leaving unsaved agent changes", async ({ page }) => {
   await signIn(page);
   const name = `Testes ${unique()}`;
   const agentId = await createAgent(page, name);
@@ -112,7 +113,7 @@ test("abas: o endereço antigo dos testes abre a aba Testes, sem o Salvar do age
   await page.getByRole("spinbutton", { name: agents.maxMinutes }).fill("7");
   await tab(page, agents.tabs.testes).click();
   await expect(page.getByText(agents.unsavedChanges)).toBeVisible();
-  await page.getByRole("button", { name: `Voltar para ${agents.tabs.avancado}` }).click();
+  await page.getByRole("button", { name: fill(agents.unsavedGoTo, { tab: agents.tabs.avancado }) }).click();
   await expect(tab(page, agents.tabs.avancado)).toHaveAttribute("aria-selected", "true");
   await expect(page.getByRole("spinbutton", { name: agents.maxMinutes })).toHaveValue("7");
 });

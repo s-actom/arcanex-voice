@@ -1,13 +1,13 @@
 import { randomInt } from "node:crypto";
 import { expect, test } from "@playwright/test";
-import common from "../../src/i18n/pt-BR/common";
-import timeline from "../../src/i18n/pt-BR/timeline";
+import common from "../../src/i18n/en/common";
+import timeline from "../../src/i18n/en/timeline";
 import { signIn, unique } from "./session";
 
 // Um número só deste teste, para não encontrar as ligações de outro.
 const phone = (): string => `(31) 9${String(randomInt(0, 100_000_000)).padStart(8, "0")}`;
 
-test("a segunda ligação simulada do mesmo número mostra a primeira, marcada como simulada, no bloco Este número", async ({ page }) => {
+test("shows the previous simulated call for the same number in the caller history", async ({ page }) => {
   await signIn(page);
   const created = await page.request.post("/api/v1/agents", { data: { name: `Memória ${unique()}`, engine: "simulated" } });
   expect(created.status()).toBe(200);

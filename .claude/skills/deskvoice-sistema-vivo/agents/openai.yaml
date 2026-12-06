@@ -1,6 +1,6 @@
 interface:
-  display_name: "Sistema vivo numa peça nova"
-  short_description: "As perguntas da doutrina do sistema vivo, em ordem, com onde conferir cada resposta no código"
-  default_prompt: "Use a skill deskvoice-sistema-vivo e confira se esta peça está viva antes do PR."
+  display_name: "Verify a new DeskVoice component"
+  short_description: "Apply the living system checklist and identify the code that supports each answer."
+  default_prompt: "Use deskvoice-sistema-vivo to check this component before I open a pull request."
 policy:
   allow_implicit_invocation: true

@@ -1,4 +1,6 @@
-const voice = {
+import type { VoiceDictionary } from "../en/voice";
+
+const voice: VoiceDictionary = {
   /** O item no menu de Configurações. */
   menu: "Voz",
   title: "Voz",
@@ -101,4 +103,3 @@ const voice = {
 };
 
 export default voice;
-export type VoiceDictionary = typeof voice;

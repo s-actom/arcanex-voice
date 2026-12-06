@@ -30,24 +30,24 @@ export function webhookIdempotencyKey(callId: string, name: string, payload: Rec
  * e só se o motor recebeu a ferramenta neste trecho. Sem nenhuma das duas, não promete retorno.
  */
 export function unknownMessage(name: string, offeredTools: ReadonlySet<string> = new Set()): string {
-  const head = `A integração "${name}" não respondeu a tempo. Não sei se o pedido foi registrado. NÃO chame de novo sem confirmar com a pessoa.`;
+  const head = `Integration "${name}" timed out. The request may have been recorded. Do not retry without confirming with the caller.`;
   if (offeredTools.has("create_task")) {
-    return `${head} Abra com create_task uma pendência para conferir se a integração "${name}" registrou o pedido, e diga à pessoa que a equipe vai conferir e dar retorno.`;
+    return `${head} Use create_task to ask the team to check whether integration "${name}" recorded the request. Tell the caller the team will check and get back to them.`;
   }
   if (offeredTools.has("notify_human")) {
-    return `${head} Avise a equipe com notify_human que a integração "${name}" não respondeu e é preciso conferir, e diga à pessoa que a equipe vai conferir.`;
+    return `${head} Use notify_human to tell the team that integration "${name}" timed out and needs checking. Tell the caller the team will check.`;
   }
-  return `${head} Diga à pessoa que não foi possível confirmar agora e que ela pode ligar de novo mais tarde para saber. Não diga que alguém vai entrar em contato: ninguém foi avisado.`;
+  return `${head} Tell the caller you could not confirm and they can call back later to check. Nobody was notified, so do not promise a callback.`;
 }
 
 export function createCallWebhook(deps: ToolDeps = {}) {
   return defineTool({
     name: "call_webhook",
     description:
-      "Chama uma integração que o operador cadastrou (por exemplo, consultar um pedido ou abrir um chamado em outro sistema) e devolve a resposta dela. Use só quando as suas instruções mandarem usar uma integração pelo nome. NÃO use por iniciativa própria nem invente nomes: use só os nomes que as suas instruções trazem. Você nunca informa endereço, só o nome. Se a integração não responder a tempo, não chame de novo: siga o que a resposta da ferramenta disser.",
+      "Calls a configured integration and returns its response, for example to look up an order or open a ticket. Use only when your instructions name the integration. Pass the exact name from your instructions and never pass an address. If the integration times out, follow the tool result and do not retry on your own.",
     inputSchema: z.object({
-      name: z.string().min(1).describe("Nome da integração, exatamente como aparece nas suas instruções."),
-      payload: z.record(z.string(), z.unknown()).default({}).describe("Dados enviados à integração, no formato que as suas instruções descrevem."),
+      name: z.string().min(1).describe("The integration name exactly as listed in your instructions."),
+      payload: z.record(z.string(), z.unknown()).default({}).describe("The integration payload in the format described in your instructions."),
     }),
     async run(input, ctx) {
       const hooks = await loadAllowedWebhooks(ctx.q, (deps.secretKey ?? configSecretKey)());
@@ -58,7 +58,7 @@ export function createCallWebhook(deps: ToolDeps = {}) {
         return {
           ok: false,
           noEffect: true,
-          message: `Não existe integração chamada "${input.name}", e nada foi chamado. Não tente outro nome por conta própria.`,
+          message: `No integration named "${input.name}" was found. Nothing was called. Do not try another name on your own.`,
         };
       }
       const key = webhookIdempotencyKey(ctx.callId, hook.name, input.payload);
@@ -73,9 +73,9 @@ export function createCallWebhook(deps: ToolDeps = {}) {
       }
       const data = { status: response.status, body: response.body, truncated: response.truncated };
       if (!response.ok) {
-        return { ok: false, message: `A integração "${hook.name}" respondeu com erro (HTTP ${response.status}). Diga à pessoa que o sistema não respondeu agora e ofereça outra forma de ajudar.`, data };
+        return { ok: false, message: `Integration "${hook.name}" returned an error (HTTP ${response.status}). Tell the caller the system is unavailable and offer another way to help.`, data };
       }
-      return { ok: true, message: `A integração "${hook.name}" respondeu. A resposta está em data.body; use o que ela diz para continuar a conversa.`, data };
+      return { ok: true, message: `Integration "${hook.name}" responded. Use the result in data.body to continue the conversation.`, data };
     },
   });
 }

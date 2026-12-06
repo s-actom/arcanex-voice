@@ -1,4 +1,6 @@
-const calls = {
+import type { CallsDictionary } from "../en/calls";
+
+const calls: CallsDictionary = {
   title: "Chamadas",
   lead: "O que os seus agentes estão atendendo agora e o que já atenderam.",
   simulate: "Simular uma chamada",
@@ -24,10 +26,9 @@ const calls = {
   demoAgent: {
     name: "Agente de demonstração",
     role: "Recepção",
-    greeting: "Olá, você ligou para a demonstração do DeskVoice.",
-    instructions: "Atenda com cordialidade e mostre como o DeskVoice funciona.",
+    greeting: "Olá, você ligou para a demonstração do Arcanex Voice.",
+    instructions: "Atenda com cordialidade e mostre como o Arcanex Voice funciona.",
   },
 };
 
 export default calls;
-export type CallsDictionary = typeof calls;

@@ -39,7 +39,7 @@ const cases = [
     field: "message",
     max: CONTRACT.notifyMessage,
     args: (text: string) => ({ message: text }),
-    effect: async (ctx: FakeContext) => (await notificationsOf(app, ctx.organizationId))[0]?.body.replace(/^Aviso: /, ""),
+    effect: async (ctx: FakeContext) => (await notificationsOf(app, ctx.organizationId))[0]?.body.replace(/^Notice: /, ""),
   },
   {
     tool: requestApproval,
@@ -105,7 +105,7 @@ describe("o teto de tamanho dos textos das ferramentas", () => {
       const result = await runTool(tool, args(long(max + 1)), ctx);
 
       expect(result.ok).toBe(false);
-      expect(result.message).toContain(`${field}: texto longo demais, o máximo é ${max} caracteres`);
+      expect(result.message).toContain(`${field}: text is too long. The maximum is ${max} characters`);
       expect(await notificationsOf(app, ctx.organizationId)).toEqual([]);
       expect(ctx.transfers).toEqual([]);
       expect(ctx.hangups).toBe(0);
@@ -144,7 +144,7 @@ describe("o teto do registro dos argumentos em tool_called", () => {
     const result = await runTool(notifyHuman, { message }, ctx);
 
     expect(result.ok).toBe(false);
-    expect(result.message).toContain(`message: texto longo demais, o máximo é ${CONTRACT.notifyMessage} caracteres`);
+    expect(result.message).toContain(`message: text is too long. The maximum is ${CONTRACT.notifyMessage} characters`);
     expect(await calledArgs(ctx.callId)).toEqual({ omitted: "too_long", chars: JSON.stringify({ message }).length });
     const leaked = await withSystem(app, (q) =>
       q.one<{ n: number }>("select count(*)::int as n from call_events where call_id = $1 and position(repeat('a', $2::int) in payload::text) > 0", [ctx.callId, ARGS_MAX + 1]),

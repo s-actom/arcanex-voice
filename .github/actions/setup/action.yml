@@ -1,9 +1,7 @@
 name: Setup
-description: Node pela .nvmrc, pnpm pelo campo packageManager, cache do store e instalação congelada.
+description: Set Node from .nvmrc and pnpm from packageManager, cache the store, and install with the frozen lockfile.
 
-# Por que corepack e não uma action de terceiros para o pnpm: no Deskcomm o instalador do pnpm
-# (um `npm install` sem cache) chegou a levar 7 minutos e estourava o teto do job. O corepack já
-# vem no Node 22, lê a versão exata de `packageManager` e é uma dependência a menos para fixar.
+# Corepack in Node 22 supplies the version pinned in packageManager without a separate npm install.
 
 runs:
   using: composite
@@ -12,7 +10,7 @@ runs:
       with:
         node-version-file: .nvmrc
 
-    - name: Ativar o pnpm do packageManager
+    - name: Enable the pnpm version from packageManager
       id: pnpm
       shell: bash
       run: |
@@ -26,6 +24,6 @@ runs:
         restore-keys: |
           pnpm-${{ runner.os }}-${{ runner.arch }}-
 
-    - name: Instalar dependências
+    - name: Install dependencies
       shell: bash
       run: pnpm install --frozen-lockfile

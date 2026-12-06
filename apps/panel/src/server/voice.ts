@@ -57,7 +57,7 @@ export const webCallSchema = z.object({ callId: z.string(), token: z.string().mi
 
 /**
  * Onde o navegador conecta o áudio da chamada: sempre este caminho, no MESMO endereço em que a
- * pessoa abriu o painel. A entrada única da instalação (o Caddy do DeskVoice) encaminha o caminho
+ * pessoa abriu o painel. A entrada única da instalação (o Caddy do Arcanex Voice) encaminha o caminho
  * ao processo de voz em todo modo de instalação. Não existe segunda porta: uma capacidade que
  * pede outra porta publicada cria um passo a mais em cada túnel, proxy e firewall, e cada um
  * deles falha em silêncio.

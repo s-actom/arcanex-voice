@@ -73,7 +73,7 @@ describe("o custo por peça do pipeline (fatia 5c)", () => {
 
     const detail = (await call(getCall, { cookie, params: { id: callId } })).data as { costByPiece: PieceRow[]; unmeasuredCount: number; estimatedCount: number };
     expect(detail.costByPiece).toEqual([
-      { piece: "transcriber", id: "simulated", label: "Transcritor simulado (sem chave)", model: null, costCents: 2, lines: 1, unmeasuredCount: 0, estimatedCount: 0 },
+      { piece: "transcriber", id: "simulated", label: "Simulated transcriber (no key required)", model: null, costCents: 2, lines: 1, unmeasuredCount: 0, estimatedCount: 0 },
       { piece: "brain", id: "openai", label: "OpenAI", model: "gpt-5-nano", costCents: 6, lines: 2, unmeasuredCount: 0, estimatedCount: 1 },
       { piece: "synthesizer", id: "elevenlabs", label: expect.stringContaining("ElevenLabs"), model: "eleven_flash_v2_5", costCents: 0, lines: 1, unmeasuredCount: 1, estimatedCount: 0 },
     ]);
@@ -132,7 +132,7 @@ describe("o custo por peça do pipeline (fatia 5c)", () => {
 
     const read = (await call(costs, { cookie })).data as { byEngine: EngineRow[] };
     const byKey = new Map(read.byEngine.map((row) => [`${row.engine}|${row.piece ?? ""}`, row]));
-    expect(byKey.get("transcriber:simulated|transcriber")).toMatchObject({ label: "Transcritor simulado (sem chave)", costCents: 2, unmeasuredCount: 0, estimatedCount: 0, priceCheckedOn: null });
+    expect(byKey.get("transcriber:simulated|transcriber")).toMatchObject({ label: "Simulated transcriber (no key required)", costCents: 2, unmeasuredCount: 0, estimatedCount: 0, priceCheckedOn: null });
     expect(byKey.get("brain:openai|brain")).toMatchObject({ label: "OpenAI", costCents: 9, unmeasuredCount: 0, estimatedCount: 1 });
     expect(byKey.get("synthesizer:elevenlabs|synthesizer")).toMatchObject({ costCents: 1, unmeasuredCount: 1 });
     // A classificação: a mesma linha de antes da 5c, sem peça e com o rótulo cru.

@@ -3,7 +3,7 @@ import { randomInt } from "node:crypto";
 import { networkInterfaces } from "node:os";
 import { expect, test, type Page } from "@playwright/test";
 import { SipProbe, type InviteAnswer, type ProbeAnswer } from "../../../../scripts/sonda-sip/sonda";
-import line from "../../src/i18n/pt-BR/line";
+import line from "../../src/i18n/en/line";
 import { signIn, unique } from "./session";
 
 /**
@@ -106,7 +106,7 @@ const section = (page: Page, name: string) => page.locator("section").filter({ h
 // R14, fatia 2: a central só aceita a ligação de uma linha que vem dos endereços dela. Contra o
 // Asterisk de verdade da instalação do runner, pela porta 5060/udp publicada. O runner não é a
 // internet: a origem é o próprio runner, entrando pela porta publicada.
-test("porta da telefonia: sem linha, recusa; a linha libera só o endereço dela; o resto é recusado", async ({ page }) => {
+test("rejects calls without a line, accepts the registered line address, and rejects others", async ({ page }) => {
   test.setTimeout(240_000);
   const host = sipHost();
   const name = `Sonda ${unique()}`;
@@ -130,7 +130,7 @@ test("porta da telefonia: sem linha, recusa; a linha libera só o endereço dela
     // sonda, que responde à qualificação da central (M2).
     await page.goto("/line");
     const form = section(page, line.newLine);
-    await form.getByLabel(label(line.name)).fill(name);
+    await form.getByRole("textbox", { name: `${line.name} ${line.nameHint}`, exact: true }).fill(name);
     await form.getByLabel(label(line.host)).fill(`${host}:${probe.local.port}`);
     await form.getByLabel(label(line.authMode)).selectOption({ label: line.authIp });
     await form.getByRole("button", { name: line.saveLine }).click();
@@ -270,7 +270,7 @@ test("porta da telefonia: sem linha, recusa; a linha libera só o endereço dela
 // usuário da conta) entra no `[from-trunk]` e segue a regra do `s`: a linha de um número atende pelo
 // agente dele; a de vários recusa, com o aviso. Antes, a central respondia 404 antes da Stasis, sem
 // chamada nem aviso. Contra o Asterisk de verdade da instalação do runner.
-test("porta da telefonia: o destino que não é número chega à linha reconhecida, e o desligamento não volta à Stasis", async ({ page }) => {
+test("routes a non-numeric destination to the recognized line and does not return to Stasis on hang-up", async ({ page }) => {
   test.setTimeout(300_000);
   const host = sipHost();
   const name = `Destino ${unique()}`;

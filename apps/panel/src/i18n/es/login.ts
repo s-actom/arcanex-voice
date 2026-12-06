@@ -1,4 +1,4 @@
-import type { LoginDictionary } from "../pt-BR/login";
+import type { LoginDictionary } from "../en/login";
 
 const login: LoginDictionary = {
   title: "Entrar",
@@ -6,7 +6,7 @@ const login: LoginDictionary = {
   email: "Correo",
   password: "Contraseña",
   submit: "Entrar",
-  forgot: "¿Olvidaste la contraseña? Quien instaló DeskVoice puede crear otra con el instalador.",
+  forgot: "¿Olvidaste la contraseña? Quien instaló Arcanex Voice puede crear otra con el instalador.",
   story: ["Entra una llamada.", "El agente atiende, consulta y actúa.", "Cuando hace falta, te pregunta.", "La persona sigue atendida."],
 };
 

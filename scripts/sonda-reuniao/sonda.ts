@@ -27,8 +27,8 @@ import { createOutDir, writePrivate } from "./pasta";
 import { canMeasure, CLOCK_TICKS, PAGE_BYTES, sampleChildren, summarize, type Sample, type Usage } from "./processos";
 
 const ROOT = new URL("../../", import.meta.url);
-/** A fala padrão: os dois avisos gravados em pt-BR que já estão no repositório, juntos e completados até 10 s. */
-const DEFAULT_SPEECH = ["apps/voice/assets/unavailable-notice/pt-BR.wav", "apps/voice/assets/ivr-notice/pt-BR/no-choice.wav"];
+/** Play the two English service notices in sequence and pad them to ten seconds. */
+const DEFAULT_SPEECH = ["apps/voice/assets/unavailable-notice/en.wav", "apps/voice/assets/ivr-notice/en/no-choice.wav"];
 const SPEAK_SECONDS = 10;
 const LISTEN_SECONDS = 30;
 const VOICE_RATE = 8000;
@@ -49,7 +49,7 @@ export function parseOptions(argv: string[]): ProbeOptions {
     args: argv,
     allowPositionals: true,
     options: {
-      nome: { type: "string", default: "Sonda DeskVoice" },
+      nome: { type: "string", default: "Arcanex Voice Probe" },
       "anfitriao-presente": { type: "boolean", default: false },
       fala: { type: "string", multiple: true },
       "espera-lobby": { type: "string", default: "300" },
@@ -58,7 +58,7 @@ export function parseOptions(argv: string[]): ProbeOptions {
     },
   });
   const lobby = Number(values["espera-lobby"]);
-  if (!Number.isInteger(lobby) || lobby < 10 || lobby > 1800) throw new Error("--espera-lobby vai de 10 a 1800 segundos");
+  if (!Number.isInteger(lobby) || lobby < 10 || lobby > 1800) throw new Error("--espera-lobby accepts 10 to 1800 seconds");
   return {
     link: positionals[0] ?? "",
     name: displayName(values.nome),
@@ -72,8 +72,8 @@ export function parseOptions(argv: string[]): ProbeOptions {
 
 /** Recusa antes de abrir qualquer navegador. Devolve o motivo, ou null quando pode seguir. */
 export function refusal(options: ProbeOptions): string | null {
-  if (!meetingCode(options.link)) return "o link precisa ser de uma reunião do Meet: https://meet.google.com/abc-defg-hij";
-  if (!options.hostPresent) return "falta --anfitriao-presente: a sonda só roda numa reunião nossa, com o anfitrião na sala para admitir (pedido 3 do desenho)";
+  if (!meetingCode(options.link)) return "Enter a Google Meet room URL, such as https://meet.google.com/abc-defg-hij.";
+  if (!options.hostPresent) return "--anfitriao-presente is required. Run the probe only in an authorized meeting with the host present to admit it.";
   return null;
 }
 
@@ -111,7 +111,7 @@ export async function runProbe(options: ProbeOptions): Promise<ProbeReport> {
   const browser = await chromium
     .launch({
       headless: !options.headed,
-      args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", "--autoplay-policy=no-user-gesture-required", "--lang=pt-BR"],
+      args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", "--autoplay-policy=no-user-gesture-required", "--lang=en"],
     })
     .catch((error: unknown) => {
       if (timer) clearInterval(timer);
@@ -127,13 +127,13 @@ export async function runProbe(options: ProbeOptions): Promise<ProbeReport> {
     steps,
     resources: { whileWaiting: null, inMeeting: null, note: "" },
     humanCheck: [
-      `O anfitrião ouviu na reunião os ${SPEAK_SECONDS} s de fala (os dois avisos gravados em pt-BR, ou o --fala)? Sim ou não, e se cortou.`,
-      `O anfitrião ouviu ${out("escuta-8k.wav")} (a cópia da pasta) e reconhece a própria fala? E em ${out("escuta-original.wav")} (a taxa do navegador), a diferença pesa?`,
+      `Did the host hear all ${SPEAK_SECONDS} seconds of the sample? Note any cutouts.`,
+      `Can the host recognize their speech in ${out("escuta-8k.wav")}? Compare it with the original recording in ${out("escuta-original.wav")}.`,
     ],
     notMeasured: [],
   };
   try {
-    const context = await browser.newContext({ locale: "pt-BR", permissions: ["microphone", "camera"] });
+    const context = await browser.newContext({ locale: "en", permissions: ["microphone", "camera"] });
     await context.addInitScript({ content: pageScript() });
     const page = await context.newPage();
     report.admission.result = await join(page, options.link, options.name, options.lobbyWaitSeconds * 1000, now, steps);
@@ -170,15 +170,15 @@ export async function runProbe(options: ProbeOptions): Promise<ProbeReport> {
       whileWaiting: summarize(samples.filter((s) => s.phase === "waiting")),
       inMeeting: summarize(samples.filter((s) => s.phase === "meeting")),
       note: measuring
-        ? `soma dos processos filhos da sonda, a cada 1 s; CPU em % de um núcleo (${CLOCK_TICKS} tiques/s), memória pela soma do RSS (página de ${PAGE_BYTES} bytes), que conta duas vezes a memória dividida entre os processos: é o teto, não a medida exata`
-        : "não medido: sem /proc (fora do Linux)",
+        ? `Child processes sampled once per second. CPU is the percentage of one core (${CLOCK_TICKS} ticks/s). Summed RSS uses ${PAGE_BYTES}-byte pages and counts shared memory more than once, so it is an upper bound.`
+        : "CPU and memory are available only on Linux through /proc.",
     };
     report.notMeasured = [
-      "se a fala é inteligível: os números de áudio dizem só que havia som, e o ouvido humano decide",
-      "o atraso de ponta a ponta (fala do anfitrião até o arquivo)",
-      "o chat da reunião e o aviso falado da seção 6 (fatia 2a)",
-      "reunião com mais de uma pessoa além da sonda, e entrada sem a página em pt-BR",
-      ...(measuring ? [] : ["CPU e memória"]),
+      "Speech intelligibility requires the host's listening check.",
+      "End-to-end delay from the host speaking to the captured file.",
+      "Meeting chat and the spoken notice described in section 6 of the design.",
+      "Meetings with additional participants and joining in other interface languages.",
+      ...(measuring ? [] : ["CPU and memory"]),
     ];
     writePrivate(out("relatorio.json"), `${JSON.stringify(report, null, 2)}\n`);
   }
@@ -200,7 +200,7 @@ async function main(): Promise<number> {
   }
   const report = await runProbe(options);
   process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
-  process.stderr.write(`\nArquivos em ${report.outDir} (só de quem rodou; copie e apague a pasta inteira). Falta o ouvido humano:\n- ${report.humanCheck.join("\n- ")}\n`);
+  process.stderr.write(`\nPrivate output directory: ${report.outDir}. Copy and remove the entire directory as described in the guide.\nHost listening check:\n- ${report.humanCheck.join("\n- ")}\n`);
   return report.admission.result === "admitted" && report.heard ? 0 : 1;
 }
 

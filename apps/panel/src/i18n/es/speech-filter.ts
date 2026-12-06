@@ -1,4 +1,4 @@
-import type { SpeechFilterDictionary } from "../pt-BR/speech-filter";
+import type { SpeechFilterDictionary } from "../en/speech-filter";
 
 const speechFilter: SpeechFilterDictionary = {
   menu: "Filtro de habla",

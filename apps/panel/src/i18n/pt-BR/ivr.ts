@@ -1,4 +1,6 @@
-const ivr = {
+import type { IvrDictionary } from "../en/ivr";
+
+const ivr: IvrDictionary = {
   title: "Menus por teclas",
   lead: "Quem liga ouve um anúncio e aperta uma tecla: cada tecla leva a um agente de IA, a uma pessoa (transferir para um número) ou desliga. Todo menu tem ao menos uma tecla que leva a uma pessoa. Sem nenhuma tecla para um agente, o menu funciona sem chave de IA.",
   empty: "Nenhum menu por teclas. Um número continua atendido pelo agente até você pôr o número num menu.",
@@ -56,4 +58,3 @@ const ivr = {
 };
 
 export default ivr;
-export type IvrDictionary = typeof ivr;

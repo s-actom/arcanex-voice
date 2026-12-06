@@ -380,9 +380,9 @@ describe("com agents.pipeline preenchida", { timeout: 120_000 }, () => {
     expect(fakeBrain?.requests).toHaveLength(0);
     expect(await piecesLedger(made.callId)).toEqual([]);
     const notice = (await notificationsOf(app, made.organizationId)).map((entry) => entry.body).join(" ");
-    expect(notice).toContain("a voz (simulated)");
-    expect(notice).toContain("ninguém confirmou");
-    expect(notice).toContain("Configurações → Voz");
+    expect(notice).toContain("the synthesizer (simulated)");
+    expect(notice).toContain("no operator has confirmed");
+    expect(notice).toContain("Settings → Voice");
 
     // Com a confirmação gravada, a mesma escolha abre.
     const confirmedVoice = pricedVoice();
@@ -421,9 +421,9 @@ describe("com agents.pipeline preenchida", { timeout: 120_000 }, () => {
     expect(ear.keys).toEqual([]);
     expect(fakeBrain?.requests).toHaveLength(0);
     const notice = (await notificationsOf(app, made.organizationId)).map((entry) => entry.body).join(" ");
-    expect(notice).toContain("a transcrição (simulated)");
-    expect(notice).toContain("áudio de quem ligou");
-    expect(notice).toContain("bloco Pipeline");
+    expect(notice).toContain("the transcriber (simulated)");
+    expect(notice).toContain("caller’s audio");
+    expect(notice).toContain("pipeline settings");
 
     // Confirmada, mas sem a chave do motor: a chave de nome `transcriber.<id>.api_key` não vale para esta peça.
     const noKey = outsideEar();
@@ -747,7 +747,7 @@ describe("as ressalvas da 3b (L1 da DESA-421 e as duas da DESA-426)", { timeout:
     expect(await made.start().done).toMatchObject({ status: "refused", endReason: "pipeline_piece_unpriced" });
     const bodies = (await notificationsOf(app, made.organizationId)).map((notice) => notice.body);
     expect(bodies).toEqual([
-      `Uma ligação do agente Recepção foi recusada porque o preço de ${MODEL}, em o cérebro (openai), não é conhecido. Sem preço, o custo da ligação não pode ser medido, e a ligação não começou. Quem ligou ouviu o sinal de falha. Escolha um modelo com preço e faça uma chamada de teste.`,
+      `A call for Recepção was refused because pricing for ${MODEL} in the language model (openai) is unknown. The call did not start because its cost could not be measured. The caller heard a failure tone. Choose a model with known pricing and place a test call.`,
     ]);
     // O `problem` (o texto de diagnóstico, em inglês) fica no log, e nunca no aviso.
     expect(bodies.join(" ")).not.toContain("has no known price");
@@ -817,8 +817,8 @@ describe("a fala de transferência pronta (fatia 3c-2)", { timeout: 120_000 }, (
     expect(events.find((event) => event.kind === "engine_failed")?.payload).toEqual({ engine: "pipeline", piece: "synthesizer", pieceId: "simulated", detail: "no_credit" });
     expect(events.find((event) => event.kind === "transfer_started")?.payload).toEqual({ to: TO, reason: "engine_failed" });
     const notice = (await notificationsOf(app, made.organizationId)).map((entry) => entry.body).join(" ");
-    expect(notice).toContain("Quem ligou ouviu o aviso de que seria transferido.");
-    expect(notice).toContain(`A ligação foi transferida para ${TO}.`);
+    expect(notice).toContain("The caller heard the transfer announcement.");
+    expect(notice).toContain(`The call was transferred to ${TO}.`);
     // O custo das falas prontas, a de transferência inclusive, entra no extrato da ligação, pelo preço da voz.
     const fixedCharacters = [PIPELINE_TRANSFER_SPEECH["pt-BR"], "Preciso encerrar esta ligação agora. Se ainda precisar de algo, é só ligar de novo. Obrigado.", "Vou passar você para uma pessoa da equipe continuar o atendimento. Um instante, por favor."].reduce((sum, said) => sum + [...said].length, 0);
     const voiceLines = (await piecesLedger(made.callId)).filter((row) => row.engine === "synthesizer:simulated");
@@ -875,7 +875,7 @@ describe("as guardas da fala de transferência (pontas da 3c-2, DESA-431)", { ti
     expect(events.filter((event) => event.kind === "transfer_started")).toHaveLength(1);
     expect(run.voice.texts.length).toBe(speaksAfterReturn);
     const notice = (await notificationsOf(app, run.made.organizationId)).map((entry) => entry.body).join(" ");
-    expect(notice).toContain("Quem ligou ouviu o aviso de falha.");
+    expect(notice).toContain("The caller heard the failure announcement.");
   });
 
   it("a voz que cai num canal que não transfere, com transfer_to_e164: quem ligou ouve a fala de falha, e não 'vou transferir'", async () => {
@@ -899,8 +899,8 @@ describe("as guardas da fala de transferência (pontas da 3c-2, DESA-431)", { ti
     expect(said.at(-1)).toBe(PIPELINE_FAILURE_SPEECH["pt-BR"]);
     expect(said).not.toContain(PIPELINE_TRANSFER_SPEECH["pt-BR"]);
     const notice = (await notificationsOf(app, made.organizationId)).map((entry) => entry.body).join(" ");
-    expect(notice).toContain("Quem ligou ouviu o aviso de falha.");
-    expect(notice).toContain("este canal não tem como transferir");
+    expect(notice).toContain("The caller heard the failure announcement.");
+    expect(notice).toContain("this channel does not support transfers");
   });
 });
 
@@ -1179,7 +1179,7 @@ describe("a coluna fora da forma e a confirmação que sai com a chave (fatia 5a
       expect(events.find((event) => event.kind === "call_refused")?.payload).toEqual({ reason: "engine_not_configured", engine: "simulated", detail: "agents.pipeline is not in the expected shape" });
       expect(await ledgerOf(app, made.callId)).toEqual([]);
       expect((await notificationsOf(app, made.organizationId)).map((notice) => notice.body)).toEqual([
-        "Uma ligação do agente Recepção foi recusada porque as peças do pipeline não abriram: a escolha das peças gravada no agente está fora da forma. Quem ligou ouviu o sinal de falha. Confira a chave e a conta do fornecedor dessa peça em Configurações → Inteligência artificial e faça uma chamada de teste.",
+        "A call for Recepção was refused because the pipeline components could not open: the agent’s saved component configuration is invalid. The caller heard a failure tone. Check the provider account and API key under Settings → Artificial intelligence, then place a test call.",
       ]);
     }
   });
@@ -1217,7 +1217,7 @@ describe("as notas da 5b-2 (fatia 5c)", { timeout: 120_000 }, () => {
     expect(fakeBrain?.fetched()).toBe(0);
     expect(await piecesLedger(made.callId)).toEqual([]);
     expect((await notificationsOf(app, made.organizationId)).map((notice) => notice.body)).toEqual([
-      "Uma ligação do agente Recepção foi recusada porque a voz (simulated) é a peça simulada, que só serve aos testes. A ligação não começou. Quem ligou ouviu o sinal de falha. Escolha uma peça de verdade no bloco Pipeline do agente e faça uma chamada de teste.",
+      "A call for Recepção was refused because the synthesizer (simulated) is simulated and only runs in tests. The call did not start, and the caller heard a failure tone. Choose a real component in the agent’s pipeline settings and place a test call.",
     ]);
   });
 
@@ -1384,7 +1384,7 @@ describe("as falas fixas da sessão no idioma do agente pipeline (DESA-517)", { 
     await session.done;
   });
 
-  it("pt-BR e um idioma que as falas não têm (fr) dão as despedidas de sempre, byte a byte", async () => {
+  it("preserves Portuguese farewells and uses English when the requested language is unavailable", async () => {
     expect(FAREWELL.maxDuration["pt-BR"]).toBe("Esta ligação chegou ao tempo máximo e vou precisar encerrar. Se ainda precisar de algo, é só ligar de novo. Obrigado.");
     expect(FAREWELL.costCeiling["pt-BR"]).toBe(CEILING_FAREWELL);
     expect(FAREWELL.costCeilingTransfer["pt-BR"]).toBe(CEILING_TRANSFER_FAREWELL);
@@ -1392,7 +1392,7 @@ describe("as falas fixas da sessão no idioma do agente pipeline (DESA-517)", { 
     const made = await scene("pipeline-fr", { engine: "openai-realtime", language: "fr-FR" }, { pipeline: PIPELINE, synthesizer: voice.synthesizer });
     const session = made.start();
     await answered(made.callId);
-    expect(voice.texts.slice(0, 2)).toEqual([PIPELINE_FAILURE_SPEECH["pt-BR"], CEILING_FAREWELL]);
+    expect(voice.texts.slice(0, 2)).toEqual([PIPELINE_FAILURE_SPEECH.en, FAREWELL.costCeiling.en]);
     made.transport.callerHangup();
     await session.done;
   });

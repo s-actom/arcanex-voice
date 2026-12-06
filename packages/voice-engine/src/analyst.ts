@@ -37,7 +37,7 @@ export interface AnalystConfig {
  * cortadas do começo até caberem em 1 500 caracteres. A fala de quem ligou só entra aqui.
  */
 export function analystState(turns: readonly AnalystTurn[]): string {
-  const lines = turns.slice(-ANALYST_TURNS).map((turn) => `${turn.speaker === "agent" ? "Agente" : "Pessoa"}: ${turn.text}`);
+  const lines = turns.slice(-ANALYST_TURNS).map((turn) => `${turn.speaker === "agent" ? "Agent" : "Caller"}: ${turn.text}`);
   const joined = lines.join("\n");
   if (joined.length <= ANALYST_STATE_MAX) return joined;
   const cut = joined.slice(-ANALYST_STATE_MAX);
@@ -47,15 +47,15 @@ export function analystState(turns: readonly AnalystTurn[]): string {
 
 /** Os níveis da temperatura, do mais frio ao mais quente. O Jev numera a partir de zero. */
 export const TEMPERATURE_LEVELS = [
-  "fria: quer encerrar ou não tem interesse",
-  "morna para fria: responde, mas sem interesse",
-  "neutra: nem perto nem longe de seguir",
-  "morna para quente: mostra interesse",
-  "quente: quer seguir adiante",
+  "cold: wants to end the call or is uninterested",
+  "cool: responds without interest",
+  "neutral: shows no clear intent either way",
+  "warm: shows interest",
+  "hot: wants to go ahead",
 ] as const;
 
 /** A descrição da opção "nenhuma objeção". */
-export const NO_OBJECTION_OPTION = "nenhuma destas objeções aparece na última fala da pessoa";
+export const NO_OBJECTION_OPTION = "none of these objections appears in the caller's latest turn";
 
 /**
  * As perguntas fixas. `temperature` só com a temperatura ligada; `objection` só com objeções
@@ -68,7 +68,7 @@ export function analystQuestions(analyst: AnalystConfig): Partial<Record<Analyst
     const [first, second, ...rest] = TEMPERATURE_LEVELS;
     questions.temperature = {
       kind: "score",
-      instruction: "Qual é a temperatura de quem ligou na conversa até aqui: o quanto a pessoa quer seguir adiante com o que o agente oferece?",
+      instruction: "How interested is the caller in proceeding with the agent's offer, based on the conversation so far?",
       levels: [first, second, ...rest],
     };
   }
@@ -78,7 +78,7 @@ export function analystQuestions(analyst: AnalystConfig): Partial<Record<Analyst
     options[ANALYST_NO_OBJECTION] = NO_OBJECTION_OPTION;
     questions.objection = {
       kind: "choice",
-      instruction: "Na última fala da pessoa, qual destas objeções ela levanta?",
+      instruction: "Which of these objections does the caller raise in their latest turn?",
       options,
     };
   }

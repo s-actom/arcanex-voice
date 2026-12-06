@@ -1,8 +1,6 @@
-import type { McpDictionary } from "../pt-BR/mcp";
-
-const mcp: McpDictionary = {
+const mcp = {
   title: "Tool servers (MCP)",
-  lead: "An MCP server offers tools for the agents. Calls offer the agent the tools allowed here and ticked on its screen. DeskVoice keeps a snapshot of what the server offers, and only what you tick here counts. A tool that changes on the server comes back unticked.",
+  lead: "An MCP server offers tools for the agents. Calls offer the agent the tools allowed here and ticked on its screen. Arcanex Voice keeps a snapshot of what the server offers, and only what you tick here counts. A tool that changes on the server comes back unticked.",
   empty: "No server registered.",
   add: "Register server",
   slug: "Identifier",
@@ -24,12 +22,12 @@ const mcp: McpDictionary = {
   toolsTitle: "Server tools",
   toolsNone: "The server offers no tools.",
   allowed: "Allow for agents",
-  writes: "Writes (changes something outside DeskVoice)",
+  writes: "Writes (changes something outside Arcanex Voice)",
   needsApproval: "Ask a person to approve before each use (the caller waits on the line for up to 2 minutes)",
   readOnlyHint: "The server says this tool only reads. It is only a hint: you decide.",
-  unsupported: "DeskVoice does not understand the fields of this tool, and it cannot be allowed.",
+  unsupported: "Arcanex Voice does not understand the fields of this tool, and it cannot be allowed.",
   omitted: "The server offers {count} more tools, which did not enter the snapshot.",
-  incomplete: "The server has more pages of tools than DeskVoice reads.",
+  incomplete: "The server has more pages of tools than Arcanex Voice reads.",
   changeNew: "new",
   changeChanged: "changed: review and tick again",
   changeGone: "gone from the server",
@@ -51,3 +49,4 @@ const mcp: McpDictionary = {
 };
 
 export default mcp;
+export type McpDictionary = typeof mcp;

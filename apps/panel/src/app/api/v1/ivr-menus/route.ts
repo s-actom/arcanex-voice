@@ -1,5 +1,5 @@
 import { handle } from "../../../../server/context";
-import { MENU_COLUMNS, menuSettings, optionList, optionsOf, readMenu, replaceOptions, type MenuRow } from "./store";
+import { MENU_COLUMNS, menuCreateSettings, optionList, optionsOf, readMenu, replaceOptions, type MenuRow } from "./store";
 
 // A lista dos menus, com as teclas e a duração do anúncio. O áudio nunca vem aqui: só pelo `audio`.
 export const GET = handle({}, async ({ q }) => {
@@ -11,7 +11,7 @@ export const GET = handle({}, async ({ q }) => {
   return menus.map((menu) => ({ ...menu, options: options.get(menu.id) ?? [] }));
 });
 
-const body = menuSettings.extend({ options: optionList });
+const body = menuCreateSettings.extend({ options: optionList });
 
 // O menu nasce com as teclas, na mesma transação: não existe menu salvo sem uma tecla para uma pessoa.
 export const POST = handle({ body, configure: true }, async ({ q, body, deps }) => {

@@ -1,11 +1,11 @@
 import { expect, test } from "@playwright/test";
-import common from "../../src/i18n/pt-BR/common";
+import common from "../../src/i18n/en/common";
 import { signIn, unique } from "./session";
 
 // Uma janela de notebook comum, baixa o bastante para o menu em grupos não caber inteiro na lateral.
 test.use({ viewport: { width: 1280, height: 720 } });
 
-test("na lateral a 1280×720, o popover do sino abre inteiro, a lateral não rola de lado e o Sair fica à vista", async ({ page }) => {
+test("fits the notices popover and sign-out in the sidebar at 1280 by 720", async ({ page }) => {
   await signIn(page);
   await page.goto("/calls");
 
@@ -68,7 +68,7 @@ const HREFS: Array<[string, string]> = [
   [common.nav.settings, "/settings"],
 ];
 
-test("cada item do menu aponta para o endereço de antes", async ({ page }) => {
+test("keeps each menu item linked to its existing URL", async ({ page }) => {
   await signIn(page);
   await page.goto("/calls");
   const links = page.locator("aside").getByRole("navigation", { name: common.shell.mainNav }).getByRole("link");
@@ -78,7 +78,7 @@ test("cada item do menu aponta para o endereço de antes", async ({ page }) => {
   expect(read).toEqual(HREFS);
 });
 
-test("na lateral a 1280×720, a lista do menu rola sozinha: o último item chega à vista sem passar por baixo do bloco da conta", async ({ page }) => {
+test("scrolls the sidebar menu independently of the account block at 1280 by 720", async ({ page }) => {
   await signIn(page);
   await page.goto("/calls");
   const aside = page.locator("aside");
@@ -100,7 +100,7 @@ test("na lateral a 1280×720, a lista do menu rola sozinha: o último item chega
   expect(hit).toBe(true);
 });
 
-test("o operador vê Organização só com Configurações, e o bloco da conta com Minha conta", async ({ page }) => {
+test("shows operators only Settings under Organization and My account in the account block", async ({ page }) => {
   const id = unique();
   const email = `operador-${id}@example.test`;
   const password = `senha de teste ${id}`;

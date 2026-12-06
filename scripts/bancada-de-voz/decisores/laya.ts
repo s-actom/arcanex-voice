@@ -52,7 +52,7 @@ function executarNoPython(python: string): Executar {
       let erro = "";
       filho.stdout.on("data", (d: Buffer) => (texto += d.toString()));
       filho.stderr.on("data", (d: Buffer) => (erro += d.toString()));
-      filho.on("exit", (codigo) => (codigo === 0 ? resolve(texto) : reject(new Error(`laya_local.py saiu com ${codigo}: ${erro.slice(-500)}`))));
+      filho.on("exit", (codigo) => (codigo === 0 ? resolve(texto) : reject(new Error(`laya_local.py exited with code ${codigo}: ${erro.slice(-500)}`))));
       filho.stdin.end(entrada);
     });
 }
@@ -81,7 +81,7 @@ export function executarPorHttp(url: string, buscar: typeof fetch = fetch): Exec
       if (!resposta.ok || corpo.answers === undefined) return { i, ms, erro: `HTTP ${resposta.status}${corpo.error ? ` ${corpo.error}` : ""}` };
       return { i, ms, respostas: corpo.answers };
     } catch (erro) {
-      return { i, ms: performance.now() - inicio, erro: erro instanceof Error ? erro.name : "erro" };
+      return { i, ms: performance.now() - inicio, erro: erro instanceof Error ? erro.name : "unknown error" };
     }
   };
   return async (texto) => {
@@ -102,18 +102,18 @@ export function executarPorHttp(url: string, buscar: typeof fetch = fetch): Exec
       porConcorrencia[String(n)] = { nucleos_ocupados: ((await saude()).cpu_s - cpu0) / parede, resultados };
     }
     const fim = await saude();
-    const saida: SaidaDoLaya = { versao: fim.package, modelo: `${fim.model}@${fim.revision} (serviço em ${base})`, carregamento_s: null, memoria_mb: fim.max_rss_mb, por_concorrencia: porConcorrencia };
+    const saida: SaidaDoLaya = { versao: fim.package, modelo: `${fim.model}@${fim.revision} (service at ${base})`, carregamento_s: null, memoria_mb: fim.max_rss_mb, por_concorrencia: porConcorrencia };
     return JSON.stringify(saida);
   };
 }
 
 /** Lê o resultado de um pedido. Resposta fora do esquema conta como falha, com a pergunta. */
 function registro(pedido: PedidoDoFiltro, r: SaidaDoLaya["por_concorrencia"][string]["resultados"][number]): Registro {
-  if (r.erro !== undefined || r.respostas === undefined) return { pedido, ms: r.ms, ok: false, motivo: `erro do Laya (${r.erro ?? "sem respostas"})` };
+  if (r.erro !== undefined || r.respostas === undefined) return { pedido, ms: r.ms, ok: false, motivo: `Laya error (${r.erro ?? "no answers"})` };
   const respostas: Record<string, RespostaDaPergunta> = {};
   for (const [nome, q] of Object.entries(pedido.perguntas)) {
     const lida = RespostaDaPergunta.safeParse(r.respostas[nome]);
-    if (!lida.success || lida.data.type !== q?.type) return { pedido, ms: r.ms, ok: false, motivo: `sem resposta do tipo pedido para ${nome}` };
+    if (!lida.success || lida.data.type !== q?.type) return { pedido, ms: r.ms, ok: false, motivo: `missing answer of the requested type for ${nome}` };
     respostas[nome] = lida.data;
   }
   return { pedido, ms: r.ms, ok: true, respostas };
@@ -127,7 +127,7 @@ export async function medirLaya(itens: readonly ItemDoFiltro[], vocabulario: rea
   const url = process.env.BANCADA_LAYA_URL;
   const python = process.env.BANCADA_PYTHON;
   const escolhido = executar ?? (url ? executarPorHttp(url) : python ? executarNoPython(python) : undefined);
-  if (!escolhido) return "Laya: não medido (nem BANCADA_LAYA_URL nem BANCADA_PYTHON definido).";
+  if (!escolhido) return "Laya: not measured (set BANCADA_LAYA_URL or BANCADA_PYTHON).";
   const pedidos = pedidosDoFiltro(itens, vocabulario);
   const entrada = JSON.stringify({ pedidos: pedidos.map((p) => ({ estado: p.estado, perguntas: p.perguntas })), aquecimento: AQUECIMENTO, concorrencias: CONCORRENCIAS });
   const r = SaidaDoLaya.parse(JSON.parse(await escolhido(entrada)));
@@ -138,14 +138,14 @@ export async function medirLaya(itens: readonly ItemDoFiltro[], vocabulario: rea
       Number(n),
       c.resultados.map((x) => {
         const pedido = pedidos[x.i];
-        if (!pedido) throw new Error(`laya_local.py respondeu a um pedido que não existe: ${x.i}`);
+        if (!pedido) throw new Error(`laya_local.py returned an unknown request ID: ${x.i}`);
         return registro(pedido, x);
       }),
     );
-    nucleos.push(`${n} chamada(s): ${c.nucleos_ocupados.toFixed(2)}`);
+    nucleos.push(`${n} concurrent call(s): ${c.nucleos_ocupados.toFixed(2)}`);
   }
   return [
-    `Modelo: ${r.modelo}, pacote laya ${r.versao}, CPU. Carregamento: ${r.carregamento_s === null ? "antes da medida, quando o serviço subiu" : `${r.carregamento_s.toFixed(1)} s`}. Memória máxima do processo: ${Math.round(r.memoria_mb)} MB. Núcleos ocupados: ${nucleos.join("; ")}. ${AQUECIMENTO} pedidos de aquecimento, fora da tabela.`,
+    `Model: ${r.modelo}, laya package ${r.versao}, CPU. Model load: ${r.carregamento_s === null ? "before measurement, at service startup" : `${r.carregamento_s.toFixed(1)} s`}. Peak process memory: ${Math.round(r.memoria_mb)} MB. CPU cores used: ${nucleos.join("; ")}. ${AQUECIMENTO} warm-up requests excluded from the table.`,
     "",
     tabelaDoFiltro(porConcorrencia),
   ].join("\n");

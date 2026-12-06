@@ -1,4 +1,4 @@
-import type { LineDictionary } from "../pt-BR/line";
+import type { LineDictionary } from "../en/line";
 
 const line: LineDictionary = {
   title: "Línea telefónica",

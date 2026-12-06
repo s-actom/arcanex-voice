@@ -1,132 +1,164 @@
-# 0012: WhatsApp por QR Code, com o WAHA na instalação de quem pedir
+<a name="0012-whatsapp-por-qr-code-com-o-waha-na-instalação-de-quem-pedir"></a>
 
-- **Estado:** proposta, valendo pelos padrões abaixo enquanto o dono não decide
-- **Data:** 2026-11-11
-- **Quem decidiu:** o dono pediu a capacidade (conectar um WhatsApp por QR Code, com o WAHA, como o DeskcommCRM faz, para o agente mandar avisos). As três escolhas de produto marcadas **[dono]** ainda são dele (`GOVERNANCE.md`); cada uma traz o padrão que vale sem resposta. O resto, marcado **[construtor]**, são escolhas de desenho abertas à revisão.
-- **Origem:** o serviço `waha` e o cliente do DeskcommCRM (`docker-compose.prod.yml`, `lib/waha/client.ts`), lidos como referência. Nenhum código foi copiado; as lições medidas lá estão em `CREDITS.md`.
+# 0012: Pair WhatsApp by QR code with an optional local WAHA service
 
-## Contexto
+- **Status:** Proposed. The defaults below applied while the owner choices remained open.
+- **Date:** November 11, 2026
+- **Decision maker:** The original owner requested QR-code pairing for agent notifications, as
+  in DeskcommCRM. Items marked **[owner]** give the default pending a decision under
+  `GOVERNANCE.md`. The author made the design choices marked **[builder]**.
+- **Origin:** DeskcommCRM's `waha` service and client (`docker-compose.prod.yml` and
+  `lib/waha/client.ts`) informed the design. This project did not copy the code. See `CREDITS.md`.
 
-O envio por WhatsApp existia só por conector externo (`whatsapp.connector` = DeskcommCRM ou webhook próprio) e nunca foi exercitado com um conector real. Quem instala o DeskVoice sozinho não tinha por onde mandar um aviso sem montar outro sistema.
+<a name="contexto"></a>
 
-Esta é a **primeira fatia**: o serviço na instalação de quem pede, o cliente, o conector `waha`, a conexão por QR Code na tela e uma mensagem de teste. Ficaram de fora, de propósito: aviso de queda na hora (webhook do WAHA) com reconexão, pessoas e cadeia de aviso, e retorno de entrega.
+## Context
 
-Fatos externos conferidos em 11/11/2026 (mudam; confira antes de confiar):
+WhatsApp messages originally went through a DeskcommCRM or custom webhook connector configured
+in `whatsapp.connector`. No real connector had exercised that path. An operator running this
+project on its own needed another way to send notifications.
 
-| Fato | Como foi conferido |
+This first stage adds an on-demand service, WAHA client, `waha` connector, QR-code pairing, and
+a test message. Immediate webhook-based disconnection alerts and reconnection, notification
+recipients and escalation chains, and delivery receipts were deferred.
+
+External facts recorded on November 11, 2026:
+
+| Observation | Evidence |
 |---|---|
-| A imagem sem navegador da versão 2026.10.1 é `devlikeapro/waha:noweb-2026.10.1`, só para amd64, resumo `sha256:0d64cce1…85d0c`; a de ARM é `noweb-arm-2026.10.1`, resumo `sha256:fce6ae58…7c2c9` | API do Docker Hub e `docker buildx imagetools inspect`, sem o daemon. Os dois resumos são de índice; cada índice tem uma plataforma só |
-| A imagem traz o Node, o `curl`, expõe a porta 3000 e já define `WHATSAPP_DEFAULT_ENGINE=NOWEB` | Configuração da imagem, lida do registro |
-| `WAHA_API_KEY=sha512:<hash>` é o formato recomendado; o cliente manda o texto puro em `X-Api-Key` | Documentação do WAHA, página de segurança |
-| A retomada depois de reiniciar é `WAHA_WORKER_RESTART_SESSIONS` (padrão ligado: retoma as sessões que estavam rodando). `WHATSAPP_RESTART_ALL_SESSIONS` é outra coisa: inicia também as sessões paradas | Documentação do WAHA, páginas de configuração e de sessões |
-| Estados da sessão, QR Code (60 s o primeiro, 20 s os seguintes, até 6), `check-exists`, `sendText` | Documentação do WAHA. O formato da resposta do `sendText` **não** está documentado |
+| `devlikeapro/waha:noweb-2026.10.1` was amd64-only, digest `sha256:0d64cce1…85d0c`. The ARM equivalent was `noweb-arm-2026.10.1`, digest `sha256:fce6ae58…7c2c9` | Docker Hub API and `docker buildx imagetools inspect`. Both digests were single-platform indexes |
+| The image included Node and `curl`, exposed 3000, and set `WHATSAPP_DEFAULT_ENGINE=NOWEB` | Image configuration from the registry |
+| WAHA recommended `WAHA_API_KEY=sha512:<hash>`. Its client sent the actual key in `X-Api-Key` | WAHA security documentation |
+| `WAHA_WORKER_RESTART_SESSIONS` defaults to resuming sessions that were running. `WHATSAPP_RESTART_ALL_SESSIONS` starts stopped sessions too | WAHA configuration and session documentation |
+| Session states, QR-code timing (60 seconds first, then 20 seconds, up to 6 codes), `check-exists`, and `sendText` were documented. The `sendText` response shape was undocumented | WAHA documentation |
 
-Medido em 11/11/2026 numa VPS de 8 GB, com a imagem e o resumo fixados aqui, num contêiner temporário e **sem sessão nenhuma**:
+On November 11, 2026, the project measured a temporary container on an 8 GB VPS using the
+pinned image without a session:
 
-| O quê | Medido |
+| Measurement | Result |
 |---|---|
-| Download da imagem | 18 s |
-| Espaço em disco | 3,19 GB (os 757 MB do registro são o tamanho comprimido) |
-| Tempo para subir | 6 s |
-| Memória logo depois de subir | 431 MiB |
-| Memória parado, depois de 2,5 minutos | 363 MiB, com processador perto de zero |
-| `/ping` sem chave | 200 |
-| `/api/sessions` sem chave | 401 |
-| O DeskVoice inteiro, parado, para comparar | cerca de 320 MiB |
+| Image download | 18 seconds |
+| Disk | 3.19 GB. The registry listed 757 MB compressed |
+| Startup | 6 seconds |
+| Memory at startup | 431 MiB |
+| Idle memory after 2.5 minutes | 363 MiB, with CPU close to zero |
+| `/ping` without a key | 200 |
+| `/api/sessions` without a key | 401 |
+| Whole upstream system idle for comparison | About 320 MiB |
 
-**Ainda não medido nem provado:** memória com um número conectado; ler um QR Code; enviar uma mensagem. Dentro do DeskVoice, o WAHA só foi exercitado contra um servidor falso que imita o que a documentação descreve.
+The project had yet to measure memory with a connected number, scan a real QR code, or send a
+real message. Application tests used a mock WAHA server.
 
-## Decisão **[dono]** 1: quantos números
+<a name="decisão-dono-1-quantos-números"></a>
 
-**Pergunta:** uma instalação conecta um número, ou vários?
+## Owner decision 1: Number of WhatsApp sessions
 
-| Opção | O que é | Custo |
+| Option | Behavior | Cost |
 |---|---|---|
-| **A. Um número por organização (o padrão que vale)** | Uma sessão no WAHA por organização; o agente e os avisos saem todos por ele | Quem quer um número para avisos da equipe e outro para falar com clientes não tem como separar |
-| **B. Vários números** | Várias sessões, com regra de qual número envia o quê | Tela de escolha, regra de roteamento, mais memória por sessão (não medida) e mais superfície de bloqueio |
+| A. One number per organization | All agent messages and team notices go through one WAHA session | Operators cannot separate team and customer numbers |
+| B. Multiple numbers | Route each type of message to a session | Adds number selection, routing rules, unmeasured memory per session, and greater exposure to blocking |
 
-**Recomendação:** A. O uso pedido é mandar avisos; um número resolve. **Enquanto o dono não responde:** vale A. Reversível: a tabela `whatsapp_sessions` tem `id` próprio, e a regra "uma por organização" é um índice único que sai numa migration.
+Recommend A because one number supports the requested notifications. Use it until the owner
+replies. This can be reversed by changing the unique organization index on `whatsapp_sessions`,
+which already has its own `id` column.
 
-## Decisão **[dono]** 2: onde mora o WAHA
+<a name="decisão-dono-2-onde-mora-o-waha"></a>
 
-**Pergunta:** o WAHA sobe dentro da instalação, ou o DeskVoice aponta para um WAHA que a pessoa já tem?
+## Owner decision 2: Where WAHA runs
 
-| Opção | O que é | Custo |
+| Option | Behavior | Cost |
 |---|---|---|
-| **A. Embutido, sob demanda (o padrão que vale)** | Serviço `waha` no Compose, num perfil, só na rede interna, com chave gerada pelo instalador. Só é baixado e sobe quando alguém o instala pela tela | Quem usa paga cerca de 360 MB de memória parado e 3,2 GB de disco. Quem não usa não paga nada |
-| **B. WAHA externo** | A pessoa informa endereço e chave de um WAHA dela | O painel passaria a mandar uma chave para um endereço digitado: é exatamente o que a guarda de rede (`safeFetch`) existe para impedir na rede interna, e a sessão de outro sistema poderia ser parada ou deslogada pelo DeskVoice |
+| A. On the installation, on request | Run `waha` in a Compose profile on its internal network. The installer generates the key. Start it only after an operator requests it | About 360 MB idle memory and 3.2 GB disk for installations that enable it |
+| B. External WAHA | Operator enters an existing server's address and key | Sends a key to an operator-entered address, which `safeFetch` restricts on internal networks, and could stop another system's session |
 
-**Recomendação:** A. **Enquanto o dono não responde:** vale A, e o endereço do WAHA é uma constante no código (`http://waha:3000`): nenhuma configuração do operador o muda. Quem já tem um WAHA continua podendo usar o conector `webhook`.
+Recommend A. The fixed client address is `http://waha:3000`. If an operator already has a WAHA
+service, they can keep using the `webhook` connector instead.
 
-**O que a medição mudou.** A primeira versão desta decisão subia o serviço em toda instalação, com a sessão criada só ao conectar, e deixava anotado que a memória ociosa precisava ser medida. Medida, ela é maior que a do DeskVoice inteiro (363 MiB contra cerca de 320 MiB), e a imagem ocupa 3,19 GB. Subir sempre dobraria a memória e somaria 3 GB de disco em toda instalação, inclusive na de quem nunca vai usar WhatsApp. Por isso o serviço passou a existir só onde foi pedido.
+The original proposal started WAHA for every installation, even before pairing. The measured
+idle memory (363 MiB versus about 320 MiB for the rest of the system) and 3.19 GB image storage
+changed the decision. On-demand installation avoids consuming those resources when unused.
 
-## Decisão **[dono]** 3: mensagem para quem ligou, pelo número conectado
+<a name="decisão-dono-3-mensagem-para-quem-ligou-pelo-número-conectado"></a>
 
-**Pergunta:** com um número próprio conectado, o agente continua podendo escrever para quem ligou?
+## Owner decision 3: Messages to the caller from the paired number
 
-| Opção | O que é | Custo |
+| Option | Behavior | Cost |
 |---|---|---|
-| **A. Fica como é (o padrão que vale)** | `send_whatsapp` envia para o número da ligação com a confirmação humana e os tetos de sempre (5 por ligação; destino só da ligação ou da equipe) | Uma mensagem para quem ligou é o seu número iniciando conversa com alguém que talvez nunca tenha falado com ele: é o comportamento que mais leva a bloqueio num cliente não oficial |
-| **B. Só para a equipe** | Pelo número conectado, o agente só avisa a equipe | Perde o caso de uso "te mando o endereço por WhatsApp" |
-| **C. Afrouxar** | Tirar a confirmação quando o número é próprio | Aumenta o risco de bloqueio e reabre o número forjado. Não recomendado |
+| A. Keep existing sending rules | `send_whatsapp` requires human confirmation, limits sends to five per call, and permits only the caller's or team's number | A new contact increases the chance that the unofficial client will be blocked |
+| B. Team notifications only | Send only team notices through the paired number | Removes the ability to send useful call information to the caller |
+| C. Remove confirmation for a paired business number | Allow direct sends without human confirmation | Increases blocking and spoofed caller-number risks |
 
-**Recomendação:** A, com a tela e o guia dizendo o risco. **Enquanto o dono não responde:** vale A; nada no comportamento de `send_whatsapp` mudou, e o aviso de risco está no bloco WhatsApp e em [`whatsapp-por-qr-code.md`](../guides/whatsapp-por-qr-code.md).
+Recommend A, with the risk called out in the panel and [pairing guide](../guides/whatsapp-por-qr-code.md).
+Use A until the owner replies. The tool's sending behavior stays the same.
 
-## O que vale enquanto isso **[construtor]**
+<a name="o-que-vale-enquanto-isso-construtor"></a>
 
-| Tema | O que vale | Onde está |
+## Implementation decisions **[builder]**
+
+| Area | Behavior at the time of this decision | Implementation |
 |---|---|---|
-| Motor | NOWEB, na imagem sem navegador. A documentação não recomenda um motor; chama o GOWS de "futuro substituto" do NOWEB. NOWEB é o que o DeskcommCRM roda em produção, então é o único com medição nossa | `deploy/docker-compose.yml` |
-| Imagem | Fixada por etiqueta e resumo. A de amd64 é o padrão do Compose; em ARM o instalador grava `WAHA_IMAGE` com a etiqueta `noweb-arm-*` da mesma versão. Um teste do kit confere que as duas têm a mesma versão | `deploy/docker-compose.yml`, `WAHA_IMAGE_ARM64` em `install/_common.sh`, `install/test/17-whatsapp.sh` |
-| Serviço sob demanda | O `waha` fica num perfil do Compose (`profiles: ["whatsapp"]`). Instalar e atualizar não o baixam nem o sobem. A tela mostra "Serviço de WhatsApp não instalado", com o custo medido, e o botão "Instalar o serviço de WhatsApp" (dono e administrador) | `deploy/docker-compose.yml`, `whatsapp-panel.tsx` |
-| Quem liga e desliga | O painel só grava que a organização quer o serviço (`whatsapp_sessions.service_wanted`). O agente do kit lê isso como o segundo booleano da rota dele e converge a cada passada: com sim e o serviço fora, baixa a imagem e sobe só o `waha`; com não e o serviço de pé, para e remove o contêiner. O volume com o pareamento **fica**. Por que isso ainda não é um comando: [registro 0010](0010-atualizar-pela-tela.md) | `converge_whatsapp` em `install/agent.sh`, `agentCheckIn` em `apps/panel/src/server/update.ts` |
-| A marca no servidor | Ao ligar, o agente grava `DESKVOICE_WHATSAPP=on` em `deploy/.env`. Com ela, todo comando do kit passa `--profile whatsapp` ao Compose: a atualização recria o serviço junto com os outros, e a checagem de saúde passa a cobrá-lo | `whatsapp_enabled` e `dc` em `install/_common.sh` |
-| O que a tela sabe do serviço | O agente conta o estado na fala seguinte, em códigos fechados: `absent`, `running`, `failed` (`pull_failed`, `start_failed`, `remove_failed`). A tela cruza com o pedido: não instalado, preparando, de pé, falhou (com o motivo) ou removendo. "Baixando" não é um estado contado pelo agente: é o que a tela mostra entre o pedido e a primeira fala com o serviço de pé | `readStored` em `apps/panel/src/server/whatsapp.ts` |
-| O agente confere o custo antes de baixar | Disco: exige 5 GB livres onde o Docker guarda as imagens (3,19 GB da imagem, mais cerca de 0,76 GB das camadas comprimidas durante o download, mais 1 GB de folga, abaixo do qual a checagem de saúde já acusa o disco e o banco pode parar de gravar). Sem espaço, **nada é baixado**: o agente conta `no_disk`, com quanto há e quanto precisa, e a tela diz quanto falta. Memória: se a disponível está abaixo do teto do serviço (1280 MB), instala e conta o aviso `low_memory`, que a tela mostra junto do estado | `WAHA_DISK_NEEDED_MB` em `install/_common.sh`, `converge_whatsapp` |
-| Falha ao baixar | O agente grava o código e só tenta de novo depois de 10 minutos: um download de gigabytes não se repete a cada minuto | `install/agent.sh` |
-| Download lento não prende a atualização | O download roda dentro da passada do agente, com a trava. Ele tem prazo de 10 minutos (o vigia que a conversa com o painel já usava): estourou, a passada termina, ouve o painel de novo (e pega um pedido de atualização que estiver esperando, antes dos 15 minutos em que ele venceria) e a passada seguinte continua de onde parou, porque o Docker guarda as camadas já baixadas. Não conta como falha; a tela segue em "Preparando" | `WA_PULL_DEADLINE` em `install/agent.sh` |
-| Agente calado ou ausente | A tela diz, como o bloco de atualização, e mostra o comando que executa o pedido na hora: `bash install/agent.sh` (uma passada do agente). Não há comando novo no kit | `whatsapp-panel.tsx` |
-| Remover o serviço | Botão que só aparece sem número conectado, com confirmação dizendo o que acontece (memória e disco liberados; conferir o aparelho no telefone). A rota recusa com número conectado ou conectando | `changeService` |
-| Remover devolve o disco | Depois do contêiner, o agente remove a imagem **fixada** (`devlikeapro/waha@sha256:…`, a referência que o Compose desta instalação dá), e só ela: nunca um `prune`, que apagaria imagem de outros sistemas da máquina. Se a imagem não sai (outra coisa a usa), o pedido não falha: o agente conta o aviso `image_kept`, a tela diz que o disco não foi devolvido e mostra `bash install/agent.sh`, e cada passada tenta de novo. O volume com o pareamento continua ficando | `remove_whatsapp_image` em `install/agent.sh` |
-| O pareamento que sobra | Antes de registrar a remoção, o painel tenta sair da sessão no WAHA (melhor esforço: com o WAHA fora do ar, a remoção segue). Ao instalar de novo, e em toda consulta com o banco dizendo "desconectado", o painel olha o estado real da sessão no WAHA: se ele retomou um pareamento antigo, a sessão é desfeita, porque o que a pessoa pediu foi desconectar. Consequência: um banco restaurado de antes da conexão também desfaz a sessão viva, e é preciso ler o QR Code de novo | `changeService` e `observe` em `apps/panel/src/server/whatsapp.ts` |
-| Sessão só depois de conectar | Com o serviço de pé, ele não abre sessão sozinho. O painel só cria a sessão no primeiro "Conectar"; enquanto está desconectado, só confere que nenhuma sessão ficou de pé | `apps/panel/src/server/whatsapp.ts` |
-| Teto de memória | `mem_limit: 1280m`, o valor do DeskcommCRM (pico medido lá: 893 MiB). Aqui, parado: 363 MiB; conectado, **não medido** | `deploy/docker-compose.yml` |
-| Consulta do endereço que não derruba o envio | A documentação do motor NOWEB (lida em 11/11/2026) só exige o "store" para listar contatos, conversas e mensagens; não diz que `check-exists` depende dele, e o store não foi ligado (ele guardaria contatos e meses de mensagens do número no disco). Para não depender disso: se o WAHA recusar a rota `check-exists` em si (HTTP 4xx ou 5xx que não seja chave recusada), a mensagem vai para o número em E.164 como ele é, e fica registrado que o endereço não foi conferido (na mensagem do `tool_result`, ou em `notifications.error` do aviso enviado). Resposta fora do contrato e WAHA sem resposta continuam sendo falha | `sendViaWaha` |
-| Chave | `WAHA_API_KEY`, gerada pelo instalador em `deploy/.env`, em **toda** instalação, com ou sem o serviço: é uma linha num arquivo, e assim ligar o serviço pela tela não exige recriar painel, voz e rotinas. O Compose a entrega a painel, voz e rotinas (os três falam com o WAHA: a tela, a ferramenta `send_whatsapp` e a entrega de avisos). O contêiner do WAHA recebe só `sha512:<hash>` | `ensure_waha` em `install/_common.sh` |
-| Quem atualiza | Ganha a chave, e mais nada: nenhuma imagem é baixada e nenhum serviço sobe. Só na instalação que já ligou o WhatsApp a atualização baixa a imagem do WAHA, e antes de qualquer mudança: se não baixar, para sem tocar no banco | `install/update.sh` |
-| Endereço | Constante no código. `baseUrl` só existe para teste. Um `url` gravado no conector `waha` é descartado na leitura, e a rota de configurações não aceita gravar o tipo `waha` | `packages/tools/src/connectors/waha.ts`, `whatsapp.ts` |
-| Conector | Terceiro tipo em `whatsapp.connector`: `{ "type": "waha" }`, sem `url` nem `token`. Entra ao conectar e sai ao desconectar. Com um número conectado, a rota de configurações recusa trocar ou apagar o conector | `apps/panel/src/server/settings.ts` |
-| Escolha do conector | Acontece no clique em "Conectar", com confirmação nomeando o conector que será substituído. Se o QR Code não for lido, o envio fica parado até conectar ou reconfigurar: a tela diz isso antes | `connect` em `apps/panel/src/server/whatsapp.ts` |
-| Envio | Confere que a sessão está `WORKING` (senão falha com o estado no motivo, sem reconectar), pede o endereço canônico ao `check-exists` (número sem WhatsApp é falha antes do envio) e envia | `sendViaWaha` |
-| Webhooks do WAHA | Nenhum. O painel compara o estado do WAHA com o último gravado a cada consulta da tela, e é aí que "conectou" e "caiu" viram aviso. Queda com a tela fechada só aparece na visita seguinte | `record` em `apps/panel/src/server/whatsapp.ts` |
-| Consulta da tela | A cada 5 segundos, só enquanto espera o QR Code ou a leitura, e só com a aba visível. O código vale 20 segundos: intervalo maior deixaria um código vencido na tela por tempo demais | `whatsapp-panel.tsx` |
-| Reconectar | Sessão em `FAILED`: parar, sair e iniciar (o pareamento pode ter sido revogado, e sem sair o QR Code nunca apareceria). Sessão em `STOPPED`: só iniciar, para não jogar fora um pareamento que ainda vale | `connect` |
-| Desconectar | Sair (com a sessão conectada, é o que tira o aparelho de "Dispositivos conectados") e depois parar. Confirmação nomeando o número | `disconnect` |
-| Backup | O volume `waha-sessions` **não** entra. É a credencial viva de um aparelho; uma cópia antiga não volta a valer e ficaria guardada em `backups/`. Depois de restaurar em outro servidor, a tela diz que os dados da conexão não existem mais e pede o QR Code | `install/backup.sh`, guia |
-| Mensagem de teste | Vai para o WhatsApp cadastrado de quem está logado, pelo mesmo caminho do envio do agente. O texto é fixo, no idioma da tela de quem clicou (a tela manda só o idioma; o texto é do servidor) | `sendTest` |
-| Papéis | Todas as rotas do bloco exigem `owner` ou `admin`, inclusive a de leitura, que traz o QR Code | `apps/panel/src/app/api/v1/whatsapp/` |
+| Engine | Use browserless NOWEB. The documentation described GOWS as a future replacement and gave no preferred engine. DeskcommCRM had operational measurements for NOWEB | `deploy/docker-compose.yml` |
+| Image | Pin tag and digest. Compose defaults to amd64. For ARM, set `WAHA_IMAGE` to the corresponding `noweb-arm-*` tag. The kit tests matching versions | `deploy/docker-compose.yml`, `WAHA_IMAGE_ARM64` in `install/_common.sh`, `install/test/17-whatsapp.sh` |
+| On-demand service | Use `profiles: ["whatsapp"]`. A fresh install or update without WhatsApp does not pull or start it. The panel shows its cost and an install button for owners and administrators | `deploy/docker-compose.yml`, `whatsapp-panel.tsx` |
+| Start or stop | The panel stores `whatsapp_sessions.service_wanted`. The agent reads the second Boolean at check-in, pulls and starts `waha` when requested, or stops and removes its container when disabled. Keep the pairing volume. See [0010](0010-atualizar-pela-tela.md) | `converge_whatsapp` in `install/agent.sh`, `agentCheckIn` in `apps/panel/src/server/update.ts` |
+| Host flag | The agent sets `DESKVOICE_WHATSAPP=on` in `deploy/.env`. Kit commands add `--profile whatsapp`. Updates recreate the enabled service and health checks include it | `whatsapp_enabled` and `dc` in `install/_common.sh` |
+| Panel service state | Agent reports `absent`, `running`, or `failed`, with `pull_failed`, `start_failed`, or `remove_failed`. The panel combines the state and request to show absent, preparing, running, failed, or removing. Preparing is inferred before the next running report | `readStored` in `apps/panel/src/server/whatsapp.ts` |
+| Resource check | Require 5 GB free where Docker stores its images: 3.19 GB unpacked, about 0.76 GB compressed layers during download, and 1 GB of headroom for database health. Below it, skip the pull and report `no_disk` with current and required space. If available memory is below 1280 MB, proceed and report `low_memory` | `WAHA_DISK_NEEDED_MB` in `install/_common.sh`, `converge_whatsapp` |
+| Pull failure | Log and retry after 10 minutes to avoid downloading gigabytes every minute | `install/agent.sh` |
+| Slow pull | Hold the agent lock during the pull, with a 10-minute deadline. On timeout, check the panel again so an update can be collected within its 15-minute window. Docker keeps downloaded layers. Timeout leaves the panel preparing, without a failure | `WA_PULL_DEADLINE` in `install/agent.sh` |
+| Agent absent or silent | The panel explains the condition and gives `bash install/agent.sh` for one run | `whatsapp-panel.tsx` |
+| Remove service | Show the button only when there is no connection. Confirm reclaimed memory and disk and ask the operator to check the linked device on the phone. The route rejects an active or pending connection | `changeService` |
+| Image removal | Remove only the pinned `devlikeapro/waha@sha256:…` specified by Compose. If another container uses it, report `image_kept` and retry every run. Do not remove the pairing volume or prune unrelated images | `remove_whatsapp_image` in `install/agent.sh` |
+| Remaining pairing | On removal, the panel makes a best-effort sign-out. After reinstall, if the database says disconnected but WAHA restores a pairing, the panel clears it. Restoring a database from before pairing has the same effect and requires a new QR scan | `changeService` and `observe` in `apps/panel/src/server/whatsapp.ts` |
+| Create the session | An idle service creates no session. Use **Connect** to initialize it. While disconnected, check that no session is running | `apps/panel/src/server/whatsapp.ts` |
+| Memory cap | `mem_limit: 1280m`, from DeskcommCRM's observed 893 MiB peak. This project measured 363 MiB idle and had no connected measurement | `deploy/docker-compose.yml` |
+| Destination lookup fallback | The November 11 NOWEB docs required its store for listing contacts, chats, and messages, and did not state that `check-exists` needed it. Leave the store disabled to avoid retaining contacts and months of messages. If `check-exists` returns a 4xx or 5xx for the route itself other than a rejected key, send to the original E.164 number and record that verification did not occur in `tool_result` or `notifications.error`. Unexpected responses and timeouts still fail | `sendViaWaha` |
+| Key handling | Always generate `WAHA_API_KEY` in `deploy/.env` so on-demand setup need not recreate panel, voice, or routines. Compose delivers it to those services for pairing, tools, and notice delivery. WAHA receives only `sha512:<hash>` | `ensure_waha` in `install/_common.sh` |
+| Upgrading | Generate the key without pulling or starting WAHA when it is off. When enabled, pull its image before changing the installation. Failure leaves the database alone | `install/update.sh` |
+| WAHA address | Fixed in code. `baseUrl` is for tests. Reads discard a saved `url` for a `waha` connector. The generic settings route will not write the `waha` type | `packages/tools/src/connectors/waha.ts`, `whatsapp.ts` |
+| Connector data | A third `whatsapp.connector` option, `{ "type": "waha" }`, with no URL or token. Pairing adds it and disconnect removes it. Settings reject changing or deleting it while a number is connected | `apps/panel/src/server/settings.ts` |
+| Replace an external connector | **Connect** confirms with the name of the connector being replaced. If no one scans the code, sending stays unavailable until pairing or reconfiguration | `connect` in `apps/panel/src/server/whatsapp.ts` |
+| Send a message | Require `WORKING` without attempting reconnect, look up the canonical destination with `check-exists`, and refuse a number without WhatsApp before sending | `sendViaWaha` |
+| WAHA webhooks | None. The panel compares the current and stored states on lookup and issues notices when they change. It sees a disconnect when someone next opens the screen | `record` in `apps/panel/src/server/whatsapp.ts` |
+| QR-code polling | Every 5 seconds while waiting for a code or a scan and only while the tab is visible. The code can expire after 20 seconds | `whatsapp-panel.tsx` |
+| Reconnect | For `FAILED`, stop, sign out, and start so an invalid pairing can get a new code. For `STOPPED`, restart and retain the pairing | `connect` |
+| Disconnect | Sign out to remove the linked device and then stop the session. Name the phone number in the confirmation | `disconnect` |
+| Backup | Leave `waha-sessions` out because it holds live credentials. An old copy in `backups/` would not restore the linked device. On a new server, report missing session data and require QR setup again | `install/backup.sh`, pairing guide |
+| Test message | Send to the signed-in user's saved WhatsApp number through the same path as tool messages. The server chooses fixed text in the language selected by the panel | `sendTest` |
+| Roles | Require `owner` or `admin` for all WhatsApp routes, including QR-code reads | `apps/panel/src/app/api/v1/whatsapp/` |
 
-## Alternativas descartadas
+<a name="alternativas-descartadas"></a>
 
-| Alternativa | Por que não |
+## Alternatives considered
+
+| Alternative | Reason for declining |
 |---|---|
-| Aceitar o endereço do WAHA por variável de ambiente ou por tela | Variável de ambiente que liga recurso não entra (convenção 7); por tela, é a opção B da decisão 2 |
-| Passar a chave pelo `app.env` | O `migrate` também recebe o `app.env` e não fala com o WAHA |
-| Servir o QR Code numa rota de imagem | Uma rota a mais para proteger. A imagem vai em `data:` dentro da resposta de estado, que já exige sessão e papel |
-| O serviço subir em toda instalação | Era o desenho anterior. Dobraria a memória e somaria 3 GB de disco em quem nunca vai usar WhatsApp (medição acima) |
-| Ligar o perfil por variável de ambiente ou por comando no servidor | Configuração de operador tem tela (convenção 7). O comando só aparece como saída para a instalação sem agente |
-| O painel mandar ao agente "suba o serviço X" ou a imagem a usar | Seria o comando que o registro 0010 recusa. Com um booleano, a imagem é sempre a do kit |
-| Ligar o store do NOWEB para garantir o `check-exists` | A documentação não diz que ele é necessário, e ligado ele guarda no disco contatos e meses de mensagens do número, que o DeskVoice não lê. A saída quando a consulta falha é enviar sem ela e registrar |
-| `WHATSAPP_RESTART_ALL_SESSIONS=True`, como no DeskcommCRM | Iniciaria também a sessão que alguém desconectou de propósito |
-| Apagar a sessão no WAHA ao desconectar | Não era preciso: sessão parada e sem pareamento não roda motor nenhum. Uma chamada a menos no cliente |
-| Tipo novo em `call_events` para conectar e cair | Não é evento de chamada. Vira aviso no painel (`notifications`) |
-| Guardar o estado só no WAHA, sem tabela | O painel não teria como perceber a mudança para avisar, nem dizer "desde quando" |
+| Set a WAHA address through the environment or panel | Environment flags cannot be required for operator settings. Panel configuration is option B above |
+| Put the key in `app.env` | `migrate` reads that file without needing WAHA |
+| Serve the QR code through a dedicated image route | Adds another authorization surface. Use `data:` inside the already protected status response |
+| Start WAHA on every installation | Consumes about double the idle memory and adds 3 GB of disk on an installation that may never use it |
+| Enable the Compose profile manually | The operator uses the panel. The host command is a recovery path when the agent is unavailable |
+| Ask the agent to start an arbitrary service or image | Would give the panel a choice of commands. The pinned service has a dedicated Boolean, as described in 0010 |
+| Enable the NOWEB store to support `check-exists` | Docs did not confirm the requirement, and the store retains contacts and months of messages the system does not use |
+| Use `WHATSAPP_RESTART_ALL_SESSIONS=True` | Restarts sessions the operator deliberately stopped |
+| Delete the WAHA session on disconnect | An unpaired stopped session uses no engine. Deleting it would add an unnecessary request |
+| Add connection changes to `call_events` | Status changes are not tied to calls. Use panel notifications |
+| Store state only in WAHA | The panel could not identify status changes or when the connection started |
 
-## Consequências
+<a name="consequências"></a>
 
-- Quem instala o serviço passa a rodar mais um contêiner e a baixar uma imagem de outro registro (Docker Hub): cerca de 360 MB de memória parado e 3,2 GB de disco. Nessas instalações, e só nelas, uma falha desse registro pode impedir uma atualização, que para antes de mexer em qualquer coisa. Quem não instala não muda nada.
-- A resposta da rota do agente passa de um para dois booleanos, e o agente ganha duas ações (subir e remover o `waha`). O que isso permite a um painel comprometido está em `SECURITY.md` e no registro 0010.
-- Instalar e remover dependem do agente. Sem systemd e sem cron não há agente agendado; a tela diz e mostra o comando.
-- O DeskVoice passa a depender, para o WhatsApp, de um cliente não oficial. O número pode ser bloqueado. Está dito na tela, no guia e em `SECURITY.md`.
-- Painel, voz e rotinas passam a ter uma chave que comanda o número conectado. O que um processo comprometido alcança com ela está em `SECURITY.md`.
-- A prova real ainda não existe. Antes de cortar a versão: instalar o serviço pela tela numa VPS (o agente de verdade baixando e subindo), medir a memória com um número conectado, ler um QR Code e enviar a mensagem de teste.
+## Consequences
+
+- Enabling WAHA adds a container and a Docker Hub image. The measured cost was about 360 MB idle
+  memory and 3.2 GB disk. A registry failure can block an update for installations with WAHA
+  enabled. The updater stops before making changes.
+- The update agent response gained a second Boolean and the ability to start or remove `waha`.
+  See [0010](0010-atualizar-pela-tela.md) and [the security policy](../../SECURITY.md) for boundaries.
+- With neither systemd nor cron, the service can be managed by invoking the agent manually.
+  The panel gives the command if it cannot reach the scheduled agent.
+- The unofficial WhatsApp client may lead to account restrictions or a ban. The panel, guide,
+  and security policy explain this risk.
+- Panel, voice, and routines now have a key that controls the paired number. See the security
+  policy for the consequences of a compromised process.
+- Before releasing this design, the project still needed to install WAHA through the real VPS
+  agent, measure memory with a paired number, scan a QR code, and send a test message.

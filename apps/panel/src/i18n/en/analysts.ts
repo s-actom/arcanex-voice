@@ -1,6 +1,4 @@
-import type { AnalystsDictionary } from "../pt-BR/analysts";
-
-const analysts: AnalystsDictionary = {
+const analysts = {
   menu: "Analysts",
   title: "Live analysts",
   lead: "An analyst reads the conversation while it happens, gives its temperature and recognizes the objections you register. When it recognizes one, the agent receives the guidance you wrote for it, without the caller noticing. There is no analyst by default: you turn it on in each agent, in the Analyst field.",
@@ -59,3 +57,4 @@ const analysts: AnalystsDictionary = {
 };
 
 export default analysts;
+export type AnalystsDictionary = typeof analysts;

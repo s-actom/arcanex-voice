@@ -1,29 +1,29 @@
 #!/usr/bin/env bash
-# A regra da cadeia DOCKER-USER: é ela que decide o que entra numa porta que o Docker publica.
-# Nem o ufw nem o firewalld filtram essas portas — medido de fora, ver docs/fundacao/ufw-e-docker.md.
+# Manage DOCKER-USER rules for ports published by Docker. See docs/fundacao/ufw-e-docker.md
+# for the external checks of ufw and firewalld behavior.
 #
-#   bash install/docker-user.sh apply 5060/udp        fecha a porta 5060/udp e deixa a regra de pé
+#   bash install/docker-user.sh apply 5060/udp        block 5060/udp and persist the rule
 #   bash install/docker-user.sh apply 5060/udp 10000:10200/udp
-#   bash install/docker-user.sh apply                 tira as regras e a persistência, sem fechar nada
-#   bash install/docker-user.sh show                  lista as regras da DOCKER-USER, e avisa das antigas com --dport
-#   --dry-run                                         mostra o que faria, sem alterar nada
+#   bash install/docker-user.sh apply                 remove this kit's rules and persistence
+#   bash install/docker-user.sh show                  list the rules and report legacy --dport rules
+#   --dry-run                                         show what would change
 #
-# A forma da porta é a mesma do ufw: `porta` ou `min:max`, seguida de `/tcp` ou `/udp`.
+# Specify a port or min:max followed by /tcp or /udp, as in ufw.
 #
-# Duas coisas que a regra criada à mão não tem, e esta tem (medido em 15/11/2026, issue #142):
-#   - ela volta sozinha depois de reiniciar a máquina: a cadeia DOCKER-USER nasce vazia no boot, e
-#     um serviço do systemd (deskvoice-docker-user.service) roda depois do Docker e a recria;
-#     o mesmo serviço roda de novo a cada reinício do Docker (PartOf). Se esse reinício esvazia a
-#     cadeia depende do Docker (o 29.9.3 não esvaziou, medido em 18/11/2026): nos dois casos, o
-#     serviço só repõe o que falta;
-#   - rodar duas vezes não duplica nada: cada porta tem uma regra só, conferida antes de inserir.
+# Verified on November 15, 2026 in issue #142:
+#   - DOCKER-USER starts empty at boot. deskvoice-docker-user.service restores missing
+#     rules after Docker starts and each time it restarts (PartOf). Docker version
+#     29.9.3 retained the rules after a restart on November 18, 2026.
+#   - Rerunning the command checks for existing rules before adding them.
 #
-# Fechar 5060/udp deixa a telefonia muda: quem fecha a porta é quem sabe de onde vêm as ligações
-# (o provedor SIP). Por isso nada aqui é automático no instalador sem a variável
-# DESKVOICE_DOCKER_USER_DROP, e nada é fechado por padrão.
+# Blocking 5060/udp can prevent inbound SIP calls. Check how your SIP provider delivers calls.
+# The installer only applies rules when DESKVOICE_DOCKER_USER_DROP is set.
 #
-# IPv6 fica de fora de propósito: nenhuma sonda externa do projeto usou IPv6 até hoje, e o script
-# não fecha o que não foi medido (issue #142).
+# The project has not tested external IPv6 traffic, so these rules do not cover IPv6.
+#
+#
+#
+#
 source "$(dirname "${BASH_SOURCE[0]}")/_common.sh"
 
 DRY_RUN_RULE=0
@@ -32,10 +32,10 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --dry-run) DRY_RUN_RULE=1 ;;
     -h|--help) sed -n '2,26p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
-    apply|show) [ -z "$VERB" ] || die "Só um comando por vez: recebi '$1' depois de '$VERB'." "Rode: bash install/docker-user.sh --help"
+    apply|show) [ -z "$VERB" ] || die "Use one command at a time. Found '$1' after '$VERB'." "Run bash install/docker-user.sh --help."
                 VERB="$1" ;;
-    -*) die "Não conheço a opção $1." "Veja as opções com: bash install/docker-user.sh --help" ;;
-    *) [ -n "$VERB" ] || die "Falta o comando antes das portas ('$1')." "Rode: bash install/docker-user.sh apply $1"
+    -*) die "Unknown option: $1." "Run bash install/docker-user.sh --help to see available options." ;;
+    *) [ -n "$VERB" ] || die "A command must come before the ports ('$1')." "Run bash install/docker-user.sh apply $1."
        SPECS="$SPECS $1" ;;
   esac
   shift
@@ -47,14 +47,14 @@ UNIT_NAME="deskvoice-docker-user"
 UNIT_FILE="$DOCKER_USER_UNIT_FILE"
 
 for spec in $SPECS; do
-  docker_user_spec_valid "$spec" || die "A porta '$spec' não vale." "Use a forma do ufw: 5060/udp, ou uma faixa 10000:10200/udp."
+  docker_user_spec_valid "$spec" || die "Invalid port '$spec'." "Use the ufw format, for example 5060/udp or 10000:10200/udp."
 done
 
 ipt() { $SUDO iptables -w 5 "$@"; }
 # As duas conferências usam o mesmo privilégio da escrita: sem root, o iptables recusa até ler a
 # cadeia, e no Debian ele mora em /usr/sbin, que só entra no PATH pelo sudo.
-$SUDO sh -c 'command -v iptables' >/dev/null 2>&1 || die "Não achei o comando iptables nesta máquina." "Instale o pacote do iptables (no AlmaLinux: $SUDO dnf install -y iptables) e rode de novo."
-ipt -S DOCKER-USER >/dev/null 2>&1 || die "A cadeia DOCKER-USER não existe nesta máquina: quem a cria é o Docker, quando sobe." "Ligue o Docker e rode de novo: $SUDO systemctl start docker"
+$SUDO sh -c 'command -v iptables' >/dev/null 2>&1 || die "Could not find iptables on this machine." "Install iptables (on AlmaLinux, run $SUDO dnf install -y iptables) and try again."
+ipt -S DOCKER-USER >/dev/null 2>&1 || die "The DOCKER-USER chain is missing. Docker creates it at startup." "Start Docker with $SUDO systemctl start docker, then try again."
 
 # Uma porta tem uma regra por família de ponte do Docker (docker0 e as br-* das redes do Compose),
 # em RULE: a que barra o que é roteado para dentro da ponte (-o). O que chega de fora a um contêiner,
@@ -64,13 +64,13 @@ ipt -S DOCKER-USER >/dev/null 2>&1 || die "A cadeia DOCKER-USER não existe nest
 # dela volta na direção REPLY: nenhuma das duas casa (fechar 5061/tcp não corta o SIP-TLS do Asterisk
 # para a operadora). O tráfego entre contêineres da mesma rede não é roteado, é passado de porta a
 # porta da ponte, e o ! --physdev-is-bridged o deixa de fora. O que fica sem cobertura é uma ponte do
-# Docker com nome escolhido à mão (fora de docker* e br-*); a do Compose do DeskVoice não escolhe nome.
+# Docker com nome escolhido à mão (fora de docker* e br-*); a do Compose do Arcanex Voice não escolhe nome.
 # Com o userland-proxy desligado, a conexão de um contêiner ao IP público desta máquina na porta
 # fechada (hairpin) também é barrada: falha fechada, não abre entrada (não medido).
 # O -m physdev carrega o br_netfilter (xt_physdev, também pelo iptables-nft), se ele ainda não
 # estiver carregado, com bridge-nf-call-iptables=1, e o apply sem portas não o descarrega (medido em
 # 18/11/2026): o tráfego de ponte de todos os contêineres passa a atravessar a FORWARD e o conntrack
-# até o reboot, e o serviço o carrega de novo no boot. Numa VPS só do DeskVoice a checagem de saúde
+# até o reboot, e o serviço o carrega de novo no boot. Numa VPS só do Arcanex Voice a checagem de saúde
 # ficou igual com ele (medido). Numa máquina com outra ponte que não é do Docker (libvirt, LXD), o
 # tráfego entre as máquinas dela passa a cair na política da FORWARD, que o Docker deixa em DROP, e
 # pode parar (não medido). O physdev fica porque, sem ele, com o módulo carregado, a regra barraria o
@@ -113,10 +113,10 @@ swap_legacy() {  # swap_legacy <spec> <porquê> <regra...>: a forma antiga sai, 
   local spec="$1" why="$2"; shift 2
   ipt -C DOCKER-USER "$@" >/dev/null 2>&1 || return 0
   if [ "$DRY_RUN_RULE" = 1 ]; then
-    info "[simulação] faria: trocar a regra antiga de $spec ($*) pela nova"
+    info "[dry run] would: replace the legacy rule for $spec ($*)"
   else
     delete_all "$@"
-    warn "Troquei a regra antiga de $spec ($*) pela nova. $why"
+    warn "Replaced the legacy rule for $spec ($*). $why"
   fi
 }
 apply_rule() {  # apply_rule <spec>: fecha a porta, uma regra por ponte
@@ -125,43 +125,43 @@ apply_rule() {  # apply_rule <spec>: fecha a porta, uma regra por ponte
     rule_args "$1" "$bridge"
     ipt -C DOCKER-USER "${RULE[@]}" >/dev/null 2>&1 && continue
     missing=1
-    if [ "$DRY_RUN_RULE" = 1 ]; then info "[simulação] faria: $SUDO iptables -I DOCKER-USER 1 ${RULE[*]}"
-    else ipt -I DOCKER-USER 1 "${RULE[@]}" >/dev/null || die "Não consegui escrever a regra de $1 na cadeia DOCKER-USER." "Rode à mão: $SUDO iptables -I DOCKER-USER 1 ${RULE[*]}"; fi
+    if [ "$DRY_RUN_RULE" = 1 ]; then info "[dry run] would: $SUDO iptables -I DOCKER-USER 1 ${RULE[*]}"
+    else ipt -I DOCKER-USER 1 "${RULE[@]}" >/dev/null || die "Could not add the DOCKER-USER rule for $1." "Run manually: $SUDO iptables -I DOCKER-USER 1 ${RULE[*]}"; fi
   done
-  if [ "$missing" = 0 ]; then dim "já estava fechada: $1"
-  elif [ "$DRY_RUN_RULE" != 1 ]; then ok "porta fechada: $1"; fi
+  if [ "$missing" = 0 ]; then dim "Already blocked: $1"
+  elif [ "$DRY_RUN_RULE" != 1 ]; then ok "Port blocked: $1"; fi
   # A forma antiga sai depois de a nova estar escrita: a porta não fica aberta entre as duas. Ela
   # pode ter sido escrita à mão (a documentação ensinava essa), e a nova não barra tudo o que ela
   # barrava: por isso a troca é dita, nunca calada. São duas formas antigas, e as duas convivem com
   # a nova em vez de substituí-la: a de 15/11 (sem as interfaces) e a que a documentação de então
   # ensinava (--dport, sem conntrack), que ainda barra a mídia de retorno — ver rule_args.
-  swap_legacy "$1" "A antiga também barrava a conexão que um contêiner abre para fora com destino a essa porta e o tráfego entre contêineres da mesma rede; a nova só barra o que é roteado para dentro de uma ponte do Docker (docker0, br-*)." "${LEGACY[@]}"
-  swap_legacy "$1" "A antiga, sem conntrack, barrava todo UDP de entrada na porta, inclusive a resposta de áudio de uma ligação que o Asterisk abriu: convivendo com a nova, ela anulava o --ctdir ORIGINAL (o primeiro pacote caía na nova, os seguintes nela) e a voz chegava só de um lado." "${LEGACY_DPORT[@]}"
+  swap_legacy "$1" "The old rule also blocked outbound traffic from containers to that port and traffic between containers on the same network. The new rule only blocks traffic routed into a Docker bridge (docker0, br-*)." "${LEGACY[@]}"
+  swap_legacy "$1" "The old rule omitted conntrack, so it blocked every incoming UDP packet on the port, including return audio for calls placed by Asterisk. It could still catch packets after --ctdir ORIGINAL let them through, causing one-way audio." "${LEGACY_DPORT[@]}"
 }
 
 remove_unit() {
   [ -f "$UNIT_FILE" ] || return 0
-  if [ "$DRY_RUN_RULE" = 1 ]; then info "[simulação] faria: desligar e parar $UNIT_NAME.service e apagar $UNIT_FILE"; return 0; fi
+  if [ "$DRY_RUN_RULE" = 1 ]; then info "[dry run] would: disable and stop $UNIT_NAME.service and remove $UNIT_FILE"; return 0; fi
   # Desligar e parar antes de apagar: depois do rm, a unidade ficaria na memória do systemd como
   # "active (exited)", com o arquivo não encontrado, até o próximo boot.
   if have systemctl; then $SUDO systemctl disable --now "$UNIT_NAME.service" >/dev/null 2>&1 || true; fi
-  $SUDO rm -f "$UNIT_FILE" || die "Não consegui apagar $UNIT_FILE." "Rode à mão: $SUDO rm -f $UNIT_FILE"
+  $SUDO rm -f "$UNIT_FILE" || die "Could not remove $UNIT_FILE." "Run manually: $SUDO rm -f $UNIT_FILE"
   if have systemctl; then $SUDO systemctl daemon-reload >/dev/null 2>&1 || true; fi
 }
 
 install_unit() {  # install_unit <portas...>: o serviço que repõe a regra depois do boot e do Docker
   if [ $# -eq 0 ]; then remove_unit; return 0; fi
   if [ "$DRY_RUN_RULE" = 1 ]; then
-    info "[simulação] faria: gravar $UNIT_FILE com 'apply $*' e ligá-lo agora e no boot (systemctl enable --now)"
+    info "[dry run] would: write $UNIT_FILE with 'apply $*' and enable it now and at boot (systemctl enable --now)"
     return 0
   fi
   if ! { have systemctl && [ -d "$SYSTEMD_RUN_DIR" ]; }; then
-    warn "Esta máquina não tem systemd: a regra vale até o próximo reinício, e o comando para repor é: bash $KIT_DIR/docker-user.sh apply $*"
+    warn "systemd is unavailable. The rule lasts until the next reboot. Restore it with bash $KIT_DIR/docker-user.sh apply $*"
     return 0
   fi
   # O caminho entra num arquivo de unidade, sem aspas.
   case "$KIT_DIR" in *[!A-Za-z0-9_./-]*)
-    warn "O caminho desta instalação ($KIT_DIR) tem espaço ou caractere especial, e a regra não foi agendada: depois de reiniciar, reponha com bash $KIT_DIR/docker-user.sh apply $*"
+    warn "The path $KIT_DIR contains a space or special character. The rule was not scheduled. After reboot, restore it with bash $KIT_DIR/docker-user.sh apply $*"
     return 0 ;;
   esac
   local tmp
@@ -169,7 +169,7 @@ install_unit() {  # install_unit <portas...>: o serviço que repõe a regra depo
   DOCKER_USER_SCRIPT="$KIT_DIR/docker-user.sh" DOCKER_USER_PORTS="$*" TEMPLATE_VARS="DOCKER_USER_SCRIPT DOCKER_USER_PORTS" \
     render_template "$KIT_DIR/$UNIT_NAME.service.tmpl" "$tmp"
   if ! cmp -s "$tmp" "$UNIT_FILE"; then
-    root_install "$tmp" "$UNIT_FILE" || { rm -f "$tmp"; warn "Não consegui gravar $UNIT_FILE (precisa de administrador): a regra vale até o próximo reinício. Rode uma vez: $SUDO bash $KIT_DIR/docker-user.sh apply $*"; return 0; }
+    root_install "$tmp" "$UNIT_FILE" || { rm -f "$tmp"; warn "Could not write $UNIT_FILE without administrator privileges. The rule lasts until the next reboot. Run once: $SUDO bash $KIT_DIR/docker-user.sh apply $*"; return 0; }
     root_systemctl daemon-reload >/dev/null 2>&1 || true
   fi
   rm -f "$tmp"
@@ -179,8 +179,8 @@ install_unit() {  # install_unit <portas...>: o serviço que repõe a regra depo
   # prazo), travando o boot. Com ele, o pedido entra na fila do systemd e o script segue.
   # A corrida do serviço rodando enquanto este apply termina é benigna: todas as regras já estão
   # escritas, e ele só confere ("já estava fechada").
-  root_systemctl enable --now --no-block "$UNIT_NAME.service" >/dev/null 2>&1 || { warn "Gravei $UNIT_FILE, mas não consegui ligá-lo. Rode uma vez: $SUDO systemctl enable --now $UNIT_NAME.service"; return 0; }
-  ok "regra reposta no boot e ao reiniciar o Docker ($UNIT_NAME.service)"
+  root_systemctl enable --now --no-block "$UNIT_NAME.service" >/dev/null 2>&1 || { warn "Saved $UNIT_FILE but could not enable it. Run once: $SUDO systemctl enable --now $UNIT_NAME.service"; return 0; }
+  ok "$UNIT_NAME.service restores the rule at boot and after Docker restarts"
 }
 
 case "$VERB" in
@@ -191,18 +191,18 @@ case "$VERB" in
     old_rules="$(dport_rules)"
     if [ -n "$old_rules" ]; then
       printf '%s\n' "$old_rules" | sed 's/^-A DOCKER-USER //' | sed 's/^/  /'
-      warn "A cadeia tem regra antiga com --dport (acima). Ela barra todo pacote de entrada na porta, inclusive a resposta de áudio de uma ligação que o Asterisk abriu: a ligação completa, mas a voz pode chegar só de um lado, ou não chegar."
-      info "O apply troca pela nova a regra sem interface (-p udp -m udp --dport <porta> -j DROP): bash install/docker-user.sh apply <portas>"
-      info "A que tem interface ou outro filtro (como -i eth0) ele não reconhece: tire à mão, uma por uma, com ${SUDO:+$SUDO }iptables -D DOCKER-USER <a regra como aparece acima>"
+      warn "The DOCKER-USER chain contains a legacy --dport rule shown above. It blocks every incoming packet on that port, including return audio for calls placed by Asterisk, so calls can connect with one-way audio or no audio."
+      info "To replace the rule without an interface (-p udp -m udp --dport <port> -j DROP), run bash install/docker-user.sh apply <ports>"
+      info "Remove legacy rules with an interface or other filter (such as -i eth0) individually with ${SUDO:+$SUDO }iptables -D DOCKER-USER <rule as shown above>"
     fi
-    if [ -f "$UNIT_FILE" ]; then info "no boot, o serviço repõe: $(docker_user_unit_specs)"; fi
+    if [ -f "$UNIT_FILE" ]; then info "At boot the service restores: $(docker_user_unit_specs)"; fi
     ;;
   apply)
     # As portas de antes que saíram da lista perdem a regra: o serviço passa a ser a lista nova.
     for old in $(docker_user_unit_specs); do
       case " $SPECS " in *" $old "*) continue ;; esac
-      if [ "$DRY_RUN_RULE" = 1 ]; then info "[simulação] faria: reabrir $old (saiu da lista)"
-      else remove_rule "$old"; ok "porta reaberta: $old (saiu da lista)"; fi
+      if [ "$DRY_RUN_RULE" = 1 ]; then info "[dry run] would: reopen $old because it is no longer listed"
+      else remove_rule "$old"; ok "Port reopened: $old is no longer listed"; fi
     done
     for spec in $SPECS; do apply_rule "$spec"; done
     # shellcheck disable=SC2086  # cada porta é um argumento: a lista é separada por espaço de propósito
@@ -214,5 +214,5 @@ esac
 # A conferência é a mesma que o teste usa: as regras de cada porta estão lá.
 for spec in $SPECS; do for bridge in $BRIDGES; do
   rule_args "$spec" "$bridge"
-  ipt -C DOCKER-USER "${RULE[@]}" >/dev/null 2>&1 || die "Escrevi a regra de $spec, mas ela não está na cadeia DOCKER-USER." "Rode de novo e, se repetir, veja: $SUDO iptables -S DOCKER-USER"
+  ipt -C DOCKER-USER "${RULE[@]}" >/dev/null 2>&1 || die "The new rule for $spec is missing from DOCKER-USER." "Try again. If it persists, run $SUDO iptables -S DOCKER-USER."
 done; done

@@ -89,7 +89,7 @@ describe("conjunto", () => {
 
   it("recusa termo que não está na frase e caso desconhecido", () => {
     const frase = { id: "a", texto: "Aqui é o Rafael", casos: ["nomes"], termos: ["Melgaço"], numeros: [] };
-    expect(() => conferirConjunto({ versao: 1, idioma: "pt-BR", frases: [frase] })).toThrow(/não está escrito/);
+    expect(() => conferirConjunto({ versao: 1, idioma: "pt-BR", frases: [frase] })).toThrow(/is absent/);
     expect(() => conferirConjunto({ versao: 1, idioma: "pt-BR", frases: [{ ...frase, termos: [], casos: ["fala-atipica"] }] })).toThrow(/casos/);
   });
 });

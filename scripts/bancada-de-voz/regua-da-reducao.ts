@@ -52,7 +52,7 @@ function energia(valores: ArrayLike<number>, inicio: number, fim: number): numbe
 export function escalarAoPico(voz: ArrayLike<number>, picoDb: number): Float64Array {
   let pico = 0;
   for (let i = 0; i < voz.length; i++) pico = Math.max(pico, Math.abs(voz[i] ?? 0));
-  if (pico === 0) throw new Error("voz sem energia");
+  if (pico === 0) throw new Error("speech audio has no energy");
   const ganho = (32767 * 10 ** (picoDb / 20)) / pico;
   return Float64Array.from({ length: voz.length }, (_, i) => (voz[i] ?? 0) * ganho);
 }
@@ -86,7 +86,7 @@ export function razaoDeEnergiaDb(entrada: ArrayLike<number>, saida: ArrayLike<nu
     eEntrada += energia(entrada, t.inicio, t.fim);
     eSaida += energia(saida, t.inicio + atraso, t.fim + atraso);
   }
-  if (eEntrada === 0) throw new Error("trecho sem energia na entrada");
+  if (eEntrada === 0) throw new Error("input segment has no audio energy");
   return eSaida === 0 ? Number.POSITIVE_INFINITY : 10 * Math.log10(eEntrada / eSaida);
 }
 
@@ -138,7 +138,7 @@ function quadrosDoTrecho(fala: Trecho, taxaHz: number): Trecho[] {
 export function quadrosMaisFracos(voz: ArrayLike<number>, fala: Trecho, taxaHz: number): Trecho[] {
   const comEnergia = quadrosDoTrecho(fala, taxaHz).map((q) => ({ q, e: energia(voz, q.inicio, q.fim) }));
   const maisForte = Math.max(0, ...comEnergia.map((x) => x.e));
-  if (maisForte === 0) throw new Error("voz sem energia nos quadros da fala");
+  if (maisForte === 0) throw new Error("speech frames contain no audio energy");
   const piso = maisForte * 10 ** (-QUADRO_COM_FALA_DB / 10);
   const comFala = comEnergia.filter((x) => x.e > 0 && x.e >= piso).sort((a, b) => a.e - b.e);
   return comFala.slice(0, Math.max(1, Math.ceil(comFala.length * PARTE_MAIS_FRACA))).map((x) => x.q);
@@ -156,7 +156,7 @@ export function perdaPorQuadroDb(
   quadros: readonly Trecho[],
   atraso: number,
 ): { mediaDb: number; porQuadroDb: number[]; calados: number; semCaladosDb: number } {
-  if (quadros.length === 0) throw new Error("nenhum quadro para medir");
+  if (quadros.length === 0) throw new Error("no frames to measure");
   const porQuadroDb = quadros.map((q) => razaoDeEnergiaDb(referencia, saida, [q], atraso));
   const falam = porQuadroDb.filter((p) => p !== Number.POSITIVE_INFINITY);
   return {
@@ -214,7 +214,7 @@ export async function medirSobRuido(
   atraso: number,
   filtro: (entrada: Float64Array) => ArrayLike<number> | Promise<ArrayLike<number>>,
 ): Promise<{ mediaDb: number; calados: number; semCaladosDb: number }> {
-  if (ruidoNoNivel.length < vozNoNivel.length) throw new Error("o ruído precisa cobrir a voz inteira");
+  if (ruidoNoNivel.length < vozNoNivel.length) throw new Error("noise audio must cover the full speech segment");
   const comRuido = Float64Array.from({ length: vozNoNivel.length }, (_, i) => (vozNoNivel[i] ?? 0) + (ruidoNoNivel[i] ?? 0));
   const comRuidoInvertido = Float64Array.from({ length: vozNoNivel.length }, (_, i) => (vozNoNivel[i] ?? 0) - (ruidoNoNivel[i] ?? 0));
   const saida = await filtro(comRuido);
@@ -226,7 +226,7 @@ export async function medirSobRuido(
 
 /** Média e p99 (posição mais próxima) de uma lista de tempos. */
 export function mediaEP99(valores: readonly number[]): { media: number; p99: number } {
-  if (valores.length === 0) throw new Error("nenhum valor");
+  if (valores.length === 0) throw new Error("no values to measure");
   const ordenados = [...valores].sort((a, b) => a - b);
   const p99 = ordenados[Math.min(ordenados.length - 1, Math.ceil(0.99 * ordenados.length) - 1)] ?? 0;
   return { media: valores.reduce((a, b) => a + b, 0) / valores.length, p99 };

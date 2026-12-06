@@ -132,7 +132,7 @@ describe("prepareFixedSpeech", () => {
     });
   });
 
-  it("a organização é obrigatória", async () => {
+  it("the organization is required", async () => {
     const { synth, calls } = counting();
     await expect(prepareFixedSpeech(synth, "", { voiceId: "v1", language: "pt-BR" }, FAREWELL, "k", { cache: new FixedSpeechCache() })).rejects.toBeInstanceOf(TypeError);
     expect(calls).toHaveLength(0);

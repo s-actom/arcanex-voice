@@ -1,74 +1,74 @@
 name: Bug
-description: Algo quebrou ou não funciona como documentado
+description: Something broke or does not work as documented
 labels: ["bug"]
 body:
   - type: markdown
     attributes:
       value: |
-        Obrigado por relatar. Para **falha de segurança**, não abra issue: use o [relato privado](https://github.com/DeskLabs-OpenSource/DeskVoice/security/advisories/new).
-        Antes de colar qualquer coisa, tire números de telefone reais, senhas de tronco e chaves de IA.
+        Report **security vulnerabilities** through the [private report form](https://github.com/s-actom/arcanex-voice/security/advisories/new).
+        Remove real phone numbers, SIP trunk passwords, and AI provider keys before sharing.
   - type: textarea
     id: what-happened
     attributes:
-      label: O que aconteceu, e o que você esperava
-      placeholder: Liguei para a linha, o agente atendeu e ficou mudo depois da saudação. Esperava que ele respondesse.
+      label: What happened and what did you expect?
+      placeholder: I called the number and heard the agent greet me. I expected it to answer my question, but I heard silence.
     validations:
       required: true
   - type: textarea
     id: steps
     attributes:
-      label: Passos para reproduzir
+      label: Steps to reproduce
       placeholder: |
-        1. Agente X com a ferramenta Y ligada
-        2. Ligar para o número da linha
-        3. Dizer "..."
+        1. Enable tool Y for agent X
+        2. Call the phone number
+        3. Say "..."
     validations:
       required: true
   - type: input
     id: version
     attributes:
-      label: Versão do DeskVoice
-      description: Aparece no rodapé do painel. Se instalou do código, o resultado de `git rev-parse --short HEAD`.
+      label: Arcanex Voice version
+      description: Check the dashboard footer. If you installed from source, use the output of `git rev-parse --short HEAD`.
       placeholder: 0.1.0
     validations:
       required: true
   - type: dropdown
     id: install
     attributes:
-      label: Como instalou
+      label: How did you install Arcanex Voice?
       options:
-        - install.sh numa VPS
-        - Docker Compose à mão
-        - Do código, para desenvolver
-        - Outro (conte abaixo)
+        - install.sh on a VPS
+        - Docker Compose manually
+        - From source for development
+        - Other (describe below)
     validations:
       required: true
   - type: dropdown
     id: engine
     attributes:
-      label: Motor de voz
+      label: Voice engine
       options:
         - Gemini Live
         - OpenAI Realtime
-        - Simulado
-        - Outro (conte abaixo)
-        - Não se aplica
+        - Simulated
+        - Other (describe below)
+        - Not applicable
     validations:
       required: true
   - type: input
     id: trunk
     attributes:
-      label: Tronco
-      description: Operadora ou provedor SIP e o modo de autenticação (registro ou IP). Sem usuário nem senha.
-      placeholder: Operadora X, por registro
+      label: SIP trunk
+      description: Carrier or SIP provider and authentication mode (registration or IP). Omit the username and password.
+      placeholder: Carrier X, registration
   - type: textarea
     id: healthcheck
     attributes:
-      label: Saída do install/healthcheck.sh
-      description: Rode `bash install/healthcheck.sh` na VPS e cole a saída inteira. Ela separa painel, banco, Asterisk, tronco e motor de voz.
+      label: Output from install/healthcheck.sh
+      description: Run `bash install/healthcheck.sh` on the VPS and paste the full output. It checks the dashboard, database, Asterisk, SIP trunk, and voice engine separately.
       render: shell
   - type: textarea
     id: extra
     attributes:
-      label: Mais contexto
-      description: Linha do tempo da chamada (tela Chamadas), captura de tela, sistema operacional da VPS.
+      label: Additional context
+      description: Call timeline (Calls page), screenshots, or the VPS operating system.

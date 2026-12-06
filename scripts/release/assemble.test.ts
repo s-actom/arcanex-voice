@@ -26,13 +26,13 @@ describe("assembleSection", () => {
     expect(section).toBe(
       [
         "## [0.2.0] - 2026-11-10",
-        "### Requer atenção",
+        "### Action required",
         "- **Porta nova** Libere a 9093.\n  Depois reinicie.",
-        "### Adicionado",
+        "### Added",
         "- **Transferência** Corpo. Crédito: @maria.",
-        "### Alterado",
+        "### Changed",
         "- **Porta nova** Mudou.\n  Crédito: @joao.",
-        "### Corrigido",
+        "### Fixed",
         "- **Conserto** Corpo. Crédito: @maria.",
       ].join("\n\n"),
     );
@@ -40,16 +40,16 @@ describe("assembleSection", () => {
 
   it("omite seção vazia e o aviso quando ninguém pede ação", () => {
     const section = assembleSection([fragment({})], "0.1.1", "2026-11-10");
-    expect(section).toBe("## [0.1.1] - 2026-11-10\n\n### Corrigido\n\n- **Título** Corpo. Crédito: @maria.");
+    expect(section).toBe("## [0.1.1] - 2026-11-10\n\n### Fixed\n\n- **Título** Corpo. Crédito: @maria.");
   });
 
   it("recusa montar seção sem fragmento", () => {
-    expect(() => assembleSection([], "0.1.0", "2026-11-10")).toThrow(/nenhum fragmento/);
+    expect(() => assembleSection([], "0.1.0", "2026-11-10")).toThrow(/no fragments/);
   });
 });
 
 describe("applyToChangelog", () => {
-  const section = "## [0.2.0] - 2026-11-10\n\n### Corrigido\n\n- **T** C.";
+  const section = "## [0.2.0] - 2026-11-10\n\n### Fixed\n\n- **T** C.";
 
   it("cria o arquivo na primeira versão", () => {
     const changelog = applyToChangelog("", section);
@@ -59,8 +59,8 @@ describe("applyToChangelog", () => {
   });
 
   it("insere acima da versão anterior e preserva o cabeçalho", () => {
-    const before = "# Changelog\n\nIntrodução.\n\n## [0.1.0] - 2026-10-01\n\n### Adicionado\n\n- **Antiga** X.\n";
-    expect(applyToChangelog(before, section)).toBe(`# Changelog\n\nIntrodução.\n\n${section}\n\n## [0.1.0] - 2026-10-01\n\n### Adicionado\n\n- **Antiga** X.\n`);
+    const before = "# Changelog\n\nIntrodução.\n\n## [0.1.0] - 2026-10-01\n\n### Added\n\n- **Antiga** X.\n";
+    expect(applyToChangelog(before, section)).toBe(`# Changelog\n\nIntrodução.\n\n${section}\n\n## [0.1.0] - 2026-10-01\n\n### Added\n\n- **Antiga** X.\n`);
   });
 
   it("não interpreta `$&` do texto como padrão de substituição", () => {
@@ -69,7 +69,7 @@ describe("applyToChangelog", () => {
 });
 
 describe("latestVersion e extractSection", () => {
-  const changelog = "# Changelog\n\n## [0.2.0] - 2026-11-10\n\n### Corrigido\n\n- **Nova** N.\n\n## [0.1.0] - 2026-10-01\n\n- **Antiga** X.\n";
+  const changelog = "# Changelog\n\n## [0.2.0] - 2026-11-10\n\n### Fixed\n\n- **Nova** N.\n\n## [0.1.0] - 2026-10-01\n\n- **Antiga** X.\n";
 
   it("acha a versão mais nova, ou null sem versão", () => {
     expect(latestVersion(changelog)).toBe("0.2.0");
@@ -77,7 +77,7 @@ describe("latestVersion e extractSection", () => {
   });
 
   it("extrai só o texto da versão pedida", () => {
-    expect(extractSection(changelog, "0.2.0")).toBe("### Corrigido\n\n- **Nova** N.");
+    expect(extractSection(changelog, "0.2.0")).toBe("### Fixed\n\n- **Nova** N.");
     expect(extractSection(changelog, "0.1.0")).toBe("- **Antiga** X.");
     expect(extractSection(changelog, "9.9.9")).toBeNull();
   });

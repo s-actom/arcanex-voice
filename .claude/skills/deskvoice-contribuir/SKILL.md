@@ -1,36 +1,32 @@
 ---
 name: deskvoice-contribuir
-description: 'Caminho de quem vai mexer no código do DeskVoice e abrir um pull request, sobretudo a partir de um fork. Use SEMPRE que a pessoa disser que vai contribuir, corrigir um bug, implementar algo, abrir ou atualizar um PR, criar uma migration, resolver conflito com a main, ou perguntar "como eu testo isso", "meu ramo está atrasado?", "por que o CI ficou vermelho", "a culpa é minha?". Carregue antes de qualquer commit em clone de contribuidor. Mede ANTES do PR o que a revisão e o CI medem depois (ramo atrasado, segredo no diff, variável de ambiente nova, carimbo de migration, fragmento de versão, teste que falta) e arma os hooks de git.'
+description: "Prepare changes and pull requests for Arcanex Voice, including branch freshness, migrations, tests, release fragments, and contributor hooks. Use before contributing, committing, resolving conflicts with main, or investigating failed CI checks."
 ---
 
-# Contribuir para o DeskVoice sem retrabalho
+# Contribute to Arcanex Voice
 
-Quem contribui quase nunca erra por falta de capacidade: erra por não conhecer a régua. Este guia
-aplica a régua antes do PR, do lado de quem contribui, para o PR chegar pronto.
+Use the same criteria locally that reviewers and CI will apply to the pull request.
 
-## Como você age
+## Working rules
 
-- **Aconselha, não bloqueia.** Você mede e mostra. Só os hooks de git bloqueiam, e só o que é caro
-  de desfazer (segredo no histórico, push na `main`, migration que vai colidir).
-- **Mede na fonte.** Cada afirmação vem com o comando que a produziu e a saída que você leu. Não
-  diga "passou" sem ter rodado.
-- **Declara o que não mediu.** "Não rodei `pnpm test:db` porque não tenho Docker" vale mais que
-  uma lista toda marcada.
-- **Sabota antes de dizer "testado".** Teste que não fica vermelho quando o conserto sai não
-  guarda nada.
+- Report findings and let the contributor act on them. Git hooks block costly mistakes
+  such as adding a secret to history, pushing to `main`, or colliding migrations.
+- Support each claim with the command and observed output. Say which checks you could not run
+  and why, such as a database test without Docker.
+- Verify that a regression test fails when the fix it guards is removed.
 
-## Passo 0: quem está contribuindo
+## Step 0. Check the contributor role
 
 ```bash
 bash .agents/skills/deskvoice-contribuir/scripts/who-am-i.sh
 ```
 
-- `mantenedor: ...` (a conta do `gh` tem escrita no repositório principal): este guia fica quieto,
-  a menos que a pessoa peça por nome.
-- `contribuidor: ...`: siga. A saída diz o porquê e se o `origin` é o repositório principal ou um
-  fork.
+- `mantenedor: ...` means the GitHub CLI account has write access to the project repository.
+  Use this guide only if the maintainer asks for it by name.
+- `contribuidor: ...` means this workflow applies. Read the explanation and whether `origin`
+  points to the main repository or a fork.
 
-## Passo 1: a âncora é `origin/main`, nunca o disco
+## Step 1. Check the branch against upstream main
 
 ```bash
 git fetch origin
@@ -38,158 +34,152 @@ B=$(git merge-base origin/main HEAD)
 echo "atraso=$(git rev-list --count $B..origin/main) proprios=$(git rev-list --count $B..HEAD)"
 ```
 
-- **Ramo novo** nasce de `origin/main` do repositório principal, com nome:
-  `git switch -c fix/o-que-conserta origin/main`. Nunca trabalhe na `main` do fork: ela carrega o
-  que é da sua instalação, e um PR aberto dali propõe tudo isso ao projeto.
-- **Atraso maior que zero**: `git merge origin/main`. Nunca `reset --hard` nem `push --force`.
-- Em fork, `origin` é o seu fork. Aponte um remoto para o principal e use-o como âncora:
-  `git remote add upstream https://github.com/DeskLabs-OpenSource/DeskVoice.git && git fetch upstream`.
-- Agente de código trabalha em worktree descartável, nunca no checkout principal:
-  [`operacao-de-agentes.md`](../../../docs/doctrine/operacao-de-agentes.md).
+- Start a branch from the project repository's `origin/main`, for example
+  `git switch -c fix/describe-the-fix origin/main`. Keep the fork's `main` out of the PR.
+  It may contain changes specific to your installation.
+- If the branch is behind, use `git merge origin/main`. Never use `reset --hard` or `push --force`.
+- On a fork, `origin` points to your fork. Add the project repository as the baseline with
+  `git remote add upstream https://github.com/s-actom/arcanex-voice.git && git fetch upstream`.
+- Coding assistants use a disposable worktree outside the main checkout. See the
+  [agent operations rule](../../../docs/doctrine/operacao-de-agentes.md).
 
-## Passo 2: arme os hooks (uma vez por clone)
+## Step 2. Install the hooks once per clone
 
 ```bash
 bash .agents/skills/deskvoice-contribuir/scripts/arm-hooks.sh
 ```
 
-| Hook | Recusa | Só avisa |
+| Hook | Blocks | Warns about |
 |---|---|---|
-| `pre-commit` | chave com formato conhecido e `.env` no commit; migration fora de `AAAAMMDDTHHMMSS_slug.sql`, com carimbo repetido, ou edição de migration já publicada | e-mail de máquina na identidade efetiva do commit (`root@…`, `@localhost`, `@vps…`, `@srv…`, `@….local`) ou vazio: o commit não daria crédito a ninguém (`scripts/hooks/warn-identity.sh`) |
-| `pre-push` | push direto na `main` | ramo atrasado em relação a `origin/main` |
+| `pre-commit` | Recognized key formats, a committed `.env`, migrations outside the `YYYYMMDDTHHMMSS_slug.sql` convention, duplicate timestamps, and edits to published migrations | An empty author email or a machine identity (`root@…`, `@localhost`, `@vps…`, `@srv…`, or `@….local`), which cannot credit the contributor. See `scripts/hooks/warn-identity.sh` |
+| `pre-push` | A direct push to `main` | Branches behind `origin/main` |
 
-Os hooks são copiados da `main` (`upstream/main`, senão `origin/main`) para dentro do `.git` e
-ficam iguais em qualquer ramo; quando mudarem na `main`, rode `git fetch` e arme de novo. Se o clone já tem `core.hooksPath` próprio, o
-script não sobrescreve. Desarmar: `--disarm`.
+The script copies hooks from `upstream/main` or `origin/main` into `.git`, so they apply across
+branches. Fetch and run it again after hooks change on `main`. The script preserves a custom
+`core.hooksPath`. Use `--disarm` to remove its hooks.
 
-## Passo 3: antes de codar
+## Step 3. Check scope before coding
 
-1. Leia o [`AGENTS.md`](../../../AGENTS.md) da `origin/main`: as convenções críticas e os
-   antipadrões. Para o porquê de uma regra, a skill `deskvoice-doutrina`.
-2. Ache a issue (`gh issue list --search "<assunto>"`). Existe? Comente **"pego esta"** antes de
-   codar, para ninguém fazer o mesmo trabalho. Não existe? Abra uma descrevendo o problema. Issue
-   com pessoa atribuída não se duplica.
-3. Vai criar uma peça? Uma ferramenta: skill `deskvoice-ferramenta`. Um motor de voz: skill
-   `deskvoice-motor-de-voz`. As duas são um arquivo novo, sem editar lista nenhuma.
-4. É decisão de produto (mudar uma regra para atender o seu caso)? Vira pergunta na issue, não
-   código. O formato está no [`GOVERNANCE.md`](../../../GOVERNANCE.md).
+1. Read the conventions and antipatterns in [AGENTS.md](../../../AGENTS.md) on `origin/main`.
+   Use `deskvoice-doutrina` to understand a rule.
+2. Find the issue with `gh issue list --search "<topic>"`. Claim an available issue with
+   **"pego esta"** before coding. If no issue exists, open one describing the problem. Avoid
+   duplicating work on an assigned issue.
+3. For a tool, use `deskvoice-ferramenta`. For an engine, use `deskvoice-motor-de-voz`.
+   Either addition is one new file, discovered by directory.
+4. A change to a product rule for your use case starts as a question in the issue. Use the
+   decision format in [GOVERNANCE.md](../../../GOVERNANCE.md).
 
-## Passo 4: o pré-voo
+## Step 4. Run preflight
 
 ```bash
 git fetch origin
 bash .agents/skills/deskvoice-contribuir/scripts/preflight.sh
 ```
 
-Só mede e sai sempre com 0. Imprime, com o comando ao lado: atraso em relação à `main` e arquivos
-que ela também mudou; segredo no diff; `console.log` novo; variável de ambiente fora de
-`fences/env-allowlist.ts`; migration fora do padrão ou já publicada; `CHANGELOG.md` editado à
-mão; fragmento presente; espelho de skills. O que cada linha quer dizer e o que fazer quando ela
-acusa: [`references/pre-voo.md`](references/pre-voo.md).
+Preflight measures and always exits with 0. It reports whether the branch is behind, which files
+both branches changed, secrets in the diff, new `console.log` calls, environment variables missing
+from `fences/env-allowlist.ts`, invalid or published migrations, manual changes to
+`CHANGELOG.md`, release fragments, and the skill mirror. Read the
+[preflight reference](references/pre-voo.md) for what each line means and how to respond.
 
-Depois rode o que o CI roda, inteiro, e leia o rodapé:
+Run the checks CI runs and read the summary.
 
 ```bash
 pnpm verify                        # lint, tipos, cercas, testes de unidade
 pnpm test:db    # se tocou em banco (pede Docker; sobe e remove sozinho um Postgres descartável)
 ```
 
-Sem Docker, ou para repetir com o banco de pé: [`references/receita-e2e-local.md`](references/receita-e2e-local.md).
+Without Docker, or to rerun against an existing test database, see the
+[local end-to-end recipe](references/receita-e2e-local.md). A failed repository check describes
+what to fix. Run `pnpm fences` by itself for a quick check.
 
-Cerca vermelha diz na própria mensagem o que fazer. `pnpm fences` sozinho roda em segundos.
+## Step 5. Prove the regression test can fail
 
-## Passo 5: o teste, e a prova por sabotagem
+For a behavior change, keep a regression test beside the code (`*.test.ts`, or `*.db.test.ts`
+with a real database). Inject a `Clock`, bind to port `0`, and avoid depending on the machine's
+time zone.
 
-Mudou comportamento? Existe um teste que fica vermelho sem a sua mudança. Se não existe, escreva,
-ao lado do código (`*.test.ts`; com banco, `*.db.test.ts`).
+Commit first so you can restore the working changes, then use a failing control.
 
-Regras de teste deste repositório: receba um `Clock` em vez de ler a hora, abra porta `0` em vez
-de porta fixa, não dependa do fuso da máquina.
+1. Undo only the changed line the test protects.
+2. Predict which tests will fail and how many.
+3. Run `pnpm vitest run --project unit <path>` and compare against the prediction.
+4. Restore the product file with `git restore <file>`.
 
-Depois **commite** e sabote:
+Put the observed failure count and prediction in the PR body.
 
-1. Desfaça só a linha do conserto (não o commit).
-2. Preveja quantos testes caem, e quais.
-3. Rode (`pnpm vitest run --project unit <caminho>`) e confira com a previsão.
-4. Restaure: `git restore <arquivo>`.
+## Step 6. Check the user journey
 
-"1 vermelho de N, o previsto" vai no corpo do PR. Sabotar antes de commitar perde trabalho.
+For panel changes, start the panel and follow the user's steps. `pnpm verify` does not open a
+browser. Attach a screenshot to the PR, in both themes for a style change. Use `pnpm demo` to
+populate the timeline without a trunk or an AI key.
 
-## Passo 6: prova em tela, quando há tela
+For changes on the call path, run `pnpm vitest run --project unit apps/voice`. Check that the
+activity appears in the timeline, each failure includes a spoken fallback, and cost is measured.
+If you cannot verify a screen, say what you checked and what remains in the PR.
 
-Tocou em `apps/panel`? O `pnpm verify` não abre o navegador. Suba o painel, faça o caminho de quem
-usa e anexe captura ao PR, nos dois temas se mexeu em estilo. Para ter uma chamada na linha do
-tempo sem tronco nem chave, use o motor simulado (`pnpm demo`).
+### Browser tests
 
-Tocou no caminho de uma chamada? O teste de ponta a ponta é
-`pnpm vitest run --project unit apps/voice`. Confira três coisas que o CI não vê: o que aconteceu
-aparece na linha do tempo, a falha tem uma fala para quem ligou, e o custo foi medido.
+`apps/panel/test/e2e` covers sign-in, configuration, call simulation, invitations, and confirmations
+before deletion. CI runs these tests against the installation it creates in the `install` job.
+Run affected tests before the PR. They require a running panel and create data, so use a disposable
+test installation. See the [local recipe](references/receita-e2e-local.md) for setup and diagnosis.
 
-Não conseguiu provar em tela? Diga no PR o que provou e o que ficou faltando. É o combinado.
+Use role and label selectors (`getByRole`, `getByLabel`) with text imported from the English
+dictionary. Wait for state and have each test create the data it uses. Verify that a test fails
+when its confirmation is removed or when "Saved." appears without saving.
 
-### Os testes de tela
+## Step 7. Write a release fragment
 
-`apps/panel/test/e2e` guarda os caminhos de primeira impressão: entrar, configurar, simular uma
-chamada, convidar alguém e as confirmações antes de apagar. O CI os roda no job `install`, contra
-a instalação que ele acabou de subir. Mudou uma dessas telas? Rode-os antes do PR. Eles não sobem
-nada: apontam para um painel no ar, e criam dados nele (nunca use uma instalação em uso). Como
-subir um painel descartável, as variáveis e o que fazer quando um falha:
-[`references/receita-e2e-local.md`](references/receita-e2e-local.md).
-
-Teste novo de tela segue a mesma régua dos outros: seletor por papel e rótulo (`getByRole`,
-`getByLabel`) com o texto importado do dicionário pt-BR, espera por estado e nunca por tempo, e
-cada teste cria o que usa. E sabote: tire a confirmação, ou faça o "Salvo." aparecer sem gravar, e
-veja o teste ficar vermelho.
-
-## Passo 7: o fragmento de versão (não o CHANGELOG)
-
-Quem opera uma instalação percebe a mudança? Escreva `.changes/<slug>.md`:
+If an operator notices the change, add `.changes/<slug>.md`.
 
 ```markdown
 ---
 impact: new_capability
 section: added
-title: O que muda, na voz de quem usa
+title: Describe what the operator can now do
 ---
 
-Um parágrafo para quem opera a instalação e nunca viu o código. Crédito: @seu-usuario.
+One paragraph for an operator who has never seen the code. Credit: @your-username.
 ```
 
-- `impact`: `nothing_changes` (conserto), `new_capability` (dá para fazer algo novo) ou
-  `operator_action` (quem atualiza precisa fazer algo; exige um bloco `## Requer atenção`).
-- `section`: `added`, `changed` ou `fixed`.
-- Valide com `pnpm release:check`. Formato completo: [`.changes/README.md`](../../../.changes/README.md).
-- **Nunca** edite o `CHANGELOG.md` nem escreva número de versão: ele é calculado.
-- Não sabe escrever? Mande o PR sem. O fragmento que falta é trabalho dos mantenedores.
+- `impact` is `nothing_changes` for a fix, `new_capability` for a new capability, or
+  `operator_action` when an update needs operator action. That last value requires
+  `## Action required`.
+- `section` is `added`, `changed`, or `fixed`.
+- Validate with `pnpm release:check`. See the [fragment format](../../../.changes/README.md).
+- Leave `CHANGELOG.md` and the version number to release automation.
+- If you submit a PR without a fragment, the maintainers write it.
 
-Mexeu numa skill? `pnpm skills:sync` e commite o espelho junto.
+After editing a skill, run `pnpm skills:sync` and include the mirror with the source change.
 
-## Passo 8: abrir o PR
+## Step 8. Open the PR
 
-- **Título** no padrão Conventional Commits, em pt-BR, do ponto de vista de quem usa:
-  `fix(voice): a chamada não fica muda quando o motor cai`.
-- **Corpo**: o que muda para quem usa; `Closes #N`; o que você mediu (rodapé do `pnpm verify`, a
-  sabotagem, a captura); e **o que não mediu**.
-- Deixe "Allow edits by maintainers" ligado: é por ali que os mantenedores resolvem conflito e
-  acrescentam o fragmento. Antes do seu próximo push, `git pull --no-rebase`.
-- Confira a autoria: `git log --format='%an <%ae>' origin/main..HEAD | sort -u`. Commit assinado
-  como `root@servidor` não aparece no seu perfil.
+- Write the title in English using Conventional Commits and describe the user-facing result,
+  for example `fix(voice): play a fallback when the engine disconnects`.
+- In the body, explain what changes for the user, add `Closes #N`, and report your measurements
+  (the `pnpm verify` summary, failing control, and screenshot) and what you could not check.
+- Enable "Allow edits by maintainers" so they can fix conflicts or add a fragment. Run
+  `git pull --no-rebase` before your next push.
+- Check authorship with `git log --format='%an <%ae>' origin/main..HEAD | sort -u`. A commit
+  under a machine identity such as `root@server` will not appear on your profile.
 
 ```bash
 git push -u origin HEAD
-gh pr create --repo DeskLabs-OpenSource/DeskVoice --fill
+gh pr create --repo s-actom/arcanex-voice --fill
 ```
 
-## Passo 9: depois do PR
+## Step 9. After opening the PR
 
-O que vai parecer erro e não é, como ler um CI vermelho e o que é trabalho dos mantenedores:
-[`references/depois-do-pr.md`](references/depois-do-pr.md). Os erros mais frequentes, com a
-origem de cada um: [`references/erros-recorrentes.md`](references/erros-recorrentes.md).
+Read the [post-PR guide](references/depois-do-pr.md) for what failing CI means and what
+maintainers handle. See [recurring mistakes](references/erros-recorrentes.md) for common findings.
 
-## O que você nunca faz
+## Limits
 
-- `git reset --hard`, `push --force`, `rebase` de commit já publicado.
-- Editar, renomear ou apagar migration já publicada. Corrija com uma nova.
-- Ligar recurso por variável de ambiente, ou pedir que alguém edite arquivo na VPS.
-- Colocar chave, número de telefone real ou dado de cliente em teste, exemplo ou log.
-- Fechar o próprio PR por achar que "fez ruído". PR de fork é como se contribui.
+- Never use `git reset --hard` or `push --force`, or rebase a published commit.
+- Leave published migrations untouched. Fix them through a new migration.
+- Enable features in the panel. Keep environment-variable workarounds and manual VPS file edits
+  out of the operator workflow.
+- Keep secrets, real phone numbers, and customer data out of tests, examples, and logs.
+- Leave a PR open if your only concern is that a fork PR caused noise. Forks are a contribution path.

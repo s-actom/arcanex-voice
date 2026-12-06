@@ -14,7 +14,7 @@ position() { grep -n -- "$1" "$FAKE_DIR/calls.log" | head -n 1 | cut -d: -f1; }
 printf 'networks:\n  proxy:\n    name: "crm_caddy-sites"\n    external: true\n' >> "$DESKVOICE_DEPLOY_DIR/docker-compose.override.yml"
 : > "$FAKE_DIR/calls.log"
 out="$(bash "$KIT/update.sh" --to 0.2.0 --yes 2>&1)"; equal "rede do proxy sumiu: a atualização para" 1 "$?"
-contains "rede do proxy sumiu: diz qual e que nada mudou" "$out" "A rede crm_caddy-sites"
+contains "rede do proxy sumiu: diz qual e que nada mudou" "$out" "The configured proxy network crm_caddy-sites is missing. Services could not start after the update without it. No changes were made."
 equal "rede do proxy sumiu: nem backup nem migration" 0 "$(grep -cE ' pg_dump |run --rm migrate| up -d' "$FAKE_DIR/calls.log")"
 equal "rede do proxy sumiu: continua na versão de antes" 0.1.0 "$(env_get "$E" DESKVOICE_VERSION)"
 # Com a rede de pé, a atualização segue, e a declaração da rede fica (é ela que mantém a ligação).
@@ -26,25 +26,25 @@ A="$DESKVOICE_DEPLOY_DIR/app.env"; env_unset "$E" UPDATE_AGENT_TOKEN
 published_before="$(cat "$DESKVOICE_DEPLOY_DIR/docker-compose.override.yml")"
 out="$(bash "$KIT/update.sh" --to 0.2.0 --yes 2>&1)"; equal "atualização saudável sai com zero" 0 "$?"
 equal "a atualização não muda o que está publicado" "$published_before" "$(cat "$DESKVOICE_DEPLOY_DIR/docker-compose.override.yml")"
-contains "mostra a versão atual" "$out" "Atual: 0.1.0"
-contains "mostra a versão alvo" "$out" "Alvo:  0.2.0"
+contains "mostra a versão atual" "$out" "Current: 0.1.0"
+contains "mostra a versão alvo" "$out" "Target:  0.2.0"
 equal "grava a versão nova" 0.2.0 "$(env_get "$E" DESKVOICE_VERSION)"
 check "o backup vem antes das migrations" test "$(position ' pg_dump ')" -lt "$(position 'run --rm migrate')"
 check "as migrations vêm antes de subir" test "$(position 'run --rm migrate')" -lt "$(position ' up -d')"
 equal "fez exatamente um backup" 1 "$(ls "$DESKVOICE_BACKUP_DIR"/*/manifest.txt | wc -l | tr -d ' ')"
-contains "diz que conferiu as peças" "$out" "todas as peças essenciais respondendo"
-contains "confere a porta publicada, pelo caminho de quem usa" "$out" "O painel responde pela porta publicada (https://voz.exemplo.com.br)"
+contains "diz que conferiu as peças" "$out" "All essential services are responding."
+contains "confere a porta publicada, pelo caminho de quem usa" "$out" "The dashboard responds through the published port (https://voz.exemplo.com.br)"
 check "quem veio de versão sem agente ganha o segredo antes de o painel subir" test "$(grep -n 'UPDATE_AGENT_TOKEN' "$E" | wc -l | tr -d ' ')" = 1
 lacks "o segredo do agente não vai para o arquivo que voz e rotinas recebem" "$(cat "$A")" "UPDATE_AGENT_TOKEN"
 equal "atualização boa: reinicia o Caddy uma vez, para ele ler o Caddyfile novo" 1 "$(grep -c ' restart caddy$' "$FAKE_DIR/calls.log")"
 equal "atualização boa, sem arquivo do Asterisk diferente: não o reinicia (derrubaria ligações)" 0 "$(grep -c ' restart asterisk$' "$FAKE_DIR/calls.log")"
 equal "atualização boa, sem arquivo do Asterisk diferente: nem o recarrega" 0 "$(grep -c 'asterisk -rx module reload' "$FAKE_DIR/calls.log")"
 check "quem veio de versão sem agente ganha o agendamento" test -f "$DESKVOICE_SYSTEMD_DIR/deskvoice-agent.service"
-contains "diz que agendou o agente" "$out" "Agente de atualização agendado"
+contains "diz que agendou o agente" "$out" "Update agent scheduled"
 secret_before="$(env_get "$E" POSTGRES_PASSWORD)"
 
 out="$(bash "$KIT/update.sh" --to 0.2.0 --yes 2>&1)"; equal "mesma versão: nada a fazer, zero" 0 "$?"
-contains "mesma versão: diz que já está" "$out" "já está na versão 0.2.0"
+contains "mesma versão: diz que já está" "$out" "already on version 0.2.0"
 # Quem chegou à versão pelo atualizador ANTIGO (que não conhece o agente) roda o update.sh de novo:
 # mesmo sem nada a atualizar, ele entrega o segredo ao painel e agenda o agente.
 env_unset "$E" UPDATE_AGENT_TOKEN; rm -f "$DESKVOICE_SYSTEMD_DIR"/deskvoice-agent.*; rm -f "$FAKE_DIR/timer_enabled"; : > "$FAKE_DIR/calls.log"
@@ -64,7 +64,7 @@ grep -v 'system/agent' "$DESKVOICE_DEPLOY_DIR/Caddyfile" > "$FAKE_DIR/caddy_moun
 out="$(bash "$KIT/update.sh" --to 0.2.0 --yes 2>&1)"; equal "segunda rodada com Caddy desatualizado: zero" 0 "$?"
 check "segunda rodada: compara o Caddyfile montado no contêiner" grep -q 'exec -T caddy cat /etc/caddy/Caddyfile' "$FAKE_DIR/calls.log"
 equal "segunda rodada: reinicia o Caddy que ficou com o Caddyfile antigo" 1 "$(grep -c ' restart caddy$' "$FAKE_DIR/calls.log")"
-contains "segunda rodada: diz que reiniciou o Caddy" "$out" "Reiniciando o Caddy"
+contains "segunda rodada: diz que reiniciou o Caddy" "$out" "Restarting Caddy"
 rm "$FAKE_DIR/caddy_mounted"; : > "$FAKE_DIR/calls.log"
 out="$(bash "$KIT/update.sh" --to 0.2.0 --yes 2>&1)"
 equal "depois de reiniciado: não reinicia de novo" 0 "$(grep -c ' restart caddy$' "$FAKE_DIR/calls.log")"
@@ -74,7 +74,7 @@ touch "$FAKE_DIR/pg_dump_fail"; : > "$FAKE_DIR/calls.log"
 out="$(bash "$KIT/update.sh" --to 0.3.0 --yes 2>&1)"; equal "backup falhou: atualização não começa" 1 "$?"
 equal "backup falhou: versão intacta" 0.2.0 "$(env_get "$E" DESKVOICE_VERSION)"
 equal "backup falhou: nenhuma migration rodou" 0 "$(grep -c 'run --rm migrate' "$FAKE_DIR/calls.log")"
-contains "backup falhou: diz que nada mudou" "$out" "atualização NÃO começou"
+contains "backup falhou: diz que nada mudou" "$out" "The update did not start and no changes were made."
 rm "$FAKE_DIR/pg_dump_fail"
 
 # Versão nova sobe doente: volta para a anterior e restaura o banco.
@@ -86,9 +86,9 @@ equal "versão doente: restaura o banco do backup" 1 "$(grep -c 'alter database 
 # A volta também reinicia o Caddy: sem isso ele seguiria com o Caddyfile da versão que não ficou.
 equal "versão doente: o Caddy é reiniciado na ida e de novo na volta" 2 "$(grep -c ' restart caddy$' "$FAKE_DIR/calls.log")"
 check "versão doente: o reinício da volta vem depois de restaurar o banco" test "$(grep -n ' restart caddy$' "$FAKE_DIR/calls.log" | tail -n 1 | cut -d: -f1)" -gt "$(position 'alter database deskvoice_restore rename to deskvoice')"
-contains "versão doente: mostra qual peça falhou" "$out" "falha  Painel"
-contains "versão doente: não esconde que a volta também não respondeu" "$out" "a volta para 0.2.0 não terminou bem"
-lacks "versão doente: não diz atualizado" "$out" "Atualizado para"
+contains "versão doente: mostra qual peça falhou" "$out" "fail   Dashboard"
+contains "versão doente: não esconde que a volta também não respondeu" "$out" "rollback to 0.2.0 did not complete"
+lacks "versão doente: não diz atualizado" "$out" "Updated to"
 equal "nenhum segredo mudou no caminho" "$secret_before" "$(env_get "$E" POSTGRES_PASSWORD)"
 
 # Migration da versão nova falha: volta, e a anterior responde.
@@ -96,7 +96,7 @@ printf '%s\n' postgres asterisk panel voice routines caddy > "$FAKE_DIR/running"
 echo 1 > "$FAKE_DIR/migrate_exit"
 out="$(bash "$KIT/update.sh" --to 0.3.0 --yes 2>&1)"; equal "migration falhou: sai com erro" 1 "$?"
 equal "migration falhou: volta a versão anterior" 0.2.0 "$(env_get "$E" DESKVOICE_VERSION)"
-contains "migration falhou: diz o que aconteceu e onde está" "$out" "foi desfeita: você está de volta na versão 0.2.0"
+contains "migration falhou: diz o que aconteceu e onde está" "$out" "rolled back to version 0.2.0"
 contains "migration falhou: aponta o backup usado" "$out" "$DESKVOICE_BACKUP_DIR/"
 echo 0 > "$FAKE_DIR/migrate_exit"
 
@@ -108,26 +108,26 @@ voice|404
 PROBE
 out="$(bash "$KIT/update.sh" --to 0.3.0 --yes 2>&1)"; equal "entrada quebrou na atualização: sai com erro" 1 "$?"
 equal "entrada quebrou: volta a versão anterior" 0.2.0 "$(env_get "$E" DESKVOICE_VERSION)"
-contains "entrada quebrou: diz que o painel deixou de abrir" "$out" "deixou de abrir pelo endereço que abria antes"
-lacks "entrada quebrou: não diz atualizado" "$out" "Atualizado para"
+contains "entrada quebrou: diz que o painel deixou de abrir" "$out" "the dashboard became unreachable at its previous address"
+lacks "entrada quebrou: não diz atualizado" "$out" "Updated to"
 
 # O mesmo, com uma peça NÃO essencial em falha antes e depois (uma linha que a operadora recusa:
 # a checagem sai com 2). A entrada que respondia e parou ainda provoca a volta: a regra olha a
 # linha da entrada, e não o código de saída da checagem.
 rm -f "$FAKE_DIR/entry_probe"
-printf '%s\n' 'panel|ok|respondendo' 'trunk|fail|registro recusado pela operadora (401)' 'engine|ok|gemini-live' > "$FAKE_DIR/panel_health"
+printf '%s\n' 'panel|ok|responding' 'trunk|fail|registration rejected by the carrier (401)' 'engine|ok|gemini-live' > "$FAKE_DIR/panel_health"
 bash "$KIT/healthcheck.sh" >/dev/null 2>&1; equal "linha recusada: a checagem sai com 2 antes da atualização" 2 "$?"
 out="$(bash "$KIT/update.sh" --to 0.3.0 --yes 2>&1)"; equal "linha recusada e entrada quebrou: sai com erro" 1 "$?"
 equal "linha recusada e entrada quebrou: volta a versão anterior" 0.2.0 "$(env_get "$E" DESKVOICE_VERSION)"
-contains "linha recusada e entrada quebrou: diz que o painel deixou de abrir" "$out" "deixou de abrir pelo endereço que abria antes"
+contains "linha recusada e entrada quebrou: diz que o painel deixou de abrir" "$out" "the dashboard became unreachable at its previous address"
 # E o contrário: a mesma peça não essencial em falha, com a entrada respondendo antes e depois.
 # A checagem sai com 2 o tempo todo, e isso NÃO provoca volta.
 rm -f "$FAKE_DIR/entry_probe_after_up" "$FAKE_DIR/entry_probe"
 out="$(bash "$KIT/update.sh" --to 0.3.0 --yes 2>&1)"; equal "linha recusada e entrada ok: a atualização termina bem" 0 "$?"
 equal "linha recusada e entrada ok: fica na versão nova, sem volta" 0.3.0 "$(env_get "$E" DESKVOICE_VERSION)"
-lacks "linha recusada e entrada ok: não diz que voltou" "$out" "Voltando para a versão"
+lacks "linha recusada e entrada ok: não diz que voltou" "$out" "Rolling back to version"
 bash "$KIT/healthcheck.sh" >/dev/null 2>&1; equal "linha recusada: a checagem segue saindo com 2 depois" 2 "$?"
-printf '%s\n' 'panel|ok|respondendo' 'trunk|warn|nenhuma linha cadastrada ainda' 'engine|warn|nenhuma chave de motor de voz configurada' > "$FAKE_DIR/panel_health"
+printf '%s\n' 'panel|ok|responding' 'trunk|warn|No phone line has been added' 'engine|warn|No voice engine key has been configured' > "$FAKE_DIR/panel_health"
 rm -f "$FAKE_DIR/entry_probe_after_up" "$FAKE_DIR/entry_probe"
 
 # Instalação de antes da entrada única: a atualização converge a publicação sozinha.
@@ -145,7 +145,7 @@ equal "atualização: 1 salto por túnel" 1 "$(env_get "$A" TRUSTED_PROXY_HOPS)"
 #    a configuração nova sem derrubar ligação. Com um clone (git de mentira) cuja versão de destino
 #    traz um modelo do Asterisk diferente. ──
 ASTERISK_MODEL="$DESKVOICE_DEPLOY_DIR/asterisk/extensions.conf"; GEN="$DESKVOICE_DEPLOY_DIR/asterisk/generated"
-model_of() { mkdir -p "$FAKE_DIR/git_checkout/$1/deploy/asterisk"; { cat "$ASTERISK_MODEL.original"; echo "; modelo da $1"; } > "$FAKE_DIR/git_checkout/$1/deploy/asterisk/extensions.conf"; }
+model_of() { mkdir -p "$FAKE_DIR/git_checkout/$1/deploy/asterisk"; { cat "$ASTERISK_MODEL.original"; echo "; template from $1"; } > "$FAKE_DIR/git_checkout/$1/deploy/asterisk/extensions.conf"; }
 restarts() { grep -c ' restart asterisk$' "$FAKE_DIR/calls.log"; }
 reloads() { grep -c 'exec -T asterisk asterisk -rx module reload' "$FAKE_DIR/calls.log"; }
 inode() { ls -i "$1" | awk '{ print $1 }'; }
@@ -158,12 +158,12 @@ installed() { cp "$FAKE_DIR/git_checkout/$1/deploy/asterisk/extensions.conf" "$F
 inode_before="$(inode "$GEN/extensions.conf")"; : > "$FAKE_DIR/calls.log"
 out="$(bash "$KIT/update.sh" --to 0.5.0 --yes 2>&1)"; equal "modelo do Asterisk mudou: a atualização termina bem" 0 "$?"
 equal "modelo do Asterisk mudou: o arquivo é regravado no lugar (o contêiner monta o arquivo, preso ao inode)" "$inode_before" "$(inode "$GEN/extensions.conf")"
-contains "modelo do Asterisk mudou: o disco tem o modelo novo" "$(cat "$GEN/extensions.conf")" "; modelo da v0.5.0"
+contains "modelo do Asterisk mudou: o disco tem o modelo novo" "$(cat "$GEN/extensions.conf")" "; template from v0.5.0"
 equal "modelo do Asterisk mudou: recarrega uma vez" 1 "$(reloads)"
 equal "... só o módulo do arquivo que mudou (o plano de discagem)" 1 "$(grep -c 'asterisk -rx module reload pbx_config$' "$FAKE_DIR/calls.log")"
 equal "modelo do Asterisk mudou: não reinicia o Asterisk (ligações em andamento seguem)" 0 "$(restarts)"
 check "modelo do Asterisk mudou: recarrega depois de subir a versão nova" test "$(grep -n 'module reload' "$FAKE_DIR/calls.log" | cut -d: -f1)" -gt "$(position ' up -d --remove-orphans')"
-contains "modelo do Asterisk mudou: diz que recarregou sem derrubar ligações" "$out" "recarregada sem derrubar ligações"
+contains "modelo do Asterisk mudou: diz que recarregou sem derrubar ligações" "$out" "without dropping calls"
 refuse "modelo do Asterisk mudou: nada fica pendente" test -e "$GEN/.reload-pending"
 installed v0.5.0
 # A versão nova sobe doente: a volta regera a configuração da versão anterior e recarrega de novo.
@@ -172,8 +172,8 @@ out="$(bash "$KIT/update.sh" --to 0.6.0 --yes 2>&1)"; equal "modelo mudou e a ve
 equal "modelo mudou e a versão voltou: recarrega na ida e de novo na volta" 2 "$(reloads)"
 equal "modelo mudou e a versão voltou: não reinicia o Asterisk" 0 "$(restarts)"
 check "na volta, recarrega depois de restaurar o banco" test "$(grep -n 'module reload' "$FAKE_DIR/calls.log" | tail -n 1 | cut -d: -f1)" -gt "$(position 'alter database deskvoice_restore rename to deskvoice')"
-lacks "na volta, o disco tem de novo a configuração da versão anterior" "$(cat "$GEN/extensions.conf")" "; modelo da v0.6.0"
-contains "... gerada do modelo dela" "$(cat "$GEN/extensions.conf")" "; modelo da v0.5.0"
+lacks "na volta, o disco tem de novo a configuração da versão anterior" "$(cat "$GEN/extensions.conf")" "; template from v0.6.0"
+contains "... gerada do modelo dela" "$(cat "$GEN/extensions.conf")" "; template from v0.5.0"
 equal "na volta, o arquivo segue o mesmo inode que o contêiner montou" "$inode_before" "$(inode "$GEN/extensions.conf")"
 printf '%s\n' postgres asterisk panel voice routines caddy > "$FAKE_DIR/running"
 # O Asterisk não recarrega: aí sim reinicia, dizendo por quê.
@@ -181,8 +181,8 @@ touch "$FAKE_DIR/asterisk_reload_fail"; : > "$FAKE_DIR/calls.log"
 out="$(bash "$KIT/update.sh" --to 0.7.0 --yes 2>&1)"; equal "recarregar falhou: a atualização termina bem" 0 "$?"
 equal "recarregar falhou: tenta recarregar antes" 1 "$(reloads)"
 equal "recarregar falhou: reinicia o Asterisk uma vez" 1 "$(restarts)"
-contains "recarregar falhou: diz por que reinicia, com a resposta do Asterisk" "$out" "recarregar a configuração não deu certo (The module 'pbx_config' reported a reload failure"
-contains "recarregar falhou: diz que ligações em andamento caem" "$out" "Ligações em andamento caem"
+contains "recarregar falhou: diz por que reinicia, com a resposta do Asterisk" "$out" "configuration reload failed (The module 'pbx_config' reported a reload failure"
+contains "recarregar falhou: diz que ligações em andamento caem" "$out" "This will disconnect active calls"
 refuse "recarregar falhou e reiniciou: nada fica pendente" test -e "$GEN/.reload-pending"
 rm "$FAKE_DIR/asterisk_reload_fail"; installed v0.7.0
 # Instalação que o kit anterior regravou por renomeação: o contêiner ficou preso ao arquivo antigo, e
@@ -192,15 +192,15 @@ mkdir -p "$FAKE_DIR/asterisk_mounted"; cp "$GEN"/*.conf "$FAKE_DIR/asterisk_moun
 out="$(bash "$KIT/update.sh" --to 0.8.0 --yes 2>&1)"; equal "contêiner preso ao arquivo antigo: a atualização termina bem" 0 "$?"
 equal "contêiner preso ao arquivo antigo: reinicia o Asterisk uma vez" 1 "$(restarts)"
 equal "contêiner preso ao arquivo antigo: não recarrega (releria o antigo)" 0 "$(reloads)"
-contains "contêiner preso ao arquivo antigo: diz por quê" "$out" "o contêiner ainda lê a versão antiga de"
-contains "contêiner preso ao arquivo antigo: depois do reinício lê o arquivo novo" "$(cat "$FAKE_DIR/asterisk_mounted/extensions.conf")" "; modelo da v0.8.0"
+contains "contêiner preso ao arquivo antigo: diz por quê" "$out" "the container still sees the old version of"
+contains "contêiner preso ao arquivo antigo: depois do reinício lê o arquivo novo" "$(cat "$FAKE_DIR/asterisk_mounted/extensions.conf")" "; template from v0.8.0"
 installed v0.8.0
 # A migration falha antes de qualquer subida: a volta regera o que o Asterisk já usava. Nenhum reinício.
 echo 1 > "$FAKE_DIR/migrate_exit"; : > "$FAKE_DIR/calls.log"
 out="$(bash "$KIT/update.sh" --to 0.9.0 --yes 2>&1)"; equal "modelo mudou e a migration falhou: sai com erro" 1 "$?"
-contains "modelo mudou e a migration falhou: voltou" "$out" "foi desfeita: você está de volta na versão 0.8.0"
+contains "modelo mudou e a migration falhou: voltou" "$out" "rolled back to version 0.8.0"
 equal "modelo mudou e a migration falhou: o Asterisk não é reiniciado" 0 "$(restarts)"
-contains "modelo mudou e a migration falhou: o Asterisk lê a configuração da versão anterior" "$(cat "$FAKE_DIR/asterisk_mounted/extensions.conf")" "; modelo da v0.8.0"
+contains "modelo mudou e a migration falhou: o Asterisk lê a configuração da versão anterior" "$(cat "$FAKE_DIR/asterisk_mounted/extensions.conf")" "; template from v0.8.0"
 echo 0 > "$FAKE_DIR/migrate_exit"
 # Nada mudou na configuração: nem recarrega nem reinicia.
 : > "$FAKE_DIR/calls.log"
@@ -213,15 +213,15 @@ rm -rf "$FAKE_DIR/asterisk_mounted"
 MODULES_MODEL="$DESKVOICE_DEPLOY_DIR/asterisk/modules.conf"; cp "$MODULES_MODEL" "$FAKE_DIR/git_checkout/main/deploy/asterisk/modules.conf"
 mkdir -p "$FAKE_DIR/git_checkout/v0.9.5/deploy/asterisk"
 cp "$FAKE_DIR/git_checkout/v0.8.0/deploy/asterisk/extensions.conf" "$FAKE_DIR/git_checkout/v0.9.5/deploy/asterisk/"
-{ cat "$MODULES_MODEL"; echo "; modelo da v0.9.5"; } > "$FAKE_DIR/git_checkout/v0.9.5/deploy/asterisk/modules.conf"
+{ cat "$MODULES_MODEL"; echo "; template from v0.9.5"; } > "$FAKE_DIR/git_checkout/v0.9.5/deploy/asterisk/modules.conf"
 { echo v0.9.5; cat "$FAKE_DIR/git_tags"; } > "$FAKE_DIR/git_tags.next"; mv "$FAKE_DIR/git_tags.next" "$FAKE_DIR/git_tags"
 inode_before="$(inode "$GEN/modules.conf")"; : > "$FAKE_DIR/calls.log"
 out="$(bash "$KIT/update.sh" --to 0.9.5 --yes 2>&1)"; equal "modules.conf mudou: a atualização termina bem" 0 "$?"
-contains "modules.conf mudou: o disco tem o modelo novo" "$(cat "$GEN/modules.conf")" "; modelo da v0.9.5"
+contains "modules.conf mudou: o disco tem o modelo novo" "$(cat "$GEN/modules.conf")" "; template from v0.9.5"
 equal "modules.conf mudou: regravado no lugar" "$inode_before" "$(inode "$GEN/modules.conf")"
 equal "modules.conf mudou: reinicia o Asterisk uma vez" 1 "$(restarts)"
 equal "modules.conf mudou: não recarrega" 0 "$(reloads)"
-contains "modules.conf mudou: diz por que reinicia" "$out" "Reiniciando o Asterisk: a lista de módulos do Asterisk só vale na partida"
+contains "modules.conf mudou: diz por que reinicia" "$out" "Restarting Asterisk: Asterisk reads the module list only at startup"
 refuse "modules.conf mudou: nada fica pendente" test -e "$GEN/.reload-pending"
 cp "$FAKE_DIR/git_checkout/v0.9.5/deploy/asterisk/modules.conf" "$FAKE_DIR/git_checkout/main/deploy/asterisk/modules.conf"
 # O contêiner preso a um modules.conf antigo (o caminho que já existe): reinicia, sem recarregar.
@@ -231,7 +231,7 @@ env_set "$E" DESKVOICE_VERSION 0.8.0; : > "$FAKE_DIR/calls.log"
 out="$(bash "$KIT/update.sh" --to 0.9.5 --yes 2>&1)"; equal "modules.conf preso ao arquivo antigo: a atualização termina bem" 0 "$?"
 equal "modules.conf preso ao arquivo antigo: reinicia o Asterisk uma vez" 1 "$(restarts)"
 equal "modules.conf preso ao arquivo antigo: não recarrega" 0 "$(reloads)"
-contains "modules.conf preso ao arquivo antigo: diz por quê" "$out" "o contêiner ainda lê a versão antiga de modules.conf"
+contains "modules.conf preso ao arquivo antigo: diz por quê" "$out" "the container still sees the old version of modules.conf"
 # Uma atualização que não muda o modules.conf: nem recarrega nem reinicia (o modules.conf não
 # reinicia toda atualização).
 env_set "$E" DESKVOICE_VERSION 0.8.0; : > "$FAKE_DIR/calls.log"
@@ -242,7 +242,7 @@ equal "mesmo modules.conf: não recarrega" 0 "$(reloads)"
 env_set "$E" DESKVOICE_VERSION 0.8.0
 # A volta para uma versão de antes do modules.conf (toda versão publicada até esta): o checkout dela
 # apaga o modelo, e o atualizador que roda a volta é o novo, que está na memória. A volta não pede o
-# modelo, e a migration que falhou não vira "a volta não terminou bem". O que a ida gerou sai: o
+# modelo, e a migration que falhou não vira "a volta did not complete". O que a ida gerou sai: o
 # contêiner da versão anterior lê o modules.conf da imagem, e compará-lo com o gerado reiniciaria o
 # Asterisk sem motivo.
 rm -f "$FAKE_DIR/git_checkout/main/deploy/asterisk/modules.conf"
@@ -251,8 +251,8 @@ mkdir -p "$FAKE_DIR/git_checkout/v0.9.6"; cp -R "$FAKE_DIR/git_checkout/v0.9.5/.
 mkdir -p "$FAKE_DIR/asterisk_mounted"; cp "$GEN"/*.conf "$FAKE_DIR/asterisk_mounted/"; echo "; o da imagem" > "$FAKE_DIR/asterisk_mounted/modules.conf"
 echo 1 > "$FAKE_DIR/migrate_exit"; : > "$FAKE_DIR/calls.log"
 out="$(bash "$KIT/update.sh" --to 0.9.6 --yes 2>&1)"; equal "volta para versão sem modules.conf: sai com erro (a migration falhou)" 1 "$?"
-contains "volta para versão sem modules.conf: foi desfeita" "$out" "foi desfeita: você está de volta na versão 0.8.0"
-lacks "volta para versão sem modules.conf: não diz que a volta não terminou bem" "$out" "não terminou bem"
+contains "volta para versão sem modules.conf: foi desfeita" "$out" "rolled back to version 0.8.0"
+lacks "volta para versão sem modules.conf: não diz que a volta did not complete" "$out" "did not complete"
 equal "volta para versão sem modules.conf: voltou a versão" 0.8.0 "$(env_get "$E" DESKVOICE_VERSION)"
 refuse "volta para versão sem modules.conf: o checkout apagou o modelo (como o git de verdade)" test -e "$MODULES_MODEL"
 refuse "volta para versão sem modules.conf: o modules.conf gerado na ida sai" test -e "$GEN/modules.conf"
@@ -269,18 +269,18 @@ cp "$LOGGER_MODEL" "$FAKE_DIR/git_checkout/main/deploy/asterisk/logger.conf"
 for v in v0.9.7 v0.9.8; do
   mkdir -p "$FAKE_DIR/git_checkout/$v/deploy/asterisk"
   cp "$FAKE_DIR/git_checkout/v0.8.0/deploy/asterisk/extensions.conf" "$FAKE_DIR/git_checkout/$v/deploy/asterisk/"
-  { cat "$LOGGER_MODEL"; echo "; modelo da $v"; } > "$FAKE_DIR/git_checkout/$v/deploy/asterisk/logger.conf"
+  { cat "$LOGGER_MODEL"; echo "; template from $v"; } > "$FAKE_DIR/git_checkout/$v/deploy/asterisk/logger.conf"
 done
 { echo v0.9.8; echo v0.9.7; cat "$FAKE_DIR/git_tags"; } > "$FAKE_DIR/git_tags.next"; mv "$FAKE_DIR/git_tags.next" "$FAKE_DIR/git_tags"
 env_set "$E" DESKVOICE_VERSION 0.8.0; echo main > "$FAKE_DIR/git_at"
 inode_before="$(inode "$GEN/logger.conf")"; : > "$FAKE_DIR/calls.log"
 out="$(bash "$KIT/update.sh" --to 0.9.7 --yes 2>&1)"; equal "logger.conf mudou: a atualização termina bem" 0 "$?"
-contains "logger.conf mudou: o disco tem o modelo novo" "$(cat "$GEN/logger.conf")" "; modelo da v0.9.7"
+contains "logger.conf mudou: o disco tem o modelo novo" "$(cat "$GEN/logger.conf")" "; template from v0.9.7"
 equal "logger.conf mudou: regravado no lugar" "$inode_before" "$(inode "$GEN/logger.conf")"
 equal "logger.conf mudou: ao Asterisk vai exatamente 'module reload logger', e mais nada" "module reload logger" "$(asterisk_cmds)"
 equal "logger.conf mudou: não reinicia o Asterisk" 0 "$(restarts)"
 equal "logger.conf mudou: nem o para, remove ou recria à força" 0 "$(grep -cE '(stop|kill|rm -sf|rm -f|up -d --force-recreate)( .*)? asterisk$|--force-recreate' "$FAKE_DIR/calls.log")"
-contains "logger.conf mudou: diz que recarregou sem derrubar ligações" "$out" "Asterisk com a configuração desta versão (logger.conf), recarregada sem derrubar ligações"
+contains "logger.conf mudou: diz que recarregou sem derrubar ligações" "$out" "Reloaded Asterisk configuration (logger.conf) without dropping calls"
 refuse "logger.conf mudou: nada fica pendente" test -e "$GEN/.reload-pending"
 # O contêiner preso a um logger.conf antigo (o kit anterior regravava por renomeação): recarregar
 # releria o antigo, e só reiniciar resolve. É o laço do converge_asterisk que o enxerga.
@@ -288,7 +288,7 @@ mkdir -p "$FAKE_DIR/asterisk_mounted"; cp "$GEN"/*.conf "$FAKE_DIR/asterisk_moun
 : > "$FAKE_DIR/calls.log"; out="$(converge_asterisk 2>&1)"
 equal "logger.conf preso ao arquivo antigo: reinicia o Asterisk uma vez" 1 "$(restarts)"
 equal "logger.conf preso ao arquivo antigo: não recarrega" 0 "$(reloads)"
-contains "logger.conf preso ao arquivo antigo: diz por quê" "$out" "o contêiner ainda lê a versão antiga de logger.conf"
+contains "logger.conf preso ao arquivo antigo: diz por quê" "$out" "the container still sees the old version of logger.conf"
 rm -rf "$FAKE_DIR/asterisk_mounted"
 # A volta para uma versão de antes do logger.conf: a instalada (main) não o tem, nem o Compose dela
 # o monta; a de destino o traz, mudado, e a migration falha. Fica o logger.conf que a instalação já
@@ -301,8 +301,8 @@ cp "$FAKE_DIR/git_checkout/main/deploy/docker-compose.yml" "$DESKVOICE_DEPLOY_DI
 env_set "$E" DESKVOICE_VERSION 0.8.0; echo main > "$FAKE_DIR/git_at"
 echo 1 > "$FAKE_DIR/migrate_exit"; : > "$FAKE_DIR/calls.log"
 out="$(bash "$KIT/update.sh" --to 0.9.8 --yes 2>&1)"; equal "volta para versão sem logger.conf: sai com erro (a migration falhou)" 1 "$?"
-contains "volta para versão sem logger.conf: foi desfeita" "$out" "foi desfeita: você está de volta na versão 0.8.0"
-lacks "volta para versão sem logger.conf: não diz que a volta não terminou bem" "$out" "não terminou bem"
+contains "volta para versão sem logger.conf: foi desfeita" "$out" "rolled back to version 0.8.0"
+lacks "volta para versão sem logger.conf: não diz que a volta did not complete" "$out" "did not complete"
 refuse "volta para versão sem logger.conf: o checkout apagou o modelo (como o git de verdade)" test -e "$LOGGER_MODEL"
 refuse "volta para versão sem logger.conf: o logger.conf gerado sai" test -e "$GEN/logger.conf"
 refuse "volta para versão sem logger.conf: nada fica pendente" test -e "$GEN/.reload-pending"
@@ -327,15 +327,15 @@ third() { grep '^rmi .*@sha256:' "$FAKE_DIR/calls.log" | sed 's/^rmi //'; }
 out="$(bash "$KIT/update.sh" --to 0.9.0 --yes 2>&1)"; equal "terceiros: a atualização sai com zero" 0 "$?"
 equal "terceiros: tenta só as que a versão nova deixou de fixar" "$(printf '%s\n' "$OLD_CADDY" "$OLD_WACALLS")" "$(third)"
 equal "terceiros: sai a antiga; ficam a que segue fixada e a de outro sistema" "$(printf '%s\n' "$KEPT" postgres:16)" "$(cat "$FAKE_DIR/images")"
-contains "terceiros: diz o que saiu" "$out" "Imagens de terceiros que a versão 0.9.0 deixou de usar removidas"
-contains "terceiros: diz que voltar pede internet" "$out" "Voltar para a versão 0.8.0 pede internet"
-lacks "terceiros: a que não estava no disco não vira aviso" "$out" "Não consegui remover a imagem $OLD_CADDY"
+contains "terceiros: diz o que saiu" "$out" "Removed third-party images no longer used by version 0.9.0"
+contains "terceiros: diz que voltar pede internet" "$out" "Rolling back to 0.8.0 requires an internet connection to download them again"
+lacks "terceiros: a que não estava no disco não vira aviso" "$out" "unused image $OLD_CADDY could not be removed"
 equal "terceiros: nunca força" 0 "$(grep -cE '^rmi (.* )?(-f|--force)( |$)' "$FAKE_DIR/calls.log")"
 # Um contêiner usa a antiga: aviso, e a atualização termina bem.
 { echo "$OLD_WACALLS"; echo "$KEPT"; } > "$FAKE_DIR/images"; echo "$OLD_WACALLS" > "$FAKE_DIR/rmi_busy"; installed v0.8.0
 env_set "$E" DESKVOICE_VERSION 0.8.0; : > "$FAKE_DIR/calls.log"
 out="$(bash "$KIT/update.sh" --to 0.9.0 --yes 2>&1)"; equal "terceiros em uso: sai com zero" 0 "$?"
-contains "terceiros em uso: avisa, nomeando a imagem" "$out" "Não consegui remover a imagem $OLD_WACALLS"
+contains "terceiros em uso: avisa, nomeando a imagem" "$out" "unused image $OLD_WACALLS could not be removed"
 equal "terceiros em uso: ela fica" "$(printf '%s\n' "$OLD_WACALLS" "$KEPT")" "$(cat "$FAKE_DIR/images")"
 rm -f "$FAKE_DIR/rmi_busy" "$FAKE_DIR/images"; env_set "$E" DESKVOICE_VERSION 0.8.0
 rm -rf "$FAKE_DIR/git_tags" "$FAKE_DIR/git_checkout" "$FAKE_DIR/git_at" "$FAKE_DIR/asterisk_mounted"; unset FAKE_GIT_WORKTREE
@@ -356,13 +356,13 @@ equal "limpeza: nunca força a remoção" 0 "$(forced)"
 equal "limpeza: lista só as três imagens do DeskVoice, pelo nome" "$(for s in $APP_SERVICES; do echo "image ls --format {{.Tag}} $(image_repo "$s")"; done)" "$(grep '^image ls' "$FAKE_DIR/calls.log")"
 check "limpeza: vem depois de a etiqueta rollback sair" test "$(grep -n ':rollback$' "$FAKE_DIR/calls.log" | grep ':rmi ' | tail -n 1 | cut -d: -f1)" -lt "$(position "^rmi $(image_ref panel 0.1.0)")"
 contains "limpeza: nomeia cada imagem removida" "$out" "$(image_ref routines 0.1.0)"
-contains "limpeza: diz que a anterior fica" "$out" "A imagem da versão 0.8.0 fica, para voltar a ela sem internet"
+contains "limpeza: diz que a anterior fica" "$out" "The image for 0.8.0 stays on disk for an offline rollback"
 # O `rmi` recusa uma (contêiner usando): aviso, e a atualização termina bem.
 images_of 0.9.0 0.10.0 0.11.0 > "$FAKE_DIR/images"; image_ref panel 0.9.0 > "$FAKE_DIR/rmi_busy"; : > "$FAKE_DIR/calls.log"
 out="$(bash "$KIT/update.sh" --to 0.11.0 --yes 2>&1)"; equal "rmi recusado: a atualização sai com zero" 0 "$?"
 equal "rmi recusado: fica na versão nova" 0.11.0 "$(env_get "$E" DESKVOICE_VERSION)"
-contains "rmi recusado: avisa, nomeando a imagem" "$out" "Não consegui remover a imagem antiga $(image_ref panel 0.9.0)"
-contains "rmi recusado: diz que terminou" "$out" "Atualizado para 0.11.0"
+contains "rmi recusado: avisa, nomeando a imagem" "$out" "the old image $(image_ref panel 0.9.0) could not be removed"
+contains "rmi recusado: diz que terminou" "$out" "Updated to 0.11.0"
 equal "rmi recusado: as outras saem assim mesmo" "$(image_ref panel 0.9.0; images_of 0.10.0 0.11.0)" "$(cat "$FAKE_DIR/images")"
 lacks "rmi recusado: não tenta forçar" "$out" "--force"
 equal "rmi recusado: nem força" 0 "$(forced)"
@@ -379,8 +379,8 @@ env_set "$E" DESKVOICE_VERSION local; images_of local 0.13.0 > "$FAKE_DIR/images
 out="$(bash "$KIT/update.sh" --to 0.13.0 --yes 2>&1)"; equal "local para publicada: zero" 0 "$?"
 equal "local para publicada: remove a local" "$(images_of local)" "$(removed)"
 equal "local para publicada: fica a publicada" "$(images_of 0.13.0)" "$(cat "$FAKE_DIR/images")"
-contains "local para publicada: diz que a local só volta construindo" "$out" "A local só volta construindo de novo: bash install/install.sh --build"
-lacks "local para publicada: não promete que a local fica" "$out" "A imagem da versão local fica"
+contains "local para publicada: diz que a local só volta construindo" "$out" "To use a local build again, run bash install/install.sh --build"
+lacks "local para publicada: não promete que a local fica" "$out" "The image for local stays on disk"
 # Instalação que continua em `local` (em ARM não há imagem publicada para baixar): nada sai.
 env_set "$E" DESKVOICE_VERSION local; images_of local > "$FAKE_DIR/images"; touch "$FAKE_DIR/pull_fail"; : > "$FAKE_DIR/calls.log"
 out="$(bash "$KIT/update.sh" --to 0.14.0 --yes 2>&1)"; equal "continua em local: a atualização não acontece" 1 "$?"
@@ -390,7 +390,7 @@ equal "continua em local: a local segue no disco" "$(images_of local)" "$(cat "$
 rm "$FAKE_DIR/pull_fail" "$FAKE_DIR/images"; : > "$FAKE_DIR/calls.log"
 
 out="$(bash "$KIT/update.sh" --yes 2>&1)"; equal "sem --to e sem repositório git: recusa" 1 "$?"
-contains "sem --to: diz como informar a versão" "$out" "--to <versão>"
+contains "sem --to: diz como informar a versão" "$out" "--to <version>"
 refuse "nome de versão com caractere estranho é recusado" bash "$KIT/update.sh" --yes --to 'v1;rm -rf x'
 equal "nenhum teste chamou git que altera estado" 0 "$(grep -cE '^git .*(checkout|fetch|reset|commit|stash)' "$FAKE_DIR/calls.log")"
 finish

@@ -1,4 +1,4 @@
-// dono: @DeskLabs-OpenSource/maintainers
+// dono: @s-actom
 // motivo: no Deskcomm travas sobreviviam ao motivo que as criou: ninguém sabia quem podia removê-las
 //   nem por que existiam, e PR bom ficava vermelho por regra que já não protegia nada.
 // revisar em: 2027-05-10

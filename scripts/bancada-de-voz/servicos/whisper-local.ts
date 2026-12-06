@@ -30,14 +30,14 @@ function escrever(objeto: unknown): void {
 
 const servico: ServicoMedido = {
   id: "whisper-local",
-  rotulo: "Whisper em CPU na VPS (faster-whisper)",
+  rotulo: "Whisper on VPS CPU (faster-whisper)",
   get modelo() {
-    return `faster-whisper ${process.env.BANCADA_WHISPER_MODELO ?? "small"} int8, feixe final ${process.env.BANCADA_WHISPER_FEIXE ?? "5"}`;
+    return `faster-whisper ${process.env.BANCADA_WHISPER_MODELO ?? "small"} int8, final beam size ${process.env.BANCADA_WHISPER_FEIXE ?? "5"}`;
   },
-  preco: { usdPorMinuto: 0, fonte: "roda na VPS; o custo é CPU", conferidoEm: "2026-11-14" },
+  preco: { usdPorMinuto: 0, fonte: "VPS CPU only", conferidoEm: "2026-11-14" },
   // Whisper só ouve 16 kHz: a linha estreita chega subida de 8 para 16 kHz, com a banda do telefone.
   entrega: () => ({ taxaHz: 16000, mulaw: false }),
-  indisponivel: () => (process.env.BANCADA_PYTHON ? null : "BANCADA_PYTHON não definido (venv com faster-whisper)"),
+  indisponivel: () => (process.env.BANCADA_PYTHON ? null : "BANCADA_PYTHON is unset. Set it to the Python interpreter with faster-whisper."),
 
   async preparar() {
     const python = process.env.BANCADA_PYTHON ?? "";
@@ -45,7 +45,7 @@ const servico: ServicoMedido = {
     processo.stderr.on("data", () => {}); // avisos do Hugging Face e do CTranslate2
     const linhas = createInterface({ input: processo.stdout });
     await new Promise<void>((resolve, reject) => {
-      processo?.once("exit", (codigo) => reject(new Error(`whisper_local.py saiu com ${codigo}`)));
+      processo?.once("exit", (codigo) => reject(new Error(`whisper_local.py exited with code ${codigo}`)));
       linhas.on("line", (linha) => {
         const mensagem = JSON.parse(linha) as { tipo: string; id?: string; texto?: string; mensagem?: string };
         if (mensagem.tipo === "pronto") resolve();

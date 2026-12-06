@@ -1,10 +1,12 @@
-const whatsapp = {
+import type { WhatsAppDictionary } from "../en/whatsapp";
+
+const whatsapp: WhatsAppDictionary = {
   title: "WhatsApp",
   lead: "Conecte um número de WhatsApp lendo um QR Code, como no WhatsApp Web. É por ele que saem os avisos para a equipe e as mensagens que o agente envia durante a ligação.",
   unavailable: "Este servidor ainda não tem a chave do serviço de WhatsApp. Isso acontece quando a atualização foi feita por um atualizador antigo. Rode no servidor, uma vez:",
   serviceAbsent: "O serviço de WhatsApp não está instalado neste servidor.",
   serviceCost:
-    "Ele é uma peça à parte, que só é baixada e ligada se você pedir. Custa cerca de 323 MiB de memória sem número conectado e 3,2 GB em disco, medidos na versão 0.3.0 em 12/11/2026, numa VPS de 8 GB. Com um número conectado o uso de memória ainda não foi medido; o teto é de 1280 MB. O DeskVoice inteiro, sem ele e parado, usa cerca de 380 MiB na mesma medida.",
+    "Ele é uma peça à parte, que só é baixada e ligada se você pedir. Custa cerca de 323 MiB de memória sem número conectado e 3,2 GB em disco, medidos na versão 0.3.0 em 12/11/2026, numa VPS de 8 GB. Com um número conectado o uso de memória ainda não foi medido; o teto é de 1280 MB. O Arcanex Voice inteiro, sem ele e parado, usa cerca de 380 MiB na mesma medida.",
   installService: "Instalar o serviço de WhatsApp",
   servicePreparing: "Preparando o serviço: o servidor está baixando o WhatsApp. Leva alguns minutos, e esta tela acompanha.",
   serviceFailed: {
@@ -15,7 +17,7 @@ const whatsapp = {
     unknown: "O servidor não conseguiu instalar o serviço de WhatsApp.",
   },
   noDisk: "O servidor não tem espaço em disco para o serviço de WhatsApp: há {free} GB livres e ele pede {needed} GB. Faltam cerca de {missing} GB. Nada foi baixado. Libere espaço (backups antigos em backups/, por exemplo) ou aumente o disco.",
-  lowMemory: "Quando o serviço foi instalado, o servidor tinha menos memória disponível que o teto dele (1280 MB). Ele está de pé, mas com um número conectado pode faltar memória para o resto do DeskVoice. Acompanhe o servidor, ou remova o serviço.",
+  lowMemory: "Quando o serviço foi instalado, o servidor tinha menos memória disponível que o teto dele (1280 MB). Ele está de pé, mas com um número conectado pode faltar memória para o resto do Arcanex Voice. Acompanhe o servidor, ou remova o serviço.",
   imageKept: "O serviço foi removido e a memória foi liberada, mas os arquivos dele (cerca de 3,2 GB) não saíram do disco, porque outra coisa neste servidor os usa. O servidor tenta de novo sozinho a cada minuto. Para tentar agora, rode no servidor:",
   serviceRetry: "O servidor tenta de novo sozinho em cerca de 10 minutos. O registro do que aconteceu fica no servidor, em deploy/agent/agent.log.",
   serviceRemoving: "Removendo o serviço de WhatsApp do servidor. Leva até um minuto.",
@@ -26,7 +28,7 @@ const whatsapp = {
   agentNever: "O agente deste servidor, que é quem instala e remove o serviço, ainda não falou com o painel. Sem ele, o pedido fica esperando. Para executar agora, rode no servidor:",
   agentSilent: "O agente deste servidor, que é quem instala e remove o serviço, não está respondendo. O pedido fica esperando até ele voltar. Para executar agora, rode no servidor:",
   testUnverified: "Mensagem de teste enviada para {to}, mas o serviço de WhatsApp não confirmou o endereço deste número antes do envio. Confira no celular se ela chegou.",
-  testMessage: "Mensagem de teste do DeskVoice. O WhatsApp desta central está conectado, e os avisos chegam por aqui.",
+  testMessage: "Mensagem de teste do Arcanex Voice. O WhatsApp desta central está conectado, e os avisos chegam por aqui.",
   riskTitle: "Antes de conectar",
   risk: "Esta conexão usa um cliente não oficial do WhatsApp, e não a API oficial da Meta. O WhatsApp pode restringir ou bloquear o número, sem aviso. Use um número dedicado a isto, nunca o seu pessoal nem o principal da empresa.",
   riskStrangers:
@@ -71,4 +73,3 @@ const whatsapp = {
 };
 
 export default whatsapp;
-export type WhatsAppDictionary = typeof whatsapp;

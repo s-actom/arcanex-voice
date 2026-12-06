@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
-# Restaura um backup feito pelo backup.sh. SUBSTITUI o banco atual.
+# Restore a backup made by backup.sh. This replaces the existing database.
 #
-#   bash install/restore.sh latest                      o backup mais recente
-#   bash install/restore.sh backups/20261110-030000     um backup específico
-#   --with-config   restaura também os três arquivos de ambiente e os do Asterisk do backup
-#                   (necessário ao mudar de VPS: sem a chave antiga os segredos não abrem)
-#   --yes           não pede a confirmação digitada (uso do update.sh e de automação)
+#   bash install/restore.sh latest                    use the latest backup
+#   bash install/restore.sh backups/20261110-030000   use a specific backup
+#   --with-config  also restore the environment and Asterisk configuration. Use this on
+#                  a new VPS so the encryption key can decrypt the restored secrets.
+#   --yes          skip the typed confirmation for automation and the updater
 #
-# Ordem de segurança: o backup é restaurado primeiro num banco ao lado, as contagens de
-# cada tabela são comparadas com o manifesto, e só então ele toma o lugar do banco atual.
-# Se algo divergir, o banco atual fica como estava.
+# The script restores into a temporary database and compares row counts with the manifest.
+# It replaces the current database only if those checks pass.
+#
 source "$(dirname "${BASH_SOURCE[0]}")/_common.sh"
 
 source_arg=""; ASSUME_YES=0; with_config=0
@@ -18,7 +18,7 @@ for arg in "$@"; do
     --yes) ASSUME_YES=1 ;;
     --with-config) with_config=1 ;;
     -h|--help) sed -n '2,12p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
-    -*) die "Não conheço a opção $arg." "Veja as opções com: bash install/restore.sh --help" ;;
+    -*) die "Unknown option: $arg." "Run bash install/restore.sh --help to see available options." ;;
     *) source_arg="$arg" ;;
   esac
 done
@@ -26,95 +26,101 @@ require_install
 
 if [ -z "$source_arg" ] || [ "$source_arg" = latest ]; then
   latest="$(cd "$BACKUP_DIR" 2>/dev/null && ls -1d [0-9]*-[0-9]* 2>/dev/null | sort | tail -n 1 || true)"
-  [ -n "$latest" ] || die "Não há nenhum backup em $BACKUP_DIR." "Faça um com: bash install/backup.sh"
+  [ -n "$latest" ] || die "No backups found in $BACKUP_DIR." "Create one with bash install/backup.sh."
   src="$BACKUP_DIR/$latest"
 else
   src="$source_arg"
 fi
 manifest="$src/manifest.txt"; dump="$src/db.dump"
-[ -f "$manifest" ] && [ -f "$dump" ] || die "A pasta $src não tem um backup completo (faltam manifest.txt ou db.dump)." "Liste os backups com: ls $BACKUP_DIR"
+[ -f "$manifest" ] && [ -f "$dump" ] || die "Incomplete backup in $src. Missing manifest.txt or db.dump." "List available backups with ls $BACKUP_DIR."
 
-step "Conferindo o arquivo do backup"
+step "Verifying the backup"
 expected_sha="$(env_get "$manifest" dump_sha256)"
 actual_sha="$(sha256_of "$dump")"
-[ "$expected_sha" = "$actual_sha" ] || die "O arquivo db.dump não bate com o manifesto: foi alterado ou corrompeu depois do backup." "Use outro backup de $BACKUP_DIR."
-ok "arquivo íntegro (sha256 confere)"
+[ "$expected_sha" = "$actual_sha" ] || die "db.dump does not match the manifest. The file may have changed or become corrupted." "Use another backup from $BACKUP_DIR."
+ok "Backup file matches its SHA-256 checksum"
 
 if [ "$with_config" = 0 ] && [ -f "$src/app.env" ] && [ "$(env_get "$src/app.env" DESKVOICE_SECRET_KEY)" != "$(env_get "$APP_ENV_FILE" DESKVOICE_SECRET_KEY)" ]; then
-  die "Este backup foi feito com outra chave de segredos: restaurado só o banco, a senha da linha e a chave de IA não abririam." "Rode de novo com --with-config para restaurar também a configuração do backup."
+  die "This backup uses a different encryption key. Restoring only the database would leave the line password and AI key unreadable." "Run again with --with-config to restore the saved configuration and key."
 fi
 
 # Sem a rede do proxy do outro sistema gravada na publicação, o `up` do fim não sobe nada, e a
-# restauração terminaria com o banco trocado e o DeskVoice inteiro parado (issue #221).
+# restauração terminaria com o banco trocado e o Arcanex Voice inteiro parado (issue #221).
 missing_network="$(missing_proxy_network)"
-[ -z "$missing_network" ] || die "A rede $missing_network, em que o Caddy do DeskVoice entra para o proxy do outro sistema publicar o painel, não existe mais nesta máquina: com ela faltando, os serviços não voltariam a subir depois da restauração. Nada foi alterado." "Suba o outro sistema, que recria a rede, e rode de novo. Para deixar de usar a rede: DESKVOICE_PROXY_NETWORK=off bash install/install.sh"
+[ -z "$missing_network" ] || die "The configured proxy network $missing_network is missing. Services could not restart after a restore without it. No changes were made." "Start the other system to recreate the network, then try again. To remove the network mapping, run DESKVOICE_PROXY_NETWORK=off bash install/install.sh."
 
 if [ "$ASSUME_YES" != 1 ]; then
-  printf '\n%sIsto vai SUBSTITUIR o banco do DeskVoice desta máquina pelo backup de %s.%s\n' "$C_BLD" "$(env_get "$manifest" created_at)" "$C_OFF"
-  printf '  Tudo o que entrou depois desse backup (chamadas, agentes, configurações) será perdido.\n'
-  printf '  Para confirmar, digite RESTAURAR: '
+  printf '\n%sThis will replace the Arcanex Voice database on this machine with the backup from %s.%s\n' "$C_BLD" "$(env_get "$manifest" created_at)" "$C_OFF"
+  printf '  You will lose calls, agents, and settings created or changed after that backup.\n'
+  printf '  To confirm, type RESTORE: '
   read -r typed || typed=""
-  [ "$typed" = RESTAURAR ] || die "Restauração cancelada: nada foi alterado." "Para restaurar, rode de novo e digite RESTAURAR em maiúsculas."
+  [ "$typed" = RESTORE ] || [ "$typed" = RESTAURAR ] || die "Restore canceled. No changes were made." "Run again and type RESTORE in uppercase to proceed."
+fi
+
+# Check the configuration that will be active after restoring, before changing the database.
+if { [ "$with_config" = 1 ] && [ "$(env_get "$src/env" DESKVOICE_WHATSAPP_CALLS)" = on ]; } ||
+   { [ "$with_config" = 0 ] && whatsapp_calls_enabled; }; then
+  wacalls_build || die "Could not build the WhatsApp calls image (WaCalls). The database has not changed." "Check Docker storage and the build output, then run the restore again."
 fi
 
 scratch="deskvoice_restore"; old="deskvoice_before_restore"
 admin() { dc exec -T postgres psql -U "$DB_USER" -d postgres -v ON_ERROR_STOP=1 -q -c "set client_min_messages = warning" -c "$1"; }
-restart_apps() { dc up -d >/dev/null 2>&1 || warn "Não consegui religar os serviços. Rode: docker compose -f deploy/docker-compose.yml up -d"; }
+restart_apps() { dc up -d >/dev/null 2>&1 || warn "Could not restart the services. Run: docker compose -f deploy/docker-compose.yml up -d"; }
 
-step "Parando painel, voz e rotinas"
+step "Stopping the dashboard, voice, and routines"
 # shellcheck disable=SC2086
-dc stop $APP_SERVICES >/dev/null || die "Não consegui parar os serviços." "Confira o Docker (docker ps) e rode de novo. Nada foi alterado."
+dc stop $APP_SERVICES >/dev/null || die "Could not stop the services." "Check Docker with docker ps and try again. No changes were made."
 
-step "Restaurando num banco ao lado"
+step "Restoring into a temporary database"
 admin "drop database if exists $scratch with (force)" && admin "create database $scratch owner $DB_USER" \
-  || { restart_apps; die "Não consegui criar o banco de trabalho." "Confira o espaço em disco (df -h). O banco atual não foi alterado."; }
+  || { restart_apps; die "Could not create the temporary database." "Check free disk space with df -h. The existing database has not changed."; }
 if ! dc exec -T postgres pg_restore -U "$DB_USER" -d "$scratch" --no-owner --exit-on-error < "$dump" >/dev/null; then
   admin "drop database if exists $scratch with (force)" || true
   restart_apps
-  die "O backup não restaurou por inteiro." "O banco atual não foi alterado. Tente outro backup de $BACKUP_DIR."
+  die "The backup did not restore completely." "The existing database has not changed. Try another backup from $BACKUP_DIR."
 fi
 
-step "Comparando as contagens com o manifesto"
+step "Comparing row counts with the manifest"
 actual="$(mktemp)"
 table_counts "$scratch" > "$actual"
 if ! differences="$(compare_counts "$manifest" "$actual")"; then
   rm -f "$actual"
   admin "drop database if exists $scratch with (force)" || true
   restart_apps
-  fail "O banco restaurado NÃO bate com o backup:"
+  fail "The restored database does not match the backup:"
   printf '%s\n' "$differences" | sed 's/^/    /' >&2
-  die "Restauração recusada: o banco atual não foi alterado." "Use outro backup, ou rode bash install/diagnose.sh e peça ajuda com a lista acima."
+  die "Restore refused. The existing database has not changed." "Use another backup, or run bash install/diagnose.sh and include the discrepancies above when asking for help."
 fi
 rm -f "$actual"
-ok "todas as $(grep -c '^table:' "$manifest") tabelas com a mesma contagem do backup"
+ok "Row counts match for all $(grep -c '^table:' "$manifest") tables in the backup"
 
 step "Trocando o banco"
 admin "drop database if exists $old with (force)" \
   && admin "select pg_terminate_backend(pid) from pg_stat_activity where datname in ('$DB_NAME', '$scratch') and pid <> pg_backend_pid()" >/dev/null \
   && admin "alter database $DB_NAME rename to $old" \
-  || { restart_apps; die "Não consegui tirar o banco atual do lugar." "O banco atual continua valendo. Rode de novo em um minuto."; }
+  || { restart_apps; die "Could not move the existing database aside." "The existing database is still in place. Try again in one minute."; }
 if ! admin "alter database $scratch rename to $DB_NAME"; then
   admin "alter database $old rename to $DB_NAME" || true
   restart_apps
-  die "Não consegui colocar o banco restaurado no lugar; devolvi o banco anterior." "Rode de novo. Se repetir: bash install/diagnose.sh"
+  die "Could not replace the database. The previous database is back in place." "Try again. If it fails again, run bash install/diagnose.sh."
 fi
 
 if [ "$with_config" = 1 ]; then
-  step "Restaurando a configuração"
+  step "Restoring configuration"
   for pair in "env|$ENV_FILE" "app.env|$APP_ENV_FILE" "migrate.env|$MIGRATE_ENV_FILE"; do
     from="$src/${pair%%|*}"; to="${pair#*|}"
-    [ -f "$from" ] || die "O backup não tem o arquivo ${pair%%|*}: não dá para restaurar a configuração dele." "O banco já foi restaurado. Rode bash install/install.sh para regerar a configuração."
+    [ -f "$from" ] || die "The backup is missing ${pair%%|*}, so its configuration could not be restored." "The database has already been restored. Run bash install/install.sh to regenerate the configuration."
     cp -p "$to" "$to.before-restore"
     cp "$from" "$to"; chmod 600 "$to"
   done
   render_asterisk_config
-  ok "configuração do backup no lugar (a anterior ficou nos arquivos .before-restore, em deploy/)"
+  ok "Restored the backup configuration. The previous files are in deploy/ with a .before-restore suffix."
   # A senha do dono do banco mora no volume do Postgres: iguala à do arquivo que entrou.
   # As dos papéis da aplicação são redefinidas pelo migrate, logo abaixo.
   printf "alter role %s with password '%s';\n" "$DB_USER" "$(env_get "$ENV_FILE" POSTGRES_PASSWORD)" \
     | dc exec -T postgres psql -U "$DB_USER" -d "$DB_NAME" -v ON_ERROR_STOP=1 -q >/dev/null \
     && dc run --rm migrate >/dev/null \
-    || die "A configuração do backup entrou, mas não consegui acertar as senhas do banco com ela." "Rode: bash install/install.sh (ele refaz esse passo sem perder dados)."
+    || die "The backup configuration is in place, but the database passwords could not be synchronized." "Run bash install/install.sh to repeat this step and keep the data."
 fi
 
 # Última conferência, já no banco que está valendo.
@@ -122,16 +128,16 @@ final="$(mktemp)"
 table_counts "$DB_NAME" > "$final"
 if ! differences="$(compare_counts "$manifest" "$final")"; then
   rm -f "$final"
-  fail "Depois da troca, o banco não bate com o backup:"
+  fail "After the switch, the database does not match the backup:"
   printf '%s\n' "$differences" | sed 's/^/    /' >&2
-  die "O banco anterior está guardado com o nome $old." "Não rode mais nada e peça ajuda com: bash install/diagnose.sh"
+  die "The previous database is saved as $old." "Run bash install/diagnose.sh and share the report when asking for help before making other changes."
 fi
 rm -f "$final"
-admin "drop database if exists $old with (force)" || warn "Ficou uma cópia do banco anterior ($old) ocupando disco; pode ser apagada depois."
+admin "drop database if exists $old with (force)" || warn "A copy of the previous database ($old) still takes up disk space. You can remove it later."
 
-step "Religando os serviços"
-dc up -d >/dev/null || die "O banco foi restaurado e conferido, mas os serviços não subiram." "Rode: bash install/healthcheck.sh"
+step "Restarting services"
+dc up -d >/dev/null || die "The database was restored and verified, but the services did not start." "Run bash install/healthcheck.sh."
 # A configuração do backup regravou os arquivos do Asterisk: o que mudou é recarregado.
 if [ "$with_config" = 1 ]; then converge_asterisk; fi
-ok "Restaurado: o banco agora é o do backup de $(env_get "$manifest" created_at), com as contagens conferidas."
-info "Confira o sistema com: bash install/healthcheck.sh"
+ok "Restored the backup from $(env_get "$manifest" created_at) and verified its row counts."
+info "Check the system with bash install/healthcheck.sh."

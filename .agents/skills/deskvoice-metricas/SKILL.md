@@ -1,103 +1,95 @@
 ---
 name: deskvoice-metricas
-description: 'Ler as métricas de uma instalação do DeskVoice com régua declarada: volume de ligações, horário de pico, como terminaram, desfecho, nota da análise, custo por motor e por desfecho, transferências e aprovações, falhas, fila e pendências, ligações de saída contra o teto. Primeiro as telas (Saúde, Custos, Chamadas, a chamada); depois SQL só agregado e só de leitura, filtrado pela organização, sem transcrição, nome ou telefone. Use quando a pessoa perguntar "como está a operação", "quantas ligações", "o agente está resolvendo?", "por que caiu o atendimento", "que horas mais ligam", "quanto custa cada ligação", "a fila está andando?", ou pedir relatório das ligações. Cada número sai com período, fuso, definição e o que ficou de fora, e termina em ação.'
+description: "Report Arcanex Voice operation with clearly defined periods, time zones, and exclusions. Measure call volume, outcomes, analysis scores, costs, transfers, approvals, failures, queues, and limits. Use the dashboard first and organization-scoped read-only aggregate SQL where needed."
 ---
 
-# Ler as métricas de uma instalação
+# Measure an installation
 
-Cada número do DeskVoice tem uma régua: em que dia a ligação conta (a que começou ou a que
-terminou), em que fuso, se o zero é zero ou "não medido". Quem soma números de réguas diferentes
-chega a uma conclusão errada com cara de precisa. Esta skill lê a fonte, declara a régua ao lado de
-cada número e transforma a medida em próximo passo.
+Record when a call counts, which time zone applies, and whether a null value means data was
+never measured. Use the same definition for the numbers you compare.
 
-## Como você age
+## Measurement rules
 
-- **A pergunta antes da consulta.** "O atendimento caiu?" vira: qual organização, qual período,
-  comparado a quê, medido por qual definição.
-- **A tela antes do banco.** O que a tela já mostra, a pessoa lê na tela. O banco é para o que a
-  tela não abre.
-- **Agregado, nunca o texto.** Contagens, medianas, taxas e códigos. Nunca transcrição, resumo,
-  nome, telefone, recado, nem o `payload` inteiro de um evento.
-  [`references/acesso-e-lgpd.md`](references/acesso-e-lgpd.md) tem a lista do que pode e do que
-  nunca sai.
-- **Só leitura e só a organização pedida.** Toda consulta roda no envelope de
-  [`references/consultas.md`](references/consultas.md) (`begin read only`, a trava de organização)
-  e filtra `organization_id`.
-- **Régua ao lado do número:** período fechado, fuso (o da `outbound_policy` da organização, como a
-  tela Custos), definição (qual tabela, qual filtro) e o que ficou de fora (canal de teste, custo
-  não medido, ligação sem desfecho).
-- **`null` não é zero**, e "não medido" não é grátis.
-- **Termine em ação.** Cada achado vira hipótese e próximo passo, ou "medir de novo em duas
-  semanas".
+- Start by identifying the organization, time period, comparison, and definition.
+- Ask the user to read what the panel already displays. Use the database for totals the panel
+  does not provide.
+- Use only aggregates such as counts, medians, rates, and codes. Keep transcripts, summaries,
+  names, numbers, notes, and complete event payloads out of the report. See the
+  [data access rules](references/acesso-e-lgpd.md).
+- Read only the requested organization's data. Use the [read-only SQL envelope](references/consultas.md),
+  including `begin read only` and the `organization_id` filter.
+- State the period, time zone, table, filters, and exclusions beside each number. Use the
+  organization's `outbound_policy` time zone, as the Costs screen does. Call out test channels,
+  unmeasured costs, and calls without an outcome where applicable.
+- Keep null and zero distinct. Unmeasured cost may still incur a charge.
+- Give each finding a hypothesis and a next step, such as measuring the same period again in two
+  weeks.
 
-## Passo 0: a fonte, nesta ordem
+## Step 0. Read the sources in order
 
-1. **A tela Saúde** (`/health`, rota `/api/v1/system/health`). Antes de ler qualquer número,
-   confira se a instalação está de pé: uma queda de ligações pode ser o tronco caído, e uma fila
-   que "não anda" pode ser a linha "rotinas" em falha.
-2. **A tela Custos** (`/costs`, rota `/api/v1/system/costs`). Total, por dia, por agente e por
-   motor, com as marcas "não medido" e "inclui estimativa". Como ler e como gastar menos: skill
-   `deskvoice-operar`, seção 5. Não repita aqui o que ela ensina.
-3. **A tela Chamadas** (`/calls`, rota `/api/v1/calls`): as 200 mais recentes, com situação,
-   desfecho e nota. Serve para olhar, não para contar.
-4. **A chamada** (`/calls/<id>`): a linha do tempo e a seção da análise de uma ligação. É ali que a
-   pessoa lê o porquê de um caso.
-5. **O banco**, para o que as telas não somam: [`references/consultas.md`](references/consultas.md).
-   Como entrar e o que nunca pedir: [`references/acesso-e-lgpd.md`](references/acesso-e-lgpd.md).
+1. Health (`/health`, API `/api/v1/system/health`). Check the installation first. A failed
+   trunk can explain fewer calls, and a failed routines entry can explain a stalled queue.
+2. Costs (`/costs`, API `/api/v1/system/costs`). Read totals by day, agent, and engine.
+   Keep the unmeasured and estimated labels. See section 5 of `deskvoice-operar` for cost analysis.
+3. Calls (`/calls`, API `/api/v1/calls`). Shows the 200 most recent calls with status, outcome,
+   and score. Use this list for inspection only.
+4. Call details (`/calls/<id>`). The user can read the timeline and analysis for an individual call.
+5. Database aggregates for totals absent from the panel. Use the
+   [query reference](references/consultas.md) and [data access rules](references/acesso-e-lgpd.md).
 
-As rotas abrem só com a sessão de quem está logado. Não peça cookie nem senha: peça à pessoa o que a
-tela mostra.
+Routes require a signed-in session. Ask what the user sees on the screen. Never request a session
+cookie or a password.
 
-## Passo 1: a triagem do pedido
+## Step 1. Clarify the request
 
-Uma pergunta por vez: qual organização (C0); qual período (padrão: os últimos 30 dias, como a tela
-Custos, comparados aos 30 anteriores); o que está incomodando (atende pouco, resolve pouco, custa
-caro, falha, a fila não anda). Anote a régua antes de rodar qualquer coisa.
+Ask one question at a time. Identify the organization (C0), period, and problem. The default period
+is the last 30 days against the preceding 30 days, as on Costs. Record the measurement definition
+before running any queries.
 
-## Passo 2: o panorama, sempre
+## Step 2. Establish the baseline
 
-C1 a C6 de [`references/consultas.md`](references/consultas.md): ligações por dia, direção e canal;
-horário de pico; como terminaram; desfecho; custo por motor e modelo; custo por desfecho. Uma tabela
-por bloco, com a régua embaixo. Leia [`references/regua-e-armadilhas.md`](references/regua-e-armadilhas.md)
-antes de afirmar.
+Run C1 through C6 in the [query reference](references/consultas.md). Cover volume by day,
+direction, and channel, peak hour, end reasons, outcomes, cost by engine and model, and cost by
+outcome. Use a table for each group with its definition below. Read the
+[measurement rules and pitfalls](references/regua-e-armadilhas.md) before interpreting results.
 
-## Passo 3: aprofunde onde dói
+## Step 3. Investigate the issue
 
-| Sintoma | Consultas | O que costuma explicar | Próximo passo |
+| Symptom | Queries | What to check | Next step |
 |---|---|---|---|
-| "Atende pouco", "perde ligação" | C1, C2, C3, C10 | recusa por `inbound_limit_reached`, `agent_disabled`, `engine_not_configured`, `no_agent`; pico fora do horário de quem atende | linha e agente: skill `deskvoice-operar`, seções 1 e 2; tronco: skill `deskvoice-instalar` |
-| "Resolve pouco", "a IA está respondendo mal" | C4, C7, C9 | critério da rubrica com muito `missed`; desfecho não classificado por chave ou crédito (C9) | skill `deskvoice-agente-de-voz`: diagnóstico pela análise e pela linha do tempo, instruções novas só com o sim da pessoa, e a medida antes e depois |
-| "Passa tudo para pessoa" | C8 | instrução que manda transferir "na dúvida"; aprovação que expira (`expired`) porque ninguém decide | skill `deskvoice-operar`, seção 4 ("Transferiu sem motivo", "Ficou esperando e desligou") |
-| "Custa caro" | tela Custos, C5, C6 | modelo caro no desfecho ou na análise; ligação longa; `sem_custo_medido` escondendo gasto | skill `deskvoice-operar`, seção 5 |
-| "Cai no meio", "falha" | C10 | `engine_failed` concentrado num motor; ferramenta sem conector (`tool_result` com `ok` falso) | Saúde; skill `deskvoice-operar`, seção 4; ferramenta: skill `deskvoice-ferramenta` |
-| "A fila não anda", "o resumo não chega" | Saúde (linha "rotinas"), C11 | rotinas paradas; tarefa em `failed` | skill `deskvoice-operar`, seção 7 (`bash install/healthcheck.sh`) |
-| "As pendências acumulam" | C11 (segunda consulta) | pendência sem responsável; vencidas | tela Pendências (`/follow-ups`) |
-| "As ligações de saída não saem" | C12, C10 (`call_refused`) | teto do dia, janela, lista de não ligar, recurso desligado | tela Ligações de saída; [`ligacoes-de-saida.md`](../../../docs/doctrine/ligacoes-de-saida.md). Nunca ajude a afrouxar o teto por fora da tela |
+| Missed calls or few answered | C1, C2, C3, C10 | `inbound_limit_reached`, `agent_disabled`, `engine_not_configured`, `no_agent`, or a peak outside staffed hours | Sections 1 and 2 of `deskvoice-operar` for lines and agents. `deskvoice-instalar` for the trunk |
+| Low resolution or poor agent replies | C4, C7, C9 | High `missed` for a criterion or missing outcome due to missing keys or credit (C9) | Use `deskvoice-agente-de-voz` to diagnose from analysis and the timeline. Obtain approval before editing instructions, then compare before and after |
+| Too many transfers | C8 | Instructions encourage transfer, or nobody decides an approval before it becomes `expired` | See transfer and approval failures in section 4 of `deskvoice-operar` |
+| High cost | Costs, C5, C6 | Expensive outcome or analysis model, long calls, or charges hidden by `sem_custo_medido` | Section 5 of `deskvoice-operar` |
+| Calls fail or drop | C10 | `engine_failed` concentrated in one engine or `tool_result` with `ok: false` for an unconfigured tool | Check Health and section 4 of `deskvoice-operar`. See `deskvoice-ferramenta` for the tool |
+| Stalled queue or missing summaries | Routines entry on Health, C11 | Stopped routines or tasks with `failed` status | Section 7 of `deskvoice-operar` (`bash install/healthcheck.sh`) |
+| Follow-ups piling up | C11, second query | Unassigned or overdue follow-ups | Follow-ups (`/follow-ups`) |
+| Outbound calls refused | C12, C10 (`call_refused`) | Daily cap, calling window, do-not-call list, or outbound disabled | Outbound calls screen and the [outbound policy](../../../docs/doctrine/ligacoes-de-saida.md). Leave cap changes to the panel |
 
-Cada achado: o número, a régua, a comparação, a hipótese, o próximo passo.
+Report the number, definition, comparison, hypothesis, and next step for each finding.
 
-## Passo 4: o relatório
+## Step 4. Report the results
 
 ```markdown
-# {organização}: {de} a {até}, fuso {fuso} · comparado a {período anterior}
-## Em uma frase
-## O que está bem (até 3 números, cada um com a régua)
-## O que está travando (achado → hipótese → próximo passo)
-## Custo (total da tela Custos; por modelo e por desfecho; quantas linhas sem custo medido)
-## O que NÃO medi, e por quê
+# {Organization}, {start} through {end}, {time zone}, compared with {prior period}
+## One-sentence summary
+## What is working (up to three numbers with their definitions)
+## Problems, hypotheses, and next steps
+## Cost (total from Costs, by model and outcome, and count of unmeasured rows)
+## What you could not measure and why
 ```
 
-Números em tabela, prosa curta. Medido às {hora}, para os números que dependem do "agora".
+Put numbers in tables and keep the prose short. Record the measurement time for figures that
+depend on the current time.
 
-## O que você nunca faz
+## Limits
 
-- Não lê transcrição, resumo, recado, a frase do desfecho, o texto da análise, nome nem telefone,
-  nem "só para entender".
-- Não roda `select *`, não lê o `payload` inteiro, não copia linha de ligação para arquivo.
-- Não escreve no banco. Nunca.
-- Não desfaz o envelope: a consulta não leva `commit`, `set role`, `reset role` nem
-  `set … read_only`. O `deskvoice` é superusuário; o envelope barra o engano, não quem o desfaz.
-- Não roda consulta sem o filtro `organization_id`, nem fora do envelope (a C0 é a única exceção, e
-  devolve só um id).
-- Não compara número de tela com número de consulta sem dizer que as réguas diferem.
-- Não afirma tendência com uma semana de dado.
+- Never read transcripts, summaries, notes, outcome sentences, analysis text, caller names, or
+  phone numbers.
+- Never run `select *`, read a full `payload`, copy call rows to a file, or write to the database.
+- Keep the read-only envelope in place. Never use `commit`, `set role`, `reset role`, or
+  `set … read_only` inside it. The `deskvoice` role is a superuser, so this envelope protects
+  against mistakes only.
+- Filter by `organization_id` inside the envelope. C0 is the sole exception and returns one ID.
+- State any differences in definition when comparing panel and SQL figures.
+- A week of observations is insufficient to establish a trend.

@@ -1,152 +1,138 @@
-# Doutrina das cercas
+<a name="doutrina-das-cercas"></a>
 
-> Lei sobre **as regras que a máquina cobra**: o que é uma cerca, quem responde por ela, quando
-> ela é revista e o que ela tem permissão de medir.
+# Repository checks
 
-## O que é uma cerca
+<a name="o-que-é-uma-cerca"></a>
 
-Uma cerca é um teste que guarda uma **regra de forma** do repositório, e não um comportamento do
-produto. Um teste comum pergunta "esta função devolve o valor certo?". Uma cerca pergunta "toda
-tabela tem organização?", "existe variável de ambiente sem padrão?", "algum documento aponta
-para um arquivo que não existe?".
+## What the repository checks enforce
 
-As cercas moram em `fences/`, uma por arquivo, e rodam com `pnpm fences`. Fazem parte do
-`pnpm verify` e do CI.
+A repository check, called a fence in the code, enforces a structural rule. Ordinary tests check
+what the product does. Fences check whether every table has an organization, environment
+variables have defaults, and documentation links point to existing files.
 
-Cerca boa é a que transforma uma regra que dependia de alguém lembrar em uma regra que não
-depende de ninguém.
+Each check has its own file in `fences/`. Run them with `pnpm fences`. They also run in
+`pnpm verify` and CI.
 
-## Toda cerca tem dono, motivo e data de revisão
+<a name="toda-cerca-tem-dono-motivo-e-data-de-revisão"></a>
 
-Cada arquivo de cerca abre com um cabeçalho de três campos:
+## Every check has an owner, reason, and review date
 
-- **dono:** quem responde quando ela reprova por engano, e quem decide se ela ainda vale;
-- **motivo:** o erro que ela impede, em uma frase que faça sentido para quem nunca viu o erro;
-- **revisar em:** a data em que alguém confere se o motivo ainda existe.
+Each file starts with three comment fields:
 
-### Por quê
+- **Owner** answers for false failures and decides whether to keep the check.
+- **Reason** identifies the actual failure the check prevents, in a sentence a new contributor can understand.
+- **Review date** tells the owner when to check whether the reason still applies.
 
-No DeskcommCRM, travas sobreviviam ao motivo que as criou. Uma regra nascia para impedir um erro
-real, o código em volta mudava, o erro deixava de ser possível, e a trava continuava reprovando
-PR. Ninguém a removia, porque ninguém sabia mais por que ela existia nem de quem era.
+Use the fields that the `fences-have-owner-and-review-date` check parses.
 
-Uma cerca sem motivo escrito não pode ser removida com segurança. E o que não pode ser removido
-só se acumula.
+<a name="por-quê"></a>
 
-### A revisão
+### Why include ownership
 
-Chegada a data, o dono escolhe uma de três saídas e registra no próprio cabeçalho:
+DeskcommCRM had checks that still failed otherwise valid PRs after the original failure had
+become impossible. Nobody removed them because the original reason and decision maker were
+unclear. Recording both makes it possible to review and retire old checks.
 
-| Situação | Saída |
+<a name="a-revisão"></a>
+
+### Reviewing a check
+
+On the review date, the owner records the decision in the check's header:
+
+| Situation | Action |
 |---|---|
-| O motivo continua valendo | Nova data de revisão |
-| O motivo mudou | Reescreve a cerca e o motivo |
-| O motivo acabou | Apaga a cerca |
+| The reason still applies | Set the next review date |
+| The reason changed | Update the check and its reason |
+| The reason no longer applies | Remove the check |
 
-Apagar uma cerca que perdeu o motivo é manutenção, não descuido.
+<a name="check-de-pr-só-mede-o-diff"></a>
 
-## Check de PR só mede o diff
+## PR checks measure the diff
 
-Esta é a regra que protege quem contribui.
+DeskcommCRM had valid PRs go red because of files unrelated to the change, clock-dependent tests,
+or several PRs pushing the repository over a cumulative threshold. Contributors could not tell
+whether they had caused a failure and sometimes spent hours trying to fix someone else's change.
 
-> **O check de um PR só pode ficar vermelho por causa do que o PR mudou.**
+1. Run checks of cumulative state, such as total size or warning count, on `main`. Maintainers
+   fix red runs on `main` without blocking unrelated contributions.
+2. Each CI job states whether its failure came from the PR or another cause.
+3. Inject a clock, use port `0`, and avoid depending on the machine time zone. Fix a flaky test
+   before relying on its result.
 
-O erro medido no DeskcommCRM: PRs bons ficavam vermelhos por causa alheia. Um arquivo que outra
-pessoa quebrou, um teste que dependia do relógio, um limite acumulado que estourou com a soma de
-vários PRs. O contribuidor via o vermelho, não sabia se era culpa dele e desistia, ou gastava
-horas consertando o que não tinha quebrado.
+<a name="as-cercas-da-fundação"></a>
 
-A regra tem três consequências práticas:
+## Foundation checks
 
-1. **Estado acumulado é check da `main`.** Tudo o que mede o repositório inteiro, como tamanho
-   total ou soma de avisos, roda na `main`. Se ficar vermelho, é trabalho dos mantenedores, e
-   não bloqueia PR de ninguém.
-2. **A mensagem diz de quem é a culpa.** Cada job do CI termina dizendo se a causa está no PR ou
-   fora dele.
-3. **Teste não depende do ambiente.** Sem relógio real, sem porta fixa, sem fuso da máquina. O
-   teste recebe um relógio e abre a porta `0`. Teste que falha de vez em quando é defeito do
-   teste, e se conserta antes de qualquer outra coisa.
-
-## As cercas da fundação
-
-| Cerca | O que guarda |
+| Check | Rule |
 |---|---|
-| `every-table-has-organization-id` | Toda tabela pertence a uma organização. Veja [isolamento](isolamento.md) |
-| `migrations-are-timestamped-and-unique` | Nome de migration é carimbo de tempo, sem repetição. Veja [um caminho de schema](um-caminho-de-schema.md) |
-| `migrations-come-after-the-last-release` | Migration que ainda não saiu numa versão tem carimbo maior que o maior da última tag `vX.Y.Z`. Sem tag (clone raso, fork) ela pula e diz por quê; no CI (`GITHUB_ACTIONS` definido) a falta de tag reprova |
-| `env-vars-have-defaults` | Nenhuma variável de ambiente sem padrão ou sem ser gerada pelo instalador |
-| `no-raw-sql-outside-core` | SQL só dentro de `packages/core` |
-| `no-conflict-markers` | Nenhum marcador de conflito esquecido |
-| `workflows-declare-permissions` | Todo workflow declara as permissões que usa |
-| `skills-mirror-is-in-sync` | O espelho `.claude/skills` corresponde a `.agents/skills` |
-| `docs-point-to-existing-files` | Documento não aponta para arquivo que não existe |
-| `fences-have-owner-and-review-date` | Toda cerca tem dono, motivo e data de revisão |
-| `ui-text-lives-in-dictionaries` | Texto de tela só em dicionário |
-| `release-fragments-are-valid` | Fragmento de versão bem formado. Veja [versionamento](versionamento.md) |
-| `released-fragments-do-not-return` | Fragmento que uma versão já publicou e apagou não volta para `.changes/` (o título já está no `CHANGELOG.md`) |
-| `moved-notice-leaves-after-one-version` | O "mudou para…" de um bloco que trocou de tela fica só na versão que publicou a mudança (achada pelo título do fragmento no `CHANGELOG.md`). Veja a [parte 7 da central de configuração](../specs/2026-11-20-central-de-configuracao.md) |
-| `one-file-per-piece` | Nenhum arquivo-índice nas pastas de ferramentas, motores e rotinas. Veja [um arquivo por peça](um-arquivo-por-peca.md) |
-| `workflows-cancel-superseded-runs` | Um run de CI por PR: o novo cancela o anterior |
-| `welcome-does-not-checkout` | O workflow de acolhida, que roda com permissão do repositório, nunca baixa código de fork |
-| `partner-address-has-one-spelling` | Todo endereço do domínio da parceira é o de `install/partner.env`, e ele está no `AGENTS.md` e na skill de instalar |
-| `third-party-images-are-pinned` | Toda imagem de terceiros está fixada por resumo: no Compose de produção (banco, Asterisk, Caddy), na base de cada `Dockerfile` (`FROM`) e nos `services` e `container` dos jobs do CI |
-| `logs-have-a-ceiling` | Todo log da instalação tem teto: cada serviço do Compose de produção tem `logging` com `max-size` e `max-file`, e o Asterisk monta o `logger.conf` do kit, que escreve só no console, sem arquivo dentro do contêiner |
-| `image-name-has-one-source` | O endereço das imagens só está em `deploy/images.env`; o Compose, o kit e a publicação leem dali. A versão de uma instalação é um número, nunca um canal |
-| `every-workspace-is-typechecked` | O `pnpm typecheck` da raiz confere os tipos de todo pacote, testes incluídos: a cerca resolve os tsconfigs que o script da raiz usa (e os do `typecheck` de cada pacote que ele chama, como o do painel) e reprova todo `src/**/*.ts(x)` que fique de fora. Os scripts só aceitam `tsc -p <tsconfig>` e `pnpm --filter ./<pacote> typecheck`, encadeados por `&&` |
+| `every-table-has-organization-id` | Every product table belongs to an organization. See [data isolation](isolamento.md) |
+| `migrations-are-timestamped-and-unique` | Migration filenames have unique timestamps. See [one schema path](um-caminho-de-schema.md) |
+| `migrations-come-after-the-last-release` | Unreleased migrations use a timestamp greater than the highest timestamp in the last `vX.Y.Z` tag. The check explains a missing tag when running locally, such as in a shallow clone or a fork, and fails if `GITHUB_ACTIONS` is set |
+| `env-vars-have-defaults` | New environment variable values have defaults or come from the installer |
+| `no-raw-sql-outside-core` | SQL stays in `packages/core` |
+| `no-conflict-markers` | Check for merge conflict markers left in files |
+| `workflows-declare-permissions` | Every workflow declares its permissions |
+| `skills-mirror-is-in-sync` | `.claude/skills` matches `.agents/skills` |
+| `docs-point-to-existing-files` | Relative documentation links resolve to existing files |
+| `fences-have-owner-and-review-date` | Each check records its owner, reason, and review date |
+| `ui-text-lives-in-dictionaries` | Interface text stays in dictionaries |
+| `release-fragments-are-valid` | Release fragments follow the format. See [versioning](versionamento.md) |
+| `released-fragments-do-not-return` | Published titles in `CHANGELOG.md` cannot return as release fragments |
+| `moved-notice-leaves-after-one-version` | A moved-section notice appears only in the release that shipped the move. The check identifies it by the fragment title in `CHANGELOG.md`. See [configuration center design, part 7](../specs/2026-11-20-central-de-configuracao.md) |
+| `one-file-per-piece` | Tools, engines, and routines have no shared index. See [one file per component](um-arquivo-por-peca.md) |
+| `workflows-cancel-superseded-runs` | A new CI run cancels the previous run for the same PR |
+| `welcome-does-not-checkout` | The welcome workflow has repository permissions and must never check out fork code |
+| `third-party-images-are-pinned` | Pin digest for third-party images in production Compose (database, Asterisk, Caddy), `Dockerfile` bases (`FROM`), and CI job `services` and `container` sections |
+| `logs-have-a-ceiling` | The production Compose logging configuration has `max-size` and `max-file`. Asterisk mounts the kit's `logger.conf` and logs to standard output only |
+| `image-name-has-one-source` | Compose, installation, and release tools read image URLs from `deploy/images.env`. An installation version is a number |
+| `every-workspace-is-typechecked` | Root `pnpm typecheck` includes every workspace, including tests. The check resolves the root and called package tsconfigs and fails on omitted `src/**/*.ts(x)` files. Scripts accept only `tsc -p <tsconfig>` and `pnpm --filter ./<package> typecheck`, joined with `&&` |
 
-A lista acima é um retrato da fundação. A verdade é a pasta `fences/`.
+See `fences/` for the current inventory.
 
-## Quando criar uma cerca
+<a name="quando-criar-uma-cerca"></a>
 
-Crie quando as três condições valem:
+## When to add a check
 
-1. O erro **já aconteceu**, aqui ou no DeskcommCRM. Cerca para erro imaginado é ruído.
-2. A regra é **mecânica**: dá para decidir olhando os arquivos, sem julgamento.
-3. A mensagem de reprovação consegue dizer **o que fazer**, e não só o que está errado.
+Add a check for a problem that happened in this project or DeskcommCRM, that can be detected
+mechanically from the files, and whose failure message can tell the contributor what to do.
+For rules that require judgment, add a human review item to [`AGENTS.md`](../../AGENTS.md).
 
-Se a regra pede julgamento, ela não é cerca. Ela vai para a lista "o que o CI não vê" do
-[`AGENTS.md`](../../AGENTS.md), e é cobrada na revisão.
+<a name="cerca-que-falha-de-vez-em-quando"></a>
 
-## Cerca que falha de vez em quando
+## Investigate intermittent failures
 
-Cerca que reprova sozinha, sem ninguém tocar no repositório, é defeito da cerca — e se conserta
-antes de qualquer outra coisa. O difícil é que ela não deixa rastro: a rodada vermelha passa, a
-seguinte fica verde, e ninguém sabe qual teste caiu.
-
-Por isso falha intermitente se **captura**, não se adivinha. `scripts/fence-soak.sh` roda as cercas
-em laço — 40 rodadas por padrão — com um comando pesado em paralelo, e guarda a saída inteira de
-cada rodada vermelha:
+Use `scripts/fence-soak.sh` to capture a failing run. It runs the checks repeatedly, 40 times by
+default, with a CPU-intensive command running in parallel. It writes the full output of failed
+rounds.
 
 ```bash
-bash scripts/fence-soak.sh            # 40 rodadas com pnpm typecheck em paralelo
-bash scripts/fence-soak.sh 120        # taxa de falha baixa pede laço maior
+# Run 40 rounds with pnpm typecheck in parallel.
+bash scripts/fence-soak.sh
+
+# Run more rounds for a rare failure.
+bash scripts/fence-soak.sh 120
 ```
 
-O que ele deixa em `${TMPDIR:-/tmp}/fence-soak/<carimbo>/`:
+Find the output in `${TMPDIR:-/tmp}/fence-soak/<timestamp>/`:
 
-| arquivo | o que tem |
+| File | Contents |
 |---|---|
-| `falhas/rodada-N.log` | a saída verbosa da rodada vermelha, com o nome do teste; é o que se anexa na issue |
-| `falhas/rodada-N.ambiente.txt` | load, memória, HEAD, árvore suja e os processos pesados daquele momento |
-| `resumo.txt` | rodadas, falhas e tempos (mínimo, mediana, máximo) |
+| `falhas/rodada-N.log` | Full output for a failing round, including the test name. Attach it to the issue |
+| `falhas/rodada-N.ambiente.txt` | Load, memory, HEAD, worktree status, and processes from that round |
+| `resumo.txt` | Rounds, failures, and minimum, median, and maximum run times |
 
-Medido em 4 vCPU com o typecheck em paralelo: cerca de 4 s por rodada, 120 rodadas em 11 minutos.
-A saída fica fora do repositório de propósito — as cercas que varrem a árvore inteira leriam o
-próprio log da rodada anterior.
+On 4 vCPUs with type checking in parallel, rounds took about 4 seconds and 120 rounds took 11
+minutes. The script writes outside the repository so repository-wide scans do not read earlier
+logs. CI runs the fences once as part of `pnpm verify`. Use the loop when investigating locally.
 
-O laço **não** é do CI: o CI roda as cercas uma vez, dentro de `pnpm verify`. Quarenta rodadas
-existem para caçar a falha rara na máquina de quem está investigando.
+Use the first failed round to find dependencies on clock, port, temporary files, run order, or
+a concurrent filesystem change. Changing `testTimeout` or marking a check `skip` only hides the
+symptom. Show that the repaired check fails on a deliberately broken case in a disposable copy.
 
-Intermitência não se conserta aumentando `testTimeout` nem marcando o teste como `skip`: os dois
-escondem o sintoma e devolvem a cerca vermelha para a máquina de outra pessoa. Com o nome do teste
-e a saída guardada, a causa costuma ser uma entre poucas — relógio, porta, arquivo temporário,
-ordem de execução, ou uma árvore que outro processo está mudando — e aí sim se conserta, com prova
-de sabotagem.
+<a name="quando-uma-cerca-reprova-o-seu-pr"></a>
 
-## Quando uma cerca reprova o seu PR
+## When a check fails on your PR
 
-1. Leia a mensagem. Ela diz o que fazer.
-2. Se a cerca estiver errada, ou reprovando algo que você não tocou, diga no PR e marque o dono
-   dela. Isso é defeito da cerca, e consertá-la não é trabalho seu.
-3. Não contorne. Exceção a uma cerca é decisão do dono dela, e fica escrita, com motivo e data
-   de revisão, como a própria cerca.
+1. Read the failure message for the next action.
+2. If the check is wrong or failing on an unrelated file, explain in the PR and tag the check's owner.
+3. Ask the owner about any exception. Record the reason and review date the same way as for the check.

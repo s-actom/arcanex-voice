@@ -1,4 +1,4 @@
-import type { TeamDictionary } from "../pt-BR/team";
+import type { TeamDictionary } from "../en/team";
 
 const team: TeamDictionary = {
   title: "Equipo",

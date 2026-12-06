@@ -1,165 +1,169 @@
-# Conectar um WhatsApp por QR Code
+<a name="conectar-um-whatsapp-por-qr-code"></a>
 
-O DeskVoice envia avisos para a equipe e mensagens para quem está na ligação por WhatsApp. O
-jeito mais direto de dar um número a ele é ler um QR Code, como no WhatsApp Web. Quem mantém a
-sessão é o [WAHA](https://github.com/devlikeapro/waha), um serviço à parte, que só é alcançado
-de dentro da instalação.
+# Connect WhatsApp messaging by QR code
 
-**O serviço não vem instalado.** Ele custa mais que o DeskVoice inteiro, então só existe no
-servidor de quem pede. Você o instala pela tela, e remove quando quiser.
+Arcanex Voice can send WhatsApp notifications to your team and messages to callers. Pair a number
+by scanning a QR code as you would for WhatsApp Web. [WAHA](https://github.com/devlikeapro/waha)
+maintains the session as a separate service on the installation's internal network.
 
-| O que o serviço custa | Medido na 0.3.0, em 12/11/2026, numa VPS de 8 GB |
+WAHA runs only if you install it from the panel. Its resource usage is comparable to Arcanex Voice
+itself, and you can remove it when you no longer need it.
+
+| Resource | Upstream release 0.3.0 on an 8 GB VPS, November 12, 2026 |
 |---|---|
-| Memória, com o serviço parado (sem número conectado) | cerca de 323 MiB (o DeskVoice inteiro, parado e sem ele, usa cerca de 380 MiB) |
-| Memória, com um número conectado | **ainda não medido**. O teto é de 1280 MB |
-| Disco | 3,2 GB |
-| Para baixar e subir | menos de um minuto naquela VPS; a tela fala em alguns minutos |
+| Idle memory, without a paired number | About 323 MiB (idle Arcanex Voice alone used about 380 MiB) |
+| Memory with a paired number | Unmeasured. The cap is 1280 MB |
+| Disk | 3.2 GB |
+| Download and start | Under one minute on the test VPS. The panel gives an estimate of a few minutes |
 
-**Estado da prova:** construído e testado contra um WAHA falso. Até 11/11/2026 nenhum número real
-foi conectado por este caminho, nenhum QR Code foi lido e nenhuma mensagem saiu. Trate a primeira
-conexão como teste.
+As of November 11, 2026, tests used a simulated WAHA service. They had yet to pair a real number,
+scan a real QR code, or send a real message. Treat the first connection as a test.
 
-## Antes de conectar: o risco
+<a name="antes-de-conectar-o-risco"></a>
 
-O WAHA é um **cliente não oficial** do WhatsApp. Não é a API oficial da Meta. O WhatsApp pode
-restringir ou bloquear o número conectado, sem aviso e sem recurso garantido. Isso não é defeito
-do DeskVoice e não há configuração que elimine o risco. O que o reduz:
+## Before connecting
 
-- **Use um número dedicado.** Nunca o seu pessoal, nunca o principal da empresa. Se for
-  bloqueado, você perde só o canal de avisos.
-- **Não escreva primeiro para desconhecidos.** É o que mais leva a bloqueio. O agente só envia
-  para o número de quem está na ligação ou para a equipe cadastrada, e a mensagem para quem ligou
-  pede a confirmação de uma pessoa, porque o número exibido numa ligação pode ser forjado
-  (Configurações → WhatsApp → "Enviar direto para quem ligou"). Mesmo confirmada, essa mensagem é uma
-  conversa iniciada pelo seu número com alguém que talvez nunca tenha falado com ele.
-- **Poucas mensagens por hora.** O guia do WAHA fala em no máximo 4 mensagens por hora para um
-  mesmo contato, com pausa entre elas, e em nunca enviar em sequência para muitos contatos. O
-  DeskVoice já limita a 5 mensagens por ligação.
-- **Deixe o número com cara de número de verdade:** foto, nome e uso normal antes de conectar.
-- **Nada de disparo.** O DeskVoice não tem e não terá envio em massa.
+WAHA is an unofficial client outside Meta's official API. WhatsApp can restrict or block the
+number without notice, and an appeal may be unavailable. No Arcanex Voice setting eliminates that
+risk.
 
-Fonte das boas práticas: [How to avoid blocking](https://waha.devlike.pro/docs/overview/how-to-avoid-blocking/),
-lido em 11/11/2026. As regras do WhatsApp mudam; confira a página antes de confiar nos números.
+- **Use a dedicated number.** Keep personal and main business numbers separate from notifications.
+- **Avoid contacting strangers first.** Arcanex Voice sends only to the caller or registered team
+  members. Messages to callers require a person to confirm the displayed number, which can be
+  spoofed. See **Settings → WhatsApp → Send directly to the caller**. Even with confirmation,
+  a message can start a new conversation with that contact.
+- **Keep message volume low.** WAHA's guide suggested at most four messages per hour to the
+  same contact with pauses, and avoiding sends to many contacts in succession. Arcanex Voice caps
+  sends at five per call.
+- **Use an established account.** WAHA's guidance recommends a profile name, photo, and normal
+  account use before pairing. Arcanex Voice excludes bulk sending.
 
-Se o WhatsApp restringir o número (mensagens para contatos novos falham, mas a sessão continua
-conectada), **não desconecte nem conecte de novo**: isso não tira a restrição. Pare de enviar para
-contatos novos e espere.
+The project read [WAHA's blocking guidance](https://waha.devlike.pro/docs/overview/how-to-avoid-blocking/)
+on November 11, 2026. Check the source before relying on its numbers.
 
-## Instalar o serviço
+If WhatsApp restricts the number, the session may remain connected while messages to new
+contacts fail. Stop sending to new contacts and wait. Disconnecting and reconnecting does not
+remove the restriction.
 
-Só o dono e os administradores veem o bloco.
+<a name="instalar-o-serviço"></a>
 
-1. Abra **Configurações → WhatsApp**. A tela diz "O serviço de WhatsApp não está instalado neste
-   servidor", com o custo.
-2. Clique em **Instalar o serviço de WhatsApp**. O painel só registra o pedido: quem baixa e
-   sobe o serviço é o agente do servidor, o mesmo da atualização pela tela, que passa uma vez por
-   minuto.
-3. A tela mostra "Preparando o serviço" e acompanha sozinha. Quando o serviço está de pé, aparece
-   o botão **Conectar**, e um aviso chega ao painel.
+## Install the service
 
-| A tela diz | O que é | O que fazer |
+The owner and administrators can access the WhatsApp settings.
+
+1. Open **Settings → WhatsApp**. The panel shows the service status and resource estimates.
+2. Click **Install the WhatsApp service**. The panel records the request, and the server's
+   update agent downloads and starts the service on its next one-minute run.
+3. Wait for the panel to show **Connect**. It posts a notification when the service is ready.
+
+| Panel message | Meaning | What to do |
 |---|---|---|
-| O agente ainda não falou com o painel, ou não está respondendo | Quem instala o serviço é o agente, e ele não está passando | Rode no servidor `bash install/agent.sh` (executa o pedido na hora). Para ele voltar a passar sozinho: `sudo bash install/agent.sh --install` |
-| O servidor não tem espaço em disco, com quanto falta | O agente confere o disco antes de baixar e exige 5 GB livres. Nada foi baixado | Libere espaço (backups antigos em `backups/`) ou aumente o disco. Ele confere de novo em cerca de 10 minutos |
-| Aviso de pouca memória, com o serviço de pé | Ao instalar, o servidor tinha menos memória disponível que o teto do serviço (1280 MB). Não impede o uso | Acompanhe o servidor; se faltar memória, remova o serviço ou aumente a VPS |
-| O servidor não conseguiu baixar o serviço | Internet do servidor, o Docker Hub fora do ar ou o limite de downloads dele, ou disco cheio | Confira o disco (`df -h`). O servidor tenta de novo sozinho em cerca de 10 minutos |
-| O servidor baixou o serviço, mas ele não subiu | Costuma ser falta de memória ou de disco | `docker compose -f deploy/docker-compose.yml --profile whatsapp logs --tail 50 waha` |
-| Este servidor ainda não tem a chave do serviço | A atualização foi feita por um atualizador antigo | Rode `bash install/update.sh` no servidor, uma vez |
+| The agent has not talked to the panel, or stopped responding | The update agent installs the service and is not running as expected | Run `bash install/agent.sh` on the VPS to handle the request now. Run `sudo bash install/agent.sh --install` to resume scheduled runs |
+| Insufficient disk space | The agent requires 5 GB of free disk before downloading | Free disk space, for example by moving old backups from `backups/` off-host, or increase the disk. The agent checks again after about 10 minutes |
+| Low memory, with the service running | Available memory was below the service cap (1280 MB) when it started | Monitor the VPS. Remove the service or increase available memory if needed |
+| Could not download the service | Possible causes include VPS connectivity, Docker Hub availability or rate limits, and disk usage | Check disk space with `df -h`. The agent retries in about 10 minutes |
+| Downloaded the service but could not start it | The server may be short of memory or disk space | Read `docker compose -f deploy/docker-compose.yml --profile whatsapp logs --tail 50 waha` |
+| This server does not have the service key | The installation used an older updater | Run `bash install/update.sh` once on the VPS |
 
-## Conectar
+<a name="conectar"></a>
 
-1. Com o serviço de pé, leia o aviso do bloco.
-2. Clique em **Conectar**. Se já havia um conector externo (DeskcommCRM ou webhook próprio), a
-   tela avisa que ele será substituído e pede a confirmação: o token gravado é apagado.
-3. Em alguns segundos aparece o QR Code. No celular do número: **WhatsApp → Mais opções (ou
-   Configurações) → Dispositivos conectados → Conectar dispositivo**, e aponte a câmera.
-4. O código é trocado sozinho: o primeiro vale 60 segundos e os seguintes 20, até 6 códigos.
-   Depois disso a tentativa é encerrada e a tela oferece **Gerar novo código**.
-5. Conectou: a tela mostra o número e desde quando, e um aviso aparece no painel.
-6. Clique em **Enviar mensagem de teste**. Ela vai para o **seu** WhatsApp, o cadastrado em
-   "Meu contato", no começo da mesma página. Sem número cadastrado, a tela pede que você cadastre.
+## Pair a number
 
-A partir daí, `notify_human` avisa por WhatsApp cada pessoa da equipe com número cadastrado, e
-`send_whatsapp` envia para quem está na ligação, com as mesmas regras de antes: destino só da
-ligação ou da equipe, confirmação humana para o número exibido, 5 mensagens por ligação.
+1. Read the notice once the service is running.
+2. Click **Connect**. If an external DeskcommCRM or webhook connector is already configured, the
+   panel asks you to confirm its replacement. This erases the stored token.
+3. When the QR code appears, open **WhatsApp → More options** (or **Settings**) **→ Linked
+   devices → Link a device** on the phone and scan it.
+4. The first code lasts 60 seconds. Later codes last 20 seconds each, up to 6 codes total. If
+   all codes expire, choose **Generate new code**.
+5. The panel shows the number and when it connected, and posts a notification.
+6. Click **Send test message**. Arcanex Voice sends to your own number registered under
+   **Settings → Your account → My contact**. Add your number there if the panel prompts you.
 
-## O que a tela mostra
+Once connected, `notify_human` sends notifications to team members with a registered number.
+`send_whatsapp` sends to the caller's or team's number, subject to the same destination checks,
+human confirmation for the displayed caller number, and limit of five messages per call.
 
-| Estado | O que quer dizer | O que fazer |
+<a name="o-que-a-tela-mostra"></a>
+
+## Connection status
+
+| Status | Meaning | Action |
 |---|---|---|
-| Serviço não instalado | O padrão de toda instalação | Instalar o serviço, se quiser usar |
-| Preparando o serviço | O servidor está baixando e subindo | Esperar alguns minutos |
-| Removendo o serviço | O servidor está tirando o serviço | Esperar até um minuto |
-| Desconectado | Nenhum número conectado. O serviço está de pé, sem sessão nenhuma | Conectar, ou remover o serviço |
-| Preparando a conexão | A sessão está subindo | Esperar alguns segundos |
-| QR Code | Esperando a leitura | Ler com o celular do número |
-| Conectado | O número envia | Enviar mensagem de teste, ou desconectar |
-| A conexão caiu | O aparelho foi removido no celular, ou o WhatsApp encerrou a sessão | **Conectar de novo.** Pode pedir um novo QR Code |
-| A sessão está parada | O serviço reiniciou e não retomou a sessão | **Conectar de novo.** Não pede QR Code |
-| O serviço não tem mais os dados | Backup restaurado em outro servidor, ou o volume foi apagado | **Conectar de novo** e ler o QR Code |
-| O QR Code não foi lido a tempo | Os 6 códigos venceram | **Gerar novo código** |
+| Service not installed | The default state | Install if you need it |
+| Preparing the service | The server is downloading and starting it | Wait a few minutes |
+| Removing the service | The server is removing it | Wait up to one minute |
+| Disconnected | The service is running without a paired number | Pair a number or remove the service |
+| Preparing the connection | A session is starting | Wait a few seconds |
+| QR code | The session is waiting for pairing | Scan with the phone that owns the number |
+| Connected | The number can send messages | Send a test message or disconnect |
+| The connection dropped | Someone removed the device or WhatsApp ended the session | Choose **Connect again**. You may need to scan a new code |
+| The session is stopped | WAHA restarted without resuming the session | Choose **Connect again**. No QR code is required |
+| The service no longer has the connection data | The server was restored or moved, or the volume was removed | Choose **Connect again** and scan the code |
+| The QR code was not scanned in time | All six codes expired | Choose **Generate new code** |
 
-**Limite desta versão:** a tela só percebe que a conexão caiu quando alguém a abre. Com a tela
-fechada, uma queda aparece na próxima visita a Configurações, e até lá cada envio falha com o
-motivo na linha do tempo da chamada. O aviso de queda na hora é a próxima fatia.
+This version notices a drop on the next visit to Settings. In the meantime, failed sends log
+the reason in their call timelines. Immediate disconnect alerts were planned for a later stage.
 
-## Quando um envio falha
+<a name="quando-um-envio-falha"></a>
 
-- **O número conectado caiu ou não está conectado:** o agente diz a quem está na linha que não
-  conseguiu enviar, e o motivo fica no evento `tool_result` da linha do tempo. Nada tenta
-  reconectar sozinho.
-- **O destino não tem WhatsApp:** antes de enviar, o DeskVoice pergunta ao WhatsApp o endereço
-  certo do número (no Brasil, o nono dígito nem sempre é o que o WhatsApp usa). Se o número não
-  existe lá, o agente diz isso na ligação e nada é enviado.
-- **O serviço não respondeu à consulta do endereço:** a mensagem sai mesmo assim, para o número
-  como ele é, e a linha do tempo diz que o endereço não foi conferido. Se o WhatsApp guarda aquele
-  número de outro jeito, a mensagem pode não chegar.
-- **Um aviso por WhatsApp para a equipe não saiu:** o painel continua mostrando o aviso (ele vai
-  sempre para o painel também). A falha do WhatsApp aparece na linha do tempo da chamada que o
-  gerou, como tarefa que falhou; o motivo não aparece na tela nesta versão.
+## Troubleshoot a failed send
 
-## Desconectar
+- **The paired number is disconnected.** The agent tells the caller the message could not go
+  out. The `tool_result` event records why. Reconnect from the panel.
+- **The destination has no WhatsApp account.** Arcanex Voice checks the number's address with
+  WhatsApp before sending. In Brazil, WhatsApp may store a number without the ninth digit. If
+  WhatsApp says the number is absent, the agent tells the caller and sends nothing.
+- **The address lookup failed.** Arcanex Voice sends to the supplied number and marks the destination
+  unverified in the timeline. The message may fail to reach a number WhatsApp stores differently.
+- **The team's WhatsApp notice failed.** The panel still shows the notice. The originating call's
+  timeline records a failed task, without showing the cause in this version.
 
-**Configurações → WhatsApp → Desconectar.** A tela pede a confirmação nomeando o número. O
-aparelho some de "Dispositivos conectados" no celular, os avisos e as mensagens por WhatsApp
-deixam de sair e, para voltar, é preciso ler o QR Code outra vez.
+<a name="desconectar"></a>
 
-Com um número conectado, o bloco "Conector externo de WhatsApp" fica travado. Para usar um
-conector externo, desconecte o número antes.
+## Disconnect a number
 
-## Remover o serviço
+Open **Settings → WhatsApp → Disconnect**. The confirmation names the number. The linked device
+is removed, WhatsApp notices and messages stop, and you need to scan a QR code to reconnect.
 
-Sem número conectado, o bloco mostra **Remover o serviço de WhatsApp**. A confirmação diz o que
-acontece: nenhum número fica conectado, os avisos por WhatsApp deixam de sair e a memória é
-liberada. O agente para e remove o contêiner em até um minuto, e depois apaga do disco a imagem
-do serviço (3,2 GB), e só ela.
+The external WhatsApp connector is locked while a number is paired. Disconnect the number
+before configuring a different connector.
 
-- **Se a tela disser que os arquivos não saíram do disco:** outra coisa no servidor usa a mesma
-  imagem. O servidor tenta de novo a cada minuto; para tentar na hora, `bash install/agent.sh`.
-- **Confira o telefone.** Antes de remover, o painel tenta desfazer o pareamento. Se um número já
-  foi conectado aqui, abra no celular dele **Dispositivos conectados** e remova este aparelho, se
-  ele ainda estiver na lista.
-- O pareamento antigo fica guardado no servidor (um volume do Docker), sem uso. Ao instalar de
-  novo, o número **não** volta conectado sozinho: é preciso ler o QR Code.
+<a name="remover-o-serviço"></a>
 
-Enquanto o serviço é baixado, uma atualização pedida pela tela espera no máximo 10 minutos: o
-download tem esse prazo por passada do agente, e continua de onde parou na passada seguinte.
+## Remove the service
 
-## Na VPS
+With no number paired, choose **Remove the WhatsApp service**. The confirmation explains that
+WhatsApp messaging will stop and memory will be freed. Within a minute, the server agent stops
+and removes the container. It then removes the service image (3.2 GB).
 
-| Assunto | O que vale |
+- If the panel says files remain, another service may be using the same image. The server
+  retries once a minute. To retry now, run `bash install/agent.sh`.
+- The panel attempts to unlink previously paired devices. On the phone, open **Linked devices**
+  and remove the device if it is still listed.
+- The old pairing stays unused in a Docker volume. After reinstalling, scan a QR code to pair again.
+
+While the service downloads, a panel update request waits at most 10 minutes. A download can
+run for 10 minutes per agent pass and resume on the next one.
+
+<a name="na-vps"></a>
+
+## Checks on the VPS
+
+| Item | Details |
 |---|---|
-| Serviço | `waha`, no `deploy/docker-compose.yml`, num perfil: só existe depois de instalado pela tela. Só na rede interna do Docker, sem porta publicada, com o painel e a documentação da API dele desligados |
-| Memória | Cerca de 323 MiB sem número conectado (medido na 0.3.0). Com um número conectado, **ainda não medido**. Teto de 1280 MB (`mem_limit`) |
-| Disco | 3,2 GB (medido) |
-| Saúde | `bash install/healthcheck.sh`, linha "WhatsApp": "não instalado" é o estado normal e nunca é falha. Instalado, diz se o serviço responde. Qual número está conectado, só a tela diz |
-| Log | `docker compose -f deploy/docker-compose.yml --profile whatsapp logs --tail 50 waha`. O que o agente fez: `deploy/agent/agent.log` |
-| Atualização | Com o serviço instalado, a atualização baixa a imagem dele antes de mexer em qualquer coisa. Sem ele, não baixa nada |
-| Backup | **O pareamento não entra no backup.** Ele mora no volume `waha-sessions`. Depois de restaurar em outro servidor, leia o QR Code de novo |
-| Chave | `WAHA_API_KEY`, em `deploy/.env`, gerada pelo instalador. Nunca precisa ser digitada |
+| Service | `waha` in `deploy/docker-compose.yml` runs only after a panel install. It stays on the internal Docker network without a published port. Its built-in panel and API documentation are disabled |
+| Memory | About 323 MiB without a paired number in 0.3.0. Memory with a paired number is unmeasured. The `mem_limit` is 1280 MB |
+| Disk | Measured at 3.2 GB |
+| Health | Run `bash install/healthcheck.sh` and check `WhatsApp`. The uninstalled state is normal. Once installed, the check reports whether the service responds. Use the panel to see the paired number |
+| Logs | `docker compose -f deploy/docker-compose.yml --profile whatsapp logs --tail 50 waha` for service logs, and `deploy/agent/agent.log` for update agent actions |
+| Updates | If WAHA is installed, the updater downloads its image before changing anything. Otherwise, it skips the WAHA image |
+| Backup | Pairing stays in `waha-sessions`, outside the backup. Scan the QR code again after restoring to a new VPS |
+| Key | The installer generates `WAHA_API_KEY` in `deploy/.env`. No manual entry is needed |
 
-## Um número por instalação
+<a name="um-número-por-instalação"></a>
 
-Nesta versão cada organização conecta um número, e o WAHA é o da própria instalação. Apontar para
-um WAHA que você já tem e conectar vários números são decisões em aberto, registradas em
-[`0012`](../decisions/0012-whatsapp-por-qr-code.md).
+## Number limit
+
+This version allows each organization to pair one number using its installation's WAHA. Using
+an existing external WAHA or connecting multiple numbers remains open. See [decision 0012](../decisions/0012-whatsapp-por-qr-code.md).

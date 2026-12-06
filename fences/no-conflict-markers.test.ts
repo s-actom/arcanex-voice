@@ -1,4 +1,4 @@
-// dono: @DeskLabs-OpenSource/maintainers
+// dono: @s-actom
 // motivo: marcador de conflito esquecido em arquivo que nenhum compilador lê (markdown, shell, yaml,
 //   sql) chega à main sem ninguém ver; no Deskcomm um instalador foi publicado assim.
 // revisar em: 2027-05-10

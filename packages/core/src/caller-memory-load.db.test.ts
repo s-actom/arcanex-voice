@@ -86,14 +86,14 @@ describe("loadCallerMemory: o número e o que entra", () => {
     const outbound = await callOf(org, { at: NOW, direction: "outbound", from: LINE, to: PHONE });
     const expected = {
       items: [
-        { label: "nota", text: "Prefere de manhã." },
-        { label: "pendência", text: "Confirmar o horário" },
+        { label: "note", text: "Prefere de manhã." },
+        { label: "follow-up", text: "Confirmar o horário" },
       ],
       noteIds: [note],
       followUpIds: [task],
       chars: rememberedBlock([
-        { label: "nota", text: "Prefere de manhã." },
-        { label: "pendência", text: "Confirmar o horário" },
+        { label: "note", text: "Prefere de manhã." },
+        { label: "follow-up", text: "Confirmar o horário" },
       ]).length,
       notes: [{ id: note, text: "Prefere de manhã." }],
       followUps: [{ id: task, title: "Confirmar o horário" }],
@@ -121,7 +121,7 @@ describe("loadCallerMemory: o número e o que entra", () => {
     await followUpOf(org, old, "Retornar", daysAgo(2), { details: "DETALHE-SECRETO" });
     await followUpOf(org, old, "FECHADA-SECRETA", daysAgo(2), { status: "done" });
     const memory = await load(org, await callOf(org, { at: NOW, from: PHONE }));
-    expect(memory?.items).toEqual([{ label: "pendência", text: "Retornar" }]);
+    expect(memory?.items).toEqual([{ label: "follow-up", text: "Retornar" }]);
     expect(JSON.stringify(memory)).not.toMatch(/SECRET/);
   });
 
@@ -132,12 +132,12 @@ describe("loadCallerMemory: o número e o que entra", () => {
     await followUpOf(org, simulated, "PENDENCIA-SIMULADA", daysAgo(1));
     const manual = await followUpOf(org, null, "Criada pela tela", daysAgo(1));
     const memory = await load(org, await callOf(org, { at: NOW, from: PHONE }));
-    expect(memory?.items).toEqual([{ label: "pendência", text: "Criada pela tela" }]);
+    expect(memory?.items).toEqual([{ label: "follow-up", text: "Criada pela tela" }]);
     expect(memory?.followUpIds).toEqual([manual]);
     expect(memory?.noteIds).toEqual([]);
   });
 
-  it("o número sai do título da pendência que o supervisor abriu: o da ligação vira `este número`, outro vira `[número]`", async () => {
+  it("o número sai do título da pendência que o supervisor abriu: o da ligação vira `este número`, outro vira `[number]`", async () => {
     const org = await createOrganization(app, "load sem numero no titulo");
     const old = await callOf(org, { at: daysAgo(1), from: PHONE });
     // O formato de `reviewTitle` (apps/routines/src/routines/review_call.ts): `Retornar para <número>: <o caso>`.
@@ -145,8 +145,8 @@ describe("loadCallerMemory: o número e o que entra", () => {
     const other = await followUpOf(org, old, "Avisar +5531900001111 do retorno", daysAgo(1, 1));
     const memory = await load(org, await callOf(org, { at: NOW, from: PHONE }));
     expect(memory?.items).toEqual([
-      { label: "pendência", text: "Avisar [número] do retorno" },
-      { label: "pendência", text: "Retornar para este número: a ligação caiu antes do fim" },
+      { label: "follow-up", text: "Avisar [number] do retorno" },
+      { label: "follow-up", text: "Retornar para this number: a ligação caiu antes do fim" },
     ]);
     expect(memory?.followUpIds).toEqual([other, own]);
     expect(JSON.stringify(memory)).not.toContain(PHONE);
@@ -175,7 +175,7 @@ describe("loadCallerMemory: isolamento, prazo e apagamento", () => {
     await followUpOf(a, null, "PENDENCIA-DA-A", daysAgo(1));
     await noteOf(b, await callOf(b, { at: daysAgo(1), from: PHONE }), "Nota da B", daysAgo(1));
     const memory = await load(b, await callOf(b, { at: NOW, from: PHONE }));
-    expect(memory?.items).toEqual([{ label: "nota", text: "Nota da B" }]);
+    expect(memory?.items).toEqual([{ label: "note", text: "Nota da B" }]);
     expect(JSON.stringify(memory)).not.toMatch(/DA-A/);
     // Em transação de sistema a RLS não vale: a função recusa.
     await expect(withSystem(app, (q) => loadCallerMemory(q, { callId: randomUUID(), now: NOW }))).rejects.toThrow(/withOrg/);
@@ -207,7 +207,7 @@ describe("loadCallerMemory: isolamento, prazo e apagamento", () => {
     await noteOf(org, old, "Fica", daysAgo(1, 1));
     const current = await callOf(org, { at: NOW, from: PHONE });
     await withOrg(app, org, (q) => deleteCallerNote(q, deleted));
-    expect((await load(org, current))?.items).toEqual([{ label: "nota", text: "Fica" }]);
+    expect((await load(org, current))?.items).toEqual([{ label: "note", text: "Fica" }]);
 
     await withOrg(app, org, (q) => forgetCaller(q, PHONE));
     expect(await load(org, current)).toBeNull();
@@ -243,7 +243,7 @@ describe("o teto de 1 500 caracteres", () => {
     expect(kept).toBeLessThan(10);
     expect(fitted?.noteIds).toEqual(allNotes.slice(0, kept).map((note) => note.id));
     expect(fitted?.followUpIds).toEqual(["p0", "p1", "p2", "p3", "p4"]);
-    const oneMore = [...allNotes.slice(0, kept + 1).map((note) => ({ label: "nota", text: note.text })), ...allFollowUps.map((item) => ({ label: "pendência", text: item.title }))];
+    const oneMore = [...allNotes.slice(0, kept + 1).map((note) => ({ label: "note", text: note.text })), ...allFollowUps.map((item) => ({ label: "follow-up", text: item.title }))];
     expect(rememberedBlock(oneMore).length).toBeGreaterThan(CALLER_MEMORY_MAX_CHARS);
 
     // `<` vira `<` (6 caracteres): uma nota de 300 deles passa sozinha do teto e sai; os títulos depois dela também são cortados do mais velho.

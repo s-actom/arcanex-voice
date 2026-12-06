@@ -60,12 +60,12 @@ export function criarSoniox(opcoes: OpcoesDoExterno = {}): ServicoMedido {
   const entrega = (linha: Linha) => (linha === "estreita" ? { taxaHz: 8000 as const, mulaw: false } : { taxaHz: 16000 as const, mulaw: false });
   return {
     id: "soniox",
-    rotulo: "Soniox (tempo real)",
+    rotulo: "Soniox (real time)",
     modelo: MODELO,
     preco: {
       usdPorMinuto: USD_POR_HORA / 60,
       tetoUsdPorMinuto: (2 * USD_POR_HORA) / 60,
-      fonte: "soniox.com/pricing (US$ 0,12 por hora em tempo real)",
+      fonte: "soniox.com/pricing (US$ 0.12 per hour in real time)",
       conferidoEm: "2026-11-15",
     },
     entrega,
@@ -105,7 +105,7 @@ export function criarSoniox(opcoes: OpcoesDoExterno = {}): ServicoMedido {
         if (mensagem.finished) fecharTrecho();
       });
       socket.on("close", (codigo) => {
-        if (!fechando) eventos.erro(erroDoServico("soniox", `fechou a conexão no meio (código ${codigo})`, chave));
+        if (!fechando) eventos.erro(erroDoServico("soniox", `closed the connection early (code ${codigo})`, chave));
       });
       return {
         enviar: (pcm16) => {

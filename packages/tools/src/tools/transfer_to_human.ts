@@ -7,15 +7,15 @@ import { notifyHumans, withCallerContext } from "../notify";
 export default defineTool({
   name: "transfer_to_human",
   description:
-    "Transfere a ligação para um atendente humano, que recebe o seu resumo e continua de onde você parou. Use quando a pessoa pedir para falar com alguém, quando o assunto fugir do que você pode resolver, ou quando ela estiver irritada ou em situação delicada. NÃO use para tirar uma dúvida sua com a equipe (para isso existe request_approval) nem para deixar um recado (notify_human). Avise a pessoa de que vai transferir ANTES de chamar.",
+    "Transfers the call to a person who receives your summary. Use if the caller asks to speak to someone, the issue is outside your remit, or the caller is upset or in a sensitive situation. Do not use for a question the team must decide (request_approval) or to leave a message (notify_human). Tell the caller about the transfer before using this tool.",
   inputSchema: z.object({
-    reason: z.string().min(1).max(TEXT_MAX.transferReason, tooLong(TEXT_MAX.transferReason)).describe(`Por que a transferência é necessária, em uma frase, com até ${TEXT_MAX.transferReason} caracteres.`),
+    reason: z.string().min(1).max(TEXT_MAX.transferReason, tooLong(TEXT_MAX.transferReason)).describe(`The reason for the transfer in one sentence, up to ${TEXT_MAX.transferReason} characters.`),
     summary: z
       .string()
       .min(1)
       .max(TEXT_MAX.transferSummary, tooLong(TEXT_MAX.transferSummary))
       .describe(
-        `Resumo para o humano que vai atender: quem é a pessoa, o que ela quer e o que já foi feito ou combinado. Ele não ouviu a conversa. Até ${TEXT_MAX.transferSummary} caracteres.`,
+        `A summary for someone who has not heard the call: who called, what they want and what has already been done or agreed. Up to ${TEXT_MAX.transferSummary} characters.`,
       ),
   }),
   async run(input, ctx) {
@@ -24,7 +24,7 @@ export default defineTool({
       return {
         ok: false,
         message:
-          "Nesta ligação não há como transferir para uma pessoa, então a ligação NÃO foi transferida. Diga isso à pessoa com calma e ofereça deixar um recado para a equipe retornar (use notify_human).",
+          "This channel cannot transfer to a person. Tell the caller the call was not transferred and offer to take a message for a callback using notify_human.",
       };
     }
     const agent = await ctx.q.one<{ transfer_to_e164: string | null }>("select transfer_to_e164 from agents where id = $1", [ctx.agentId]);
@@ -33,14 +33,14 @@ export default defineTool({
       return {
         ok: false,
         message:
-          "Não há número de transferência configurado para este agente, então a ligação NÃO foi transferida. Diga à pessoa que não consegue transferir agora e ofereça deixar um recado para a equipe retornar (use notify_human).",
+          "This agent has no transfer number configured, so the call was not transferred. Tell the caller you cannot transfer them and offer to take a message for a callback using notify_human.",
       };
     }
     await recordEvent(ctx.q, ctx.callId, "transfer_started", { to, reason: input.reason, summary: input.summary }, ctx.clock.now());
     // Quem recebe a transferência lê no aviso que o número já ligou. O aviso da transferência é só de painel.
-    const body = await withCallerContext(ctx, `Ligação transferida para ${to}. Motivo: ${input.reason}\n\n${input.summary}`);
+    const body = await withCallerContext(ctx, `Call transferred to ${to}. Reason: ${input.reason}\n\n${input.summary}`);
     await notifyHumans(ctx, body.panel, { whatsapp: false });
     await ctx.telephony.transfer(to);
-    return { ok: true, message: "Transferência iniciada; o atendente recebeu o seu resumo. Não diga mais nada: a pessoa já está sendo conectada." };
+    return { ok: true, message: "The transfer has started and the recipient received your summary. Say nothing else while the caller is being connected." };
   },
 });

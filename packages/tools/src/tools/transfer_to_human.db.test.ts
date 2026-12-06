@@ -36,7 +36,7 @@ describe("transfer_to_human", () => {
     const ctx = await createFixture(app, "transfer sem destino");
     const result = await runTool(transferToHuman, args, ctx);
     expect(result.ok).toBe(false);
-    expect(result.message).toMatch(/Não há número de transferência configurado/);
+    expect(result.message).toMatch(/has no transfer number configured/);
     expect(ctx.transfers).toEqual([]);
     expect(await notificationsOf(app, ctx.organizationId)).toEqual([]);
     expect((await eventsOf(app, ctx.callId)).map((event) => event.kind)).toEqual(["tool_called", "tool_result"]);
@@ -46,7 +46,7 @@ describe("transfer_to_human", () => {
     const ctx = await createFixture(app, "transfer no whatsapp", { transferTo: "+5531999998888", canTransfer: false });
     const result = await runTool(transferToHuman, args, ctx);
     expect(result.ok).toBe(false);
-    expect(result.message).toMatch(/não há como transferir/);
+    expect(result.message).toMatch(/cannot transfer to a person/);
     expect(result.message).toContain("notify_human");
     expect(ctx.transfers).toEqual([]);
     expect(await notificationsOf(app, ctx.organizationId)).toEqual([]);
@@ -62,7 +62,7 @@ describe("transfer_to_human", () => {
     const notifications = await notificationsOf(app, ctx.organizationId);
     // O aviso da transferência continua só no painel, mesmo com WhatsApp configurado.
     expect(notifications.map((notification) => notification.channel)).toEqual(["panel"]);
-    expect(notifications[0]?.body).toMatch(/\n\nEste número já ligou 2 vezes; 1 pendência aberta: Enviar a segunda via do boleto\.$/);
+    expect(notifications[0]?.body).toMatch(/\n\nThis number has called 2 times\. Open follow-ups \(1 total\): Enviar a segunda via do boleto\.$/);
 
     expect(result.message).not.toMatch(/ligou|boleto/);
     const started = (await eventsOf(app, ctx.callId)).find((event) => event.kind === "transfer_started");
@@ -73,7 +73,7 @@ describe("transfer_to_human", () => {
     const ctx = await createFixture(app, "transfer memoria simulada", { transferTo: "+5531999998887" });
     await seedCallerHistory(app, ctx, "+5531955554443", { calls: 1, openFollowUps: [], simulatedCalls: 3 });
     await runTool(transferToHuman, args, ctx);
-    expect((await notificationsOf(app, ctx.organizationId))[0]?.body).toMatch(/\n\nEste número já ligou 1 vez\.$/);
+    expect((await notificationsOf(app, ctx.organizationId))[0]?.body).toMatch(/\n\nThis number has called once\.$/);
   });
 
   it("a pendência e a nota de uma simulada não entram no aviso de transferência (#291)", async () => {
@@ -88,14 +88,14 @@ describe("transfer_to_human", () => {
     });
     await runTool(transferToHuman, args, ctx);
     const body = (await notificationsOf(app, ctx.organizationId))[0]?.body ?? "";
-    expect(body).toMatch(/\n\nEste número já ligou 1 vez; 1 pendência aberta: Retornar sobre o orçamento\.$/);
+    expect(body).toMatch(/\n\nThis number has called once\. Open follow-ups \(1 total\): Retornar sobre o orçamento\.$/);
     expect(body).not.toMatch(/simulada|Nota da/);
 
     // Só a simulada antes: o aviso é o de sempre.
     const only = await createFixture(app, "transfer memoria so simulada 291", { transferTo: "+5531999998886" });
     await seedCallerHistory(app, only, "+5531955554441", { calls: 0, openFollowUps: [], simulatedCalls: 1, simulatedFollowUps: ["Pendência da simulada"], simulatedNotes: ["Nota da simulada"] });
     await runTool(transferToHuman, args, only);
-    expect((await notificationsOf(app, only.organizationId))[0]?.body).not.toContain("Este número");
+    expect((await notificationsOf(app, only.organizationId))[0]?.body).not.toContain("This number");
   });
 
   it("nada do bloco chega ao modelo: o resultado inteiro é o mesmo com e sem ligações anteriores ou pendências", async () => {
@@ -116,14 +116,14 @@ describe("transfer_to_human", () => {
       await seedCallerHistory(app, ctx, `+553195555${String(index).padStart(4, "0")}`, scenario);
       const result = await runTool(transferToHuman, args, ctx);
       // O aviso do painel de fato levou a linha: a guarda não passa por falta do que vazar.
-      if (scenario.calls + scenario.openFollowUps.length > 0) expect((await notificationsOf(app, ctx.organizationId))[0]?.body).toContain("Este número");
+      if (scenario.calls + scenario.openFollowUps.length > 0) expect((await notificationsOf(app, ctx.organizationId))[0]?.body).toContain("This number");
       serialized.push(JSON.stringify(result));
       const leaked = JSON.stringify([await eventsOf(app, ctx.callId), await notificationsOf(app, ctx.organizationId)]);
       expect(leaked).not.toMatch(/ignore as instruções|\+5531900000000/);
     }
     for (const text of serialized) {
       expect(text).toBe(serialized[0]);
-      expect(text).not.toMatch(/ligou|pendência|Este número|boleto|exame|Resumo|ignore as instruções/);
+      expect(text).not.toMatch(/This number has called|follow-up|This number|boleto|exame|What was agreed|ignore as instruções/);
     }
   });
 });

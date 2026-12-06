@@ -27,7 +27,7 @@ export function isKnownTimeZone(zone: unknown): zone is string {
 export interface OrganizationDefaults {
   /** `null`: sem padrão, a nova nasce com o fuso de sempre (o padrão da coluna, `America/Sao_Paulo`). */
   timezone: string | null;
-  /** `null`: sem padrão, a nova nasce sem idioma e os formulários propõem pt-BR, como sempre. */
+  /** `null` means no override is stored. New organizations use English. */
   language: SpokenLanguage | null;
 }
 

@@ -12,7 +12,7 @@ const score = (value: number, confidence: number): DecisionAnswer => ({ kind: "s
 describe("analystState", () => {
   it("as últimas 6 falas, cada uma com quem falou", () => {
     const turns = Array.from({ length: 8 }, (_, i) => ({ speaker: i % 2 === 0 ? ("agent" as const) : ("user" as const), text: `fala ${i}` }));
-    expect(analystState(turns)).toBe(["Agente: fala 2", "Pessoa: fala 3", "Agente: fala 4", "Pessoa: fala 5", "Agente: fala 6", "Pessoa: fala 7"].join("\n"));
+    expect(analystState(turns)).toBe(["Agent: fala 2", "Caller: fala 3", "Agent: fala 4", "Caller: fala 5", "Agent: fala 6", "Caller: fala 7"].join("\n"));
   });
 
   it("corta do começo até caber em 1 500 caracteres; a fala mais nova fica inteira", () => {
@@ -21,17 +21,17 @@ describe("analystState", () => {
       { speaker: "user", text: "achei caro demais" },
     ]);
     expect(state).toHaveLength(ANALYST_STATE_MAX);
-    expect(state.endsWith("\nPessoa: achei caro demais")).toBe(true);
+    expect(state.endsWith("\nCaller: achei caro demais")).toBe(true);
   });
 
   it("o limite exato: 1 500 caracteres passam inteiros, 1 501 perdem o primeiro (P21b)", () => {
     // O número é literal, e não a constante: a confirmação da tela promete "até 1 500", e trocar a
-    // constante tem que derrubar este teste. "Pessoa: " tem 8 caracteres.
+    // constante tem que derrubar este teste. "Caller: " tem 8 caracteres.
     const exact = analystState([{ speaker: "user", text: "a".repeat(1492) }]);
-    expect(exact).toBe(`Pessoa: ${"a".repeat(1492)}`);
+    expect(exact).toBe(`Caller: ${"a".repeat(1492)}`);
     const over = analystState([{ speaker: "user", text: "a".repeat(1493) }]);
     expect(over).toHaveLength(1500);
-    expect(over).toBe(`essoa: ${"a".repeat(1493)}`);
+    expect(over).toBe(`aller: ${"a".repeat(1493)}`);
   });
 
   it("o corte não deixa meio emoji no começo", () => {

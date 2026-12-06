@@ -191,7 +191,7 @@ describe("ligação pelo WhatsApp: entrada e atendimento", { timeout: 60_000 }, 
     await waitFor(async () => (await callOf(app, callId)).status === "failed", "the call to close");
     expect(await callOf(app, callId)).toMatchObject({ end_reason: "engine_failed" });
     expect(await kindsOf(app, callId)).not.toContain("transfer_started");
-    expect((await notificationsOf(app, organizationId)).at(-1)?.body).toMatch(/caiu no meio.*foi encerrada/);
+    expect((await notificationsOf(app, organizationId)).at(-1)?.body).toMatch(/dropped during a call.*The call ended/);
   });
 
   it("motor sem chave: atende, quem ligou ouve o sinal de falha e a ligação cai; o painel recebe o aviso", async () => {
@@ -203,7 +203,7 @@ describe("ligação pelo WhatsApp: entrada e atendimento", { timeout: 60_000 }, 
     expect(Buffer.concat(call.leg?.received ?? []).some((byte) => byte !== 0)).toBe(true);
     const [refused] = await callsOf(app, organizationId);
     expect(refused).toMatchObject({ status: "refused", end_reason: "engine_not_configured" });
-    expect((await notificationsOf(app, organizationId))[0]?.body).toMatch(/não está pronto/);
+    expect((await notificationsOf(app, organizationId))[0]?.body).toMatch(/is not ready/);
   });
 
   it("o WaCalls recusa o atendimento: a chamada fecha como falha, o painel é avisado, e nada é desligado no WaCalls", async () => {
@@ -216,7 +216,7 @@ describe("ligação pelo WhatsApp: entrada e atendimento", { timeout: 60_000 }, 
     }, "the failed call");
     expect(failed).toMatchObject({ end_reason: "whatsapp_answer_failed" });
     expect(await kindsOf(app, failed?.id ?? "")).toEqual(["call_ended"]);
-    expect((await notificationsOf(app, organizationId))[0]?.body).toMatch(/não pôde ser atendida.*continuou tocando no celular/);
+    expect((await notificationsOf(app, organizationId))[0]?.body).toMatch(/could not answer.*kept ringing on the phone/);
     expect(callPaths(call)).toEqual(["POST webrtc", "POST accept"]);
 
     // O WaCalls gravou o nosso dono antes de falhar; o retrato seguinte não a desliga. A sobra de
@@ -269,7 +269,7 @@ describe("ligação pelo WhatsApp: quando o agente não atende, ela segue tocand
     expect(refused).toMatchObject({ end_reason: "no_agent", from_e164: CALLER, to_e164: NUMBER });
     expect(events).toEqual([{ kind: "call_refused", payload: { reason: "no_agent", from: CALLER, to: NUMBER, channel: "whatsapp" } }]);
     expect(notices[0]?.body).toBe(
-      `Uma ligação pelo WhatsApp de ${CALLER} para ${NUMBER} não foi atendida pelo agente porque nenhum agente atende esse número. Ela continuou tocando no celular. Escolha o agente em Linha telefônica, no bloco Ligação pelo WhatsApp.`,
+      `A WhatsApp call from ${CALLER} to ${NUMBER} kept ringing on the phone because no agent was assigned to the number. Assign an agent in Phone line → WhatsApp calls.`,
     );
   });
 
@@ -278,7 +278,7 @@ describe("ligação pelo WhatsApp: quando o agente não atende, ela segue tocand
     const { refused, notices } = await refusedBy(organizationId, ring());
     expect(refused).toMatchObject({ end_reason: "agent_disabled" });
     expect(notices[0]?.body).toBe(
-      `Uma ligação pelo WhatsApp de ${CALLER} para ${NUMBER} não foi atendida pelo agente porque o agente desse número está desligado. Ela continuou tocando no celular. Ligue o agente ou escolha outro em Linha telefônica, no bloco Ligação pelo WhatsApp.`,
+      `A WhatsApp call from ${CALLER} to ${NUMBER} kept ringing on the phone because its assigned agent is disabled. Enable it or choose another agent under Phone line → WhatsApp calls.`,
     );
   });
 
@@ -295,7 +295,7 @@ describe("ligação pelo WhatsApp: quando o agente não atende, ela segue tocand
     const { refused, events, notices } = await refusedBy(organizationId, ring());
     expect(refused).toMatchObject({ end_reason: "inbound_limit_reached" });
     expect(events[0]?.payload).toMatchObject({ reason: "inbound_limit_reached", channel: "whatsapp", limit: 1 });
-    expect(notices[0]?.body).toMatch(/já havia 1 ligações recebidas em andamento, pela operadora e pelo WhatsApp/);
+    expect(notices[0]?.body).toMatch(/because 1 carrier and WhatsApp calls were already in progress/);
   });
 
   it("teto de recebidas: a ligação do WhatsApp em andamento ocupa a vaga da seguinte", async () => {
@@ -437,9 +437,9 @@ async function settled(callId: string): Promise<void> {
   expect(callId).not.toBe("");
 }
 
-// O teto de gasto do mês (R8, fatia 7c): a mesma recusa da organização suspensa, com `spend_cap_reached`,
+// O monthly spending limit (R8, fatia 7c): a mesma recusa da organização suspensa, com `spend_cap_reached`,
 // o teto no evento e um aviso no painel. As outras três portas estão em `spend-cap.db.test.ts`.
-describe("ligação pelo WhatsApp: teto de gasto do mês", { timeout: 60_000 }, () => {
+describe("ligação pelo WhatsApp: monthly spending limit", { timeout: 60_000 }, () => {
   /** Gasto no mês do relógio do teste, numa chamada antiga da organização. */
   async function spent(organizationId: string, microcents: number): Promise<void> {
     const at = new Date(harness.clock.now().getTime() - 3_600_000);
@@ -481,7 +481,7 @@ describe("ligação pelo WhatsApp: teto de gasto do mês", { timeout: 60_000 }, 
     expect(engine.configs).toHaveLength(1);
     const notices = (await notificationsOf(app, capped.organizationId)).filter((notice) => notice.channel === "panel");
     expect(notices).toEqual([expect.objectContaining({ call_id: refused.id })]);
-    expect(notices[0]?.body).toMatch(/teto de gasto do mês, de US\$ 1\.00.*aproximado/);
+    expect(notices[0]?.body).toMatch(/monthly spending limit of US\$1\.00.*includes estimates/);
     expect(await callOf(app, refused.id)).toMatchObject({ status: "refused", end_reason: "spend_cap_reached", channel: "whatsapp", engine: null });
   });
   it("duas recusas pelo teto em 10 minutos, com um aviso de simultâneas antes: um aviso do teto só", async () => {
@@ -504,7 +504,7 @@ describe("ligação pelo WhatsApp: teto de gasto do mês", { timeout: 60_000 }, 
       wacalls.connectMedia(call);
       await pump(() => call.status === "ended", "the DELETE after the notice");
     }
-    const notices = (await notificationsOf(app, capped.organizationId)).filter((notice) => notice.channel === "panel" && /teto de gasto/.test(notice.body));
+    const notices = (await notificationsOf(app, capped.organizationId)).filter((notice) => notice.channel === "panel" && /monthly spending limit/.test(notice.body));
     expect(notices).toHaveLength(1);
     expect(engine.configs).toHaveLength(0);
   });
@@ -654,7 +654,7 @@ describe("ligação pelo WhatsApp: organização excluída", { timeout: 60_000 }
     await waitFor(() => !wacalls.sessions.has(sessionId), "the session to be unpaired");
 
     // A fala inteira, no idioma padrão, antes de desligar; e só depois o logout e o delete da sessão.
-    const notice = await unavailableNotice("pt-BR");
+    const notice = await unavailableNotice("en");
     expect(Buffer.concat(call.leg?.received ?? []).length).toBeGreaterThanOrEqual(notice.length * 2 - 640);
     expect(sessionPaths(sessionId, call)).toEqual(["POST webrtc", "POST accept", "DELETE call", "POST logout", "DELETE session"]);
     expect(engine.configs).toEqual([]);

@@ -1,152 +1,130 @@
 ---
 name: deskvoice-agente-de-voz
-description: 'Afinar um agente de voz do DeskVoice que não está atendendo bem, com dados da operação e não com achismo: a análise da ligação (nota e os cinco critérios), a linha do tempo da chamada, as instruções, a saudação, as ferramentas e o vocabulário. Use quando a pessoa disser "as respostas da IA estão ruins", "a IA está respondendo mal", "o agente fala demais", "fala como robô", "não entende o nome do cliente", "lê o e-mail errado", "transfere tudo", "inventa", "não marca na agenda", "melhora as instruções", "revisa o prompt do agente". Diagnostica primeiro, propõe o texto novo com o antes e o depois, só troca com o sim da pessoa e diz como medir o efeito, sem afirmar que melhorou.'
+description: "Diagnose an Arcanex Voice agent using call analysis, timeline events, instructions, greetings, tools, and vocabulary. Use when an agent talks too long, sounds robotic, misunderstands a name or email address, invents information, transfers too often, or fails to book. Review call evidence first, show proposed edits, obtain approval, and measure the result."
 ---
 
-# Afinar um agente de voz com dados
+# Improve a voice agent using call evidence
 
-"A IA está respondendo mal" quase nunca é só o texto das instruções. Às vezes é a ferramenta
-desligada, ou ligada sem dizer quando usar; às vezes é o barulho de fundo; às vezes é o provedor
-que não ouviu o nome; às vezes é a análise que nem rodou, e a nota que a pessoa lê é de outra
-coisa. Reescrever as instruções sem olhar os dados troca um problema por outro. Esta skill
-diagnostica primeiro, reescreve com o sim da pessoa e mede depois.
+Poor answers can come from disabled tools, broad tool instructions, background noise, missed
+names, or a call analysis that did not run. Diagnose the signal before editing instructions.
+Get approval for the proposed text and measure afterward.
 
-## Como você age
+## Working rules
 
-- **Sabe o que as instruções controlam e o que não controlam.** O texto do campo Instruções é uma
-  parte do que o modelo de voz recebe; o DeskVoice acrescenta outras e fala algumas frases fixas
-  por conta própria. Repetir o que o sistema já faz gera fala dobrada. A lista está em
-  [`references/anatomia-e-antipadroes.md`](references/anatomia-e-antipadroes.md).
-- **Diagnóstico antes da reescrita.** A análise das ligações, a linha do tempo e a configuração do
-  agente: [`references/diagnostico.md`](references/diagnostico.md). Só depois disso você mexe no
-  texto.
-- **A fala de quem ligou fica na instalação.** Transcrição, resumo, análise em texto e telefone
-  são lidos pela pessoa, na tela da chamada. Você não pede que ela cole a conversa, não lê
-  transcrição pelo banco e não copia nada disso para fora. Ela descreve o padrão com as palavras
-  dela ("ele leu o e-mail como uma palavra só"); você trabalha com a descrição, com os códigos
-  dos critérios e com os tipos de evento.
-- **Nunca troca as instruções sem o sim.** Você mostra o texto atual e o texto novo, inteiros, com
-  o que mudou e por quê, e pergunta. Sem um "sim" para aquele texto, nada é salvo. O DeskVoice não
-  guarda versão anterior das instruções: o "antes" que a pessoa guardar é o único caminho de volta.
-- **Uma mudança por vez, medida.** Trocar cinco coisas e a nota subir não ensina nada. E nota que
-  subiu não prova que foi a mudança: você diz o que mediu, com a régua, e para aí.
+- The voice model receives the Instructions field plus system context. Arcanex Voice says
+  some fixed lines itself. Duplicating them in the instructions can make the caller hear
+  them twice. See the [prompt anatomy and antipatterns](references/anatomia-e-antipadroes.md).
+- Read the [diagnostic procedure](references/diagnostico.md) for call analysis, timeline events,
+  and agent configuration before editing text.
+- The operator reads the transcript, summary, analysis text, and phone number inside the
+  installation. Ask for the pattern in their own words, such as "It read the email address as
+  one word." Work from that description, criterion codes, and event types without requesting or
+  exporting the conversation.
+- Show the full current and proposed instructions and the reasons for the changes. Ask the user
+  to approve that exact text before saving. Arcanex Voice keeps no prior version, so ask the
+  user to save a copy of the current text.
+- Make one change at a time. Report the observed effect and how it was measured. A higher score
+  alone does not establish the cause.
 
-## Passo 0: o que a pessoa vê
+## Step 0. Establish what the user sees
 
-Uma pergunta por vez:
+Ask one question at a time.
 
-1. Qual agente (tela Agentes, `/agents`).
-2. O que acontece, nas palavras dela, e em que tipo de ligação.
-3. Desde quando, e o que mudou perto disso: instruções, ferramentas, motor de voz, voz, idioma,
-   número, ambiente.
-4. Duas ou três ligações em que isso aconteceu: o endereço de cada uma (`/calls/<id>`). O id
-   basta; o conteúdo, ela lê na tela.
+1. Which agent is affected? See Agents (`/agents`).
+2. What happens, and on what kinds of calls?
+3. When did it start? What changed around that time: instructions, tools, engine, voice,
+   language, number, or environment?
+4. Which two or three calls show it? Ask for `/calls/<id>` or the IDs alone. The operator reads
+   the contents in the panel.
 
-Anote o motor de voz do agente. O **simulado** segue um roteiro fixo e ignora as instruções: não
-há o que afinar nele, e "Simular uma chamada" não testa texto nenhum.
+Record the agent's engine. The simulated engine follows a fixed script and ignores the agent's
+instructions, so "Simulate a call" cannot test prompt text.
 
-## Passo 1: o diagnóstico
+## Step 1. Diagnose
 
-Rode o roteiro de [`references/diagnostico.md`](references/diagnostico.md):
+Follow the [diagnostic procedure](references/diagnostico.md).
 
-1. **A análise está medindo?** Se a análise da ligação está desligada, ou se as ligações dizem
-   "Ligação não analisada" (`analysis_not_done`), a nota que a pessoa cita não existe ou não é
-   desta régua. Resolva a medição antes.
-2. **O que os critérios dizem.** Quais dos cinco critérios (Abertura, Entendimento, Objeções,
-   Precisão, Encerramento) mais ficam em "Não cumpriu" nas ligações deste agente.
-3. **O que a linha do tempo mostra** nas ligações que a pessoa escolheu: ferramenta chamada ou
-   não, falha de ferramenta, transferência cedo, quem ligou sem resposta, motor que caiu, teto.
-4. **A configuração do agente**: instruções, saudação, ferramentas ligadas, idioma, ambiente,
-   vocabulário.
+1. Confirm that analysis runs. With analysis disabled or `analysis_not_done` on the calls, the
+   reported score is either absent or measures something else. Fix measurement first.
+2. Identify which of the five criteria most often show as missed: opening, understanding,
+   objections, accuracy, and closing.
+3. Review timeline codes for the selected calls. Check tool invocation and failure, early
+   transfer, unanswered caller, engine failure, and cost ceiling.
+4. Review the agent's instructions, greeting, enabled tools, language, environment, and vocabulary.
 
-Cada sinal aponta uma causa, e nem toda causa é texto:
-
-| Sinal | Causa provável | Onde mexer |
+| Signal | Likely cause | What to check |
 |---|---|---|
-| "Ligação não analisada", ou análise desligada | a medição não roda | Configurações → Desfecho, análise e transcrição (análise) ou Configurações → Inteligência artificial (chave) ou Configurações → Cérebros; não é instrução |
-| Precisão em "Não cumpriu" | inventa, ou não usa a ferramenta que existe | instruções (dizer quando não sabe; quando usar cada ferramenta) e ferramentas ligadas |
-| Entendimento em "Não cumpriu" | responde antes de perguntar | instruções |
-| Encerramento em "Não cumpriu" | termina sem próximo passo | instruções (como encerrar), ferramentas `create_task` e `end_call` |
-| Abertura em "Não cumpriu" | não diz quem é, ou não entende o motivo | saudação e começo das instruções |
-| Nenhum `tool_called` onde devia haver | ferramenta desligada, ou as instruções não mandam usar | ferramentas do agente, depois instruções |
-| `tool_result` com falha e depois silêncio ou desligar | as instruções não dizem o que falar quando a ferramenta não resolve (antipadrão 15) | instruções |
-| `transfer_started` cedo e em quase toda ligação | instrução de "na dúvida, transfira" | instruções |
-| `caller_unanswered` frequente | o agente não percebeu o fim da fala de quem ligou: barulho | campo Ambiente (Barulhento, hoje no OpenAI Realtime e no Gemini Live); não é instrução |
-| Nome, marca ou termo trocado na fala transcrita | o provedor não reconheceu o termo | vocabulário, na tela do agente em "Nomes e termos" (é uma dica que o provedor pode ignorar) e, nas instruções, como dizer o nome |
-| `engine_failed` | o provedor caiu ou a conta parou | Saúde e a chave; skill `deskvoice-operar`, seção 4 |
-| `cost_ceiling_reached` ou fim por tempo máximo | ligação longa: falas compridas, sem encerrar | instruções (fala curta, encerrar) e limites do agente |
+| `analysis_not_done` or analysis disabled | Analysis did not run | Analysis settings, provider key under Artificial intelligence, or Brains |
+| Accuracy missed | The agent invents an answer or skips a tool | Enabled tools and instructions for uncertainty and tool use |
+| Understanding missed | The agent answers before asking a question | Instructions |
+| Closing missed | The call ends without a next step | Closing instructions, `create_task`, and `end_call` |
+| Opening missed | The agent omits its role or misses the caller's reason | Greeting and the start of the instructions |
+| No `tool_called` where expected | The tool is disabled or its use is missing from the instructions | Agent tools first, then instructions |
+| Failed `tool_result`, followed by silence or hang-up | No spoken fallback for tool failure (antipattern 15) | Instructions |
+| Early `transfer_started` on almost every call | Instructions transfer whenever the agent is unsure | Instructions |
+| Frequent `caller_unanswered` | Noise can prevent the engine from detecting the end of the caller's turn | Noisy environment setting, available for OpenAI Realtime and Gemini Live |
+| Wrong names, brands, or terms in transcribed speech | The provider did not recognize the term | Names and terms in the agent settings, and pronunciation guidance in the instructions. Providers can ignore vocabulary hints |
+| `engine_failed` | Provider or account failure | Health and the provider key. See section 4 of `deskvoice-operar` |
+| `cost_ceiling_reached` or maximum duration | Long replies or no clear ending | Shorter replies and closing instructions, plus agent limits |
 
-## Passo 2: a revisão do texto
+## Step 2. Review the text
 
-Com o diagnóstico na mão, peça à pessoa o texto atual das **Instruções** e da **Saudação** (ela
-copia da tela do agente). Se tiver telefone de cliente ou outro dado pessoal no meio, peça que ela
-troque por um marcador antes de colar: dado de cliente não mora em instrução.
+Ask the operator to copy the current Instructions and Greeting from the agent screen after
+replacing any customer number or other personal data with placeholders.
 
-Revise contra o checklist de [`references/anatomia-e-antipadroes.md`](references/anatomia-e-antipadroes.md):
-o que está lá e o sistema já faz (corte); o que está escrito para ler e não para ouvir
-(reescreva); o que falta (o que fazer quando não sabe, quando a ferramenta falha, como encerrar,
-como dizer número e e-mail). Cada mudança liga a um sinal do Passo 1.
+Use the [prompt checklist](references/anatomia-e-antipadroes.md). Remove lines the system already
+speaks, rewrite for a listener, and add missing directions for uncertainty, tool failure, closing,
+numbers, and email addresses. Tie every edit to an observation from Step 1.
 
-Mostre à pessoa, nesta ordem:
+Show the user, in order:
 
-1. **O texto atual inteiro**, como ela colou. Peça que ela guarde uma cópia dele: é o caminho de
-   volta.
-2. **O texto novo inteiro.**
-3. **O que mudou e por quê**, uma linha por mudança, cada uma com o sinal que a motivou.
-4. **A pergunta**: "Posso trocar as instruções do agente <nome> por este texto?"
+1. The full current text as they supplied it, with a request to keep a copy for rollback.
+2. The full proposed text.
+3. One line per edit explaining what changed and which observation prompted it.
+4. "May I replace the instructions for <agent name> with this text?"
 
-Só um "sim" para aquele texto vale. "Pode melhorar", "faz o que achar melhor" ou silêncio não são
-sim: mostre de novo e pergunte. Se ela pedir ajuste, o texto novo muda, e você pergunta de novo.
+Require a yes to that exact text. General permission or silence is insufficient. If the user
+requests another edit, show the revised version and ask again.
 
-## Passo 3: trocar (com o sim) e testar ligando
+## Step 3. Save after approval and test a call
 
-Com o sim, quem salva é a pessoa, na tela do agente (campo Instruções, depois Salvar). Anote o dia
-e a hora em que ela salvou: é a régua do "antes" e do "depois".
+Once the operator approves, they save in the Instructions field on the agent screen. Record the
+save time for the before-and-after measurement.
 
-O **vocabulário** segue o mesmo caminho: com o sim para a lista inteira, a pessoa troca na tela do
-agente, no campo **Nomes e termos** (um termo por linha), e salva. A lista nova substitui a atual.
-A tela recusa a lista que fere as regras e diz a linha e o motivo ao lado do campo. É uma dica ao
-provedor, que pode não seguir: não prometa que o nome passa a ser ouvido certo. O **como dizer** um
-nome difícil vai nas instruções, com o mesmo sim. As regras do campo estão em
-[`references/diagnostico.md`](references/diagnostico.md), seção 5.
+Use the same approval process for the complete vocabulary list. The operator replaces the list
+in Names and terms, one term per line, and saves. The panel marks the line and reason when it
+rejects the list. A vocabulary hint may be ignored by the provider. Put pronunciation guidance in
+the instructions and get the same approval. See section 5 of the
+[diagnostic procedure](references/diagnostico.md).
 
-Depois de salvar, teste **ligando**: Chamadas → **Falar com o agente** (`/calls/talk`) conversa com
-o motor de verdade, pelo navegador, e custa como uma ligação. Faça o caso que incomodava e leia a
-linha do tempo. Uma ligação de teste mostra se o texto quebrou alguma coisa; não mostra que o
-agente melhorou.
+After saving, use Calls → Talk to the agent (`/calls/talk`). It uses the real engine in the browser
+and costs the same as a call. Reproduce the problem and read the timeline. Use the test call to
+check for regressions.
 
-## Passo 4: medir o efeito, sem afirmar
+## Step 4. Measure the effect
 
-A prova é a análise de **N ligações antes e N depois** da hora em que a pessoa salvou, do mesmo
-agente, com a mesma régua. A consulta e as regras estão em
-[`references/diagnostico.md`](references/diagnostico.md), seção 6:
+Compare N calls before the save time with N calls after it, for the same agent under the same
+measurement definition. See section 6 of the [diagnostic procedure](references/diagnostico.md).
 
-- espere juntar ligações de verdade depois da troca; com menos de 20 analisadas de cada lado, o
-  resultado é "ainda não dá para dizer";
-- mesma janela de tempo nos dois lados, e só ligações de quem ligou de verdade (sem as simuladas e
-  sem as do navegador, que são da equipe);
-- você relata o número de cada lado, por critério, com a régua e o que ficou de fora, e **não
-  escreve "melhorou"**. O que mudou junto (outra campanha, outro horário, outra pessoa ligando)
-  também mexe na nota, e a consulta não separa isso.
+- Wait until there are at least 20 real analyzed calls on each side. Below that, report that there
+  is insufficient evidence.
+- Use equal time windows. Exclude simulated and browser calls.
+- Report the count on each side by criterion, with the measurement definition and exclusions.
+  A different campaign, hour, or caller mix can affect scores. The query cannot isolate the
+  effect of the edit, so report the observed change only.
 
-Se o "depois" ficou pior onde doía, mostre à pessoa e ofereça voltar ao texto guardado, com o mesmo
-sim.
+If the problem got worse after the edit, show the results and offer to revert to the saved
+instructions with the same approval process.
 
-## O que você nunca faz
+## Limits
 
-- Não troca instruções, saudação, ferramentas ou vocabulário sem mostrar o antes e o depois e sem
-  o sim da pessoa para aquele texto. Pedido de "muda direto" recebe o antes e o depois do mesmo
-  jeito.
-- Não salva por conta própria: nada de `PATCH` com a sessão de alguém, nada de `update agents` no
-  banco.
-- Não entrega código para a pessoa rodar no console do navegador, nem para "só trocar o
-  vocabulário": colar código numa sessão de dono ou administrador é o gesto do golpe, e quem cola
-  não lê o que cola.
-- Não diz que melhorou. Diz o que mediu, com a régua, e o que não mediu.
-- Não pede cookie, senha nem chave de IA.
-- Não lê nem pede transcrição, resumo, texto da análise, nome ou telefone de quem ligou, e não
-  copia nada disso para fora da instalação.
-- Não promete que o vocabulário faz o agente entender o nome: é uma dica que o provedor pode
-  ignorar, e o efeito se mede como qualquer troca (Passo 4).
-- Não troca motor, voz ou modelo "de brinde": é outra mudança, medida à parte.
-- Não conclui por uma ligação só. Uma frase ruim é um caso; padrão é o que se repete na análise.
+- Require before-and-after text and approval of the exact change for instructions, greeting,
+  tools, and vocabulary. Apply this process even when asked to edit directly.
+- Leave saving to the operator. Never send a `PATCH` using someone else's session or run
+  `update agents` in the database.
+- Never ask the operator to run code in the browser console, even for vocabulary changes.
+- Never ask for a cookie, password, or AI key.
+- Never request, read, or export the transcript, summary, analysis text, caller name, or number.
+- Treat vocabulary as a provider hint. Measure its effect as in Step 4.
+- Treat changes to engine, voice, or model as separate changes with their own measurements.
+- One call shows one case. A pattern must recur in the analysis.

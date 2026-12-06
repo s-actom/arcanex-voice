@@ -11,7 +11,7 @@ describe("vocabularyLines", () => {
   });
 
   it("corta em linhas, qualquer que seja a quebra, e ignora só as linhas em branco do fim", () => {
-    expect(vocabularyLines("Melgaço\r\nDeskVoice\rPix\n\n")).toEqual(["Melgaço", "DeskVoice", "Pix"]);
+    expect(vocabularyLines("Melgaço\r\nArcanex Voice\rPix\n\n")).toEqual(["Melgaço", "Arcanex Voice", "Pix"]);
     expect(vocabularyLines("Melgaço\n\nPix")).toEqual(["Melgaço", "", "Pix"]);
   });
 });
@@ -22,7 +22,7 @@ describe("readVocabulary", () => {
   });
 
   it("apara cada termo, como a API", () => {
-    expect(readVocabulary("  Melgaço \nDeskVoice\n")).toEqual({ count: 2, result: { ok: true, terms: ["Melgaço", "DeskVoice"] } });
+    expect(readVocabulary("  Melgaço \nArcanex Voice\n")).toEqual({ count: 2, result: { ok: true, terms: ["Melgaço", "Arcanex Voice"] } });
   });
 
   it("linha em branco no meio é termo vazio, como na API", () => {

@@ -1,4 +1,6 @@
-const approvals = {
+import type { ApprovalsDictionary } from "../en/approvals";
+
+const approvals: ApprovalsDictionary = {
   title: "Aprovações",
   lead: "Pedidos que um agente fez no meio de uma ligação. Enquanto você não responde, a pessoa espera na linha.",
   emptyTitle: "Nenhum pedido esperando resposta.",
@@ -21,4 +23,3 @@ const approvals = {
 };
 
 export default approvals;
-export type ApprovalsDictionary = typeof approvals;

@@ -1,6 +1,7 @@
 "use client";
 
-import { Buildings, SignOut, Waveform } from "@phosphor-icons/react";
+import { BRAND_NAME, BrandMark } from "./brand";
+import { Buildings, SignOut } from "@phosphor-icons/react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState, type ReactNode } from "react";
@@ -36,8 +37,8 @@ export function SuspendedShell({ me, organization, children }: { me: Me; organiz
       <div className="min-h-dvh">
         <header className="flex items-center gap-2 border-b border-line bg-surface px-4 py-3 lg:px-10">
           <span className="mr-auto flex items-center gap-2 text-[1.13rem] font-bold tracking-[-0.01em]">
-            <Waveform size={24} weight="duotone" className="text-accent" aria-hidden />
-            DeskVoice
+            <BrandMark size={24} />
+            {BRAND_NAME}
           </span>
           <LocaleSelect />
           <button

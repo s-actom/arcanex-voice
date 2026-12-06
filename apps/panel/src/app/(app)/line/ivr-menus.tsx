@@ -7,9 +7,10 @@ import enCommon from "../../../i18n/en/common";
 import en from "../../../i18n/en/ivr";
 import esCommon from "../../../i18n/es/common";
 import es from "../../../i18n/es/ivr";
-import { fill } from "../../../i18n/locales";
+import { DEFAULT_LOCALE, LOCALES, fill } from "../../../i18n/locales";
 import ptBRCommon from "../../../i18n/pt-BR/common";
-import ptBR, { type IvrDictionary } from "../../../i18n/pt-BR/ivr";
+import ptBR from "../../../i18n/pt-BR/ivr";
+import type { IvrDictionary } from "../../../i18n/en/ivr";
 import { useDict } from "../../../i18n/provider";
 import { convertAnnouncement, uploadAnnouncement } from "../../../ui/announcement-audio";
 import { api, useApi } from "../../../ui/api";
@@ -26,7 +27,6 @@ import type { Agent, IvrMenu, IvrOption, Me, PhoneNumber } from "../../../ui/typ
  */
 
 const ICON_BUTTON = "grid size-9 cursor-pointer place-items-center rounded-xs text-muted hover:bg-sunken";
-const LANGUAGES = ["pt-BR", "en", "es"] as const;
 
 const seconds = (ms: number): string => String(Math.round(ms / 1000));
 
@@ -56,7 +56,7 @@ function MenuEditor({
   cancel,
   onSaved,
   onCancel,
-  newLanguage = "pt-BR",
+  newLanguage = DEFAULT_LOCALE,
 }: {
   menu: IvrMenu | null;
   agents: Agent[];
@@ -120,7 +120,7 @@ function MenuEditor({
         </Field>
         <Field label={t.language} hint={t.languageHint}>
           <Select value={draft.language} onChange={(event) => set("language", event.target.value)}>
-            {LANGUAGES.map((language) => (
+            {LOCALES.map((language) => (
               <option key={language} value={language}>
                 {t.languages[language]}
               </option>
@@ -357,8 +357,7 @@ export function IvrMenusPanel({ menus, agents, numbers, onChanged }: { menus: Iv
   const cancel = useDict(ptBRCommon, enCommon, esCommon).actions.cancel;
   const canConfigure = useCanConfigure();
   const [adding, setAdding] = useState(false);
-  // O menu novo propõe o idioma da organização (`organizations.language`); sem ele, pt-BR. O editor
-  // espera `/auth/me` (ou a falha dele, e então pt-BR) para não propor um idioma e trocar depois.
+  // Wait for GET /auth/me before choosing the initial language for a new menu.
   const me = useApi<Me>("/auth/me");
   const meLoaded = me.data !== undefined || me.error !== undefined;
 

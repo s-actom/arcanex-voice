@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
-import agents from "../../src/i18n/pt-BR/agents";
-import common from "../../src/i18n/pt-BR/common";
+import agents from "../../src/i18n/en/agents";
+import common from "../../src/i18n/en/common";
 import { signIn, unique } from "./session";
 
 const save = async (page: Page) => {
@@ -17,7 +17,7 @@ const createAgent = async (page: Page, data: Record<string, unknown>): Promise<s
   return ((await created.json()) as { data: { id: string } }).data.id;
 };
 
-test("ambiente: o agente sem escolha abre em Normal, salvar sem mexer mantém, e Barulhento persiste depois de recarregar", async ({ page }) => {
+test("defaults to Normal, keeps it on save, and remembers Noisy after a reload", async ({ page }) => {
   await signIn(page);
   // Criado sem o campo, como um agente de antes da escolha existir na tela.
   const agentId = await createAgent(page, { engine: "openai-realtime" });
@@ -41,7 +41,7 @@ test("ambiente: o agente sem escolha abre em Normal, salvar sem mexer mantém, e
   expect(stored.data.listeningEnvironment).toBe("noisy");
 });
 
-test("ambiente: no Gemini Live a escolha aparece, sem aviso, e Barulhento persiste depois de recarregar", async ({ page }) => {
+test("offers Noisy on Gemini Live and preserves the choice across reloads", async ({ page }) => {
   await signIn(page);
   const agentId = await createAgent(page, { engine: "gemini-live" });
 
@@ -68,7 +68,7 @@ test("ambiente: no Gemini Live a escolha aparece, sem aviso, e Barulhento persis
   expect(stored.data.listeningEnvironment).toBe("noisy");
 });
 
-test("ambiente: fora dos motores provados a opção some, e um agente em Barulhento que troca para o simulado vê o aviso e volta para Normal", async ({ page }) => {
+test("reverts to Normal with a notice when an agent switches to an unsupported engine", async ({ page }) => {
   await signIn(page);
 
   // Motor sem prova e em Normal: o campo não aparece, mas a linha que conta que o modo existe fica.
@@ -113,7 +113,7 @@ test("ambiente: fora dos motores provados a opção some, e um agente em Barulhe
   await expect(page.getByRole("combobox", { name: agents.listeningEnvironment })).toHaveCount(0);
 });
 
-test("ambiente: voltar para Normal avisa que é só rascunho, e salvar tira o aviso", async ({ page }) => {
+test("marks Normal as a draft change until it is saved", async ({ page }) => {
   await signIn(page);
   const agentId = await createAgent(page, { engine: "openai-realtime", listeningEnvironment: "noisy" });
   await page.goto(`/agents/${agentId}`);

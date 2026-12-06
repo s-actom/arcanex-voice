@@ -90,7 +90,7 @@ lacks "o compose não monta mais arquivo direto do repositório" "$(grep -E '^\s
 # dele). Na instalação, e em toda chamada sem --rollback, é repositório incompleto, como os outros.
 mv "$D/asterisk/modules.conf" "$D/asterisk/modules.conf.fora"
 out="$( ( source "$KIT/_common.sh"; render_asterisk_config ) 2>&1 )"; equal "sem o modelo do modules.conf, a instalação falha" 1 "$?"
-contains "... dizendo qual modelo falta" "$out" "Não achei o modelo $D/asterisk/modules.conf"
+contains "... dizendo qual modelo falta" "$out" "Could not find template $D/asterisk/modules.conf"
 check "... e não apaga o modules.conf já gerado" test -s "$G/modules.conf"
 ( source "$KIT/_common.sh"; render_asterisk_config --rollback ) >/dev/null 2>&1; equal "sem o modelo do modules.conf, a volta segue" 0 "$?"
 refuse "... e o modules.conf gerado sai (o Compose da versão anterior não o monta)" test -e "$G/modules.conf"

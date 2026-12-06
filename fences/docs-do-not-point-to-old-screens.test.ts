@@ -1,4 +1,4 @@
-// dono: @DeskLabs-OpenSource/maintainers
+// dono: @s-actom
 // motivo: depois da central de configuração (parte 8) não há mais "Configurações → Sistema", e o
 //   aviso, o guia, os READMEs e a skill seguiram mandando a pessoa para lá até o ajuste do #518; o
 //   texto quebrado em duas linhas escapava de uma busca linha a linha.

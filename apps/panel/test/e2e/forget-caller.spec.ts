@@ -1,18 +1,18 @@
 import { randomInt } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
-import agents from "../../src/i18n/pt-BR/agents";
-import common from "../../src/i18n/pt-BR/common";
+import agents from "../../src/i18n/en/agents";
+import common from "../../src/i18n/en/common";
 import { fill } from "../../src/i18n/locales";
-import privacy from "../../src/i18n/pt-BR/privacy";
-import settings from "../../src/i18n/pt-BR/settings";
-import timeline from "../../src/i18n/pt-BR/timeline";
+import privacy from "../../src/i18n/en/privacy";
+import settings from "../../src/i18n/en/settings";
+import timeline from "../../src/i18n/en/timeline";
 import { formatPhone } from "../../src/ui/format";
 import { signIn, unique } from "./session";
 
 // Apagar uma nota e "Esquecer este número" (fatia 3b do desenho de 13/11). A nota é a que o roteiro da
 // simulada guarda quando o agente tem a ferramenta (apps/voice/src/demo-script.ts); a pendência é a do
 // `create_task` do mesmo roteiro.
-const SCRIPTED_NOTE = "Prefere ser atendida às sextas de manhã.";
+const SCRIPTED_NOTE = "Prefers Friday morning appointments.";
 const e164 = (): string => `+55319${String(randomInt(0, 100_000_000)).padStart(8, "0")}`;
 
 interface History {
@@ -45,7 +45,7 @@ async function agentWithNotes(page: Page, from: string): Promise<{ simulate: () 
   return { simulate, history };
 }
 
-test("passo 1: apagar uma nota do bloco \"Este número\" pede confirmação, e depois dela a nota some", async ({ page }) => {
+test("requires confirmation before deleting a note from the caller history", async ({ page }) => {
   await signIn(page);
   const { simulate, history } = await agentWithNotes(page, e164());
   const first = await simulate();
@@ -76,7 +76,7 @@ test("passo 1: apagar uma nota do bloco \"Este número\" pede confirmação, e d
   await expect(entry).not.toContainText(SCRIPTED_NOTE);
 });
 
-test("passo 2: esquecer um número nomeia o número, diz o que fica, apaga as notas e as pendências fechadas e deixa as abertas", async ({ page }) => {
+test("names the caller and explains what stays before deleting notes and closed follow-ups", async ({ page }) => {
   await signIn(page);
   const phone = e164();
   const shown = formatPhone(phone);
@@ -109,9 +109,9 @@ test("passo 2: esquecer um número nomeia o número, diz o que fica, apaga as no
   // A confirmação nomeia o número e diz o que não sai: as ligações e as pendências abertas.
   await expect(panel.getByText(fill(privacy.forgetConfirmTitle, { phone: shown }), { exact: true })).toBeVisible();
   await expect(panel.getByText(privacy.forgetKeeps)).toBeVisible();
-  expect(privacy.forgetKeeps).toContain("as pendências abertas, que continuam");
-  expect(privacy.forgetKeeps).toContain("as ligações e as falas desse número");
-  expect(privacy.forgetKeeps).toContain("os avisos do sino de transferência e de recado");
+  expect(privacy.forgetKeeps).toContain("the open follow-ups, which stay");
+  expect(privacy.forgetKeeps).toContain("the calls and transcripts of that number");
+  expect(privacy.forgetKeeps).toContain("the transfer and message bell notifications");
   // Antes de confirmar, nada saiu.
   expect((await history(second)).noteCount).toBe(2);
 
@@ -130,7 +130,7 @@ test("passo 2: esquecer um número nomeia o número, diz o que fica, apaga as no
   await expect(page.getByText(SCRIPTED_NOTE)).toHaveCount(0);
 });
 
-test("encurtar o prazo da memória pede confirmação antes de apagar; cancelar não muda nada", async ({ page }) => {
+test("confirms before shortening caller memory retention and preserves it when canceled", async ({ page }) => {
   await signIn(page);
   // Parte de um prazo conhecido; a organização dos testes não tem prazo de guarda das conversas que o limite.
   const state = (await (await page.request.get("/api/v1/privacy")).json()) as { data: { retentionDays: number | null } };

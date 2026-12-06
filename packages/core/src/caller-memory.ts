@@ -173,8 +173,8 @@ export const CALLER_MEMORY_MAX_FOLLOW_UPS = 5;
 /** O teto do bloco inteiro, em caracteres: a frase fixa, os marcadores e os itens já escapados. */
 export const CALLER_MEMORY_MAX_CHARS = 1500;
 /** Os rótulos fixos de cada item. Nunca vêm do modelo. */
-export const CALLER_MEMORY_NOTE_LABEL = "nota";
-export const CALLER_MEMORY_FOLLOW_UP_LABEL = "pendência";
+export const CALLER_MEMORY_NOTE_LABEL = "note";
+export const CALLER_MEMORY_FOLLOW_UP_LABEL = "follow-up";
 
 export interface CallerMemory {
   /** Os itens de memória do bloco, na ordem em que entram: as notas, da mais nova para a mais velha, e depois os títulos. Nunca o `lead`. */
@@ -201,7 +201,7 @@ const E164_IN_TEXT = /\+\d{8,15}/g;
  * continuam com o número, que o dono precisa ver.
  */
 export function maskPhoneNumbers(text: string, callerE164: string): string {
-  return text.replace(E164_IN_TEXT, (found) => (found === callerE164 ? "este número" : "[número]"));
+  return text.replace(E164_IN_TEXT, (found) => (found === callerE164 ? "this number" : "[number]"));
 }
 
 /**

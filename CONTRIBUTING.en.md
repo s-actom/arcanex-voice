@@ -1,12 +1,17 @@
-# Contributing to DeskVoice
+<a name="contribuindo-com-o-deskvoice"></a>
 
-[Português](CONTRIBUTING.md) · English
+# Contributing to Arcanex Voice
+
+English · [Português (Brasil)](CONTRIBUTING.pt-BR.md)
 
 This guide exists so that your first PR goes well. If something here is wrong or missing, that
 is a bug in the project: open an issue.
 
-This page is a translation of [`CONTRIBUTING.md`](CONTRIBUTING.md). Doctrine and guides are
-written in Brazilian Portuguese. Issues and PRs in English are welcome.
+English is the project’s official language. Write new issues, pull requests, commits, and
+repository documentation in English. Maintain Brazilian Portuguese and Spanish translations
+for user-facing interface text.
+
+<a name="antes-de-começar"></a>
 
 ## Before you start
 
@@ -21,6 +26,8 @@ written in Brazilian Portuguese. Issues and PRs in English are welcome.
 Looking for where to start? [`ROADMAP.md`](ROADMAP.md) lists the open fronts, each with a size
 and an entry point in the code.
 
+<a name="ramos"></a>
+
 ## Branches
 
 - `main` is protected. Nobody pushes to it directly, maintainers included.
@@ -31,19 +38,22 @@ and an entry point in the code.
 
 ## Commits
 
-Conventional Commits. The project's commit history is written in Brazilian Portuguese. If you
-do not write Portuguese, write the commit in English: a maintainer adjusts the subject at merge
-time, and you remain the author. Imperative subject, up to 72 characters.
+Use Conventional Commits with an imperative subject in English, up to 72 characters.
 
 ```
-feat(tools): adiciona ferramenta de consulta de agenda
-fix(voice): encerra a chamada quando o motor fecha a sessão
+feat(tools): add a scheduling lookup tool
+fix(voice): end the call when the engine closes the session
+docs(guides): fix the trunk step in the first-call guide
 ```
+
+<a name="o-que-o-ci-reprova-e-o-que-ele-não-vê"></a>
 
 ## What CI rejects, and what it cannot see
 
 The list is split in two on purpose. One part is enforced by a machine. The other only a person
 notices.
+
+<a name="o-que-o-ci-reprova"></a>
 
 ### What CI rejects
 
@@ -61,6 +71,8 @@ one guards is in [`docs/doctrine/cercas.md`](docs/doctrine/cercas.md).
 touch, the failure belongs to the project, and the job message says so. You do not have to fix
 `main` to deliver your change.
 
+<a name="o-que-o-ci-não-vê"></a>
+
 ### What CI cannot see
 
 - The new piece has a caller and feeds something. A capability nobody calls does not get in.
@@ -76,6 +88,8 @@ touch, the failure belongs to the project, and the job message says so. You do n
 
 The full list is the Definition of Done in [`AGENTS.md`](AGENTS.md).
 
+<a name="pegando-uma-issue-o-protocolo-pego-esta"></a>
+
 ## Taking an issue: the "pego esta" protocol
 
 It exists so that two people do not do the same work without knowing about each other.
@@ -90,6 +104,8 @@ It exists so that two people do not do the same work without knowing about each 
    ours, and the cost cannot be yours.
 5. **Gave up or got stuck?** Say so in the issue. Nobody owes anything. It goes back to the
    queue with what you found.
+
+<a name="contribuindo-de-um-fork"></a>
 
 ## Contributing from a fork
 
@@ -117,6 +133,8 @@ ours lands, saying what went in and with what credit.
 Added a screen sentence and do not write Portuguese or Spanish? Send what you have and say so in
 the PR. Translation is a few minutes of work for the reviewer.
 
+<a name="prazo-de-resposta"></a>
+
 ## Response time
 
 | What | When |
@@ -126,6 +144,8 @@ the PR. Translation is a few minutes of work for the reviewer.
 
 Past the deadline? Comment on the PR or the issue. Asking is legitimate, and silence is our
 failure.
+
+<a name="crédito-é-lei"></a>
 
 ## Credit is law
 
@@ -138,12 +158,14 @@ failure.
 
 If credit comes out wrong, tell us. Fixing it has priority.
 
+<a name="como-rodar-local"></a>
+
 ## Running locally
 
 You need Node 22, pnpm and, for the database tests, Docker.
 
 ```bash
-git clone https://github.com/DeskLabs-OpenSource/DeskVoice.git && cd DeskVoice
+git clone https://github.com/s-actom/arcanex-voice.git && cd arcanex-voice
 pnpm install
 pnpm demo          # a whole call with the simulated engine
 pnpm verify        # what CI runs first
@@ -153,10 +175,12 @@ pnpm test:db
 You do not need a SIP trunk or an AI key to contribute. The simulated engine runs a script and
 exercises the whole path of a call.
 
-Guides for the two most common contributions (in Portuguese):
+Guides for the two most common contributions:
 
 - [Adding a tool](docs/guides/adicionar-uma-ferramenta.md)
 - [Adding a voice engine](docs/guides/adicionar-um-motor-de-voz.md)
+
+<a name="o-que-não-entra"></a>
 
 ## What does not get in
 
@@ -169,6 +193,8 @@ So you do not spend time on a PR that will be declined. The full product rules a
 - Telemetry.
 - A paid or locked feature.
 
+<a name="versão-maior-de-dependência"></a>
+
 ### Major version of a dependency
 
 The dependency bot only proposes minor versions and patches. A major version (of Node, of Postgres,
@@ -179,9 +205,11 @@ database files converted before the new image starts.
 Major version for security: the vulnerability alert still shows up in the repository's Security
 tab, which is a separate mechanism, and the PR is the maintainer's.
 
+<a name="onde-pedir-ajuda"></a>
+
 ## Where to ask for help
 
-- **Questions about contributing:** [GitHub Discussions](https://github.com/DeskLabs-OpenSource/DeskVoice/discussions). The answer stays on record for whoever comes next.
-- **Bugs:** [open an issue](https://github.com/DeskLabs-OpenSource/DeskVoice/issues).
+- **Questions about contributing:** [GitHub Discussions](https://github.com/s-actom/arcanex-voice/discussions). The answer stays on record for whoever comes next.
+- **Bugs:** [open an issue](https://github.com/s-actom/arcanex-voice/issues).
 - **Vulnerabilities:** never in public. See [`SECURITY.md`](SECURITY.md).
 - **Conduct:** see [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md).

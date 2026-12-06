@@ -32,6 +32,8 @@ export function promptTone(ms = 1000): Buffer {
 /** Um menu com as opções, gravado direto no banco (o painel é do PR 1b). */
 export async function createIvrMenu(app: Db, organizationId: string, menu: MenuOptions): Promise<string> {
   const id = randomUUID();
+  // Legacy audio fixtures use Portuguese unless the scenario supplies a language.
+  const { language = "pt-BR" } = menu;
   const prompt = menu.prompt === undefined ? promptTone() : menu.prompt;
   await withSystem(app, async (q) => {
     await q.exec(
@@ -41,7 +43,7 @@ export async function createIvrMenu(app: Db, organizationId: string, menu: MenuO
         id,
         organizationId,
         menu.name ?? "Menu principal",
-        spokenLanguageOf(menu.language),
+        spokenLanguageOf(language),
         prompt,
         prompt === null ? null : Math.round(prompt.length / 16),
         menu.timeoutMs ?? 5000,

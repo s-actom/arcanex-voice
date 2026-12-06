@@ -43,26 +43,26 @@ describe("o manifesto do filtro", () => {
   });
 
   it("barra o 'fundo' com uma resposta só (o modelo que nunca marca fundo tiraria 100%)", () => {
-    expect(() => conferirFiltro(com((l) => l.map((i) => (i.tipo === "fundo" ? { ...i, esperado: "pessoa" } : i))), vocabulario)).toThrow(/"fundo" precisa/);
-    expect(() => conferirFiltro(com((l) => l.map((i) => (i.tipo === "terminou" ? { ...i, esperado: "terminou" } : i))), vocabulario)).toThrow(/"terminou" precisa/);
+    expect(() => conferirFiltro(com((l) => l.map((i) => (i.tipo === "fundo" ? { ...i, esperado: "pessoa" } : i))), vocabulario)).toThrow(/"fundo" needs/);
+    expect(() => conferirFiltro(com((l) => l.map((i) => (i.tipo === "terminou" ? { ...i, esperado: "terminou" } : i))), vocabulario)).toThrow(/"terminou" needs/);
   });
 
   it("barra a leitura errada que só troca uma letra, ou só acento e espaço", () => {
     const melgaco = (errado: string) => com((l) => l.map((i) => (i.id === "leitura-02" ? { ...i, trecho: `O sobrenome é ${errado}, pode anotar.`, errado } : i)));
-    expect(() => conferirFiltro(melgaco("Melgaco"), vocabulario)).toThrow(/já está escrito|errar de verdade/);
-    expect(() => conferirFiltro(melgaco("Mel gaço"), vocabulario)).toThrow(/já está escrito/);
-    expect(() => conferirFiltro(melgaco("Melgaso"), vocabulario)).toThrow(/a 1 letra/);
+    expect(() => conferirFiltro(melgaco("Melgaco"), vocabulario)).toThrow(/is already in the excerpt|Use an edit distance/);
+    expect(() => conferirFiltro(melgaco("Mel gaço"), vocabulario)).toThrow(/is already in the excerpt/);
+    expect(() => conferirFiltro(melgaco("Melgaso"), vocabulario)).toThrow(/has edit distance 1/);
     expect(() => conferirFiltro(melgaco("meu gasto"), vocabulario)).not.toThrow();
   });
 
   it("barra o termo sem leitura errada, a leitura sem 'nenhuma troca' e o termo escrito certo no trecho", () => {
-    expect(() => conferirFiltro(com((l) => l.filter((i) => i.esperado !== "Joinville")), vocabulario)).toThrow(/"Joinville" não tem leitura errada/);
+    expect(() => conferirFiltro(com((l) => l.filter((i) => i.esperado !== "Joinville")), vocabulario)).toThrow(/no misspelling of "Joinville"/);
     expect(() => conferirFiltro(com((l) => l.filter((i) => i.esperado !== "nenhum")), vocabulario)).toThrow(/"nenhum"/);
-    expect(() => conferirFiltro(com((l) => l.map((i) => (i.id === "leitura-29" ? { ...i, trecho: "Eu queria saber do Rafael." } : i))), vocabulario)).toThrow(/"Rafael" já está escrito/);
+    expect(() => conferirFiltro(com((l) => l.map((i) => (i.id === "leitura-29" ? { ...i, trecho: "Eu queria saber do Rafael." } : i))), vocabulario)).toThrow(/"Rafael" is already in the excerpt/);
   });
 
   it("barra o 'terminou' com pontuação no fim, que daria a resposta", () => {
-    expect(() => conferirFiltro(com((l) => l.map((i) => (i.id === "terminou-13" ? { ...i, trecho: `${i.trecho}...` } : i))), vocabulario)).toThrow(/pontuação/);
+    expect(() => conferirFiltro(com((l) => l.map((i) => (i.id === "terminou-13" ? { ...i, trecho: `${i.trecho}...` } : i))), vocabulario)).toThrow(/punctuation/);
   });
 });
 
@@ -146,7 +146,7 @@ describe("a contagem do acerto, contra decisores falsos que erram de propósito"
     }));
     expect(linha(tabela, "leitura")).toContain(`| ${acerto(n.leitura - semTroca, n.leitura)} |`);
     // E cada uma dessas trocas, com 0,9, é troca errada acima do corte.
-    expect(tabela).toContain(`leitura que trocaria por um termo errado com confiança ≥ 0.8: ${semTroca} de ${n.leitura} (passada)`);
+    expect(tabela).toContain(`reading would replace text with a wrong term with confidence ≥ 0.8: ${semTroca} of ${n.leitura} (batch)`);
   });
 
   it("o decisor que nunca troca só acerta os itens sem termo, e o que escolhe a primeira opção não acerta por posição", () => {
@@ -161,13 +161,13 @@ describe("a contagem do acerto, contra decisores falsos que erram de propósito"
   it("o decisor que nunca marca fundo tira 50%, e o que marca tudo como fundo é contado como 'descartar fala real'", () => {
     const nunca = tabelaDoFiltro(decidir((item) => ({ ...certo(item), fundo: noul(0.99) })));
     expect(linha(nunca, "fundo")).toContain(`| ${acerto(n.fundo / 2, n.fundo)} |`);
-    expect(nunca).toContain(`fala de quem liga marcada como fundo com confiança ≥ 0.8: 0 de ${n.fundo / 2} (passada)`);
+    expect(nunca).toContain(`caller speech flagged as background with confidence ≥ 0.8: 0 of ${n.fundo / 2} (batch)`);
     const tudo = tabelaDoFiltro(decidir((item) => ({ ...certo(item), fundo: noul(0.1) })));
     expect(linha(tudo, "fundo")).toContain(`| ${acerto(n.fundo / 2, n.fundo)} |`);
-    expect(tudo).toContain(`fala de quem liga marcada como fundo com confiança ≥ 0.8: ${n.fundo / 2} de ${n.fundo / 2} (passada), ${n.fundo / 2} de ${n.fundo / 2} (sozinha).`);
+    expect(tudo).toContain(`caller speech flagged as background with confidence ≥ 0.8: ${n.fundo / 2} of ${n.fundo / 2} (batch), ${n.fundo / 2} of ${n.fundo / 2} (single).`);
     // Com 0,3 (confiança de fundo 0,7), erra, mas fica abaixo do corte.
     const abaixo = tabelaDoFiltro(decidir((item) => ({ ...certo(item), fundo: noul(0.3) })));
-    expect(abaixo).toContain(`fala de quem liga marcada como fundo com confiança ≥ 0.8: 0 de ${n.fundo / 2} (passada)`);
+    expect(abaixo).toContain(`caller speech flagged as background with confidence ≥ 0.8: 0 of ${n.fundo / 2} (batch)`);
   });
 
   it("resposta sem a pergunta do item, ou pedido que falhou, conta como falha e não como acerto nem erro", () => {
@@ -176,7 +176,7 @@ describe("a contagem do acerto, contra decisores falsos que erram de propósito"
     registros[0] = { pedido: registros[0]?.pedido as PedidoDoFiltro, ms: 300, ok: false, motivo: "HTTP 500" };
     registros[1] = { pedido: registros[1]?.pedido as PedidoDoFiltro, ms: 100, ok: true, respostas: { fundo: noul(0.5) } };
     const tabela = tabelaDoFiltro(new Map([[1, registros]]));
-    expect(linha(tabela, "terminou")).toContain("| 2 | 1/1 (100%) | 1/1 (100%) | 100 / 300 | 100 / 100 | 1× HTTP 500; 1× sem resposta do tipo pedido para terminou |");
+    expect(linha(tabela, "terminou")).toContain("| 2 | 1/1 (100%) | 1/1 (100%) | 100 / 300 | 100 / 100 | 1× HTTP 500; 1× missing answer of the requested type for terminou |");
   });
 
   it("avaliar: a leitura com confiança abaixo do corte não é troca errada, e a fronteira do sim é 0,5", () => {

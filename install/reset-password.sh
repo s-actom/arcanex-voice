@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Troca a senha de um usuário do painel e encerra as sessões abertas dele.
+# Reset a dashboard password and end the account's existing sessions.
 #
-#   bash install/reset-password.sh                 pergunta o e-mail e a senha nova
-#   bash install/reset-password.sh voce@empresa.com.br
+#   bash install/reset-password.sh                 prompt for the email and new password
+#   bash install/reset-password.sh you@example.com  pass the email address explicitly
 #
-# Só funciona de dentro da VPS: quem tem acesso ao servidor já é dono da instalação.
-# A senha nunca vai por argumento nem aparece em log: segue pela entrada padrão.
+# Run from the VPS. The new password travels through stdin and stays out of
+# command arguments and logs.
 source "$(dirname "${BASH_SOURCE[0]}")/_common.sh"
 
 email="${1:-}"
@@ -16,22 +16,22 @@ require_install
 
 # Com DESKVOICE_RESET_PASSWORD definida, não pergunta nada (uso por script).
 interactive=1; [ -n "${DESKVOICE_RESET_PASSWORD:-}" ] && interactive=0
-cannot_read() { die "Não consegui ler a resposta." "Rode num terminal interativo, ou defina DESKVOICE_RESET_PASSWORD e passe o e-mail como argumento."; }
+cannot_read() { die "Could not read the answer." "Use an interactive terminal, or set DESKVOICE_RESET_PASSWORD and pass the email address."; }
 
 if [ -z "$email" ]; then
-  [ "$interactive" = 1 ] || die "Faltou o e-mail." "Passe o e-mail como argumento: bash install/reset-password.sh voce@empresa.com.br"
-  read -r -p "  E-mail do usuário que vai ter a senha trocada: " email || cannot_read
+  [ "$interactive" = 1 ] || die "Missing email address." "Pass the email address as an argument: bash install/reset-password.sh you@example.com"
+  read -r -p "  Account email address: " email || cannot_read
 fi
-reason="$(valid_email "$email")" || die "O e-mail não vale: $reason." "Confira e rode de novo. Nada foi alterado."
+reason="$(valid_email "$email")" || die "Invalid email address: $reason." "Check the address and try again. No changes were made."
 
 new_password="${DESKVOICE_RESET_PASSWORD:-}"
 if [ "$interactive" = 1 ]; then
-  read -r -s -p "  Senha nova (10 caracteres ou mais; não aparece na tela): " new_password || cannot_read; echo
-  read -r -s -p "  Repita a senha nova: " again || cannot_read; echo
-  [ "$again" = "$new_password" ] || die "As duas senhas não são iguais." "Rode de novo. Nada foi alterado."
+  read -r -s -p "  New password (at least 10 characters, hidden as you type): " new_password || cannot_read; echo
+  read -r -s -p "  Re-enter the new password: " again || cannot_read; echo
+  [ "$again" = "$new_password" ] || die "The passwords do not match." "Try again. No changes were made."
   unset again
 fi
-reason="$(valid_password "$new_password")" || die "A senha não vale: $reason." "Escolha outra e rode de novo. Nada foi alterado."
+reason="$(valid_password "$new_password")" || die "Invalid password: $reason." "Choose another password and try again. No changes were made."
 
 # Roda no serviço `migrate`, o mesmo que cria o primeiro usuário: é o que tem a conexão certa.
 status=0
@@ -47,11 +47,11 @@ unset new_password DESKVOICE_RESET_PASSWORD
 case "$status" in
   0)
     case "${login%%|*}" in
-      ok) ok "Senha trocada e conferida: entrei pela tela de entrada com a senha nova. Quem estava com o painel aberto nessa conta precisa entrar de novo." ;;
-      rejected|session) die "O comando de troca terminou sem erro, mas a tela de entrada não aceitou a senha nova para $email ($login)." "Rode de novo. Se repetir: bash install/diagnose.sh e peça ajuda com o arquivo." ;;
-      limited) warn "Senha trocada no banco, mas NÃO testei o login: o painel está no limite de tentativas de entrada para $email (senhas erradas recentes: o painel segura o endereço de onde vieram por até 15 minutos, e o e-mail inteiro por até uma hora quando vieram muitas, de vários lugares). Espere esse tempo e entre com a senha nova." ;;
-      *) warn "Senha trocada no banco, mas NÃO testei o login: não cheguei à tela de entrada pelo Caddy do DeskVoice (${login:-sem resposta}). Confira com: bash install/healthcheck.sh" ;;
+      ok) ok "Password changed and verified through the sign-in page. Existing sessions for this account must sign in again." ;;
+      rejected|session) die "The password reset command completed, but sign-in failed for $email ($login)." "Try again. If it fails again, run bash install/diagnose.sh and share the report when asking for help." ;;
+      limited) warn "Password changed. Sign-in could not be verified because the dashboard is rate-limiting $email. Wrong passwords can block the source IP for up to 15 minutes. Repeated attempts from multiple sources can block the email address for up to an hour. Wait, then sign in with the new password." ;;
+      *) warn "Password changed. The sign-in page did not respond through Arcanex Voice Caddy (${login:-no response}). Check with bash install/healthcheck.sh." ;;
     esac ;;
-  2) die "Não existe usuário com o e-mail $email nesta instalação." "Confira o e-mail. Nada foi alterado." ;;
-  *) die "Não consegui trocar a senha." "Confira se o banco está no ar com bash install/healthcheck.sh e rode de novo." ;;
+  2) die "No account with email $email exists in this installation." "Check the email address. No changes were made." ;;
+  *) die "Could not change the password." "Check the database with bash install/healthcheck.sh and try again." ;;
 esac

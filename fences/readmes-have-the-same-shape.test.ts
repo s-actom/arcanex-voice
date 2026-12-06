@@ -1,26 +1,25 @@
-// dono: @DeskLabs-OpenSource/maintainers
-// motivo: o README.en.md e o README.es.md ficaram 15 linhas de tabela atrás do README.md, porque
-//   cada versão nova mudava só o português. A cerca confere só a forma (títulos, tabelas por seção
-//   e linhas por tabela), nunca o texto: a tradução fiel continua sendo leitura de quem revisa.
+// dono: @s-actom
+// motivo: Translated READMEs fell 15 table rows behind the main README. This check compares
+//   headings, tables, and table row counts. Reviewers check the accuracy of translations.
 // revisar em: 2027-05-21
 import path from "node:path";
 import { describe, it, expect } from "vitest";
 import { REPO_ROOT, exists, expectClean, fixture, read } from "./_lib";
 
 const SOURCE = "README.md";
-const TRANSLATIONS = ["README.en.md", "README.es.md"];
+const TRANSLATIONS = ["README.en.md", "README.es.md", "README.pt-BR.md"];
 
 interface Section {
-  /** O título como está no arquivo, sem os `#`; a seção 0 é o que vem antes do primeiro título. */
+  /** Heading text without Markdown markers. Section zero contains the preamble. */
   title: string;
   level: number;
-  /** Linhas que começam com `|` em cada tabela da seção, na ordem. */
+  /** Row count for each table in the section, in order. */
   tables: number[];
 }
 
-/** Divide o markdown nos títulos (`^#{1,6} `), fora de bloco de código. */
+/** Split Markdown at headings outside fenced code blocks. */
 function shape(text: string): Section[] {
-  const sections: Section[] = [{ title: "(antes do primeiro título)", level: 0, tables: [] }];
+  const sections: Section[] = [{ title: "(preamble)", level: 0, tables: [] }];
   let inCode = false;
   let inTable = false;
   for (const line of text.split("\n")) {
@@ -46,34 +45,34 @@ function shape(text: string): Section[] {
   return sections;
 }
 
-function check(root: string): string[] {
-  if (!exists(root, SOURCE)) return [`${SOURCE}: não existe`];
+function check(root: string, translations: readonly string[] = TRANSLATIONS): string[] {
+  if (!exists(root, SOURCE)) return [`${SOURCE}: file is missing`];
   const source = shape(read(root, SOURCE));
   const violations: string[] = [];
-  for (const file of TRANSLATIONS) {
+  for (const file of translations) {
     if (!exists(root, file)) {
-      violations.push(`${file}: não existe`);
+      violations.push(`${file}: file is missing`);
       continue;
     }
     const translated = shape(read(root, file));
-    // Seção 0 não é título; os números da mensagem contam só os títulos.
+    // Exclude the preamble from the heading count.
     if (translated.length !== source.length) {
-      violations.push(`${file}: ${translated.length - 1} títulos, ${SOURCE} tem ${source.length - 1}`);
+      violations.push(`${file}: ${translated.length - 1} headings, expected ${source.length - 1} from ${SOURCE}`);
       continue;
     }
     translated.forEach((section, index) => {
       const original = source[index]!;
-      const where = `${file}: seção ${index} "${section.title}" ≠ "${original.title}"`;
+      const where = `${file}: section ${index} "${section.title}" ≠ "${original.title}"`;
       if (section.level !== original.level) {
-        violations.push(`${where}: título de nível ${section.level}, ${SOURCE} tem ${original.level}`);
+        violations.push(`${where}: heading level ${section.level}, expected ${original.level}`);
       }
       if (section.tables.length !== original.tables.length) {
-        violations.push(`${where}: ${section.tables.length} tabela(s), ${SOURCE} tem ${original.tables.length}`);
+        violations.push(`${where}: ${section.tables.length} tables, expected ${original.tables.length}`);
         return;
       }
       section.tables.forEach((rows, table) => {
         const expected = original.tables[table]!;
-        if (rows !== expected) violations.push(`${where}: tabela ${table + 1} com ${rows} linhas, ${SOURCE} tem ${expected}`);
+        if (rows !== expected) violations.push(`${where}: table ${table + 1} has ${rows} rows, expected ${expected}`);
       });
     });
   }
@@ -81,29 +80,32 @@ function check(root: string): string[] {
 }
 
 describe("readmes-have-the-same-shape", () => {
-  it("README.en.md e README.es.md têm os títulos, as tabelas e as linhas do README.md", () => {
+  const fixtureTranslations = ["README.en.md", "README.es.md"];
+
+  it("keeps English, Brazilian Portuguese, and Spanish READMEs structurally in sync", () => {
     expectClean(
       check(REPO_ROOT),
-      "Traduza a linha que falta do README.md para os outros dois, na mesma posição; os três mudam na mesma PR.",
+      "Update the language-specific READMEs at the corresponding positions in the same pull request.",
     );
   });
 
-  it("passa quando os três têm a mesma forma, mesmo com texto diferente e `|` e `#` dentro de bloco de código", () => {
-    expect(check(path.join(fixture("readmes-have-the-same-shape"), "passa"))).toEqual([]);
+  it("accepts different text and ignores heading and table markers in code blocks", () => {
+    expect(check(path.join(fixture("readmes-have-the-same-shape"), "passa"), fixtureTranslations)).toEqual([]);
   });
 
-  it("reprova nível de título, número de tabelas na seção e número de linhas na tabela", () => {
-    expect(check(path.join(fixture("readmes-have-the-same-shape"), "reprova"))).toEqual([
-      'README.en.md: seção 2 "Install" ≠ "Instalar": título de nível 3, README.md tem 2',
-      'README.en.md: seção 3 "What it does today" ≠ "O que ele faz hoje": tabela 1 com 3 linhas, README.md tem 4',
-      'README.es.md: seção 3 "Lo que hace hoy" ≠ "O que ele faz hoje": 1 tabela(s), README.md tem 2',
+  it("reports mismatched heading levels, table counts, and row counts", () => {
+    expect(check(path.join(fixture("readmes-have-the-same-shape"), "reprova"), fixtureTranslations)).toEqual([
+      'README.en.md: section 2 "Install" ≠ "Instalar": heading level 3, expected 2',
+      'README.en.md: section 3 "What it does today" ≠ "O que ele faz hoje": table 1 has 3 rows, expected 4',
+      'README.es.md: section 3 "Lo que hace hoy" ≠ "O que ele faz hoje": 1 tables, expected 2',
     ]);
   });
 
-  it("reprova título a menos e arquivo ausente", () => {
+  it("reports missing headings and missing required language files", () => {
     expect(check(path.join(fixture("readmes-have-the-same-shape"), "faltam-titulos"))).toEqual([
-      "README.en.md: 2 títulos, README.md tem 3",
-      "README.es.md: não existe",
+      "README.en.md: 2 headings, expected 3 from README.md",
+      "README.es.md: file is missing",
+      "README.pt-BR.md: file is missing",
     ]);
   });
 });

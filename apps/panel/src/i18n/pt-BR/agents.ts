@@ -1,4 +1,6 @@
-const agents = {
+import type { AgentsDictionary } from "../en/agents";
+
+const agents: AgentsDictionary = {
   title: "Agentes",
   lead: "Cada agente é uma voz com um papel: o que diz, o que pode fazer e quando chama uma pessoa.",
   create: "Novo agente",
@@ -215,4 +217,3 @@ const agents = {
 };
 
 export default agents;
-export type AgentsDictionary = typeof agents;

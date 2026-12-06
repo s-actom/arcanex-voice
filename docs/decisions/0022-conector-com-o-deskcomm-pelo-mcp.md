@@ -1,95 +1,84 @@
-# 0022: O conector com o DeskcommCRM fala pelo MCP do CRM
+<a name="0022-o-conector-com-o-deskcommcrm-fala-pelo-mcp-do-crm"></a>
 
-- **Estado:** aceita em 2026-11-26.
-- **Data:** 2026-11-24
-- **Quem decidiu:** o desenho foi proposto na issue
-  [#330](https://github.com/DeskLabs-OpenSource/DeskVoice/issues/330), e a resposta de desenho de
-  24/11/2026 escolheu a porta. O dono do projeto aceitou em 26/11/2026, junto com o conector
-  das fatias 1a e 2a ([#587](https://github.com/DeskLabs-OpenSource/DeskVoice/pull/587) e
-  [#580](https://github.com/DeskLabs-OpenSource/DeskVoice/pull/580)).
-- **Atualiza:** [`0001`](0001-fronteira-com-o-deskcomm.md)
+# 0022: Use DeskcommCRM's MCP server for its connector
 
-## Contexto
+- **Status:** Accepted November 26, 2026
+- **Date:** November 24, 2026
+- **Decision maker:** The original project owner accepted the design and connector slices 1a and
+  2a on November 26. The November 24 response to issue #330 chose the interface. See upstream
+  [issue #330](https://github.com/DeskLabs-OpenSource/DeskVoice/issues/330) and PRs
+  [#587](https://github.com/DeskLabs-OpenSource/DeskVoice/pull/587) and
+  [#580](https://github.com/DeskLabs-OpenSource/DeskVoice/pull/580).
+- **Updates:** [0001](0001-fronteira-com-o-deskcomm.md)
 
-A 0001 separou os dois projetos: o DeskVoice é independente, nenhum depende do outro, e o conector
-com o DeskcommCRM ficou como trabalho futuro, sem data.
+<a name="contexto"></a>
 
-As ferramentas de agenda (`agenda_horarios_livres`, `agenda_marcar`, `agenda_remarcar`) já existem.
-Elas falam com a interface `AgendaClient` (`packages/tools/src/connectors/agenda.ts`) e ficam
-escondidas enquanto ninguém injeta um cliente. O caso de quem pede o conector: uma empresa que
-atende por telefone e marca visita. Quem liga quer marcar, e sem agenda a ligação termina em recado.
+## Context
 
-Havia três portas possíveis do lado do CRM:
+Decision 0001 established independent projects and deferred a DeskcommCRM connector. The
+scheduling tools `agenda_horarios_livres`, `agenda_marcar`, and `agenda_remarcar` use
+`AgendaClient` in `packages/tools/src/connectors/agenda.ts` and stay hidden until a client is
+injected. The request came from a business that takes calls and books visits. Without a
+scheduling connection, the agent can only take a message.
 
-- as rotas REST de agenda, que o CRM mantém só para sessão de navegador, de propósito
-  (`app/api/v1/agenda/agendamentos/route.ts`, com a suíte da rota travando esse estado);
-- o servidor MCP do CRM (`/api/mcp`, token `dsk_`), que já tem as ferramentas de agenda e de
-  contatos;
-- não fazer.
+The options were using DeskcommCRM's REST scheduling routes, which require a browser session by
+design (`app/api/v1/agenda/agendamentos/route.ts` and its tests), using the CRM's MCP server at
+`/api/mcp` with a `dsk_` token, or making no change.
 
-## Decisão
+<a name="decisão"></a>
 
-1. **O DeskVoice fala com o CRM pelo MCP do CRM.** A agenda passa por `crm_list_event_types`,
-   `crm_find_free_slots`, `crm_book_appointment` e `crm_reschedule_appointment`, e o contato por
-   `crm_search_contacts`. O cliente usa o cliente MCP que já existe em
-   `packages/tools/src/mcp/client.ts`, e nenhum segundo cliente JSON-RPC é escrito. Duas coisas
-   vão pela REST do CRM, com o mesmo token: a fatia 1a cria o contato de um número novo por
-   `POST /api/v1/conversations/open-with-contact`, e a fatia 2 manda a mensagem por
-   `POST /api/v1/messages`. Por isso o token não pode ser só-MCP: um token `aud:mcp` é recusado
-   fora do `/api/mcp`.
-2. **O conector é opcional.** Sem endereço do CRM e token configurados, nada muda: as ferramentas de
-   agenda continuam escondidas, e o conector `deskcomm` de mensagem segue como hoje.
-3. **O DeskVoice funciona sem o CRM.** Nenhuma parte da ligação, da instalação ou do painel passa a
-   exigir o CRM. Com o CRM fora do ar, a ligação continua: quem ligou ouve uma fala, o painel recebe
-   uma pendência e a linha do tempo recebe um evento.
-4. **As regras da agenda moram no CRM.** O DeskVoice não as reimplementa: horário publicado, fuso,
-   agenda externa, confirmação pela equipe e idempotência da marcação são decididos lá e chegam como
-   dado na resposta.
-5. **O texto que vem do CRM é dado, e não vai para o modelo.** Toda resposta é validada com Zod. O
-   cliente traduz o `motivo` de uma recusa para as falas do DeskVoice, e o campo `mensagem`, escrito
-   para o modelo do CRM, não chega ao modelo do DeskVoice. Motivo desconhecido vira erro genérico.
-6. **O cliente é da organização, e não do processo.** O endereço e o token são de cada organização.
-   O cliente é resolvido pela organização da ligação, e o de uma organização nunca atende a ligação
-   de outra.
+## Decision
 
-A interface `AgendaClient` continua genérica. O cliente do DeskcommCRM é uma implementação dela, e
-outra agenda pode entrar pelo mesmo lugar.
+1. **Use DeskcommCRM's MCP server.** Scheduling calls `crm_list_event_types`, `crm_find_free_slots`,
+   `crm_book_appointment`, and `crm_reschedule_appointment`. Contact lookup calls
+   `crm_search_contacts`. Reuse `packages/tools/src/mcp/client.ts`. Two operations use the CRM's
+   REST API with the same token: slice 1a creates a contact for a new number at
+   `POST /api/v1/conversations/open-with-contact`, and slice 2 sends messages at
+   `POST /api/v1/messages`. A token with `aud:mcp` is refused outside `/api/mcp`, so the connector
+   needs a token that also authorizes those REST calls.
+2. **Make the connector optional.** Without a CRM address and token, scheduling tools stay
+   hidden, and the `deskcomm` messaging connector retains its existing behavior.
+3. **Keep the products independently usable.** With the CRM unavailable, the call continues.
+   The caller hears a response, the panel receives a follow-up, and the timeline gets an event.
+4. **Keep scheduling rules in the CRM.** Published hours, time zone, external calendar,
+   confirmation, and booking idempotency come from the CRM response.
+5. **Validate CRM results before use.** Validate all responses with Zod. Map the CRM refusal
+   `motivo` to a local message and turn an unknown reason into a generic error. The `mensagem`
+   field is intended for the CRM's own model and stays out of the voice agent's context.
+6. **Resolve the connector per organization.** Store URL and token per organization and use
+   the call's organization to select its client. One organization cannot use another's client.
 
-O conector no outro sentido, o módulo de ligações do CRM virando conector fino para o DeskVoice,
-continua como a 0001 descreve.
+`AgendaClient` stays generic so other scheduling systems can provide an implementation. The
+reverse connector, which would turn the CRM's call module into a thin client of the phone
+system, remains as described in 0001.
 
-## Alternativas descartadas
+<a name="alternativas-descartadas"></a>
 
-| Alternativa | Por que não |
+## Alternatives considered
+
+| Alternative | Reason for declining |
 |---|---|
-| As rotas REST de agenda do CRM | O CRM decidiu manter a leitura da agenda só por sessão. Usar a REST pediria ao CRM uma decisão de produto no sentido contrário, e ela não entrega as regras que o MCP entrega (`publicou_horarios`, `fuso_suposto`, `agenda_externa_nunca_lida`, `ha_mais`, `aguarda_confirmacao`) |
-| Um cliente JSON-RPC próprio do conector | O DeskVoice já tem um cliente MCP mínimo, com prazo, teto de tamanho e `safeFetch`. Um segundo cliente duplicaria essas guardas |
-| Não fazer | As ferramentas de agenda seguem escondidas, e a ligação de quem quer marcar termina em recado |
-| Reimplementar no DeskVoice as regras da agenda | Duas cópias da mesma regra divergem. Quem decide se um horário está livre é a agenda que guarda o horário |
+| CRM scheduling REST routes | Session-only access is a CRM product decision. The REST routes also omit MCP scheduling fields such as `publicou_horarios`, `fuso_suposto`, `agenda_externa_nunca_lida`, `ha_mais`, and `aguarda_confirmacao` |
+| Separate JSON-RPC client | The existing MCP client already has a timeout, response size cap, and `safeFetch` |
+| Make no change | Leaves scheduling tools hidden and booking callers with a callback request |
+| Duplicate CRM scheduling rules | Copies can drift. The calendar decides whether a slot is available |
 
-## Consequências
+<a name="consequências"></a>
 
-**Boas:**
+## Consequences
 
-- Quem usa os dois projetos marca a visita durante a ligação, e o compromisso aparece na ficha de
-  quem ligou no CRM.
-- A 0001 continua de pé: o conector é opcional, e cada projeto funciona sozinho.
-- As regras da agenda ficam num lugar só.
+Users with both products can schedule during a call and see the booking on the CRM contact.
+The integration remains optional, and the CRM holds the scheduling rules.
 
-**Custos:**
+- **Dependency on the CRM response format.** A shape change can break mapping. Zod validation
+  converts it into an explained error instead of a false booking confirmation.
+- **Another encrypted credential per organization.** The connector screen stores the `dsk_`
+  token. Review changes to settings, the call session, or stored credentials with the project owner.
+- **The CRM needs a public address.** `safeFetch` still refuses private destinations. A same-VPS
+  connection through a private address requires a separate decision.
+- **CRM limitations stay with the CRM.** Delivery of call summaries as conversation notes by
+  token, token-based contact origin, creating a contact without asserting WhatsApp support,
+  and idempotent rescheduling required CRM work in this design.
 
-- **O DeskVoice passa a depender do formato das respostas do MCP do CRM.** Uma mudança lá quebra o
-  mapeamento aqui. A validação com Zod transforma essa quebra em erro com fala, e não em horário
-  marcado por engano.
-- **Uma credencial nova cifrada por organização** (o token `dsk_`), gravada pela tela do conector.
-  As fatias que tocam a tela, a sessão da ligação ou a credencial guardada são caminho sensível e
-  passam pelo dono do projeto.
-- **O CRM precisa ser alcançado por endereço público.** O `safeFetch` recusa destino privado, e esta
-  decisão não o afrouxa. Um CRM no mesmo servidor, por endereço privado, volta a ser pergunta.
-- **O que falta no CRM fica com o CRM:** nota de conversa por token (resumo da ligação), origem do
-  contato por token, criação de contato sem afirmar WhatsApp, e a chave de idempotência também na
-  remarcação. O DeskVoice não contorna nenhuma dessas faltas.
-
-**Fatias:** a ordem e o que cada uma entrega estão na issue
-[#330](https://github.com/DeskLabs-OpenSource/DeskVoice/issues/330). Este registro só fixa a porta e
-a fronteira.
+The upstream [issue #330](https://github.com/DeskLabs-OpenSource/DeskVoice/issues/330) records
+slice ordering. This decision covers the connection and the boundary.

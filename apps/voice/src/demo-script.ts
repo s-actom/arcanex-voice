@@ -9,7 +9,7 @@ export const DEMO_TOOLS = ["create_task", "notify_human", "request_approval", "t
  * para quem não escolheu.
  */
 export const DEMO_NOTE_TOOL = "remember_caller_note";
-export const DEMO_NOTE = "Prefere ser atendida às sextas de manhã.";
+export const DEMO_NOTE = "Prefers Friday morning appointments.";
 
 /** Quanto a aprovação da demonstração espera por alguém no painel antes de valer o padrão do operador (negar, se ele não mudou). */
 export const DEMO_APPROVAL_TIMEOUT_SECONDS = 60;
@@ -28,19 +28,19 @@ export const DEMO_APPROVAL_TIMEOUT_SECONDS = 60;
  */
 export function demoScript(options: { greet: boolean; canTransfer: boolean; note?: boolean }): SimulatedScript {
   return [
-    ...(options.greet ? [{ say: "Clínica Bem Viver, bom dia. Aqui é a Lia, assistente virtual da recepção. Como posso ajudar?" }] : []),
+    ...(options.greet ? [{ say: "Good morning, this is Lia, the virtual receptionist at Clínica Bem Viver. How can I help?" }] : []),
     {
       expectUserAudio: 3000,
-      text: "Oi, bom dia. Aqui é a Marina Duarte. Tenho uma limpeza de pele marcada para quinta às duas da tarde e preciso remarcar. E queria saber se consigo um desconto fechando o pacote de três sessões.",
+      text: "Good morning, this is Marina Duarte. I have a facial booked for Thursday at two and need to reschedule. Could I get a discount if I book the three-session package?",
     },
-    { say: "Claro, Marina. Vou deixar o pedido de remarcação anotado para a recepção confirmar o novo horário com você." },
+    { say: "Of course, Marina. I’ll ask reception to confirm a new time with you." },
     // A pendência vai para a lista do painel, com o dono configurado no agente.
     {
       toolCall: {
         name: "create_task",
         args: {
-          title: "Confirmar com Marina Duarte o novo horário da limpeza de pele",
-          details: "Ela tem limpeza de pele marcada para quinta às 14h e prefere sexta de manhã. Retornar para confirmar o novo horário.",
+          title: "Confirm Marina Duarte’s new facial appointment",
+          details: "She has a facial booked for Thursday at 2 p.m. and would prefer Friday morning. Call back to confirm the new time.",
         },
       },
     },
@@ -49,40 +49,40 @@ export function demoScript(options: { greet: boolean; canTransfer: boolean; note
       toolCall: {
         name: "notify_human",
         args: {
-          message: "Marina Duarte pediu para remarcar a limpeza de pele de quinta às 14h. Prefere sexta de manhã. Retornar para confirmar o novo horário.",
+          message: "Marina Duarte asked to move her Thursday 2 p.m. facial to Friday morning. Call her back to confirm the new time.",
           urgency: "normal",
         },
       },
     },
-    { say: "Pronto, a recepção já foi avisada da remarcação. Sobre o desconto no pacote, eu não posso decidir sozinha." },
+    { say: "I’ve let reception know you’d like to reschedule. I’ll need to check whether we can offer a discount on the package." },
     {
       toolCall: {
         name: "request_approval",
         args: {
-          question: "Posso dar 10% de desconto no pacote de três sessões de limpeza de pele?",
-          context: "Marina Duarte, cliente da clínica, quer fechar o pacote de três sessões hoje e pediu desconto. Ela está na linha aguardando a resposta.",
+          question: "May I offer 10% off the three-session facial package?",
+          context: "Marina Duarte wants to book the three-session package today and asked for a discount. She is on the line waiting for an answer.",
           timeout_seconds: DEMO_APPROVAL_TIMEOUT_SECONDS,
         },
       },
     },
     { expectUserAudio: 1000 },
-    { say: "Obrigada por aguardar, Marina. Já tenho a resposta da responsável, e a recepção confirma os detalhes do pacote com você." },
+    { say: "Thanks for waiting, Marina. I have the decision, and reception will confirm the package details with you." },
     ...(options.canTransfer
       ? [
-          { say: "Vou transferir você para a recepção fechar o horário. Um instante, por favor." },
+          { say: "One moment, please. I’ll transfer you to reception to confirm the time." },
           {
             toolCall: {
               name: "transfer_to_human",
               args: {
-                reason: "A cliente quer fechar o novo horário e o pacote com a recepção.",
-                summary: "Marina Duarte quer remarcar a limpeza de pele de quinta às 14h para sexta de manhã e fechar o pacote de três sessões. O pedido de desconto de 10% já passou pela responsável; veja a decisão nas aprovações.",
+                reason: "The caller wants reception to confirm the new appointment and package.",
+                summary: "Marina Duarte wants to move her Thursday 2 p.m. facial to Friday morning and book the three-session package. The 10% discount request was reviewed. See Approvals for the decision.",
               },
             },
           },
         ]
       : [
-          { say: "A recepção retorna ainda hoje para confirmar o novo horário. Obrigada por ligar, Marina. Tenha um bom dia." },
-          { toolCall: { name: "end_call", args: { reason: "Pedido registrado; a cliente se despediu." } } },
+          { say: "Reception will call you back today to confirm the new time. Thanks for calling, Marina. Have a good day." },
+          { toolCall: { name: "end_call", args: { reason: "The request was recorded and the caller said goodbye." } } },
         ]),
   ];
 }

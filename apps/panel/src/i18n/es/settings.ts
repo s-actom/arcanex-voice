@@ -1,4 +1,4 @@
-import type { SettingsDictionary } from "../pt-BR/settings";
+import type { SettingsDictionary } from "../en/settings";
 
 const settings: SettingsDictionary = {
   title: "Configuración",
@@ -75,7 +75,7 @@ const settings: SettingsDictionary = {
     rate_limited: "el proveedor pidió esperar (límite de solicitudes de la cuenta). Vuelve a probar en unos minutos.",
     unreachable: "el proveedor no respondió en 10 segundos, o está caído. Revisa que el servidor tenga acceso a internet y vuelve a probar.",
     provider_error: "el proveedor respondió con un error de su lado. Suele pasarse solo: inténtalo de nuevo en unos minutos.",
-    unexpected_response: "el proveedor respondió algo que DeskVoice no reconoce. Vuelve a probar; si sigue, abre un issue en el repositorio.",
+    unexpected_response: "el proveedor respondió algo que Arcanex Voice no reconoce. Vuelve a probar; si sigue, abre un issue en el repositorio.",
     not_needed: "este motor no pide clave.",
   },
   defaultEngine: "Motor por defecto",
@@ -149,7 +149,7 @@ const settings: SettingsDictionary = {
   crmChannelGone: "{name} (ya no aparece en el CRM)",
   crmChannelSave: "Guardar canal",
   crmNoteTitle: "Resumen de la llamada en el CRM",
-  crmNoteLead: "Después de cada llamada con resumen, DeskVoice guarda el resumen como nota interna en la conversación con la persona del otro lado de la línea, en el CRM: quien llamó o, en la llamada hecha por el agente, quien la recibió. Un número que el CRM todavía no conoce se vuelve un contacto nuevo allí. Van la dirección, la hora, la duración y el resumen. La transcripción y la grabación no salen. La nota cae en la conversación del canal elegido arriba: sin canal en el CRM, no tiene dónde caer, y la línea de tiempo de la llamada lo dice.",
+  crmNoteLead: "Después de cada llamada con resumen, Arcanex Voice guarda el resumen como nota interna en la conversación con la persona del otro lado de la línea, en el CRM: quien llamó o, en la llamada hecha por el agente, quien la recibió. Un número que el CRM todavía no conoce se vuelve un contacto nuevo allí. Van la dirección, la hora, la duración y el resumen. La transcripción y la grabación no salen. La nota cae en la conversación del canal elegido arriba: sin canal en el CRM, no tiene dónde caer, y la línea de tiempo de la llamada lo dice.",
   crmNoteSwitch: "Enviar el resumen de la llamada al CRM",
   crmNotePrivacy: "El resumen puede traer lo que la persona dijo, como nombre, dirección y teléfono. Queda en el CRM y no se borra allí cuando alguien pide borrar sus datos aquí.",
   trustCallerTitle: "Enviar directo a quien llamó",
@@ -174,9 +174,9 @@ const settings: SettingsDictionary = {
   saveHooks: "Guardar webhooks",
   hooksEmpty: "Ningún webhook registrado.",
   recordingTitle: "Aviso de grabación",
-  recordingLead: "El agente dice este aviso al comienzo de toda llamada. En blanco, vale el texto por defecto: \"Esta ligação é atendida por uma assistente virtual e a conversa fica registrada.\"",
+  recordingLead: "El agente dice este aviso al comienzo de cada llamada. Si lo dejas en blanco, Arcanex Voice usa el aviso predeterminado en el idioma del agente.",
   recordingText: "Texto del aviso",
-  recordingExample: "Esta ligação é atendida por uma assistente virtual e a conversa fica registrada.",
+  recordingExample: "Un asistente virtual atiende esta llamada y la conversación queda registrada.",
   saveRecording: "Guardar aviso",
   contactTitle: "Mi contacto",
   contactLead: "A dónde van los avisos y los pedidos de aprobación cuando no tienes el panel abierto. Cada persona del equipo registra el suyo.",

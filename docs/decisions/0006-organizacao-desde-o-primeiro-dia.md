@@ -1,71 +1,59 @@
-# 0006: Organização desde o primeiro dia
+<a name="0006-organização-desde-o-primeiro-dia"></a>
 
-- **Estado:** aceita
-- **Data:** 2026-11-10
-- **Quem decidiu:** construtor da fundação, a partir de erro medido no DeskcommCRM
+# 0006: Organizations from day one
 
-## Contexto
+- **Status:** Accepted
+- **Date:** November 10, 2026
+- **Decision maker:** Foundation author, based on a failure observed in DeskcommCRM
 
-A fundação do DeskVoice opera **uma empresa por instalação** na tela. Operar várias empresas na
-mesma tela está fora do escopo.
+<a name="contexto"></a>
 
-Isso sugere um atalho: se só há uma empresa, as tabelas não precisam saber de quem é cada linha.
+## Context
 
-Dois fatos pesam contra o atalho:
+The foundation panel supported one organization per installation. DeskcommCRM had a data
+isolation failure when code omitted a filter and its tests only covered a fixed table list.
+Implementers host multiple clients, so the project anticipated demand for multiple organizations.
 
-- No DeskcommCRM, **o isolamento entre empresas foi furado**. A proteção dependia de cada trecho
-  de código lembrar de filtrar, e o teste cobria uma lista fixa de tabelas.
-- Implementadores, que são parte central do público do projeto, atendem vários clientes. O
-  pedido para operar mais de uma empresa vai chegar.
+<a name="decisão"></a>
 
-## Decisão
+## Decision
 
-O banco nasce com **organização em tudo**, mesmo com a tela operando uma só:
+Add `organization_id uuid not null` to every table except `organizations` and `schema_migrations`,
+even with a single-organization panel. Use `withOrg` for product data. Generate an isolation test
+for every table from the database catalog so that new tables are covered automatically. See the
+[data isolation rule](../doctrine/isolamento.md).
 
-- Toda tabela tem `organization_id uuid not null`. As exceções são `organizations` e
-  `schema_migrations`.
-- Todo acesso a dado de produto passa por uma única camada, `withOrg`.
-- Um teste de isolamento é **gerado para toda tabela**, a partir do catálogo do banco. Tabela
-  nova entra no teste sem que ninguém precise lembrar.
+<a name="alternativas-descartadas"></a>
 
-A lei completa está na [doutrina de isolamento](../doctrine/isolamento.md).
+## Alternatives considered
 
-## Alternativas descartadas
-
-| Alternativa | Por que não |
+| Alternative | Reason for declining |
 |---|---|
-| Sem organização agora, acrescentar quando for preciso | É a migração mais cara que existe: toda tabela, toda consulta e todo teste mudam juntos, com dados de produção no meio. E o período de transição é exatamente quando o isolamento fura |
-| Uma instalação por empresa, para sempre | Serve para muitos casos e continua possível. Como única opção, obriga o implementador a manter uma VPS por cliente, e fecha a porta para uma tela de vários clientes |
-| Organização nas tabelas, com filtro escrito em cada consulta | É o desenho que furou no Deskcomm. Proteção que depende de memória falha |
-| Um banco ou um schema por organização | Isola bem e multiplica o custo de migration, de backup e de conexão. Não cabe numa VPS pequena |
+| Add organizations only when needed | Migrates every table, query, and test at once while production data exists, increasing exposure during transition |
+| Require one installation per business | Still available, but a mandatory separate VPS would rule out a panel for multiple clients |
+| Add organization columns and filter in each query | The manual path caused the observed leak in DeskcommCRM |
+| Use a schema or database per organization | Adds migration, backup, and connection costs for a small VPS |
 
-## Consequências
+<a name="consequências"></a>
 
-**Boas:**
+## Consequences
 
-- Operar várias empresas na mesma tela, quando chegar, é trabalho de tela, e não de banco.
-- O isolamento é cobrado por máquina desde a primeira tabela.
-- Dado de chamada, que é sensível, nunca existe sem dono.
+A multiple-organization panel can use the database model already in place. Every table is
+covered from the start, and call data always belongs to an organization. All queries pay the
+cost of the organization column and shared access layer. The few operations that span multiple
+organizations, such as sign-in, claiming work, and finding the owner of the called number, have
+separate reviewed entry points.
 
-**Custos:**
+On November 12, 2026, [check 7.8](../fundacao/conformidade-2026-11-12.md) recorded that public
+health checks aggregate organizations. Without a session, `install/healthcheck.sh` sees whether an
+engine key exists or failed (`engine_key_problem` or `engine_ok`) without provider, model, or
+check date. With a session, `withOrg` loads key status and test details for that organization.
+The carrier line continued to aggregate and show failed-line counts, the open part of check 7.8.
 
-- **Toda tabela carrega uma coluna que hoje tem um valor só.** O custo é pequeno e permanente.
-- **Todo acesso passa pela camada**, mesmo quando pareceria mais simples consultar direto. A
-  cerca reprova o atalho.
-- **As poucas operações que atravessam organizações** (entrar, reivindicar tarefa, achar o dono
-  de um número chamado) precisam de porta própria, revisada com cuidado.
-- **A rota pública de saúde soma as organizações, sem detalhe** (2026-11-12, item 7.8 da medição
-  de [12/11](../fundacao/conformidade-2026-11-12.md)). O instalador e o `install/healthcheck.sh`
-  leem a rota sem sessão, e precisam saber se a instalação tem chave de motor e se algum teste de
-  chave falhou. Sem sessão, a linha do motor diz só o estado da soma (`engine_key_problem`, ou
-  `engine_ok`), sem provedor, modelo nem data, que são de uma organização. Com sessão, chave e teste
-  são lidos só da organização da sessão, por `withOrg`. A linha da operadora continua somada e com
-  a contagem de linhas caídas, que é a outra metade do item 7.8, ainda aberta.
+<a name="nota-sobre-a-outra-organização"></a>
 
-## Nota sobre a outra "organização"
+## Original GitHub organization
 
-O repositório também nasceu numa organização do GitHub, `DeskLabs-OpenSource`, e não numa conta
-pessoal. É outra decisão, do dono do projeto, com motivo próprio: no DeskcommCRM, a fila de CI
-entupia no teto da conta pessoal. Ela está registrada no
-[desenho da fundação](../specs/2026-11-10-fundacao-design.md) e, na prática, no
-[`GOVERNANCE.md`](../../GOVERNANCE.md).
+The original project used a GitHub organization because a personal account's CI limits had
+congested DeskcommCRM's queue. See the [foundation design](../specs/2026-11-10-fundacao-design.md)
+for the historical choice and [governance](../../GOVERNANCE.md) for current ownership.

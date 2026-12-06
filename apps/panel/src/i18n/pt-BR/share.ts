@@ -1,6 +1,8 @@
+import type { ShareDictionary } from "../en/share";
+
 // O link para quem ligou baixar a gravação da própria chamada: a seção da tela da chamada, para quem
 // cria, e a página pública, para quem recebe.
-const share = {
+const share: ShareDictionary = {
   title: "Link para quem ligou",
   lead: "Quando quem ligou pede a gravação desta chamada, crie um link e mande para a pessoa. Ele vale {hours} horas e permite {uses} downloads do áudio. Abrir a página do link não gasta download.",
   warning: "Qualquer pessoa que tiver o link baixa o áudio, que tem também a voz do agente. Mande só para quem pediu.",
@@ -38,4 +40,3 @@ const share = {
 };
 
 export default share;
-export type ShareDictionary = typeof share;

@@ -36,7 +36,7 @@ nueva en el Registro. Probar de nuevo la misma clave no pide confirmación ni cr
 Con la clave aceptada, la sección muestra las voces que la cuenta ya tiene, con los idiomas que
 ElevenLabs declara verificados para cada una. Las de portugués de Brasil van primero. El botón de
 escuchar reproduce la muestra que la propia ElevenLabs aloja (`preview_url`): **no gasta crédito**.
-DeskVoice no guarda audio ni la lista: se lee de la cuenta cada vez que la sección la pide.
+Arcanex Voice no guarda audio ni la lista: se lee de la cuenta cada vez que la sección la pide.
 
 ## Lo que sale del servidor
 
@@ -78,7 +78,7 @@ En resumen, fuera de Enterprise:
 - **Registros de depuración y moderación:** pueden guardar datos de la generación, sin plazo
   declarado.
 - **Almacenamiento:** en Estados Unidos (política de privacidad, actualizada el 9/10/2026).
-- **Procesamiento:** ElevenLabs no declara dónde procesa. DeskVoice dice "no declarado"
+- **Procesamiento:** ElevenLabs no declara dónde procesa. Arcanex Voice dice "no declarado"
   (`processingLocation: undeclared`) y no supone país.
 
 El proyecto no leyó los Términos de Servicio, el DPA ni la página de seguridad de ElevenLabs.
@@ -88,7 +88,7 @@ aviso diciendo lo que dicen las páginas (DESA-103, opción A).
 
 ## Borrar lo que se envió
 
-El borrado de DeskVoice (plazo de guarda, pedido de quien llamó) **no alcanza a ElevenLabs**. Para
+El borrado de Arcanex Voice (plazo de guarda, pedido de quien llamó) **no alcanza a ElevenLabs**. Para
 borrar el texto allá, borre las generaciones en el historial de la cuenta de ElevenLabs (en su app o
 por la API). Quedan la copia de seguridad de hasta 30 días y los registros de depuración y
-moderación. Quitar la clave en DeskVoice solo detiene los envíos nuevos.
+moderación. Quitar la clave en Arcanex Voice solo detiene los envíos nuevos.

@@ -1,17 +1,12 @@
-// dono: @DeskLabs-OpenSource/maintainers
-// motivo: a linha do tempo mostra o motivo de fim ou de recusa da chamada pelo dicionário
-//   `timeline.reasons`, e um código sem frase aparece cru para o operador (`whatsapp_answer_failed`,
-//   `no_answer`). Os dicionários em inglês e espanhol seguem o tipo do português, então basta ele.
-// teto: lê os códigos escritos como texto (`end_reason = '...'`, `endReason: "..."`, o `reason` dos
-//   eventos `call_ended` e `call_refused`, o argumento de `.stop("...")`, os argumentos de
-//   `closeUnanswered` e os tipos `OutboundRefusalCode`, `Refusal` e `EngineRefusal`). Código que chega por outro caminho, numa
-//   variável, fica com a revisão.
+// dono: @s-actom
+// motivo: every stored call refusal or end code needs a readable English timeline message.
+// The scan recognizes literal codes. Codes assembled at runtime require review.
 // revisar em: 2027-05-14
 import { describe, it, expect } from "vitest";
 import { REPO_ROOT, expectClean, fixture, isSource, isTest, listFiles, read } from "./_lib";
 
 const SOURCES = ["apps/voice/src", "packages/core/src"];
-const DICTIONARY = "apps/panel/src/i18n/pt-BR/timeline.ts";
+const DICTIONARY = "apps/panel/src/i18n/en/timeline.ts";
 const CODE = /^[a-z]+(?:_[a-z]+)*$/;
 const QUOTED = /"([a-z]+(?:_[a-z]+)+)"/g;
 const WRITES = [
@@ -50,23 +45,23 @@ function sentences(root: string): Set<string> {
 
 function check(root: string): string[] {
   const known = sentences(root);
-  return [...reasonsWritten(root)].filter(([code]) => !known.has(code)).map(([code, file]) => `${file}: motivo \`${code}\` sem frase em \`timeline.reasons\``);
+  return [...reasonsWritten(root)].filter(([code]) => !known.has(code)).map(([code, file]) => `${file}: reason \`${code}\` has no message in \`timeline.reasons\``);
 }
 
 describe("call-end-reasons-have-a-sentence", () => {
-  it("todo motivo de fim ou de recusa gravado tem frase na linha do tempo", () => {
-    expectClean(check(REPO_ROOT), `Acrescente a frase em \`reasons\` de ${DICTIONARY} e nos dicionários en e es.`);
+  it("gives each stored refusal or end reason an English timeline message", () => {
+    expectClean(check(REPO_ROOT), `Add the message to \`reasons\` in ${DICTIONARY} and translate it in pt-BR and es.`);
   });
 
-  it("reprova motivo sem frase e aceita o que tem", () => {
+  it("flags only reasons without a timeline message", () => {
     expect(check(fixture("call-end-reasons-have-a-sentence")).sort()).toEqual([
-      "apps/voice/src/a.ts: motivo `line_dropped` sem frase em `timeline.reasons`",
-      "apps/voice/src/a.ts: motivo `ring_timeout` sem frase em `timeline.reasons`",
-      "apps/voice/src/a.ts: motivo `server_going_down` sem frase em `timeline.reasons`",
-      "apps/voice/src/a.ts: motivo `wa_failed` sem frase em `timeline.reasons`",
-      "apps/voice/src/b.ts: motivo `after_hours` sem frase em `timeline.reasons`",
-      "apps/voice/src/b.ts: motivo `number_blocked` sem frase em `timeline.reasons`",
-      "packages/core/src/c.ts: motivo `engine_gone` sem frase em `timeline.reasons`",
+      "apps/voice/src/a.ts: reason `line_dropped` has no message in `timeline.reasons`",
+      "apps/voice/src/a.ts: reason `ring_timeout` has no message in `timeline.reasons`",
+      "apps/voice/src/a.ts: reason `server_going_down` has no message in `timeline.reasons`",
+      "apps/voice/src/a.ts: reason `wa_failed` has no message in `timeline.reasons`",
+      "apps/voice/src/b.ts: reason `after_hours` has no message in `timeline.reasons`",
+      "apps/voice/src/b.ts: reason `number_blocked` has no message in `timeline.reasons`",
+      "packages/core/src/c.ts: reason `engine_gone` has no message in `timeline.reasons`",
     ]);
   });
 });

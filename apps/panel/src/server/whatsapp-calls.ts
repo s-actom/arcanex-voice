@@ -140,19 +140,19 @@ async function record(q: OrgQuery, now: Date, state: VoiceState): Promise<Row | 
       q,
       now,
       before.agentId
-        ? `Ligação pelo WhatsApp: número${number} conectado. Ligue de outro número para conferir que o agente escolhido atende: se tocar só no celular, o WhatsApp não entregou a ligação a este aparelho.`
-        : `Ligação pelo WhatsApp: número${number} conectado. Escolha em Linha telefônica o agente que atende; até lá, as ligações continuam tocando no celular.`,
+        ? `WhatsApp calling${number} connected. Call from another number to check that the selected agent answers. If only your mobile phone rings, WhatsApp did not send the call to this device.`
+        : `WhatsApp calling${number} connected. Choose an answering agent in Phone line. Until then, calls will keep ringing on your mobile phone.`,
     );
   } else if (next.status === "failed" && before.status === "connected") {
     await notice(
       q,
       now,
-      `O número${number} desconectou da ligação pelo WhatsApp. Conecte de novo em Linha telefônica. O WhatsApp desconecta os aparelhos vinculados quando o celular principal fica mais de 14 dias sem uso.`,
+      `The number${number} disconnected from WhatsApp calling. Reconnect in Phone line. WhatsApp disconnects linked devices when your main phone has been idle for more than 14 days.`,
     );
   } else if (next.status === "failed" && next.failure === "pairing_failed") {
-    await notice(q, now, "A conexão da ligação pelo WhatsApp não foi concluída: o WhatsApp encerrou a tentativa antes de mostrar o QR Code. Tente de novo em Linha telefônica. Se acontecer de novo, atualize o DeskVoice.");
+    await notice(q, now, "WhatsApp ended the connection attempt before showing a QR code. Try again in Phone line. If it happens again, update Arcanex Voice.");
   } else if (next.status === "failed") {
-    await notice(q, now, "A conexão da ligação pelo WhatsApp não foi concluída: o QR Code não foi lido a tempo. Tente de novo em Linha telefônica.");
+    await notice(q, now, "The QR code for WhatsApp calling expired before it was scanned. Try again in Phone line.");
   }
   return after;
 }
@@ -209,7 +209,7 @@ export async function disconnectCalls(deps: ServerDeps, org: Org, session: Sessi
     const before = await q.one<Row>(`select ${ROW} from whatsapp_call_sessions for update`);
     await q.exec("update whatsapp_call_sessions set status = 'disconnected', failure = null, phone_e164 = null, connected_at = null, wacalls_session_id = null, updated_at = $1", [now]);
     if (before && before.status !== "disconnected") {
-      await notice(q, now, `Ligação pelo WhatsApp: número${before.phone ? ` ${before.phone}` : ""} desconectado por ${session.name}.`);
+      await notice(q, now, `${session.name} disconnected WhatsApp calling${before.phone ? ` ${before.phone}` : ""}.`);
     }
     return view(await readCallsStored(q, now), true);
   });
@@ -271,8 +271,8 @@ export async function changeCallsService(deps: ServerDeps, org: Org, session: Se
       q,
       now,
       wanted
-        ? `${session.name} pediu a instalação do serviço de ligação pelo WhatsApp neste servidor. O servidor baixa e sobe o serviço em alguns minutos.`
-        : `${session.name} pediu a remoção do serviço de ligação pelo WhatsApp deste servidor. A memória e o disco são liberados em instantes.`,
+        ? `${session.name} requested WhatsApp calling. The server will download and start it in a few minutes.`
+        : `${session.name} requested removal of WhatsApp calling. The server will free the memory and disk space shortly.`,
     );
   });
   return observeCalls(deps, org, session.organizationId, { withQr: !session.support });

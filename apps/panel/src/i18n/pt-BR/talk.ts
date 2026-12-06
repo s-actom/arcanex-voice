@@ -1,4 +1,6 @@
-const talk = {
+import type { TalkDictionary } from "../en/talk";
+
+const talk: TalkDictionary = {
   back: "Chamadas",
   title: "Falar com o agente",
   lead: "Converse por voz com um dos seus agentes, direto do navegador. A conversa entra no histórico como qualquer outra chamada.",
@@ -53,7 +55,7 @@ const talk = {
     spend_cap_reached: "O teto de gasto do mês desta organização foi atingido. Quem administra a instalação pode mudar o teto.",
     voice_unavailable: "O serviço de voz não respondeu. Veja no indicador de saúde, no menu, o que está parado, e ligue de novo.",
     voice_unreachable:
-      "O painel abriu, mas não alcançou o serviço de voz neste mesmo endereço. Se há um proxy seu na frente do DeskVoice, ele precisa repassar conexões contínuas (WebSocket) para o DeskVoice. Na VPS, rode bash install/healthcheck.sh e veja a linha \"Entrada única\".",
+      "O painel abriu, mas não alcançou o serviço de voz neste mesmo endereço. Se há um proxy seu na frente do Arcanex Voice, ele precisa repassar conexões contínuas (WebSocket) para o Arcanex Voice. Na VPS, rode bash install/healthcheck.sh e veja a linha \"Web entry point\".",
     connection_lost: "A conexão com o serviço de voz caiu. Confira sua internet e ligue de novo.",
     session_expired: "O tempo para começar a chamada acabou. Ligue de novo.",
   },
@@ -65,4 +67,3 @@ const talk = {
 };
 
 export default talk;
-export type TalkDictionary = typeof talk;

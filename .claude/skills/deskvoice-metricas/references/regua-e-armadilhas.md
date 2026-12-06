@@ -1,95 +1,89 @@
-# A régua de cada número, e as armadilhas que distorcem a leitura
+# Metric definitions and common pitfalls
 
-Medido no código de `origin/main` em 16/11/2026 (horário de Brasília). Os nomes de tabela e coluna são os de
-`db/migrations/`; se uma migration nova mudar algum, vale a migration.
+Checked against the code on `origin/main` on November 16, 2026, Brasília time. Use
+`db/migrations/` for current table and column names.
 
-## Período
+## Period
 
-- A tela Custos recebe `from` e `to` (`AAAA-MM-DD`, **os dois inclusive**), com padrão nos últimos
-  30 dias até hoje. As consultas usam a mesma régua: `between :'de'::date and :'ate'::date`.
-- Diga sempre o período fechado e com qual período ele foi comparado. Número solto não é análise.
+Costs takes inclusive `from` and `to` dates in `YYYY-MM-DD` and defaults to the last 30 days
+through today. The queries use `between :'de'::date and :'ate'::date`. State both the reported
+and comparison periods.
 
-## Fuso
+## Time zone
 
-- O dia é o do fuso da organização: `outbound_policy.timezone`, com `America/Sao_Paulo` quando a
-  organização não tem política de saída. É o critério de `/api/v1/system/costs`.
-- Toda consulta converte com `at time zone`. Comparar um número de consulta com outro em UTC (o
-  do servidor) muda a borda do dia.
+Use `outbound_policy.timezone`, with `America/Sao_Paulo` as the fallback when the organization
+has no outbound policy. This matches `/api/v1/system/costs`. Queries convert timestamps with
+`at time zone`. Comparisons to UTC server dates can move calls across day boundaries.
 
-## Qual carimbo decide o dia
+## Timestamp used for each metric
 
-| Número | Carimbo | Observação |
+| Metric | Timestamp | Definition |
 |---|---|---|
-| Ligações (C1 a C4, C6, C7, C12) | `calls.started_at` | a ligação conta no dia em que começou |
-| Custo por dia, agente e motor na tela | `usage_ledger.at` | a classificação do desfecho pode cair no dia seguinte à ligação |
-| Minutos por motor na tela | `calls.ended_at` | a ligação conta inteira no dia em que terminou |
-| Eventos (C8 a C10) | `call_events.at` | o dia do acontecimento |
-| Tarefas e pendências (C11) | `created_at` | o dia em que nasceram |
+| Calls (C1 to C4, C6, C7, C12) | `calls.started_at` | Day the call started |
+| Cost by day, agent, and engine in the panel | `usage_ledger.at` | Outcome classification can run the day after a call |
+| Minutes by engine in the panel | `calls.ended_at` | The whole call counts on its end date |
+| Events (C8 to C10) | `call_events.at` | Day the event occurred |
+| Tasks and follow-ups (C11) | `created_at` | Day the record was created |
 
-Por isso o total da C6 (custo inteiro na ligação, dia de início) pode diferir da tela Custos no
-mesmo período. Não é erro: são réguas diferentes, e o relatório diz qual usou.
+C6 attributes the full cost to the call start date, so it can differ from the Costs screen for
+the same period. State the definition you used.
 
-## Custo
+## Cost
 
-- O extrato (`usage_ledger`) guarda micro-centavos de **dólar** (1 centavo = 1 000 000), porque a
-  classificação de uma ligação custa menos de um centavo. Some em micro-centavo e arredonde uma
-  vez só, no fim. `usage_ledger.cost_cents` e `calls.cost_cents` são inteiros arredondados: somar
-  esses dá outro número.
-- `cost_measured = false`: o modelo não tem preço conhecido, ou o consumo não pôde ser medido. O zero dessa linha
-  **não é grátis**. Imprima a contagem ao lado da soma, sempre.
-- `cost_estimated = true`: o valor entrou por estimativa e fica acima do real.
-- É estimativa por preço de tabela. A fatura do provedor é a que vale; a operadora (minuto do
-  tronco) e a VPS não entram. A tela e o guia já dizem isso: skill `deskvoice-operar`, seção 5, e
+- `usage_ledger` stores US microcents, with 1,000,000 microcents per cent, because call
+  classification can cost less than a cent. Sum microcents and round once at the end.
+  `usage_ledger.cost_cents` and `calls.cost_cents` are already rounded integers.
+- `cost_measured = false` means pricing or measured usage was unavailable. Always show the
+  number of unmeasured rows alongside the total.
+- `cost_estimated = true` means an estimate was used and is above the actual amount.
+- The panel estimates provider cost from published pricing. Use the provider invoice for actual
+  charges. Carrier minutes and VPS costs are separate. See section 5 of `deskvoice-operar` or
   `docs/guides/custos.md`.
-- O agente de cada linha do extrato é `coalesce(l.agent_id, c.agent_id)`: numa ligação passada de um
-  agente a outro, cada trecho fica com o seu. Somando as ligações de cada agente, o total pode
-  passar do número de ligações.
+- The ledger attributes a row to `coalesce(l.agent_id, c.agent_id)`. A hand-off can attribute
+  part of the call to each agent, so summed agent call counts can exceed the number of calls.
 
-## Canal de teste
+## Test channels
 
-`calls.channel` separa `phone`, `whatsapp`, `web` (a conversa pelo navegador, no painel) e
-`simulated` (o botão da tela de Chamadas). As duas últimas são teste da equipe. Separe antes de
-falar em "taxa de atendimento".
+`calls.channel` distinguishes `phone`, `whatsapp`, `web` (the call in the browser), and
+`simulated` (the Calls screen button). Exclude `web` and `simulated` from live answer rates.
 
-## Vocabulário fechado e aberto
+## Code vocabularies
 
-- Fechados por `check` no banco: `calls.status`, `direction`, `channel`, `outcome`;
-  `approvals.status`; `tasks.status`; `follow_ups.status`; `notifications.channel` e `status`.
-- Fechado no código: `call_events.kind` (`CALL_EVENT_KINDS` em `packages/core/src/types.ts`).
-- Amarrado por cerca: `calls.end_reason` só recebe códigos, e a cerca
-  `call-end-reasons-have-a-sentence` exige frase no dicionário para cada código escrito. Não há
-  `check` no banco: a C3 troca o que não tiver forma de código por `(frase livre)`, como defesa.
-- **Aberto**: `tasks.kind`, `usage_ledger.engine` e `model`. Um `group by` pode trazer valor fora
-  de qualquer lista: mostre como está, sem "corrigir".
-- A frase de cada código de fim, recusa ou falha está em `apps/panel/src/i18n/pt-BR/timeline.ts`.
+- Database checks limit `calls.status`, `direction`, `channel`, `outcome`,
+  `approvals.status`, `tasks.status`, `follow_ups.status`, and the notification channel and status.
+- Code defines `call_events.kind` in `CALL_EVENT_KINDS` in `packages/core/src/types.ts`.
+- `call-end-reasons-have-a-sentence` requires a dictionary entry for codes written into
+  `calls.end_reason`. The database has no matching constraint, so C3 masks non-code text as
+  `(frase livre)`.
+- `tasks.kind` and `usage_ledger.engine` and `model` have open vocabularies. Keep new groupings
+  as they appear.
+- End, refusal, and failure copy lives in `apps/panel/src/i18n/en/timeline.ts`.
 
-## `null` não é zero
+## Null values
 
-- `outcome` nulo: não foi atendida, o desfecho está desligado, ou tentou e não classificou (C9
-  diz por quê). "Sem desfecho" não é "desfecho ruim".
-- `analysis_score` nulo: a análise não rodou. Média de nota só sobre as analisadas, e com quantas
-  foram ao lado.
-- Mediana nula na C1: não houve ligação atendida e terminada no grupo.
+- Null `outcome` means the call went unanswered, classification was disabled, or classification
+  failed. See C9 for the failure reason. Keep these out of the count of bad outcomes.
+- Null `analysis_score` means analysis did not run. Average only analyzed calls and include the
+  count.
+- A null median in C1 means the group had no answered and completed calls.
 
-## A análise muda de régua
+## Rubric version
 
-A nota sai da rubrica de `packages/core/src/analysis.ts` (`RUBRIC`, `RUBRIC_VERSION`). Cada análise
-guarda a versão em `analysis->>'rubricVersion'`. Comparar períodos com versões diferentes é
-comparar réguas diferentes: confira antes.
+`RUBRIC` and `RUBRIC_VERSION` in `packages/core/src/analysis.ts` define the score.
+`analysis->>'rubricVersion'` records the version for each analysis. Check that the versions
+match before comparing periods.
 
-## A tela corta, a consulta não
+## Panel call limit
 
-`/api/v1/calls` devolve só as **200 chamadas mais recentes**. Contar pela tela de Chamadas numa
-organização com mais que isso dá número menor. Para contar, a consulta.
+`/api/v1/calls` returns the 200 most recent calls. Use an aggregate query to count more than 200.
 
-## Números que dependem do "agora"
+## Time-sensitive measurements
 
-`atrasadas_agora` (C11), `vencidas_agora` (C11) e `ligadas_hoje` (C12) dependem da hora em que a
-consulta roda. Anote a hora no relatório. A linha "rotinas" da tela Saúde diz se a fila está
-atrasada ou parada agora (`routines_late`, `routines_stuck`): olhe-a antes de concluir que a tarefa
-"não funciona".
+`atrasadas_agora` and `vencidas_agora` in C11 and `ligadas_hoje` in C12 depend on the
+measurement time. Record it in the report. Before concluding that a task is broken, check
+the routines entry on Health for `routines_late` and `routines_stuck`.
 
-## Pouco dado
+## Small samples
 
-Uma semana ou poucas dezenas de ligações não sustentam tendência. Diga que é cedo e quando voltar a
-medir.
+A week or a few dozen calls cannot establish a trend. State the limitation and the next
+measurement date.

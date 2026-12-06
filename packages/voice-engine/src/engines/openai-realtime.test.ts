@@ -576,7 +576,7 @@ describe("openai-realtime (contrato com servidor falso)", () => {
     const connecting = engine.connect(config, "sk", { baseUrl: fake.url });
     await fake.waitFor(ofType("session.update"));
     fake.refuse(1008, "quota exceeded");
-    await expect(connecting).rejects.toThrow("OpenAI Realtime: a conexão fechou antes de confirmar a sessão (código 1008; quota exceeded)");
+    await expect(connecting).rejects.toThrow("OpenAI Realtime: the connection closed before the session was confirmed (code 1008; quota exceeded)");
   });
 
   it("queda do socket vira error seguido de closed", async () => {
@@ -588,7 +588,7 @@ describe("openai-realtime (contrato com servidor falso)", () => {
     fake.drop();
     await closed;
     expect(order).toHaveLength(2);
-    expect(order[0]).toMatch(/^error OpenAI Realtime: a conexão caiu/);
+    expect(order[0]).toMatch(/^error OpenAI Realtime: the connection dropped/);
     expect(order[1]).toBe("closed socket_closed");
   });
 

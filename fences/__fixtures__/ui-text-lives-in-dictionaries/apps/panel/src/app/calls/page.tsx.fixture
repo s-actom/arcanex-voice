@@ -2,14 +2,17 @@ import { t } from "../../i18n";
 
 export default function CallsPage({ total, ready }: { total: number; ready: boolean }) {
   const items: Array<string> = [];
-  // <p>Comentário não é tela</p>
+  // <p>Comment text is ignored.</p>
   return (
     <main>
-      <h1>Chamadas ao vivo</h1>
+      <h1>Live calls</h1>
       <span>{total} em andamento</span>
       <input placeholder="Buscar por número" className="w-full px-2" type="search" />
+      <p>{"Llamada activa"}</p>
+      <button aria-label={ready ? "Guardar" : t("calls.wait")}>{t("calls.save")}</button>
+      <p>{`Novas chamadas: ${total}`}</p>
       <p>{t("calls.empty")}</p>
-      <strong>DeskVoice</strong>
+      <strong>Arcanex Voice</strong>
       <small>{ready && items.length > 0 ? total : 0}</small>
     </main>
   );

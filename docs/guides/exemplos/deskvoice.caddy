@@ -1,35 +1,22 @@
-# voz.exemplo.com.br — painel do DeskVoice publicado pelo Caddy do DeskcommCRM
+# Example: expose the Arcanex Voice dashboard through DeskcommCRM's Caddy.
+# Copy this file to a new .caddy file in the CRM checkout's caddy-sites/ directory.
+# Leave the tracked caddy-sites/README.caddy untouched so the CRM updater can run.
+# See docs/guides/na-mesma-vps-do-crm.md for the full setup.
 #
-# Exemplo copiável do guia `docs/guides/na-mesma-vps-do-crm.md`. Copie para a
-# pasta `caddy-sites/` do clone do CRM, com um nome NOVO e a extensão `.caddy`:
+# Replace the example domain with a domain that points to this VPS. The installer adds
+# the deskvoice alias to its Caddy container on the CRM extension network (step 3).
+# The container listens on HTTP port 80. The host's port 3080 is for local checks.
 #
-#   cp docs/guides/exemplos/deskvoice.caddy <pasta-do-CRM>/caddy-sites/deskvoice.caddy
+# The CRM Caddy handles certificates, HTTPS, and X-Forwarded-For. Arcanex Voice Caddy
+# handles compression and routes /voice-ws to the voice process.
 #
-# Não edite o `caddy-sites/README.caddy`: ele é versionado, e arquivo versionado
-# alterado trava a atualização do CRM. Um arquivo novo ao lado dele não trava.
-#
-# Troque o domínio da primeira linha pelo seu (registro A apontando para esta
-# VPS) e confira o destino:
-#
-#   `deskvoice`  é o nome (alias) que o Caddy do DeskVoice recebe na rede do
-#                ponto de extensão, gravado pelo instalador no passo 3 do guia;
-#   `:80`        é a porta de DENTRO do contêiner do Caddy do DeskVoice, que
-#                escuta em HTTP. A 3080 é a porta do host (127.0.0.1:3080) e
-#                serve para conferir de dentro da VPS, não aqui.
-#
-# Só isso. O certificado, o HTTPS e o X-Forwarded-For são do Caddy que lê este
-# arquivo; o Caddy do DeskVoice já comprime e já repassa o `/voice-ws` para o
-# processo de voz, então não há regra separada para a voz.
-#
-# Conferir e recarregar sem reiniciar (na pasta do CRM):
-#
+# From the CRM checkout, validate the configuration and reload:
 #   docker compose -f docker-compose.prod.yml exec caddy \
 #     caddy validate --config /etc/caddy/Caddyfile
 #   docker compose -f docker-compose.prod.yml exec caddy \
 #     caddy reload --config /etc/caddy/Caddyfile
 #
-# `reload` e não `restart`: com um arquivo errado o reload recusa, diz a linha e
-# mantém no ar o que já estava; o restart derrubaria o CRM junto.
+# Reload keeps the current configuration active if the replacement is invalid.
 
 voz.exemplo.com.br {
 	reverse_proxy deskvoice:80

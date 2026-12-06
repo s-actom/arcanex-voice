@@ -5,7 +5,7 @@
 //
 // Este arquivo não roda ferramenta e não importa quem roda (`runTool`): o executor do teste o
 // importa, e a cerca `fences/agent-test-runs-no-tool.test.ts` confere o executor.
-import { rememberedBlock, type OrgQuery, type RememberedItem } from "@deskvoice/core";
+import { rememberedBlock, spokenLanguageOf, type SpokenLanguage, type OrgQuery, type RememberedItem } from "@deskvoice/core";
 import { loadMcpServers, MCP_SERVERS_KEY, mcpToolFingerprint, mcpTools, TRANSFER_TO_AGENT, toSpec, type HandoffTarget, type RegisteredMcpServer, type Tool } from "@deskvoice/tools";
 import { SIMULATED_PREFIX, type VoiceSessionConfig } from "@deskvoice/voice-engine";
 import { messageOf, type Logger } from "./log";
@@ -15,11 +15,17 @@ export const engineKeySetting = (engineId: string): string => `engine.${engineId
 
 /** O aviso de gravação que o operador escreveu, na tabela `settings` da organização. */
 export const RECORDING_NOTICE_SETTING = "recording_notice.text";
-/** O aviso que vale quando o operador não escreveu o dele. Toda chamada começa por um aviso. */
-export const DEFAULT_RECORDING_NOTICE = "Esta ligação é atendida por uma assistente virtual e a conversa fica registrada.";
+/** The notice used when the operator has not specified one. */
+export const DEFAULT_RECORDING_NOTICE = "A virtual assistant is handling this call, and a record of the conversation is kept.";
+const RECORDING_NOTICES: Record<SpokenLanguage, string> = {
+  "pt-BR": "Esta ligação é atendida por uma assistente virtual e a conversa fica registrada.",
+  en: DEFAULT_RECORDING_NOTICE,
+  es: "Un asistente virtual atiende esta llamada y la conversación queda registrada.",
+};
 
-/** O aviso que vale, a partir do valor gravado: sem texto, ou com texto em branco, vale o padrão. */
-export const recordingNoticeOf = (stored: unknown): string => (typeof stored === "string" && stored.trim() !== "" ? stored.trim() : DEFAULT_RECORDING_NOTICE);
+/** The operator's notice takes precedence over the notice in the agent's language. */
+export const recordingNoticeOf = (stored: unknown, language: string): string =>
+  typeof stored === "string" && stored.trim() !== "" ? stored.trim() : RECORDING_NOTICES[spokenLanguageOf(language)];
 
 /**
  * A abertura da ligação recebida: o aviso antes de tudo, e depois a saudação do agente. Os motores
@@ -44,8 +50,8 @@ export const oneLine = (text: string): string => text.replace(/[\u0000-\u001f\u0
  */
 export function handoffItems(handoff: Pick<HandoffNote, "reason" | "summary">): RememberedItem[] {
   return [
-    { label: "motivo", text: handoff.reason },
-    { label: "resumo", text: handoff.summary },
+    { label: "reason", text: handoff.reason },
+    { label: "summary", text: handoff.summary },
   ];
 }
 
@@ -70,7 +76,7 @@ export function composeInstructions(base: string, targets: readonly HandoffTarge
   if (targets.length > 0) {
     parts.push(
       [
-        "Agentes para quem você pode passar a ligação com transfer_to_agent, pelo nome exato:",
+        "Agents you can hand the call to with transfer_to_agent, by exact name:",
         ...targets.map((target) => `- ${oneLine(target.name)}${target.roleLabel?.trim() ? ` (${oneLine(target.roleLabel)})` : ""}`),
       ].join("\n"),
     );
@@ -78,7 +84,7 @@ export function composeInstructions(base: string, targets: readonly HandoffTarge
   if (handoff) {
     parts.push(
       [
-        `Esta ligação veio do agente ${oneLine(handoff.fromName)}, que já saiu da linha. Quem ligou já ouviu o aviso de gravação e acabou de ouvir você dizer que continua o atendimento. Continue a partir do motivo e do resumo da passagem, sem pedir de novo o que já foi dito.`,
+        `Agent ${oneLine(handoff.fromName)} handed this call to you and is no longer on the line. The caller has heard the recording notice and your handoff greeting. Use the handoff reason and summary to continue without asking the caller to repeat themselves.`,
         rememberedBlock([...handoffItems(handoff), ...memory]),
       ].join("\n"),
     );

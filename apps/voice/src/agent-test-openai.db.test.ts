@@ -18,9 +18,11 @@ import openaiRealtime from "../../../packages/voice-engine/src/engines/openai-re
 import { startFakeProvider } from "../../../packages/voice-engine/src/testing/fake-provider";
 import { AGENT_TEST_MAX_TOOL_CALLS_PER_TURN, AGENT_TEST_RUNS_KEPT, AGENT_TEST_STALE_MS, AGENT_TEST_TURN_TIMEOUT_MS } from "./agent-test";
 import { startVoiceServer } from "./server";
-import { DEFAULT_RECORDING_NOTICE, engineKeySetting } from "./session-config";
+import { engineKeySetting, recordingNoticeOf } from "./session-config";
 import { createAgent, createOrganization, fakeAri, fakeClock, testSchedule } from "./testing/db";
 import { waitFor } from "./testing/helpers";
+
+const PORTUGUESE_RECORDING_NOTICE = recordingNoticeOf(undefined, "pt-BR");
 
 const { app, owner } = openTestDbs();
 afterAll(async () => {
@@ -172,9 +174,9 @@ async function acceptSession(): Promise<Message> {
  */
 async function answerOpening(spent: { input: number; output: number }): Promise<void> {
   const opening = await fake.waitFor(ofType("response.create"));
-  expect(JSON.stringify(opening)).toContain(DEFAULT_RECORDING_NOTICE);
+  expect(JSON.stringify(opening)).toContain(PORTUGUESE_RECORDING_NOTICE);
   fake.send({ type: "response.created" });
-  fake.send({ type: "response.output_text.done", text: DEFAULT_RECORDING_NOTICE });
+  fake.send({ type: "response.output_text.done", text: PORTUGUESE_RECORDING_NOTICE });
   fake.send({ type: "response.done", response: { output: [{ type: "message" }], usage: usage(spent) } });
 }
 

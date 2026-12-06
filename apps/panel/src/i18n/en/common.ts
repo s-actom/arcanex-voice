@@ -1,6 +1,4 @@
-import type { CommonDictionary } from "../pt-BR/common";
-
-const common: CommonDictionary = {
+const common = {
   nav: {
     calls: "Calls",
     approvals: "Approvals",
@@ -83,7 +81,7 @@ const common: CommonDictionary = {
     trunksOne: "This organization already has 1 phone line; the limit set by the installation administration is {limit}.",
     agentsOne: "This organization already has 1 agent; the limit set by the installation administration is {limit}.",
   },
-  /** A peça do Pipeline no `detail.piece` das recusas `pipeline_*` (fatia 6b), no lugar de `{piece}`. */
+  /** Names for the {piece} placeholder, from detail.piece in pipeline refusals. */
   pipelinePieces: { piece: "the piece", transcriber: "the transcription", brain: "the brain", synthesizer: "the voice" } as Record<string, string>,
   errors: {
     fallback: "We could not complete this action. Try again in a moment.",
@@ -171,13 +169,13 @@ const common: CommonDictionary = {
     update_target_changed: "The server now points to a different version than when this screen was opened. Check the notes and confirm again.",
     update_notes_missing: "The notes of this version are not available yet. Try again in a few minutes.",
     mcp_http_error: "The MCP server answered with an error. Check the address and the secret.",
-    mcp_protocol_error: "The server answered outside the MCP protocol DeskVoice understands.",
+    mcp_protocol_error: "The server answered outside the MCP protocol Arcanex Voice understands.",
     mcp_timeout: "The MCP server did not answer within the timeout.",
     mcp_destination_blocked: "This address is not a public internet address.",
     mcp_unreachable: "We could not reach the MCP server.",
     mcp_redirect: "The server asked for another address; register the final address.",
     mcp_snapshot_changed: "The tools changed on the server since the lookup. Look them up again before saving.",
-    mcp_tool_unsupported: "A ticked tool is outside what DeskVoice understands and cannot be allowed.",
+    mcp_tool_unsupported: "A ticked tool is outside what Arcanex Voice understands and cannot be allowed.",
     mcp_tools_in_use: "Agents use tools that would stop counting. Confirm by typing the server identifier.",
     mcp_server_exists: "A server with this identifier already exists. Choose another one, or edit the registered server.",
     mcp_server_changed: "The server was changed while you were saving. Reload the page.",
@@ -209,3 +207,4 @@ const common: CommonDictionary = {
 };
 
 export default common;
+export type CommonDictionary = typeof common;

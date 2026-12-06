@@ -8,7 +8,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import en from "../../../../i18n/en/agents";
 import es from "../../../../i18n/es/agents";
-import ptBR, { type AgentsDictionary } from "../../../../i18n/pt-BR/agents";
+import ptBR from "../../../../i18n/pt-BR/agents";
+import type { AgentsDictionary } from "../../../../i18n/en/agents";
 import type { Engine } from "../../../../ui/types";
 import { VoiceField, engineNameBeside } from "./voice-field";
 import { sampleFor, selectedVoice } from "./voice-sample";
@@ -46,14 +47,14 @@ describe("VoiceField", () => {
     ["pt-BR", ptBR, "Esta voz ainda não tem amostra. Teste numa ligação."],
     ["en", en, "This voice has no sample yet. Try it on a call."],
     ["es", es, "Esta voz aún no tiene muestra. Pruébala en una llamada."],
-  ])("voz sem amostra em %s: o botão fica desligado e a linha diz por quê", (_, t, line) => {
+  ])("explains a missing sample and disables playback in %s", (_, t, line) => {
     const html = render(t, engineWith({}));
     expect(html).toContain(line);
     expect(listenButton(html, t)).toMatch(/disabled=""/);
     expect(html).not.toContain("<audio");
   });
 
-  it("o grupo das vozes leva o nome do provedor tirado de `provider`, e o motor", () => {
+  it("labels the voice group with its provider and engine", () => {
     // O provedor não se repete: "Google · Gemini Live", e não "Google · Gemini Live (Google)".
     expect(render(ptBR, engineWith({}))).toContain('<optgroup label="Google · Gemini Live">');
     expect(render(ptBR, engineWith({}))).not.toContain("(Google)");
@@ -67,7 +68,7 @@ describe("VoiceField", () => {
     expect(engineNameBeside("OpenAI Realtime", "OpenAI")).toBe("OpenAI Realtime");
   });
 
-  it("com amostra: o botão liga e o áudio não baixa nada antes do clique", () => {
+  it("enables sample playback without preloading audio", () => {
     const voices: EngineVoice[] = [{ id: "Kore", sample: { "pt-BR": "voice-samples/gemini-live/Kore.pt-BR.mp3" } }];
     const html = render(ptBR, engineWith({ voices }));
     expect(listenButton(html, ptBR)).not.toMatch(/disabled=""/);
@@ -76,14 +77,14 @@ describe("VoiceField", () => {
     expect(html).not.toContain(ptBR.voiceSampleInPortuguese);
   });
 
-  it("sem a amostra do idioma do agente, toca a de pt-BR e diz que é em português", () => {
+  it("labels the Portuguese fallback in English when an English sample is unavailable", () => {
     const voices: EngineVoice[] = [{ id: "Kore", sample: { "pt-BR": "voice-samples/gemini-live/Kore.pt-BR.mp3" } }];
     const html = render(en, engineWith({ voices }), "", "en-US");
     expect(html).toContain('src="/voice-samples/gemini-live/Kore.pt-BR.mp3"');
     expect(html).toContain(escaped(en.voiceSampleInPortuguese));
   });
 
-  it("a voz salva fora da lista continua no campo, sem amostra", () => {
+  it("keeps a saved voice that no longer appears in the provider list", () => {
     const voices: EngineVoice[] = [{ id: "Kore", sample: { "pt-BR": "voice-samples/gemini-live/Kore.pt-BR.mp3" } }];
     const html = render(ptBR, engineWith({ voices }), "Zephyr-antiga");
     expect(html).toContain('<option value="Zephyr-antiga" selected="">Zephyr-antiga (fora da lista do motor)</option>');
@@ -91,7 +92,7 @@ describe("VoiceField", () => {
     expect(html).not.toContain("<audio");
   });
 
-  it("a linha da ElevenLabs aponta para o bloco Pipeline, diz que só falam quando ele ligar, e nenhuma voz da ElevenLabs entra na lista (5b-1)", () => {
+  it("links to the ElevenLabs settings in Pipeline and explains when its voices become available", () => {
     for (const t of [ptBR, en, es]) {
       const html = render(t, engineWith({}));
       expect(html).toContain(escaped(t.voiceElevenLabs));
@@ -102,7 +103,7 @@ describe("VoiceField", () => {
     }
   });
 
-  it("motor sem voz nenhuma (o simulado): sem botão, a linha da ElevenLabs fica", () => {
+  it("keeps the ElevenLabs notice when the simulated engine has no voice choices", () => {
     const html = render(ptBR, engineWith({ id: "simulated", provider: "none", label: "Simulado", voices: [], defaultVoice: null }));
     expect(listenButton(html, ptBR)).toBeUndefined();
     expect(html).toContain(escaped(ptBR.voiceElevenLabs));
@@ -112,24 +113,24 @@ describe("VoiceField", () => {
 describe("sampleFor", () => {
   const voice: EngineVoice = { id: "Kore", sample: { "pt-BR": "a/pt.mp3", es: "a/es.mp3" } };
 
-  it("escolhe pelo prefixo do idioma do agente", () => {
+  it("selects a sample by the agent language prefix", () => {
     expect(sampleFor(voice, "es-MX")).toEqual({ src: "/a/es.mp3", inPortuguese: false });
     expect(sampleFor(voice, "pt-BR")).toEqual({ src: "/a/pt.mp3", inPortuguese: false });
     expect(sampleFor(voice, "pt")).toEqual({ src: "/a/pt.mp3", inPortuguese: false });
   });
 
-  it("cai na de pt-BR, marcada, quando falta a do idioma", () => {
+  it("marks the Portuguese fallback when the selected language has no sample", () => {
     expect(sampleFor(voice, "en")).toEqual({ src: "/a/pt.mp3", inPortuguese: true });
     expect(sampleFor(voice, "")).toEqual({ src: "/a/pt.mp3", inPortuguese: true });
   });
 
-  it("sem a do idioma e sem a de pt-BR, não há amostra", () => {
+  it("returns no sample when both the selected language and Portuguese are unavailable", () => {
     expect(sampleFor({ id: "x", sample: { es: "a/es.mp3" } }, "en")).toBeNull();
     expect(sampleFor({ id: "x" }, "pt-BR")).toBeNull();
     expect(sampleFor(undefined, "pt-BR")).toBeNull();
   });
 
-  it("a voz ouvida é o padrão do motor quando o campo está no padrão", () => {
+  it("plays the engine default when the voice field uses its default", () => {
     const voices: EngineVoice[] = [{ id: "Kore" }, { id: "Puck" }];
     expect(selectedVoice(voices, "", "Puck")?.id).toBe("Puck");
     expect(selectedVoice(voices, "Kore", "Puck")?.id).toBe("Kore");

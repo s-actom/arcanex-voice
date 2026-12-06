@@ -1,98 +1,94 @@
 ---
 name: deskvoice-doutrina
-description: 'Resumo operacional das regras de forma do DeskVoice: um caminho de schema, um arquivo por peça, isolamento por organização, fila por notificação, configuração tem tela, tudo tem log, relógio injetado. Use ANTES de escrever ou revisar código neste repositório, quando a pessoa perguntar "posso fazer assim?", "isso é permitido?", "por que essa regra existe?", "por que a cerca reprovou?", ao criar tabela, migration, variável de ambiente, consulta ao banco, tarefa em segundo plano ou teste. Aponta para a lei completa em docs/doctrine/.'
+description: "Apply Arcanex Voice engineering rules before writing or reviewing code. Covers migrations, component discovery, organization isolation, the notification queue, dashboard settings, event logging, and injected clocks. See docs/doctrine/ for the full rules."
 ---
 
-# Doutrina do DeskVoice, em forma de checklist
+# DeskVoice engineering checklist
 
-A autoridade é o [`AGENTS.md`](../../../AGENTS.md); as leis completas estão em `docs/doctrine/`.
-Esta skill é o resumo para consultar com o código aberto. Cada regra traz o que fazer, o que a
-cobra e onde ler o porquê. Se este resumo discordar da lei, vale a lei.
+Follow the root [AGENTS.md](../../../AGENTS.md) and the detailed rules in `docs/doctrine/`.
+Keep the source code open while checking a change.
 
-## 1. Um caminho de schema
+## 1. One schema definition
 
-- Mudança de banco é **um arquivo novo** em `db/migrations/`, com nome
-  `AAAAMMDDTHHMMSS_slug.sql`: `date -u +%Y%m%dT%H%M%S` gera o carimbo.
-- Só para frente. Migration publicada **nunca** é editada, renomeada ou apagada (o executor guarda
-  o hash e recusa). Errou? Migration nova.
-- Não existe baseline nem "schema.sql" paralelo. Instalar é aplicar todas em ordem.
-- Precisa funcionar sobre banco com dados: corrija os dados antes de criar a restrição.
-- Cobra: cerca `migrations-are-timestamped-and-unique`; job `db` do CI (instalação nova e
-  atualização a partir da última versão).
-- Lei: [`um-caminho-de-schema.md`](../../../docs/doctrine/um-caminho-de-schema.md).
+- Add schema changes as new `db/migrations/AAAAMMDDTHHMMSS_slug.sql` files.
+  Use `date -u +%Y%m%dT%H%M%S` to obtain the UTC timestamp.
+- Preserve published migration contents and names. The runner verifies the recorded hash.
+  Correct a migration with a later migration.
+- A fresh install applies each migration in order. Keep a single migration chain.
+- Test against a database with existing rows. Fix incompatible data before adding constraints.
+- The migration timestamp check and the CI database job cover fresh installs and upgrades.
+  See [the schema rule](../../../docs/doctrine/um-caminho-de-schema.md).
 
-## 2. Um arquivo por peça
+## 2. One file per component
 
-- Ferramenta (`packages/tools/src/tools/`), motor de voz (`packages/voice-engine/src/engines/`),
-  rotina (`apps/routines/src/routines/`) e dicionário de tela (`apps/panel/src/i18n/`) moram cada
-  um no próprio arquivo e são **descobertos por pasta**.
-- Se o seu PR edita uma lista para registrar a peça, a lista não deveria existir. Não crie
-  `index.ts` nessas pastas.
-- Cobra: cerca `one-file-per-piece`.
-- Lei: [`um-arquivo-por-peca.md`](../../../docs/doctrine/um-arquivo-por-peca.md).
+- Use the existing discovery directory for tools (`packages/tools/src/tools/`), voice engines
+  (`packages/voice-engine/src/engines/`), routines (`apps/routines/src/routines/`), and dashboard
+  dictionaries (`apps/panel/src/i18n/`).
+- Put each component in its own file. Discovery takes place by directory and requires no
+  central registry or `index.ts`.
+- See [the one component per file rule](../../../docs/doctrine/um-arquivo-por-peca.md) and
+  the `one-file-per-piece` check.
 
-## 3. Isolamento por organização
+## 3. Organization isolation
 
-- Toda tabela tem `organization_id uuid not null`, menos `organizations` e `schema_migrations`.
-- Todo acesso a dado de produto passa por `withOrg(db, organizationId, async (q) => ...)` de
-  `@deskvoice/core`; dentro dele use `q.many`, `q.one`, `q.exec`. Numa ferramenta, o `ctx.q` já
-  vem preso à organização da chamada.
-- Fora de `packages/core` ninguém importa `pg` nem chama `.query(`. Operação que atravessa
-  organizações (login, fila, roteamento da chamada) nasce dentro do core, com `withSystem`.
-- Não filtre `organization_id` à mão achando que basta: a camada é a garantia.
-- Cobra: cercas `every-table-has-organization-id` e `no-raw-sql-outside-core`; teste de isolamento
-  gerado para toda tabela.
-- Lei: [`isolamento.md`](../../../docs/doctrine/isolamento.md).
+- All tables except `organizations` and `schema_migrations` require
+  `organization_id uuid not null`.
+- Access product data through `withOrg(db, organizationId, async (q) => ...)` from
+  `@deskvoice/core`. Inside the callback, use `q.many`, `q.one`, and `q.exec`. A tool's
+  `ctx.q` already carries the call's organization.
+- Keep `pg` imports and raw `.query(` inside `packages/core`. Use `withSystem` there for
+  cross-organization work such as sign-in, queues, and call routing.
+- Rely on the organization-scoped data layer to enforce isolation. See
+  [the isolation rule](../../../docs/doctrine/isolamento.md); repository checks and
+  generated database tests cover the table and access rules.
 
-## 4. Fila por notificação
+## 4. Notification-driven queues
 
-- Trabalho que continua depois da chamada é tarefa: `enqueueTask(q, { kind, payload, callId, runAt })`.
-- Quem consome acorda por `listenTasks` e reivindica com `claimTask` (`for update skip locked`:
-  dois processos nunca pegam a mesma). Sem `setInterval` curto consultando tabela.
-- Tarefa falha? `failTask` reagenda até `MAX_TASK_ATTEMPTS`. Rotina precisa ser idempotente.
+- Queue work that continues after a call with
+  `enqueueTask(q, { kind, payload, callId, runAt })`.
+- Consumers wake through `listenTasks` and claim work through `claimTask`, which uses
+  `for update skip locked`. Keep consumers event-driven.
+- Make routines idempotent. `failTask` reschedules failures up to `MAX_TASK_ATTEMPTS`.
 
-## 5. Configuração de operador tem tela
+## 5. Operator settings belong in the dashboard
 
-- O `.env` só guarda o que o instalador gera. Nenhuma variável nova sem padrão em `loadConfig`.
-- O que o operador escolhe (chave de IA, tronco, política de saída) mora no banco (`settings` e
-  tabelas próprias) e tem tela. Se precisa de SSH para ligar, não está pronto.
-- Segredo de operador é cifrado em repouso com `encryptSecret`; nunca aparece em log nem evento.
-- Cobra: cerca `env-vars-have-defaults` (lista em `fences/env-allowlist.ts`).
+- The installer generates `.env`. Define a default in `loadConfig` for each new setting.
+- Store operator choices, including AI credentials, trunk configuration, and outbound calling
+  policy, in the database with a dashboard control.
+- Encrypt operator credentials at rest with `encryptSecret`. Keep them out of logs and events.
+- See `env-vars-have-defaults` and `fences/env-allowlist.ts`.
 
-## 6. Tudo tem log
+## 6. Record call events
 
-- O que acontece numa chamada vira `call_events`, por `recordEvent(q, callId, kind, payload, at)`.
-  É a linha do tempo e a fonte da tela.
-- `kind` vem do vocabulário fechado `CALL_EVENT_KINDS` (`packages/core/src/types.ts`). Tipo novo
-  entra lá, não como texto solto.
-- Falha nunca termina em silêncio: uma fala para quem está na linha e um evento para o painel.
-- `console.log` em código de produto é reprovado pelo lint.
-- Lei: [`sistema-vivo.md`](../../../docs/doctrine/sistema-vivo.md). Para aplicá-la a uma peça nova, pergunta por
-  pergunta e com onde conferir cada resposta no código: skill `deskvoice-sistema-vivo`.
+- Record call activity using `recordEvent(q, callId, kind, payload, at)`. The dashboard timeline
+  reads those events.
+- Add event types to `CALL_EVENT_KINDS` in `packages/core/src/types.ts`.
+- A call failure needs a spoken message for the caller and an event for the dashboard.
+  Product code uses the project event paths and logging conventions.
+- See [the living system rule](../../../docs/doctrine/sistema-vivo.md)
+  and use `deskvoice-sistema-vivo` when adding a component.
 
-## 7. Relógio injetado
+## 7. Inject the clock
 
-- Código de produto não chama `new Date()` nem `Date.now()`: recebe um `Clock`
-  (`{ now(): Date }`; em produção, `systemClock`).
-- Teste passa um relógio fixo, abre porta `0` e não depende do fuso da máquina.
-- Por quê: teste com hora real fica vermelho sozinho, e PR bom paga por causa alheia.
+- Pass a `Clock` (`{ now(): Date }`) to product code and use `systemClock` in production.
+- In tests, use a fixed clock, request port `0`, and make time-zone assumptions explicit.
 
-## Outras leis, quando o assunto aparecer
+## Related rules
 
-| Assunto | Lei |
-|---|---|
-| Ligação feita pelo robô, lista de não ligar, teto diário | [`ligacoes-de-saida.md`](../../../docs/doctrine/ligacoes-de-saida.md) |
-| Ação que apaga ou sobrescreve | [`destrutivo-pede-confirmacao.md`](../../../docs/doctrine/destrutivo-pede-confirmacao.md) |
-| Criar, renovar ou remover uma cerca | [`cercas.md`](../../../docs/doctrine/cercas.md) |
-| Número da versão e fragmentos | [`versionamento.md`](../../../docs/doctrine/versionamento.md) |
-| Agente de código trabalhando no repositório | [`operacao-de-agentes.md`](../../../docs/doctrine/operacao-de-agentes.md) |
+| Topic | Rule |
+| --- | --- |
+| Automatic outbound calls, the do-not-call list, and daily limits | [Outbound calls](../../../docs/doctrine/ligacoes-de-saida.md) |
+| Deletion or overwriting | [Confirm destructive actions](../../../docs/doctrine/destrutivo-pede-confirmacao.md) |
+| Creating, renewing, or removing repository checks | [Repository checks](../../../docs/doctrine/cercas.md) |
+| Versioning and release fragments | [Versioning](../../../docs/doctrine/versionamento.md) |
+| Coding agents working in the repository | [Agent operations](../../../docs/doctrine/operacao-de-agentes.md) |
 
-## Conferir
+## Verification
 
 ```bash
-pnpm fences     # as regras de forma, em segundos; a mensagem de cada cerca diz o conserto
-pnpm verify     # lint, tipos, cercas e testes
+pnpm fences     # Repository checks
+pnpm verify     # Lint, type checks, repository checks, and tests
 ```
 
-Regra ausente não se inventa: escreva um pedido de decisão no formato do
-[`GOVERNANCE.md`](../../../GOVERNANCE.md), com o padrão que vale sem resposta.
+If a rule is missing, submit a decision request using the format in
+[GOVERNANCE.md](../../../GOVERNANCE.md) and include the default that applies while the decision is pending.

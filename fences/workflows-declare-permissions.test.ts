@@ -1,4 +1,4 @@
-// dono: @DeskLabs-OpenSource/maintainers
+// dono: @s-actom
 // motivo: workflow sem `permissions` herda o padrão do repositório, que pode ser escrita em tudo;
 //   um passo comprometido (ou um PR malicioso) passa a poder publicar imagem e empurrar código.
 // revisar em: 2027-05-10

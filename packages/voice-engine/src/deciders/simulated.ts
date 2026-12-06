@@ -35,11 +35,11 @@ export function neutralAnswers(input: DecideInput): Record<string, DecisionAnswe
 export function createSimulatedDecider(respond: (input: DecideInput) => SimulatedDecision = (input) => ({ answers: neutralAnswers(input) })): DecisionModel {
   return {
     id: "simulated",
-    label: "Simulado",
+    label: "Simulated",
     provider: "none",
     processingLocation: { kind: "this-server" },
     keyless: true,
-    pricing: { checkedOn: "2026-11-16", source: "simulado: sem custo" },
+    pricing: { checkedOn: "2026-11-16", source: "simulator: no charge" },
     decide(_apiKey, input, options = {}) {
       const schedule = options.schedule ?? realSchedule;
       const decision = respond(input);

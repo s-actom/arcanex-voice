@@ -23,15 +23,15 @@ export interface Conjunto {
 
 export function conferirConjunto(dado: unknown): Conjunto {
   const c = dado as Partial<Conjunto> | null;
-  if (!c || typeof c.idioma !== "string" || typeof c.versao !== "number" || !Array.isArray(c.frases)) throw new Error("manifesto sem idioma, versão ou frases");
+  if (!c || typeof c.idioma !== "string" || typeof c.versao !== "number" || !Array.isArray(c.frases)) throw new Error("the manifest requires idioma, versao and frases");
   const ids = new Set<string>();
   for (const f of c.frases) {
-    if (typeof f.id !== "string" || typeof f.texto !== "string" || f.texto.trim() === "") throw new Error(`frase sem id ou texto: ${JSON.stringify(f)}`);
-    if (ids.has(f.id)) throw new Error(`id repetido: ${f.id}`);
+    if (typeof f.id !== "string" || typeof f.texto !== "string" || f.texto.trim() === "") throw new Error(`utterance needs an id and texto: ${JSON.stringify(f)}`);
+    if (ids.has(f.id)) throw new Error(`duplicate ID: ${f.id}`);
     ids.add(f.id);
-    if (!Array.isArray(f.casos) || f.casos.length === 0 || f.casos.some((k) => !(CASOS as readonly string[]).includes(k))) throw new Error(`${f.id}: casos inválidos`);
-    if (!Array.isArray(f.termos) || !Array.isArray(f.numeros)) throw new Error(`${f.id}: termos e numeros precisam ser listas`);
-    for (const t of f.termos) if (!f.texto.includes(t)) throw new Error(`${f.id}: o termo "${t}" não está escrito na frase`);
+    if (!Array.isArray(f.casos) || f.casos.length === 0 || f.casos.some((k) => !(CASOS as readonly string[]).includes(k))) throw new Error(`${f.id}: invalid casos`);
+    if (!Array.isArray(f.termos) || !Array.isArray(f.numeros)) throw new Error(`${f.id}: termos and numeros must be arrays`);
+    for (const t of f.termos) if (!f.texto.includes(t)) throw new Error(`${f.id}: the term "${t}" is absent from the utterance`);
   }
   return c as Conjunto;
 }

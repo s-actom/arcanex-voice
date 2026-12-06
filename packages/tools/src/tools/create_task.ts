@@ -6,11 +6,11 @@ import { TEXT_MAX, tooLong } from "../text-limits";
 export default defineTool({
   name: "create_task",
   description:
-    "Abre uma pendência para a equipe cuidar depois da ligação (retornar, enviar um documento, conferir um cadastro). Ela vai para a lista de pendências do painel, com uma pessoa responsável, e o responsável é lembrado no momento marcado. Use quando algo combinado na conversa precisa de uma ação humana futura. NÃO use para algo que precisa de atenção agora (use notify_human) nem para o que você mesmo pode resolver na ligação.",
+    "Creates a follow-up task in the dashboard and reminds the assignee when it is due. Use when the caller and agent agree that a person needs to act after the call, such as calling back, sending a document or checking a record. Do not use for matters you can resolve during the call. For urgent matters use notify_human.",
   inputSchema: z.object({
-    title: z.string().trim().min(1).max(FOLLOW_UP_TITLE_MAX).describe("O que precisa ser feito, em uma linha. Ex.: 'Retornar para Maria sobre o orçamento'."),
-    details: z.string().min(1).max(TEXT_MAX.taskDetails, tooLong(TEXT_MAX.taskDetails)).describe(`Tudo o que quem for fazer precisa saber: quem é a pessoa, telefone, o que foi combinado. Até ${TEXT_MAX.taskDetails} caracteres.`),
-    due_in_minutes: z.number().int().min(0).max(43_200).optional().describe("Daqui a quantos minutos a pendência vence e o responsável é lembrado. Sem valor, vence logo."),
+    title: z.string().trim().min(1).max(FOLLOW_UP_TITLE_MAX).describe("One line describing the action. Example: 'Call Maria back about the quote.'"),
+    details: z.string().min(1).max(TEXT_MAX.taskDetails, tooLong(TEXT_MAX.taskDetails)).describe(`What the assignee needs to know: who called, their phone number and what you agreed on. Up to ${TEXT_MAX.taskDetails} characters.`),
+    due_in_minutes: z.number().int().min(0).max(43_200).optional().describe("Minutes from now until the task is due and the assignee is reminded. Omit for a task that is due immediately."),
   }),
   // O título e os detalhes falam de quem ligou: ficam só na pendência, que o prazo de guarda e a
   // exportação alcançam, e não nos argumentos gravados na linha do tempo.
@@ -22,7 +22,7 @@ export default defineTool({
     const followUp = await createFollowUp(ctx.q, { callId: ctx.callId, agentId: ctx.agentId, title: input.title, details: input.details, dueAt }, now);
     return {
       ok: true,
-      message: "Pendência registrada para a equipe. Diga à pessoa que ficou anotado, sem prometer horário que não foi combinado.",
+      message: "The follow-up task was created. Tell the caller you noted their request. Only promise a time if you agreed on one.",
       data: { followUpId: followUp.id, taskId: followUp.taskId },
     };
   },

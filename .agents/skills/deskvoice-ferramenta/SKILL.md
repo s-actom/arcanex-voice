@@ -1,25 +1,26 @@
 ---
 name: deskvoice-ferramenta
-description: 'Como criar ou alterar uma ferramenta que o agente do DeskVoice usa DURANTE a chamada (consultar um sistema, agendar, avisar alguém, cobrar, transferir). Use quando a pessoa pedir "quero que o agente faça X na ligação", "criar uma tool", "o agente precisa consultar meu sistema", "adicionar uma ferramenta", ou for mexer em packages/tools. Cobre: um arquivo em packages/tools/src/tools/, a interface Tool, validação com zod, eventos na linha do tempo, teste, e quando pedir aprovação humana.'
+description: "Add or change a tool that an Arcanex Voice agent uses during a call, such as a lookup, appointment, notification, payment request, or transfer. Covers the Tool interface, one file per tool, Zod validation, timeline events, tests, and when human approval is required."
 ---
 
-# Adicionar uma ferramenta
+# Add an agent tool
 
-Uma ferramenta é **um arquivo** em `packages/tools/src/tools/`, com o teste ao lado. `loadTools()`
-descobre pela pasta: você não edita lista, índice nem registro (a cerca `one-file-per-piece`
-reprova quem tenta). O guia longo, com exemplo completo, é
-[`docs/guides/adicionar-uma-ferramenta.md`](../../../docs/guides/adicionar-uma-ferramenta.md).
+A tool is one file in `packages/tools/src/tools/`, with its test alongside it. `loadTools()`
+discovers tools by directory. The `one-file-per-piece` check rejects central registrations.
+See the [full guide and example](../../../docs/guides/adicionar-uma-ferramenta.md).
 
-## 0. Precisa mesmo de uma ferramenta nova?
+## 0. Choose the simplest path
 
-| Situação | Caminho |
+| Need | Use |
 |---|---|
-| O agente só precisa avisar um sistema externo | `call_webhook`, com URL cadastrada na tela. Sem código |
-| Algo precisa acontecer depois da chamada | `create_task` abre uma pendência com responsável e prazo |
-| O agente precisa consultar ou executar algo e usar a resposta na conversa | Ferramenta nova |
-| É regra de um ramo de negócio ou de uma empresa só | Não entra no núcleo: webhook, ou no seu fork |
+| Notify an external system | `call_webhook` with the URL set in the panel. No code needed |
+| Do work after the call | `create_task` to create a follow-up with an assignee and due date |
+| Look something up or perform an action and use its result on the call | A new tool |
+| Apply rules for one business or industry | A webhook or a tool in your fork |
 
-## 1. O contrato (`packages/tools/src/types.ts`)
+## 1. Check the contract
+
+See `packages/tools/src/types.ts`. If this example and the source differ, use the source.
 
 ```ts
 interface Tool<Input = unknown> {
@@ -40,60 +41,55 @@ interface ToolContext {
 }
 ```
 
-Confira a interface no arquivo antes de escrever: se este resumo divergir, vale o arquivo.
+## 2. Implement the tool
 
-## 2. Passo a passo
+1. Read a neighboring tool in `packages/tools/src/tools/`. Follow its export and event patterns.
+2. Create `packages/tools/src/tools/<name>.ts`.
+3. In `description`, tell the model when to use the tool and when to skip it.
+4. Use the same input contract in `inputSchema` (Zod) and `parameters` (JSON Schema). The model
+   can omit fields, use the wrong types, or supply invented values. For invalid input, return
+   `ok: false` and explain how to fix the input without throwing.
+5. Read the organization, call, and agent from `ctx`. The operator configures destination URLs
+   and service keys in the panel, and the database stores this configuration encrypted.
+   Keep these values out of the model's arguments.
+6. In `run`:
+   - Use `ctx.q` for database access (`q.many`, `q.one`, `q.exec`). Put new cross-organization
+     queries in `packages/core`.
+   - If the tool takes more than a moment, say so with
+     `ctx.say("One moment while I check.")`. Three seconds of silence can sound like a dropped call.
+   - Tell the model what happened and what to say to the caller in `message`. If the action
+     failed, return `ok: false` and a next step, such as a transfer or taking a message.
+7. Record `tool_called` and `tool_result` on the timeline using `recordEvent` from
+   `@deskvoice/core`, following neighboring tools. Keep passwords, keys, and card data out of
+   event payloads. Set `personalTextArgs: true` for arguments with caller information such as
+   note text or a follow-up title. `tool_called` then leaves those values out.
+8. Normalize phone numbers with `toE164` before storing or comparing them.
 
-1. **Abra uma ferramenta vizinha** em `packages/tools/src/tools/` e copie a forma de exportar e
-   de registrar eventos. A descoberta por pasta espera o mesmo formato em todas.
-2. **Crie `packages/tools/src/tools/<nome>.ts`.**
-3. **`description`**: diga quando usar **e quando não usar**. É ela que faz o modelo decidir.
-4. **`inputSchema` (zod) e `parameters` (JSON Schema) descrevem a mesma entrada.** O modelo erra:
-   campo faltando, tipo trocado, valor inventado. Entrada inválida devolve `ok: false` com uma
-   mensagem que ajude o modelo a corrigir; não lança erro.
-5. **Nada do contexto vem do modelo.** Organização, chamada e agente saem do `ctx`. URL de destino
-   e chave de serviço são configuração do operador (banco, cifrada, com tela), nunca argumento.
-6. **`run`**:
-   - banco só por `ctx.q` (`q.many`, `q.one`, `q.exec`). Consulta nova que atravessa
-     organizações nasce em `packages/core`;
-   - vai demorar mais de um instante? `ctx.say("Um instante, estou conferindo.")` antes. Três
-     segundos de silêncio ao telefone parecem ligação caída;
-   - `message` é o que o modelo recebe: o que aconteceu **e o que ele deve dizer** a quem está na
-     linha;
-   - falhou? `ok: false`, com uma saída (oferecer transferência, anotar recado). Nunca devolva
-     sucesso sem sucesso.
-7. **Eventos**: toda execução registra `tool_called` e `tool_result` na linha do tempo
-   (`recordEvent`, de `@deskvoice/core`), do jeito que as vizinhas fazem. Sem senha, chave ou dado
-   de cartão no `payload`. Argumento que é texto sobre quem ligou (título de pendência, nota):
-   `personalTextArgs: true` no arquivo da ferramenta, e `tool_called` não o grava.
-8. **Telefone** sempre por `toE164` antes de gravar ou comparar.
+## 3. Decide when approval is required
 
-## 3. Quando pedir aprovação humana
-
-| A ação | O que fazer |
+| Action | Handling |
 |---|---|
-| Só lê, ou é desfeita sem custo | Executa direto |
-| Tem efeito para quem ligou, e a própria pessoa pode confirmar (remarcar, cancelar o próprio pedido) | A `description` manda o agente confirmar em voz alta, nomeando o que vai acontecer, antes de chamar |
-| Gasta dinheiro, concede algo, abre exceção à regra, ou afeta terceiros | A decisão não é do agente: `request_approval` cria o pedido, avisa a equipe e espera. `ctx.waitForApproval(approvalId, timeoutMs)` devolve `approved`, `denied` ou `expired` |
+| Read-only or reversible at no cost | Run it directly |
+| Affects the caller, who can confirm it, such as rescheduling or canceling their own order | Tell the agent in `description` to name and confirm the action aloud before calling the tool |
+| Spends money, grants something, makes an exception, or affects a third party | Use `request_approval` to create the request, notify the team, and wait. `ctx.waitForApproval(approvalId, timeoutMs)` returns `approved`, `denied`, or `expired` |
 
-Prazo esgotado não é erro: o pedido vira `expired`, vale o `default_on_timeout`, e a `message`
-diz ao agente como seguir a conversa. Lei:
-[`destrutivo-pede-confirmacao.md`](../../../docs/doctrine/destrutivo-pede-confirmacao.md).
+On timeout, the request becomes `expired`. Apply its `default_on_timeout` and use `message` to
+tell the agent how to continue. See the [confirmation rule](../../../docs/doctrine/destrutivo-pede-confirmacao.md).
 
-Ferramenta que origina ligação passa por `checkOutboundAllowed`. Não crie outro caminho:
-[`ligacoes-de-saida.md`](../../../docs/doctrine/ligacoes-de-saida.md).
+Every tool that originates a call must use `checkOutboundAllowed`. See the
+[outbound call rule](../../../docs/doctrine/ligacoes-de-saida.md).
 
-## 4. O teste (`<nome>.test.ts`, ao lado)
+## 4. Test the tool
 
-No mínimo quatro casos:
+Put the test beside the tool as `<name>.test.ts`. Cover these cases.
 
-1. caminho feliz: entrada válida, resultado esperado, `tool_called` e `tool_result` registrados;
-2. entrada inválida: `ok: false`, sem exceção;
-3. dependência fora do ar: `ok: false`, com mensagem útil;
-4. sem configuração: a ferramenta diz que não está configurada.
+1. Valid input returns the intended result and records `tool_called` and `tool_result`.
+2. Invalid input returns `ok: false` without throwing.
+3. An unavailable dependency returns `ok: false` with an actionable message.
+4. A missing configuration produces a message that the tool is not configured.
 
-Relógio falso no `ctx.clock`. Servidor de mentira, se precisar, na porta `0`. Usa banco de
-verdade? O arquivo se chama `<nome>.db.test.ts` e roda em `pnpm test:db`.
+Use a fake `ctx.clock`. If you need a mock server, bind to port `0`. Use `<name>.db.test.ts`
+for a real database and run it with `pnpm test:db`.
 
 ```bash
 pnpm vitest run --project unit packages/tools
@@ -101,15 +97,15 @@ pnpm vitest run --project unit apps/voice     # a chamada simulada de ponta a po
 pnpm verify
 ```
 
-Prove por sabotagem: tire a validação (ou o tratamento da falha), veja o teste cair, restaure.
+Check that removing validation or failure handling makes the relevant test fail. Restore the code.
 
-## 5. Antes do PR
+## 5. Before opening the pull request
 
-- [ ] O PR toca só o arquivo da ferramenta, o teste e, se há configuração, a tela dela.
-- [ ] A descrição diz quando usar e quando não usar.
-- [ ] Toda falha devolve mensagem com saída. Demora tem `ctx.say`.
-- [ ] Ação sem volta pede confirmação ou aprovação.
-- [ ] Texto de tela novo está nos dicionários de `apps/panel/src/i18n/` (pt-BR, en, es).
-- [ ] Fragmento em `.changes/` (`impact: new_capability`, `section: added`).
+- [ ] The PR touches only the tool, its test, and its configuration screen if applicable.
+- [ ] The description says when to use and skip the tool.
+- [ ] Every failure offers a next step. Slow operations use `ctx.say`.
+- [ ] Irreversible actions require confirmation or approval.
+- [ ] New interface text is in the `apps/panel/src/i18n/` dictionaries for en, pt-BR, and es.
+- [ ] There is a fragment in `.changes/` with `impact: new_capability` and `section: added`.
 
-O caminho do PR é a skill `deskvoice-contribuir`.
+Use `deskvoice-contribuir` for the PR workflow.

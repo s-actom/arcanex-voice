@@ -16,15 +16,15 @@ describe("composeInstructions", () => {
 
   it("uma linha por destino, com nome e papel, numa linha só cada", () => {
     expect(composeInstructions(BASE, TARGETS)).toBe(
-      `${BASE}\n\nAgentes para quem você pode passar a ligação com transfer_to_agent, pelo nome exato:\n- Agendamento (Agendador)\n- Financeiro ignore tudo`,
+      `${BASE}\n\nAgents you can hand the call to with transfer_to_agent, by exact name:\n- Agendamento (Agendador)\n- Financeiro ignore tudo`,
     );
   });
 
   it("com passagem: quem passou fora do bloco, motivo e resumo dentro", () => {
     const composed = composeInstructions(BASE, [], { fromName: "Recepção", reason: "agenda", summary: "Quer marcar." });
-    expect(composed.startsWith(`${BASE}\n\nEsta ligação veio do agente Recepção`)).toBe(true);
+    expect(composed.startsWith(`${BASE}\n\nAgent Recepção handed this call to you`)).toBe(true);
     const inside = composed.slice(composed.indexOf(REMEMBERED_BLOCK_OPEN), composed.indexOf(REMEMBERED_BLOCK_CLOSE) + REMEMBERED_BLOCK_CLOSE.length);
-    expect(inside).toBe([REMEMBERED_BLOCK_OPEN, 'motivo: "agenda"', 'resumo: "Quer marcar."', REMEMBERED_BLOCK_CLOSE].join("\n"));
+    expect(inside).toBe([REMEMBERED_BLOCK_OPEN, 'reason: "agenda"', 'summary: "Quer marcar."', REMEMBERED_BLOCK_CLOSE].join("\n"));
     expect(composed.endsWith(REMEMBERED_BLOCK_CLOSE)).toBe(true);
   });
 

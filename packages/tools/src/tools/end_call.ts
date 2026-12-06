@@ -5,19 +5,19 @@ import { TEXT_MAX, tooLong } from "../text-limits";
 export default defineTool({
   name: "end_call",
   description:
-    "Encerra a ligação. Use quando a pessoa disser que não precisa de mais nada, pedir para desligar, ou quando ficar claro que a ligação foi engano. NÃO use enquanto houver pergunta sem resposta, pedido em andamento ou aprovação pendente, nem para se livrar de uma conversa difícil: nesse caso, transfira para um humano. A despedida vai em `farewell`: você a fala uma vez ao receber o resultado, e a ligação cai em seguida. Não fale outra despedida antes de chamar.",
+    "Ends the call. Use when the caller needs nothing else, asks to end the call or clearly reached the wrong number. Do not use while a question, request or approval is unresolved. Transfer difficult conversations to a person. Pass the goodbye in `farewell` and say it once after the tool returns. The call then ends.",
   inputSchema: z.object({
     reason: z
       .string()
       .min(1)
       .max(TEXT_MAX.endCallReason, tooLong(TEXT_MAX.endCallReason))
-      .describe(`Por que a ligação está sendo encerrada, em uma frase, com até ${TEXT_MAX.endCallReason} caracteres. Fica no histórico da chamada.`),
-    farewell: z.string().min(1).max(300).optional().describe("A despedida, curta e calorosa, que a pessoa ouve antes de a ligação cair. Ex.: 'Foi um prazer, Jéssica! Tenha um ótimo dia.'"),
+      .describe(`One sentence explaining why the call is ending. The call history keeps this text. Up to ${TEXT_MAX.endCallReason} characters.`),
+    farewell: z.string().min(1).max(300).optional().describe("The brief, friendly goodbye the caller hears before the call ends."),
   }),
   async run(input, ctx) {
     await ctx.telephony.hangup(input.farewell);
     // Com despedida, o modelo a fala ao receber este resultado, e a ligação cai em seguida.
-    if (input.farewell) return { ok: true, message: `A ligação vai encerrar. Diga agora, uma vez só, exatamente esta despedida e nada mais: "${input.farewell}"` };
-    return { ok: true, message: "Ligação encerrada. Não diga mais nada." };
+    if (input.farewell) return { ok: true, message: `The call will now end. Say this exact goodbye once, without adding anything: "${input.farewell}"` };
+    return { ok: true, message: "The call has ended. Say nothing else." };
   },
 });

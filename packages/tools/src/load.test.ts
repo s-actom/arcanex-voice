@@ -43,13 +43,13 @@ describe("loadTools", { timeout: 30_000 }, () => {
     ]);
   });
 
-  it("toda ferramenta entrega ao motor um JSON Schema de objeto e uma descrição que diz quando NÃO usar", async () => {
+  it("each tool exposes an object schema and explains when its use is inappropriate", async () => {
     for (const tool of (await loadTools()).values()) {
       const spec = toSpec(tool);
       expect(spec).toEqual({ name: tool.name, description: tool.description, parameters: tool.parameters });
       expect(spec.parameters).toMatchObject({ type: "object" });
       expect(spec.parameters).not.toHaveProperty("$schema");
-      expect(spec.description, tool.name).toMatch(/NÃO use/);
+      expect(spec.description, tool.name).toMatch(/\b(?:do not|only|never)\b/i);
     }
   });
 
@@ -74,13 +74,13 @@ describe("loadTools", { timeout: 30_000 }, () => {
   it("recusa arquivo sem ferramenta no export default e nome repetido", async () => {
     dir = await mkdtemp(join(tmpdir(), "deskvoice-tools-"));
     await writeFile(join(dir, "broken.ts"), "export default { name: 'broken' };");
-    await expect(loadTools(dir)).rejects.toThrow(/broken\.ts: o export default não é um Tool/);
+    await expect(loadTools(dir)).rejects.toThrow(/broken\.ts: the default export is not a Tool/);
     await rm(join(dir, "broken.ts"));
     await writeFile(join(dir, "helper.ts"), "export const notATool = 1;");
     await expect(loadTools(dir)).rejects.toThrow(/helper\.ts/);
     await rm(join(dir, "helper.ts"));
     await writeFile(join(dir, "first.ts"), fixtureTool("same"));
     await writeFile(join(dir, "second.ts"), fixtureTool("same"));
-    await expect(loadTools(dir)).rejects.toThrow(/second\.ts: nome de ferramenta repetido: same/);
+    await expect(loadTools(dir)).rejects.toThrow(/second\.ts: duplicate tool name: same/);
   });
 });

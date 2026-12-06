@@ -1,250 +1,239 @@
-# Adicionar um motor de voz
+<a name="adicionar-um-motor-de-voz"></a>
 
-Um motor de voz é a peça que liga a chamada a um modelo de IA: recebe o áudio de quem ligou,
-devolve a fala do agente e avisa quando o modelo quer usar uma ferramenta. Este guia mostra como
-escrever um.
+# Add a voice engine
 
-A fundação traz três: `simulated`, `gemini-live` e `openai-realtime`. Um motor novo é **um
-arquivo** em `packages/voice-engine/src/engines/`, descoberto pela pasta.
+A voice engine sends caller audio to an AI model, returns the agent's speech, and signals when
+the model requests a tool. The foundation included `simulated`, `gemini-live`, and
+`openai-realtime`. To add an engine, put one file in `packages/voice-engine/src/engines/`.
+The loader discovers it by directory.
 
-> Usa um assistente de código? A skill `deskvoice-motor-de-voz` carrega este roteiro.
+If you use a coding assistant, invoke `deskvoice-motor-de-voz`.
 
-## Dois tipos de motor
+<a name="dois-tipos-de-motor"></a>
 
-| Tipo | Como funciona | Estado |
+## Engine types
+
+| Type | How it works | Reference |
 |---|---|---|
-| Voz direta | Um único modelo ouve e fala. É o caso do Gemini Live e do OpenAI Realtime | Existe |
-| Pipeline | Três etapas: transcrição (STT), modelo de texto (LLM) e síntese de voz (TTS) | Frente aberta no [`ROADMAP.md`](../../ROADMAP.md) |
+| Direct voice | One model listens and speaks, as in Gemini Live and OpenAI Realtime | `packages/voice-engine/src/engines/` |
+| Pipeline | Speech-to-text, a text model, and text-to-speech | [Pipeline design](../specs/2026-11-17-motor-de-voz-em-pipeline.md) |
 
-A interface é a mesma para os dois. Um motor em pipeline é um motor que, por dentro, coordena
-três serviços e os apresenta como uma sessão só. É um trabalho maior: converse numa issue antes
-de começar.
+Both implement the same engine interface. A pipeline coordinates three services and presents
+one session to the rest of the system. Discuss a new pipeline design in an issue before coding.
 
-## O contrato
+<a name="o-contrato"></a>
+
+## Engine contract
 
 ```ts
 interface VoiceEngine {
-  id: string;            // identificador gravado no agente e na chamada
-  label: string;         // nome mostrado na tela
-  provider: string;      // quem processa o áudio: "google", "openai"; "none" se nada sai do servidor
+  id: string;            // identifier recorded on the agent and call
+  label: string;         // display name in the panel
+  provider: string;      // audio processor, such as "google" or "openai"; "none" for local processing
   processingLocation: ProcessingLocation;
-  voices?: readonly EngineVoice[];  // as vozes que a tela do agente oferece
-  defaultVoice?: string; // a voz usada quando o agente não escolheu nenhuma; precisa estar em voices
+  voices?: readonly EngineVoice[]; // voices offered in the agent settings
+  defaultVoice?: string; // used if the agent has no selection; must be listed in voices
   pricing: EnginePricing;
   connect(config: VoiceSessionConfig, apiKey: string): Promise<VoiceSession>;
 }
 
 interface VoiceSessionConfig {
   instructions: string;
-  greeting?: string;     // quando presente, o agente fala primeiro
+  greeting?: string;     // the agent speaks first when this is set
   voiceId?: string;
-  language: string;      // BCP 47, por exemplo "pt-BR"
-  tools: ToolSpec[];     // nome, descrição e parâmetros em JSON Schema
+  language: string;      // BCP 47, for example "pt-BR"
+  tools: ToolSpec[];     // names, descriptions, and JSON Schema parameters
 }
 
 interface VoiceSession {
   on(event, handler): void;
-  sendAudio(pcm16_8k: Buffer): void;               // áudio de quem ligou
+  sendAudio(pcm16_8k: Buffer): void; // caller audio
   sendToolResult(id: string, result: unknown): void;
-  say(text: string): void;                         // pede uma fala com este conteúdo
+  say(text: string): void;           // ask the engine to speak this content
   close(): Promise<void>;
 }
 ```
 
-Os eventos que a sessão emite:
-
-| Evento | Quando | O que o resto do sistema faz |
+| Session event | When | What the rest of the system does |
 |---|---|---|
-| `audio` | O agente falou um trecho | Envia o áudio para quem ligou |
-| `transcript` | Um turno de fala foi transcrito, de quem ligou ou do agente | Grava na linha do tempo |
-| `toolCall` | O modelo pediu uma ferramenta | Valida, executa e devolve com `sendToolResult` |
-| `interrupted` | Quem ligou falou por cima do agente | Descarta o áudio que ainda não saiu |
-| `usage` | O provedor informou uso: segundos, tokens | Mede o custo |
-| `error` | Algo falhou | Registra |
-| `closed` | A sessão terminou, com o motivo | Encerra ou trata a falha |
+| `audio` | The agent produces a chunk of speech | Send the audio to the caller |
+| `transcript` | Caller or agent speech is transcribed | Record it in the timeline |
+| `toolCall` | The model requests a tool | Validate and run the tool, then return the result with `sendToolResult` |
+| `interrupted` | The caller speaks over the agent | Discard audio that has not gone out yet |
+| `usage` | The provider reports seconds or tokens | Calculate cost |
+| `error` | An error occurs | Record the error |
+| `closed` | The session ends with a reason | End the call or handle the failure |
 
-Leia as interfaces no próprio pacote antes de começar. Elas são a fonte, e este guia é o
-resumo.
+Read the package interfaces when you implement an engine. The declarations above are a summary.
 
-## A regra do áudio
+<a name="a-regra-do-áudio"></a>
 
-> **Entre a ponte e o motor, o áudio é sempre PCM16 mono a 8 kHz. Nos dois sentidos.**
+## Audio format
 
-É o formato da rede telefônica. O que o provedor pede é problema do motor:
+The bridge and engine exchange **mono PCM16 at 8 kHz** in both directions. If the provider uses
+16 or 24 kHz, convert caller audio from 8 kHz before sending it. Convert provider audio back to
+8 kHz before emitting `audio`. Use the shared `resample` function. The `audio` event accepts
+arbitrary chunk sizes. The telephony bridge splits chunks into frames.
 
-- o áudio que chega em `sendAudio` vem em 8 kHz. Se o provedor quer 16 ou 24 kHz, converta
-  antes de enviar;
-- o áudio que o provedor devolve precisa sair no evento `audio` em 8 kHz. Converta antes de
-  emitir.
+<a name="o-que-um-motor-precisa-fazer-bem"></a>
 
-O pacote traz a função `resample` para isso. Não escreva outra.
+## Required behavior
 
-O evento `audio` aceita pedaços de qualquer tamanho. Dividir em quadros para a telefonia é
-trabalho da ponte.
+<a name="1-abrir-a-sessão-ou-falhar-com-clareza"></a>
 
-## O que um motor precisa fazer bem
+### 1. Connect or report a clear failure
 
-### 1. Abrir a sessão, ou falhar com clareza
+Return a ready session from `connect` or throw an error with the reason, such as a rejected key,
+missing model, or reached limit. The call handler uses that reason to refuse the call with
+feedback instead of leaving the caller in silence.
 
-`connect` devolve uma sessão pronta ou lança um erro que diga o que houve: chave inválida,
-modelo inexistente, limite atingido. É essa mensagem que permite ao sistema recusar a chamada
-com motivo, em vez de atender e ficar mudo.
+<a name="2-falar-primeiro-quando-há-saudação"></a>
 
-### 2. Falar primeiro, quando há saudação
+### 2. Speak first if a greeting is set
 
-Se `greeting` veio preenchido, o agente abre a conversa. Quem liga e ouve silêncio desliga.
+When `greeting` is present, play it to start the call. A silent greeting can make the caller hang up.
 
-### 3. Dizer exatamente o que `say` pede
+<a name="3-dizer-exatamente-o-que-say-pede"></a>
 
-`say` é usado para falas que não podem ser reinterpretadas: o aviso de gravação, o pedido de
-desculpa quando algo falha, o "um instante" de uma ferramenta. O motor deve produzir uma fala
-com aquele conteúdo, e não uma resposta criativa sobre ele.
+### 3. Preserve the wording passed to `say`
 
-### 4. Tratar a interrupção
+`say` plays required messages, including the recording notice, a failure apology, or a request
+to wait while a tool runs. The engine speaks that content without paraphrasing it.
 
-Quando quem ligou fala por cima, o motor emite `interrupted`. Sem isso, o agente continua
-falando sozinho por cima da pessoa, e a conversa fica impossível.
+<a name="4-tratar-a-interrupção"></a>
 
-### 5. Passar as ferramentas e devolver os resultados
+### 4. Handle interruptions
 
-As ferramentas chegam em `tools`, já em JSON Schema. O motor as traduz para o formato do
-provedor. Quando o modelo pede uma, o motor emite `toolCall` com um identificador, e recebe a
-resposta por `sendToolResult` com o mesmo identificador.
+Emit `interrupted` as soon as the caller talks over the agent. This lets the call handler clear
+pending audio so both sides can carry on.
 
-### 6. Informar o uso
+<a name="5-passar-as-ferramentas-e-devolver-os-resultados"></a>
 
-Sem o evento `usage`, a chamada não tem custo medido e o teto de custo não funciona. Um motor
-que não informa uso não está pronto.
+### 5. Translate tool specs and return tool results
 
-### 7. Fechar sempre avisando
+Translate each spec in `tools` from JSON Schema to the provider's expected format. Emit
+`toolCall` with an identifier when the model asks to use one. Use the same identifier when
+`sendToolResult` provides the result.
 
-Toda sessão termina com `closed` e um motivo, inclusive quando o provedor derruba a conexão. É
-esse evento que faz o sistema tocar o sinal de aviso, transferir ou encerrar, e registrar a
-falha na linha do tempo. Um motor que morre calado deixa a ligação muda, que é o defeito que
-este projeto mais quer evitar.
+<a name="6-informar-o-uso"></a>
 
-## Preço
+### 6. Report usage
 
-Cada motor declara a própria tabela de preço em `pricing`. O sistema usa essa tabela e o uso
-informado para estimar o custo da chamada.
+Emit `usage` from the provider's report. Without it, Arcanex Voice cannot measure call cost or
+enforce the agent's cost cap.
 
-- Use o preço público do provedor, e diga no PR a fonte e a data em que consultou.
-- Preço muda. Deixe um comentário no arquivo com a data da última conferência.
-- Não invente número. Se o provedor não publica preço para o modelo, diga isso no PR.
+<a name="7-fechar-sempre-avisando"></a>
 
-## Onde o áudio é processado
+### 7. Emit a closing reason
 
-A tela de Configurações diz ao operador para onde vai o áudio da chamada. Cada motor declara isso
-em `processingLocation`:
+End each session with `closed` and a reason, including a dropped provider connection. The call
+handler uses this to play a warning tone, transfer or end the call, and log the failure.
 
-- `{ kind: "this-server" }`: nada sai da instalação (o motor simulado);
-- `{ kind: "undeclared" }`: o provedor não publica o lugar de processamento. A tela diz isso, em
-  vez de ficar calada;
-- `{ kind: "country", country, source: { url, checkedOn } }`: o país que o provedor declara, com
-  o endereço da declaração e o dia em que você conferiu. País sem fonte não compila.
+<a name="preço"></a>
 
-Não escreva um país porque é provável. Se o provedor não declara, o motor é `undeclared`.
+## Pricing
 
-## Vozes
+Declare the engine's rates in `pricing`. Arcanex Voice applies the rates to reported usage to
+estimate call cost. Use public provider pricing, cite the source and date in the PR, and leave
+the date of your last check in the code. State when the price is unavailable.
 
-`voices` é a lista que a tela do agente oferece, e `defaultVoice` a que vale quando o agente não
-escolhe. Use o nome exato do provedor no `id`. Em `style`, só o descritor que a documentação do
-provedor usa, no idioma dela ("Warm", "Firm"); se ele recomenda uma voz, marque
-`recommended: true`, e a tela escreve o rótulo no idioma do operador. Diga no PR a página e a
-data em que conferiu a lista.
+<a name="onde-o-áudio-é-processado"></a>
 
-## O teste de contrato
+## Processing location
 
-Nenhum teste do repositório fala com um provedor de verdade. O motor é testado contra um
-**servidor falso**, aberto na porta `0`, que imita o protocolo do provedor. O teste cobre, no
-mínimo, cinco situações:
+The Settings screen tells operators where call audio is processed. Set `processingLocation` to:
 
-1. **Abertura de sessão:** o motor envia a configuração que o provedor espera.
-2. **Envio de áudio:** o áudio de quem ligou chega ao servidor no formato certo.
-3. **Fala recebida:** o áudio que o servidor devolve sai no evento `audio`, em 8 kHz.
-4. **Chamada de ferramenta:** o pedido vira `toolCall`, e o resultado volta ao servidor.
-5. **Fechamento inesperado:** o servidor derruba a conexão, e o motor emite `closed` com
-   motivo.
+- `{ kind: "this-server" }` when nothing leaves the installation, as with the simulated engine.
+- `{ kind: "undeclared" }` when the provider does not publish a location. The panel displays that status.
+- `{ kind: "country", country, source: { url, checkedOn } }` for a country the provider names.
+  Supply the source and date checked. A country without them does not compile.
 
-Os testes de `gemini-live` e `openai-realtime` são o modelo a seguir.
+<a name="vozes"></a>
 
-O teste não usa relógio real nem porta fixa.
+## Voice options
 
-## Implemente contra a documentação atual
+`voices` feeds the agent's voice picker. `defaultVoice` applies if no voice is selected. Use the
+provider's exact voice name for `id` and use the original documented descriptor in `style`, such
+as "Warm" or "Firm". Set `recommended: true` when the provider recommends it. The panel
+localizes that label. Cite the voice list and date in the PR.
 
-As interfaces de voz em tempo real dos provedores mudam com frequência. Implemente contra a
-documentação oficial **do dia em que você escreve**, e não contra um exemplo antigo, um artigo
-ou a memória de um assistente de código. Diga no PR o endereço e a data da documentação que
-você seguiu.
+<a name="o-teste-de-contrato"></a>
 
-## Antes de abrir o PR
+## Contract tests
+
+Repository tests use a mock provider bound to port `0`, without contacting a live provider.
+Follow the tests for `gemini-live` and `openai-realtime`. Use a test clock and cover:
+
+1. The connection sends the provider's expected configuration.
+2. The caller's audio reaches the mock server in its expected format.
+3. Provider audio reaches the `audio` event at 8 kHz.
+4. A provider tool request becomes `toolCall` and the result goes back to the server.
+5. An unexpected disconnect produces `closed` with a reason.
+
+<a name="implemente-contra-a-documentação-atual"></a>
+
+## Provider documentation
+
+Use the provider's current official documentation. Real-time voice interfaces change often.
+Include the URL and date you used in the PR.
+
+<a name="antes-de-abrir-o-pr"></a>
+
+## Before opening the PR
 
 ```bash
 pnpm verify
 ```
 
-E a lista do que o CI não vê:
+- [ ] Report whether you tested a real key on a real call.
+- [ ] Confirm the agent speaks first when a greeting is set.
+- [ ] Test interrupting the agent.
+- [ ] Check that `say` speaks the requested content.
+- [ ] Compare timeline cost with the provider's reported cost.
+- [ ] Verify a mid-call disconnect produces a warning tone and records the failure.
+- [ ] Test Brazilian Portuguese speech and name the voice in the PR.
+- [ ] Cite the price source and date in the PR.
 
-- [ ] Testei com uma chave real e uma ligação real, ou digo no PR que não testei.
-- [ ] O agente fala primeiro quando há saudação.
-- [ ] Interromper o agente funciona.
-- [ ] `say` produz a fala pedida.
-- [ ] O custo aparece na linha do tempo e bate, aproximadamente, com o painel do provedor.
-- [ ] Derrubar a conexão no meio da chamada resulta em sinal de aviso e em registro da
-      falha, e não em silêncio.
-- [ ] O português do Brasil soa natural. Diga no PR com que voz testou.
-- [ ] A fonte e a data do preço estão no PR.
+New engines are experimental until tested on real calls.
 
-Um motor novo entra como experimental. Ele deixa de ser depois de quilometragem em chamadas
-reais.
+<a name="chave-do-provedor"></a>
 
-## Chave do provedor
+## Provider key
 
-A chave é informada pelo operador na tela e guardada cifrada. O motor a recebe em `connect`. Um
-motor novo não cria variável de ambiente e não lê chave de outro lugar.
+Operators enter the key in the panel. Arcanex Voice encrypts it and passes it into `connect`.
+Use that parameter as the only source of the key. If the provider also needs a region or
+project ID, support those settings in the panel and tell the operator what to enter in the PR.
 
-Se o provedor precisa de mais do que uma chave (uma região, um identificador de projeto), isso é
-configuração com tela. Diga no PR o que o operador precisa informar.
+<a name="motores-candidatos"></a>
 
-## Motores candidatos
+## Candidate engines
 
-Um candidato é um modelo que alguém pediu para avaliar. **Ele não é um motor do DeskVoice**: não
-há código para ele, e nada aqui promete que haverá. Cada resposta abaixo vem de uma fonte oficial,
-com a data da leitura. Onde a fonte não diz, está escrito "não confirmado".
+A candidate is an evaluation request. These notes describe published source information on the
+date listed. They do not indicate availability in Arcanex Voice or commit to implementation.
 
 ### PersonaPlex (NVIDIA)
 
-Modelo de voz direta e full-duplex (ouve e fala ao mesmo tempo), `nvidia/personaplex-7b-v1`.
-Pedido na issue [#180](https://github.com/DeskLabs-OpenSource/DeskVoice/issues/180).
-Implementá-lo exige GPU própria, que é um gasto novo, e por isso depende de uma decisão do dono
-antes de qualquer código.
+`nvidia/personaplex-7b-v1` is a full-duplex direct voice model. It was requested in upstream
+issue #180. A local GPU would incur added cost, so the project owner must decide before any
+implementation starts.
 
-- **GPU:** o model card lista como hardware compatível NVIDIA Ampere (A100) e NVIDIA Hopper
-  (H100), em Linux, e diz que foi testado numa NVIDIA A100 de 80 GB. Nem o model card nem o
-  repositório informam a memória (VRAM) mínima: **não confirmado**. O repositório oferece a
-  opção `--cpu-offload` para GPU com pouca memória, sem dizer quanto ela exige.
-  Fonte: [model card](https://huggingface.co/nvidia/personaplex-7b-v1) e
-  [repositório](https://github.com/NVIDIA/personaplex), lidos em 23/11/2026.
-- **Licença do modelo (pesos):** NVIDIA Open Model License Agreement. Para baixar os pesos, é
-  preciso entrar no Hugging Face e aceitar essa licença. O model card cita também, como
-  "informação adicional", a licença CC-BY-4.0, com link para o modelo de base
-  `kyutai/moshiko-pytorch-bf16`. Fonte: [model card](https://huggingface.co/nvidia/personaplex-7b-v1)
-  e [texto da licença](https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-license/),
-  lidos em 23/11/2026.
-- **Licença do código:** MIT (arquivo `LICENSE-MIT`). Fonte:
-  [repositório](https://github.com/NVIDIA/personaplex), lido em 23/11/2026.
-- **Português:** o model card diz que o modelo gera fala em inglês para fala em inglês. Ele não
-  cita outro idioma. Falar pt-BR **não está confirmado** pela fonte. Fonte:
-  [model card](https://huggingface.co/nvidia/personaplex-7b-v1), lido em 23/11/2026.
-- **Sem serviço pago:** o repositório mostra o servidor rodando na própria máquina
-  (`localhost:8998`), com os pesos baixados do Hugging Face, e não cita API paga. Fonte:
-  [repositório](https://github.com/NVIDIA/personaplex) e
-  [model card](https://huggingface.co/nvidia/personaplex-7b-v1), lidos em 23/11/2026.
+- **GPU.** The model card lists NVIDIA Ampere (A100) and Hopper (H100) on Linux, and reports a
+  test on an 80 GB NVIDIA A100. The model card and repository give no minimum VRAM requirement.
+  The repository provides `--cpu-offload` without specifying its minimum GPU memory. Sources
+  read November 23, 2026. [Model card](https://huggingface.co/nvidia/personaplex-7b-v1), [repository](https://github.com/NVIDIA/personaplex)
+- **Weights license.** NVIDIA Open Model License Agreement. Downloading requires signing in to
+  Hugging Face and accepting the terms. The model card separately lists CC-BY-4.0 for the base
+  model `kyutai/moshiko-pytorch-bf16`. Sources read November 23, 2026. [Model card](https://huggingface.co/nvidia/personaplex-7b-v1), [license](https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-license/)
+- **Code license.** MIT, in `LICENSE-MIT`. Source read November 23, 2026. [Repository](https://github.com/NVIDIA/personaplex)
+- **Language.** The model card documents English speech in and out. Brazilian Portuguese
+  support was unverified. Source read November 23, 2026. [Model card](https://huggingface.co/nvidia/personaplex-7b-v1)
+- **Local service.** The repository shows a server on `localhost:8998` using weights downloaded
+  from Hugging Face and lists no paid API. Sources read November 23, 2026. [Repository](https://github.com/NVIDIA/personaplex), [model card](https://huggingface.co/nvidia/personaplex-7b-v1)
 
-## Documentos relacionados
+<a name="documentos-relacionados"></a>
 
-- [Decisão 0002](../decisions/0002-asterisk-e-audiosocket.md): por que o áudio é este e a
-  interface é uma só.
-- [`um-arquivo-por-peca.md`](../doctrine/um-arquivo-por-peca.md): por que não há lista de
-  motores.
-- [Custos](custos.md): como o uso vira valor.
+## Related documents
+
+- [Decision 0002](../decisions/0002-asterisk-e-audiosocket.md) explains the audio format and shared interface.
+- [One file per component](../doctrine/um-arquivo-por-peca.md) explains directory discovery.
+- [Costs](custos.md) explains how usage becomes an estimate.

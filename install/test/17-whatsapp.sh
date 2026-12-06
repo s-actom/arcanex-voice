@@ -91,7 +91,7 @@ H="$KIT/healthcheck.sh"
 line() { printf '%s\n' "$out" | grep "$1" | head -n 1; }
 out="$(bash "$H" 2>&1)"; equal "serviço não instalado: zero" 0 "$?"
 contains "serviço não instalado é ok, nunca falha" "$(line 'WhatsApp')" "ok "
-contains "diz que não está instalado e onde se instala" "$(line 'WhatsApp')" "não instalado nesta máquina (é o padrão)"
+contains "diz que não está instalado e onde se instala" "$(line 'WhatsApp')" "Not installed"
 
 # ── O agente liga e desliga o serviço, a partir de UM sim ou não ──
 S="$D/agent"
@@ -128,16 +128,16 @@ equal "sim: o serviço fica de pé" 1 "$(waha_running)"
 equal "sim: a marca fica gravada, e todo comando do kit passa a enxergar o serviço" on "$(env_get "$E" DESKVOICE_WHATSAPP)"
 equal "sim: nenhuma imagem, etiqueta ou comando veio do painel (o pull não leva argumento além do serviço)" 1 "$(grep -c -- '--profile whatsapp pull -q waha$' "$FAKE_DIR/calls.log")"
 equal "sim: fala duas vezes, e na segunda conta que o serviço está de pé" "2 running" "$(calls_made) $(said 2 8)"
-contains "sim: fica no registro do agente" "$(cat "$S/agent.log")" "serviço de WhatsApp no ar"
+contains "sim: fica no registro do agente" "$(cat "$S/agent.log")" "WhatsApp service is running"
 fresh; printf 'update=false whatsapp=true\n' > "$FAKE_DIR/agent_replies"; agent >/dev/null
 equal "sim, com o serviço de pé: nada a fazer" 0 "$(grep -cE 'pull -q waha|up -d' "$FAKE_DIR/calls.log")"
 equal "sim, com o serviço de pé: uma fala só" 1 "$(calls_made)"
 
-out="$(bash "$H" 2>&1)"; equal "serviço instalado e respondendo: zero" 0 "$?"
-contains "serviço instalado e respondendo é ok" "$(line 'WhatsApp')" "serviço instalado e respondendo"
+out="$(bash "$H" 2>&1)"; equal "Installed and responding: zero" 0 "$?"
+contains "Installed and responding é ok" "$(line 'WhatsApp')" "Installed and responding"
 touch "$FAKE_DIR/waha_down"
 out="$(bash "$H" 2>&1)"; equal "serviço instalado que não responde: código 2" 2 "$?"
-contains "serviço que não responde é falha" "$(line 'WhatsApp')" "falha "
+contains "serviço que não responde é falha" "$(line 'WhatsApp')" "fail "
 bash "$H" --essential >/dev/null 2>&1; equal "WhatsApp fora não derruba a checagem essencial (não provoca volta de atualização)" 0 "$?"
 rm -f "$FAKE_DIR/waha_down"
 
@@ -148,8 +148,8 @@ check "com WhatsApp ligado: a imagem do WAHA é baixada antes de mexer no banco"
 contains "com WhatsApp ligado: o serviço sobe junto com os outros" "$(grep ' up -d --remove-orphans$' "$FAKE_DIR/calls.log" | head -n 1)" "--profile whatsapp"
 touch "$FAKE_DIR/waha_pull_fail"; : > "$FAKE_DIR/calls.log"
 out="$(bash "$KIT/update.sh" --to 0.6.0 --yes 2>&1)"; equal "com WhatsApp ligado, imagem do WAHA não baixa: sai com erro" 1 "$?"
-contains "diz o que não baixou" "$out" "Não consegui baixar a imagem do serviço de WhatsApp (WAHA)"
-contains "diz que nada foi alterado" "$out" "Nada foi alterado: a instalação segue na versão 0.5.0"
+contains "diz o que não baixou" "$out" "Could not pull the WhatsApp service image (WAHA)"
+contains "diz que nada foi alterado" "$out" "The installation remains on version 0.5.0 and the database is unchanged"
 equal "a versão gravada continua a anterior" 0.5.0 "$(env_get "$E" DESKVOICE_VERSION)"
 equal "o banco não foi tocado" 0 "$(grep -c 'run --rm migrate' "$FAKE_DIR/calls.log")"
 equal "nenhum serviço foi parado" 0 "$(grep -c ' stop ' "$FAKE_DIR/calls.log")"
@@ -194,7 +194,7 @@ agent >/dev/null; equal "sem disco: a passada não morre" 0 "$?"
 equal "sem disco: NADA é baixado" 0 "$(grep -c 'pull' "$FAKE_DIR/calls.log")"
 equal "sem disco: nada sobe e o perfil não liga" "0 " "$(grep -c ' up -d' "$FAKE_DIR/calls.log") $(env_get "$E" DESKVOICE_WHATSAPP)"
 equal "sem disco: conta ao painel o código, quanto há e quanto precisa" "failed no_disk 4000 5120" "$(said 2 8) $(said 2 9) $(said 2 11) $(said 2 12)"
-contains "sem disco: fica no registro" "$(cat "$S/agent.log")" "há 4000 MB livres e o serviço pede 5120"
+contains "sem disco: fica no registro" "$(cat "$S/agent.log")" "The service needs 5120 MB and only 4000 MB are free"
 echo 5119 > "$FAKE_DIR/df_free_mb"; touch -t 202001010000 "$S/whatsapp-failure"
 fresh; printf 'update=false whatsapp=true\n' > "$FAKE_DIR/agent_replies"; agent >/dev/null
 equal "um MB abaixo do exigido ainda não baixa" 0 "$(grep -c 'pull' "$FAKE_DIR/calls.log")"
@@ -204,7 +204,7 @@ printf 'MemTotal: 2000000 kB\nMemAvailable: 900000 kB\n' > "$DESKVOICE_MEMINFO"
 fresh; printf 'update=false whatsapp=true\nupdate=false whatsapp=true\n' > "$FAKE_DIR/agent_replies"; agent >/dev/null
 equal "com o espaço exigido e pouca memória: instala" "1 on" "$(waha_running) $(env_get "$E" DESKVOICE_WHATSAPP)"
 equal "pouca memória: conta o serviço de pé, com o aviso" "running low_memory" "$(said 2 8) $(said 2 10)"
-contains "pouca memória: fica no registro" "$(cat "$S/agent.log")" "menos que o teto do serviço de WhatsApp (1280 MB)"
+contains "pouca memória: fica no registro" "$(cat "$S/agent.log")" "below the WhatsApp service limit of 1280 MB"
 plenty
 
 # ── Remover devolve o disco; imagem que não sai vira aviso, não falha ──
@@ -212,7 +212,7 @@ touch "$FAKE_DIR/waha_image_busy"
 fresh; printf 'update=false whatsapp=false\nupdate=false whatsapp=false\n' > "$FAKE_DIR/agent_replies"; agent >/dev/null
 equal "imagem em uso: o contêiner sai mesmo assim" "0 " "$(waha_running) $(env_get "$E" DESKVOICE_WHATSAPP)"
 equal "imagem em uso: o pedido não falha; o painel ouve o aviso de que o disco não foi devolvido" "absent image_kept" "$(said 2 8) $(said 2 10)"
-contains "imagem em uso: o registro diz como tentar de novo" "$(cat "$S/agent.log")" "não saiu do disco"
+contains "imagem em uso: o registro diz como tentar de novo" "$(cat "$S/agent.log")" "is still in use. The agent will retry removal on each run"
 rm -f "$FAKE_DIR/waha_image_busy"
 fresh; printf 'update=false whatsapp=false\nupdate=false whatsapp=false\n' > "$FAKE_DIR/agent_replies"; agent >/dev/null
 check "passada seguinte, com a imagem livre: ela sai" test ! -e "$FAKE_DIR/waha_image"
@@ -255,5 +255,5 @@ fi
 backup="$(bash "$KIT/backup.sh" 2>/dev/null | tail -n 1)"
 contains "o backup leva a chave, dentro do .env" "$(cat "$backup/env")" "WAHA_API_KEY="
 equal "o backup não tem nada do volume de sessões" "" "$(find "$backup" -iname '*waha*' -o -iname '*session*')"
-contains "o backup.sh diz que o pareamento não entra" "$(bash "$KIT/backup.sh" --help)" "NÃO entram no backup"
+contains "o backup.sh diz que o pareamento não entra" "$(bash "$KIT/backup.sh" --help)" "are not backed up"
 finish

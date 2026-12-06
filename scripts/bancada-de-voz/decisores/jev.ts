@@ -32,7 +32,7 @@ export const VARIAVEL_DA_CHAVE = "JEV_API_KEY";
 export const URL_DO_JEV = "https://api.typesafe.ai/v1/systemone";
 export const MODELO_PEDIDO = "jev-latest";
 export const USD_POR_MILHAO_DE_ENTRADA = 0.042;
-export const FONTE_DO_PRECO = "docs.typesafe.ai/models (US$ 0,042 por milhão de tokens de entrada, saída grátis), conferido em 2026-11-15";
+export const FONTE_DO_PRECO = "docs.typesafe.ai/models (US$ 0.042 per million input tokens, free output), checked on 2026-11-15";
 const PRAZO_MS = 15_000;
 /**
  * A sobra fixa do pior caso, em tokens. Medido em 15/11/2026 (jev-1.14.0): o Jev cobra uns 250 a
@@ -96,13 +96,13 @@ async function pedir(url: string, chave: string, pedido: PedidoDoFiltro, orcamen
       signal: AbortSignal.timeout(PRAZO_MS),
     });
   } catch (erro) {
-    return falha((erro as Error).name === "TimeoutError" ? `sem resposta em ${PRAZO_MS} ms` : "falha de rede");
+    return falha((erro as Error).name === "TimeoutError" ? `no response within ${PRAZO_MS} ms` : "network error");
   }
   let texto: string;
   try {
     texto = await resposta.text();
   } catch {
-    return falha("falha de rede");
+    return falha("network error");
   }
   const ms = relogio.agora() - inicio;
   if (!resposta.ok) return falha(`HTTP ${resposta.status}`, ms);
@@ -110,14 +110,14 @@ async function pedir(url: string, chave: string, pedido: PedidoDoFiltro, orcamen
   try {
     json = JSON.parse(texto);
   } catch {
-    return falha("resposta que não é JSON", ms);
+    return falha("response is not JSON", ms);
   }
   const lido = Resposta.safeParse(json);
-  if (!lido.success) return falha(`resposta fora do esquema (${camposComProblema(lido.error.issues)})`, ms);
+  if (!lido.success) return falha(`response does not match the schema (${camposComProblema(lido.error.issues)})`, ms);
   reserva.fechar((lido.data.usage.input_tokens / 1e6) * USD_POR_MILHAO_DE_ENTRADA);
   modelos.add(lido.data.model);
   const faltando = Object.entries(pedido.perguntas).filter(([nome, q]) => lido.data.answers[nome]?.type !== q?.type).map(([nome]) => nome);
-  if (faltando.length > 0) return { pedido, ms, ok: false, motivo: `sem resposta do tipo pedido para ${faltando.join(", ")}` };
+  if (faltando.length > 0) return { pedido, ms, ok: false, motivo: `missing answer of the requested type for ${faltando.join(", ")}` };
   return { pedido, ms, ok: true, respostas: lido.data.answers };
 }
 
@@ -127,7 +127,7 @@ async function pedir(url: string, chave: string, pedido: PedidoDoFiltro, orcamen
  */
 export async function medirJev(itens: readonly ItemDoFiltro[], vocabulario: readonly string[], orcamento: Orcamento, opcoes: OpcoesDoJev = {}): Promise<string> {
   const chave = opcoes.chave ?? process.env[VARIAVEL_DA_CHAVE];
-  if (!chave) return `Jev: não medido (${VARIAVEL_DA_CHAVE} não definido).`;
+  if (!chave) return `Jev: not measured (${VARIAVEL_DA_CHAVE} is unset).`;
   const url = opcoes.url ?? URL_DO_JEV;
   const relogio = opcoes.relogio ?? relogioDoSistema;
   const semChave = (texto: string): string => texto.split(chave).join("***");
@@ -166,11 +166,11 @@ export async function medirJev(itens: readonly ItemDoFiltro[], vocabulario: read
   }
 
   const linhas = [
-    `Modelo pedido: ${MODELO_PEDIDO}; modelo que respondeu: ${[...modelos].join(", ") || "—"}. Preço: ${FONTE_DO_PRECO}.`,
-    `Gasto do Jev: US$ ${(orcamento.porServico().find(([s]) => s === "jev")?.[1] ?? 0).toFixed(6)}. ${AQUECIMENTO} pedidos de aquecimento, fora da tabela.`,
+    `Requested model: ${MODELO_PEDIDO}; responding model: ${[...modelos].join(", ") || "—"}. Pricing: ${FONTE_DO_PRECO}.`,
+    `Jev spend: US$ ${(orcamento.porServico().find(([s]) => s === "jev")?.[1] ?? 0).toFixed(6)}. ${AQUECIMENTO} warm-up requests excluded from the table.`,
     "",
     tabelaDoFiltro(resultado, semChave),
   ];
-  if (teto.bateu) linhas.push("", `Jev: ${orcamento.motivoDaParada()} antes de terminar.`);
+  if (teto.bateu) linhas.push("", `Jev: ${orcamento.motivoDaParada()} before completion.`);
   return linhas.join("\n");
 }

@@ -1,77 +1,79 @@
-# Doutrina de um arquivo por peça
+<a name="doutrina-de-um-arquivo-por-peça"></a>
 
-> Lei sobre **onde uma peça mora**: cada ferramenta, motor de voz, rotina e dicionário de tela
-> vive no próprio arquivo e é descoberto pela pasta. Não existe lista central que todo PR edita.
+# One file per component
 
-## O princípio-raiz
+Each tool, voice engine, routine, and interface dictionary lives in its own file. The system
+finds components by directory, so new contributions do not compete over a shared registry.
 
-A pergunta que decide a forma do repositório:
+<a name="o-princípio-raiz"></a>
 
-> **"Dois PRs que não têm nada a ver um com o outro editam o mesmo arquivo?"**
+## Design question
 
-Se sim, eles vão colidir, e a colisão vai cair no colo de quem chegou por último. Em projeto com
-muitos contribuidores, quem chega por último quase sempre é quem está de fora.
+Will two unrelated PRs edit the same file? If they do, the last contributor bears the cost of
+resolving the conflict. On a project with many contributors, that is often an outside contributor.
 
-## O erro que originou a regra
+<a name="o-erro-que-originou-a-regra"></a>
 
-No DeskcommCRM, peças novas se registravam em arquivos compartilhados: um dicionário único para
-todas as frases de tela, um retrato único do schema. Cada PR acrescentava linhas ao mesmo
-arquivo. O resultado medido foi colisão: PRs bons e independentes entravam em conflito entre
-si, e o contribuidor recebia um conflito que não tinha causado e não sabia resolver.
+## Why this rule exists
 
-O conflito não era de ideias. Era de endereço.
+DeskcommCRM registered new components in shared files, including one dictionary for all
+interface text and one schema snapshot. Independent changes collided on those files, leaving
+contributors with conflicts they had not caused and did not know how to resolve.
 
-## A régua
+<a name="a-régua"></a>
 
-| Peça | Mora em | Como é encontrada |
+## Component layout
+
+| Component | Location | Discovery |
 |---|---|---|
-| Ferramenta que o agente usa na chamada | Um arquivo em `packages/tools/src/tools/` | `loadTools()` lê a pasta |
-| Motor de voz | Um arquivo em `packages/voice-engine/src/engines/` | `loadEngines()` lê a pasta |
-| Voz do pipeline | Um arquivo em `packages/voice-engine/src/synthesizers/` | `loadSynthesizers()` lê a pasta |
-| Rotina pós-chamada | Um arquivo em `apps/routines/src/routines/` | O consumidor da fila lê a pasta |
-| Texto de tela | Um arquivo por funcionalidade e por idioma em `apps/panel/src/i18n/` | Carregado pela funcionalidade |
-| Mudança de banco | Um arquivo novo em `db/migrations/`, com carimbo de tempo | O executor aplica em ordem |
-| Nota de versão | Um fragmento por mudança em `.changes/` | O lançamento junta os fragmentos |
-| Cerca | Um arquivo em `fences/` | O Vitest roda a pasta |
+| Agent tool | One file in `packages/tools/src/tools/` | `loadTools()` reads the directory |
+| Voice engine | One file in `packages/voice-engine/src/engines/` | `loadEngines()` reads the directory |
+| Pipeline voice | One file in `packages/voice-engine/src/synthesizers/` | `loadSynthesizers()` reads the directory |
+| Post-call routine | One file in `apps/routines/src/routines/` | The queue consumer reads the directory |
+| Interface text | One file per feature and locale in `apps/panel/src/i18n/` | Each feature loads its dictionary |
+| Database change | One timestamped file in `db/migrations/` | The migration runner applies changes in order |
+| Release note | One file per change in `.changes/` | The release tool combines fragments |
+| Repository check | One file in `fences/` | Vitest runs the directory |
 
-Acrescentar uma peça é **criar um arquivo**. Se o seu PR precisa editar um segundo arquivo só
-para avisar o sistema de que o primeiro existe, a regra foi quebrada em algum lugar.
+Adding a component means adding its file. A registration-only edit in a second file is a sign
+that discovery has been broken somewhere.
 
-## Como aplicar
+<a name="como-aplicar"></a>
 
-1. **Peça nova, arquivo novo.** O nome do arquivo é o nome da peça.
-2. **A peça se descreve sozinha.** Nome, descrição e parâmetros estão no próprio arquivo, e não
-   numa tabela ao lado.
-3. **O teste da peça mora ao lado dela.**
-4. **Precisou de uma lista para exibir na tela?** Gere a lista a partir da descoberta. Não
-   escreva a lista à mão.
-5. **Dois arquivos nunca disputam o mesmo nome.** Para migrations, quem garante é o carimbo de
-   tempo. Para ferramentas e motores, o nome do arquivo.
+## Applying the rule
 
-## O que continua centralizado, de propósito
+1. Name the file after the component.
+2. Put its name, description, and parameters together in that file.
+3. Keep the component's test next to it.
+4. Generate lists for the panel from discovery.
+5. Keep names unique. Use timestamps for migrations and filenames for tools and engines.
 
-Nem tudo deve ser espalhado. Estas coisas têm um ponto único, e mudá-las é uma decisão, não um
-registro:
+<a name="o-que-continua-centralizado-de-propósito"></a>
 
-- **O vocabulário de eventos de chamada.** É fechado. Evento novo muda o contrato de quem lê a
-  linha do tempo.
-- **As interfaces `Tool` e `VoiceEngine`.** São o contrato entre as peças.
-- **A camada de acesso a dados.** Uma só, como diz a [doutrina de isolamento](isolamento.md).
+## Shared contracts
 
-A diferença: nesses arquivos a edição é rara e merece revisão atenta. Num arquivo-índice a
-edição é rotineira e não merece atenção nenhuma, e é por isso que ele colide.
+These shared files define contracts. Changes to them deserve review:
 
-## Verificação
+- The closed call event vocabulary. A new event changes the contract for timeline readers.
+- The `Tool` and `VoiceEngine` interfaces.
+- The [data access layer](isolamento.md).
 
-- Existe um teste que cria uma ferramenta nova na pasta e confere que ela é descoberta sem editar
-  outro arquivo. O mesmo vale para as rotinas.
-- A cerca de migrations reprova carimbo repetido ou fora do padrão.
-- Na revisão: um PR de ferramenta nova que toca arquivo fora da pasta da ferramenta precisa
-  explicar por quê.
+Shared contracts change when the system's behavior changes. An index file would require
+routine edits every time a component is added, causing avoidable conflicts.
 
-## Documentos relacionados
+<a name="verificação"></a>
 
-- [`um-caminho-de-schema.md`](um-caminho-de-schema.md): a mesma ideia aplicada ao banco.
-- [`cercas.md`](cercas.md): como a regra é cobrada.
-- Guias: [adicionar uma ferramenta](../guides/adicionar-uma-ferramenta.md) e
-  [adicionar um motor de voz](../guides/adicionar-um-motor-de-voz.md).
+## Verification
+
+- The tool discovery test creates a file and checks that it is discovered without another edit.
+  The same applies to routines.
+- The migration check rejects duplicate or malformed timestamps.
+- When a PR for a new tool changes files outside the tool directory, explain why in review.
+
+<a name="documentos-relacionados"></a>
+
+## Related documents
+
+- [One schema path](um-caminho-de-schema.md) applies the idea to database changes.
+- [Repository checks](cercas.md) explains how the project enforces the rule.
+- See [Adding a tool](../guides/adicionar-uma-ferramenta.md) and [Adding a voice engine](../guides/adicionar-um-motor-de-voz.md).

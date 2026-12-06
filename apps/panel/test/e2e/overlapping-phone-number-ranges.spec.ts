@@ -1,6 +1,6 @@
 import { expect, test, type Page, type Request } from "@playwright/test";
-import common from "../../src/i18n/pt-BR/common";
-import line from "../../src/i18n/pt-BR/line";
+import common from "../../src/i18n/en/common";
+import line from "../../src/i18n/en/line";
 import { signIn, unique } from "./session";
 
 // R8, fatia 10: a API recusa com `trunk_overlap_unconfirmed` a linha cuja faixa cruza a de outra
@@ -19,7 +19,7 @@ const OVERLAP = {
   },
 };
 
-test("faixa que cruza a de outra organização: a tela pergunta antes de salvar, Voltar não grava, e Salvar mesmo assim grava", async ({ page }) => {
+test("confirms an overlapping network range before saving and lets the user cancel", async ({ page }) => {
   const name = `Faixa ${unique()}`;
   const sent: Array<Record<string, unknown>> = [];
   await page.route("**/api/v1/trunks", async (route, request: Request) => {
@@ -34,7 +34,7 @@ test("faixa que cruza a de outra organização: a tela pergunta antes de salvar,
   await signIn(page);
   await page.goto("/line");
   const form = section(page, line.newLine);
-  await form.getByLabel(label(line.name)).fill(name);
+  await form.getByRole("textbox", { name: `${line.name} ${line.nameHint}`, exact: true }).fill(name);
   await form.getByLabel(label(line.host)).fill("192.0.2.77");
   await form.getByLabel(label(line.authMode)).selectOption({ label: line.authIp });
   await form.getByRole("button", { name: line.saveLine }).click();
@@ -68,7 +68,7 @@ test("faixa que cruza a de outra organização: a tela pergunta antes de salvar,
   expect((await page.request.delete(`/api/v1/trunks/${created?.id}`)).ok()).toBe(true);
 });
 
-test("T12: com a caixa aberta, mudar o endereço fecha a caixa, e salvar confere de novo, sem a confirmação da caixa anterior", async ({ page }) => {
+test("T12: changing the address dismisses the confirmation and the new range is checked on save", async ({ page }) => {
   const name = `Faixa ${unique()}`;
   const sent: Array<Record<string, unknown>> = [];
   await page.route("**/api/v1/trunks", async (route, request: Request) => {
@@ -82,7 +82,7 @@ test("T12: com a caixa aberta, mudar o endereço fecha a caixa, e salvar confere
   await signIn(page);
   await page.goto("/line");
   const form = section(page, line.newLine);
-  await form.getByLabel(label(line.name)).fill(name);
+  await form.getByRole("textbox", { name: `${line.name} ${line.nameHint}`, exact: true }).fill(name);
   await form.getByLabel(label(line.host)).fill("192.0.2.78");
   await form.getByLabel(label(line.authMode)).selectOption({ label: line.authIp });
   await form.getByRole("button", { name: line.saveLine }).click();
@@ -113,7 +113,7 @@ test("T12: com a caixa aberta, mudar o endereço fecha a caixa, e salvar confere
   expect((await page.request.delete(`/api/v1/trunks/${created?.id}`)).ok()).toBe(true);
 });
 
-test("acima do limite por minuto, a tela mostra o erro e não salva", async ({ page }) => {
+test("shows the per-minute limit error without saving", async ({ page }) => {
   const name = `Faixa ${unique()}`;
   await page.route("**/api/v1/trunks", async (route, request: Request) => {
     if (request.method() !== "POST") return route.continue();
@@ -127,7 +127,7 @@ test("acima do limite por minuto, a tela mostra o erro e não salva", async ({ p
   await signIn(page);
   await page.goto("/line");
   const form = section(page, line.newLine);
-  await form.getByLabel(label(line.name)).fill(name);
+  await form.getByRole("textbox", { name: `${line.name} ${line.nameHint}`, exact: true }).fill(name);
   await form.getByLabel(label(line.host)).fill("192.0.2.80");
   await form.getByLabel(label(line.authMode)).selectOption({ label: line.authIp });
   await form.getByRole("button", { name: line.saveLine }).click();

@@ -1,4 +1,4 @@
-// dono: @DeskLabs-OpenSource/maintainers
+// dono: @s-actom
 // motivo: a regra 8 do AGENTS.md diz que o que acontece numa chamada vira `call_events` com um tipo
 //   do vocabulário. O tipo só é validado dentro de `recordEvent`; um insert direto na tabela grava
 //   qualquer texto e a linha do tempo da chamada passa a ter evento que nenhuma tela conhece.

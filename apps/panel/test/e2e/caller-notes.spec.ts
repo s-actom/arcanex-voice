@@ -1,15 +1,15 @@
 import { randomInt } from "node:crypto";
 import { expect, test } from "@playwright/test";
-import agents from "../../src/i18n/pt-BR/agents";
-import common from "../../src/i18n/pt-BR/common";
-import timeline from "../../src/i18n/pt-BR/timeline";
+import agents from "../../src/i18n/en/agents";
+import common from "../../src/i18n/en/common";
+import timeline from "../../src/i18n/en/timeline";
 import { signIn, unique } from "./session";
 
 // A nota que o roteiro da simulada guarda quando o agente tem a ferramenta (apps/voice/src/demo-script.ts).
-const SCRIPTED_NOTE = "Prefere ser atendida às sextas de manhã.";
+const SCRIPTED_NOTE = "Prefers Friday morning appointments.";
 const phone = (): string => `(31) 9${String(randomInt(0, 100_000_000)).padStart(8, "0")}`;
 
-test("o agente com a nota marcada anota numa simulada, e a ligação seguinte do número mostra a nota marcada como simulada, com o link da primeira", async ({ page }) => {
+test("shows a simulated caller note with a link to the call where it was captured", async ({ page }) => {
   await signIn(page);
   const created = await page.request.post("/api/v1/agents", { data: { name: `Notas ${unique()}`, engine: "simulated" } });
   expect(created.status()).toBe(200);

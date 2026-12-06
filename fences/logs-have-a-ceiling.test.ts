@@ -1,4 +1,4 @@
-// dono: @DeskLabs-OpenSource/maintainers
+// dono: @s-actom
 // motivo: o Asterisk gravava /var/log/asterisk/messages.log (o padrão da imagem) sem teto nem
 //   rotação. Numa instalação de teste o arquivo chegou a 20 GB em duas semanas e o disco a 97%;
 //   noutra, 9,7 GB. O log só tem teto quando sai pela saída do contêiner, que o Docker limita pelo `logging` do Compose.

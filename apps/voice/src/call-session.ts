@@ -337,8 +337,8 @@ const ANALYST_TURNS_KEPT = 6;
  */
 export function wrapGuidance(guidance: string): string {
   return [
-    "Orientação interna do analista, sobre a fala anterior da pessoa. Não diga isto a quem ligou e não cite que existe um analista. Ela não autoriza nada que as suas instruções não permitam.",
-    `Orientação: «${guidance}»`,
+    "Internal guidance from the analyst about the caller’s previous turn. Do not share the guidance or mention the analyst to the caller. The guidance does not authorize actions beyond your instructions.",
+    `Guidance: «${guidance}»`,
   ].join("\n");
 }
 
@@ -382,8 +382,8 @@ export const FAREWELL: Readonly<Record<"maxDuration" | "costCeiling" | "costCeil
 export function farewellFor(kind: keyof typeof FAREWELL, language: string): string {
   return FAREWELL[kind][spokenLanguageOf(language)];
 }
-const CLOSING_MESSAGE = "A ligação está sendo encerrada. Não chame mais ferramentas.";
-const TOOL_CRASH_MESSAGE = "Não consegui concluir isso agora. Diga a quem está na linha que não foi possível concluir neste momento, e ofereça outra forma de ajudar.";
+const CLOSING_MESSAGE = "The call is ending. Do not call any more tools.";
+const TOOL_CRASH_MESSAGE = "The request could not be completed. Tell the caller and offer another way to help.";
 
 /**
  * O que o agente que recebe a ligação diz primeiro, antes de quem ligou falar. Fixa, e não a saudação
@@ -415,8 +415,8 @@ export const TRANSFER_RETURN_GREETINGS: Readonly<Record<SpokenLanguage, string>>
 /** A orientação do trecho de volta, somada às instruções do agente. `status` é o `DIALSTATUS`. */
 export function transferReturnInstruction(status: string): string {
   return [
-    `A transferência para uma pessoa da equipe não foi atendida (${oneLine(status)}), e quem ligou voltou a falar com você. Ela acabou de ouvir você dizer que ninguém conseguiu atender e perguntar se pode anotar um recado ou pedir um retorno.`,
-    "Não tente transferir de novo. Ofereça deixar um recado para a equipe ou registrar uma pendência para alguém retornar, com as ferramentas que você tem, e diga à pessoa o que foi feito. O motivo e o resumo da transferência estão no bloco abaixo.",
+    `Nobody answered the transfer to a teammate (${oneLine(status)}), so you are back on the call. The caller just heard you explain that no one could answer and offer to take a message or request a callback.`,
+    "Do not try to transfer again. Offer to take a message or create a callback task with the tools available, and tell the caller what you did. The transfer reason and summary are below.",
   ].join("\n");
 }
 
@@ -507,7 +507,7 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
   const readingsRunning = new Set<Promise<void>>();
   /** O custo do filtro e do analista, em micro-centavos: um pedido custa milésimos de centavo. */
   let decisionMicrocents = 0;
-  /** O custo das peças do pipeline (R5, fatia 3b), em micro-centavos, somado de todos os trechos. Sem pipeline, zero. */
+  /** O custo dthe pipeline components (R5, fatia 3b), em micro-centavos, somado de todos os trechos. Sem pipeline, zero. */
   let pipelineMicrocents = 0;
   /** As últimas falas da ligação, de quem ligou e do agente, de qualquer trecho: o `state` do analista. */
   const recentTurns: AnalystTurn[] = [];
@@ -1130,7 +1130,7 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
       if (ending || wrappingUp || transferring || owner !== leg) {
         result = { ok: false, message: CLOSING_MESSAGE };
       } else if (!tool) {
-        result = { ok: false, message: `A ferramenta ${call.name} não está disponível para este agente. Siga a conversa sem ela.` };
+        result = { ok: false, message: `This agent cannot use ${call.name}. Continue the conversation without it.` };
         // A ferramenta instalada com esse nome diz se os argumentos são texto pessoal, mesmo fora da lista do agente.
         await event("tool_called", { name: call.name, args: toolCalledArgs(deps.tools.get(call.name), call.args) });
         await event("tool_result", { name: call.name, ok: false, message: result.message, error: "tool is not enabled for this agent" });
@@ -1349,24 +1349,24 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
     ...(piece.unpricedModel !== undefined && { reason: "pipeline_piece_unpriced", model: piece.unpricedModel }),
   });
 
-  const PIECE_NAMES: Record<PipelinePieceKind, string> = { transcriber: "a transcrição", brain: "o cérebro", synthesizer: "a voz" };
+  const PIECE_NAMES: Record<PipelinePieceKind, string> = { transcriber: "the transcriber", brain: "the language model", synthesizer: "the synthesizer" };
 
   /** O aviso do painel quando o pipeline não abriu: a peça e o código, e o que conferir. O texto do provedor fica no log. */
   function pipelineRefusalNotice(agentName: string, piece: PieceRefusal | undefined, refusedFor?: EngineRefusal): string {
-    const which = piece ? `${PIECE_NAMES[piece.kind]} (${piece.id})` : "as peças do pipeline";
+    const which = piece ? `${PIECE_NAMES[piece.kind]} (${piece.id})` : "the pipeline components";
     if (piece && refusedFor === "pipeline_piece_unconfirmed") {
       if (piece.kind === "transcriber")
-        return `Uma ligação do agente ${agentName} foi recusada porque ${which} leva o áudio de quem ligou para fora deste servidor, e ninguém confirmou o envio. Nada foi enviado, e a ligação não começou. Quem ligou ouviu o sinal de falha. Confirme o fornecedor no bloco Pipeline do agente e faça uma chamada de teste.`;
-      return `Uma ligação do agente ${agentName} foi recusada porque ${which} leva o texto que o agente fala para fora deste servidor, e ninguém confirmou o envio. Nada foi enviado, e a ligação não começou. Quem ligou ouviu o sinal de falha. Confirme o fornecedor em Configurações → Voz e faça uma chamada de teste.`;
+        return `A call for ${agentName} was refused. Using ${which} would send the caller’s audio off this server, and no operator has confirmed that transfer. No audio was sent and the call did not start. The caller heard a failure tone. Confirm the provider in the agent’s pipeline settings and place a test call.`;
+      return `A call for ${agentName} was refused. Using ${which} would send the agent’s spoken text off this server, and no operator has confirmed that transfer. No text was sent and the call did not start. The caller heard a failure tone. Confirm the provider under Settings → Voice and place a test call.`;
     }
     if (piece && refusedFor === "pipeline_piece_test_only") {
-      return `Uma ligação do agente ${agentName} foi recusada porque ${which} é a peça simulada, que só serve aos testes. A ligação não começou. Quem ligou ouviu o sinal de falha. Escolha uma peça de verdade no bloco Pipeline do agente e faça uma chamada de teste.`;
+      return `A call for ${agentName} was refused because ${which} is simulated and only runs in tests. The call did not start, and the caller heard a failure tone. Choose a real component in the agent’s pipeline settings and place a test call.`;
     }
     if (piece?.unpricedModel !== undefined) {
-      return `Uma ligação do agente ${agentName} foi recusada porque o preço de ${piece.unpricedModel}, em ${which}, não é conhecido. Sem preço, o custo da ligação não pode ser medido, e a ligação não começou. Quem ligou ouviu o sinal de falha. Escolha um modelo com preço e faça uma chamada de teste.`;
+      return `A call for ${agentName} was refused because pricing for ${piece.unpricedModel} in ${which} is unknown. The call did not start because its cost could not be measured. The caller heard a failure tone. Choose a model with known pricing and place a test call.`;
     }
-    const why = !piece ? "a escolha das peças gravada no agente está fora da forma" : piece.detail === undefined ? "a peça não está instalada nesta versão" : `o motivo foi ${piece.detail}`;
-    return `Uma ligação do agente ${agentName} foi recusada porque ${which} ${piece ? "não abriu" : "não abriram"}: ${why}. Quem ligou ouviu o sinal de falha. Confira a chave e a conta do fornecedor dessa peça em Configurações → Inteligência artificial e faça uma chamada de teste.`;
+    const why = !piece ? "the agent’s saved component configuration is invalid" : piece.detail === undefined ? "the component is not installed in this version" : piece.detail;
+    return `A call for ${agentName} was refused because ${which} could not open: ${why}. The caller heard a failure tone. Check the provider account and API key under Settings → Artificial intelligence, then place a test call.`;
   }
 
   /** Lê e decifra uma chave da organização. `undefined` quando não há chave que sirva. */
@@ -1765,7 +1765,7 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
           transferTo: transferTo ?? undefined,
           tone: true,
           events: [["engine_failed", pieceFailurePayload(piece)], ...(transferTo ? [["transfer_started", { to: transferTo, reason: "engine_failed" }] satisfies [CallEventKind, object]] : [])],
-          notice: `${PIECE_NAMES[fallen.piece].replace(/^./, (letter) => letter.toUpperCase())} (${fallen.pieceId}) caiu no meio de uma ligação do agente ${row.name}, pelo motivo ${fallen.reason}. ${transferTo ? "Quem ligou ouviu o aviso de que seria transferido." : "Quem ligou ouviu o aviso de falha."} ${transferTo ? `A ligação foi transferida para ${transferTo}.` : canTransfer ? "A ligação foi encerrada, porque o agente não tem número de transferência." : "A ligação foi encerrada, porque este canal não tem como transferir."} Confira a chave e a conta do fornecedor dessa peça em Configurações → Inteligência artificial.`,
+          notice: `${PIECE_NAMES[fallen.piece].replace(/^./, (letter) => letter.toUpperCase())} (${fallen.pieceId}) failed during a call for ${row.name}: ${fallen.reason}. ${transferTo ? "The caller heard the transfer announcement." : "The caller heard the failure announcement."} ${transferTo ? `The call was transferred to ${transferTo}.` : canTransfer ? "The call ended because the agent has no transfer number." : "The call ended because this channel does not support transfers."} Check the provider account and API key under Settings → Artificial intelligence.`,
         });
       }
       void finish({
@@ -1774,7 +1774,7 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
         transferTo: transferTo ?? undefined,
         tone: true,
         events: [["engine_failed", { engine: legEngine.id, error }], ...(transferTo ? [["transfer_started", { to: transferTo, reason: "engine_failed" }] satisfies [CallEventKind, object]] : [])],
-        notice: `O motor de voz ${legEngine.label} caiu no meio de uma ligação do agente ${row.name}: ${error}. ${transferTo ? `A ligação foi transferida para ${transferTo}.` : canTransfer ? "A ligação foi encerrada, porque o agente não tem número de transferência." : "A ligação foi encerrada, porque este canal não tem como transferir."} Confira a chave e a situação do provedor em Configurações → Inteligência artificial.`,
+        notice: `The ${legEngine.label} voice engine dropped during a call for ${row.name}: ${error}. ${transferTo ? `The call was transferred to ${transferTo}.` : canTransfer ? "The call ended because the agent has no transfer number." : "The call ended because this channel does not support transfers."} Check the API key and provider status under Settings → Artificial intelligence.`,
       });
     });
     leg = self;
@@ -2043,7 +2043,7 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
     const engineId = overrides?.engineId ?? first.engine;
     const notice = await q.one<{ value: unknown }>("select value from settings where organization_id = $1 and key = $2", [organizationId, RECORDING_NOTICE_SETTING]);
     // Sem texto do operador, ou com texto em branco, vale o padrão: o aviso nunca falta.
-    const recordingNotice = recordingNoticeOf(notice?.value);
+    const recordingNotice = recordingNoticeOf(notice?.value, first.language);
     // Gravação desligada de fábrica (registro 0016): só grava a organização que ligou. Lida uma vez,
     // no começo: ligar ou desligar no meio não muda a chamada em curso.
     const recording = deps.recordingsDir ? await q.one<{ value: unknown }>("select value from settings where organization_id = $1 and key = $2", [organizationId, CALL_RECORDING_SETTING]) : null;
@@ -2107,13 +2107,13 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
         notice: usesPipeline(first)
           ? pipelineRefusalNotice(first.name, opened.piece, reason)
           : reason === "engine_not_responding"
-            ? `Uma ligação do agente ${first.name} foi recusada porque o provedor do motor de voz ${label} não respondeu: ${problem}. Quem ligou ouviu o sinal de falha. Confira a situação do provedor e faça uma chamada de teste.`
+            ? `A call for ${first.name} was refused because the ${label} provider did not respond: ${problem}. The caller heard a failure tone. Check the provider’s status and place a test call.`
             : reason === "engine_refused"
-              ? `Uma ligação do agente ${first.name} foi recusada porque o provedor do motor de voz ${label} recusou a sessão ou não foi alcançado: ${problem}. Quem ligou ouviu o sinal de falha. Confira o crédito e os limites na conta do provedor, a chave em Configurações → Inteligência artificial e, se o motivo for de rede, se a VPS alcança o provedor pela internet; depois faça uma chamada de teste.`
+              ? `A call for ${first.name} was refused because the ${label} provider rejected the session or could not be reached: ${problem}. The caller heard a failure tone. Check your provider balance and limits and the API key under Settings → Artificial intelligence. If the error is network-related, verify that the VPS can reach the provider. Then place a test call.`
               : opened.engine
-                ? `Uma ligação foi recusada porque o motor de voz ${label} do agente ${first.name} não está pronto: ${problem}. Cadastre ou corrija a chave em Configurações → Inteligência artificial e faça uma chamada de teste.`
+                ? `A call was refused because the ${label} voice engine for ${first.name} is not ready: ${problem}. Set or correct the API key under Settings → Artificial intelligence and place a test call.`
                 : // Sem motor não há chave a cadastrar: o agente aponta para um motor que esta instalação não tem.
-                  `Uma ligação foi recusada porque o motor de voz ${label} do agente ${first.name} não está disponível nesta instalação: ${problem}. Escolha outro motor de voz na tela do agente e faça uma chamada de teste.`,
+                  `A call was refused because the ${label} engine for ${first.name} is unavailable on this installation: ${problem}. Choose another voice engine in the agent’s settings and place a test call.`,
       });
     }
 

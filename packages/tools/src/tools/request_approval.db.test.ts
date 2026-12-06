@@ -44,7 +44,7 @@ describe("request_approval", () => {
     const result = await runTool(requestApproval, args, ctx);
 
     expect(result).toMatchObject({ ok: true, data: { outcome: "approved", decision: "approved" } });
-    expect(result.message).toMatch(/APROVOU/);
+    expect(result.message).toMatch(/approver said yes/);
     expect(ctx.waits).toEqual([{ approvalId: expect.any(String), timeoutMs: 45_000 }]);
     // Confirmada no banco enquanto a ferramenta ainda esperava: é o que deixa o painel decidir.
     expect(seenWhileWaiting).toEqual({
@@ -75,8 +75,8 @@ describe("request_approval", () => {
     const ctx = await createFixture(app, "approval denied", { onWait: humanDecides("denied") });
     const result = await runTool(requestApproval, args, ctx);
     expect(result).toMatchObject({ ok: true, data: { outcome: "denied", decision: "denied" } });
-    expect(result.message).toMatch(/NEGOU/);
-    expect(result.message).toMatch(/NÃO prossiga/);
+    expect(result.message).toMatch(/approver declined/);
+    expect(result.message).toMatch(/Do not proceed/);
   });
 
   it("o modelo não escolhe o que vale sem resposta: default_on_timeout no argumento é ignorado e o pedido expira como negado", async () => {
@@ -84,9 +84,9 @@ describe("request_approval", () => {
     const result = await runTool(requestApproval, { ...args, default_on_timeout: "approved" }, ctx);
 
     expect(result).toMatchObject({ ok: true, data: { outcome: "expired", decision: "denied" } });
-    expect(result.message).toMatch(/Ninguém respondeu no prazo/);
-    expect(result.message).toMatch(/tratar como NEGADO/);
-    expect(result.message).toMatch(/NÃO prossiga/);
+    expect(result.message).toMatch(/No one responded in time/);
+    expect(result.message).toMatch(/configured default is denial/);
+    expect(result.message).toMatch(/Do not proceed/);
     const approvalId = ctx.waits[0]?.approvalId ?? "";
     expect(await approvalRow(approvalId)).toMatchObject({ status: "expired", default_on_timeout: "denied", decided_at: new Date(t0.getTime() + 45_000) });
     expect((await eventsOf(app, ctx.callId)).at(-2)?.payload).toEqual({ approvalId, outcome: "expired", decision: "denied" });
@@ -98,8 +98,8 @@ describe("request_approval", () => {
     const result = await runTool(requestApproval, args, ctx);
 
     expect(result).toMatchObject({ ok: true, data: { outcome: "expired", decision: "approved" } });
-    expect(result.message).toMatch(/tratar como APROVADO/);
-    expect(result.message).toMatch(/Prossiga/);
+    expect(result.message).toMatch(/configured default is approval/);
+    expect(result.message).toMatch(/proceed/);
     expect(await approvalRow(ctx.waits[0]?.approvalId ?? "")).toMatchObject({ status: "expired", default_on_timeout: "approved" });
   });
 
@@ -167,7 +167,7 @@ describe("request_approval", () => {
     }
     const refused = await runTool(requestApproval, args, ctx);
     expect(refused.ok).toBe(false);
-    expect(refused.message).toContain(`limite de ${MAX_REQUEST_APPROVAL_PER_CALL} chamadas a request_approval`);
+    expect(refused.message).toContain(`limit of ${MAX_REQUEST_APPROVAL_PER_CALL} uses of request_approval`);
     expect(ctx.waits).toHaveLength(MAX_REQUEST_APPROVAL_PER_CALL);
     const asked = await withSystem(app, (q) => q.one<{ count: string }>("select count(*) as count from approvals where call_id = $1", [ctx.callId]));
     expect(Number(asked?.count)).toBe(MAX_REQUEST_APPROVAL_PER_CALL);

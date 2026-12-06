@@ -544,7 +544,7 @@ const engine: VoiceEngine = {
       label: "OpenAI Realtime",
       emitter,
       onMessage,
-      onClosed: (detail) => sessionFailed(new Error(`OpenAI Realtime: a conexão fechou antes de confirmar a sessão (${detail})`)),
+      onClosed: (detail) => sessionFailed(new Error(`OpenAI Realtime: the connection closed before the session was confirmed (${detail})`)),
       timeout: options,
     });
 

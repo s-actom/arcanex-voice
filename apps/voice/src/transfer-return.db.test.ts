@@ -85,7 +85,7 @@ async function asteriskRecordsReturn(organizationId: string, callId: string, sta
 
 const count = (kinds: string[], kind: string): number => kinds.filter((each) => each === kind).length;
 const tasksOfKind = async (organizationId: string, kind: string) => (await tasksOf(app, organizationId)).filter((task) => task.kind === kind);
-const unansweredNotices = async (organizationId: string) => (await notificationsOf(app, organizationId)).filter((notice) => notice.body.includes("retorne a ligação"));
+const unansweredNotices = async (organizationId: string) => (await notificationsOf(app, organizationId)).filter((notice) => notice.body.includes("Call them back"));
 
 describe("transferência com volta para o agente", { timeout: 120_000 }, () => {
   it("durante a discagem: motor fechado, sem call_ended nem tarefas, e o áudio de quem ligou não vai a lugar nenhum", async () => {
@@ -130,13 +130,13 @@ describe("transferência com volta para o agente", { timeout: 120_000 }, () => {
     const back = manual.configs[1];
     expect(back?.greeting).toBe(TRANSFER_RETURN_GREETINGS["pt-BR"]);
     expect(back?.tools.map((tool) => tool.name)).toEqual(["notify_human"]);
-    expect(back?.instructions).toContain("não foi atendida (NOANSWER)");
-    expect(back?.instructions).toContain("Não tente transferir de novo");
+    expect(back?.instructions).toContain("Nobody answered the transfer to a teammate (NOANSWER)");
+    expect(back?.instructions).toContain("Do not try to transfer again");
     expect(back?.instructions).toContain(PEDIDO.reason);
     expect(back?.instructions).toContain(PEDIDO.summary);
     expect(manual.configs[0]?.tools.map((tool) => tool.name)).toContain("transfer_to_human");
 
-    // O agente deixa o recado: alguém ficou com o próximo passo, e o aviso "retorne a ligação" não sai.
+    // O agente deixa o recado: alguém ficou com o próximo passo, e o aviso "Call them back" não sai.
     manual.emitOn(1, "toolCall", { id: "t-notify", name: "notify_human", args: { message: "Ligar de volta para a segunda via do boleto.", urgency: "normal" } });
     await waitFor(() => manual.toolResults.some((each) => each.id === "t-notify"), "the notice to be sent");
     transport.callerHangup();
@@ -163,8 +163,8 @@ describe("transferência com volta para o agente", { timeout: 120_000 }, () => {
 
     const notices = await unansweredNotices(organizationId);
     expect(notices).toHaveLength(1);
-    expect(notices[0]?.body).toContain("Ninguém atendeu a transferência para +5531988887777 (BUSY).");
-    expect(notices[0]?.body).toContain("voltou para o agente");
+    expect(notices[0]?.body).toContain("No one answered the transfer to +5531988887777 (BUSY).");
+    expect(notices[0]?.body).toContain("returned to the agent");
     expect(notices[0]?.body).toContain(PEDIDO.reason);
     // O motivo é o do fim do trecho de volta: a ligação não acabou na transferência.
     expect(await callOf(app, callId)).toMatchObject({ status: "completed", end_reason: "caller_hangup" });

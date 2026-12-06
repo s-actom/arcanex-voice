@@ -1,4 +1,4 @@
-// dono: @DeskLabs-OpenSource/maintainers
+// dono: @s-actom
 // motivo: o Codex descobre a skill pelo `agents/openai.yaml` dela (nome na tela, frase curta,
 //   pedido de exemplo e se pode carregá-la sozinho). Skill nova que nasce sem o arquivo some para
 //   quem usa o Codex, e nada mais no repositório avisa.

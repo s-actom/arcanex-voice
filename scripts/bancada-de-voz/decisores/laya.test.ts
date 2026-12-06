@@ -42,10 +42,10 @@ describe("medirLaya", () => {
     // fundo-13 é rádio; 0,9 de "é de quem liga" é erro, e o terminou-13 é pausa: 0,9 de "terminou" é erro.
     expect(tabela).toContain("| 1 | fundo | 1 | 0/1 (0%) | 0/1 (0%) |");
     expect(tabela).toContain("| 1 | terminou | 1 | 0/1 (0%) | 0/1 (0%) |");
-    expect(tabela).toContain("Núcleos ocupados: 1 chamada(s): 1.00");
+    expect(tabela).toContain("CPU cores used: 1 concurrent call(s): 1.00");
   });
 
-  it("resposta fora do esquema, ou erro do ajudante num pedido, conta como falha", async () => {
+  it("counts invalid responses and helper errors as failures", async () => {
     const tabela = await medirLaya(itens.slice(0, 1), vocabulario, async () =>
       JSON.stringify({
         versao: "0",
@@ -55,8 +55,8 @@ describe("medirLaya", () => {
         por_concorrencia: { "1": { nucleos_ocupados: 1, resultados: [{ i: 0, ms: 10, erro: "RuntimeError" }, { i: 1, ms: 10, respostas: { leitura: { type: "noul", noul: 0.5 } } }] } },
       }),
     );
-    expect(tabela).toContain("1× erro do Laya (RuntimeError)");
-    expect(tabela).toContain("1× sem resposta do tipo pedido para leitura");
+    expect(tabela).toContain("1× Laya error (RuntimeError)");
+    expect(tabela).toContain("1× missing answer of the requested type for leitura");
   });
 
   it("sem BANCADA_LAYA_URL nem BANCADA_PYTHON não mede", async () => {
@@ -64,7 +64,7 @@ describe("medirLaya", () => {
     delete process.env.BANCADA_PYTHON;
     delete process.env.BANCADA_LAYA_URL;
     try {
-      expect(await medirLaya(itens, vocabulario)).toBe("Laya: não medido (nem BANCADA_LAYA_URL nem BANCADA_PYTHON definido).");
+      expect(await medirLaya(itens, vocabulario)).toBe("Laya: not measured (set BANCADA_LAYA_URL or BANCADA_PYTHON).");
     } finally {
       if (anterior.python !== undefined) process.env.BANCADA_PYTHON = anterior.python;
       if (anterior.url !== undefined) process.env.BANCADA_LAYA_URL = anterior.url;
@@ -97,17 +97,17 @@ describe("medirLaya contra o serviço (fatia 8a)", () => {
     // 3 de aquecimento, depois 1 linha e 3 linhas, cada uma com todos os pedidos.
     expect(decididos).toHaveLength(3 + pedidos.length * (1 + 3));
     expect(decididos.slice(3, 3 + pedidos.length).map((c) => corpoDoPedido({ estado: c.state, perguntas: c.questions } as never))).toEqual(pedidos.map((p) => corpoDoPedido(p)));
-    expect(tabela).toContain("Modelo: convaiinnovations/laya/multilingual@e333cb7 (serviço em http://laya.teste:8000), pacote laya 0.4.31");
-    expect(tabela).toContain("Carregamento: antes da medida, quando o serviço subiu.");
-    expect(tabela).toContain("Memória máxima do processo: 2300 MB");
+    expect(tabela).toContain("Model: convaiinnovations/laya/multilingual@e333cb7 (service at http://laya.teste:8000), laya package 0.4.31");
+    expect(tabela).toContain("Model load: before measurement, at service startup.");
+    expect(tabela).toContain("Peak process memory: 2300 MB");
     expect(tabela).toContain("| 1 | leitura | 1 | 1/1 (100%) | 1/1 (100%) |");
-    expect(tabela).toMatch(/Núcleos ocupados: 1 chamada\(s\): \d+\.\d\d; 3 chamada\(s\): \d+\.\d\d/);
+    expect(tabela).toMatch(/CPU cores used: 1 concurrent call\(s\): \d+\.\d\d; 3 concurrent call\(s\): \d+\.\d\d/);
   });
 
   it("o serviço ocupado ou fora da forma conta como falha do pedido, com o status", async () => {
     const { buscar } = servicoFalso(() => Response.json({ error: "busy" }, { status: 503 }));
     const tabela = await medirLaya(itens.slice(0, 1), vocabulario, executarPorHttp("http://laya.teste:8000", buscar));
-    expect(tabela).toContain("erro do Laya (HTTP 503 busy)");
+    expect(tabela).toContain("Laya error (HTTP 503 busy)");
   });
 
   it("serviço que não responde ao /health para a medida, em vez de medir nada", async () => {

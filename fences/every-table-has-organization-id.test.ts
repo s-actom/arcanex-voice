@@ -1,4 +1,4 @@
-// dono: @DeskLabs-OpenSource/maintainers
+// dono: @s-actom
 // motivo: no Deskcomm o isolamento entre empresas foi furado por tabelas que nasceram sem a coluna
 //   de empresa e por caminhos que esqueciam o filtro. Aqui a coluna existe desde a primeira migration.
 // revisar em: 2027-05-10

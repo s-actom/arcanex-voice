@@ -36,13 +36,13 @@ export async function noticeUnansweredTransfer(
   );
   const lines = [
     dialStatus === CALLER_HANGUP
-      ? `Quem ligou desligou antes de a transferência para ${call.transferTo} completar.`
-      : `Ninguém atendeu a transferência para ${call.transferTo} (${dialStatus}).`,
+      ? `The caller hung up before the transfer to ${call.transferTo} completed.`
+      : `No one answered the transfer to ${call.transferTo} (${dialStatus}).`,
   ];
-  if (returned) lines.push("A ligação voltou para o agente, e ele não deixou recado nem pendência.");
-  if (briefing?.from_e164) lines.push(`Quem ligou: ${briefing.from_e164}.`);
-  if (briefing?.reason) lines.push(`Motivo: ${briefing.reason}`);
-  if (briefing?.summary) lines.push(`O que já foi combinado: ${briefing.summary}`);
-  lines.push("A pessoa ficou sem resposta: retorne a ligação.");
+  if (returned) lines.push("The call returned to the agent, which left no message or follow-up task.");
+  if (briefing?.from_e164) lines.push(`Caller: ${briefing.from_e164}.`);
+  if (briefing?.reason) lines.push(`Reason: ${briefing.reason}`);
+  if (briefing?.summary) lines.push(`What was agreed: ${briefing.summary}`);
+  lines.push("The caller is still waiting for an answer. Call them back.");
   await panelNotice(q, clock, call.callId, lines.join("\n"));
 }

@@ -1,6 +1,4 @@
-import type { TalkDictionary } from "../pt-BR/talk";
-
-const talk: TalkDictionary = {
+const talk = {
   back: "Calls",
   title: "Talk to the agent",
   lead: "Have a voice conversation with one of your agents, right from the browser. The conversation goes into the history like any other call.",
@@ -55,7 +53,7 @@ const talk: TalkDictionary = {
     spend_cap_reached: "This organization reached its spending cap for the month. Whoever manages the installation can change the cap.",
     voice_unavailable: "The voice service did not answer. See in the health indicator, in the menu, what is stopped, and call again.",
     voice_unreachable:
-      "The panel opened, but it could not reach the voice service at this same address. If you run your own proxy in front of DeskVoice, it must pass persistent connections (WebSocket) through to DeskVoice. On the server, run bash install/healthcheck.sh and read the \"Entrada única\" line.",
+      "The panel opened, but it could not reach the voice service at this same address. If you run your own proxy in front of Arcanex Voice, it must pass persistent connections (WebSocket) through to Arcanex Voice. On the server, run bash install/healthcheck.sh and read the \"Web entry point\" line.",
     connection_lost: "The connection to the voice service dropped. Check your internet and call again.",
     session_expired: "The time to start the call ran out. Call again.",
   },
@@ -67,3 +65,4 @@ const talk: TalkDictionary = {
 };
 
 export default talk;
+export type TalkDictionary = typeof talk;

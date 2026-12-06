@@ -1,8 +1,8 @@
-# Áreas em que um erro custa caro para quem já instalou. Mudança aqui pede revisão de mantenedor.
-# O resto do repositório não tem dono fixo de propósito: qualquer pessoa com permissão revisa.
+# Require a maintainer review for these paths.
+# Other paths can be reviewed by repository collaborators with write access.
 
-/.github/                         @DeskLabs-OpenSource/maintainers
-/db/migrations/                   @DeskLabs-OpenSource/maintainers
-/install/                         @DeskLabs-OpenSource/maintainers
-/packages/core/src/with-org.ts    @DeskLabs-OpenSource/maintainers
-/SECURITY.md                      @DeskLabs-OpenSource/maintainers
+/.github/                         @s-actom
+/db/migrations/                   @s-actom
+/install/                         @s-actom
+/packages/core/src/with-org.ts    @s-actom
+/SECURITY.md                      @s-actom

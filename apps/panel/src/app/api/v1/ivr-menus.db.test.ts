@@ -307,11 +307,19 @@ describe("T11: o que está em uso não some", () => {
   });
 });
 
-describe("o editor do menu", () => {
-  it("muda as configurações sem tocar nas teclas, e o operador só lê", async () => {
-    const menu = await newMenu("Configurações");
+describe("the IVR menu editor", () => {
+  it("defaults new menus to English and preserves language and settings on a partial update", async () => {
+    const menu = await newMenu("Language settings");
+    expect((await call(getMenu, { cookie: owner, params: { id: menu } })).data).toMatchObject({ language: "en" });
+    await call(patchMenu, { method: "PATCH", cookie: owner, params: { id: menu }, body: { timeoutMs: 8000, maxAttempts: 2, onNoChoice: "hangup", language: "pt-BR" } });
+    const renamed = await call(patchMenu, { method: "PATCH", cookie: owner, params: { id: menu }, body: { name: "Renamed menu" } });
+    expect(renamed.data).toMatchObject({ name: "Renamed menu", timeoutMs: 8000, maxAttempts: 2, onNoChoice: "hangup", language: "pt-BR" });
+  });
+
+  it("updates settings without changing the keys and gives operators read-only access", async () => {
+    const menu = await newMenu("Settings");
     const patched = await call(patchMenu, { method: "PATCH", cookie: owner, params: { id: menu }, body: { timeoutMs: 8000, maxAttempts: 2, onNoChoice: "hangup", language: "es" } });
-    expect(patched.data).toMatchObject({ name: "Configurações", timeoutMs: 8000, maxAttempts: 2, onNoChoice: "hangup", language: "es", options: [expect.objectContaining({ digit: "9" })] });
+    expect(patched.data).toMatchObject({ name: "Settings", timeoutMs: 8000, maxAttempts: 2, onNoChoice: "hangup", language: "es", options: [expect.objectContaining({ digit: "9" })] });
     const outOfRange = await call(patchMenu, { method: "PATCH", cookie: owner, params: { id: menu }, body: { timeoutMs: 500 } });
     expect([outOfRange.status, outOfRange.code]).toEqual([400, "validation_error"]);
     const attempts = [

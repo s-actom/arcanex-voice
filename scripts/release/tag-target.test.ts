@@ -130,7 +130,7 @@ describe("decideTag", { timeout: 20_000 }, () => {
     const release = commit("chore(release): 0.2.0 (#15)");
     git("tag", "v0.2.0", release);
 
-    expect(decide(root, release, { [release]: ["release/0.2.0"] })).toEqual({ action: "skip", reason: "v0.2.0 já existe: nada a marcar." });
+    expect(decide(root, release, { [release]: ["release/0.2.0"] })).toEqual({ action: "skip", reason: "Tag v0.2.0 already exists." });
   });
 
   it("recusa o commit que trouxe a versão e apagou fragmentos fora de um PR release/<versão>", () => {
@@ -141,7 +141,7 @@ describe("decideTag", { timeout: 20_000 }, () => {
     expect(decide(root, release, { [release]: ["feature/qualquer"] })).toMatchObject({ action: "refuse" });
     expect(decide(root, release, { [release]: ["release/0.3.0"] })).toMatchObject({ action: "refuse" });
     expect(decide(root, release)).toMatchObject({ action: "refuse" });
-    expect(decide(root, release, { [release]: ["feature/qualquer"] })).toMatchObject({ reason: expect.stringContaining(`reverta o commit ${release}`) as string });
+    expect(decide(root, release, { [release]: ["feature/qualquer"] })).toMatchObject({ reason: expect.stringContaining(`revert commit ${release}`) as string });
   });
 
   it("depois de reverter o corte feito à mão, a decisão volta a ser não marcar nada", () => {

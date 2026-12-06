@@ -129,11 +129,11 @@ const ms = (bytes: number): number => (bytes / 2 / SAMPLE_RATE) * 1000;
 
 /** O aviso no painel: é por ele que o recado chega a alguém sem que procurem em Chamadas. */
 function noticeOf(outcome: Pick<VoicemailOutcome, "status" | "left" | "recordedSeconds">, from: string | null, to: string | null): string {
-  const caller = from ?? "um número oculto";
+  const caller = from ?? "a hidden number";
   const line = to ?? "a linha";
-  if (outcome.status === "failed") return `A caixa postal atendeu uma ligação de ${caller} para ${line}, mas o recado não pôde ser gravado. Confira o espaço em disco do servidor.`;
-  if (!outcome.left) return `A caixa postal atendeu uma ligação de ${caller} para ${line}, e quem ligou não deixou recado.`;
-  return `Recado novo de ${caller} para ${line}, com ${Math.round(outcome.recordedSeconds)} s. Ouça em Chamadas.`;
+  if (outcome.status === "failed") return `Voicemail answered a call from ${caller} to ${line} but could not record the message. Check the server’s free disk space.`;
+  if (!outcome.left) return `Voicemail answered a call from ${caller} to ${line}. The caller left no message.`;
+  return `New voicemail from ${caller} to ${line} (${Math.round(outcome.recordedSeconds)} s). Listen in Calls.`;
 }
 
 export function startVoicemailSession(deps: VoicemailDeps, input: VoicemailInput): VoicemailSession {

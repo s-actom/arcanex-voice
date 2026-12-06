@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
-import common from "../../src/i18n/pt-BR/common";
-import health from "../../src/i18n/pt-BR/health";
+import common from "../../src/i18n/en/common";
+import health from "../../src/i18n/en/health";
 import { signIn } from "./session";
 
 /** A linha da tela pelo nome exato da peça: "Painel" é parte de "Painel ↔ banco de dados". */
@@ -13,7 +13,7 @@ const summary = new RegExp(`^(${escape(common.health.allOk)}|${escape(common.hea
 // Itens 8.4 e 11.6 da régua: a tela mostra cada peça e cada ligação, com rotinas e agente
 // conferidos de dentro do painel. No CI, a instalação do runner tem o processo de rotinas de pé e
 // o agente de atualização falou com o painel um passo antes destes testes.
-test("saúde do sistema: cada peça e cada ligação aparecem, na ordem de depuração, numa instalação nova", async ({ page }) => {
+test("shows each component and connection in diagnostic order on a fresh installation", async ({ page }) => {
   await signIn(page);
   await page.goto("/calls");
   // A porta: o resumo da saúde no menu leva à tela.

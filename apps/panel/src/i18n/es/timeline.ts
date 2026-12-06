@@ -1,4 +1,4 @@
-import type { TimelineDictionary } from "../pt-BR/timeline";
+import type { TimelineDictionary } from "../en/timeline";
 
 const timeline: TimelineDictionary = {
   back: "Llamadas",
@@ -505,8 +505,8 @@ const timeline: TimelineDictionary = {
     cost_ceiling: "La llamada alcanzó el tope de costo definido en el agente.",
     engine_failed: "El motor de voz falló.",
     script_finished: "El guion de la simulación terminó.",
-    shutdown: "DeskVoice se apagó o se actualizó en medio de la llamada.",
-    internal_error: "DeskVoice tuvo un error interno y terminó la llamada.",
+    shutdown: "Arcanex Voice se apagó o se actualizó en medio de la llamada.",
+    internal_error: "Arcanex Voice tuvo un error interno y terminó la llamada.",
     no_answer: "La llamada sonó y nadie contestó, o quien llamó desistió antes de conectar.",
     web_never_connected: "La llamada desde el navegador no llegó a conectarse.",
     whatsapp_answer_failed: "El agente no pudo contestar la llamada por WhatsApp, que siguió sonando en el celular. Revisa la línea Llamadas por WhatsApp en Salud.",

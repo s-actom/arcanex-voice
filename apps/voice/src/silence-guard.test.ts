@@ -440,11 +440,11 @@ describe("o pedido para repetir no idioma do agente (DESA-517)", () => {
     return log;
   };
 
-  it("en-US e es-MX pedem no idioma; pt-BR e um idioma que as falas não têm (fr) pedem o texto de sempre", () => {
+  it("uses the agent language and falls back to English for unsupported tags", () => {
     expect(askedIn("en-US")).toEqual(["close", "say:Sorry, there's a lot of noise on the line. Could you repeat that, please?"]);
     expect(askedIn("es-MX")).toEqual(["close", `say:${ASK_TO_REPEAT.es}`]);
     const today = ["close", "say:Desculpe, a linha está com bastante barulho. Pode repetir, por favor?"];
     expect(askedIn("pt-BR")).toEqual(today);
-    expect(askedIn("fr")).toEqual(today);
+    expect(askedIn("fr")).toEqual(askedIn("en"));
   });
 });

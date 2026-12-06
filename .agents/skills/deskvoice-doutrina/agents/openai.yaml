@@ -1,6 +1,6 @@
 interface:
-  display_name: "Regras de forma do DeskVoice"
-  short_description: "Por que cada regra existe (schema, peça em arquivo próprio, organização, fila, tela, log, relógio) e onde está a lei"
-  default_prompt: "Use a skill deskvoice-doutrina e me diga se esta forma é permitida e por quê."
+  display_name: "DeskVoice engineering rules"
+  short_description: "Find the rules for schemas, components, organization isolation, queues, UI, logs, and clocks."
+  default_prompt: "Use deskvoice-doutrina to explain whether this approach follows the project rules."
 policy:
   allow_implicit_invocation: true

@@ -207,7 +207,7 @@ class ElevenLabsSpeech implements Speech {
     if (this.state !== "open" && this.state !== "ending") return;
     this.state = "failed";
     // O motivo do provedor vai só para o log, pela mensagem; o painel recebe o vocabulário fechado.
-    this.emit("error", new Error(`elevenlabs: a conexão da fala caiu antes do fim (código ${code}${reason ? `; ${reason}` : ""})`));
+    this.emit("error", new Error(`elevenlabs: the speech connection dropped before completion (code ${code}${reason ? `; ${reason}` : ""})`));
   }
 }
 
@@ -224,14 +224,14 @@ function openSocket(url: string, headers: Record<string, string>, options: Conne
       reject(error);
     };
     // Sem prazo, um provedor que aceita o TCP e não completa o aperto de mão deixaria a ligação muda.
-    const cancelTimeout = timer(options, () => fail(new SynthesizerOpenError("unreachable", `elevenlabs: o provedor não abriu a fala em ${timeoutMs / 1000} s`)), timeoutMs);
+    const cancelTimeout = timer(options, () => fail(new SynthesizerOpenError("unreachable", `elevenlabs: the provider did not open the speech stream within ${timeoutMs / 1000} s`)), timeoutMs);
     ws.on("unexpected-response", (_request, response) => {
       const status = response.statusCode ?? 0;
       response.resume();
-      fail(new SynthesizerOpenError(openFailureOf(status), `elevenlabs: o provedor recusou a fala (HTTP ${status})`));
+      fail(new SynthesizerOpenError(openFailureOf(status), `elevenlabs: the provider rejected the speech request (HTTP ${status})`));
     });
-    ws.on("error", (error) => fail(new SynthesizerOpenError("unreachable", `elevenlabs: não foi possível abrir a fala (${error.message})`)));
-    ws.on("close", (code) => fail(new SynthesizerOpenError("unreachable", `elevenlabs: a conexão fechou antes de abrir (código ${code})`)));
+    ws.on("error", (error) => fail(new SynthesizerOpenError("unreachable", `elevenlabs: could not open the speech stream (${error.message})`)));
+    ws.on("close", (code) => fail(new SynthesizerOpenError("unreachable", `elevenlabs: the connection closed before opening (code ${code})`)));
     ws.on("open", () => {
       if (settled) return;
       settled = true;

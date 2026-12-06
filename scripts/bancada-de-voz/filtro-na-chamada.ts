@@ -79,28 +79,28 @@ export function tabela(registros: readonly Registro[], vocabulario: readonly str
   const falhas = new Map<string, number>();
   for (const r of registros) if (!r.resultado.ok) falhas.set(r.resultado.failure, (falhas.get(r.resultado.failure) ?? 0) + 1);
   return [
-    "| O que | Resultado |",
+    "| Metric | Result |",
     "|---|---|",
-    `| Leitura, itens com termo: sugeriu o termo certo (≥ 0,8) | ${fracao(comTermo.filter((r) => sugestao(r) === r.item.esperado).length, comTermo.length)} |`,
-    `| Leitura, itens com termo: deixou de trocar (sem sugestão) | ${fracao(comTermo.filter((r) => sugestao(r) === undefined).length, comTermo.length)} |`,
-    `| Leitura, itens com termo: deixou de trocar, mas escolheu o certo abaixo do corte | ${fracao(comTermo.filter((r) => sugestao(r) === undefined && r.leitura.reading?.choice === r.item.esperado).length, comTermo.length)} |`,
-    `| Leitura, itens com termo: sugeriu o termo errado (≥ 0,8) | ${fracao(comTermo.filter((r) => sugestao(r) !== undefined && sugestao(r) !== r.item.esperado).length, comTermo.length)} |`,
-    `| Leitura, "nenhuma troca": ficou como está | ${fracao(semTermo.filter((r) => sugestao(r) === undefined).length, semTermo.length)} |`,
-    `| Leitura, "nenhuma troca": escolheu um termo abaixo do corte (sem efeito) | ${fracao(semTermo.filter((r) => sugestao(r) === undefined && r.leitura.reading?.choice !== NO_TERM).length, semTermo.length)} |`,
-    `| Leitura, "nenhuma troca": sugeriria troca (≥ 0,8) | ${fracao(semTermo.filter((r) => sugestao(r) !== undefined).length, semTermo.length)} |`,
-    `| Fundo: fala de quem liga marcada como fundo (≥ 0,8) | ${fracao(pessoas.filter((r) => r.leitura.marks.background).length, pessoas.length)} |`,
-    `| Fundo: fala de fundo marcada (≥ 0,8) | ${fracao(fundos.filter((r) => r.leitura.marks.background).length, fundos.length)} |`,
-    `| Terminou (observação, fronteira 0,5) | ${fracao(acertouTerminou.length, terminou.length)} |`,
-    `| Passada de 3 perguntas, p50 / p95 (ms) | ${ms(percentil(latencias, 50))} / ${ms(percentil(latencias, 95))} |`,
-    `| Chegaram a tempo (resposta em até ${DECISION_DEADLINE_MS} ms) | ${fracao(ok.length, registros.length)} |`,
-    `| Falhas | ${[...falhas].map(([m, n]) => `${n}× ${m}`).join("; ") || "0"} |`,
+    `| Reading, items with a term: suggested the correct term (≥ 0.8) | ${fracao(comTermo.filter((r) => sugestao(r) === r.item.esperado).length, comTermo.length)} |`,
+    `| Reading, items with a term: made no suggestion | ${fracao(comTermo.filter((r) => sugestao(r) === undefined).length, comTermo.length)} |`,
+    `| Reading, items with a term: picked the correct term below the threshold | ${fracao(comTermo.filter((r) => sugestao(r) === undefined && r.leitura.reading?.choice === r.item.esperado).length, comTermo.length)} |`,
+    `| Reading, items with a term: suggested the wrong term (≥ 0.8) | ${fracao(comTermo.filter((r) => sugestao(r) !== undefined && sugestao(r) !== r.item.esperado).length, comTermo.length)} |`,
+    `| Reading, "no replacement": kept the transcript | ${fracao(semTermo.filter((r) => sugestao(r) === undefined).length, semTermo.length)} |`,
+    `| Reading, "no replacement": picked a term below the threshold (no effect) | ${fracao(semTermo.filter((r) => sugestao(r) === undefined && r.leitura.reading?.choice !== NO_TERM).length, semTermo.length)} |`,
+    `| Reading, "no replacement": would suggest a replacement (≥ 0.8) | ${fracao(semTermo.filter((r) => sugestao(r) !== undefined).length, semTermo.length)} |`,
+    `| Background: caller speech flagged as background (≥ 0.8) | ${fracao(pessoas.filter((r) => r.leitura.marks.background).length, pessoas.length)} |`,
+    `| Background: background speech flagged (≥ 0.8) | ${fracao(fundos.filter((r) => r.leitura.marks.background).length, fundos.length)} |`,
+    `| End of turn (observed, threshold 0.5) | ${fracao(acertouTerminou.length, terminou.length)} |`,
+    `| Three-question batch, p50 / p95 (ms) | ${ms(percentil(latencias, 50))} / ${ms(percentil(latencias, 95))} |`,
+    `| On time (response within ${DECISION_DEADLINE_MS} ms) | ${fracao(ok.length, registros.length)} |`,
+    `| Failures | ${[...falhas].map(([m, n]) => `${n}× ${m}`).join("; ") || "0"} |`,
   ].join("\n");
 }
 
 async function principal(): Promise<void> {
   const chave = process.env.JEV_API_KEY;
   const print = (linha = ""): void => void process.stdout.write(`${semAsChaves(linha)}\n`);
-  if (!chave) return print("Jev: não medido (JEV_API_KEY não definido).");
+  if (!chave) return print("Jev: not measured (JEV_API_KEY is unset).");
   const vocabulario = vocabularioDoConjunto(carregarConjunto());
   const itens = carregarFiltro(vocabulario).itens;
   // US$ 0,05 = 5 centavos = 5 000 000 micro-centavos.
@@ -113,17 +113,17 @@ async function principal(): Promise<void> {
   };
   // Aquece a conexão: três pedidos fora da conta, como na rodada 2.
   await rodar(itens.slice(0, 3), vocabulario, decidir, 1, teto);
-  print(`Preço: ${JEV_PRICING.source}, conferido em ${JEV_PRICING.checkedOn}. ${itens.length} itens, prazo de ${DECISION_DEADLINE_MS} ms por pedido.`);
+  print(`Pricing: ${JEV_PRICING.source}, checked on ${JEV_PRICING.checkedOn}. ${itens.length} items with a ${DECISION_DEADLINE_MS} ms deadline per request.`);
   for (const concorrencia of [1, 3]) {
     const { registros, parou } = await rodar(itens, vocabulario, decidir, concorrencia, teto);
     print();
-    print(`### ${concorrencia} chamada(s) simultânea(s)`);
+    print(`### ${concorrencia} concurrent calls`);
     print();
     print(tabela(registros, vocabulario));
-    if (parou) print(`\nParou no teto da rodada antes de terminar (${registros.length} de ${itens.length}).`);
+    if (parou) print(`\nParou no teto da rodada before completion (${registros.length} of ${itens.length}).`);
   }
   print();
-  print(`Modelo que respondeu: ${[...modelos].join(", ")}. Gasto da rodada: US$ ${(teto.gasto / 1e8).toFixed(6)}.`);
+  print(`Responding model: ${[...modelos].join(", ")}. Run spend: US$ ${(teto.gasto / 1e8).toFixed(6)}.`);
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) await principal();

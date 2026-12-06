@@ -1,5 +1,5 @@
 import { fill } from "../../../i18n/locales";
-import type { InstallationDictionary } from "../../../i18n/pt-BR/installation";
+import type { InstallationDictionary } from "../../../i18n/en/installation";
 
 /** Os limites com que uma organização nova nasce (`GET /installation/defaults/limits`, fatia 7d). */
 export interface DefaultLimits {

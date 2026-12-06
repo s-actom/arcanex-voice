@@ -2,7 +2,7 @@
 
 import { SpeakerHigh } from "@phosphor-icons/react";
 import { useRef, useState } from "react";
-import type { AgentsDictionary } from "../../../../i18n/pt-BR/agents";
+import type { AgentsDictionary } from "../../../../i18n/en/agents";
 import { fill } from "../../../../i18n/locales";
 import { Button, Field, Select } from "../../../../ui/kit";
 import type { Engine } from "../../../../ui/types";

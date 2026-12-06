@@ -1,4 +1,4 @@
-// dono: @DeskLabs-OpenSource/maintainers
+// dono: @s-actom
 // motivo: `pull_request_target` roda com o token do repositório de destino. Fazer checkout do código
 //   do fork ou chamar action de terceiros ali entrega esse token a código que ninguém revisou
 //   (a classe de ataque "pwn request").

@@ -33,9 +33,9 @@ export async function enqueueCrmNote(q: OrgQuery, callId: string, at: Date): Pro
 
 /** As palavras da primeira linha da nota, no idioma do agente que atendeu. */
 const HEADER: Record<SpokenLanguage, { inbound: string; outbound: string; minutes: (n: number) => string; title: string }> = {
-  "pt-BR": { title: "Ligação pelo DeskVoice", inbound: "recebida", outbound: "feita", minutes: (n) => `${n} min` },
-  en: { title: "DeskVoice call", inbound: "inbound", outbound: "outbound", minutes: (n) => `${n} min` },
-  es: { title: "Llamada por DeskVoice", inbound: "recibida", outbound: "realizada", minutes: (n) => `${n} min` },
+  "pt-BR": { title: "Ligação pelo Arcanex Voice", inbound: "recebida", outbound: "feita", minutes: (n) => `${n} min` },
+  en: { title: "Arcanex Voice call", inbound: "inbound", outbound: "outbound", minutes: (n) => `${n} min` },
+  es: { title: "Llamada por Arcanex Voice", inbound: "recibida", outbound: "realizada", minutes: (n) => `${n} min` },
 };
 
 interface NoteRow {

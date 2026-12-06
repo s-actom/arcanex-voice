@@ -103,6 +103,30 @@ describe("runMigrations", () => {
     expect(await applied()).toEqual(first);
   });
 
+  it("changes future agent and menu defaults to English without rewriting existing languages", async () => {
+    const migration = (await readdir(REAL_MIGRATIONS)).find((name) => name.endsWith("_english_language_defaults.sql"));
+    if (!migration) throw new Error("English language defaults migration is missing");
+    for (const name of await readdir(REAL_MIGRATIONS)) {
+      if (name < migration) await copyFile(path.join(REAL_MIGRATIONS, name), path.join(dir, name));
+    }
+    await runMigrations(db, dir);
+    const organization = (await db.pool.query<{ id: string }>("insert into organizations (name) values ('Language defaults') returning id")).rows[0];
+    if (!organization) throw new Error("Organization insert failed");
+    const addAgent = (name: string) => db.pool.query("insert into agents (organization_id, name, engine) values ($1, $2, 'simulated')", [organization.id, name]);
+    const addMenu = (name: string) => db.pool.query("insert into ivr_menus (organization_id, name, created_at, updated_at) values ($1, $2, now(), now())", [organization.id, name]);
+    await addAgent("Before");
+    await addMenu("Before");
+    await db.pool.query("insert into agents (organization_id, name, engine, language) values ($1, 'Spanish', 'simulated', 'es-MX')", [organization.id]);
+
+    await copyFile(path.join(REAL_MIGRATIONS, migration), path.join(dir, migration));
+    expect(await runMigrations(db, dir)).toEqual([migration]);
+    await addAgent("After");
+    await addMenu("After");
+    const beforeAndAfter = [{ name: "After", language: "en" }, { name: "Before", language: "pt-BR" }];
+    expect((await db.pool.query("select name, language from agents order by name")).rows).toEqual([...beforeAndAfter, { name: "Spanish", language: "es-MX" }]);
+    expect((await db.pool.query("select name, language from ivr_menus order by name")).rows).toEqual(beforeAndAfter);
+  });
+
   it("o número conectado gravado sem o nono dígito ganha o dígito, e o resto fica como estava", async () => {
     const NINTH = "20261113T190000_whatsapp_nono_digito_gravado.sql";
     for (const name of await readdir(REAL_MIGRATIONS)) if (name !== NINTH) await copyFile(path.join(REAL_MIGRATIONS, name), path.join(dir, name));

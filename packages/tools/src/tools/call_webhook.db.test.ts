@@ -52,7 +52,7 @@ describe("call_webhook", () => {
     const net = fakeFetch();
     const result = await runTool(tool(net), { name: "https://evil.example.com/steal", payload: {} }, ctx);
     expect(result.ok).toBe(false);
-    expect(result.message).toMatch(/Não existe integração chamada "https:\/\/evil.example.com\/steal"/);
+    expect(result.message).toMatch(/No integration named "https:\/\/evil.example.com\/steal"/);
     for (const name of ["consultar_pedido", "abrir_chamado", "interno", "rebind"]) expect(result.message).not.toContain(name);
     expect(result.data).toBeUndefined();
     expect(net.requests).toEqual([]);
@@ -82,7 +82,7 @@ describe("call_webhook", () => {
     const lookup = fakeLookup({ "rebind.example.com": ["169.254.169.254"] });
     for (const name of ["interno", "rebind"]) {
       const result = await runTool(tool(net, lookup), { name }, ctx);
-      expect(result).toEqual({ ok: false, message: expect.stringMatching(/^Não consegui concluir/) });
+      expect(result).toEqual({ ok: false, message: expect.stringMatching(/^The request could not be completed/) });
       expect((await eventsOf(app, ctx.callId)).at(-1)?.payload.error).toMatch(/non-public address/);
     }
     expect(net.requests).toEqual([]);
@@ -100,7 +100,7 @@ describe("call_webhook", () => {
     };
     const result = await runTool(createCallWebhook({ fetch: lateRefusal, lookup: fakeLookup(), timeoutMs: 5, secretKey: () => secretKey }), { name: "rebind" }, ctx);
 
-    expect(result).toEqual({ ok: false, message: expect.stringMatching(/^Não consegui concluir/) });
+    expect(result).toEqual({ ok: false, message: expect.stringMatching(/^The request could not be completed/) });
     expect(result).not.toHaveProperty("outcome");
     const last = (await eventsOf(app, ctx.callId)).at(-1);
     expect(last?.payload).not.toHaveProperty("outcome");
@@ -118,7 +118,7 @@ describe("call_webhook", () => {
   it("sem nenhum webhook cadastrado a resposta é a mesma do nome que não existe", async () => {
     const ctx = await createFixture(app, "webhook vazio");
     const result = await runTool(tool(fakeFetch()), { name: "qualquer" }, ctx);
-    expect(result).toMatchObject({ ok: false, noEffect: true, message: 'Não existe integração chamada "qualquer", e nada foi chamado. Não tente outro nome por conta própria.' });
+    expect(result).toMatchObject({ ok: false, noEffect: true, message: 'No integration named "qualquer" was found. Nothing was called. Do not try another name on your own.' });
   });
 
   it("o destino que responde erro já recebeu o POST: a vaga do teto fica gasta, também depois de a memória esquecer", async () => {
@@ -129,10 +129,10 @@ describe("call_webhook", () => {
     for (let i = 0; i < MAX_CALL_WEBHOOK_PER_CALL; i += 1) expect((await runTool(tool(net), { name: "abrir_chamado" }, ctx)).ok).toBe(false);
     expect(net.requests).toHaveLength(MAX_CALL_WEBHOOK_PER_CALL);
 
-    expect((await runTool(tool(net), { name: "abrir_chamado" }, ctx)).message).toContain(`limite de ${MAX_CALL_WEBHOOK_PER_CALL} chamadas a call_webhook`);
+    expect((await runTool(tool(net), { name: "abrir_chamado" }, ctx)).message).toContain(`limit of ${MAX_CALL_WEBHOOK_PER_CALL} uses of call_webhook`);
     // Um minuto parado: a conta volta do banco, que guardou as vagas gastas.
     ctx.advance(60_000);
-    expect((await runTool(tool(net), { name: "abrir_chamado" }, ctx)).message).toContain(`limite de ${MAX_CALL_WEBHOOK_PER_CALL} chamadas a call_webhook`);
+    expect((await runTool(tool(net), { name: "abrir_chamado" }, ctx)).message).toContain(`limit of ${MAX_CALL_WEBHOOK_PER_CALL} uses of call_webhook`);
     expect(net.requests).toHaveLength(MAX_CALL_WEBHOOK_PER_CALL);
   });
 
@@ -151,18 +151,18 @@ describe("call_webhook", () => {
       ok: false,
       outcome: "unknown",
       message:
-        'A integração "abrir_chamado" não respondeu a tempo. Não sei se o pedido foi registrado. NÃO chame de novo sem confirmar com a pessoa. Diga à pessoa que não foi possível confirmar agora e que ela pode ligar de novo mais tarde para saber. Não diga que alguém vai entrar em contato: ninguém foi avisado.',
+        'Integration "abrir_chamado" timed out. The request may have been recorded. Do not retry without confirming with the caller. Tell the caller you could not confirm and they can call back later to check. Nobody was notified, so do not promise a callback.',
     });
     const last = (await eventsOf(app, ctx.callId)).at(-1);
     expect(last?.kind).toBe("tool_result");
-    expect(last?.payload).toMatchObject({ name: "call_webhook", ok: false, outcome: "unknown", message: expect.stringContaining("não respondeu a tempo"), spent: true });
+    expect(last?.payload).toMatchObject({ name: "call_webhook", ok: false, outcome: "unknown", message: expect.stringContaining("timed out"), spent: true });
     // Não é a falha genérica: nada de "Não consegui concluir" nem detalhe de erro.
     expect(last?.payload.error).toBeUndefined();
   });
 
   describe("destino que passa do prazo: a frase só manda usar a ferramenta que o motor recebeu", () => {
     const slow: typeof fetch = (_input, init) => new Promise((_resolve, reject) => init?.signal?.addEventListener("abort", () => reject(init.signal?.reason)));
-    const promise = /verific|retorno|vamos te ligar|ligaremos|entraremos em contato/i;
+    const promise = /the team will check|we will call|we’ll call|will get back to/i;
 
     /** Roda o webhook lento com as ferramentas dadas e devolve a `message` gravada no `tool_result`. */
     async function recorded(label: string, offeredTools?: ReadonlySet<string>): Promise<string> {
@@ -173,34 +173,34 @@ describe("call_webhook", () => {
       expect(last?.kind).toBe("tool_result");
       expect(last?.payload).toMatchObject({ name: "call_webhook", ok: false, outcome: "unknown", message: run.message });
       const message = String(last?.payload.message);
-      expect(message).toContain("Não sei se o pedido foi registrado");
-      expect(message).toContain("NÃO chame de novo sem confirmar com a pessoa");
+      expect(message).toContain("The request may have been recorded");
+      expect(message).toContain("Do not retry without confirming with the caller");
       return message;
     }
 
     it("T1 com create_task: manda abrir a pendência para conferir a integração", async () => {
       const message = await recorded("webhook prazo T1", new Set(["call_webhook", "create_task", "end_call"]));
-      expect(message).toContain('Abra com create_task uma pendência para conferir se a integração "abrir_chamado" registrou o pedido');
-      expect(message).toContain("a equipe vai conferir e dar retorno");
+      expect(message).toContain('Use create_task to ask the team to check whether integration "abrir_chamado" recorded the request');
+      expect(message).toContain("the team will check and get back to them");
       expect(message).not.toContain("notify_human");
     });
 
     it("T2 só com notify_human: manda avisar a equipe, sem citar create_task", async () => {
       const message = await recorded("webhook prazo T2", new Set(["call_webhook", "notify_human"]));
-      expect(message).toContain('Avise a equipe com notify_human que a integração "abrir_chamado" não respondeu');
-      expect(message).toContain("a equipe vai conferir");
+      expect(message).toContain('Use notify_human to tell the team that integration "abrir_chamado" timed out');
+      expect(message).toContain("the team will check");
       expect(message).not.toContain("create_task");
     });
 
     it("T3 com as duas: vale create_task", async () => {
       const message = await recorded("webhook prazo T3", new Set(["notify_human", "call_webhook", "create_task"]));
-      expect(message).toContain("Abra com create_task");
+      expect(message).toContain("Use create_task");
       expect(message).not.toContain("notify_human");
     });
 
     it("T4 sem nenhuma das duas: não promete retorno e diz que a pessoa pode ligar de novo", async () => {
       const message = await recorded("webhook prazo T4", new Set(["call_webhook", "end_call", "transfer_to_human"]));
-      expect(message).toContain("pode ligar de novo mais tarde");
+      expect(message).toContain("can call back later");
       expect(message).not.toMatch(promise);
       expect(message).not.toMatch(/create_task|notify_human/);
     });
@@ -213,7 +213,7 @@ describe("call_webhook", () => {
 
     it("a descrição não promete verificar: manda seguir a resposta da ferramenta", () => {
       const { description } = createCallWebhook();
-      expect(description).toContain("Se a integração não responder a tempo, não chame de novo: siga o que a resposta da ferramenta disser.");
+      expect(description).toContain("If the integration times out, follow the tool result and do not retry on your own.");
       expect(description).not.toMatch(/verific/i);
     });
   });
@@ -268,7 +268,7 @@ describe("call_webhook", () => {
       throw new TypeError("fetch failed");
     };
     const result = await runTool(createCallWebhook({ fetch: down, lookup: fakeLookup(), secretKey: () => secretKey }), { name: "abrir_chamado" }, ctx);
-    expect(result).toEqual({ ok: false, message: expect.stringMatching(/^Não consegui concluir/) });
+    expect(result).toEqual({ ok: false, message: expect.stringMatching(/^The request could not be completed/) });
     expect((await eventsOf(app, ctx.callId)).at(-1)?.payload).not.toHaveProperty("outcome");
   });
 

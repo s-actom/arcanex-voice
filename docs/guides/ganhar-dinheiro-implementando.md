@@ -1,287 +1,237 @@
-# Ganhar dinheiro implementando o DeskVoice
+<a name="ganhar-dinheiro-implementando-o-deskvoice"></a>
 
-O DeskVoice é gratuito e de código aberto. Isso não impede ninguém de ganhar dinheiro com ele.
-O que tem valor para uma empresa não é o software: é o telefone dela sendo atendido direito. Há
-trabalho de verdade entre uma coisa e outra, e quem faz esse trabalho pode cobrar por ele.
+# Implement Arcanex Voice for clients
 
-Este guia é para quem quer instalar, configurar e manter o DeskVoice para clientes.
+You can charge for installing, configuring, and maintaining Arcanex Voice for clients. The MIT
+license permits commercial use. The project charges no licensing fee or revenue share.
 
-**Você não deve nada ao projeto por isso.** Não há taxa, licença comercial nem repasse. A
-licença MIT permite. Se quiser retribuir, contribua com o que aprender.
+<a name="o-que-você-vende"></a>
 
-## O que você vende
+## What the service includes
 
-Você não vende um robô. Vende **ligações que deixam de ser perdidas** e **trabalho que deixa de
-depender de alguém lembrar**.
+Set up the phone number to answer outside business hours and when the team is busy. Make sure
+each call leaves a record, a next step, or a handoff with enough context for a teammate to act.
+Show the owner where to find call outcomes in the panel.
 
-Em termos práticos, você entrega:
+<a name="para-quem-vender"></a>
 
-1. o telefone atendido fora do horário, na hora do almoço e quando todos estão ocupados;
-2. o assunto de quem ligou encaminhado: anotado, avisado a quem resolve, com o que foi
-   combinado;
-3. uma pessoa da equipe chamada quando é preciso, com contexto;
-4. um registro de cada ligação, que o dono consegue ler.
+## Suitable businesses
 
-## Para quem vender
+Look for businesses that receive valuable calls, miss some of them, and handle many with a
+repeatable process.
 
-O bom cliente tem três características: **recebe ligações que valem dinheiro, perde parte
-delas e tem um roteiro de atendimento que se repete.**
-
-| Tipo de negócio | Por que faz sentido |
+| Business | Typical work |
 |---|---|
-| Clínicas e consultórios | Marcação e remarcação por telefone, recepção ocupada, ligações fora do horário |
-| Escritórios (advocacia, contabilidade) | Triagem do primeiro contato, recado certo para a pessoa certa |
-| Imobiliárias | Interesse em imóvel fora do horário comercial, qualificação antes do corretor |
-| Oficinas e assistências técnicas | Situação de serviço, agendamento, orçamento encaminhado |
-| Prestadores de serviço com plantão | Triagem de urgência e acionamento de quem está de plantão |
+| Clinics and practices | Booking or rescheduling, overflow at reception, and after-hours calls |
+| Law or accounting offices | First-contact intake and messages for the appropriate staff member |
+| Real estate agencies | After-hours property inquiries and qualification before referral to a broker |
+| Repair shops and technical services | Service status, appointments, and quote requests |
+| On-call service providers | Intake and notification of the person on duty |
 
-Para quem **não** vender, pelo menos no começo:
+The system suits bounded tasks. Keep complex or high-risk handling with qualified staff. It is
+designed for supervised use and excludes bulk dialing. See the [outbound policy](../doctrine/ligacoes-de-saida.md).
 
-- **Quem quer disparar ligações em volume.** O DeskVoice não faz isso, por desenho. Veja a
-  [doutrina de ligações de saída](../doctrine/ligacoes-de-saida.md).
-- **Atendimento sem roteiro**, em que cada ligação é um caso novo e complexo.
-- **Emergências em que um erro custa caro.** O agente pode fazer a triagem e transferir. Ele não
-  substitui o atendimento.
-- **Quem quer demitir a equipe.** O sistema foi desenhado com o humano no meio. Vendido como
-  substituição, ele decepciona.
+<a name="guias-por-ramo"></a>
 
-## Guias por ramo
+## Industry guides
 
-O primeiro ramo com guia próprio é o de clínicas, o que mais pede cuidado com dado de saúde:
-[clínicas e consultórios](clinicas-e-consultorios.md) traz as instruções do agente de recepção
-prontas, cada limite com a frase que ele deve dizer, o que não pode ser gravado nem repetido, o
-roteiro de teste do primeiro dia e o que existe hoje de agenda. Os outros ramos da tabela acima
-ainda não têm guia; até terem, o roteiro é este guia de implantação mais o de
-[conformidade no Brasil](conformidade-brasil.md).
+The [clinic guide](clinicas-e-consultorios.md) gives reception instructions, examples of safe
+handoffs, health-data precautions, scheduling options, and a first-day test. Combine this guide
+with [Brazil compliance](conformidade-brasil.md) for sectors without their own guide.
 
-## Como descobrir se vale a pena para o cliente
+<a name="como-descobrir-se-vale-a-pena-para-o-cliente"></a>
 
-Antes de propor preço, faça três perguntas ao dono do negócio:
+## Assess the client's needs
 
-1. Quantas ligações vocês recebem por dia, e quantas ficam sem atender?
-2. Quanto vale, em média, um cliente que liga?
-3. O que a pessoa que atende o telefone faz em nove de cada dez ligações?
+Ask the business owner these questions before proposing a price:
 
-A terceira resposta é o roteiro do agente. As duas primeiras são o tamanho do problema. Se o
-dono não sabe a primeira, peça o relatório de chamadas à operadora dele: quase sempre existe, e
-o número de ligações perdidas costuma surpreender.
+1. How many calls arrive each day, and how many go unanswered?
+2. What is a typical caller worth to the business?
+3. What work does reception do on most calls?
 
-## Como precificar
+The first two estimate the cost of missed calls. The third helps write the agent's instructions.
+If the owner does not know the call counts, ask the carrier for a report.
 
-Separe sempre três coisas. Misturar as três é a causa mais comum de prejuízo.
+<a name="como-precificar"></a>
 
-### 1. Implantação (valor único)
+## Pricing the work
 
-É o seu trabalho para colocar no ar. Calcule por horas, com folga:
+Estimate implementation, maintenance, and provider bills separately.
 
-| Etapa | O que envolve |
+<a name="1-implantação-valor-único"></a>
+
+### 1. One-time implementation
+
+| Step | Work |
 |---|---|
-| Levantamento | Entender o atendimento atual, ouvir ligações reais ou a descrição de quem atende |
-| Infraestrutura | Contratar ou configurar a VPS, instalar, conferir portas e rede |
-| Telefonia | Contratar o tronco ou conectar o número, testar entrada e saída de áudio |
-| Agente | Escrever as instruções, definir ferramentas, limites e transferência |
-| Integração | Ligar o agente aos sistemas do cliente, quando houver |
-| Testes | Ligações reais com os casos comuns e com os casos difíceis |
-| Entrega | Treinar a equipe para ler a linha do tempo e responder aprovações |
+| Discovery | Learn the current process from calls or from the people who answer them |
+| Infrastructure | Configure or arrange the VPS, install the software, and verify ports and network access |
+| Telephony | Arrange a SIP trunk or connect the number, and check audio in both directions |
+| Agent configuration | Write instructions, configure tools and limits, and set up transfers |
+| Integration | Connect the client's systems as needed |
+| Testing | Place real calls for typical cases and difficult cases |
+| Handoff | Teach staff to read the timeline and act on approval requests |
 
-A telefonia e a integração são as etapas que mais estouram a estimativa. Dê folga nas duas.
+Estimate hours for each step. Leave extra time for telephony and integrations, which often take
+longer than expected.
 
-### 2. Manutenção (valor mensal)
+<a name="2-manutenção-valor-mensal"></a>
 
-É o que mantém o cliente bem atendido depois da entrega, e é o que sustenta o seu negócio.
-Inclui: atualizar a instalação, acompanhar a saúde, conferir o backup, revisar ligações que não
-terminaram bem, ajustar as instruções do agente e atender a equipe do cliente.
+### 2. Monthly maintenance
 
-Defina por escrito o que está incluído: quantas horas de ajuste por mês, em quanto tempo você
-responde e em que horário.
+Define the included hours for updates, health checks, backup verification, review of unsuccessful
+calls, instruction changes, and staff support. State response times and coverage hours in writing.
 
-### 3. Custos de terceiros (repasse)
+<a name="3-custos-de-terceiros-repasse"></a>
 
-VPS, telefonia e IA. Há dois modelos:
+### 3. Third-party costs
 
-| Modelo | Vantagem | Risco |
+| Arrangement | Benefit | Cost or risk |
 |---|---|---|
-| O cliente contrata no nome dele e paga direto | Você não financia o uso de ninguém, e o cliente é dono das contas | Mais trabalho no começo, para criar as contas com ele |
-| Você contrata e repassa | Mais simples para o cliente | O uso de IA varia. Se você cobrar valor fixo, um mês de muito movimento sai do seu bolso |
+| Client owns accounts and pays each provider | The client owns the number, data, and keys. You do not carry the cost of usage | Setting up the accounts together takes time |
+| Implementer pays providers and passes on charges | The client receives one bill | A busy month can exceed a flat AI fee |
 
-**Recomendação: as contas no nome do cliente.** Ele é o dono do número, dos dados e das chaves.
-Se um dia ele trocar de implementador, nada se perde, e isso é um argumento de venda.
+Client-owned accounts make it easier to change implementers. When passing charges through, bill
+the measured usage rather than agreeing to a fixed AI fee. Set the agent's per-call cap and see
+[Costs](custos.md) for the measurement and provider invoices.
 
-Se for repassar, nunca prometa um valor fixo de IA. Cobre o uso medido, que o painel mostra, e
-configure o teto de custo por chamada. Veja o guia de [custos](custos.md).
+<a name="como-chegar-ao-número"></a>
 
-### Como chegar ao número
+### Choose a price
 
-Não há tabela de preços neste guia de propósito: ela mudaria de cidade para cidade e
-envelheceria em meses. O raciocínio que se sustenta:
+Estimate a floor from your hours, hourly rate, and third-party costs. Estimate the benefit from
+the impact of missed calls or what the client already pays to handle calls. Quote between those
+figures, with the evidence you have that the service delivers the expected benefit.
 
-- **O piso** é o seu custo: horas vezes o valor da sua hora, mais o que você paga a terceiros.
-- **O teto** é o valor do problema: o que o cliente perde hoje com ligações não atendidas, ou o
-  que ele paga para alguém atender.
-- **O preço fica entre os dois**, mais perto do piso enquanto você não tem casos para mostrar, e
-  mais perto do teto quando tem.
+<a name="o-que-o-contrato-precisa-cobrir"></a>
 
-## O que o contrato precisa cobrir
+## Agreement topics
 
-Isto não é aconselhamento jurídico: é a lista do que o software deixa em aberto. Leve-a a quem
-redige contratos.
+Take these software-specific topics to the person who prepares the contract:
 
-- **Quem responde pelos dados.** Quem opera a instalação responde pelo uso que faz dela
-  ([conformidade no Brasil](conformidade-brasil.md)). O contrato diz quem é essa pessoa: em
-  geral o cliente, que decide o que o agente faz, e você, que executa. Diga também quem escolhe o
-  prazo de guarda das conversas e se a gravação fica ligada. Os dois ficam em Configurações → Privacidade, só
-  dono ou administrador muda, e a gravação vem desligada. E diga quem atende o pedido de uma
-  pessoa que quer os próprios dados: a tela exporta tudo de um telefone, menos o áudio, que sai à
-  parte, chamada por chamada.
-- **O que o prazo de guarda não apaga.** Os argumentos das ferramentas e os backups já feitos ficam;
-  o resumo da chamada, esse sai junto com a transcrição da mesma chamada. Escreva isso, para ninguém
-  prometer um apagamento que não acontece.
-- **No nome de quem ficam o número e o tronco.** A recomendação é no nome do cliente, como as
-  outras contas (veja "Custos de terceiros"). Se ficarem no seu, o contrato diz como passam a ele.
-- **O risco de bloqueio do WhatsApp.** A conexão por QR Code usa um cliente não oficial, e o
-  WhatsApp pode restringir ou bloquear o número sem aviso
-  ([guia](whatsapp-por-qr-code.md)). O cliente precisa saber disso antes de conectar, e o contrato
-  diz que o bloqueio não é falha sua e que o número deve ser dedicado ao atendimento.
-- **O que acontece quando o contrato termina.** O que você entrega: o acesso ao servidor, um
-  backup recente e as gravações, que ficam fora dele (só no volume `recordings` da VPS). O que
-  você deixa de ter: a sua conta no painel, desativada pelo cliente em Equipe, e as chaves que
-  fossem suas, trocadas pelas dele. Se a VPS estava no seu nome, a mudança para a dele é
-  `backup.sh` numa máquina e `restore.sh --with-config` na outra
-  ([`install/README.md`](../../install/README.md)). Essa restauração em outro servidor ainda não
-  foi exercitada pelo projeto: ensaie antes de prometer prazo.
+- **Data responsibility.** Which party decides how calls and their data are handled? Who sets
+  the conversation retention period or enables call recording? Only an owner or administrator
+  can set them under **Settings → Privacy**, and recording starts disabled. Also identify who
+  handles caller data requests. The panel exports by number, and audio is delivered separately
+  for each call. See [Brazil compliance](conformidade-brasil.md).
+- **Retention limits.** Call summaries expire with the transcript. Existing backups and tool
+  arguments recorded in the timeline can remain. Set expectations about what erasure covers.
+- **Number and trunk ownership.** Record who owns them and how the client receives them if the
+  implementer signs the contract with the carrier.
+- **WhatsApp restrictions.** QR-code pairing uses an unofficial client. WhatsApp can restrict
+  or block the number without notice. Explain the risk and dedicate a number to the service.
+  Record responsibilities in the agreement. See the [WhatsApp guide](whatsapp-por-qr-code.md).
+- **Offboarding.** Hand over server access, a current backup, and the recordings in the
+  `recordings` volume outside the backup. Have the client disable your panel account in
+  **Team** and replace any credentials you own. To move from one VPS to another, use `backup.sh`
+  and `restore.sh --with-config`. The source guide had no real cross-server restore evidence.
+  Rehearse the move before committing to a timeframe. See the [installation kit](../../install/README.md).
 
-## Capacidade da máquina
+<a name="capacidade-da-máquina"></a>
 
-Só o que foi medido, com a versão e a data. O registro inteiro está em
-[instalação real](../fundacao/instalacao-real.md).
+## VPS capacity
 
-| O que | Medida |
+These measurements come from upstream releases. See the [installation evidence](../fundacao/instalacao-real.md).
+
+| Item | Recorded measurement |
 |---|---|
-| Máquina em que a instalação foi provada | 8 GB e 4 vCPU (e uma de 12 GB e 4 vCPU, na VPS da parceira) |
-| Memória do sistema parado, sem o WhatsApp | Cerca de 380 MiB nos seis contêineres (0.3.0, 12/11/2026) |
-| Disco de uma versão | Cerca de 2,7 GB (0.3.0). A atualização guarda a versão anterior para voltar a ela: com duas versões, as imagens ocupavam 2,9 GB (0.5.0) |
-| WhatsApp por QR Code, à parte | Cerca de 323 MiB de memória sem número conectado e mais 3,2 GB de disco (0.3.0) |
-| Ligação pelo WhatsApp, à parte | 8,4 MiB de memória, parado (0.6.0) |
-| Processo de voz durante uma chamada simulada gravando | De 118 a 120 MiB, estável (0.6.0) |
-| Gravação | Cerca de 1,9 MB por minuto de chamada, pela conta do formato. Um arquivo real de 75 s teve 2,4 MB, o que bate com a conta |
+| Servers used to verify installation | 8 GB with 4 vCPUs and 12 GB with 4 vCPUs |
+| Idle system without WhatsApp | About 380 MiB across six containers, 0.3.0 on November 12, 2026 |
+| Disk for one release | About 2.7 GB on 0.3.0. The updater keeps a previous version for rollback. Images for two versions used 2.9 GB on 0.5.0 |
+| Optional QR-code WhatsApp service | About 323 MiB RAM before pairing and 3.2 GB disk on 0.3.0 |
+| Optional WhatsApp calls service | 8.4 MiB idle on 0.6.0 |
+| Voice process during a recorded simulated call | Stable at 118 to 120 MiB on 0.6.0 |
+| Recordings | About 1.9 MB per call minute by format calculation. One real 75-second recording took 2.4 MB |
 
-O teto de ligações recebidas ao mesmo tempo é de 5 por organização, ajustável de 1 a 50 em
-Configurações → Ligações, e o de chamadas pelo navegador é de 3. São limites de gasto, e não uma medida do
-que a máquina aguenta.
+The default concurrent inbound limit is 5 per organization, configurable from 1 to 50. Browser
+calls have a separate limit of 3. These settings limit usage. They do not measure machine capacity.
 
-O que **não** foi medido, e por isso você não deve prometer:
+The upstream project had no carrier call load test, minimum sizing measurement, or database
+growth data from ongoing use. Its measured database dump was 84 KB. Start with a tested size,
+set a retention period before recording, and measure the client's installation during its first
+weeks.
 
-- **Quantas chamadas simultâneas reais uma máquina aguenta.** Nenhuma ligação por operadora foi
-  feita, e não há teste de carga.
-- **O menor tamanho de máquina** em que a instalação cabe.
-- **O crescimento do banco com uso real.** O banco medido tinha 84 KB de dump.
+<a name="acesso-do-cliente"></a>
 
-Na prática: dimensione pela máquina provada, ligue a gravação só com prazo de guarda, e meça na
-instalação do cliente nas primeiras semanas.
+## Client access
 
-## Acesso do cliente
+An owner or administrator invites teammates in **Team** with their names, email addresses, and
+roles. The panel shows each invite link once. It expires in 7 days and works once. The recipient
+chooses their password.
 
-A equipe do cliente entra pelo painel. Em Equipe, um dono ou administrador cria um convite com
-nome, e-mail e papel. A tela mostra um link uma única vez; você o envia por onde preferir, e ele
-vale por 7 dias e serve uma vez. A pessoa escolhe a própria senha.
-
-| Papel | O que faz |
+| Role | Access |
 |---|---|
-| Dono | Configura tudo e gere a equipe inteira, inclusive outros donos. Sempre sobra um dono ativo |
-| Administrador | Configura agentes, linha, privacidade, WhatsApp e atualização; convida e gere administradores e operadores. Não mexe em dono |
-| Operador | Acompanha chamadas e a linha do tempo, vê custos, responde aprovações e faz chamadas de teste. Não altera configuração |
+| Owner | All settings and the whole team, including other owners. At least one owner remains active |
+| Administrator | Agents, phone lines, privacy, WhatsApp, updates, and management of administrators and operators |
+| Operator | Calls and timelines, costs, approvals, and test calls. Settings are read-only for this role |
 
-Uma divisão que protege os dois lados: o cliente é o dono no painel, e você entra como
-administrador. Ele pode desativar a sua conta quando quiser, e você configura tudo sem precisar
-dele.
+Make the client the owner and use an administrator account for implementation. The client can
+then revoke your access when needed. Owners and administrators can change agent instructions,
+lines, and retention, export caller data, invite teammates, and update. Backups, restores, health
+checks, diagnostics, and forgotten password recovery run on the VPS over SSH. Agree which people
+can access the host and restrict SSH accordingly. See the [hosting responsibilities](../../SECURITY.md#hosting-responsibilities).
 
-O que o cliente faz sozinho, pela tela, com papel de dono ou administrador: ajustar as instruções
-do agente, trocar a linha, mudar o prazo de guarda, exportar os dados de uma pessoa, convidar a
-equipe e atualizar a versão. O que não dá para fazer pela tela: backup, restauração, a checagem
-de saúde, o diagnóstico e a troca de senha de quem esqueceu (a tela de entrada manda falar com quem
-instalou). Tudo isso roda por SSH, na VPS.
+<a name="a-quem-recorrer"></a>
 
-**O acesso ao servidor fica com quem implementa.** Combine no contrato quem mais o tem, e
-restrinja o SSH ([`SECURITY.md`](../../SECURITY.md), "Responsabilidade de quem hospeda").
+## Support and diagnostics
 
-## A quem recorrer
+The project offers no paid support or guaranteed response time. Give the client a primary contact
+in your handoff document. For a project defect, [open an issue](https://github.com/s-actom/arcanex-voice/issues)
+with the version, engine, trunk type, and `bash install/healthcheck.sh` output. Use
+[Discussions](https://github.com/s-actom/arcanex-voice/discussions) for questions and ideas. Report
+vulnerabilities privately using the [security policy](../../SECURITY.md).
 
-Não existe suporte pago nem prazo de resposta garantido. O que existe:
+`bash install/diagnose.sh` collects versions, health, container states, recent logs, and port checks
+in a text file. It masks passwords, keys, and tokens with `***`, and shortens phone numbers and
+email addresses. Review the report before sharing a client's data.
 
-- **Defeito:** uma issue no
-  [GitHub](https://github.com/DeskLabs-OpenSource/DeskVoice/issues). O modelo pede a versão, o
-  motor, o tronco e a saída de `bash install/healthcheck.sh`.
-- **Dúvida ou ideia:** as
-  [Discussions](https://github.com/DeskLabs-OpenSource/DeskVoice/discussions).
-- **Falha de segurança:** nunca em issue pública. Relato privado, como diz o
-  [`SECURITY.md`](../../SECURITY.md).
-- **Antes de pedir ajuda:** `bash install/diagnose.sh` junta num arquivo de texto as versões, a
-  saúde, os contêineres, o fim dos logs e o teste de portas. Senhas, chaves e tokens saem como
-  `***`, e e-mails e telefones saem encurtados. Leia o arquivo antes de publicar: ele é da
-  instalação do seu cliente.
+<a name="o-que-entregar"></a>
 
-O primeiro a ser chamado, para o cliente, é você. Diga isso no documento de entrega.
+## Handoff checklist
 
-## O que entregar
+- [ ] The number answers real test calls.
+- [ ] The business owner reviewed the agent's instructions.
+- [ ] Transfers to a person work in a test.
+- [ ] The maximum call duration and per-call budget are set.
+- [ ] At least one teammate knows how to read the timeline and handle approvals.
+- [ ] A verified backup is stored outside the VPS.
+- [ ] A handoff note identifies what the agent handles, what it transfers, and who to contact on a failure.
+- [ ] The client owns the VPS, carrier, and AI accounts, or account ownership is recorded explicitly.
+- [ ] The AI account has its own spending limit.
 
-Uma implantação bem feita termina com isto na mão do cliente:
+<a name="o-que-não-prometer"></a>
 
-- [ ] O número atendendo, testado com ligações reais.
-- [ ] O agente com instruções revisadas pelo dono do negócio.
-- [ ] A transferência para uma pessoa funcionando, e testada.
-- [ ] Os limites configurados: duração máxima e teto de custo por chamada.
-- [ ] Ao menos uma pessoa da equipe treinada para ler a linha do tempo e responder aprovações.
-- [ ] Um backup feito e uma cópia guardada fora da VPS.
-- [ ] Um documento curto: o que o agente faz, o que não faz, para quem transfere e quem chamar
-      se algo parar.
-- [ ] As contas (VPS, operadora, IA) no nome do cliente, ou o registro claro de quem é dono de
-      cada uma.
-- [ ] O limite de gasto definido na conta do provedor de IA.
+## Set accurate expectations
 
-## O que não prometer
+Show a real call so the client hears the voice and latency. Explain how the timeline records
+failures and when the agent transfers to a person. Keep claims within current capabilities and
+state what each provider controls. Define a fallback if the carrier, AI provider, or hosting
+provider fails. Use visible cost and per-call caps to explain variable AI bills. Leave dates for
+roadmap capabilities open. Explain the outbound limits and refer regulated use to qualified
+counsel. See the [capability evidence](../../README.md#what-it-does-today) and
+[Brazil compliance guide](conformidade-brasil.md).
 
-Prometer demais é o caminho mais rápido para perder o cliente e a indicação.
+<a name="como-demonstrar"></a>
 
-- **Não prometa que o agente nunca erra.** Ele erra. Prometa que o erro aparece na linha do
-  tempo e que há uma pessoa para quem transferir.
-- **Não prometa substituir a equipe.** Prometa que a equipe para de perder ligação.
-- **Não prometa custo fixo de IA.** Prometa teto por chamada e custo visível.
-- **Não prometa prazo para recurso do roadmap.** O projeto não tem datas. Venda o que existe
-  hoje, listado no [`README.md`](../../README.md).
-- **Não prometa conformidade legal.** Você entrega controles. A responsabilidade pelo uso é de
-  quem opera, e as regras de gravação, de dados pessoais e de ligações de saída pedem
-  orientação de quem conhece o caso. Veja [conformidade no Brasil](conformidade-brasil.md).
-- **Não prometa campanha de ligações.** O recurso de saída vem desligado e tem limites que você
-  não remove.
-- **Não prometa voz idêntica à de uma pessoa, nem ausência de atraso.** Mostre uma ligação real
-  antes de fechar. Quem ouviu sabe o que está comprando.
-- **Não prometa disponibilidade que você não controla.** A operadora, o provedor de IA e a
-  hospedagem podem falhar. Combine o que acontece nesse caso: em geral, a ligação vai para um
-  número de uma pessoa.
+## Demonstration
 
-## Como demonstrar
+Keep a test number and a sample agent for the client's use case. Ask the client to call, then
+walk through the call's timeline. Without a number, `pnpm demo` illustrates the workflow without
+an AI key or carrier. Use a real call to demonstrate the voice itself.
 
-A demonstração que funciona é uma ligação. Mantenha uma instalação sua, com um número e um
-agente de exemplo do ramo do cliente, e peça que ele ligue. Em seguida, mostre a linha do tempo
-daquela chamada.
+<a name="o-que-separa-quem-dura-de-quem-some"></a>
 
-Sem número disponível, a chamada simulada (`pnpm demo`) mostra o caminho inteiro sem chave e sem
-operadora. Serve para explicar. Não substitui ouvir.
+## Ongoing maintenance
 
-## O que separa quem dura de quem some
+Review real calls each week in the first month and adjust the agent's instructions. Start with
+one case, such as after-hours reception, and expand after checking that it works. Keep installations
+up to date. Security fixes are provided in the latest release. Keep mass dialing and decisions
+that need human judgment outside the agent's remit.
 
-- **Revisar ligações reais toda semana**, no primeiro mês de cada cliente. É onde as instruções
-  do agente melhoram.
-- **Começar com um caso de uso só.** Atender fora do horário, por exemplo. Ampliar depois.
-- **Atualizar as instalações.** Correções de segurança saem para a versão mais recente.
-- **Dizer não.** Ao cliente que quer disparo em massa, e ao que quer o agente decidindo o que
-  deveria ser de uma pessoa.
+<a name="devolvendo-ao-projeto"></a>
 
-## Devolvendo ao projeto
+## Contribute what you learn
 
-Nada disso é obrigação. Mas o que você aprende em campo é exatamente o que falta ao projeto:
-
-- Uma ferramenta que você escreveu e que serve a outros ramos pode virar contribuição. Veja
-  [adicionar uma ferramenta](adicionar-uma-ferramenta.md).
-- Um erro de instalação numa hospedagem que ninguém testou é uma issue valiosa.
-- Um caso real, com a permissão do cliente, ajuda outros implementadores.
+If a tool could help other businesses, see [Adding a tool](adicionar-uma-ferramenta.md). Report
+installation issues on providers the project has not tested. If the client consents, describe a
+real deployment to help others verify what works.

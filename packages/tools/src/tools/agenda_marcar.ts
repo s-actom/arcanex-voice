@@ -24,15 +24,15 @@ export function createAgendaMarcar(deps: ToolDeps = {}) {
     name: "agenda_marcar",
     available: deps.agenda !== undefined,
     description:
-      "Marca um horário na agenda, depois que a pessoa confirmou o dia e a hora em voz alta. Chame só depois de ler o dia e a hora e ouvir o sim dela: sem `confirmed: true` nada é gravado. Use o horário exato que agenda_horarios_livres devolveu. NÃO use para trocar um horário já marcado (use agenda_remarcar), nem para marcar sem a confirmação da pessoa, nem para um horário que já passou. NÃO chame duas vezes para o mesmo pedido.",
+      "Books an appointment after the caller confirms the date and time aloud. Read the date and time and wait for a yes before calling. The tool writes only with `confirmed: true`. Use the exact time returned by agenda_horarios_livres. Use agenda_remarcar to change an existing appointment. Do not book a time in the past or call twice for the same request.",
     inputSchema: z.object({
-      service_type: z.string().min(1).max(200).describe("O tipo de atendimento, como o operador cadastrou na agenda."),
+      service_type: z.string().min(1).max(200).describe("The service type as configured in the schedule."),
       starts_at: z.iso
         .datetime({ offset: true })
-        .describe("O horário escolhido, em ISO 8601 com fuso, exatamente como veio de agenda_horarios_livres."),
+        .describe("The chosen time in ISO 8601 with a time zone, exactly as returned by agenda_horarios_livres."),
       confirmed: z
         .boolean()
-        .describe("Só `true` depois de ler o dia e a hora em voz alta e a pessoa confirmar. Sem isso, nada é gravado."),
+        .describe("Pass `true` only after reading out the date and time and hearing the caller confirm. Otherwise, nothing is saved."),
     }),
     async run(input, ctx) {
       if (input.confirmed !== true) {
@@ -40,20 +40,20 @@ export function createAgendaMarcar(deps: ToolDeps = {}) {
           ok: false,
           noEffect: true,
           message:
-            "Nada foi marcado: falta a confirmação da pessoa. Leia em voz alta o dia e a hora, pergunte se pode marcar e, " +
-            "só depois do sim dela, chame de novo com confirmed=true.",
+            "Nothing was booked because the caller has not confirmed. Read the date and time, ask permission to book, " +
+            "and call again with confirmed=true only after they say yes.",
         };
       }
 
       const client = deps.agenda;
-      if (!client) return { ok: false, noEffect: true, message: agendaNotWired("o horário não foi marcado") };
+      if (!client) return { ok: false, noEffect: true, message: agendaNotWired("the appointment was not booked") };
 
       if (new Date(input.starts_at).getTime() <= ctx.clock.now().getTime()) {
         return {
           ok: false,
           noEffect: true,
           message:
-            "Esse horário já passou, e nada foi marcado. Confira o dia e a hora com a pessoa e consulte de novo os horários livres.",
+            "That time has passed and nothing was booked. Check the date and time with the caller and look up available times again.",
         };
       }
 
@@ -71,15 +71,15 @@ export function createAgendaMarcar(deps: ToolDeps = {}) {
         return {
           ok: true,
           message: appointment.awaitingConfirmation
-            ? "O horário ficou separado, mas a equipe ainda confirma. Diga à pessoa que separou o dia e a hora que ela escolheu " +
-              "e que a equipe confirma. NÃO diga que está confirmado, reservado nem garantido. " +
-              "Guarde o identificador do agendamento para uma remarcação."
-            : "Horário marcado. Confirme com a pessoa o dia e a hora que ela confirmou e diga que o horário está reservado. " +
-              "Guarde o identificador do agendamento para uma remarcação.",
+            ? "The chosen time was set aside. Tell the caller you set aside their chosen date and time " +
+              "and the team will confirm it. Do not say it is confirmed, reserved or guaranteed. " +
+              "Keep the appointment ID in case the caller needs to reschedule."
+            : "Appointment booked. Confirm the date and time aloud and tell the caller it is reserved. " +
+              "Keep the appointment ID in case the caller needs to reschedule.",
           data: { appointmentId: appointment.id, startsAt: appointment.startsAt, awaitingConfirmation: appointment.awaitingConfirmation },
         };
       } catch (error) {
-        return agendaFailure(error, "o horário não foi marcado", "o horário");
+        return agendaFailure(error, "the appointment was not booked", "the appointment");
       }
     },
   });

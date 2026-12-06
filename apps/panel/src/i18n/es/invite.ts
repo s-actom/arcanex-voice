@@ -1,4 +1,4 @@
-import type { InviteDictionary } from "../pt-BR/invite";
+import type { InviteDictionary } from "../en/invite";
 
 const invite: InviteDictionary = {
   title: "Te invitaron",
@@ -8,7 +8,7 @@ const invite: InviteDictionary = {
   role: "Rol",
   name: "Tu nombre",
   password: "Contraseña",
-  passwordHint: "Si este correo ya tiene cuenta en DeskVoice, usa su contraseña. Si no, elige una contraseña nueva, de al menos 10 caracteres.",
+  passwordHint: "Si este correo ya tiene cuenta en Arcanex Voice, usa su contraseña. Si no, elige una contraseña nueva, de al menos 10 caracteres.",
   repeat: "Repite la contraseña",
   mismatch: "Las dos contraseñas no son iguales.",
   submit: "Aceptar la invitación y entrar",

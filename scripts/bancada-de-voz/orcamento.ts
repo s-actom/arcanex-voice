@@ -24,7 +24,7 @@ export class Orcamento {
   private readonly porServicoUsd = new Map<string, number>();
 
   constructor(readonly tetoUsd: number) {
-    if (!(tetoUsd >= 0)) throw new RangeError(`teto inválido: ${tetoUsd}`);
+    if (!(tetoUsd >= 0)) throw new RangeError(`invalid budget of ${tetoUsd}. Use a nonnegative amount.`);
   }
 
   /** O que já foi gasto, sem as reservas em aberto. */
@@ -66,8 +66,8 @@ export class Orcamento {
 
   /** Por que a reserva foi recusada, para a rodada dizer onde parou e quanto passou. */
   motivoDaParada(): string {
-    if (this.excessoUsd > 0) return `parou porque o custo real passou do pior caso reservado em US$ ${this.excessoUsd.toFixed(8)} (US$ ${this.gastoUsd.toFixed(4)} gastos)`;
-    return `parou no teto (US$ ${this.gastoUsd.toFixed(4)} gastos)`;
+    if (this.excessoUsd > 0) return `stopped because actual cost exceeded the worst-case reservation by US$ ${this.excessoUsd.toFixed(8)} (US$ ${this.gastoUsd.toFixed(4)} spent)`;
+    return `stopped at the budget cap (US$ ${this.gastoUsd.toFixed(4)} spent)`;
   }
 
   /** O gasto de cada serviço, na ordem em que gastou pela primeira vez. */

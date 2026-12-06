@@ -1,4 +1,4 @@
-// dono: @DeskLabs-OpenSource/maintainers
+// dono: @s-actom
 // motivo: a regra 12 do AGENTS.md diz que segredo é cifrado em repouso. Hoje a proteção está no
 //   nome da coluna — `_enc` para o que é cifrado, `_hash` para o que é só conferido —, e é o nome
 //   que lembra quem escreve a migration e quem lê o dump. Uma coluna `trunk_password text` passa

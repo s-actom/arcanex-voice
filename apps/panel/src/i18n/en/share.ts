@@ -1,6 +1,4 @@
-import type { ShareDictionary } from "../pt-BR/share";
-
-const share: ShareDictionary = {
+const share = {
   title: "Link for the caller",
   lead: "When the caller asks for the recording of this call, create a link and send it to them. It lasts {hours} hours and allows {uses} downloads of the audio. Opening the link page does not use a download.",
   warning: "Anyone who has the link can download the audio, which also contains the agent's voice. Send it only to the person who asked.",
@@ -38,3 +36,4 @@ const share: ShareDictionary = {
 };
 
 export default share;
+export type ShareDictionary = typeof share;

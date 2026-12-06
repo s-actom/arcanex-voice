@@ -1,28 +1,28 @@
 #!/usr/bin/env bash
-# Agente de atualização do DeskVoice: é ele que deixa o painel oferecer "atualizar pela tela".
-# O painel roda em contêiner e não toca no Docker desta máquina; ele só registra o pedido. Este
-# script passa a cada minuto, anuncia ao painel a versão instalada e lê de volta UM sim ou não.
-# Se for sim, roda o atualizador (install/update.sh) e devolve o resultado.
+# The Arcanex Voice update agent reports the installed version and polls for dashboard requests once a
+# minute. The dashboard records the request, and the host agent runs install/update.sh and reports
+# the result.
 #
-#   bash install/agent.sh                 uma passada (é o que o agendamento chama)
-#   bash install/agent.sh --install       instala ou atualiza o agendamento (systemd, ou cron)
-#   bash install/agent.sh --install --dry-run   só diz o que faria
+#   bash install/agent.sh                      run one poll
+#   bash install/agent.sh --install            install or update the systemd or cron schedule
+#   bash install/agent.sh --install --dry-run  show what would change
 #
-# Junto vêm mais dois sim ou não, um por serviço opcional: se esta instalação quer o serviço de
-# WhatsApp (WAHA) e se quer o de ligação pelo WhatsApp (WaCalls). O agente converge a cada passada:
-# com sim e o serviço fora, baixa a imagem e sobe só ele; com não e o serviço de pé, para e remove o
-# contêiner (o volume com o pareamento fica). O estado de cada serviço vai ao painel na fala seguinte.
+# The dashboard also reports whether it wants WhatsApp (WAHA) and WhatsApp calls (WaCalls). The
+# agent pulls and starts a requested service. If disabled, it removes that container and keeps the
+# pairing volume. It reports each service's status on the next poll.
 #
-# O que o agente NUNCA recebe do painel: um comando, um número de versão, um endereço, uma imagem.
-# Para qual versão ir, ele mesmo descobre nas versões publicadas no repositório, e anuncia ao
-# painel antes. As imagens dos serviços são as que o Compose e o kit desta instalação fixam.
+# The update agent receives boolean flags only. It discovers published versions itself and uses
+# the optional service images pinned by this install kit and its Compose configuration.
 #
-# O registro do que deu errado fica em deploy/agent/agent.log (e a cópia anterior em agent.log.1).
-# A saída inteira de cada atualização fica em deploy/agent/last-update.log (e as duas anteriores
-# em last-update.log.1 e .2).
+# Failures are logged in deploy/agent/agent.log and agent.log.1. Full update output is stored in
+# deploy/agent/last-update.log and its two previous copies, last-update.log.1 and last-update.log.2.
 #
-# Regra para quem altera este arquivo: o agente que roda numa atualização é o da versão ANTERIOR.
-# Tudo o que uma versão nova precisar fazer de diferente cabe no update.sh dela, não aqui.
+# The prior version's agent runs during an update. Put any behavior required by the target
+# release in that release's update.sh.
+#
+#
+#
+#
 source "$(dirname "${BASH_SOURCE[0]}")/_common.sh"
 
 # Tudo dentro de uma função: a atualização troca este arquivo no meio da execução.
@@ -35,7 +35,7 @@ while [ $# -gt 0 ]; do
     --dry-run) dry_run=1 ;;
     --jitter) jitter=1 ;;
     -h|--help) sed -n '2,25p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
-    *) die "Não conheço a opção $1." "Use --install, --install --dry-run ou nenhuma opção." ;;
+    *) die "Unknown option: $1." "Use --install, --install --dry-run, or no options." ;;
   esac
   shift
 done
@@ -44,11 +44,11 @@ if [ "$mode" = install ]; then
   require_install
   if [ "$dry_run" = 1 ]; then
     case "$(agent_scheduler)" in
-      systemd) info "[simulação] faria: gravar $SYSTEMD_DIR/$AGENT_UNIT.service e $AGENT_UNIT.timer e ligar o timer (uma passada por minuto, como $(owner_of "$REPO_DIR"))" ;;
-      cron) info "[simulação] faria: gravar $CRON_DIR/$AGENT_UNIT (uma passada por minuto, como $(owner_of "$REPO_DIR"))" ;;
-      *) info "[simulação] esta máquina não tem systemd nem cron: não agendaria nada, e a atualização continuaria pelo terminal" ;;
+      systemd) info "[dry run] would: write $SYSTEMD_DIR/$AGENT_UNIT.service and $AGENT_UNIT.timer, then enable the timer (once a minute as $(owner_of "$REPO_DIR"))" ;;
+      cron) info "[dry run] would: write $CRON_DIR/$AGENT_UNIT (once a minute as $(owner_of "$REPO_DIR"))" ;;
+      *) info "[dry run] neither systemd nor cron is available. Updates would still run from the terminal." ;;
     esac
-    if [ -z "$(env_get "$ENV_FILE" UPDATE_AGENT_TOKEN)" ]; then info "[simulação] faria: gerar o segredo do agente em deploy/.env e recriar o painel para ele recebê-lo"; fi
+    if [ -z "$(env_get "$ENV_FILE" UPDATE_AGENT_TOKEN)" ]; then info "[dry run] would: generate the update agent token in deploy/.env and recreate the dashboard to load it"; fi
     exit 0
   fi
   converge_agent
@@ -64,9 +64,9 @@ LAST_FETCH="$AGENT_STATE_DIR/last-fetch"    # quando as versões publicadas fora
 UPDATE_LOG="$AGENT_STATE_DIR/last-update.log"  # a saída inteira das três últimas atualizações: esta, .1 e .2
 KEPT="$PENDING.kept"                        # existe = a saída inteira do resultado pendente ficou em $UPDATE_LOG
 DEADLINE="${DESKVOICE_AGENT_DEADLINE:-30}"  # segundos de espera por uma resposta do painel
-WA_FAILURE="$AGENT_STATE_DIR/whatsapp-failure"  # linha 1: código da última falha ao ligar ou desligar o serviço de WhatsApp; linha 2: MB livres, em no_disk
+WA_FAILURE="$AGENT_STATE_DIR/whatsapp-failure"  # linha 1: código da última falha ao ligar ou desligar o WhatsApp service; linha 2: MB livres, em no_disk
 WA_WARNING="$AGENT_STATE_DIR/whatsapp-warning"  # código do aviso que acompanha o estado (pouca memória; imagem que não saiu do disco)
-WC_FAILURE="$AGENT_STATE_DIR/whatsapp-calls-failure"  # o mesmo, para o serviço de ligação pelo WhatsApp
+WC_FAILURE="$AGENT_STATE_DIR/whatsapp-calls-failure"  # o mesmo, para o WhatsApp calls service
 WC_WARNING="$AGENT_STATE_DIR/whatsapp-calls-warning"
 # Prazo do download de uma imagem de serviço dentro de uma passada. Menor que os 15 minutos em que um pedido de
 # atualização vence sem ser pego: download lento para, a passada termina (e ouve o painel), e a
@@ -91,9 +91,9 @@ keep_update_output() {  # keep_update_output <saída>
 }
 # Falha de comunicação: fica no registro e vai ao painel na próxima passada que der certo.
 fail_pass() {
-  note "FALHA: $1"
+  note "FAIL: $1"
   printf '%s\n%s\n' "$(stamp)" "$(printf '%s' "$1" | tr '\n' ' ' | mask_secrets)" > "$FAILURE"
-  printf 'agente do DeskVoice: %s\n' "$1" >&2
+  printf 'Arcanex Voice update agent: %s\n' "$1" >&2
   exit 1
 }
 
@@ -123,7 +123,7 @@ on_exit() {
   local code=$?
   trap - EXIT
   if [ "$report_on_exit" = 1 ] && [ -f "$PENDING" ]; then
-    if speak >/dev/null 2>&1; then rm -f "$PENDING" "$KEPT"; else note "não consegui entregar o resultado agora; ele segue em $PENDING e vai na próxima passada"; fi
+    if speak >/dev/null 2>&1; then rm -f "$PENDING" "$KEPT"; else note "Could not report the result. Kept it in $PENDING for the next run."; fi
   fi
   rm -rf "$LOCK"
   exit "$code"
@@ -138,17 +138,17 @@ trap 'exit 129' HUP
 # outra pasta.
 not_owner=""
 for f in "$ENV_FILE" "$APP_ENV_FILE" "$MIGRATE_ENV_FILE"; do
-  [ -f "$f" ] || not_owner="não achei $f: esta pasta não tem uma instalação do DeskVoice"
+  [ -f "$f" ] || not_owner="Missing $f. This directory has no Arcanex Voice installation."
 done
 if [ -z "$not_owner" ]; then
-  if ! have docker || ! docker info >/dev/null 2>&1; then not_owner="não consegui falar com o Docker"
+  if ! have docker || ! docker info >/dev/null 2>&1; then not_owner="Could not reach Docker."
   else
     panel_id="$(dc ps -q --status running panel 2>/dev/null | head -n 1 || true)"
-    if [ -z "$panel_id" ]; then not_owner="o painel não está rodando, então não há a quem anunciar a versão"
+    if [ -z "$panel_id" ]; then not_owner="The dashboard is stopped, so the version could not be reported."
     else
       project_dir="$(foreign_install_dir)"
       if [ -n "$project_dir" ]; then
-        not_owner="o DeskVoice que roda nesta máquina foi instalado a partir de $project_dir, e este agente está em $DEPLOY_DIR; ele não mexe na instalação de outra pasta"
+        not_owner="The running installation was set up from $project_dir. This agent belongs to $DEPLOY_DIR and cannot change another installation."
       fi
     fi
   fi
@@ -171,7 +171,7 @@ try{const r=await fetch("http://127.0.0.1:3000/api/v1/system/agent",{method:"POS
 const j=await r.json().catch(()=>null);
 const yes=(v)=>v===true?"true":v===false?"false":"unknown";
 if(r.ok&&j&&j.ok===true&&j.data&&typeof j.data.update==="boolean"){console.log("update="+j.data.update+" whatsapp="+yes(j.data.whatsapp)+" whatsappCalls="+yes(j.data.whatsappCalls));return}
-console.log("error=o painel respondeu HTTP "+r.status+" "+String((j&&j.error&&j.error.code)||""));process.exitCode=1}
+console.log("error=the dashboard returned HTTP "+r.status+" "+String((j&&j.error&&j.error.code)||""));process.exitCode=1}
 catch(e){console.log("error="+String(e&&e.message).replace(/\n/g," "));process.exitCode=1}})'
 # Para qual versão este servidor iria agora: a maior versão final publicada, se for diferente da
 # instalada. O agente a ANUNCIA (a tela mostra e a pessoa confirma essa) e, se o painel disser
@@ -184,7 +184,7 @@ discover_target() {
   target=""; installed="$(env_get "$ENV_FILE" DESKVOICE_VERSION)"
   is_version "$installed" && is_clone || return 0
   if [ -z "$(find "$LAST_FETCH" -mmin -10 2>/dev/null)" ]; then
-    if fetch_versions 2>/dev/null; then : > "$LAST_FETCH"; else note "não consegui consultar as versões publicadas (git fetch); sigo com as que este clone já conhece"; fi
+    if fetch_versions 2>/dev/null; then : > "$LAST_FETCH"; else note "Could not fetch releases with git fetch. Continuing with the local tags."; fi
   fi
   latest="$(latest_version)"
   if [ -n "$latest" ] && [ "$latest" != "$installed" ]; then target="$latest"; fi
@@ -210,9 +210,9 @@ with_deadline() {  # with_deadline <segundos> comando...
 # agente faz com eles é o mesmo. O perfil vai explícito: o serviço pode ainda não estar ligado.
 svc() {  # svc <waha|wacalls>
   case "$1" in
-    waha) SVC=waha; SVC_PROFILE=whatsapp; SVC_MARK=DESKVOICE_WHATSAPP; SVC_LABEL="serviço de WhatsApp"
+    waha) SVC=waha; SVC_PROFILE=whatsapp; SVC_MARK=DESKVOICE_WHATSAPP; SVC_LABEL="WhatsApp service"; SVC_IMAGE_ACTION=pull
           SVC_DISK="$WAHA_DISK_NEEDED_MB"; SVC_MEMORY="$WAHA_MEMORY_CEILING_MB"; SVC_FAILURE="$WA_FAILURE"; SVC_WARNING="$WA_WARNING" ;;
-    wacalls) SVC=wacalls; SVC_PROFILE=whatsapp-calls; SVC_MARK=DESKVOICE_WHATSAPP_CALLS; SVC_LABEL="serviço de ligação pelo WhatsApp"
+    wacalls) SVC=wacalls; SVC_PROFILE=whatsapp-calls; SVC_MARK=DESKVOICE_WHATSAPP_CALLS; SVC_LABEL="WhatsApp calls service"; SVC_IMAGE_ACTION=build
           SVC_DISK="$WACALLS_DISK_NEEDED_MB"; SVC_MEMORY="$WACALLS_MEMORY_CEILING_MB"; SVC_FAILURE="$WC_FAILURE"; SVC_WARNING="$WC_WARNING" ;;
   esac
 }
@@ -239,10 +239,10 @@ remove_service_image() {  # devolve 0 se algo mudou (a imagem saiu, ou o aviso �
     if [ "$(cat "$SVC_WARNING" 2>/dev/null)" = image_kept ]; then rm -f "$SVC_WARNING"; return 0; fi
     return 1
   fi
-  if docker image rm "$ref" >/dev/null 2>&1; then rm -f "$SVC_WARNING"; note "imagem do $SVC_LABEL removida do disco ($ref)"; return 0; fi
+  if docker image rm "$ref" >/dev/null 2>&1; then rm -f "$SVC_WARNING"; note "Removed the $SVC_LABEL image from disk ($ref)"; return 0; fi
   if [ "$(cat "$SVC_WARNING" 2>/dev/null)" = image_kept ]; then return 1; fi
   echo image_kept > "$SVC_WARNING"
-  note "a imagem do $SVC_LABEL não saiu do disco ($ref): outra coisa a usa. Cada passada tenta de novo; para tentar agora: bash install/agent.sh"
+  note "The $SVC_LABEL image ($ref) is still in use. The agent will retry removal on each run. To retry now, run bash install/agent.sh."
   return 0
 }
 # Leva o serviço ao que o painel disse. Só `true` liga e só `false` desliga: qualquer outra coisa
@@ -261,23 +261,23 @@ converge_service() {  # converge_service <waha|wacalls> <true|false|unknown>
       free="$(docker_free_mb)"
       case "$free" in ''|*[!0-9]*) free="" ;; esac
       if [ -n "$free" ] && [ "$free" -lt "$SVC_DISK" ]; then
-        service_failed no_disk "há $free MB livres e o serviço pede $SVC_DISK; nada foi baixado; nova conferência em 10 minutos" "$free"; return 0
+        service_failed no_disk "The service needs $SVC_DISK MB and only $free MB are free. The agent skipped image preparation and will check again in 10 minutes." "$free"; return 0
       fi
       memory="$(available_memory_mb)"
       if [ -n "$memory" ] && [ "$memory" -lt "$SVC_MEMORY" ]; then
-        echo low_memory > "$SVC_WARNING"; note "há $memory MB de memória disponível, menos que o teto do $SVC_LABEL ($SVC_MEMORY MB): instalo assim mesmo, com aviso"
+        echo low_memory > "$SVC_WARNING"; note "Available memory is $memory MB, below the $SVC_LABEL limit of $SVC_MEMORY MB. Continuing with a warning."
       else rm -f "$SVC_WARNING"; fi
-      note "o painel pediu o $SVC_LABEL: baixando a imagem e subindo o serviço"
+      note "The dashboard requested the $SVC_LABEL. Preparing its image and starting the service."
       if svc_keys; then created=0; fi
-      pull=0; with_deadline "$WA_PULL_DEADLINE" dcs pull -q "$SVC" >/dev/null 2>&1 </dev/null || pull=$?
+      pull=0; with_deadline "$WA_PULL_DEADLINE" dcs "$SVC_IMAGE_ACTION" -q "$SVC" >/dev/null 2>&1 </dev/null || pull=$?
       # Estourou o prazo: não é falha. A passada termina para ouvir o painel, e a seguinte continua.
-      if [ "$pull" = 124 ]; then note "o download da imagem do $SVC_LABEL passou de ${WA_PULL_DEADLINE}s; continuo na próxima passada"; return 0; fi
-      if [ "$pull" != 0 ]; then service_failed pull_failed "a imagem não baixou; nova tentativa em 10 minutos"; return 0; fi
+      if [ "$pull" = 124 ]; then note "The $SVC_LABEL image preparation exceeded ${WA_PULL_DEADLINE}s. The agent will continue on its next run."; return 0; fi
+      if [ "$pull" != 0 ]; then service_failed pull_failed "Image preparation failed. The agent will retry in 10 minutes."; return 0; fi
       env_set "$ENV_FILE" "$SVC_MARK" on
       # Instalação que ainda não tinha a chave: quem a recebe sobe de novo para recebê-la.
-      if [ "$created" = 0 ]; then dc up -d >/dev/null 2>&1 || { service_failed start_failed "o serviço não subiu"; return 0; }
-      else dc up -d "$SVC" >/dev/null 2>&1 || { service_failed start_failed "o serviço não subiu"; return 0; }; fi
-      rm -f "$SVC_FAILURE"; note "$SVC_LABEL no ar"
+      if [ "$created" = 0 ]; then dc up -d >/dev/null 2>&1 || { service_failed start_failed "The service did not start."; return 0; }
+      else dc up -d "$SVC" >/dev/null 2>&1 || { service_failed start_failed "The service did not start."; return 0; }; fi
+      rm -f "$SVC_FAILURE"; note "$SVC_LABEL is running"
       return 0 ;;
     false)
       if ! svc_enabled && [ -z "$(dcs ps -aq "$SVC" 2>/dev/null)" ]; then
@@ -288,10 +288,10 @@ converge_service() {  # converge_service <waha|wacalls> <true|false|unknown>
         if remove_service_image; then return 0; fi
         return 1
       fi
-      note "o painel não quer mais o $SVC_LABEL: parando e removendo o contêiner e a imagem (o volume com o pareamento fica)"
-      if ! dcs rm -sf "$SVC" >/dev/null 2>&1; then service_failed remove_failed "o contêiner não saiu"; return 0; fi
+      note "The dashboard disabled the $SVC_LABEL. Removing its container and image while keeping the pairing volume."
+      if ! dcs rm -sf "$SVC" >/dev/null 2>&1; then service_failed remove_failed "The container could not be removed."; return 0; fi
       env_unset "$ENV_FILE" "$SVC_MARK"
-      rm -f "$SVC_FAILURE" "$SVC_WARNING"; note "$SVC_LABEL removido"
+      rm -f "$SVC_FAILURE" "$SVC_WARNING"; note "Removed the $SVC_LABEL"
       remove_service_image || true
       return 0 ;;
   esac
@@ -313,7 +313,7 @@ service_report() {  # service_report <waha|wacalls>
 speak() {
   local token outcome="" to="" kept="" failure_at="" failure_detail=""
   token="$(env_get "$ENV_FILE" UPDATE_AGENT_TOKEN)"
-  [ -n "$token" ] || { echo "error=falta o segredo do agente em deploy/.env; rode: bash install/agent.sh --install"; return 1; }
+  [ -n "$token" ] || { echo "error=Update agent token missing from deploy/.env. Run bash install/agent.sh --install."; return 1; }
   if [ -f "$PENDING" ]; then outcome="$(sed -n 1p "$PENDING")"; to="$(sed -n 2p "$PENDING")"; fi
   if [ -n "$outcome" ] && [ -f "$KEPT" ]; then kept=1; fi
   if [ -f "$FAILURE" ]; then failure_at="$(sed -n 1p "$FAILURE")"; failure_detail="$(sed -n 2p "$FAILURE")"; fi
@@ -325,7 +325,7 @@ speak() {
     printf '%s\n' "$kept"
     if [ -f "$PENDING" ]; then sed 1,2d "$PENDING"; fi
   } | with_deadline "$DEADLINE" dc exec -T panel node -e "$SPEAK_JS" 2>/dev/null || code=$?
-  if [ "$code" = 124 ]; then echo "error=o painel não respondeu em ${DEADLINE}s"; fi
+  if [ "$code" = 124 ]; then echo "error=the dashboard did not respond within ${DEADLINE}s"; fi
   return "$code"
 }
 
@@ -337,7 +337,7 @@ while [ "$turn" -lt 2 ]; do
   turn=$((turn + 1))
   report_on_exit=0   # esta fala já leva o que estiver pendente
   discover_target
-  answer="$(speak)" || { reason="${answer#error=}"; fail_pass "não consegui falar com o painel (${reason:-o contêiner do painel não respondeu})"; }
+  answer="$(speak)" || { reason="${answer#error=}"; fail_pass "Could not reach the dashboard (${reason:-the dashboard container did not respond})"; }
   # O painel ouviu: o que estava pendente foi entregue.
   rm -f "$PENDING" "$KEPT" "$FAILURE"
   stamp > "$LAST_OK"
@@ -358,7 +358,7 @@ while [ "$turn" -lt 2 ]; do
       if [ "$moved" = 0 ]; then continue; fi
       exit 0 ;;
     update=true) ;;
-    *) fail_pass "o painel respondeu algo que não é um sim nem um não (${answer:-vazio}); nada foi executado" ;;
+    *) fail_pass "The dashboard returned an invalid answer (${answer:-empty}). No action was taken." ;;
   esac
 
   # ── Sim: atualizar ──
@@ -366,14 +366,14 @@ while [ "$turn" -lt 2 ]; do
   # se este processo for morto ou a máquina reiniciar, é ele que a próxima passada entrega.
   before="$(env_get "$ENV_FILE" DESKVOICE_VERSION)"
   rm -f "$KEPT"
-  printf 'failed\n\n%s\n' "O agente parou antes de terminar a atualização (o processo foi interrompido ou o servidor reiniciou). Confira no servidor: bash install/healthcheck.sh" > "$PENDING"
+  printf 'failed\n\n%s\n' "The agent stopped before the update completed, either because the process was interrupted or the server restarted. Run bash install/healthcheck.sh on the server." > "$PENDING"
   report_on_exit=1
-  note "pedido de atualização aceito; versão instalada: $before"
+  note "Update request accepted. Installed version: $before"
 
   code=0
   # O alvo é o que este agente acabou de anunciar, e o painel só disse sim porque foi essa a
   # versão que a pessoa confirmou. Sem --to, uma versão publicada neste instante entraria no lugar.
-  if [ -z "$target" ]; then output="Não há versão mais nova que a $before para este servidor."
+  if [ -z "$target" ]; then output="No release newer than $before is available for this server."
   else output="$(NO_COLOR=1 bash "$KIT_DIR/update.sh" --yes --to "$target" 2>&1 </dev/null)" || code=$?; fi
   after="$(env_get "$ENV_FILE" DESKVOICE_VERSION)"
   # O desfecho vem do estado da instalação, não do texto do atualizador (que muda entre versões).
@@ -383,14 +383,14 @@ while [ "$turn" -lt 2 ]; do
   else outcome=failed; fi
   to=""; if [ "$outcome" = succeeded ]; then to="$after"; fi
   kept=0
-  if keep_update_output "$output"; then kept=1; else note "não consegui guardar a saída inteira da atualização em $UPDATE_LOG"; fi
+  if keep_update_output "$output"; then kept=1; else note "Could not save the full update output to $UPDATE_LOG."; fi
   {
     printf '%s\n%s\n' "$outcome" "$to"
     printf '%s\n' "$output" | grep -v '^[[:space:]]*$' | tail -n 40 | mask_secrets | tail -c 6000
   } > "$PENDING.tmp"
   mv -f "$PENDING.tmp" "$PENDING"
   if [ "$kept" = 1 ]; then : > "$KEPT"; fi
-  note "atualização terminou: $outcome (de $before para $after; update.sh saiu com $code)"
+  note "Update finished: $outcome (from $before to $after, update.sh exit code $code)"
 done
 }
 main "$@"

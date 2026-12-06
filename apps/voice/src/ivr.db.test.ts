@@ -179,7 +179,7 @@ describe("URA de ponta a ponta, pelo AudioSocket", { timeout: 120_000 }, () => {
 
     expect(await callOf(app, callId)).toMatchObject({ status: "transferred", end_reason: "transfer_unanswered" });
     expect((await eventsOf(app, callId)).find((event) => event.kind === "transfer_completed")?.payload).toEqual({ to: PERSON, status: "NOANSWER", answered: false });
-    expect(await notificationsOf(app, organizationId)).toMatchObject([{ call_id: callId, body: expect.stringContaining(`Ninguém atendeu a transferência para ${PERSON}`) }]);
+    expect(await notificationsOf(app, organizationId)).toMatchObject([{ call_id: callId, body: expect.stringContaining(`No one answered the transfer to ${PERSON}`) }]);
   });
 });
 

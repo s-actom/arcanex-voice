@@ -1,4 +1,4 @@
-// dono: @DeskLabs-OpenSource/maintainers
+// dono: @s-actom
 // motivo: a skill é editada em `.agents/skills` e o Claude Code lê `.claude/skills`. Espelho velho
 //   ensina a regra antiga a metade dos assistentes; skill que nenhum índice cita ninguém carrega.
 // revisar em: 2027-05-10
@@ -30,10 +30,10 @@ describe("skills-mirror-is-in-sync", () => {
 
   it("reprova espelho divergente, arquivo faltando, sobra no espelho e skill sem citação", () => {
     expect(check(fixture("skills-mirror-is-in-sync")).sort()).toEqual([
-      ".claude/skills/deskvoice-demo/SKILL.md: difere da fonte",
-      ".claude/skills/deskvoice-demo/references/extra.md: faltando no espelho",
-      ".claude/skills/deskvoice-demo/stale.md: sobra no espelho (não existe na fonte)",
-      ".claude/skills/deskvoice-gone: skill no espelho sem fonte em .agents/skills",
+      ".claude/skills/deskvoice-demo/SKILL.md: differs from the source",
+      ".claude/skills/deskvoice-demo/references/extra.md: missing from the mirror",
+      ".claude/skills/deskvoice-demo/stale.md: mirror contains a file absent from the source",
+      ".claude/skills/deskvoice-gone: mirror contains a skill with no source in .agents/skills",
       "AGENTS.md: não cita a skill deskvoice-demo",
     ]);
   });

@@ -15,7 +15,7 @@
  * - **Consumo:** o `usage` que o próprio `chat` emite. Como o pedido é cancelado, ele vem quase sempre
  *   estimado (um token por byte); a bancada soma e diz quantos vieram estimados. Não compara com a conta.
  *
- * Cérebro sem chave sai como "não medido (chave não entregue: VAR)", e a bancada sai com 0.
+ * A brain with no key is reported as "not measured (API key missing: VAR)" and exits 0.
  * A chave nunca aparece na saída.
  */
 import { fileURLToPath } from "node:url";
@@ -154,7 +154,7 @@ export function medirUm(brain: Brain, apiKey: string, modelo: string, fala: stri
       if (medida.primeiroTextoMs !== null) resolve(medida);
     });
     chat.on("done", () => resolve(medida));
-    chat.on("error", (falha, status) => resolve({ ...medida, erro: `${falha} (${status ?? "sem status"})` }));
+    chat.on("error", (falha, status) => resolve({ ...medida, erro: `${falha} (${status ?? "no status"})` }));
   });
 }
 
@@ -170,7 +170,7 @@ export async function rodar(
     const apiKey = env[variavel];
     const modelo = opcoes.modelos?.[brain.id] ?? padrao;
     if (!apiKey) {
-      linhas.push(`- ${brain.id} (${modelo}): não medido (chave não entregue: ${variavel})`);
+      linhas.push(`- ${brain.id} (${modelo}): not measured (API key missing: ${variavel})`);
       continue;
     }
     segredos.push(apiKey);
@@ -180,14 +180,14 @@ export async function rodar(
       escrever(`${brain.id}: ${medidas.length}`);
     }
     const r = resumir(medidas);
-    const ms = (v: number | null): string => (v === null ? "sem texto" : `${Math.round(v)} ms`);
+    const ms = (v: number | null): string => (v === null ? "no text" : `${Math.round(v)} ms`);
     linhas.push(
-      `- ${brain.id} (${modelo}): pedido → primeiro texto p50 ${ms(r.primeiroTextoP50Ms)}, p95 ${ms(r.primeiroTextoP95Ms)} ` +
-        `(${r.comTexto}/${r.pedidos} com texto; ${r.tokensDeEntrada} tokens de entrada e ${r.tokensDeSaida} de saída, ${r.consumosEstimados} consumos estimados)` +
-        (r.erros.length > 0 ? `; erros: ${r.erros.join(", ")}` : ""),
+      `- ${brain.id} (${modelo}): request to first text p50 ${ms(r.primeiroTextoP50Ms)}, p95 ${ms(r.primeiroTextoP95Ms)} ` +
+        `(${r.comTexto}/${r.pedidos} with text. ${r.tokensDeEntrada} input tokens and ${r.tokensDeSaida} output tokens, ${r.consumosEstimados} usage estimates)` +
+        (r.erros.length > 0 ? `. Errors: ${r.erros.join(", ")}` : ""),
     );
   }
-  let texto = `Pedido → primeiro texto do cérebro (R5, fatias 2, 2b e 2c)\n${linhas.join("\n")}\n`;
+  let texto = `Request to first text from the brain (R5, slices 2, 2b and 2c)\n${linhas.join("\n")}\n`;
   // A chave nunca sai na saída, nem dentro de uma mensagem de erro.
   for (const segredo of segredos) texto = texto.split(segredo).join("***");
   return texto;
@@ -198,11 +198,11 @@ async function principal(): Promise<void> {
   const modelos: Record<string, string> = {};
   for (const par of values.modelo ?? []) {
     const [id, modelo] = par.split("=");
-    if (!id || !modelo) throw new Error(`--modelo ${par}: use cerebro=modelo`);
+    if (!id || !modelo) throw new Error(`--modelo ${par}: use brain=model, for example openai=gpt-4.1-mini`);
     modelos[id] = modelo;
   }
   const limite = values.limite === undefined ? undefined : Number(values.limite);
-  if (limite !== undefined && (!Number.isInteger(limite) || limite < 1)) throw new Error("--limite precisa ser um inteiro positivo");
+  if (limite !== undefined && (!Number.isInteger(limite) || limite < 1)) throw new Error("--limite must be a positive integer");
   process.stdout.write(await rodar(process.env, { modelos, limite, escrever: (linha) => process.stderr.write(`${linha}\n`) }));
 }
 

@@ -1,4 +1,4 @@
-import type { OutboundDictionary } from "../pt-BR/outbound";
+import type { OutboundDictionary } from "../en/outbound";
 
 const outbound: OutboundDictionary = {
   title: "Llamadas salientes",
@@ -8,8 +8,8 @@ const outbound: OutboundDictionary = {
   lockedTitle: "Las llamadas salientes están bloqueadas.",
   locked: "La administración de la instalación bloqueó las llamadas salientes de esta organización.",
   lockedKept: "Tu elección queda guardada como está y vuelve a valer cuando la administración las desbloquee.",
-  why: "Nacen desactivadas a propósito. Una central que marca sola puede molestar a quien no pidió contacto, hacer que el proveedor bloquee tu línea y traerte responsabilidad legal. Por eso, antes de activarlas, DeskVoice te pide declarar para qué vas a usar las llamadas y con qué base.",
-  noMass: "DeskVoice no importa listas para marcación masiva. Cada llamada saliente nace de una conversación o de una tarea.",
+  why: "Nacen desactivadas a propósito. Una central que marca sola puede molestar a quien no pidió contacto, hacer que el proveedor bloquee tu línea y traerte responsabilidad legal. Por eso, antes de activarlas, Arcanex Voice te pide declarar para qué vas a usar las llamadas y con qué base.",
+  noMass: "Arcanex Voice no importa listas para marcación masiva. Cada llamada saliente nace de una conversación o de una tarea.",
   purpose: "Finalidad",
   purposeHint: "Para qué va a llamar el agente. Ejemplo: confirmar citas agendadas por los propios pacientes.",
   legalBasis: "Base legal",

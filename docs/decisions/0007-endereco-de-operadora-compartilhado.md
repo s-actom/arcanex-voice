@@ -1,56 +1,52 @@
-# 0007: Endereço de operadora compartilhado entre organizações falha fechado
+<a name="0007-endereço-de-operadora-compartilhado-entre-organizações-falha-fechado"></a>
 
-- **Estado:** aceita
-- **Data:** 2026-11-11
-- **Quem decidiu:** construtor da fundação, depois de três rodadas de revisão de segurança. Fica
-  aberta à revisão do dono do projeto.
+# 0007: Shared carrier addresses fail closed across organizations
 
-## Contexto
+- **Status:** Accepted
+- **Date:** November 11, 2026
+- **Decision maker:** Foundation author after three security review rounds. The project owner can revisit it.
 
-O Asterisk reconhece de qual linha veio uma ligação de dois jeitos: pela conta registrada
-(usuário e senha na operadora) ou pelo endereço de onde o pacote chegou. O segundo jeito é o
-único disponível quando a operadora autentica por IP.
+<a name="contexto"></a>
 
-Duas organizações na mesma instalação podem usar a mesma operadora, e a mesma operadora manda
-as ligações de todo mundo do mesmo endereço. Não existe como o DeskVoice provar a quem um
-endereço de operadora pertence.
+## Context
 
-Tentamos duas regras antes desta, e a revisão reprovou as duas:
+Asterisk can identify a line by its registered carrier account or by the source address. IP-authenticated
+carriers offer only the second path. The same carrier can send calls for several organizations
+from one address, and the installation cannot prove which organization owns that address.
 
-1. **Derrubar todas as linhas em conflito.** Uma organização tirava a linha de outra do ar só
-   por cadastrar o mesmo endereço.
-2. **Dar o endereço a quem cadastrou primeiro.** Quem chegava primeiro passava a receber as
-   ligações destinadas à outra organização. A data de chegada ainda morava num arquivo ao lado da
-   configuração, que podia ser apagado.
+Review rejected two earlier proposals. Taking all overlapping lines offline lets one organization
+break another's line by reusing its address. Giving the address to the first line could deliver
+another organization's calls to it. That proposal also kept the registration order in a file
+that could be removed.
 
-## Decisão
+<a name="decisão"></a>
 
-- Reconhecimento por endereço só existe para endereço numérico (IP ou bloco), nunca para nome.
-- Se as linhas que disputam um endereço são todas da **mesma** organização, não há risco entre
-  organizações: uma delas fica com o endereço e as outras em modo por IP são recusadas como
-  configuração repetida.
-- Se há linhas de organizações **diferentes** no mesmo endereço, nenhuma é reconhecida por
-  endereço. As que autenticam por registro seguem funcionando pela própria conta. As que
-  autenticam por IP não sobem, e a tela diz que o endereço está em uso por outra linha da
-  instalação, sem revelar qual.
-- O casamento pela conta registrada vem antes do casamento por endereço.
+## Decision
 
-## Alternativas descartadas
+- Match by source only for numeric IP addresses or ranges. Hostnames are ineligible.
+- If overlapping lines belong to the same organization, one gets the address and other IP
+  lines are rejected as duplicate configuration.
+- If the address overlaps across organizations, none can match by address. Registration lines
+  still match their account. IP-authenticated lines stay offline. The panel reports that another
+  line in the installation uses the address, without identifying it.
+- Match by registered account before matching by address.
 
-- **Verificação de posse do endereço por um administrador.** É o desenho certo quando houver
-  várias empresas na mesma tela. Hoje a fundação opera uma organização por instalação, e a
-  verificação seria uma tela e um fluxo para um caso que quase ninguém tem.
-- **Rotear pelo número discado, sem olhar a linha.** Deixaria uma organização reservar o número
-  de outra.
+<a name="alternativas-descartadas"></a>
 
-## Consequências
+## Alternatives considered
 
-- Na ambiguidade, a ligação é recusada. Recusar é melhor do que entregar a ligação, a
-  transcrição e o custo à organização errada.
-- **Custo assumido:** numa instalação com mais de uma organização, cadastrar uma linha por IP no
-  mesmo endereço da linha por IP de outra organização derruba as duas. Quem pode provocar isso é
-  quem administra o servidor, porque criar uma segunda organização exige acesso à VPS. Não é um
-  estranho.
-- Quem revende para vários clientes e usa uma operadora só deve preferir linhas por registro, ou
-  uma instalação por cliente.
-- Quando a multiempresa chegar à tela, esta decisão precisa ser revista com verificação de posse.
+- **Have an administrator verify address ownership.** Revisit when the panel supports multiple
+  companies. The original panel exposed one organization and did not need that workflow.
+- **Route only by called number.** This could let one organization claim another's number.
+
+<a name="consequências"></a>
+
+## Consequences
+
+Calls that cannot be attributed safely are refused, so the call, transcript, and cost do not go
+to the wrong organization. On a shared installation, overlapping IP-authenticated lines may
+both go offline. At this foundation stage, only a VPS administrator could create a second
+organization, which constrained who could cause this conflict.
+
+Implementers sharing one carrier across clients should use registered lines or separate
+installations. Revisit address ownership checks when the panel supports multiple organizations.

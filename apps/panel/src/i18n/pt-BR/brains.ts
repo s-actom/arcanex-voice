@@ -1,4 +1,6 @@
-const brains = {
+import type { BrainsDictionary } from "../en/brains";
+
+const brains: BrainsDictionary = {
   /** O item no menu de Configurações. */
   menu: "Cérebros",
   title: "Cérebros",
@@ -31,7 +33,7 @@ const brains = {
     rate_limited: "o provedor pediu para esperar (limite de pedidos da conta). Tente de novo em alguns minutos.",
     unreachable: "o provedor não respondeu a tempo, ou está fora do ar. Confira se o servidor tem acesso à internet e tente de novo.",
     provider_error: "o provedor respondeu com erro do lado dele. Costuma passar sozinho: tente de novo em alguns minutos.",
-    unexpected_response: "o provedor respondeu algo que o DeskVoice não reconhece. Tente de novo; se continuar, abra uma issue no repositório.",
+    unexpected_response: "o provedor respondeu algo que o Arcanex Voice não reconhece. Tente de novo; se continuar, abra uma issue no repositório.",
   },
   errors: {
     too_many_brain_checks: "Muitas leituras da lista deste provedor em pouco tempo. Espere alguns minutos e tente de novo.",
@@ -58,4 +60,3 @@ const brains = {
 };
 
 export default brains;
-export type BrainsDictionary = typeof brains;

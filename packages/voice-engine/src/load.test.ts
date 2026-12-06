@@ -46,7 +46,7 @@ describe("loadEngines", () => {
     await rm(join(dir, "broken.ts"));
     await writeFile(join(dir, "first.ts"), fixtureEngine("same"));
     await writeFile(join(dir, "second.ts"), fixtureEngine("same"));
-    await expect(loadEngines(dir)).rejects.toThrow(/repetido/);
+    await expect(loadEngines(dir)).rejects.toThrow(/duplicate voice engine ID/);
   });
 });
 
@@ -102,7 +102,7 @@ describe("loadSynthesizers", () => {
     await expect(loadSynthesizers(dir)).rejects.toThrow(/broken\.ts/);
     await rm(join(dir, "broken.ts"));
     await writeFile(join(dir, "second.ts"), fixtureSynthesizer("fixture"));
-    await expect(loadSynthesizers(dir)).rejects.toThrow(/repetido/);
+    await expect(loadSynthesizers(dir)).rejects.toThrow(/duplicate synthesizer ID/);
   });
 });
 
@@ -137,11 +137,11 @@ describe("loadTranscribers", () => {
   it("recusa arquivo sem transcritor no export default (um motor não serve) e id repetido", async () => {
     dir = await mkdtemp(join(tmpdir(), "deskvoice-transcribers-"));
     await writeFile(join(dir, "engine.ts"), fixtureEngine("engine"));
-    await expect(loadTranscribers(dir)).rejects.toThrow(/engine\.ts: o export default não é um StreamingTranscriber/);
+    await expect(loadTranscribers(dir)).rejects.toThrow(/engine\.ts: the default export is not a StreamingTranscriber/);
     await rm(join(dir, "engine.ts"));
     await writeFile(join(dir, "first.ts"), fixtureTranscriber("same"));
     await writeFile(join(dir, "second.ts"), fixtureTranscriber("same"));
-    await expect(loadTranscribers(dir)).rejects.toThrow(/second\.ts: id de transcritor repetido: same/);
+    await expect(loadTranscribers(dir)).rejects.toThrow(/second\.ts: duplicate transcriber ID: same/);
   });
 
   it("recusa keySetting que não é a chave de um motor; aceita engine.<id>.api_key", async () => {
@@ -150,7 +150,7 @@ describe("loadTranscribers", () => {
     // Um arquivo por caso: o import guarda o módulo pelo caminho.
     for (const [index, bad] of ["voice.elevenlabs.api_key", "engine.openai-realtime.consent", "engine..api_key", "smtp.password"].entries()) {
       await writeFile(join(dir, `bad${index}.ts`), withKey(bad));
-      await expect(loadTranscribers(dir), bad).rejects.toThrow(/keySetting fora das chaves de motor/);
+      await expect(loadTranscribers(dir), bad).rejects.toThrow(/keySetting must point to an engine key/);
       await rm(join(dir, `bad${index}.ts`));
     }
     await writeFile(join(dir, "fixture.ts"), withKey("engine.openai-realtime.api_key"));

@@ -1,9 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 import { CALLER_MESSAGE_ORG_PER_DAY, CALLER_MESSAGE_ORG_PER_HOUR, DROP_FOLLOW_UP_DEFAULT_MESSAGE } from "@deskvoice/core/drop-follow-up";
 import { fill } from "../../src/i18n/locales";
-import agents from "../../src/i18n/pt-BR/agents";
-import common from "../../src/i18n/pt-BR/common";
-import settings from "../../src/i18n/pt-BR/settings";
+import agents from "../../src/i18n/en/agents";
+import common from "../../src/i18n/en/common";
+import settings from "../../src/i18n/en/settings";
 import { signIn, unique } from "./session";
 
 // "Quando a ligação cai", a opção do WhatsApp para quem ligou (desenho
@@ -19,7 +19,7 @@ const save = async (page: Page) => {
   return (await patch).postDataJSON() as { dropFollowUp?: string; dropFollowUpMessage?: string | null };
 };
 
-test("WhatsApp para quem ligou: desabilitada com o motivo sem o pré-requisito, e escolhida com o texto quando ele existe", async ({ page }) => {
+test("explains when a WhatsApp follow-up is unavailable and saves the message once connected", async ({ page }) => {
   await signIn(page);
   await putSetting(page, "whatsapp.connector", null);
   await putSetting(page, "whatsapp.trust_caller_id", null);
@@ -68,13 +68,13 @@ test("WhatsApp para quem ligou: desabilitada com o motivo sem o pré-requisito, 
     // O texto padrão diz quem manda: o nome da organização vem da sessão.
     const { organizationName } = ((await (await page.request.get("/api/v1/auth/me")).json()) as { data: { organizationName: string } }).data;
     expect(organizationName).not.toBe("");
-    await expect(text).toHaveAttribute("placeholder", DROP_FOLLOW_UP_DEFAULT_MESSAGE["pt-BR"](organizationName));
+    await expect(text).toHaveAttribute("placeholder", DROP_FOLLOW_UP_DEFAULT_MESSAGE.en(organizationName));
     await expect(page.getByText(agents.dropFollowUpMessageWarning)).toBeVisible();
     // O risco de bloqueio e o teto da organização ficam junto da opção.
     await expect(page.getByText(agents.dropFollowUpBlockRisk)).toBeVisible();
     await expect(page.getByText(fill(agents.dropFollowUpMessageLimits, { perHour: CALLER_MESSAGE_ORG_PER_HOUR, perDay: CALLER_MESSAGE_ORG_PER_DAY }))).toBeVisible();
-    await text.fill("Sua ligação caiu. Se precisar, ligue de novo.");
-    expect(await save(page)).toMatchObject({ dropFollowUp: "whatsapp", dropFollowUpMessage: "Sua ligação caiu. Se precisar, ligue de novo." });
+    await text.fill("Your call was disconnected. Please call again if you need help.");
+    expect(await save(page)).toMatchObject({ dropFollowUp: "whatsapp", dropFollowUpMessage: "Your call was disconnected. Please call again if you need help." });
 
     // O ajuste desligado depois: a opção escolhida continua à vista, com o alerta e o caminho.
     await putSetting(page, "whatsapp.trust_caller_id", false);

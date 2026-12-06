@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import settings from "../../src/i18n/pt-BR/settings";
+import settings from "../../src/i18n/en/settings";
 import { signIn } from "./session";
 
 /**
@@ -35,7 +35,7 @@ async function fakeConnector(page: Page, initial: Connector): Promise<Connector[
   return puts;
 }
 
-test("outro CRM gravado: a conferência e o canal do CRM anterior saem da tela, e o canal do antigo não vai para o novo", async ({ page }) => {
+test("clears verification and channel selection when the CRM changes", async ({ page }) => {
   await signIn(page);
   const puts = await fakeConnector(page, { type: "deskcomm", url: CRM_A, crmUrl: CRM_A, channelSessionId: "canal-a2", channelLabel: "Vendas A" });
   await page.goto("/settings/whatsapp#avancado");

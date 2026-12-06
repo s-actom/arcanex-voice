@@ -373,7 +373,7 @@ class PipelineSession implements PipelineVoiceSession {
     transcription.on("closed", (reason) => {
       const last = this.transcriptionError;
       const detail = last === undefined ? "" : `: ${messageOf(last)}`;
-      this.fail("transcriber", pieces.transcriber.piece.id, last === undefined ? "unreachable" : failureOf(last), `transcrição fechou no meio da ligação (${reason})${detail}`);
+      this.fail("transcriber", pieces.transcriber.piece.id, last === undefined ? "unreachable" : failureOf(last), `the transcriber closed during the call (${reason})${detail}`);
     });
     this.openingUsage = fixedUsage.characters > 0 ? fixedUsage : undefined;
     // Agendado: quem chamou `connect` registra os handlers antes do primeiro evento.
@@ -409,7 +409,7 @@ class PipelineSession implements PipelineVoiceSession {
     if (this.finished) return;
     const pending = this.pendingTools;
     if (!pending?.calls.some((call) => call.id === id) || pending.results.has(id)) {
-      this.emitter.emit("error", new Error(`pipeline: resultado para uma chamada de ferramenta que não está pendente: ${id}`));
+      this.emitter.emit("error", new Error(`pipeline: result for a tool call that is not pending: ${id}`));
       return;
     }
     pending.results.set(id, toolContent(result));
@@ -581,7 +581,7 @@ class PipelineSession implements PipelineVoiceSession {
     if (this.finished) return;
     this.transcriptionError = error;
     const { id } = this.pieces.transcriber.piece;
-    this.emitter.emit("error", new PipelinePieceError("transcriber", id, failureOf(error), false, `transcrição: ${messageOf(error)}`));
+    this.emitter.emit("error", new PipelinePieceError("transcriber", id, failureOf(error), false, `transcriber: ${messageOf(error)}`));
   }
 
   private userTurn(text: string): void {
@@ -605,7 +605,7 @@ class PipelineSession implements PipelineVoiceSession {
   private ask(): void {
     if (this.finished) return;
     const { piece: brain, apiKey, model } = this.pieces.brain;
-    if (!brain.chat) return this.fail("brain", brain.id, "unexpected_response", "o cérebro não conversa (sem `chat`)");
+    if (!brain.chat) return this.fail("brain", brain.id, "unexpected_response", "the language model does not support chat");
     for (const text of this.guidance.splice(0)) this.history.push({ role: "system", content: text });
     const messages = [...this.history];
     const inputTokens = bytesOf(messages) + (this.config.tools.length > 0 ? bytesOf(this.config.tools) : 0);
@@ -723,14 +723,14 @@ class PipelineSession implements PipelineVoiceSession {
     if (this.finished) return;
     const { id } = this.pieces.brain.piece;
     this.brainFailures += 1;
-    if (this.brainFailures >= BRAIN_FAILURES_TO_GIVE_UP) return this.fail("brain", id, failure, `o cérebro falhou ${this.brainFailures} vezes seguidas (${failure}, ${status ?? "sem resposta"})`);
+    if (this.brainFailures >= BRAIN_FAILURES_TO_GIVE_UP) return this.fail("brain", id, failure, `the language model failed ${this.brainFailures} times in a row (${failure}, ${status ?? "no response"})`);
     // O que já foi falado fica no histórico (e vai à transcrição quando sai); a ferramenta de uma volta que falhou não é executada.
     if (reply.text === "") reply.settled = true;
     else {
       reply.message = { role: "assistant", content: reply.text };
       this.history.push(reply.message);
     }
-    this.emitter.emit("error", new PipelinePieceError("brain", id, failure, false, `o pedido ao cérebro falhou (${failure}, ${status ?? "sem resposta"})`));
+    this.emitter.emit("error", new PipelinePieceError("brain", id, failure, false, `the language model request failed (${failure}, ${status ?? "no response"})`));
     this.roundOver();
     this.say(PIPELINE_BRAIN_RETRY_SPEECH[spokenLanguageOf(this.config.language)]);
   }
@@ -760,11 +760,11 @@ class PipelineSession implements PipelineVoiceSession {
         speech.on("done", () => this.utteranceDone(utterance));
         speech.on("error", (error) => {
           // A fala cortada pela interrupção já não é de ninguém: o erro dela não derruba a ligação.
-          if (!utterance.cancelled) this.fail("synthesizer", synthesizer.id, failureOf(error), `voz: ${messageOf(error)}`);
+          if (!utterance.cancelled) this.fail("synthesizer", synthesizer.id, failureOf(error), `synthesizer: ${messageOf(error)}`);
         });
         utterance.opened(speech);
       },
-      (error: unknown) => this.fail("synthesizer", synthesizer.id, failureOf(error), `a voz não abriu no meio da ligação: ${messageOf(error)}`),
+      (error: unknown) => this.fail("synthesizer", synthesizer.id, failureOf(error), `the synthesizer failed to open during the call: ${messageOf(error)}`),
     );
     return utterance;
   }
@@ -973,7 +973,7 @@ export function createPipelineEngine(engineOptions: PipelineEngineOptions = {}):
   const defer = engineOptions.defer ?? ((task) => void setImmediate(task));
   return {
     id: "pipeline",
-    label: "Pipeline (transcrição, cérebro e voz)",
+    label: "Pipeline (transcription, language model, and voice)",
     provider: "pipeline",
     // Cada peça declara onde processa; o motor sozinho não processa nada.
     processingLocation: { kind: "undeclared" },
@@ -981,11 +981,11 @@ export function createPipelineEngine(engineOptions: PipelineEngineOptions = {}):
     keyless: true,
     // Monta as peças de `agents.pipeline`: nunca é o `engine` de um agente.
     assembled: true as const,
-    pricing: { centsPerMinute: 0, checkedOn: "2026-11-23", source: "pipeline: o custo é de cada peça, pelo evento pieceUsage" },
+    pricing: { centsPerMinute: 0, checkedOn: "2026-11-23", source: "pipeline: each component reports its cost through the pieceUsage event" },
     async connect(config, _apiKey, options) {
       const pieces = options?.pieces;
-      if (!pieces || !options.organizationId) throw new Error("pipeline: o connect precisa das peças e da organização (PipelineConnectOptions)");
-      if (!pieces.brain.piece.chat) throw new PipelineOpenError("brain", pieces.brain.piece.id, "unexpected_response", [], `pipeline: o cérebro ${pieces.brain.piece.id} não conversa (sem chat)`);
+      if (!pieces || !options.organizationId) throw new Error("pipeline: connect requires the components and organization (PipelineConnectOptions)");
+      if (!pieces.brain.piece.chat) throw new PipelineOpenError("brain", pieces.brain.piece.id, "unexpected_response", [], `pipeline: language model ${pieces.brain.piece.id} does not support chat`);
       const { transcriber, synthesizer } = pieces;
       const timing = { schedule: options.schedule, readyTimeoutMs: options.readyTimeoutMs };
       const { clock } = options;
@@ -1012,7 +1012,7 @@ export function createPipelineEngine(engineOptions: PipelineEngineOptions = {}):
         // As falas fixas que ficaram prontas antes de a outra peça recusar já foram pagas: o custo vai junto da recusa.
         const spent: PieceUsageLine[] = [];
         if (fixed.status === "fulfilled" && fixed.value.usage.characters > 0) spent.push(synthesizerLine(synthesizer, fixed.value.usage.characters, fixed.value.usage.costMicrocents));
-        if (heard.status === "rejected") throw new PipelineOpenError("transcriber", transcriber.piece.id, failureOf(heard.reason), spent, `transcrição: ${messageOf(heard.reason)}`);
+        if (heard.status === "rejected") throw new PipelineOpenError("transcriber", transcriber.piece.id, failureOf(heard.reason), spent, `transcriber: ${messageOf(heard.reason)}`);
         const reason: unknown = (fixed as PromiseRejectedResult).reason;
         throw new PipelineOpenError("synthesizer", synthesizer.piece.id, failureOf(reason), spent, `voz: ${messageOf(reason)}`);
       }

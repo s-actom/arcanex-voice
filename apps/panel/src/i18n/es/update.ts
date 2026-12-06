@@ -1,4 +1,4 @@
-import type { UpdateDictionary } from "../pt-BR/update";
+import type { UpdateDictionary } from "../en/update";
 
 const update: UpdateDictionary = {
   title: "Versión y actualización",
@@ -16,12 +16,12 @@ const update: UpdateDictionary = {
   attention: "Requiere atención",
   agentOk: "El agente de actualización del servidor respondió por última vez el {when}.",
   agentSilent: "El agente de actualización no responde desde el {when}. Una solicitud hecha ahora queda esperándolo y vence en 15 minutos. En el servidor, el motivo queda registrado en deploy/agent/agent.log.",
-  agentNever: "El agente de actualización todavía no habló con el panel: no está instalado en este servidor, o acaba de instalarse. Es él quien ejecuta la actualización solicitada aquí. Para instalarlo, ejecuta una vez en el servidor, en la carpeta de DeskVoice:",
+  agentNever: "El agente de actualización todavía no habló con el panel: no está instalado en este servidor, o acaba de instalarse. Es él quien ejecuta la actualización solicitada aquí. Para instalarlo, ejecuta una vez en el servidor, en la carpeta de instalación:",
   agentFailure: "Última falla de comunicación que el agente registró, el {when}: {detail}",
   agentMismatch: "El agente anunció la versión {agent}, y el panel está ejecutando la {running}. Si una actualización acaba de terminar, esto se corrige en un minuto.",
-  unsupported: "Este servidor ejecuta la versión \"{version}\", que no es una versión publicada: las imágenes se construyeron en él, o es una versión de prueba. La actualización desde el panel solo cambia una versión publicada por otra. Para actualizar, ejecuta en el servidor, en la carpeta de DeskVoice:",
+  unsupported: "Este servidor ejecuta la versión \"{version}\", que no es una versión publicada: las imágenes se construyeron en él, o es una versión de prueba. La actualización desde el panel solo cambia una versión publicada por otra. Para actualizar, ejecuta en el servidor, en la carpeta de instalación:",
   start: "Actualizar a la {to}",
-  confirm: "¿Actualizar DeskVoice de la versión {from} a la {to}? El servidor hace una copia de seguridad de la base de datos antes de tocar nada. El sistema queda fuera de servicio unos minutos, y las llamadas en curso se cortan. Si la versión nueva no responde, el servidor vuelve solo a la {from}.",
+  confirm: "¿Actualizar Arcanex Voice de la versión {from} a la {to}? El servidor hace una copia de seguridad de la base de datos antes de tocar nada. El sistema queda fuera de servicio unos minutos, y las llamadas en curso se cortan. Si la versión nueva no responde, el servidor vuelve solo a la {from}.",
   password: "Tu contraseña",
   passwordHint: "Pedimos la contraseña de nuevo porque esta acción deja el sistema fuera de servicio.",
   confirmYes: "Actualizar de la {from} a la {to}",
@@ -37,7 +37,7 @@ const update: UpdateDictionary = {
     superseded: "La solicitud no se ejecutó ({when}): salió una versión más nueva después de hacerla, y la confirmación valía solo para la {to}. No se cambió nada. Lee las notas de la versión nueva y solicita de nuevo.",
   },
   detail: "Salida del actualizador",
-  outputKept: "La salida completa de esta actualización quedó guardada en el servidor, en este archivo de la carpeta de DeskVoice:",
+  outputKept: "La salida completa de esta actualización quedó guardada en el servidor, en este archivo de la carpeta de instalación:",
 };
 
 export default update;

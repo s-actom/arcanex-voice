@@ -2,7 +2,7 @@
 
 import type { CriterionStatus, StoredCallAnalysis } from "@deskvoice/core";
 import { fill } from "../../../../i18n/locales";
-import type { TimelineDictionary } from "../../../../i18n/pt-BR/timeline";
+import type { TimelineDictionary } from "../../../../i18n/en/timeline";
 import { CRITERION_MAX, analysisView } from "../../../../ui/analysis";
 import { Badge, Notice, type Tone } from "../../../../ui/kit";
 import { analysisNotDoneText } from "../../../../ui/timeline";

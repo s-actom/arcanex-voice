@@ -1,4 +1,4 @@
-import { agentAnalysisBrain, type AgentAnalysisBrain, callerMessageBlock, checkVocabulary, DROP_FOLLOW_UP_MESSAGE_MAX, ORGANIZATION_SUSPENDED, organizationSuspended, toE164, type OrgQuery } from "@deskvoice/core";
+import { DEFAULT_SPOKEN_LANGUAGE, agentAnalysisBrain, type AgentAnalysisBrain, callerMessageBlock, checkVocabulary, DROP_FOLLOW_UP_MESSAGE_MAX, ORGANIZATION_SUSPENDED, organizationSuspended, toE164, type OrgQuery } from "@deskvoice/core";
 import { pipelineChoice } from "@deskvoice/voice-engine/pipeline-choice";
 import { z } from "zod";
 import { checkAnalysisBrain } from "./brains";
@@ -110,7 +110,7 @@ export const AGENT_DEFAULTS: Omit<AgentValues, "name" | "engine"> = {
   instructions: "",
   greeting: null,
   voiceId: null,
-  language: "pt-BR",
+  language: DEFAULT_SPOKEN_LANGUAGE,
   tools: [],
   enabled: true,
   maxCallSeconds: 600,

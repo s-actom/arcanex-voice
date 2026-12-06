@@ -49,7 +49,7 @@ describe("enabledToolsFor com as ferramentas MCP", () => {
   it("a ferramenta MCP marcada no servidor e no agente vai ao motor, com o nome <servidor>__<ferramenta>", () => {
     const { engine, tools } = enabled(["end_call", "erp__consultar_pedido"], [server("erp", [snapshot("consultar_pedido")])]);
     expect(engine).toEqual(["end_call", "erp__consultar_pedido"]);
-    expect(tools.get("erp__consultar_pedido")?.description).toBe('Ferramenta externa "Servidor erp" (não é do DeskVoice). Descrição de consultar_pedido');
+    expect(tools.get("erp__consultar_pedido")?.description).toBe('External tool from "Servidor erp". Descrição de consultar_pedido');
   });
 
   it("a marcada no servidor mas não no agente fica fora", () => {

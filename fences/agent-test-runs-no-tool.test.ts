@@ -1,4 +1,4 @@
-// dono: @DeskLabs-OpenSource/maintainers
+// dono: @s-actom
 // motivo: o teste do agente (docs/specs/2026-11-21-testes-do-agente.md, 5.4) promete que nenhuma
 //   ferramenta roda: nenhum webhook, aviso ou transferência sai. Na Retell, a ferramenta sem mock vai
 //   ao endpoint de produção. Aqui, o executor nem importa quem roda ferramenta.

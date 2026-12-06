@@ -225,18 +225,18 @@ describe("itensDoMotor", () => {
       { nFrases: 1, frases: [frase(200, 800, 1000)], porBaixo: [{ caso: "uhum", snrDb: null, pcm8k: Buffer.alloc(0) }], longas: [frase(200, 12200, 13000)] },
       ["resposta", "interrupcao", "longa"],
     );
-    const resumo = itens.map((i) => `${i.ambiente} ${i.comGuarda ? "com" : "sem"} ${i.parte}`);
+    const resumo = itens.map((i) => `${i.ambiente} ${i.comGuarda ? "on" : "off"} ${i.parte}`);
     expect(resumo).toEqual([
-      "normal sem resposta",
-      "normal sem interrupcao",
-      "normal com resposta",
-      "normal com interrupcao",
-      "normal com longa",
-      "noisy sem resposta",
-      "noisy sem interrupcao",
-      "noisy com resposta",
-      "noisy com interrupcao",
-      "noisy com longa",
+      "normal off resposta",
+      "normal off interrupcao",
+      "normal on resposta",
+      "normal on interrupcao",
+      "normal on longa",
+      "noisy off resposta",
+      "noisy off interrupcao",
+      "noisy on resposta",
+      "noisy on interrupcao",
+      "noisy on longa",
     ]);
   });
 });
@@ -263,15 +263,15 @@ describe("as tabelas", () => {
       resposta({ semResposta: true }),
     ];
     const tabela = tabelaDaResposta(linhas);
-    expect(tabela).toContain("| Ambiente | Guarda | Ruído | dB | Frases | Na mediana | Mediana | p90 | Sem resposta | Antecipou | Guarda fechou o turno | Guarda pediu para repetir | Fora do ritmo |");
+    expect(tabela).toContain("| Environment | Guard | Noise | dB | Utterances | Timing sample | Median | p90 | No response | Early response | Guard closed turn | Guard asked to repeat | Off schedule |");
     // 6 frases, 4 na conta: [100, 300, 900, 2800] → mediana 300, p90 2800.
-    expect(tabela).toContain("| noisy | com | obra | 5 | 6 | 4 | 300 | 2800 | 1 | 0 | 2 | 1 | 0 |");
+    expect(tabela).toContain("| noisy | on | obra | 5 | 6 | 4 | 300 | 2800 | 1 | 0 | 2 | 1 | 0 |");
   });
 
   it("resposta: um grupo por ambiente, guarda, ruído e nível", () => {
     const tabela = tabelaDaResposta([resposta({ respostaMs: 500 }, false), resposta({ respostaMs: 700 }, true)]);
-    expect(tabela).toContain("| noisy | sem | obra | 5 | 1 | 1 | 500 | 500 | 0 | 0 | 0 | 0 | 0 |");
-    expect(tabela).toContain("| noisy | com | obra | 5 | 1 | 1 | 700 | 700 | 0 | 0 | 0 | 0 | 0 |");
+    expect(tabela).toContain("| noisy | off | obra | 5 | 1 | 1 | 500 | 500 | 0 | 0 | 0 | 0 | 0 |");
+    expect(tabela).toContain("| noisy | on | obra | 5 | 1 | 1 | 700 | 700 | 0 | 0 | 0 | 0 | 0 |");
   });
 
   it("interrupção: o número de `interrupted` de cada caso, e traço quando o agente não falou", () => {
@@ -281,8 +281,8 @@ describe("as tabelas", () => {
       { parte: "interrupcao", ambiente: "normal", comGuarda: false, porBaixo, r: base },
       { parte: "interrupcao", ambiente: "noisy", comGuarda: true, porBaixo: { ...porBaixo, caso: "uhum", snrDb: null }, r: { ...base, agenteNaoFalou: true, interrupcoes: 0, falaDoAgenteMs: 0 } },
     ]);
-    expect(tabela).toContain("| normal | sem | musica | 5 | 3 | 4.5 | não | não | não |");
-    expect(tabela).toContain("| noisy | com | uhum | nível da voz | — | 0.0 | sim | não | não |");
+    expect(tabela).toContain("| normal | off | musica | 5 | 3 | 4.5 | no | no | no |");
+    expect(tabela).toContain("| noisy | on | uhum | speech level | — | 0.0 | yes | no | no |");
   });
 });
 
@@ -394,11 +394,11 @@ function motorDeHojeFalso(id: string, variavel: string, opcoes: { noisyNaoAbre?:
   let carregou = 0;
   const motor: MotorDeHoje = {
     id,
-    rotulo: `Motor ${id}`,
+    rotulo: `Engine ${id}`,
     modelo: `modelo-${id}`,
     variavelDaChave: variavel,
     piorCasoUsdPorMinuto: 0.6,
-    fontePreco: "teste",
+    fontePreco: "test",
     conferidoEm: "2026-11-15",
     carregar: async () => {
       carregou++;
@@ -406,7 +406,7 @@ function motorDeHojeFalso(id: string, variavel: string, opcoes: { noisyNaoAbre?:
         ...motorFalso,
         connect: async (config: VoiceSessionConfig) => {
           configs.push(config);
-          if (opcoes.noisyNaoAbre && config.listeningEnvironment === "noisy") throw new Error("setup recusado");
+          if (opcoes.noisyNaoAbre && config.listeningEnvironment === "noisy") throw new Error("setup refused");
           const sessao = new SessaoFalsa();
           let respondeu = false;
           const responder = (): void => {
@@ -467,17 +467,17 @@ describe("bancadaContraOProvedor", () => {
     await bancadaContraOProvedor(["--teto-usd", "5"], r.pecas);
     const texto = r.saida.join("\n");
 
-    expect(texto).toContain("Motor openai-hoje** (modelo-openai-hoje; pior caso de US$ 0.6/min, teste, conferido em 2026-11-15): chave não entregue (`BANCADA_OPENAI_API_KEY`)");
-    expect(texto).toContain("chave não entregue (`BANCADA_GEMINI_API_KEY`)");
-    expect(texto).toContain("Total: US$ 0.0000 de US$ 5");
-    expect(texto).toContain("Medida contra o provedor (2026-11-15)");
+    expect(texto).toContain("Engine openai-hoje** (modelo-openai-hoje; worst case US$ 0.6/min, test, checked on 2026-11-15): API key missing (`BANCADA_OPENAI_API_KEY`)");
+    expect(texto).toContain("API key missing (`BANCADA_GEMINI_API_KEY`)");
+    expect(texto).toContain("Total: US$ 0.0000 of US$ 5");
+    expect(texto).toContain("Provider benchmark (2026-11-15)");
     expect(r.planos()).toBe(0);
     expect(openai.carregou() + gemini.carregou()).toBe(0);
   });
 
   it("sem --teto-usd não roda", async () => {
     const r = rodadaFalsa([motorDeHojeFalso("openai-hoje", "BANCADA_OPENAI_API_KEY").motor], {});
-    await expect(bancadaContraOProvedor([], r.pecas)).rejects.toThrow(/--teto-usd é obrigatório/);
+    await expect(bancadaContraOProvedor([], r.pecas)).rejects.toThrow(/--teto-usd is required/);
   });
 
   it("com chave: mede normal e noisy, com e sem guarda, e escreve o custo real do `usage`, com data e modelo", async () => {
@@ -491,8 +491,8 @@ describe("bancadaContraOProvedor", () => {
     expect(openai.sessoes.every((s) => s.fechada)).toBe(true);
     expect(openai.configs.map((c) => c.listeningEnvironment)).toEqual([...Array(5).fill("normal"), ...Array(5).fill("noisy")]);
     // 1 s de `usage` a 1 centavo por segundo, em cada sessão.
-    expect(texto).toContain("Custo real (`usage` do provedor): openai-hoje US$ 0.1000. Total: US$ 0.1000 de US$ 5.");
-    expect(texto).toContain("### Motor openai-hoje, 2026-11-15");
+    expect(texto).toContain("Actual cost (`usage` from provider): openai-hoje US$ 0.1000. Total: US$ 0.1000 of US$ 5.");
+    expect(texto).toContain("### Engine openai-hoje, 2026-11-15");
     expect(texto).toContain("modelo-openai-hoje");
     expect(texto).not.toContain("openai-chave-falsa-5555eeee");
   });
@@ -506,7 +506,7 @@ describe("bancadaContraOProvedor", () => {
     const texto = r.saida.join("\n");
 
     expect(openai.sessoes).toHaveLength(1);
-    expect(texto).toContain("A rodada parou antes do fim:** openai-hoje, interrupcao, normal, sem guarda: parou no teto");
+    expect(texto).toContain("Run stopped early:** openai-hoje, interrupcao, normal, guard off: stopped at the budget cap");
   });
 
   it("a frase longa da rodada roda com a guarda: com o motor calado, a guarda age antes do fim e a tabela diz isso", async () => {
@@ -518,8 +518,8 @@ describe("bancadaContraOProvedor", () => {
     expect(openai.sessoes).toHaveLength(2);
     // Início de fala sem texto junto do início da fala (200 ms), sem fim de fala visto: a guarda fecha
     // o turno no teto, 20 s depois, antes do fim da frase (22,2 s).
-    expect(texto).toContain(`| normal | obra | 5 | 22.0 | **sim** | ${WHILE_SPEAKING_MS} |`);
-    expect(texto).toContain(`| noisy | obra | 5 | 22.0 | **sim** | ${WHILE_SPEAKING_MS} |`);
+    expect(texto).toContain(`| normal | obra | 5 | 22.0 | **yes** | ${WHILE_SPEAKING_MS} |`);
+    expect(texto).toContain(`| noisy | obra | 5 | 22.0 | **yes** | ${WHILE_SPEAKING_MS} |`);
   });
 
   it("a sessão noisy que não abre fica anotada, e o normal é medido", async () => {
@@ -531,6 +531,6 @@ describe("bancadaContraOProvedor", () => {
     expect(gemini.sessoes).toHaveLength(5);
     // Uma tentativa só: depois de não abrir, o ambiente não é tentado de novo.
     expect(gemini.configs.filter((c) => c.listeningEnvironment === "noisy")).toHaveLength(1);
-    expect(texto).toContain("gemini-hoje: a sessão `noisy` não abriu (setup recusado); esse ambiente ficou sem medida.");
+    expect(texto).toContain("gemini-hoje: the `noisy` session failed to open (setup refused). Environment skipped.");
   });
 });

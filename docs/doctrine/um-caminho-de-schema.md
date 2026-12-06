@@ -1,68 +1,76 @@
-# Doutrina de um caminho de schema
+<a name="doutrina-de-um-caminho-de-schema"></a>
 
-> Lei sobre **como o banco chega ao formato atual**: por um caminho só. Instalar é aplicar todas
-> as migrations em ordem. Atualizar é aplicar as que faltam. Não existe baseline separado.
+# One schema path
 
-## O princípio-raiz
+Installation applies all migrations in order. An update applies those the database still
+needs. Migrations alone define the schema.
 
-> **"O banco de quem instalou hoje é igual ao banco de quem instalou há seis meses e vem
-> atualizando?"**
+<a name="o-princípio-raiz"></a>
 
-Só existe uma forma de responder "sim" com certeza: os dois bancos terem passado pelo mesmo
-caminho.
+## Design question
 
-## O erro que originou a regra
+Will a fresh installation and one that has been updated for six months have the same schema?
+Both take the same migration path so they reach the same result.
 
-O DeskcommCRM tinha dois retratos do schema: as migrations, usadas no desenvolvimento, e um
-arquivo de baseline, aplicado na instalação. Cada mudança de banco precisava sair nos dois. Eles
-divergiram. Uma migration que não chegava ao baseline não chegava a quem instalava numa VPS, e
-nenhum teste percebia, porque cada caminho passava sozinho.
+<a name="o-erro-que-originou-a-regra"></a>
 
-Dois retratos do mesmo schema só ficam iguais enquanto alguém lembra de atualizar os dois.
+## Why this rule exists
 
-## A lei
+DeskcommCRM maintained migrations for development and a baseline file for installation. Database
+changes had to land in both. The two paths drifted, and a migration missing from the baseline
+never reached new VPS installs. Each path passed its tests in isolation.
 
-1. **Um caminho.** O schema é o resultado de aplicar, em ordem, todos os arquivos de
-   `db/migrations`. Não há outro arquivo que descreva o banco.
-2. **Nome com carimbo de tempo.** `<AAAAMMDDTHHMMSS>_<slug>.sql`. Nunca número sequencial: dois
-   PRs paralelos escolheriam o mesmo número.
-3. **Só para frente.** Não há migration de volta. Desfazer é escrever uma migration nova.
-4. **Publicada, nunca editada.** O executor guarda o hash de cada migration aplicada e recusa
-   uma que tenha mudado depois. Errou? Corrija com outra migration.
-5. **Aplicar duas vezes não muda nada.** O executor registra o que já aplicou e só roda o que
-   falta.
-6. **Toda tabela nasce com `organization_id uuid not null`**, exceto `organizations` e
-   `schema_migrations`. O porquê está na [doutrina de isolamento](isolamento.md).
+<a name="a-lei"></a>
 
-## A régua para o contribuidor
+## Rules
 
-| Você quer | Faça |
+1. Apply every file in `db/migrations` in order to build the schema.
+2. Name a migration `<YYYYMMDDTHHMMSS>_<slug>.sql` with the actual UTC timestamp. Sequential
+   numbers would collide when two PRs add migrations in parallel.
+3. Migrations only move forward. To reverse a change, write a new migration.
+4. Leave published migrations untouched. The runner stores the hash of each applied migration
+   and rejects a file that later changes. Fix mistakes with a new migration.
+5. The runner records what it has already applied and runs only pending migrations. Repeated
+   runs make no additional changes.
+6. Every table has `organization_id uuid not null`, except `organizations` and
+   `schema_migrations`. See the [isolation rule](isolamento.md).
+
+<a name="a-régua-para-o-contribuidor"></a>
+
+## Common changes
+
+| If you need to | Do this |
 |---|---|
-| Criar tabela ou coluna | Um arquivo novo em `db/migrations`, com o carimbo da hora em que escreveu |
-| Corrigir uma migration que já entrou na `main` | Uma migration nova. Não edite a antiga |
-| Corrigir uma migration do seu PR ainda aberto | Edite à vontade. Ela ainda não foi publicada |
-| Renomear o carimbo porque outra migration entrou antes | Nada. O ajuste é feito na fila de merge, por um mantenedor |
-| Apagar coluna ou tabela | Migration nova, e diga no PR o que quem já instalou perde. Veja a [doutrina de versionamento](versionamento.md) |
+| Add a table or column | Add a file to `db/migrations` with the timestamp when you write it |
+| Fix a migration already on `main` | Add a migration |
+| Fix an unpublished migration in your open PR | Edit it in the PR |
+| Rename a timestamp because another migration landed first | Let a maintainer adjust the timestamp in the merge queue |
+| Drop a column or table | Add a migration and say in the PR what existing installations lose. See the [versioning rule](versionamento.md) |
 
-## Como a regra é cobrada
+<a name="como-a-regra-é-cobrada"></a>
 
-- **Cerca de carimbo:** reprova migration fora do padrão de nome ou com carimbo repetido.
-- **Cerca de organização:** reprova tabela sem `organization_id`.
-- **Teste do executor:** aplicar duas vezes é idempotente, e migration alterada depois de
-  aplicada é recusada.
-- **CI, nos dois sentidos:** uma instalação nova aplica tudo do zero, e uma instalação da
-  última versão publicada, com dados, é atualizada até o estado do PR. Se os dois não chegarem
-  ao mesmo lugar, o PR não entra.
+## Automated checks
 
-## O que o CI não vê
+- The timestamp check rejects incorrectly named migrations and duplicate timestamps.
+- The organization check rejects new tables without `organization_id`.
+- The runner test confirms that repeated applications are idempotent and that a changed
+  applied migration is rejected.
+- CI applies all migrations on a fresh install and updates a populated database from the most
+  recent release to the PR state. Both must reach the same schema.
 
-- **Migration lenta em banco grande.** O banco do teste é pequeno. Se a sua migration reescreve
-  uma tabela inteira, diga no PR.
-- **Dado que deixa de fazer sentido.** Uma coluna nova com valor padrão errado para as linhas
-  antigas passa em todo teste e quebra a instalação de alguém.
+<a name="o-que-o-ci-não-vê"></a>
 
-## Documentos relacionados
+## Human review
 
-- [Decisão 0005](../decisions/0005-um-caminho-de-schema.md): as alternativas descartadas.
-- [Decisão 0003](../decisions/0003-postgres-na-vps.md): por que o banco mora na VPS.
-- [`um-arquivo-por-peca.md`](um-arquivo-por-peca.md): a mesma ideia fora do banco.
+- **Slow migration on a large database.** The test database is small. Flag a full table rewrite
+  in the PR.
+- **A change in the meaning of existing data.** A wrong default on old rows can pass tests and
+  still break a real installation.
+
+<a name="documentos-relacionados"></a>
+
+## Related documents
+
+- [Decision 0005](../decisions/0005-um-caminho-de-schema.md) records the alternatives.
+- [Decision 0003](../decisions/0003-postgres-na-vps.md) explains why Postgres runs on the VPS.
+- [One file per component](um-arquivo-por-peca.md) applies the same principle outside the database.

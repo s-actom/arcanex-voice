@@ -1,4 +1,4 @@
-// dono: @DeskLabs-OpenSource/maintainers
+// dono: @s-actom
 // motivo: a sessão de suporte da instalação (`users.kind = 'support'`, R8 seção 3.6) entra numa
 //   organização como `admin`. Uma rota de escrita nova que ninguém classificou herdaria todos os
 //   poderes de um `admin`, inclusive criar convite, link ou credencial que dura mais que a sessão.

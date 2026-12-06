@@ -42,6 +42,13 @@ export function exists(root: string, file: string): boolean {
   return fs.existsSync(path.join(root, file));
 }
 
+export function readReleaseHistory(root: string): string {
+  return ["CHANGELOG.md", "CHANGELOG.upstream.pt-BR.md"]
+    .filter((file) => exists(root, file))
+    .map((file) => read(root, file))
+    .join("\n");
+}
+
 export const isSource = (file: string): boolean => /\.(ts|tsx|mts|js|mjs|jsx)$/.test(file);
 /**
  * Arquivo de teste: `*.test.ts(x)` em qualquer lugar, ou qualquer arquivo na pasta `test/` da raiz

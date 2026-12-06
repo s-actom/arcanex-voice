@@ -1,77 +1,82 @@
 #!/usr/bin/env bash
-# Baixa o DeskVoice e abre o instalador. É o comando de uma linha do README:
+# Downloads Arcanex Voice and starts the installer. This is the one-line command in the README.
 #
-#   curl -fsSL https://raw.githubusercontent.com/DeskLabs-OpenSource/DeskVoice/main/install/get.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/s-actom/arcanex-voice/main/install/get.sh | bash
 #
-# Prefere ler antes de rodar? Faça o que este arquivo faz, à mão:
-#   git clone https://github.com/DeskLabs-OpenSource/DeskVoice.git && cd DeskVoice && bash install/install.sh
-# (se já houver versão publicada, o instalador diz o `git checkout` a fazer antes)
+# To run the same steps by hand:
+#   git clone https://github.com/s-actom/arcanex-voice.git && cd arcanex-voice && bash install/install.sh
+# (If a release already exists, the installer prints the required `git checkout` command.)
 #
-# Variáveis opcionais:
-#   DESKVOICE_DIR   pasta de destino (padrão: ~/DeskVoice)
-#   DESKVOICE_REPO  endereço do repositório (padrão: o oficial)
-#   DESKVOICE_REF   ramo ou versão a baixar (padrão: a última versão publicada; sem nenhuma, a main)
+# Optional variables:
+#   DESKVOICE_DIR   destination directory (default: ~/arcanex-voice)
+#   DESKVOICE_REPO  repository URL (defaults to the official repository)
+#   DESKVOICE_REF   branch or version to download (defaults to the latest release, or main if there is none)
 set -euo pipefail
 
-repo="${DESKVOICE_REPO:-https://github.com/DeskLabs-OpenSource/DeskVoice.git}"
-dir="${DESKVOICE_DIR:-$HOME/DeskVoice}"
+repo="${DESKVOICE_REPO:-https://github.com/s-actom/arcanex-voice.git}"
+dir="${DESKVOICE_DIR:-$HOME/arcanex-voice}"
 ref="${DESKVOICE_REF:-main}"
 
 say() { printf '%s\n' "$*"; }
-die() { printf 'Não deu para continuar: %s\n  O que fazer: %s\n' "$1" "$2" >&2; exit 1; }
+die() { printf 'Cannot continue: %s\n  Next step: %s\n' "$1" "$2" >&2; exit 1; }
 
 if ! command -v git >/dev/null 2>&1; then
-  say "O git não está instalado. Vou instalar (é o único programa necessário antes do instalador)."
-  # apt-get no Ubuntu e no Debian; dnf no AlmaLinux e no Rocky Linux.
+  say "Installing Git, the only prerequisite for the installer."
+  # Use apt-get on Ubuntu and Debian, or dnf on AlmaLinux and Rocky Linux.
   if command -v apt-get >/dev/null 2>&1; then manager=apt-get
   elif command -v dnf >/dev/null 2>&1; then manager=dnf
-  else die "não sei instalar o git neste sistema." "Instale o git pelo gerenciador de pacotes do seu sistema e rode de novo."; fi
+  else die "Git installation is unavailable on this system." "Install Git with your package manager and run this command again."; fi
   as_root=""
   if [ "$(id -u)" != 0 ]; then
-    command -v sudo >/dev/null 2>&1 || die "preciso de permissão de administrador para instalar o git." "Entre como root ou instale o git e rode de novo."
+    command -v sudo >/dev/null 2>&1 || die "Installing Git requires administrator privileges." "Run as root, or install Git and run this command again."
     as_root="sudo"
   fi
   if [ "$manager" = apt-get ]; then $as_root apt-get update -qq && $as_root apt-get install -y -qq git
   else $as_root dnf install -y -q git; fi
-  command -v git >/dev/null 2>&1 || die "o git não ficou disponível depois da instalação." "Instale o git à mão e rode de novo."
+  command -v git >/dev/null 2>&1 || die "Git is still unavailable after installation." "Install Git manually and run this command again."
 fi
 
 if [ -d "$dir/.git" ]; then
-  say "Já existe um DeskVoice em $dir: vou aproveitar o que está lá (rodar de novo não quebra nada)."
+  if [ -z "${DESKVOICE_REPO:-}" ]; then
+    origin="$(git -C "$dir" remote get-url origin 2>/dev/null || true)"
+    case "${origin%.git}" in
+      https://github.com/s-actom/arcanex-voice|git@github.com:s-actom/arcanex-voice|ssh://git@github.com/s-actom/arcanex-voice) ;;
+      *) die "$dir is a Git checkout with a different origin." "Choose a new directory with DESKVOICE_DIR=/another/path and run the command again." ;;
+    esac
+  fi
+  say "Using the existing Arcanex Voice checkout in $dir."
 elif [ -e "$dir" ]; then
-  die "a pasta $dir já existe e não é um DeskVoice." "Escolha outra pasta: DESKVOICE_DIR=/outro/caminho e rode de novo."
+  die "$dir already exists and is not an Arcanex Voice checkout." "Set DESKVOICE_DIR=/another/path and run this command again."
 else
-  say "Baixando o DeskVoice em $dir..."
-  git clone --quiet --branch "$ref" "$repo" "$dir" || die "não consegui baixar o repositório." "Confira a conexão da VPS com a internet e rode de novo."
-  # Sem pedido explícito, o código fica na última versão publicada: é dela que o instalador baixa
-  # as imagens, e código da main com imagem de versão anterior é uma combinação que ninguém testou.
+  say "Downloading Arcanex Voice to $dir..."
+  git clone --quiet --branch "$ref" "$repo" "$dir" || die "Could not download the repository." "Check the VPS internet connection and run this command again."
+  # Use the latest release by default so the code matches the images the installer downloads.
   if [ -z "${DESKVOICE_REF:-}" ]; then
     latest="$(git -C "$dir" tag --list 'v[0-9]*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1 || true)"
     if [ -n "$latest" ]; then
-      git -C "$dir" checkout --quiet "$latest" || die "não consegui ir para a versão $latest." "Apague a pasta $dir e rode de novo."
-      say "Versão baixada: ${latest#v}"
+      git -C "$dir" checkout --quiet "$latest" || die "Could not check out release $latest." "Remove $dir and run this command again."
+      say "Downloaded version: ${latest#v}"
     fi
   fi
 fi
 
-[ -f "$dir/install/install.sh" ] || die "o instalador não está em $dir/install/install.sh." "Apague a pasta $dir e rode de novo."
+[ -f "$dir/install/install.sh" ] || die "The installer is missing from $dir/install/install.sh." "Remove $dir and run this command again."
 cd "$dir"
 
-# Este script chega por `curl | bash`: a entrada padrão é o próprio download, não o teclado.
-# O instalador faz perguntas, então ele precisa ler do terminal de verdade.
+# When piped into bash, stdin is the download. Read interactive answers from the terminal.
 unattended=0
 for arg in "$@"; do [ "$arg" = "--yes" ] && unattended=1; done
 
 if [ -t 0 ]; then
   exec bash install/install.sh "$@"
 elif [ "$unattended" = 1 ]; then
-  # Sem perguntas não há o que ler do teclado; a entrada do download não pode vazar para o instalador.
+  # Keep the download out of the unattended installer's stdin.
   exec bash install/install.sh "$@" </dev/null
 elif [ -r /dev/tty ] && : </dev/tty 2>/dev/null; then
   exec bash install/install.sh "$@" </dev/tty
 else
-  say "Não há terminal para as perguntas do instalador."
-  say "Rode num terminal interativo, ou sem perguntas:  cd $dir && bash install/install.sh --yes"
-  say "(as respostas vão por variáveis DESKVOICE_*; a lista está no começo de install/install.sh)"
+  say "The installer cannot read answers without a terminal."
+  say "Use an interactive terminal or run unattended:  cd $dir && bash install/install.sh --yes"
+  say "(Set answers through the DESKVOICE_* variables listed at the top of install/install.sh.)"
   exit 1
 fi

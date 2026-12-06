@@ -1,6 +1,4 @@
-import type { BrainsDictionary } from "../pt-BR/brains";
-
-const brains: BrainsDictionary = {
+const brains = {
   menu: "Brains",
   title: "Brains",
   lead: "A brain is the text model that reads the call after it ends. Each provider needs its own key, separate from the voice engine key. The model list comes from the provider, with your account's key, and is read again every 24 hours.",
@@ -29,7 +27,7 @@ const brains: BrainsDictionary = {
     rate_limited: "the provider asked to wait (account request limit). Try again in a few minutes.",
     unreachable: "the provider did not answer in time, or is down. Check that the server can reach the internet and try again.",
     provider_error: "the provider answered with an error on its side. It usually clears up on its own: try again in a few minutes.",
-    unexpected_response: "the provider answered something DeskVoice does not recognize. Try again; if it persists, open an issue in the repository.",
+    unexpected_response: "the provider answered something Arcanex Voice does not recognize. Try again; if it persists, open an issue in the repository.",
   },
   errors: {
     too_many_brain_checks: "Too many reads of this provider's list in a short time. Wait a few minutes and try again.",
@@ -52,3 +50,4 @@ const brains: BrainsDictionary = {
 };
 
 export default brains;
+export type BrainsDictionary = typeof brains;

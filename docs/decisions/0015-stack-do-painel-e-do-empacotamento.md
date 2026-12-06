@@ -1,139 +1,132 @@
-# 0015: Stack do painel e do empacotamento
+<a name="0015-stack-do-painel-e-do-empacotamento"></a>
 
-- **Estado:** aceita, registro retroativo
-- **Data:** 2026-11-12
-- **Quem decidiu:** o construtor, na fundação (2026-11-10), dentro do espaço que o desenho deixa
-  para quem constrói ([desenho da fundação](../specs/2026-11-10-fundacao-design.md), "Decisões do
-  construtor" e "O que fica para quem constrói"). O dono não foi consultado sobre estas quatro escolhas uma a uma.
-- **Origem:** item 3.1 da [medição de conformidade de 12/11](../fundacao/conformidade-2026-11-12.md).
+# 0015: Dashboard stack and deployment packaging
 
-> **Este registro foi escrito depois das escolhas.** O painel em Next.js, o Caddy, o Docker
-> Compose e o monorepo pnpm estão no código desde a fundação, e até aqui só tinham uma linha cada
-> no desenho. O que segue documenta o que pesou e o que cada escolha custa hoje, para quem propuser
-> trocar uma delas saber o que já foi considerado. Não é uma decisão nova, e as alternativas
-> abaixo foram reconstruídas a partir do código e dos registros que já existiam, não de uma ata
-> da época.
+- **Status:** Accepted, recorded retrospectively
+- **Date:** November 12, 2026
+- **Decision maker:** The foundation author chose these as implementation decisions on
+  November 10, 2026, within the discretion given in the [foundation design](../specs/2026-11-10-fundacao-design.md).
+  The original owner was not consulted on each of the four choices individually.
+- **Origin:** Item 3.1 of the [November 12 compliance review](../fundacao/conformidade-2026-11-12.md).
 
-## Contexto
+> Next.js, Caddy, Docker Compose, and the pnpm monorepo were present from the foundation. This
+> record reconstructs the rationale and the alternatives from code and existing records. No
+> contemporaneous minutes documented the individual alternatives.
 
-O DeskVoice roda inteiro na VPS de quem instala, e é distribuído como código. Quatro escolhas de
-estrutura sustentam isso, e cada uma vale para as outras:
+<a name="contexto"></a>
 
-- três processos de produto (painel, voz, rotinas) que dividem tipos, acesso ao banco e
-  ferramentas;
-- uma tela que é também a API, porque toda configuração de operador tem tela
-  ([`AGENTS.md`](../../AGENTS.md), convenção 7);
-- uma entrada só, com HTTPS quando há domínio, para o painel e para a voz do navegador
-  ([0008](0008-chamada-pelo-navegador.md), [0011](0011-sem-dominio-o-painel-nao-vai-para-a-internet.md));
-- uma instalação que alguém sem experiência de servidor sobe com um comando, e atualiza pela tela
-  ([0010](0010-atualizar-pela-tela.md)).
+## Context
 
-O irmão DeskcommCRM usa a mesma família: na `main` dele em 2026-11-12 (commit `4f93e227b4`),
-`package.json` declara `next` 16 e `pnpm@9.15.9`, e a raiz tem um `Caddyfile` e dez arquivos
-`docker-compose*.yml`.
+The product is distributed as source code and runs on the operator's VPS. It has three processes
+that share types, database access, and tools, a panel and API with the same operator settings
+under convention 7 of [`AGENTS.md`](../../AGENTS.md), and one HTTPS entry point for the dashboard
+and browser voice when a domain is configured. See [0008](0008-chamada-pelo-navegador.md) and
+[0011](0011-sem-dominio-o-painel-nao-vai-para-a-internet.md). Installation is one command, with
+later updates through the dashboard under [0010](0010-atualizar-pela-tela.md).
 
-## Decisão
+DeskcommCRM uses a similar stack. At `4f93e227b4` on November 12, 2026, its `package.json`
+declared `next` 16 and `pnpm@9.15.9`. Its root contained one `Caddyfile` and ten
+`docker-compose*.yml` files.
 
-### 1. Painel e API em Next.js
+<a name="decisão"></a>
 
-O painel é um app Next.js ([`apps/panel`](../../apps/panel)), com React e Tailwind. As telas e a
-API (`apps/panel/src/app/api/v1/`) moram no mesmo processo; a construção sai em modo
-`standalone` (`apps/panel/next.config.ts`), e a imagem `deskvoice-panel` só roda esse servidor.
-As telas ao vivo usam eventos enviados pelo servidor (SSE).
+## Decision
 
-| Alternativa | Por que não |
+<a name="1-painel-e-api-em-nextjs"></a>
+
+### 1. Next.js for the dashboard and API
+
+Use Next.js, React, and Tailwind in [`apps/panel`](../../apps/panel). Pages and
+`apps/panel/src/app/api/v1/` run together. `apps/panel/next.config.ts` selects `standalone`, and
+the `deskvoice-panel` image runs that server. Live panels use server-sent events (SSE).
+
+| Alternative | Reason for declining |
 |---|---|
-| Página estática (React com Vite) e um servidor de API à parte | Dois artefatos para construir, versionar e publicar, e um contrato entre eles que só existe para separar o que a tela e a rota já dividem: o mesmo `withOrg`, a mesma sessão, os mesmos tipos |
-| Servidor de API com páginas montadas no servidor por modelo de texto, sem React | Cada tela ao vivo (linha do tempo, chamada pelo navegador, pedido de aprovação) viraria script escrito à mão. A família do Deskcomm já tem React |
-| Outro framework React de servidor | Nenhum ganho medido que pagasse sair da família do Deskcomm, onde quem contribui já conhece o Next.js |
+| Static React/Vite app and a separate API | Adds a second build and release artifact and a separate contract for pages and routes that share `withOrg`, sessions, and types |
+| API server with template-rendered pages, without React | Live timelines, browser calls, and approval requests would need custom scripts. DeskcommCRM contributors already work with React |
+| Another React server framework | No measured benefit outweighed moving away from a framework DeskcommCRM contributors knew |
 
-**Custo:**
+**Costs.** The panel image has the heaviest build of the three and the greatest exposure to
+major framework changes. Build time and memory for it were unmeasured. Contributors need to
+understand Next.js folder, cache, route, and server execution conventions, which can change
+between major versions. On November 12, 2026, `next dev` repeatedly reloaded pages, so interface
+tests moved to the built panel. See step 6 of the [contribution skill](../../.agents/skills/deskvoice-contribuir/SKILL.md).
 
-- A construção do painel é a mais pesada das três imagens, e a mais sujeita a mudança de versão
-  maior do framework. Não foi medido quanto tempo nem quanta memória ela leva.
-- O Next.js decide coisas por convenção de pasta e de nome (rotas, cache, o que roda no servidor).
-  Quem contribui precisa conhecer essas regras, e uma atualização maior pode mudá-las.
-- Com `next dev`, as páginas recarregaram sozinhas em laço em 2026-11-12, e os testes de tela
-  passaram a rodar contra o painel construído
-  ([skill de contribuir](../../.agents/skills/deskvoice-contribuir/SKILL.md), passo 6).
+<a name="2-caddy-como-entrada-única"></a>
 
-### 2. Caddy como entrada única
+### 2. Caddy as the single entry point
 
-Um Caddy ([`deploy/Caddyfile`](../../deploy/Caddyfile)) existe em toda instalação e é a única
-porta do painel e da voz do navegador: `/voice-ws` vai para a voz, o resto vai para o painel, e
-a rota do agente de atualização responde 404 por fora. Com domínio, ele publica nas portas 80 e
-443 com HTTPS; sem domínio, só em `127.0.0.1` ([0011](0011-sem-dominio-o-painel-nao-vai-para-a-internet.md)).
+Every installation includes [`deploy/Caddyfile`](../../deploy/Caddyfile). `/voice-ws` routes to
+voice, other requests go to the dashboard, and public requests to the update agent route get 404.
+With a domain, Caddy publishes ports 80 and 443 with HTTPS. Without one, it binds to `127.0.0.1`
+under [0011](0011-sem-dominio-o-painel-nao-vai-para-a-internet.md).
 
-| Alternativa | Por que não |
+| Alternative | Reason for declining |
 |---|---|
-| Nginx com um emissor de certificado à parte | Duas peças para configurar, renovar e testar, onde o Caddy do repositório faz as duas com o `Caddyfile` que está acima |
-| Traefik, configurado por rótulos no Compose | A rota passaria a morar espalhada nos serviços. Aqui ela cabe num arquivo só, de 46 linhas, versionado e revisado como código |
-| Sem proxy: o painel publicado direto | Sem HTTPS, a senha do dono trafegaria aberta, e a voz do navegador precisaria de uma segunda porta ([0008](0008-chamada-pelo-navegador.md)) |
+| Nginx with separate certificate issuance | Adds another component to configure, renew, and test. Caddy handles both in one file |
+| Traefik configured by Compose labels | Spreads routing across services. At the time Caddy routing fit in one versioned 46-line file |
+| Publish the panel directly | Public HTTP would expose passwords and browser voice would need a second port. See [0008](0008-chamada-pelo-navegador.md) |
 
-**Custo:**
+**Costs.** Caddy adds a container even when another proxy already runs on the host. With two
+proxies, the visitor address depends on the panel's configured hop count. See
+[0008](0008-chamada-pelo-navegador.md). Operators with Nginx or Traefik can put the existing proxy
+in front of Caddy, while Caddy remains the product's entry point.
 
-- Um contêiner a mais em toda instalação, inclusive na que já tem outro proxy na frente. Nesse
-  caso são dois proxies em fila, e o endereço do visitante passa a depender de quantos saltos o
-  painel conta ([0008](0008-chamada-pelo-navegador.md), "Endereço do visitante").
-- Quem já opera Nginx ou Traefik não pode trocar o Caddy pelo seu: o modo "atrás de outro proxy"
-  põe o Caddy do DeskVoice atrás do dele, não no lugar.
+<a name="3-docker-compose-como-empacotamento"></a>
 
-### 3. Docker Compose como empacotamento
+### 3. Docker Compose for packaging
 
-Um arquivo só, [`deploy/docker-compose.yml`](../../deploy/docker-compose.yml), com os serviços
-(banco, migração, painel, voz, rotinas, Asterisk, Caddy e o WhatsApp num perfil), mais um
-`docker-compose.override.yml` que o instalador grava com o que muda por instalação. As imagens do
-produto vêm prontas do endereço de `deploy/images.env`, e as de terceiros estão fixadas por resumo.
-O instalador instala o Docker pelo script oficial, depois de perguntar (`install/install.sh`).
+[`deploy/docker-compose.yml`](../../deploy/docker-compose.yml) describes the database, migration
+job, panel, voice, routines, Asterisk, Caddy, and optional WhatsApp profile. The installer writes
+a `docker-compose.override.yml` for installation-specific values. Prebuilt product images come
+from `deploy/images.env`. Third-party images use pinned digests. With consent, `install/install.sh`
+installs Docker with its official script.
 
-| Alternativa | Por que não |
+| Alternative | Reason for declining |
 |---|---|
-| Pacotes da distribuição e serviços do systemd, sem contêiner | Node, Postgres 17 e Asterisk 20 na versão certa em cada sistema aceito (Ubuntu, Debian, AlmaLinux, Rocky): um caminho de instalação por distribuição, e uma atualização que mexe no sistema de quem usa |
-| Kubernetes, ou uma distribuição pequena dele | Uma VPS só. A camada a mais de conceitos fica entre quem instala e o primeiro "pronto" |
-| Um contêiner único com todos os processos dentro | Atualizar uma parte reinicia todas, e a saúde de cada processo deixa de ser visível separada |
+| Distribution packages and systemd services | Ubuntu, Debian, AlmaLinux, and Rocky Linux would each need a path with the right Node, Postgres 17, and Asterisk 20 versions. Updating would change the host's packages |
+| Kubernetes or a small Kubernetes distribution | Adds concepts and setup work for one VPS |
+| One container for all processes | Updating a component would restart all processes and hide individual health status |
 
-**Custo:**
+**Costs.** Installing requires Docker and network access to download the prepared images.
+[0013](0013-imagens-so-amd64.md) originally limited official images to amd64. Later,
+[0017](0017-imagens-para-amd64-e-arm64.md) added arm64. Docker networking adds another path where
+UDP or RTP audio can fail. The health check covers port ranges, while only a call exercises the
+audio path. Every service change needs updater verification against an installation with data,
+under antipattern 8 in [`AGENTS.md`](../../AGENTS.md).
 
-- O Docker é pré-requisito: a instalação depende do script oficial dele e da rede para baixar as
-  imagens. Imagem publicada só para amd64 até a [0017](0017-imagens-para-amd64-e-arm64.md), que passou a publicar arm64 ([0013](0013-imagens-so-amd64.md)).
-- O Asterisk precisa de UDP e de uma faixa de portas de áudio publicadas, e a rede do Docker é
-  mais uma camada onde a ligação pode ficar muda (a checagem de saúde confere a faixa, não o
-  caminho).
-- Toda mudança de serviço passa pelo atualizador, que precisa ser provado contra uma instalação
-  com dados (antipadrão 8 do [`AGENTS.md`](../../AGENTS.md)).
+<a name="4-monorepo-pnpm"></a>
 
-### 4. Monorepo pnpm
+### 4. pnpm monorepo
 
-Um repositório, com `apps/*` e `packages/*` declarados em `pnpm-workspace.yaml`, e a versão do pnpm
-fixada em `packageManager` no `package.json`. Os três pacotes têm mais de um consumidor:
-`@deskvoice/core` e `@deskvoice/tools` são usados pelos três apps, e `@deskvoice/voice-engine`
-pelo painel e pela voz.
+Define `apps/*` and `packages/*` in `pnpm-workspace.yaml` and pin pnpm in the root
+`package.json` `packageManager` field. All three applications use `@deskvoice/core` and
+`@deskvoice/tools`. The panel and voice applications use `@deskvoice/voice-engine`.
 
-| Alternativa | Por que não |
+| Alternative | Reason for declining |
 |---|---|
-| Um repositório por pacote, publicado num registro | Uma mudança de contrato viraria vários PRs em ordem e uma versão por pacote. As cercas, que leem o repositório inteiro, deixariam de ver o todo |
-| Um pacote só, sem divisão | Os três processos carregariam o que não usam, e a fronteira entre núcleo, ferramentas e motores, que o [`GOVERNANCE.md`](../../GOVERNANCE.md) usa para decidir o que entra no núcleo, deixaria de ter forma no código |
-| Workspaces do npm ou do Yarn | Não houve comparação. O pnpm é o da família do Deskcomm |
+| A separately published repository per package | Contract changes would need ordered PRs and releases across several packages. The structural checks would lose a unified view |
+| A single undivided package | Each process would load unused code and the boundaries used by [Governance](../../GOVERNANCE.md) would disappear from code |
+| npm or Yarn workspaces | No comparison was run. DeskcommCRM already used pnpm |
 
-**Custo:**
+**Costs.** Contributors need the pinned pnpm version. `npm install` returns an error. A change
+to `packages/core` affects all three applications.
 
-- Quem contribui precisa do pnpm, na versão fixada. Quem chega com `npm install` recebe erro.
-- Um PR em `packages/core` afeta os três apps de uma vez.
+<a name="o-que-não-foi-conferido"></a>
 
-## O que não foi conferido
+## What the foundation did not verify
 
-- Nenhuma das alternativas foi construída ou medida aqui. Os "por que não" são o raciocínio a
-  partir do código e dos registros [0008](0008-chamada-pelo-navegador.md), [0010](0010-atualizar-pela-tela.md),
-  [0011](0011-sem-dominio-o-painel-nao-vai-para-a-internet.md) e [0013](0013-imagens-so-amd64.md),
-  não de um teste.
-- Nenhuma afirmação sobre Nginx, Traefik, Kubernetes ou npm foi conferida na documentação deles
-  nesta data. Quem propuser uma troca começa por essa conferência.
-- Tempo de construção e memória de cada imagem não foram medidos por serviço. O número medido que
-  existe é o do produto inteiro parado ([`AGENTS.md`](../../AGENTS.md), passo zero).
+The project did not build or benchmark the alternatives. Their tradeoffs were reconstructed from
+the code and decisions [0008](0008-chamada-pelo-navegador.md), [0010](0010-atualizar-pela-tela.md),
+[0011](0011-sem-dominio-o-painel-nao-vai-para-a-internet.md), and [0013](0013-imagens-so-amd64.md).
+The review did not check documentation for Nginx, Traefik, Kubernetes, or npm at the time. A
+proposal to switch should verify the relevant claims. The original measurements covered the whole
+idle system, documented in [`AGENTS.md`](../../AGENTS.md), without timings or memory per image.
 
-## Consequências
+<a name="consequências"></a>
 
-- Propor trocar uma destas peças é mudança de arquitetura: pede um registro novo que cite este,
-  com o custo da troca para quem já instalou ([`GOVERNANCE.md`](../../GOVERNANCE.md)).
-- A linha "Stack" do [`AGENTS.md`](../../AGENTS.md) continua sendo o resumo; este registro é o
-  porquê.
+## Consequences
+
+Changing any of these architectural elements requires a new decision record that cites this one
+and describes the cost for existing installations under [Governance](../../GOVERNANCE.md).
+The stack section in [`AGENTS.md`](../../AGENTS.md) remains the short reference.

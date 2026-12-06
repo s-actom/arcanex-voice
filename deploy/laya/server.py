@@ -1,27 +1,16 @@
 """
-O serviço do Laya no DeskVoice (desenho R12, fatia 8a): um servidor HTTP mínimo, com as três
-primitivas (`noul`, `choice`, `score`) e nada mais.
+Internal HTTP endpoint for the Laya noul, choice, and score decision primitives.
 
-Rotas:
-  GET  /health      200 quando o modelo está carregado (503 antes), com a revisão dos pesos, a
-                    versão do pacote, o tempo de CPU do processo e a memória máxima. A bancada usa
-                    os dois últimos para dizer quantos núcleos e quanta memória a medida ocupou.
-  POST /v1/decide   {"state": "...", "questions": {"<id>": {"type", "instructions", "criteria"?}}}
-                    → {"model": "...", "answers": {"<id>": {...}}}, no formato de resposta do Jev.
+GET /health returns 503 while loading. When ready it returns the weight revision,
+package version, process CPU time, and peak RSS.
+POST /v1/decide takes state and questions and returns model and answers in Jev format.
 
-Sem rede para fora: os pesos estão na imagem, conferidos pelo resumo de `weights.sha256` no build e
-de novo aqui, antes de o modelo ser lido. `HF_HUB_OFFLINE=1` (no Dockerfile) faz o carregamento
-falhar em vez de baixar, se algo faltar.
+The image includes digest-verified weights and loads them offline. The server verifies
+weights.sha256 again before loading. Request logs include route, status, and duration.
 
-O texto de quem ligou chega no `state` e não vai para log nenhum: o log tem só a rota, o status e
-a duração.
-
-Configuração (variáveis de ambiente):
-  LAYA_PORT            porta, padrão 8000
-  LAYA_THREADS         linhas de cálculo do torch; o Compose passa o teto de CPU do serviço
-  LAYA_MAX_CONCURRENT  pedidos calculando ao mesmo tempo, padrão 4; o que passar espera até 1 s
-                       por vaga e então recebe 503 (quem chama tem prazo de 1 s e não espera)
-  LAYA_REVISION        a revisão fixa do Hugging Face (no Dockerfile)
+LAYA_PORT defaults to 8000. LAYA_THREADS follows the Compose CPU limit.
+LAYA_MAX_CONCURRENT defaults to four. Extra requests wait up to one second for a slot
+before receiving 503. LAYA_REVISION is pinned in the Dockerfile.
 """
 import json
 import math
@@ -44,11 +33,11 @@ KINDS = ("noul", "choice", "score")
 
 
 class Invalid(ValueError):
-    """Pedido fora da forma: 400, com o motivo em palavras fixas (nunca o texto recebido)."""
+    """Invalid request. Report a fixed error message without the request text."""
 
 
 def read_digests(path):
-    """O `weights.sha256` (formato do `sha256sum`) como o mapa que o Laya confere antes de ler."""
+    """Read the checksums Laya verifies before loading the weights."""
     digests = {}
     with open(path) as f:
         for line in f:
@@ -58,13 +47,13 @@ def read_digests(path):
             digest, name = line.split(None, 1)
             prefix = MODEL + "/"
             if not name.startswith(prefix):
-                raise ValueError("weights.sha256: arquivo fora de %s/: %s" % (MODEL, name))
+                raise ValueError("weights.sha256: file outside %s/: %s" % (MODEL, name))
             digests[name[len(prefix):]] = digest
     return digests
 
 
 def threads_from(value):
-    """`cpus` aceita fração (1.5); o torch quer um inteiro. Arredonda para baixo, no mínimo 1."""
+    """Round a fractional CPU limit down to a PyTorch thread count of at least one."""
     try:
         return max(1, int(math.floor(float(value))))
     except (TypeError, ValueError):
@@ -72,7 +61,7 @@ def threads_from(value):
 
 
 def validate(body):
-    """Confere a forma do pedido e devolve (state, questions). Só as três primitivas passam."""
+    """Validate state and questions for the three allowed primitives."""
     if not isinstance(body, dict):
         raise Invalid("body must be an object")
     state = body.get("state")
@@ -114,7 +103,7 @@ def number(value):
 
 
 def project(answer, kind):
-    """A resposta no formato do Jev, sem os campos a mais do Laya. Fora da forma: None."""
+    """Return the supported Jev response fields, or None if the answer is invalid."""
     if not isinstance(answer, dict) or answer.get("type") != kind:
         return None
     if kind == "noul":
@@ -137,7 +126,7 @@ def project(answer, kind):
 
 
 class Laya:
-    """O modelo carregado, uma vez, e a vaga de cálculo."""
+    """Loaded model and concurrency slots."""
 
     def __init__(self, predict, revision, package, max_concurrent):
         self.predict = predict
@@ -172,7 +161,7 @@ def make_handler(holder):
         server_version = "deskvoice-laya"
         sys_version = ""
 
-        def log_message(self, fmt, *args):  # o padrão escreveria a linha do pedido; aqui só o resumo
+        def log_message(self, fmt, *args):  # Log only the summary, omitting the request line.
             return
 
         def reply(self, status, payload):
@@ -226,7 +215,7 @@ def make_handler(holder):
                 return 400
             try:
                 result = laya.decide(state, questions)
-            except Exception as error:  # a falha diz o tipo, nunca o texto (que pode citar o state)
+            except Exception as error:  # Return the error type because its message may include state.
                 self.reply(500, {"error": "inference_failed", "type": type(error).__name__})
                 return 500
             if result is None:
@@ -239,7 +228,7 @@ def make_handler(holder):
 
 
 def load(holder):
-    """Carrega o modelo fora da linha do servidor: o /health responde 503 até terminar."""
+    """Load the model in the background. Health returns 503 until it is ready."""
     try:
         import torch
         from laya import Router
@@ -253,13 +242,13 @@ def load(holder):
         digests = read_digests(os.path.join(HERE, "weights.sha256"))
         router = Router(revision=revision, sha256_digests={MODEL: digests}, max_loaded=1, default=MODEL, vega=False)
         predict = lambda state, questions: router.predict(state, questions, model=MODEL)  # noqa: E731
-        predict("Agente: Em que posso ajudar?", {"x": {"type": "noul", "instructions": "warm up"}})
+        predict("Agent: How can I help?", {"x": {"type": "noul", "instructions": "warm up"}})
         max_concurrent = int(os.environ.get("LAYA_MAX_CONCURRENT", "4"))
         holder["laya"] = Laya(predict, revision, version("laya"), max(1, max_concurrent))
-        sys.stderr.write("laya: pronto (%s/%s@%s)\n" % (REPO, MODEL, revision))
+        sys.stderr.write("laya: ready (%s/%s@%s)\n" % (REPO, MODEL, revision))
     except Exception as error:
         holder["error"] = type(error).__name__
-        sys.stderr.write("laya: o modelo não carregou: %s: %s\n" % (type(error).__name__, error))
+        sys.stderr.write("laya: could not load model: %s: %s\n" % (type(error).__name__, error))
         os._exit(1)
 
 

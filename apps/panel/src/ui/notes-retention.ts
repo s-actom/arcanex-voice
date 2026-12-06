@@ -1,5 +1,5 @@
 import { fill } from "../i18n/locales";
-import type { PrivacyDictionary } from "../i18n/pt-BR/privacy";
+import type { PrivacyDictionary } from "../i18n/en/privacy";
 
 /**
  * O que a tela do prazo da memória recusa antes de mandar: fora de 30 a 365, ou acima do prazo de

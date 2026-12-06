@@ -1,4 +1,4 @@
-// dono: @DeskLabs-OpenSource/maintainers
+// dono: @s-actom
 // motivo: um PR aberto antes de uma versão pode trazer de volta, editado ou recriado, um fragmento
 //   que essa versão já consumiu e apagou (quase entrou no #511 e no #538); entrando, o item sairia
 //   repetido na nota da versão seguinte, e só leitura à mão pegava.
@@ -13,7 +13,7 @@
 // (#511 e #538) o título veio igual, porque o PR só mexia no corpo.
 import { describe, it, expect } from "vitest";
 import { parseFragment } from "../scripts/release/fragment";
-import { REPO_ROOT, exists, expectClean, fixture, listFiles, read } from "./_lib";
+import { REPO_ROOT, expectClean, fixture, listFiles, read, readReleaseHistory } from "./_lib";
 
 const VERSION_HEADING = /^## \[(\d+\.\d+\.\d+)\]/;
 
@@ -35,8 +35,7 @@ function publishedTitles(changelog: string): Map<string, string> {
 }
 
 function check(root: string): string[] {
-  if (!exists(root, "CHANGELOG.md")) return [];
-  const published = publishedTitles(read(root, "CHANGELOG.md"));
+  const published = publishedTitles(readReleaseHistory(root));
   const violations: string[] = [];
   for (const file of listFiles(root, ".changes", (f) => f.endsWith(".md") && f !== ".changes/README.md")) {
     let title: string;
@@ -47,7 +46,7 @@ function check(root: string): string[] {
     }
     const version = published.get(title);
     if (version) {
-      violations.push(`${file}: este fragmento já saiu na versão ${version} (título "${title}" no CHANGELOG.md); apague-o do PR`);
+      violations.push(`${file}: version ${version} already published "${title}". Remove the duplicate fragment.`);
     }
   }
   return violations;
@@ -57,14 +56,14 @@ describe("released-fragments-do-not-return", () => {
   it("nenhum fragmento em .changes/ já saiu numa versão", () => {
     expectClean(
       check(REPO_ROOT),
-      "A versão já publicou e apagou este fragmento; mantê-lo repete o item na próxima nota. Apague o arquivo do PR. Se a mudança é nova de verdade, dê a ela um título que ainda não está no CHANGELOG.md.",
+      "Remove fragments already published in the current or upstream release history. Give new changes distinct titles.",
     );
   });
 
   it("reprova o fragmento da latência de volta depois da 0.45.0 e o do prazo do webhook depois da 0.44.0, e deixa passar o novo", () => {
     expect(check(fixture("released-fragments-do-not-return"))).toEqual([
-      '.changes/latencia-por-turno.md: este fragmento já saiu na versão 0.45.0 (título "A tela da ligação mostra quanto o agente demorou para responder" no CHANGELOG.md); apague-o do PR',
-      '.changes/webhook-prazo.md: este fragmento já saiu na versão 0.44.0 (título "Cada webhook permitido ganha o seu prazo de resposta, de 1 a 30 segundos" no CHANGELOG.md); apague-o do PR',
+      '.changes/latencia-por-turno.md: version 0.45.0 already published "A tela da ligação mostra quanto o agente demorou para responder". Remove the duplicate fragment.',
+      '.changes/webhook-prazo.md: version 0.44.0 already published "Cada webhook permitido ganha o seu prazo de resposta, de 1 a 30 segundos". Remove the duplicate fragment.',
     ]);
   });
 });

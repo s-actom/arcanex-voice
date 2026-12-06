@@ -24,33 +24,33 @@ const text = (value: unknown): string => (typeof value === "string" ? value : ""
 function describeEvent(kind: string, payload: Record<string, unknown>): string {
   switch (kind) {
     case "call_started":
-      return "A ligação chegou";
+      return "Call received";
     case "call_answered":
-      return `O agente atendeu (motor ${text(payload.engine)})`;
+      return `Agent answered (${text(payload.engine)} engine)`;
     case "recording_notice":
-      return `Aviso de gravação: ${text(payload.text)}`;
+      return `Recording notice: ${text(payload.text)}`;
     case "transcript_user":
-      return `Quem ligou: ${text(payload.text)}`;
+      return `Caller: ${text(payload.text)}`;
     case "transcript_agent":
-      return `Agente:     ${text(payload.text)}`;
+      return `Agent:  ${text(payload.text)}`;
     case "tool_called":
-      return `Ferramenta ${text(payload.name)} chamada`;
+      return `Called tool ${text(payload.name)}`;
     case "tool_result":
-      return `Ferramenta ${text(payload.name)} ${payload.ok ? "concluída" : "falhou"}`;
+      return `Tool ${text(payload.name)} ${payload.ok ? "completed" : "failed"}`;
     case "human_notified":
-      return `Equipe avisada: ${text(payload.message)}`;
+      return `Team notified: ${text(payload.message)}`;
     case "approval_requested":
-      return `Aprovação pedida a uma pessoa: ${text(payload.question)} (sem resposta, vale ${payload.defaultOnTimeout === "approved" ? "aprovar" : "negar"})`;
+      return `Human approval requested: ${text(payload.question)} (defaults to ${payload.defaultOnTimeout === "approved" ? "approval" : "denial"} on timeout)`;
     case "approval_decided":
-      return `Aprovação decidida: ${{ approved: "aprovado", denied: "negado", expired: "ninguém respondeu no prazo" }[text(payload.outcome)] ?? text(payload.outcome)}`;
+      return `Approval outcome: ${{ approved: "approved", denied: "denied", expired: "no response in time" }[text(payload.outcome)] ?? text(payload.outcome)}`;
     case "transfer_started":
-      return `Transferindo para ${text(payload.to)}: ${text(payload.reason)}`;
+      return `Transferring to ${text(payload.to)}: ${text(payload.reason)}`;
     case "call_ended":
-      return `Chamada encerrada (${text(payload.status)}, motivo ${text(payload.reason)})`;
+      return `Call ended (${text(payload.status)}, reason: ${text(payload.reason)})`;
     case "follow_up_created":
-      return "Pendência aberta para a equipe, com dono e prazo";
+      return "Created a follow-up task with an assignee and due time";
     case "task_queued":
-      return `Tarefa deixada para depois da chamada: ${text(payload.kind)}`;
+      return `Queued after the call: ${text(payload.kind)}`;
     default:
       return kind;
   }
@@ -60,13 +60,13 @@ const json = (value: unknown): string => JSON.stringify(value);
 
 function printVerdict(outcome: AgentTestOutcome): void {
   if (outcome.status === "passed") {
-    print("Teste da Lia: passou");
+    print("Lia’s test passed");
     return;
   }
-  print(outcome.status === "failed" ? "Teste da Lia: reprovou" : `Teste da Lia: não terminou (${outcome.errorCode ?? "erro"})`);
+  print(outcome.status === "failed" ? "Lia’s test failed" : `Lia’s test did not finish (${outcome.errorCode ?? "error"})`);
   for (const [index, turn] of outcome.turns.entries()) {
     for (const failure of turn.verdict.failures) {
-      print(`  Turno ${index + 1}: ${failure.reason}`);
+      print(`  Turn ${index + 1}: ${failure.reason}`);
       print(`    esperado: ${json(failure.detail.expected)}`);
       print(`    veio:     ${json(failure.detail.got)}`);
     }
@@ -84,22 +84,22 @@ async function runLiaTest(db: Db, organizationId: string, agentId: string, engin
   );
   if (!test) throw new Error("Demo agent test was not created");
   print();
-  print(`Teste do agente: "${LIA_TEST_NAME}", ${LIA_TEST_TURNS.length} turnos em texto, motor simulado, nenhuma ferramenta roda.`);
+  print(`Agent test "${LIA_TEST_NAME}" uses ${LIA_TEST_TURNS.length} text turns in the simulator. No tools run.`);
   const started = await startAgentTest({ db, clock: systemClock, engines, tools }, { organizationId, testId: test.id }, { instructions: SIMULATED_PREFIX + JSON.stringify(liaTestScript()) });
   if (!("runId" in started)) throw new Error(`${started.code}: ${started.message}`);
   const outcome = await started.done;
   for (const [index, turn] of outcome.turns.entries()) {
-    print(`  Turno ${index + 1}, quem ligou: ${turn.user}`);
-    print(`           agente:     ${turn.says}`);
-    for (const tool of turn.tools) print(`           pediu ${tool.name}, o teste respondeu ${json(tool.result)}`);
+    print(`  Turn ${index + 1}, caller: ${turn.user}`);
+    print(`           agent:  ${turn.says}`);
+    for (const tool of turn.tools) print(`           called ${tool.name}. The test returned ${json(tool.result)}`);
   }
   printVerdict(outcome);
   const run = await withOrg(db, organizationId, (q) => q.one<{ status: string; config_hash: string }>("select status, config_hash from agent_test_runs where id = $1", [started.runId]));
-  print(`Rodada gravada: ${run?.status ?? "?"}, retrato da configuração ${run?.config_hash.slice(0, 12) ?? "?"}…`);
+  print(`Saved run: ${run?.status ?? "?"}, configuration fingerprint ${run?.config_hash.slice(0, 12) ?? "?"}…`);
 }
 
 async function run(db: Db): Promise<void> {
-  const organizationId = await createOrganization(db, "Clínica Bem Viver (demonstração)");
+  const organizationId = await createOrganization(db, "Clínica Bem Viver (demo)");
   const agent = await withOrg(db, organizationId, (q) =>
     q.one<{ id: string }>(
       `insert into agents (organization_id, name, role_label, instructions, greeting, engine, tools, transfer_to_e164)
@@ -117,15 +117,15 @@ async function run(db: Db): Promise<void> {
     const started = await startSimulatedCall({ db, clock: systemClock, engines, tools, secretKey: randomBytes(32), approvals }, { organizationId, agentId: agent.id });
     if (!("callId" in started)) throw new Error(`${started.code}: ${started.message}`);
     const { callId, session } = started;
-    print(`Chamada simulada ${callId} em andamento: motor simulado, sem telefonia.`);
+    print(`Simulated call ${callId} is running without a phone connection.`);
 
     // No produto, é aqui que alguém abre o painel e decide. A demonstração decide sozinha.
     const decide = (async (): Promise<void> => {
       for (;;) {
         const pending = await withOrg(db, organizationId, (q) => q.one<{ id: string; question: string }>("select id, question from approvals where call_id = $1 and status = 'pending'", [callId]));
         if (pending) {
-          print(`O agente pediu aprovação ("${pending.question}") e está esperando com a pessoa na linha.`);
-          print(`A demonstração aprova sozinha em ${APPROVAL_DELAY_MS / 1000} s; no painel, quem decide é uma pessoa.`);
+          print(`The agent asked for approval ("${pending.question}") and is waiting with the caller on the line.`);
+          print(`The demo approves automatically after ${APPROVAL_DELAY_MS / 1000} s. In the dashboard, a person makes the decision.`);
           await sleep(APPROVAL_DELAY_MS);
           await withOrg(db, organizationId, (q) => q.exec("update approvals set status = 'approved', decided_at = $2 where id = $1 and status = 'pending'", [pending.id, systemClock.now()]));
           return;
@@ -145,15 +145,15 @@ async function run(db: Db): Promise<void> {
     const start = timeline.events[0]?.at.getTime() ?? 0;
 
     print();
-    print("Linha do tempo da chamada");
+    print("Call timeline");
     print("-------------------------");
     for (const event of timeline.events) print(`+${((event.at.getTime() - start) / 1000).toFixed(1).padStart(5)} s  ${describeEvent(event.kind, event.payload)}`);
     print();
-    print(`Desfecho: ${outcome.status} (${outcome.endReason})`);
-    print(`Custo: US$ ${(outcome.costCents / 100).toFixed(2)} em ${timeline.usage?.seconds ?? 0} s de áudio medidos (o motor simulado não cobra; com um motor real o valor sai do preço dele).`);
-    print(`Avisos no painel: ${timeline.notifications.length}`);
-    print(`Tarefas na fila: ${timeline.tasks.map((task) => `${task.kind} (${task.status})`).join(", ")}`);
-    print("O resumo da chamada (summarize_call) é escrito pelo processo de rotinas, que esta demonstração não sobe.");
+    print(`Outcome: ${outcome.status} (${outcome.endReason})`);
+    print(`Cost: US$${(outcome.costCents / 100).toFixed(2)} for ${timeline.usage?.seconds ?? 0} s of measured audio. The simulated engine is free. Real engine costs use provider pricing.`);
+    print(`Dashboard notifications: ${timeline.notifications.length}`);
+    print(`Queued tasks: ${timeline.tasks.map((task) => `${task.kind} (${task.status})`).join(", ")}`);
+    print("The routines worker writes the call summary (summarize_call). This demo does not start the worker.");
 
     await runLiaTest(db, organizationId, agent.id, engines, tools);
   } finally {
@@ -164,22 +164,22 @@ async function run(db: Db): Promise<void> {
 try {
   execFileSync("docker", ["info"], { stdio: "ignore" });
 } catch (error) {
-  print(`A demonstração precisa do Docker para subir um banco descartável, e o Docker não respondeu (${messageOf(error).split("\n")[0]}).`);
-  print("Instale ou inicie o Docker e rode `pnpm demo` de novo.");
+  print(`The demo uses Docker to start a temporary database, but Docker did not respond (${messageOf(error).split("\n")[0]}).`);
+  print("Install or start Docker and run `pnpm demo` again.");
   process.exit(1);
 }
 
-print("Subindo um Postgres descartável e aplicando as migrations...");
+print("Starting a temporary PostgreSQL database and applying migrations...");
 const stopDatabase = await startTestDatabase();
 const { app, owner } = openTestDbs();
 try {
   await run(app);
 } catch (error) {
-  print(`A demonstração falhou: ${messageOf(error)}`);
+  print(`The demo failed: ${messageOf(error)}`);
   process.exitCode = 1;
 } finally {
   await app.close();
   await owner.close();
   await stopDatabase();
-  print("Banco descartável removido.");
+  print("Removed the temporary database.");
 }

@@ -40,8 +40,8 @@ dim()  { printf '  %s%s%s\n' "$C_DIM" "$*" "$C_OFF"; }
 # die "<o que aconteceu>" "<o que fazer agora>": nenhum erro sai sem o conserto.
 die() {
   printf '\n%s✗ %s%s\n' "$C_RED" "$1" "$C_OFF" >&2
-  [ -n "${2:-}" ] && printf '  O que fazer: %s\n' "$2" >&2
-  printf '  Se precisar de ajuda, rode: bash install/diagnose.sh\n' >&2
+  [ -n "${2:-}" ] && printf '  Next step: %s\n' "$2" >&2
+  printf '  For a diagnostic report, run bash install/diagnose.sh\n' >&2
   exit 1
 }
 
@@ -50,16 +50,16 @@ have() { command -v "$1" >/dev/null 2>&1; }
 # Nenhum script do kit morre calado: comando que falha sem tratamento diz onde foi.
 set -E
 unexpected_failure() {
-  printf '\n%s✗ Um passo falhou de um jeito que o kit não previu (%s, linha %s, código %s).%s\n' "$C_RED" "$(basename "$0")" "$2" "$1" "$C_OFF" >&2
-  printf '  O que fazer: rode de novo. Se repetir, rode bash install/diagnose.sh e abra uma issue dizendo o script e a linha acima.\n' >&2
+  printf '\n%s✗ Unexpected failure in %s, line %s (exit code %s).%s\n' "$C_RED" "$(basename "$0")" "$2" "$1" "$C_OFF" >&2
+  printf '  Next step: Try again. If it persists, run bash install/diagnose.sh and open an issue that includes the script and line above.\n' >&2
 }
 trap 'unexpected_failure "$?" "$LINENO"' ERR
 
 confirm() {  # confirm "<pergunta>" → 0 = sim. Com ASSUME_YES=1 responde sim sem perguntar.
   [ "${ASSUME_YES:-0}" = 1 ] && return 0
   local answer=""
-  read -r -p "  $1 (s/n) " answer || return 1
-  case "$answer" in s|S|sim|Sim|SIM|y|Y) return 0 ;; *) return 1 ;; esac
+  read -r -p "  $1 (y/n) " answer || return 1
+  case "$answer" in s|S|sim|Sim|SIM|y|Y|yes|Yes|YES) return 0 ;; *) return 1 ;; esac
 }
 
 # ── Segredos ─────────────────────────────────────────────────────────────────
@@ -177,16 +177,9 @@ ensure_waha() {
   return "$created"
 }
 
-# Ligação pelo WhatsApp (WaCalls): o token com que o processo de voz fala com ele, e o usuário e a
-# senha do administrador sem o qual o WaCalls não sobe. Os três moram em deploy/.env e o Compose os
-# entrega só ao serviço `wacalls` (e o token também à voz). Ninguém digita nem vê: ninguém entra na
-# tela do WaCalls. Pode rodar quantas vezes for; o que já existe nunca é trocado. Devolve 0 se criou
-# algum (os serviços precisam ser recriados para recebê-lo) e 1 se já existiam todos.
-#
-# O que o serviço custa, para o agente conferir ANTES de baixar: a imagem tem 18,5 MB comprimidos em
-# amd64 (registro de imagens, 12/11/2026) e cerca de 68 MB descompactada (não medido aqui); sobra
-# 1 GB, abaixo do qual a checagem de saúde já acusa o disco. A memória é o teto do Compose (256m).
-WACALLS_DISK_NEEDED_MB=1200
+# The optional build needs temporary compiler layers and cache in addition to the runtime image.
+# This is a conservative free-disk threshold. The Compose memory cap is for the running service.
+WACALLS_DISK_NEEDED_MB=5120
 WACALLS_MEMORY_CEILING_MB=256
 ensure_wacalls() {
   local created=1
@@ -196,8 +189,20 @@ ensure_wacalls() {
   if [ "$(id -u)" = 0 ]; then chown "$(owner_of "$DEPLOY_DIR")" "$ENV_FILE" 2>/dev/null || true; fi
   return "$created"
 }
-# A imagem do WaCalls que ESTA instalação usa, por resumo, como o Docker a guarda. Sai do Compose.
-wacalls_image_ref() { sed -n 's/^ *image: \(ghcr\.io\/[a-z0-9-]*\/wacalls@sha256:[0-9a-f]\{64\}\)$/\1/p' "$DEPLOY_DIR/docker-compose.yml" | head -n 1; }
+# Match only the local WaCalls reference so disabling the service removes only its own image.
+wacalls_image_ref() { sed -n 's|^ *image: \(localhost/deskvoice-wacalls:[0-9a-f]\{12\}-[0-9a-f]\{12\}\)$|\1|p' "$DEPLOY_DIR/docker-compose.yml" | head -n 1; }
+wacalls_build() {
+  local free
+  free="$(docker_free_mb)"
+  case "$free" in
+    ''|*[!0-9]*) ;;
+    *) if [ "$free" -lt "$WACALLS_DISK_NEEDED_MB" ]; then
+         fail "The WhatsApp calls build needs $WACALLS_DISK_NEEDED_MB MB free in Docker storage. Only $free MB are available."
+         return 1
+       fi ;;
+  esac
+  dc --profile whatsapp-calls build -q wacalls
+}
 
 # Grava os três arquivos de ambiente. Segredo que já existe fica como está; o resto é
 # regravado com o que foi decidido nesta execução.
@@ -241,10 +246,10 @@ write_env_files() {
 TEMPLATE_VARS="ARI_PASSWORD PUBLIC_IP RTP_START RTP_END"
 render_template() {  # render_template <modelo> <destino>; os valores vêm do ambiente
   local src="$1" dst="$2" name tmp
-  [ -f "$src" ] || die "Não achei o modelo $src." "Confira se o repositório foi baixado inteiro (git status) e rode de novo."
+  [ -f "$src" ] || die "Could not find template $src." "Check that the repository download completed with git status, then try again."
   for name in $TEMPLATE_VARS; do
     if grep -q "\${$name}" "$src" && [ -z "$(printenv "$name" || true)" ]; then
-      die "O modelo $(basename "$src") precisa de $name, que está vazio." "Rode bash install/install.sh de novo: ele gera esse valor."
+      die "Template $(basename "$src") requires a value for $name." "Run bash install/install.sh again to generate this value."
     fi
   done
   mkdir -p "$(dirname "$dst")"
@@ -321,17 +326,17 @@ render_asterisk_file() {  # render_asterisk_file <modelo em deploy/asterisk> <ar
 # ── Validadores: devolvem 0 se vale; senão escrevem o motivo e devolvem 1 ─────
 valid_email() {
   local v="$1" re='^[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$'
-  if [ -z "$v" ]; then echo "o e-mail ficou vazio"; return 1; fi
-  if [ "${#v}" -gt 254 ]; then echo "o e-mail é longo demais"; return 1; fi
-  case "$v" in *..*|.*|*.@*|*@.*|*.) echo "o e-mail tem um ponto fora do lugar"; return 1 ;; esac
-  [[ "$v" =~ $re ]] || { echo "isso não parece um e-mail (exemplo: voce@empresa.com.br)"; return 1; }
+  if [ -z "$v" ]; then echo "enter an email address"; return 1; fi
+  if [ "${#v}" -gt 254 ]; then echo "the email address is too long"; return 1; fi
+  case "$v" in *..*|.*|*.@*|*@.*|*.) echo "the email address contains a misplaced dot"; return 1 ;; esac
+  [[ "$v" =~ $re ]] || { echo "enter a valid email address (for example, you@example.com)"; return 1; }
 }
 valid_ipv4() {
   local v="$1" re='^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$' part
-  [[ "$v" =~ $re ]] || { echo "isso não é um endereço IP (exemplo: 203.0.113.10)"; return 1; }
+  [[ "$v" =~ $re ]] || { echo "enter a valid IPv4 address (for example, 203.0.113.10)"; return 1; }
   for part in "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]}" "${BASH_REMATCH[4]}"; do
-    case "$part" in 0?*) echo "o IP tem um número começando com zero"; return 1 ;; esac
-    [ "$part" -le 255 ] || { echo "cada número do IP vai de 0 a 255"; return 1; }
+    case "$part" in 0?*) echo "IP address octets cannot start with a zero"; return 1 ;; esac
+    [ "$part" -le 255 ] || { echo "each IP address octet must be between 0 and 255"; return 1; }
   done
 }
 is_private_ipv4() {  # 0 = endereço que não é alcançável pela internet
@@ -344,28 +349,28 @@ is_private_ipv4() {  # 0 = endereço que não é alcançável pela internet
 }
 valid_domain() {
   local v="$1" re='^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$'
-  if [ -z "$v" ]; then echo "o domínio ficou vazio"; return 1; fi
+  if [ -z "$v" ]; then echo "enter a domain name"; return 1; fi
   case "$v" in
-    *://*) echo "escreva só o domínio, sem http:// ou https://"; return 1 ;;
-    */*) echo "escreva só o domínio, sem barra nem caminho"; return 1 ;;
-    *:*) echo "escreva só o domínio, sem porta"; return 1 ;;
-    *" "*) echo "o domínio não pode ter espaço"; return 1 ;;
+    *://*) echo "enter the domain without http:// or https://"; return 1 ;;
+    */*) echo "enter the domain without a slash or path"; return 1 ;;
+    *:*) echo "enter the domain without a port"; return 1 ;;
+    *" "*) echo "the domain cannot contain spaces"; return 1 ;;
   esac
-  if [ "${#v}" -gt 253 ]; then echo "o domínio é longo demais"; return 1; fi
-  if valid_ipv4 "$v" >/dev/null 2>&1; then echo "isso é um IP, não um domínio; para usar o IP, deixe o domínio vazio"; return 1; fi
-  [[ "$v" =~ $re ]] || { echo "isso não parece um domínio (exemplo: voz.suaempresa.com.br, em minúsculas)"; return 1; }
+  if [ "${#v}" -gt 253 ]; then echo "the domain is too long"; return 1; fi
+  if valid_ipv4 "$v" >/dev/null 2>&1; then echo "leave the domain empty to use the IP address"; return 1; fi
+  [[ "$v" =~ $re ]] || { echo "enter a valid lowercase domain (for example, voice.example.com)"; return 1; }
 }
 valid_password() {
   local v="$1"
-  if [ "${#v}" -lt 10 ]; then echo "a senha precisa de pelo menos 10 caracteres"; return 1; fi
-  if [ "${#v}" -gt 128 ]; then echo "a senha passou de 128 caracteres"; return 1; fi
-  case "$v" in " "*|*" ") echo "a senha não pode começar nem terminar com espaço"; return 1 ;; esac
-  case "$v" in *[![:print:]]*) echo "a senha tem um caractere invisível (tab ou quebra de linha)"; return 1 ;; esac
-  [[ "$v" =~ [^0-9] ]] || { echo "a senha não pode ser só números"; return 1; }
+  if [ "${#v}" -lt 10 ]; then echo "use at least 10 characters"; return 1; fi
+  if [ "${#v}" -gt 128 ]; then echo "use no more than 128 characters"; return 1; fi
+  case "$v" in " "*|*" ") echo "remove spaces at the beginning or end of the password"; return 1 ;; esac
+  case "$v" in *[![:print:]]*) echo "remove invisible characters such as tabs or line breaks"; return 1 ;; esac
+  [[ "$v" =~ [^0-9] ]] || { echo "include a character other than a number"; return 1; }
 }
 valid_port() {
   local re='^[0-9]{1,5}$'
-  [[ "$1" =~ $re ]] && [ "$((10#$1))" -ge 1 ] && [ "$((10#$1))" -le 65535 ] || { echo "porta inválida: use um número de 1 a 65535"; return 1; }
+  [[ "$1" =~ $re ]] && [ "$((10#$1))" -ge 1 ] && [ "$((10#$1))" -le 65535 ] || { echo "invalid port: use a number between 1 and 65535"; return 1; }
 }
 # A forma da porta na cadeia DOCKER-USER, a mesma do ufw: `porta` ou `min:max`, e /tcp ou /udp.
 docker_user_spec_valid() {
@@ -380,9 +385,9 @@ docker_user_spec_valid() {
 }
 valid_name() {
   local v="$1"
-  case "$v" in ""|" "*|*" ") echo "o nome ficou vazio ou tem espaço sobrando no começo ou no fim"; return 1 ;; esac
-  if [ "${#v}" -gt 80 ]; then echo "o nome passou de 80 caracteres"; return 1; fi
-  case "$v" in *[[:cntrl:]]*) echo "o nome tem um caractere invisível"; return 1 ;; esac
+  case "$v" in ""|" "*|*" ") echo "enter a name without leading or trailing spaces"; return 1 ;; esac
+  if [ "${#v}" -gt 80 ]; then echo "use a name of at most 80 characters"; return 1; fi
+  case "$v" in *[[:cntrl:]]*) echo "remove invisible characters from the name"; return 1 ;; esac
 }
 
 # ── Sistema e rede: decisões puras, para o teste simular sem depender da máquina ──
@@ -431,7 +436,7 @@ write_proxy_override() {
   network="$(proxy_network)"
   tmp="$(mktemp "$PROXY_OVERRIDE.XXXXXX")"
   {
-    echo "# Gerado pelo instalador. Não edite: rode bash install/install.sh para mudar."
+    echo "# Generated by the installer. To change it, run bash install/install.sh."
     echo "services:"
     echo "  caddy:"
     echo "    environment:"
@@ -454,7 +459,7 @@ write_proxy_override() {
   mv "$tmp" "$PROXY_OVERRIDE"
 }
 # A rede Docker do proxy de outro sistema desta VPS (o `_caddy-sites` do CRM, no guia
-# docs/guides/na-mesma-vps-do-crm.md) em que o Caddy do DeskVoice entra com o nome `deskvoice`.
+# docs/guides/na-mesma-vps-do-crm.md) em que o Caddy do Arcanex Voice entra com o nome `deskvoice`.
 # Declarada no arquivo de publicação, a ligação sobrevive a todo `up` que recria o contêiner
 # (atualização, volta, restauração), em vez de se perder como o `docker network connect` à mão
 # (issue #221). DESKVOICE_PROXY_NETWORK=<rede> grava, `off` tira, e vazio mantém a gravada.
@@ -466,7 +471,7 @@ proxy_network() {
   esac
 }
 # A rede gravada que o Docker não conhece mais (o outro sistema a apagou): sem ela, o `up` do
-# Compose para inteiro, e nenhum serviço do DeskVoice sobe. Devolve o nome, ou nada.
+# Compose para inteiro, e nenhum serviço do Arcanex Voice sobe. Devolve o nome, ou nada.
 missing_proxy_network() {
   local network
   network="$(proxy_network)"
@@ -533,7 +538,7 @@ login_probe_js() {
 const m=require('$1');let s='';process.stdin.on('data',d=>s+=d).on('end',async()=>{
 const i=s.indexOf('\\n'),email=s.slice(0,i).trim().toLowerCase(),password=s.slice(i+1);
 const call=(method,path,headers,body)=>new Promise(done=>{const q=m.request({host:'caddy',port:$2,path,method,servername:'$3',headers:{Host:'$3',...headers},rejectUnauthorized:false,timeout:15000},r=>{let b='';r.on('data',d=>b+=d).on('end',()=>done({status:r.statusCode,cookie:(r.headers['set-cookie']||[]).map(c=>c.split(';')[0]).join('; '),body:b}))});
-q.on('timeout',()=>q.destroy(new Error('sem resposta em 15s')));q.on('error',e=>done({status:0,error:String(e.code||e.message).replace(/[\\n|]/g,' ')}));if(body)q.write(body);q.end()});
+q.on('timeout',()=>q.destroy(new Error('no response after 15s')));q.on('error',e=>done({status:0,error:String(e.code||e.message).replace(/[\\n|]/g,' ')}));if(body)q.write(body);q.end()});
 const sent=JSON.stringify({email,password});
 const login=await call('POST','/api/v1/auth/login',{'content-type':'application/json','content-length':Buffer.byteLength(sent)},sent);
 if(login.status===0)return console.log('unreachable|'+login.error);
@@ -577,7 +582,7 @@ probe_published() {
 }
 # O nosso Caddy é quem está nas portas 80/443? (1 = sim.) Rodando com o arquivo atual publicando
 # a 80, ou rodando numa instalação antiga, de antes de o arquivo existir nesse modo.
-own_caddy_on_80() {  # own_caddy_on_80 <o Caddy do DeskVoice está rodando: 0|1>
+own_caddy_on_80() {  # own_caddy_on_80 <o Caddy do Arcanex Voice está rodando: 0|1>
   [ "$1" = 1 ] || { echo 0; return 0; }
   if [ ! -f "$PROXY_OVERRIDE" ] || grep -q '"80:80"' "$PROXY_OVERRIDE"; then echo 1; else echo 0; fi
 }
@@ -639,18 +644,6 @@ decide_proxy_mode() {
   else echo caddy; fi
 }
 
-# Nome, endereço e texto da oferta da parceira moram em partner.env, lido como texto.
-partner_value() { sed -n "s/^$1=\"\\(.*\\)\"\$/\\1/p" "$KIT_DIR/partner.env" 2>/dev/null | head -n 1; }
-
-# A linha da VPS parceira só aparece com certeza de que a máquina é de outro provedor.
-# Na dúvida (fabricante genérico, vazio, desconhecido) não aparece.
-partner_hint_allowed() {  # partner_hint_allowed "<fabricante lido de /sys/class/dmi/id/sys_vendor>"
-  case "$1" in
-    *DigitalOcean*|*Amazon*|*Hetzner*|*Google*|*Microsoft*|*Vultr*|*Linode*|*Akamai*|*Oracle*|*Scaleway*) return 0 ;;
-  esac
-  return 1
-}
-
 # ── Imagens e versão: uma fonte só ───────────────────────────────────────────
 # O endereço das imagens mora em deploy/images.env. O formato da versão é um só: X.Y.Z, sem `v`,
 # na etiqueta da imagem e em DESKVOICE_VERSION. A tag do git é vX.Y.Z, e version_of_tag e
@@ -698,7 +691,7 @@ published_arm64() {
 }
 # A frase de quando a versão não tem imagem ARM: a mesma no instalador e no atualizador.
 no_arm64_image() {  # no_arm64_image <versão> <arquitetura>
-  printf 'A versão %s do DeskVoice não tem imagem publicada para processador ARM (%s): as imagens ARM existem a partir da primeira versão publicada com elas.\n' "$1" "$2"
+  printf 'Arcanex Voice version %s has no published image for ARM (%s). Use a release that includes ARM images.\n' "$1" "$2"
 }
 
 # A versão publicada mais recente é a maior tag final do clone. O Compose e o kit vêm do mesmo
@@ -735,7 +728,7 @@ dc() {
 # kit manda nos MESMOS contêineres. Um segundo clone (ou uma cópia antiga) geraria segredos novos,
 # ou trocaria a versão e o banco da instalação de outra pasta.
 # Devolve a pasta deploy/ dona da instalação desta máquina, se ela NÃO é a desta pasta. Vazio: não
-# há contêiner do DeskVoice (instalação nova), ou a dona é esta pasta, ou o Docker não respondeu
+# há contêiner do Arcanex Voice (instalação nova), ou a dona é esta pasta, ou o Docker não respondeu
 # (aí o próprio script para adiante, por não conseguir falar com ele). Conta contêiner parado: uma
 # instalação parada também tem dona.
 foreign_install_dir() {
@@ -747,7 +740,7 @@ foreign_install_dir() {
   while IFS= read -r dir; do
     # Rótulo vazio ou pasta que não existe mais também não é esta pasta.
     theirs="$(cd "$dir" 2>/dev/null && pwd -P || true)"
-    if [ -z "$theirs" ] || [ "$theirs" != "$mine" ]; then echo "${dir:-uma pasta que o Docker não informou}"; return 0; fi
+    if [ -z "$theirs" ] || [ "$theirs" != "$mine" ]; then echo "${dir:-a directory Docker did not report}"; return 0; fi
   done <<EOF
 $(printf '%s\n' "$dirs" | sort -u)
 EOF
@@ -758,17 +751,17 @@ refuse_foreign_install() {
   other="$(foreign_install_dir)"
   [ -n "$other" ] || return 0
   # Pasta que não existe mais (instalação movida, ou outro usuário): mandar para ela não tem saída.
-  [ -d "$other" ] || die "O DeskVoice desta máquina foi instalado a partir de $other, que não existe mais (a pasta foi movida ou apagada), e este comando está em $DEPLOY_DIR. Nada foi alterado." "Para esta pasta passar a ser a da instalação, sem perder os dados: copie deploy/.env, deploy/app.env e deploy/migrate.env da pasta antiga (ou do backup dela) para $DEPLOY_DIR e rode: DESKVOICE_ADOPT=yes bash $KIT_DIR/install.sh"
-  die "O DeskVoice desta máquina foi instalado a partir de outra pasta ($other), e este comando está em $DEPLOY_DIR. Rodar daqui mandaria na instalação de lá: segredos novos, outra versão ou outro banco. Nada foi alterado." "Rode o comando a partir da pasta da instalação: cd $(dirname "$other") && bash install/$(basename "$0")"
+  [ -d "$other" ] || die "This installation was set up from $other, which no longer exists. This command is running from $DEPLOY_DIR. No changes were made." "To adopt the installation from this directory and keep the data, copy deploy/.env, deploy/app.env and deploy/migrate.env from the previous directory or backup to $DEPLOY_DIR, then run DESKVOICE_ADOPT=yes bash $KIT_DIR/install.sh."
+  die "This installation is managed from another directory ($other). Running the command from $DEPLOY_DIR could apply different secrets, images, or database settings. No changes were made." "Run this command from the installation directory: cd $(dirname "$other") && bash install/$(basename "$0")"
 }
 require_install() {
   local f
   # Antes dos arquivos: num segundo clone eles faltam, e "rode o instalador" seria o conselho errado.
   refuse_foreign_install
   for f in "$ENV_FILE" "$APP_ENV_FILE" "$MIGRATE_ENV_FILE"; do
-    [ -f "$f" ] || die "Não achei $f: o DeskVoice ainda não foi instalado nesta pasta (ou a instalação parou no meio)." "Rode: bash install/install.sh"
+    [ -f "$f" ] || die "Missing $f. Arcanex Voice is not installed here, or the installation did not finish." "Run bash install/install.sh."
   done
-  have docker || die "O Docker não está instalado." "Rode: bash install/install.sh (ele oferece instalar o Docker)."
+  have docker || die "Docker is not installed." "Run bash install/install.sh to install Docker."
 }
 psql_db() {  # psql_db <banco> <sql> → saída crua, uma linha por registro
   dc exec -T postgres psql -U "$DB_USER" -d "$1" -v ON_ERROR_STOP=1 -At -c "$2"
@@ -790,12 +783,12 @@ compare_counts() {
     FNR == NR { if ($1 ~ /^table:/) { expected[substr($1, 7)] = $2; total++ } ; next }
     { actual[$1] = $2 }
     END {
-      if (total == 0) { print "o manifesto não lista nenhuma tabela"; exit 1 }
+      if (total == 0) { print "the manifest lists no tables"; exit 1 }
       for (t in expected) {
-        if (!(t in actual)) { printf "tabela %s: o backup tinha %s linhas e ela não existe no banco restaurado\n", t, expected[t]; bad = 1 }
-        else if (actual[t] != expected[t]) { printf "tabela %s: o backup tinha %s linhas, o banco restaurado tem %s\n", t, expected[t], actual[t]; bad = 1 }
+        if (!(t in actual)) { printf "table %s: the backup had %s rows but the restored database has no such table\n", t, expected[t]; bad = 1 }
+        else if (actual[t] != expected[t]) { printf "table %s: the backup had %s rows and the restored database has %s\n", t, expected[t], actual[t]; bad = 1 }
       }
-      for (t in actual) if (!(t in expected)) { printf "tabela %s: existe no banco restaurado (%s linhas) e não estava no backup\n", t, actual[t]; bad = 1 }
+      for (t in actual) if (!(t in expected)) { printf "table %s: found %s rows in the restored database but no such table in the backup\n", t, actual[t]; bad = 1 }
       exit bad
     }' "$1" "$2")" || status=$?
   if [ -n "$found" ]; then printf '%s\n' "$found" | sort; fi
@@ -841,12 +834,12 @@ install_agent_schedule() {
   local kind user file tmp changed=0 manual="sudo bash $KIT_DIR/agent.sh --install"
   kind="$(agent_scheduler)"
   if [ "$kind" = none ]; then
-    warn "Esta máquina não tem systemd nem cron: o agente de atualização não foi agendado. A tela vai mostrar \"agente não instalado\", e a atualização continua pelo terminal: bash install/update.sh"
+    warn "Neither systemd nor cron is available. The dashboard will report the update agent as not installed. Run updates with bash install/update.sh."
     return 0
   fi
   # O caminho entra num arquivo de unidade e numa linha de cron, sem aspas.
   case "$REPO_DIR" in *[!A-Za-z0-9_./-]*)
-    warn "O caminho desta instalação ($REPO_DIR) tem espaço ou caractere especial, e o agente de atualização não foi agendado. A atualização continua pelo terminal: bash install/update.sh"
+    warn "The path $REPO_DIR contains a space or special character, so the update agent was not scheduled. Run updates with bash install/update.sh."
     return 0 ;;
   esac
   user="$(owner_of "$REPO_DIR")"
@@ -857,26 +850,26 @@ install_agent_schedule() {
     cp "$KIT_DIR/$AGENT_UNIT.timer" "$tmp/$AGENT_UNIT.timer"
     for file in "$AGENT_UNIT.service" "$AGENT_UNIT.timer"; do
       cmp -s "$tmp/$file" "$SYSTEMD_DIR/$file" && continue
-      root_install "$tmp/$file" "$SYSTEMD_DIR/$file" || { rm -rf "$tmp"; warn "Não consegui gravar $SYSTEMD_DIR/$file (precisa de administrador): o agente de atualização não foi agendado. Rode uma vez: $manual"; return 0; }
+      root_install "$tmp/$file" "$SYSTEMD_DIR/$file" || { rm -rf "$tmp"; warn "Could not write $SYSTEMD_DIR/$file without administrator privileges. To schedule the update agent, run $manual"; return 0; }
       changed=1
     done
     rm -rf "$tmp"
     if [ "$changed" = 1 ]; then root_systemctl daemon-reload || true; fi
     if [ "$changed" = 1 ] || ! systemctl is-enabled --quiet "$AGENT_UNIT.timer" 2>/dev/null; then
-      root_systemctl enable --now "$AGENT_UNIT.timer" >/dev/null 2>&1 || { warn "Gravei o agendamento do agente de atualização, mas não consegui ligá-lo. Rode uma vez: $manual"; return 0; }
+      root_systemctl enable --now "$AGENT_UNIT.timer" >/dev/null 2>&1 || { warn "Saved the update agent schedule but could not enable it. Run $manual once."; return 0; }
     fi
-    ok "Agente de atualização agendado (systemd: $AGENT_UNIT.timer, a cada minuto, como $user)"
+    ok "Update agent scheduled with systemd ($AGENT_UNIT.timer, once a minute as $user)"
   else
     {
-      echo "# Gerado pelo instalador do DeskVoice. Não edite: rode bash install/agent.sh --install."
+      echo "# Generated by the Arcanex Voice installer. To change it, run bash install/agent.sh --install."
       echo "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
       echo "* * * * * $user bash $KIT_DIR/agent.sh --jitter >/dev/null 2>&1"
     } > "$tmp/$AGENT_UNIT.cron"
     if ! cmp -s "$tmp/$AGENT_UNIT.cron" "$CRON_DIR/$AGENT_UNIT"; then
-      root_install "$tmp/$AGENT_UNIT.cron" "$CRON_DIR/$AGENT_UNIT" || { rm -rf "$tmp"; warn "Não consegui gravar $CRON_DIR/$AGENT_UNIT (precisa de administrador): o agente de atualização não foi agendado. Rode uma vez: $manual"; return 0; }
+      root_install "$tmp/$AGENT_UNIT.cron" "$CRON_DIR/$AGENT_UNIT" || { rm -rf "$tmp"; warn "Could not write $CRON_DIR/$AGENT_UNIT without administrator privileges. To schedule the update agent, run $manual"; return 0; }
     fi
     rm -rf "$tmp"
-    ok "Agente de atualização agendado (cron: $CRON_DIR/$AGENT_UNIT, a cada minuto, como $user)"
+    ok "Update agent scheduled with cron ($CRON_DIR/$AGENT_UNIT, once a minute as $user)"
   fi
 }
 # Arquivo de configuração montado como arquivo único: quando a troca de versão (ou a volta) o
@@ -891,8 +884,8 @@ converge_caddy() {
   [ -n "$(dc ps -q --status running caddy 2>/dev/null)" ] || return 0
   [ -f "$DEPLOY_DIR/Caddyfile" ] || return 0
   mount_differs caddy /etc/caddy/Caddyfile "$DEPLOY_DIR/Caddyfile" || return 0
-  info "Reiniciando o Caddy, para ele ler o Caddyfile desta versão (o painel fica fora por alguns segundos)..."
-  dc restart caddy >/dev/null 2>&1 || warn "Não consegui reiniciar o Caddy. Rode: docker restart deskvoice-caddy-1"
+  info "Restarting Caddy to read this version's Caddyfile. The dashboard will be briefly unavailable."
+  dc restart caddy >/dev/null 2>&1 || warn "Could not restart Caddy. Run docker restart deskvoice-caddy-1"
 }
 # Os sete arquivos que render_asterisk_config grava e o Compose monta um a um. Reiniciar o Asterisk
 # derruba as ligações em andamento; recarregar o módulo de cada arquivo, não. Então:
@@ -914,9 +907,9 @@ asterisk_module_of() {
   esac
 }
 restart_asterisk() {  # restart_asterisk "<por quê>"
-  info "Reiniciando o Asterisk: $1. Ligações em andamento caem, e as novas ficam sem atendimento por alguns segundos..."
+  info "Restarting Asterisk: $1. This will disconnect active calls and briefly interrupt new calls."
   if dc restart asterisk >/dev/null 2>&1; then rm -f "$ASTERISK_PENDING"
-  else warn "Não consegui reiniciar o Asterisk. Rode: docker restart deskvoice-asterisk-1"; fi
+  else warn "Could not restart Asterisk. Run docker restart deskvoice-asterisk-1"; fi
 }
 converge_asterisk() {
   local f stale="" modules="" out wanted reloaded
@@ -926,26 +919,26 @@ converge_asterisk() {
     [ -f "$GENERATED_DIR/$f.conf" ] || continue
     if mount_differs asterisk "/etc/asterisk/$f.conf" "$GENERATED_DIR/$f.conf"; then stale="$f.conf"; break; fi
   done
-  if [ -n "$stale" ]; then restart_asterisk "o contêiner ainda lê a versão antiga de $stale, e recarregar não alcança o arquivo novo"; return 0; fi
+  if [ -n "$stale" ]; then restart_asterisk "the container still sees the old version of $stale and a reload cannot read the replacement"; return 0; fi
   [ -s "$ASTERISK_PENDING" ] || { rm -f "$ASTERISK_PENDING"; return 0; }
-  if grep -qx modules.conf "$ASTERISK_PENDING"; then restart_asterisk "a lista de módulos do Asterisk só vale na partida"; return 0; fi
+  if grep -qx modules.conf "$ASTERISK_PENDING"; then restart_asterisk "Asterisk reads the module list only at startup"; return 0; fi
   while read -r f; do modules="$modules $(asterisk_module_of "$f")"; done < <(sort -u "$ASTERISK_PENDING")
   out="$(dc exec -T asterisk asterisk -rx "module reload$modules" 2>&1 || true)"
   wanted="$(echo "$modules" | wc -w | tr -d ' ')"
   reloaded="$(printf '%s\n' "$out" | grep -c 'reloaded successfully' || true)"
   if [ "$reloaded" = "$wanted" ]; then
-    ok "Asterisk com a configuração desta versão ($(sort -u "$ASTERISK_PENDING" | tr '\n' ' ' | sed 's/ $//')), recarregada sem derrubar ligações"
+    ok "Reloaded Asterisk configuration ($(sort -u "$ASTERISK_PENDING" | tr '\n' ' ' | sed 's/ $//')) without dropping calls"
     rm -f "$ASTERISK_PENDING"
   else
-    restart_asterisk "recarregar a configuração não deu certo ($(printf '%s' "$out" | tr '\n' ' ' | cut -c1-200))"
+    restart_asterisk "configuration reload failed ($(printf '%s' "$out" | tr '\n' ' ' | cut -c1-200))"
   fi
 }
 # Deixa a instalação pronta para a atualização pela tela: o segredo (e o painel com ele) e o
 # agendamento. É o que leva o agente a quem instalou antes de ele existir.
 converge_agent() {
   if ensure_agent_token && [ -n "$(dc ps -q --status running panel 2>/dev/null)" ]; then
-    info "Recriando só o painel, para ele receber o segredo do agente de atualização (o painel fica fora por alguns segundos)..."
-    dc up -d panel >/dev/null 2>&1 || warn "Não consegui recriar o painel. Rode: bash install/install.sh"
+    info "Recreating the dashboard to load the update agent token. The dashboard will be briefly unavailable."
+    dc up -d panel >/dev/null 2>&1 || warn "Could not recreate the dashboard. Run bash install/install.sh"
   fi
   converge_caddy
   install_agent_schedule
@@ -959,8 +952,8 @@ converge_whatsapp_keys() {
   if ensure_waha; then created=0; fi
   if ensure_wacalls; then created=0; fi
   if [ "$created" = 0 ] && [ -n "$(dc ps -q --status running panel 2>/dev/null)" ]; then
-    info "Recriando painel, voz e rotinas, para receberem as chaves dos serviços de WhatsApp (ficam fora por alguns segundos)..."
-    dc up -d >/dev/null 2>&1 || warn "Não consegui recriar os serviços. Rode: bash install/install.sh"
+    info "Recreating the dashboard, voice, and routines to load WhatsApp service keys. They will be briefly unavailable."
+    dc up -d >/dev/null 2>&1 || warn "Could not recreate the services. Run bash install/install.sh"
   fi
 }
 

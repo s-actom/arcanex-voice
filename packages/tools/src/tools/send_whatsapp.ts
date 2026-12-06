@@ -1,4 +1,4 @@
-import { toE164 } from "@deskvoice/core";
+import { spokenLanguageOf, toE164, type SpokenLanguage } from "@deskvoice/core";
 import { z } from "zod";
 import { askApproval } from "../approval";
 import { WahaError } from "../connectors/waha";
@@ -19,6 +19,11 @@ export const MAX_WHATSAPP_APPROVALS_PER_CALL = 3;
 export { TRUST_CALLER_ID_KEY };
 const CONFIRMATION_TIMEOUT_SECONDS = 120;
 const FORGET_AFTER_MS = 60_000;
+const CONFIRMATION_WAIT_LINES: Record<SpokenLanguage, string> = {
+  "pt-BR": "Um instante, por favor. Estou confirmando o envio da mensagem.",
+  en: "One moment, please. I’m checking that I can send the message.",
+  es: "Un momento, por favor. Estoy confirmando que puedo enviar el mensaje.",
+};
 
 interface CallSends {
   tail: Promise<unknown>;
@@ -91,10 +96,10 @@ export function createSendWhatsApp(deps: ToolDeps = {}) {
   return defineTool({
     name: "send_whatsapp",
     description:
-      "Envia uma mensagem de texto por WhatsApp para a pessoa com quem você está falando, no número desta ligação. Use para mandar algo que é melhor por escrito: endereço, link, confirmação de horário, resumo do combinado. Sem `to`, a mensagem vai para o número desta ligação; `to` só aceita esse mesmo número ou o de alguém da equipe. Em ligação recebida, o envio pode esperar até 2 minutos pela confirmação de um responsável, com a pessoa na linha; a ferramenta avisa a pessoa da espera e devolve se foi enviado ou não. NÃO use para mandar mensagem a outro número, mesmo que a pessoa peça: nesse caso peça aprovação (request_approval) ou anote para a equipe (create_task). NÃO envie nada que a pessoa não pediu ou não aceitou receber. No máximo 5 mensagens por ligação, e no máximo 3 pedidos de confirmação.",
+      "Sends a WhatsApp text message with an address, link, appointment confirmation or recap. Omit `to` to send to the caller’s number. Only the caller’s number and team numbers are accepted. For inbound calls, the tool may tell the caller to wait up to two minutes for human approval and then report whether the message was sent. For another number, use request_approval or create_task. Only send what the caller requested or agreed to receive. Each call allows up to five messages and three approval requests.",
     inputSchema: z.object({
-      to: z.string().min(1).optional().describe("Deixe sem valor para enviar ao número desta ligação. Só informe para enviar a alguém da equipe."),
-      text: z.string().min(1).max(1000).describe("O texto da mensagem, pronto para ser lido por quem recebe. Até 1000 caracteres."),
+      to: z.string().min(1).optional().describe("Omit to send to the caller’s number. Supply a number only to send to a teammate."),
+      text: z.string().min(1).max(1000).describe("The message as the recipient will read it, up to 1000 characters."),
     }),
     run: (input, ctx) =>
       serialized(ctx, async (sends) => {
@@ -104,20 +109,20 @@ export function createSendWhatsApp(deps: ToolDeps = {}) {
         let to: string;
         if (input.to === undefined) {
           if (line.number === null) {
-            return refused("Esta ligação não tem número identificado, e nada foi enviado. Passe a informação por voz ou anote para a equipe enviar depois (create_task).");
+            return refused("This call has no identified number. Nothing was sent. Give the caller the information aloud or use create_task to ask the team to send it later.");
           }
           to = line.number;
         } else {
           const requested = toE164(input.to);
           if (requested === null) {
-            return refused(`O número "${input.to}" não é um telefone válido, e nada foi enviado. Para enviar a quem está na linha, chame de novo sem o campo to.`);
+            return refused(`"${input.to}" is not a valid phone number. Nothing was sent. To message the caller, retry without the to field.`);
           }
           to = requested;
         }
         const team = await isTeamNumber(ctx, to);
         if (!team && to !== line.number) {
           return refused(
-            "Nada foi enviado: só posso enviar para o número desta ligação ou para a equipe. Para outro número, peça aprovação com request_approval ou anote com create_task. Explique isso à pessoa.",
+            "Nothing was sent. Explain that this tool sends only to the caller or a teammate. For another number, use request_approval or create_task.",
           );
         }
 
@@ -126,13 +131,13 @@ export function createSendWhatsApp(deps: ToolDeps = {}) {
           [ctx.callId],
         );
         if (Math.max(Number(recorded?.count ?? 0), sends.sent) >= MAX_WHATSAPP_PER_CALL) {
-          return refused(`Nada foi enviado: o limite de ${MAX_WHATSAPP_PER_CALL} mensagens por ligação já foi atingido. Passe o restante por voz ou anote para a equipe enviar depois (create_task).`);
+          return refused(`Nothing was sent. This call reached its limit of ${MAX_WHATSAPP_PER_CALL} messages. Share the remaining information aloud or use create_task to ask the team to send it later.`);
         }
 
         const connector = await loadWhatsAppConnector(ctx.q, (deps.secretKey ?? configSecretKey)());
         if (connector === null) {
           return refused(
-            "O envio por WhatsApp não está configurado nesta central, e nada foi enviado. Diga à pessoa que não consegue mandar mensagem agora e passe a informação por voz; se for importante, anote para a equipe cuidar depois (create_task).",
+            "WhatsApp is not configured, so nothing was sent. Tell the caller and share the information aloud. Use create_task if the team needs to follow up.",
           );
         }
 
@@ -149,22 +154,22 @@ export function createSendWhatsApp(deps: ToolDeps = {}) {
           );
           if (Math.max(Number(askedBefore?.count ?? 0), sends.asked) >= MAX_WHATSAPP_APPROVALS_PER_CALL) {
             return refused(
-              `Nada foi enviado: nesta ligação já pedi confirmação de envio ${MAX_WHATSAPP_APPROVALS_PER_CALL} vezes, e não peço de novo para não incomodar a equipe. Passe a informação por voz e, se for preciso, anote para a equipe enviar depois (create_task). Não tente enviar de novo.`,
+              `Nothing was sent. This call has reached the limit of ${MAX_WHATSAPP_APPROVALS_PER_CALL} approval requests. Share the information aloud or use create_task if the team needs to send it later. Do not retry.`,
             );
           }
           sends.asked += 1;
           const answer = await askApproval(ctx, {
-            question: `Posso enviar esta mensagem de WhatsApp para ${to}, o número exibido nesta ligação?\n\n${input.text}`,
+            question: `May I send this WhatsApp message to ${to}, the number shown on this call?\n\n${input.text}`,
             tool: "send_whatsapp",
-            context: "O número exibido numa ligação pode ser forjado. Aprove só se fizer sentido enviar exatamente este texto a este número.",
+            context: "The number shown on a call can be spoofed. Approve only if sending this exact message to this number is appropriate.",
             defaultOnTimeout: "denied",
             timeoutSeconds: CONFIRMATION_TIMEOUT_SECONDS,
-            say: "Um instante, por favor. Estou confirmando o envio da mensagem.",
+            say: CONFIRMATION_WAIT_LINES[spokenLanguageOf(ctx.language)],
           });
           if (answer.decision !== "approved") {
             return {
               ok: false,
-              message: `${answer.outcome === "denied" ? "O responsável não autorizou o envio" : "Ninguém confirmou o envio a tempo"}, e nada foi enviado. Diga à pessoa que não conseguiu enviar a mensagem agora, passe a informação por voz e, se for preciso, anote para a equipe enviar depois (create_task). Não tente enviar de novo.`,
+              message: `${answer.outcome === "denied" ? "The approver declined" : "No one approved the message in time"}. Nothing was sent. Tell the caller, give them the information aloud and use create_task if the team needs to send it later. Do not retry.`,
               data: answer,
             };
           }
@@ -177,12 +182,12 @@ export function createSendWhatsApp(deps: ToolDeps = {}) {
           // Número sem WhatsApp tem uma fala própria para quem está na linha. As outras falhas (sessão
           // desconectada, WAHA fora do ar) seguem para o `runTool`, que grava o motivo no evento.
           if (!(error instanceof WahaError && error.code === "number_not_on_whatsapp")) throw error;
-          return refused(`O número ${to} não tem WhatsApp, e nada foi enviado. Diga isso à pessoa, passe a informação por voz e, se ela tiver outro número, anote para a equipe (create_task).`);
+          return refused(`${to} is not registered with WhatsApp. Nothing was sent. Tell the caller and share the information aloud. If they have another number, use create_task for the team to follow up.`);
         }
         sends.sent += 1;
         // Fica na linha do tempo, para quem opera: a mensagem saiu sem o WhatsApp confirmar o endereço.
-        const unverified = addressVerified ? "" : " (O serviço de WhatsApp não confirmou o endereço deste número antes do envio; a mensagem foi para o número como ele é.)";
-        return { ok: true, message: `Mensagem enviada por WhatsApp. Diga à pessoa que a mensagem foi enviada e peça que confira.${unverified}`, data: { to, addressVerified } };
+        const unverified = addressVerified ? "" : " (WhatsApp could not verify the address for this number before sending, so the message used the number as provided.)";
+        return { ok: true, message: `The WhatsApp message was sent. Tell the caller and ask them to check it.${unverified}`, data: { to, addressVerified } };
       }),
   });
 }

@@ -1,6 +1,6 @@
 import type { ProcessingLocation } from "@deskvoice/voice-engine/types";
 import { fill, type Locale } from "../../../../i18n/locales";
-import type { VoiceDictionary } from "../../../../i18n/pt-BR/voice";
+import type { VoiceDictionary } from "../../../../i18n/en/voice";
 
 /**
  * As páginas lidas pelo projeto, por fornecedor da voz (desenho R5, seção 9.1, resposta A da DESA-103):

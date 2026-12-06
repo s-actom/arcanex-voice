@@ -80,13 +80,13 @@ describe("clipTranscriptForAnalysis", () => {
 describe("analysisPrompt", () => {
   it("leva o pedido do desfecho, a régua inteira, as regras da citação e a transcrição", () => {
     const prompt = analysisPrompt({ transcript: TRANSCRICAO, tools: FERRAMENTAS });
-    expect(prompt).toContain("diz o desfecho comercial dela");
+    expect(prompt).toContain("classify its business outcome");
     for (const id of ANALYSIS_CRITERIA) expect(prompt).toContain(`- ${id}:`);
-    expect(prompt).toContain("copie literalmente a fala do CLIENTE");
-    expect(prompt).toContain("Use unknown no trecho sem fala do cliente");
-    expect(prompt).toContain("Sem objeção, lista vazia");
-    expect(prompt).not.toMatch(/\bnota\b|\bscore\b/i);
-    expect(prompt.endsWith(`Transcrição:\n${TRANSCRICAO}`)).toBe(true);
+    expect(prompt).toContain("copy the caller's exact words");
+    expect(prompt).toContain("Use unknown for any section where the caller did not speak");
+    expect(prompt).toContain("Use an empty list if there were no objections");
+    expect(prompt).not.toMatch(/\bscore\b/i);
+    expect(prompt.endsWith(`Transcript:\n${TRANSCRICAO}`)).toBe(true);
   });
 });
 
@@ -145,7 +145,7 @@ describe.each([openai, gemini])("$id: o pedido ao provedor", (engine) => {
   it.each([
     ["sem analyze", { transcript: TRANSCRICAO, tools: FERRAMENTAS }],
     ["com analyze false", { transcript: TRANSCRICAO, tools: FERRAMENTAS, analyze: false }],
-  ])("só de desfecho (%s): o pedido é byte a byte o de antes da análise, com o prazo de 10 s", async (_, input) => {
+  ])("outcome only (%s): preserves the previous request envelope and 10 s timeout", async (_, input) => {
     const provider = fakeProvider(engine, desfecho);
     const prazos: number[] = [];
     const result = await classify(engine, input, {
@@ -155,7 +155,16 @@ describe.each([openai, gemini])("$id: o pedido ao provedor", (engine) => {
         return () => undefined;
       },
     });
-    expect(provider.sent.map((request) => request.body)).toEqual([OUTCOME_ONLY_BODY_BEFORE_ANALYSIS[id]]);
+    const previousBody = JSON.parse(OUTCOME_ONLY_BODY_BEFORE_ANALYSIS[id]);
+    const currentBody = JSON.parse(provider.sent[0]?.body ?? "");
+    const entry = id === "gemini-live" ? currentBody.contents[0].parts[0] : currentBody.messages[0];
+    const previousEntry = id === "gemini-live" ? previousBody.contents[0].parts[0] : previousBody.messages[0];
+    const field = id === "gemini-live" ? "text" : "content";
+    expect(entry[field]).toContain("Read the call transcript and classify its business outcome.");
+    expect(entry[field]).toContain(`Transcript:\n${TRANSCRICAO}`);
+    expect(entry[field]).not.toContain("Analysis rules:");
+    entry[field] = previousEntry[field];
+    expect(currentBody).toEqual(previousBody);
     expect(prazos).toEqual([10_000]);
     expect(result).toMatchObject({ ok: true, guess: { outcome: "booked" } });
     expect(result).not.toHaveProperty("analysis");

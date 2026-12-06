@@ -1,14 +1,14 @@
 import { expect, test } from "@playwright/test";
-import agents from "../../src/i18n/pt-BR/agents";
-import common from "../../src/i18n/pt-BR/common";
-import followUps from "../../src/i18n/pt-BR/follow-ups";
-import timeline from "../../src/i18n/pt-BR/timeline";
+import agents from "../../src/i18n/en/agents";
+import common from "../../src/i18n/en/common";
+import followUps from "../../src/i18n/en/follow-ups";
+import timeline from "../../src/i18n/en/timeline";
 import { signIn, unique } from "./session";
 
 // O título que o roteiro da chamada simulada manda para create_task (apps/voice/src/demo-script.ts).
-const SCRIPTED_TITLE = "Confirmar com Marina Duarte o novo horário da limpeza de pele";
+const SCRIPTED_TITLE = "Confirm Marina Duarte’s new facial appointment";
 
-test("a pendência da ligação chega em Minhas, é fechada com uma nota e o fecho aparece na tela da chamada", async ({ page }) => {
+test("shows a call follow-up in My follow-ups and displays its closing note on the call", async ({ page }) => {
   await signIn(page);
   const me = (await (await page.request.get("/api/v1/auth/me")).json()) as { data: { name: string } };
   const created = await page.request.post("/api/v1/agents", { data: { name: `Pendências ${unique()}`, engine: "simulated" } });

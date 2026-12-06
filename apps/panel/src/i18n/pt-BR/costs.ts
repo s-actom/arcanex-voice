@@ -1,4 +1,6 @@
-const costs = {
+import type { CostsDictionary } from "../en/costs";
+
+const costs: CostsDictionary = {
   title: "Custos",
   lead: "Quanto os agentes gastaram com os provedores de voz.",
   period: "Período",
@@ -35,4 +37,3 @@ const costs = {
 };
 
 export default costs;
-export type CostsDictionary = typeof costs;

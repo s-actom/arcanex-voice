@@ -1,86 +1,101 @@
-# Filtro de fala
+<a name="filtro-de-fala"></a>
 
-O filtro de fala lê o texto do que a pessoa fala na ligação e faz duas coisas:
+# Speech filter
 
-- **marca** a fala que pode ser de fundo (TV, rádio, outra pessoa na sala), com a confiança;
-- **sugere** a leitura provável de um termo do vocabulário do agente, quando a transcrição pode ter
-  escrito errado um nome ("meu gasto" no lugar de "Melgaço"). A sugestão só aparece com confiança
-  de 0,8 ou mais.
+The speech filter reads the text of what the caller says and does two things:
 
-**Ele só marca e sugere.** Nenhuma decisão apaga fala nem troca o que a pessoa disse: o texto
-ouvido continua na linha do tempo, e a marca e a sugestão aparecem ao lado dele. A ligação nunca
-espera o filtro. Uma decisão que chega depois do turno, ou que não chega no prazo de 1 s, fica na
-linha do tempo como observação e não muda nada.
+- it **marks** speech that may be background (TV, radio, another person in the room), with the
+  confidence;
+- it **suggests** the likely reading of a term in the agent's vocabulary, when the transcription
+  may have misspelled a name ("meu gasto" instead of "Melgaço"). The suggestion only appears with a
+  confidence of 0.8 or more.
 
-O filtro vem **desligado**. Quem já instalou não vê diferença até alguém ligá-lo. Desligado, a
-ligação é a mesma de antes: nenhum pedido sai, e nenhuma linha nova aparece na linha do tempo.
+**It only marks and suggests.** No decision deletes speech or changes what the person said: the
+heard text stays in the timeline, and the mark and the suggestion appear next to it. The call never
+waits for the filter. A decision that arrives after the turn, or that does not arrive within 1 s,
+stays in the timeline as an observation and changes nothing.
 
-O desenho completo está em `docs/specs/2026-11-14-transcricao-pura.md`, na parte 3 (ainda no PR
-#198, fora da `main`).
+The filter comes **turned off**. Existing installations see no difference until someone turns it
+on. Turned off, the call is the same as before: no request goes out, and no new line appears in the
+timeline.
 
-## Ligar
+The full design is in `docs/specs/2026-11-14-transcricao-pura.md`, part 3 (in Portuguese, still in
+PR #198, outside `main`).
 
-Em **Configurações → Filtro de fala**. Só dono ou administrador muda; os outros papéis veem.
+<a name="ligar"></a>
 
-1. Em **Chaves dos modelos**, cole a chave do Jev e clique em **Salvar e testar**. A chave fica
-   cifrada no banco e nunca volta para a tela. O teste pede a lista de modelos da conta, sem custo
-   de token, e diz o resultado (aceita, recusada, sem crédito, e assim por diante).
-2. Em **Modelo de decisão**, escolha **Jev (TypeSafe)**.
-3. Leia o aviso **Para onde vai o texto** e marque a confirmação: "O texto da ligação vai para a
-   TypeSafe." O que vai, em detalhe, está em "O que sai do servidor", logo abaixo.
-4. Clique em **Salvar**. A tela passa a mostrar quem confirmou o envio e quando.
+## Turning it on
 
-Sem a confirmação, o Jev não salva. Cada confirmação nova deixa um recibo em **Configurações →
-Privacidade**, no registro: quem confirmou, quando e para qual fornecedor vai o texto. Desligar
-(escolher **Nenhum**) ou trocar de modelo tira a confirmação vigente, e ligar de novo pede outra; o
-recibo fica no registro.
+In **Settings → Speech filter**. Only an owner or admin changes it; the other roles see it.
 
-## O que sai do servidor
+1. Under **Model keys**, paste the Jev key and click **Save and test**. The key is encrypted in the
+   database and never comes back to the screen. The test asks for the account's model list, with no
+   token cost, and shows the result (accepted, rejected, no credit, and so on).
+2. Under **Decision model**, choose **Jev (TypeSafe)**.
+3. Read the **Where the text goes** notice and tick the confirmation: "The call's text goes to
+   TypeSafe." What goes, in detail, is under "What leaves the server", just below.
+4. Click **Save**. The screen then shows who confirmed the sending and when.
 
-O Jev é da TypeSafe AI e roda fora deste servidor. A cada fala de quem ligou, vai um pedido com:
+Without the confirmation, Jev is not saved. Each new confirmation leaves a receipt in **Settings →
+Privacy**, in the log: who confirmed, when, and which provider the text goes to. Turning it off
+(choosing **None**) or switching models removes the current confirmation, and turning it on again
+asks for a new one; the receipt stays in the log.
 
-- a fala de quem ligou, como a transcrição a escreveu;
-- a última fala do agente, quando houver;
-- as perguntas do filtro, que são fixas, e, quando o agente tem vocabulário, até quatro termos dele
-  parecidos com a fala.
+<a name="o-que-sai-do-servidor"></a>
 
-O custo de cada pedido entra no custo da chamada, pelo preço do arquivo do modelo (US$ 0,042 por
-milhão de tokens de entrada, saída grátis, conferido em 16/11/2026). Quando o pedido sai e o consumo
-não volta (atrasado, sem rede, resposta fora da forma), o custo é estimado pela entrada enviada,
-marcado como estimado, e conta no teto da chamada.
+## What leaves the server
 
-## O que a TypeSafe diz que faz com o texto
+Jev belongs to TypeSafe AI and runs outside this server. For each caller utterance, a request goes
+out with:
 
-Fonte: a política de privacidade da TypeSafe,
-<https://typesafe.ai/legal/privacy-policy> ("Last updated Nov 19, 2025"), lida em 16/11/2026.
+- the caller's utterance, as the transcription wrote it;
+- the agent's last utterance, when there is one;
+- the filter's questions, which are fixed, and, when the agent has a vocabulary, up to four of its
+  terms that look like the utterance.
 
-- **Retenção:** a TypeSafe guarda os dados pessoais que recebe, como esse texto, pelo tempo que for
-  razoavelmente necessário para prestar o serviço ou para os fins comerciais dela. A política não
-  define prazo.
-- **Exclusão:** a pedido, ela apaga esses dados ou os guarda de um jeito que não identifique a
-  pessoa, quando eles não forem mais razoavelmente necessários, salvo se a lei a obrigar a
-  guardá-los por mais tempo.
-- **Lugar:** o serviço é hospedado nos Estados Unidos.
+The cost of each request goes into the call cost, at the model file's price (US$ 0.042 per million
+input tokens, output free, checked on November 16, 2026). When the request goes out and the usage
+does not come back (late, no network, malformed answer), the cost is estimated from the input sent,
+marked as estimated, and counts toward the call ceiling.
 
-O projeto não leu o contrato da TypeSafe nem as páginas que pedem login.
+<a name="o-que-a-typesafe-diz-que-faz-com-o-texto"></a>
 
-## Pedir a exclusão à TypeSafe
+## What TypeSafe says it does with the text
 
-A página não traz um canal próprio para o pedido de exclusão. O contato que ela dá para dúvidas
-sobre o tratamento dos dados é **privacy@typesafe.ai**. Escreva para esse endereço a partir da
-conta da TypeSafe da sua organização (a dona da chave), diga quais dados quer apagados (por exemplo,
-os enviados entre duas datas) e guarde a resposta. Pela política, a exclusão depende de duas
-condições: os dados não serem mais razoavelmente necessários para a TypeSafe, e nenhuma lei a
-obrigar a guardá-los por mais tempo. Ela não promete prazo para atender.
+Source: TypeSafe's privacy policy, <https://typesafe.ai/legal/privacy-policy> ("Last updated Nov
+19, 2025"), read on November 16, 2026.
 
-Desligar o filtro não apaga o que já foi enviado: só para os envios novos. O apagamento do
-DeskVoice (prazo de guarda e pedido de quem ligou) também não alcança a TypeSafe.
+- **Retention:** TypeSafe keeps the personal data it receives, such as this text, for as long as
+  reasonably necessary to provide the service or for its business or commercial purposes. The
+  policy sets no period.
+- **Deletion:** on request, it deletes this data or keeps it in a form that does not identify the
+  person once it is no longer reasonably necessary, unless the law requires it to keep the data
+  longer.
+- **Location:** the service is hosted in the United States.
 
-## Na linha do tempo
+The project has not read TypeSafe's contract or the pages that require a login.
 
-- **Pode ser fala de fundo (confiança 0,82):** embaixo da fala, que continua inteira.
-- **Leitura provável: Melgaço (confiança 0,91):** embaixo da fala, que continua como foi ouvida.
-- **Observação do filtro de fala:** a decisão que chegou depois do turno, como "a pessoa tinha
-  terminado o pensamento". Ela não mudou nada.
-- **O filtro de fala não respondeu no prazo**, ou **não leu esta fala** (com o motivo, como a chave
-  ausente): a ligação seguiu sem ele.
+<a name="pedir-a-exclusão-à-typesafe"></a>
+
+## Asking TypeSafe for deletion
+
+The page gives no specific channel for a deletion request. The contact it gives for questions
+about data processing is **privacy@typesafe.ai**. Write to that address from your organization's
+TypeSafe account (the one that owns the key), say which data you want deleted (for example, what was
+sent between two dates), and keep the answer. Under the policy, deletion depends on two conditions:
+the data is no longer reasonably necessary to TypeSafe, and no law requires it to keep the data
+longer. It promises no time to act on the request.
+
+Turning the filter off does not delete what was already sent: it only stops new sending.
+Arcanex Voice's own deletion (retention period and caller requests) does not reach TypeSafe either.
+
+<a name="na-linha-do-tempo"></a>
+
+## In the timeline
+
+- **May be background speech (confidence 0.82):** below the utterance, which stays whole.
+- **Likely reading: Melgaço (confidence 0.91):** below the utterance, which stays as heard.
+- **Speech filter observation:** a decision that arrived after the turn, such as "the person had
+  finished the thought". It changed nothing.
+- **The speech filter did not answer in time**, or **did not read this utterance** (with the
+  reason, such as a missing key): the call went on without it.

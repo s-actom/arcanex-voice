@@ -1,8 +1,8 @@
 blank_issues_enabled: true
 contact_links:
-  - name: Perguntas e ideias
-    url: https://github.com/DeskLabs-OpenSource/DeskVoice/discussions
-    about: Dúvida de instalação, ideia ainda sem forma e relato de uso vão melhor em Discussions.
-  - name: Vulnerabilidade de segurança
-    url: https://github.com/DeskLabs-OpenSource/DeskVoice/security/advisories/new
-    about: Relato privado. Nunca abra issue pública para falha de segurança.
+  - name: Questions and ideas
+    url: https://github.com/s-actom/arcanex-voice/discussions
+    about: Use Discussions for installation questions, early ideas, and usage reports.
+  - name: Security vulnerability
+    url: https://github.com/s-actom/arcanex-voice/security/advisories/new
+    about: Report vulnerabilities privately through this form.

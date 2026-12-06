@@ -3,7 +3,7 @@
 import type { AgentTestTurns, TurnFailure } from "@deskvoice/core";
 import type { ReactNode } from "react";
 import { fill, type Locale } from "../../../../../i18n/locales";
-import type { AgentTestsDictionary } from "../../../../../i18n/pt-BR/agent-tests";
+import type { AgentTestsDictionary } from "../../../../../i18n/en/agent-tests";
 import { formatDateTime } from "../../../../../ui/format";
 import { Badge, Button, Notice, type Tone } from "../../../../../ui/kit";
 import type { RunStatus } from "./poll";

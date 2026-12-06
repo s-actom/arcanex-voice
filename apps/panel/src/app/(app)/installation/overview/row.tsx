@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { fill } from "../../../../i18n/locales";
 import { useLocale } from "../../../../i18n/provider";
-import type { InstallationDictionary } from "../../../../i18n/pt-BR/installation";
+import type { InstallationDictionary } from "../../../../i18n/en/installation";
 import { formatMoney } from "../../../../ui/format";
 import { Badge } from "../../../../ui/kit";
 import { Amount } from "../../costs/amount-view";

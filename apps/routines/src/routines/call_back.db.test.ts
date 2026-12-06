@@ -260,7 +260,7 @@ describe("review_call de uma religação: só o resultado, nunca a seção 2", (
     expect(await callBacksOf(s.org)).toHaveLength(1);
     expect((await tasksOf(app, s.org)).filter((row) => row.kind === "call_back")).toHaveLength(1);
     expect(await followUpsOf(s.org)).toEqual([expect.objectContaining({ call_id: s.callId, title: callBackFailedTitle(CALLER, "not_answered"), source: "review_call", owner_user_id: s.person })]);
-    expect(callBackFailedTitle(CALLER, "not_answered")).toBe(`Retornar para ${CALLER}: a religação não aconteceu: ninguém atendeu`);
+    expect(callBackFailedTitle(CALLER, "not_answered")).toBe(`Call back ${CALLER}: the callback was not made: no one answered`);
   });
 
   it("a chamada com call_back_of que não é a tentativa (outra linha, ou já resolvida) não grava nada", async () => {

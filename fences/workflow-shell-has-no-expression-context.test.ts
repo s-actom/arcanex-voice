@@ -1,4 +1,4 @@
-// dono: @DeskLabs-OpenSource/maintainers
+// dono: @s-actom
 // motivo: no corte da 0.12.0, o publish-image escreveu `${matrix.arch}` dentro de um `run:`. É a
 //   sintaxe de expressão do workflow sem as chaves duplas, que o bash recusa com "bad substitution",
 //   e as duas arquiteturas pararam depois de construir, deixando a tag sem imagens. O shellcheck só

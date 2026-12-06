@@ -38,11 +38,11 @@ describe("summarize_call", () => {
 
     expect(await summaryOf(callId)).toBe(
       [
-        "Desfecho: transferida para um humano (pediu atendente).",
-        "Conversa:",
-        "Agente: Olá! Como posso ajudar?",
-        "Cliente: Quero falar sobre a minha fatura.",
-        "Ferramentas usadas: notify_human, transfer_to_human.",
+        "Outcome: transferred to a person (pediu atendente).",
+        "Conversation:",
+        "Agent: Olá! Como posso ajudar?",
+        "Caller: Quero falar sobre a minha fatura.",
+        "Tools used: notify_human, transfer_to_human.",
       ].join("\n"),
     );
   });
@@ -173,7 +173,7 @@ describe("o dono recebe o aviso de fim de ligação pelo WhatsApp", () => {
 
     expect(await avisosDe(org)).toHaveLength(0);
     expect(await entregasDe(org)).toBe(0);
-    expect(await summaryOf(callId)).toContain("Desfecho:");
+    expect(await summaryOf(callId)).toContain("Outcome:");
   });
 
   it("ligado, com conector e número do dono: um aviso de corpo fixo, sem fala e sem telefone, e uma entrega", async () => {
@@ -225,7 +225,7 @@ describe("o dono recebe o aviso de fim de ligação pelo WhatsApp", () => {
     await summarizeCall.run(task(org, "summarize_call", {}, callId), depsFor(app));
 
     expect(await avisosDe(org)).toHaveLength(0);
-    expect(await summaryOf(callId)).toContain("Desfecho:");
+    expect(await summaryOf(callId)).toContain("Outcome:");
   });
 
   it("sem número do dono o resumo fica só no painel", async () => {
@@ -239,7 +239,7 @@ describe("o dono recebe o aviso de fim de ligação pelo WhatsApp", () => {
     await summarizeCall.run(task(org, "summarize_call", {}, callId), depsFor(app));
 
     expect(await avisosDe(org)).toHaveLength(0);
-    expect(await summaryOf(callId)).toContain("Desfecho:");
+    expect(await summaryOf(callId)).toContain("Outcome:");
   });
 });
 
@@ -248,14 +248,14 @@ describe("extractiveSummary", () => {
 
   it("em conversa longa mostra só as três primeiras e as três últimas falas", () => {
     expect(extractiveSummary({ status: "completed", endReason: null, turns, toolsUsed: [] })).toBe(
-      ["Desfecho: concluída.", "Começo da conversa:", "Agente: fala 1", "Cliente: fala 2", "Agente: fala 3", "Fim da conversa (8 falas no total):", "Cliente: fala 6", "Agente: fala 7", "Cliente: fala 8"].join("\n"),
+      ["Outcome: completed.", "Beginning of the conversation:", "Agent: fala 1", "Caller: fala 2", "Agent: fala 3", "End of the conversation (8 turns total):", "Caller: fala 6", "Agent: fala 7", "Caller: fala 8"].join("\n"),
     );
   });
 
   it("diz quando não há transcrição e corta fala longa", () => {
-    expect(extractiveSummary({ status: "failed", endReason: "engine_failed", turns: [], toolsUsed: [] })).toBe("Desfecho: falhou (engine_failed).\nSem falas transcritas.");
+    expect(extractiveSummary({ status: "failed", endReason: "engine_failed", turns: [], toolsUsed: [] })).toBe("Outcome: failed (engine_failed).\nNo speech was transcribed.");
     const long = extractiveSummary({ status: "completed", endReason: null, turns: [{ speaker: "user", text: "a".repeat(500) }], toolsUsed: [] });
-    expect(long).toContain(`Cliente: ${"a".repeat(200)}…`);
+    expect(long).toContain(`Caller: ${"a".repeat(200)}…`);
     expect(long).not.toContain("a".repeat(201));
   });
 });

@@ -1,6 +1,4 @@
-import type { InstallationDictionary } from "../pt-BR/installation";
-
-const installation: InstallationDictionary = {
+const installation = {
   menu: "Administer the installation",
   title: "Installation administration",
   lead: "What applies to the whole server: the organizations, who administers it and the record of what was done here. Each organization still sees only its own data.",
@@ -74,8 +72,8 @@ const installation: InstallationDictionary = {
     defaultsTimezone: "Time zone",
     defaultsTimezoneHint: "IANA name, such as America/Sao_Paulo. It is the time zone of the new organization's calling window and cost month, and the organization can change it later. Empty: America/Sao_Paulo, as always.",
     defaultsLanguage: "Language",
-    defaultsLanguageHint: "The language the organization's new agent and new menu propose. It does not change the screen language, which belongs to each browser. No default: Portuguese, as always.",
-    defaultsLanguageNone: "No default (Portuguese)",
+    defaultsLanguageHint: "New agents and phone menus start with the organization's language. The panel language is a browser preference. Organizations without an installation override start with English.",
+    defaultsLanguageNone: "No override (English)",
     defaultsLanguages: { "pt-BR": "Portuguese (Brazil)", en: "English", es: "Spanish" },
     defaultsSaved: "Defaults for new organizations saved. The change is in the Audit log.",
     bornWith: "It starts with: {limits}.",
@@ -200,3 +198,4 @@ const installation: InstallationDictionary = {
 };
 
 export default installation;
+export type InstallationDictionary = typeof installation;

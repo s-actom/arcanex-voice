@@ -1,4 +1,4 @@
-// dono: @DeskLabs-OpenSource/maintainers
+// dono: @s-actom
 // motivo: no Deskcomm toda peça nova era registrada num arquivo-índice, e PRs paralelos colidiam
 //   sempre na mesma lista. Aqui ferramenta, motor e rotina são descobertos por pasta.
 // revisar em: 2027-05-10

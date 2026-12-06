@@ -1,8 +1,8 @@
-import type { McpDictionary } from "../pt-BR/mcp";
+import type { McpDictionary } from "../en/mcp";
 
 const mcp: McpDictionary = {
   title: "Servidores de herramientas (MCP)",
-  lead: "Un servidor MCP ofrece herramientas para los agentes. La llamada le ofrece al agente las herramientas habilitadas aquí y marcadas en su pantalla. DeskVoice guarda una foto de lo que el servidor ofrece, y solo vale lo que marques aquí. Una herramienta que cambia en el servidor vuelve desmarcada.",
+  lead: "Un servidor MCP ofrece herramientas para los agentes. La llamada le ofrece al agente las herramientas habilitadas aquí y marcadas en su pantalla. Arcanex Voice guarda una foto de lo que el servidor ofrece, y solo vale lo que marques aquí. Una herramienta que cambia en el servidor vuelve desmarcada.",
   empty: "Ningún servidor registrado.",
   add: "Registrar servidor",
   slug: "Identificador",
@@ -24,12 +24,12 @@ const mcp: McpDictionary = {
   toolsTitle: "Herramientas del servidor",
   toolsNone: "El servidor no ofrece herramientas.",
   allowed: "Habilitar para los agentes",
-  writes: "Escribe (cambia algo fuera de DeskVoice)",
+  writes: "Escribe (cambia algo fuera de Arcanex Voice)",
   needsApproval: "Pedir la aprobación de una persona antes de cada uso (quien llama espera en la línea hasta 2 minutos)",
   readOnlyHint: "El servidor dice que esta herramienta solo lee. Es solo una pista: decides tú.",
-  unsupported: "DeskVoice no entiende los campos de esta herramienta, y no se puede habilitar.",
+  unsupported: "Arcanex Voice no entiende los campos de esta herramienta, y no se puede habilitar.",
   omitted: "El servidor ofrece {count} herramientas más, que no entraron en la foto.",
-  incomplete: "El servidor tiene más páginas de herramientas de las que DeskVoice lee.",
+  incomplete: "El servidor tiene más páginas de herramientas de las que Arcanex Voice lee.",
   changeNew: "nueva",
   changeChanged: "cambió: revísala y márcala de nuevo",
   changeGone: "desapareció del servidor",

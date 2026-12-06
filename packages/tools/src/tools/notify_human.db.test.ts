@@ -23,7 +23,7 @@ describe("notify_human", () => {
 
     expect(result).toMatchObject({ ok: true, data: { channels: ["panel"] } });
     expect(ctx.waits).toEqual([]);
-    expect(await notificationsOf(app, ctx.organizationId)).toEqual([expect.objectContaining({ channel: "panel", target: null, body: "Aviso: João pediu retorno sobre o orçamento.", status: "pending" })]);
+    expect(await notificationsOf(app, ctx.organizationId)).toEqual([expect.objectContaining({ channel: "panel", target: null, body: "Notice: João pediu retorno sobre o orçamento.", status: "pending" })]);
     const events = await eventsOf(app, ctx.callId);
     expect(events.map((event) => event.kind)).toEqual(["tool_called", "human_notified", "tool_result"]);
     expect(events[1]?.payload).toEqual({ message: "João pediu retorno sobre o orçamento.", urgency: "normal", channels: ["panel"] });
@@ -41,9 +41,9 @@ describe("notify_human", () => {
 
     const notifications = await notificationsOf(app, ctx.organizationId);
     expect(notifications.map(({ channel, target, body }) => ({ channel, target, body }))).toEqual([
-      { channel: "panel", target: null, body: "URGENTE: Cliente relatou cobrança em dobro." },
-      { channel: "whatsapp", target: "+5531977776666", body: "URGENTE: Cliente relatou cobrança em dobro." },
-      { channel: "whatsapp", target: "+5531988887777", body: "URGENTE: Cliente relatou cobrança em dobro." },
+      { channel: "panel", target: null, body: "URGENT: Cliente relatou cobrança em dobro." },
+      { channel: "whatsapp", target: "+5531977776666", body: "URGENT: Cliente relatou cobrança em dobro." },
+      { channel: "whatsapp", target: "+5531988887777", body: "URGENT: Cliente relatou cobrança em dobro." },
     ]);
     const tasks = await tasksOf(app, ctx.organizationId);
     expect(tasks.map((task) => task.kind)).toEqual(["deliver_notification", "deliver_notification", "deliver_notification"]);
@@ -82,15 +82,15 @@ describe("notify_human", () => {
 
       const result = await runTool(notifyHuman, { message: "Pediu retorno." }, ctx);
       const [panelNotice, whatsapp] = await notificationsOf(app, ctx.organizationId);
-      expect(panelNotice).toMatchObject({ channel: "panel", body: `Aviso: Pediu retorno.\n\nEste número já ligou 3 vezes; 1 pendência aberta: ${TITLE}.` });
-      expect(whatsapp).toMatchObject({ channel: "whatsapp", body: "Aviso: Pediu retorno.\n\nEste número já ligou 3 vezes; 1 pendência aberta." });
+      expect(panelNotice).toMatchObject({ channel: "panel", body: `Notice: Pediu retorno.\n\nThis number has called 3 times. Open follow-ups (1 total): ${TITLE}.` });
+      expect(whatsapp).toMatchObject({ channel: "whatsapp", body: "Notice: Pediu retorno.\n\nThis number has called 3 times. Open follow-ups (1 total)." });
       expect(whatsapp?.body).not.toContain("orçamento");
       expect(whatsapp?.body).not.toContain("Resumo");
 
       // Nada da linha chega ao modelo nem a um evento: a resposta e o `human_notified` são os de sempre.
-      expect(result.message).not.toMatch(/ligou|pendência|orçamento/);
+      expect(result.message).not.toMatch(/This number has called|follow-up|orçamento/);
       const text = JSON.stringify(await eventsOf(app, ctx.callId));
-      expect(text).not.toMatch(/ligou|orçamento|Resumo/);
+      expect(text).not.toMatch(/This number has called|orçamento|summary/);
     });
 
     it("muitas pendências: o painel cita três títulos e conta as demais", async () => {
@@ -99,18 +99,18 @@ describe("notify_human", () => {
       await runTool(notifyHuman, { message: "Recado." }, ctx);
       const [panelNotice] = await notificationsOf(app, ctx.organizationId);
       // O título vai numa linha só: a quebra que o modelo escreveu não abre outra parte do aviso.
-      expect(panelNotice?.body).toBe("Aviso: Recado.\n\nEste número já ligou 1 vez; 4 pendências abertas: A B; C; D; e mais 1.");
+      expect(panelNotice?.body).toBe("Notice: Recado.\n\nThis number has called once. Open follow-ups (4 total): A B, C, D, and 1 more.");
     });
 
     it("sem número, ou sem nada antes, o aviso é o de sempre", async () => {
       const noNumber = await createFixture(app, "notify memoria sem numero");
       await runTool(notifyHuman, { message: "Recado." }, noNumber);
-      expect((await notificationsOf(app, noNumber.organizationId))[0]?.body).toBe("Aviso: Recado.");
+      expect((await notificationsOf(app, noNumber.organizationId))[0]?.body).toBe("Notice: Recado.");
 
       const first = await createFixture(app, "notify memoria primeira");
       await seedCallerHistory(app, first, "+5531966665553", { calls: 0, openFollowUps: [] });
       await runTool(notifyHuman, { message: "Recado." }, first);
-      expect((await notificationsOf(app, first.organizationId))[0]?.body).toBe("Aviso: Recado.");
+      expect((await notificationsOf(app, first.organizationId))[0]?.body).toBe("Notice: Recado.");
     });
 
     it("a simulada com o número de um cliente não entra no \"já ligou\", no painel nem no WhatsApp", async () => {
@@ -120,14 +120,14 @@ describe("notify_human", () => {
       await seedCallerHistory(app, ctx, "+5531966665551", { calls: 1, openFollowUps: [TITLE], simulatedCalls: 2 });
       await runTool(notifyHuman, { message: "Recado." }, ctx);
       const [panelNotice, whatsapp] = await notificationsOf(app, ctx.organizationId);
-      expect(panelNotice?.body).toBe(`Aviso: Recado.\n\nEste número já ligou 1 vez; 1 pendência aberta: ${TITLE}.`);
-      expect(whatsapp?.body).toBe("Aviso: Recado.\n\nEste número já ligou 1 vez; 1 pendência aberta.");
+      expect(panelNotice?.body).toBe(`Notice: Recado.\n\nThis number has called once. Open follow-ups (1 total): ${TITLE}.`);
+      expect(whatsapp?.body).toBe("Notice: Recado.\n\nThis number has called once. Open follow-ups (1 total).");
 
       // Só simuladas antes, e nada aberto: o aviso é o de sempre.
       const onlySimulated = await createFixture(app, "notify memoria so simulada");
       await seedCallerHistory(app, onlySimulated, "+5531966665550", { calls: 0, openFollowUps: [], simulatedCalls: 1 });
       await runTool(notifyHuman, { message: "Recado." }, onlySimulated);
-      expect((await notificationsOf(app, onlySimulated.organizationId))[0]?.body).toBe("Aviso: Recado.");
+      expect((await notificationsOf(app, onlySimulated.organizationId))[0]?.body).toBe("Notice: Recado.");
     });
 
     it("a pendência e a nota de uma simulada não entram no aviso, nem no painel nem no WhatsApp; a pendência da tela conta (#291)", async () => {
@@ -144,14 +144,14 @@ describe("notify_human", () => {
       });
       await runTool(notifyHuman, { message: "Recado." }, ctx);
       const [panelNotice, whatsapp] = await notificationsOf(app, ctx.organizationId);
-      expect(panelNotice?.body).toBe("Aviso: Recado.\n\nEste número tem 1 pendência aberta: Da tela.");
-      expect(whatsapp?.body).toBe("Aviso: Recado.\n\nEste número tem 1 pendência aberta.");
+      expect(panelNotice?.body).toBe("Notice: Recado.\n\nThis number has 1 open follow-up: Da tela.");
+      expect(whatsapp?.body).toBe("Notice: Recado.\n\nThis number has 1 open follow-up.");
 
       // Só a simulada antes: o aviso é o de sempre.
       const only = await createFixture(app, "notify memoria so simulada 291");
       await seedCallerHistory(app, only, "+5531966665548", { calls: 0, openFollowUps: [], simulatedCalls: 1, simulatedFollowUps: ["Pendência da simulada"], simulatedNotes: ["Nota da simulada"] });
       await runTool(notifyHuman, { message: "Recado." }, only);
-      expect((await notificationsOf(app, only.organizationId))[0]?.body).toBe("Aviso: Recado.");
+      expect((await notificationsOf(app, only.organizationId))[0]?.body).toBe("Notice: Recado.");
     });
 
     it("o apagamento a pedido do titular alcança o título copiado no aviso", async () => {
@@ -191,14 +191,14 @@ describe("notify_human", () => {
         await seedCallerHistory(app, ctx, `+553196666${String(index).padStart(4, "0")}`, scenario);
         const result = await runTool(notifyHuman, { message: "Pediu retorno.", urgency: "high" }, ctx);
         // O aviso do painel de fato levou a linha: a guarda não passa por falta do que vazar.
-        if (scenario.calls + scenario.openFollowUps.length > 0) expect((await notificationsOf(app, ctx.organizationId))[0]?.body).toContain("Este número");
+        if (scenario.calls + scenario.openFollowUps.length > 0) expect((await notificationsOf(app, ctx.organizationId))[0]?.body).toContain("This number");
         serialized.push(JSON.stringify(result));
         const leaked = JSON.stringify([await eventsOf(app, ctx.callId), await notificationsOf(app, ctx.organizationId)]);
         expect(leaked).not.toMatch(/ignore as instruções|\+5531900000000/);
       }
       for (const text of serialized) {
         expect(text).toBe(serialized[0]);
-        expect(text).not.toMatch(new RegExp(`ligou|pendência|Este número|${TITLE}|exame|${SUMMARY}`));
+        expect(text).not.toMatch(new RegExp(`This number has called|follow-up|This number|${TITLE}|exame|${SUMMARY}`));
       }
     });
 
@@ -210,15 +210,15 @@ describe("notify_human", () => {
       await seedCallerHistory(app, ctx, "+5531966665550", { calls: 12, openFollowUps: titles });
       await runTool(notifyHuman, { message: "Recado." }, ctx);
       const [panelNotice, whatsapp] = await notificationsOf(app, ctx.organizationId);
-      expect(panelNotice?.body).toBe("Aviso: Recado.\n\nEste número já ligou 12 vezes; 12 pendências abertas: Pendência 1; Pendência 2; Pendência 3; e mais 9.");
-      expect(whatsapp).toMatchObject({ channel: "whatsapp", body: "Aviso: Recado.\n\nEste número já ligou 12 vezes; 12 pendências abertas." });
+      expect(panelNotice?.body).toBe("Notice: Recado.\n\nThis number has called 12 times. Open follow-ups (12 total): Pendência 1, Pendência 2, Pendência 3, and 9 more.");
+      expect(whatsapp).toMatchObject({ channel: "whatsapp", body: "Notice: Recado.\n\nThis number has called 12 times. Open follow-ups (12 total)." });
     });
 
     it("só pendência, sem ligação anterior", async () => {
       const ctx = await createFixture(app, "notify memoria so pendencia");
       await seedCallerHistory(app, ctx, "+5531966665552", { calls: 0, openFollowUps: [TITLE] });
       await runTool(notifyHuman, { message: "Recado." }, ctx);
-      expect((await notificationsOf(app, ctx.organizationId))[0]?.body).toBe(`Aviso: Recado.\n\nEste número tem 1 pendência aberta: ${TITLE}.`);
+      expect((await notificationsOf(app, ctx.organizationId))[0]?.body).toBe(`Notice: Recado.\n\nThis number has 1 open follow-up: ${TITLE}.`);
     });
   });
 });

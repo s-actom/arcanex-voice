@@ -1,6 +1,4 @@
-import type { PrivacyDictionary } from "../pt-BR/privacy";
-
-const privacy: PrivacyDictionary = {
+const privacy = {
   recordingTitle: "Call recording",
   recordingLead:
     "Records the audio of each call in this organization to a file you can play on the call page: the caller on one channel, the agent on the other. It comes turned off. It applies from the next call on.",
@@ -127,3 +125,4 @@ const privacy: PrivacyDictionary = {
 };
 
 export default privacy;
+export type PrivacyDictionary = typeof privacy;

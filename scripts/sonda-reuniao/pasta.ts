@@ -14,7 +14,7 @@ export function createOutDir(requested?: string): string {
     try {
       mkdirSync(dir, { mode: 0o700 });
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "EEXIST") throw new Error(`--saida ${dir} já existe: a sonda só grava numa pasta nova, criada por ela`);
+      if ((error as NodeJS.ErrnoException).code === "EEXIST") throw new Error(`--saida ${dir} already exists. Choose a new directory for the probe to create.`);
       throw error;
     }
   } else {
@@ -23,7 +23,7 @@ export function createOutDir(requested?: string): string {
   chmodSync(dir, 0o700);
   const stat = lstatSync(dir);
   if (!stat.isDirectory() || (process.getuid && stat.uid !== process.getuid()) || (stat.mode & 0o077) !== 0) {
-    throw new Error(`a pasta ${dir} não ficou só de quem roda a sonda`);
+    throw new Error(`The output directory ${dir} is not private to the current user.`);
   }
   return dir;
 }

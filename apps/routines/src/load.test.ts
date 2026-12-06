@@ -29,10 +29,10 @@ describe("loadRoutines", { timeout: 30_000 }, () => {
   it("recusa arquivo sem rotina no export default e tipo repetido", async () => {
     dir = await mkdtemp(join(tmpdir(), "deskvoice-routines-"));
     await writeFile(join(dir, "broken.ts"), "export default { kind: 'broken' };");
-    await expect(loadRoutines(dir)).rejects.toThrow(/broken\.ts: o export default não é uma Routine/);
+    await expect(loadRoutines(dir)).rejects.toThrow(/broken\.ts: the default export is not a Routine/);
     await rm(join(dir, "broken.ts"));
     await writeFile(join(dir, "first.ts"), fixtureRoutine("same"));
     await writeFile(join(dir, "second.ts"), fixtureRoutine("same"));
-    await expect(loadRoutines(dir)).rejects.toThrow(/second\.ts: tipo de rotina repetido: same/);
+    await expect(loadRoutines(dir)).rejects.toThrow(/second\.ts: duplicate routine kind: same/);
   });
 });

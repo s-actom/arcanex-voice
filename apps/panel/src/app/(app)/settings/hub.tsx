@@ -1,8 +1,8 @@
 import { CheckCircle, Circle } from "@phosphor-icons/react";
 import Link from "next/link";
 import type { ReactNode } from "react";
-import type { CallsDictionary } from "../../../i18n/pt-BR/calls";
-import type { SettingsDictionary } from "../../../i18n/pt-BR/settings";
+import type { CallsDictionary } from "../../../i18n/en/calls";
+import type { SettingsDictionary } from "../../../i18n/en/settings";
 import type { FirstStep } from "../../../ui/first-steps";
 import { Badge, type Tone } from "../../../ui/kit";
 import type { HubState } from "./hub-state";

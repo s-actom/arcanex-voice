@@ -1,4 +1,4 @@
-import { IVR_ACTIONS, IVR_ATTEMPTS, IVR_DIGITS, IVR_LABEL_MAX, IVR_NAME_MAX, IVR_NO_CHOICE_ACTIONS, IVR_TIMEOUT_MS, inKeyOrder, personExitOf, SPOKEN_LANGUAGES, type OrgQuery } from "@deskvoice/core";
+import { DEFAULT_SPOKEN_LANGUAGE, IVR_ACTIONS, IVR_ATTEMPTS, IVR_DIGITS, IVR_LABEL_MAX, IVR_NAME_MAX, IVR_NO_CHOICE_ACTIONS, IVR_TIMEOUT_MS, inKeyOrder, personExitOf, SPOKEN_LANGUAGES, type OrgQuery } from "@deskvoice/core";
 import { z } from "zod";
 import { ApiError, notFound } from "../../../../server/context";
 import { phone } from "../../../../server/shapes";
@@ -36,10 +36,17 @@ const name = z.string().trim().min(1).max(IVR_NAME_MAX);
 
 export const menuSettings = z.object({
   name,
-  language: z.enum(SPOKEN_LANGUAGES).default("pt-BR"),
-  timeoutMs: z.number().int().min(IVR_TIMEOUT_MS.min).max(IVR_TIMEOUT_MS.max).default(IVR_TIMEOUT_MS.default),
-  maxAttempts: z.number().int().min(IVR_ATTEMPTS.min).max(IVR_ATTEMPTS.max).default(IVR_ATTEMPTS.default),
-  onNoChoice: z.enum(IVR_NO_CHOICE_ACTIONS).default("person"),
+  language: z.enum(SPOKEN_LANGUAGES),
+  timeoutMs: z.number().int().min(IVR_TIMEOUT_MS.min).max(IVR_TIMEOUT_MS.max),
+  maxAttempts: z.number().int().min(IVR_ATTEMPTS.min).max(IVR_ATTEMPTS.max),
+  onNoChoice: z.enum(IVR_NO_CHOICE_ACTIONS),
+});
+
+export const menuCreateSettings = menuSettings.extend({
+  language: menuSettings.shape.language.default(DEFAULT_SPOKEN_LANGUAGE),
+  timeoutMs: menuSettings.shape.timeoutMs.default(IVR_TIMEOUT_MS.default),
+  maxAttempts: menuSettings.shape.maxAttempts.default(IVR_ATTEMPTS.default),
+  onNoChoice: menuSettings.shape.onNoChoice.default("person"),
 });
 
 /** As teclas: cada uma uma vez, e o campo da ação presente só quando a ação o usa. */

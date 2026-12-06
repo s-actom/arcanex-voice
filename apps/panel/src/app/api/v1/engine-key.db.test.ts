@@ -102,7 +102,7 @@ describe("engine key test", () => {
     let line = await engineLine(owner);
     expect([line.status, line.reason]).toEqual(["fail", "engine_key_rejected"]);
     expect(line.params).toMatchObject({ engine: "OpenAI Realtime" });
-    expect(line.detail).toMatch(/foi recusada pelo provedor.*Cadastre uma chave válida/);
+    expect(line.detail).toMatch(/the provider rejected the OpenAI Realtime key.*Register a valid key/);
 
     // Outra chave entra: o resultado da anterior some antes mesmo do teste novo.
     provider = { status: 429, body: { error: { code: "credit_balance_exhausted", type: "insufficient_quota" } } };
@@ -132,7 +132,7 @@ describe("engine key test", () => {
     const report = await call(health);
     const outside = (report.data as { engine: { status: string; reason: string; detail: string; params: unknown } }).engine;
     expect([outside.status, outside.reason, outside.params]).toEqual(["fail", "engine_key_problem", {}]);
-    expect(outside.detail).toBe("o último teste da chave de um motor de voz não deu certo: as ligações com esse motor podem ser recusadas. Veja o resultado no painel, em Configurações → Inteligência artificial");
+    expect(outside.detail).toBe("the last test of a voice engine key did not succeed: calls on that engine may be refused. See the result in the panel, in Settings → Artificial intelligence");
     expect(leaksFrom(report.data)).toEqual([]);
 
     // Com a chave dela aceita, a B vê a dela, e ainda não a da A.

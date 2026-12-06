@@ -1,164 +1,186 @@
-# DeskVoice: desenho da fundação
+<a name="deskvoice-desenho-da-fundação"></a>
 
-> Data: 2026-11-10. Estado: aprovado pelo dono em conversa (itens marcados **[dono]**).
-> O que está marcado **[construtor]** foi decidido por quem escreveu este documento e pode ser revisto.
+# Foundation design
 
-## Intenção
+> November 10, 2026. Historical design record. The original owner approved items marked
+> **[owner]** in conversation. The author chose items marked **[builder]**. Later decisions and
+> repository policy can supersede them.
 
-DeskVoice é uma central telefônica open source operada por agentes de IA, instalada na VPS de
-quem usa. A ligação não é o produto: é o começo de um trabalho. Um agente atende, executa
-ferramentas durante a conversa, avisa ou consulta um humano, transfere quando precisa e deixa
-tarefas rodando depois que a chamada termina.
+<a name="intenção"></a>
 
-Ele nasce como projeto irmão do DeskcommCRM e herda a fábrica que fez o Deskcomm crescer
-(contribuição guiada por skills, CI, release por fragmentos, instalador), sem herdar os erros
-medidos lá.
+## Purpose
 
-## Por que agora
+The project began as an open source phone system run by AI agents on the operator's VPS. An
+agent answers calls, runs tools during the conversation, alerts someone or asks for approval,
+transfers a call when needed, and queues work that continues after hang-up.
 
-O Deskcomm já tem telefonia com IA, mas como módulo: o agente de voz não devolve o resultado da
-ligação ao resto do sistema, a conexão do tronco exige editar arquivo por SSH e a ligação não
-entra no limite de gasto. O público pede exatamente o que falta. DeskVoice é o lugar onde a
-telefonia vira sistema.
+The project shares technical history with DeskcommCRM. It reused its skill-guided contribution
+workflow, CI, fragment-based releases, and installer structure, while addressing earlier
+operational problems.
 
-## Decisões do dono
+<a name="por-que-agora"></a>
 
-1. **Fronteira [dono]:** DeskVoice é um sistema independente. O módulo de ligações do Deskcomm
-   continua como está e, mais adiante, vira um conector fino para o DeskVoice.
-2. **Motor [dono]:** Asterisk na borda de telefonia, com a ponte AudioSocket já provada no
-   Deskcomm. Modelos de voz direta atrás de uma interface única, preferindo os que falam bem
-   português do Brasil.
-3. **Casa [dono]:** organização `DeskLabs-OpenSource` no GitHub, repositório `DeskVoice`.
-4. **Banco [dono]:** Postgres dentro da VPS como padrão. Supabase fica como opção documentada.
-5. **Ligações feitas pelo robô [dono]:** o recurso existe e vem desligado. O dono da instalação
-   liga depois de declarar finalidade, e a partir daí valem teto diário, lista de não ligar,
-   janela de horário e aviso de gravação.
+## Motivation
 
-## Objetivos da fundação
+DeskcommCRM already supported AI telephony as a module. It did not return the call outcome to
+other parts of the system, configuring a trunk required an SSH file edit, and calls did not
+count toward its spending limit. Users asked for those capabilities in a standalone system.
 
-- Uma pessoa instala em uma VPS Ubuntu com um comando, sem editar variável de ambiente à mão.
-- Uma ligação recebida é atendida por um agente configurado no painel.
-- Durante a chamada o agente executa ferramentas, entre elas avisar um humano, pedir aprovação
-  e transferir a ligação.
-- Tudo o que acontece na chamada vira evento numa linha do tempo, com custo.
-- Ao fim da chamada, tarefas continuam (resumo, aviso, webhook).
-- Um contribuidor de primeira viagem consegue abrir um PR bom guiado pelas skills do repositório,
-  e o CI diz de quem é a culpa quando fica vermelho.
+<a name="decisões-do-dono"></a>
 
-## Fora do escopo desta fundação
+## Owner decisions
 
-- Site com guias e curso (repositório separado, depois).
-- Ligação pelo WhatsApp (sem caminho estável para instalação própria).
-- Construtor visual de fluxos.
-- Pipeline STT + LLM + TTS (a interface de motor permite, o primeiro PR da comunidade pode trazer).
-- Multiempresa na tela. O banco já nasce com `organization_id` em toda tabela; a tela opera uma.
-- Gravação de áudio. A fundação guarda transcrição; gravar áudio pede decisão de retenção.
+1. **Project boundary [owner].** Build a standalone system. Keep DeskcommCRM's calls module and
+   later turn it into a thin connector to the new system.
+2. **Voice engine [owner].** Use Asterisk at the telephony edge and the AudioSocket bridge
+   tested in DeskcommCRM. Put direct voice models behind one interface. Prefer models with good
+   Brazilian Portuguese speech.
+3. **Repository [owner].** The original project used the DeskLabs Open Source organization.
+   See [Governance](../../GOVERNANCE.md) for current ownership and [provenance](../../CREDITS.md)
+   for the source.
+4. **Database [owner].** Run Postgres on the VPS by default. Keep Supabase as a documented option.
+5. **Outbound agent calls [owner].** Ship outbound calling disabled. The installation owner
+   enables it after declaring a purpose. Enforce the daily cap, do-not-call list, calling
+   window, and recording notice.
 
-## Antiobjetivos
+<a name="objetivos-da-fundação"></a>
 
-Seria um fracasso, mesmo funcionando, se:
+## Foundation goals
 
-| Antiobjetivo | Quem guarda |
+- An operator installs on an Ubuntu VPS with one command and no manual environment edits.
+- An agent configured in the panel answers an inbound call.
+- A call can invoke tools, notify a person, ask for approval, or transfer.
+- The call timeline records activity and cost.
+- After hang-up, a task can write a summary, notify people, or call a webhook.
+- Repository skills guide a first-time contributor through a valid PR. CI identifies when a
+  failure belongs to the contribution.
+
+<a name="fora-do-escopo-desta-fundação"></a>
+
+## Outside the foundation scope
+
+- Website guides or training course.
+- WhatsApp calling, which lacked a stable self-hosted path at the time.
+- Visual flow builder.
+- STT, LLM, and TTS pipeline. The engine interface permits it as a contribution.
+- Multiple businesses in one panel. The database already uses `organization_id` from day one.
+- Audio recording. The foundation keeps transcripts. Audio needs a retention decision.
+
+<a name="antiobjetivos"></a>
+
+## Non-goals
+
+| Failure to avoid | Verification |
 |---|---|
-| o agente ficasse mudo sem avisar ninguém na tela | [`apps/voice/src/call-session.db.test.ts`](../../apps/voice/src/call-session.db.test.ts), blocos "motor que cai no meio da chamada", "motor sem chave ao atender" e "provedor de IA que não responde": cada falha grava evento, avisa no painel e dá um sinal para quem está na linha |
-| alguma capacidade exigisse SSH para ligar | Cerca [`env-vars-have-defaults`](../../fences/env-vars-have-defaults.test.ts) (variável nova sem padrão nem geração pelo instalador). Que a capacidade tenha tela: revisão ("Tem tela?" no [`AGENTS.md`](../../AGENTS.md)) |
-| a instalação dissesse "pronto" com a ligação muda | [`install/test/07-healthcheck.sh`](../../install/test/07-healthcheck.sh) ("faixa divergente explica a ligação muda"): a checagem de saúde reprova a faixa de áudio publicada diferente da do Asterisk, e nunca diz que o áudio passa, porque a prova é uma ligação. A ligação de verdade por um tronco: revisão, fora do CI |
-| o custo de uma chamada não aparecesse ou não respeitasse teto | Teto: [`apps/voice/src/call-session.db.test.ts`](../../apps/voice/src/call-session.db.test.ts), bloco "tetos da chamada". Custo registrado: [`apps/voice/src/simulated-call.db.test.ts`](../../apps/voice/src/simulated-call.db.test.ts), "chamada de ponta a ponta" (o custo no fim da chamada e o extrato). O custo na tela: revisão |
-| a fundação facilitasse disparo em massa | [`apps/voice/src/outbound-policy.db.test.ts`](../../apps/voice/src/outbound-policy.db.test.ts) (desligada por padrão, lista de não ligar, janela, teto diário, tentativas) e a cerca [`outbound-requires-policy`](../../fences/outbound-requires-policy.test.ts) (quem origina chamada passa por `checkOutboundAllowed`). Importar lista para discagem ou afrouxar teto: revisão |
+| The agent goes silent without telling the operator | [`call-session.db.test.ts`](../../apps/voice/src/call-session.db.test.ts) covers the engine dropping during a call, missing voice key, and provider timeout. Failures produce an event, a panel alert, and a signal for the caller |
+| Enabling a feature requires SSH | [`env-vars-have-defaults`](../../fences/env-vars-have-defaults.test.ts) rejects a variable with no default or installer-generated value. Review the panel control using [`AGENTS.md`](../../AGENTS.md) |
+| Installation reports ready despite silent calls | [`07-healthcheck.sh`](../../install/test/07-healthcheck.sh) covers mismatched RTP ranges. Health checks cannot prove sound reached the caller. A real trunk call is manual verification outside CI |
+| The call omits cost or exceeds the budget | [`call-session.db.test.ts`](../../apps/voice/src/call-session.db.test.ts) covers limits. [`simulated-call.db.test.ts`](../../apps/voice/src/simulated-call.db.test.ts) covers the end-to-end timeline and ledger. Review cost display in the panel |
+| The system makes bulk calls easier | [`outbound-policy.db.test.ts`](../../apps/voice/src/outbound-policy.db.test.ts) covers default disablement, do-not-call, hours, daily cap, and attempts. [`outbound-requires-policy`](../../fences/outbound-requires-policy.test.ts) checks that origination paths call `checkOutboundAllowed`. Review protects against list import and relaxed caps |
 
-Removeu ou renomeou um desses guardas? Atualize a coluna na mesma mudança: a cerca de links reprova
-o caminho que deixou de existir, mas não o bloco de teste renomeado.
+Update this table if you remove or rename a guard. The link check catches missing files, so
+review referenced test names separately.
 
-## Arquitetura
+<a name="arquitetura"></a>
 
+## Architecture
+
+```text
+          SIP trunk (carrier)
+                 │ SIP + RTP (UDP)
+          ┌──────▼──────┐
+          │  Asterisk   │  telephony edge, with no public HTTP interface
+          └──┬───────┬──┘
+     ARI (WS)│       │AudioSocket (TCP, PCM16 at 8 kHz)
+          ┌──▼───────▼──┐        ┌─────────────────┐
+          │  apps/voice │◄──────►│ Voice engine    │ Gemini Live / OpenAI Realtime / simulated
+          │             │        └─────────────────┘
+          │  Tools      │──► human notification, approval, transfer, webhook, WhatsApp
+          └──────┬──────┘
+                 │ Events and tasks
+          ┌──────▼──────┐    LISTEN/NOTIFY   ┌──────────────┐
+          │  Postgres   │◄─────────────────►│ apps/routines │ Post-call tasks
+          └──────▲──────┘                   └──────────────┘
+                 │
+          ┌──────┴──────┐
+          │  apps/panel │  Next.js panel and API, served through Caddy
+          └─────────────┘
 ```
-        tronco SIP (operadora)
-               │ SIP + RTP (UDP)
-        ┌──────▼──────┐
-        │  Asterisk   │  borda de telefonia; nunca fala com a internet por HTTP
-        └──┬───────┬──┘
-   ARI (WS)│       │AudioSocket (TCP, PCM16 8 kHz)
-        ┌──▼───────▼──┐        ┌──────────────────┐
-        │  apps/voice │◄──────►│ motor de voz     │ Gemini Live / OpenAI Realtime / simulado
-        │             │        └──────────────────┘
-        │  ferramentas│──► avisar humano, pedir aprovação, transferir, webhook, WhatsApp
-        └──────┬──────┘
-               │ eventos + tarefas
-        ┌──────▼──────┐   LISTEN/NOTIFY   ┌──────────────┐
-        │  Postgres   │◄─────────────────►│ apps/routines │ tarefas pós-chamada
-        └──────▲──────┘                   └──────────────┘
-               │
-        ┌──────┴──────┐
-        │  apps/panel │  Next.js: painel + API; publicado pelo Caddy
-        └─────────────┘
-```
 
-Regras de forma:
+- **One schema path.** Installation applies timestamped migrations in order. No separate
+  baseline or sequential migration numbers.
+- **One file per component.** The system discovers tools, engines, routines, and interface
+  dictionaries by directory.
+- **One write path per entity and one authorization layer.** Use `withOrg` and generate
+  isolation tests for every table.
+- **Notification-based queue.** Avoid short-interval polling.
+- **Operator settings in the panel.** `.env` stores values generated by the installer.
+- **Event logging.** `call_events` drives the call timeline and the panel.
 
-- **Um caminho de schema.** Instalar é aplicar todas as migrations em ordem. Não existe baseline
-  separado. Nome de migration é carimbo de tempo, nunca número sequencial.
-- **Um arquivo por peça.** Ferramenta, motor de voz, rotina e dicionário de tela moram cada um no
-  próprio arquivo e são descobertos por pasta. Não existe lista central que todo PR edita.
-- **Um ponto de escrita por entidade** e **uma camada de autorização** (`withOrg`), com teste de
-  isolamento gerado para toda tabela.
-- **Fila por notificação**, sem polling de intervalo curto.
-- **Configuração de operador tem tela.** O `.env` só guarda o que o instalador gera.
-- **Tudo tem log:** `call_events` é a linha do tempo da chamada e a fonte da tela.
+<a name="peças-e-responsabilidades"></a>
 
-## Peças e responsabilidades
+## Components and responsibilities
 
-| Peça | Responsabilidade |
+| Component | Responsibility |
 |---|---|
-| `packages/core` | Conexão com o banco, executor de migrations, `withOrg`, registro de eventos, fila, cifra de segredos, configuração |
-| `packages/voice-engine` | Interface `VoiceEngine` e os motores `simulated`, `gemini-live`, `openai-realtime`; conversão de áudio |
-| `packages/tools` | Interface `Tool`, descoberta por pasta, ferramentas da fundação |
-| `apps/voice` | ARI, servidor AudioSocket, ciclo de vida da chamada, política de saída, medição de custo |
-| `apps/routines` | Consumidor da fila: resumo pós-chamada, avisos, webhooks, expiração de aprovação |
-| `apps/panel` | Painel e API: entrar, agentes, linha telefônica, chamadas ao vivo, linha do tempo, aprovações, ligações de saída, custo |
-| `deploy/` | Compose, Caddy, modelos de configuração do Asterisk |
-| `install/` | `install.sh`, `update.sh`, `healthcheck.sh`, `backup.sh`, `restore.sh` |
-| `.agents/skills` | Skills embutidas; `.claude/skills` é espelho gerado |
-| `.github/` | CI, acolhida, release, imagens, modelos de issue e PR |
+| `packages/core` | Database connection, migration runner, `withOrg`, event recording, task queue, secret encryption, and configuration |
+| `packages/voice-engine` | `VoiceEngine`, the simulated, Gemini Live, and OpenAI Realtime engines, and audio conversion |
+| `packages/tools` | `Tool`, directory discovery, and the original built-in tools |
+| `apps/voice` | ARI, AudioSocket, call lifecycle, outbound policy, and cost tracking |
+| `apps/routines` | Queue consumer for call summaries, notices, webhooks, and approval expiry |
+| `apps/panel` | Panel and API for sign-in, agents, lines, live calls, timelines, approvals, outbound calls, and cost |
+| `deploy/` | Compose, Caddy, and Asterisk configuration templates |
+| `install/` | `install.sh`, `update.sh`, `healthcheck.sh`, `backup.sh`, and `restore.sh` |
+| `.agents/skills` | Bundled skills, mirrored to `.claude/skills` by the generator |
+| `.github/` | CI, welcome, release, images, issues, and PR templates |
 
-## Contratos
+<a name="contratos"></a>
 
-Os contratos exatos (tabelas, interfaces, eventos, rotas, variáveis) estão no plano:
-`docs/plans/2026-11-10-fundacao.md`, seção "Contratos compartilhados".
+## Contracts
 
-## Erros do Deskcomm que esta fundação fecha
+See [Shared contracts](../plans/2026-11-10-fundacao.md#contratos-compartilhados) for tables,
+interfaces, events, routes, and variables.
 
-| Erro medido | Regra aqui |
+<a name="erros-do-deskcomm-que-esta-fundação-fecha"></a>
+
+## Failures carried forward from DeskcommCRM
+
+| Observed failure | Foundation response |
 |---|---|
-| Fila de CI entupida pelo teto da conta pessoal | Repositório nasce em organização; um run por PR, com cancelamento do anterior |
-| PR bom vermelho por causa alheia | Check de PR só mede o diff; estado acumulado é check da `main`; teste sem relógio real, porta fixa ou fuso |
-| Colisão de migration e de arquivo-índice | Carimbo de tempo; um arquivo por peça; fila de merge |
-| Baseline e migrations divergentes | Um caminho de schema; teste de atualização a partir da última release |
-| Atualizador nunca testado | O CI aplica as migrations novas sobre um banco da última versão com dados; `update.sh` tem testes com Docker simulado. Atualização real de ponta a ponta no CI fica para depois |
-| Dependência do Supabase na nuvem | Postgres na VPS; fila por notificação |
-| Isolamento entre empresas furado | `organization_id` desde o primeiro dia; camada única; teste gerado |
-| Variável de ambiente manual para ligar recurso | Configuração pela tela; cerca que reprova variável sem padrão |
-| Backup e restore que diziam "sucesso" sem conferir | `restore.sh` confere contagens; a lógica é testada no CI com Docker simulado e foi conferida à mão num Postgres real |
-| Agente apagou o checkout principal | Doutrina: agente trabalha em worktree; comando destrutivo com caminho absoluto conferido |
-| Dono como gargalo de decisão | `GOVERNANCE.md` com regras de produto; todo pedido de decisão traz o padrão que vale sem resposta |
-| Segredo e dado pessoal no repositório | Varredura de segredo no CI e no hook desde o primeiro commit |
-| Trava que sobrevive ao motivo | Toda cerca tem dono, motivo e data de revisão |
-| Código de terceiros sem crédito | `CREDITS.md` desde o primeiro commit |
+| CI queue filled under the personal account limit | The original repository used an organization. New PR runs cancel earlier runs |
+| Passing PRs went red for unrelated reasons | PR checks measure the diff and `main` checks measure cumulative state. Tests avoid the host clock, fixed ports, and host time zone |
+| Migration and index file collisions | Timestamp migrations, use one file per component, and use the merge queue |
+| Schema baseline diverged from migrations | Use one schema path and test updating from the previous release |
+| Updater went untested | CI migrates a populated database from the previous version. `update.sh` has simulated Docker tests. End-to-end updates on real Docker were deferred |
+| Dependency on hosted Supabase | Keep Postgres on the VPS and use a notification queue |
+| Data leaked across organizations | Use `organization_id`, shared access controls, and generated isolation tests |
+| Features required hand-edited environment variables | Configure in the panel and check for variables without defaults |
+| Backup and restore reported success before checks | `restore.sh` compares counts. CI covers this with simulated Docker, and manual tests used a real Postgres database |
+| An agent deleted the main checkout | Use disposable worktrees and verify absolute targets for destructive commands |
+| The owner became a bottleneck | Apply the product rules in `GOVERNANCE.md` and specify what happens without a decision reply |
+| Secrets or real personal data committed to the repository | Scan for secrets in CI and the Git hook |
+| A restriction outlasted its purpose | Record the owner, reason, and review date for each repository check |
+| Third-party code arrived without attribution | Record source and licensing in `CREDITS.md` |
 
-## Decisões do construtor
+<a name="decisões-do-construtor"></a>
 
-- **Idioma [construtor]:** identificadores de código em inglês; documentação em pt-BR com versão
-  em inglês e espanhol; tela com dicionário pt-BR, en e es desde o início. A comunidade
-  internacional do Deskcomm pede inglês de forma recorrente.
-- **Monorepo pnpm [construtor]:** três processos e três pacotes. Cada pacote já tem dois
-  consumidores no primeiro dia.
-- **Autenticação própria [construtor]:** usuários e sessões no Postgres da VPS, senha com scrypt.
-- **Identidade visual [construtor]:** mesma família do Deskcomm (calma, Atkinson Hyperlegible,
-  IBM Plex Mono, ícones Phosphor), com cor de acento própria para a voz.
-- **Licença [construtor]:** MIT, igual ao Deskcomm.
-- **Sem telemetria [construtor].**
+## Builder decisions
 
-## O que fica para quem constrói
+- **Language [builder].** The original repository used English identifiers, Brazilian Portuguese
+  source documentation, and English and Spanish translations. The panel used dictionaries in all
+  three languages. The current [repository rules](../../AGENTS.md) set English as the official source language.
+- **pnpm monorepo [builder].** Three processes and three packages, each package with two consumers
+  from the start.
+- **Local authentication [builder].** Store users and sessions in the VPS's Postgres database.
+  Hash passwords with scrypt.
+- **Panel design [builder].** Use Atkinson Hyperlegible, IBM Plex Mono, Phosphor icons, and a
+  dedicated accent color. See the [panel design guide](../design/direcao-do-painel.md).
+- **License [builder].** MIT.
+- **Telemetry [builder].** None.
 
-Nomes internos de função, organização de componentes da tela, textos de microcopy dentro do tom
-"profissional calmo" e a escolha de bibliotecas pequenas, desde que cada escolha caiba nas regras
-de forma acima.
+<a name="o-que-fica-para-quem-constrói"></a>
+
+## Implementation decisions
+
+Function names, panel component organization, calm and professional interface wording, and
+small library choices can be decided during implementation within these rules.

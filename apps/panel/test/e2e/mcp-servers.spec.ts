@@ -1,8 +1,8 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
-import agents from "../../src/i18n/pt-BR/agents";
-import common from "../../src/i18n/pt-BR/common";
+import agents from "../../src/i18n/en/agents";
+import common from "../../src/i18n/en/common";
 import { fill } from "../../src/i18n/locales";
-import mcp from "../../src/i18n/pt-BR/mcp";
+import mcp from "../../src/i18n/en/mcp";
 import { signIn, unique } from "./session";
 
 // Servidores de ferramentas (MCP) em Configurações → Integrações, e as caixas deles na tela do agente
@@ -21,7 +21,7 @@ const LOOKUP = {
   tools: [
     { name: "consultar_pedido", description: "Consulta um pedido pelo número", inputSchema: { type: "object" }, fingerprint: fingerprint("a"), supported: true, readOnlyHint: true },
     { name: "cancelar_pedido", description: "Cancela um pedido", inputSchema: { type: "object" }, fingerprint: fingerprint("b"), supported: true },
-    { name: "estranha", description: "Campos que o DeskVoice não entende", inputSchema: { type: "object" }, fingerprint: fingerprint("c"), supported: false },
+    { name: "estranha", description: "Campos que o Arcanex Voice não entende", inputSchema: { type: "object" }, fingerprint: fingerprint("c"), supported: false },
   ],
 };
 
@@ -63,7 +63,7 @@ async function fakeServer(page: Page, slug: string) {
   return state;
 }
 
-test("MCP: a dona descobre as ferramentas, marca, salva, e o agente vê as caixas desmarcadas, agrupadas pelo servidor", async ({ page }) => {
+test("discovers and saves MCP tools and groups them by server on the agent screen", async ({ page }) => {
   await signIn(page);
   const suffix = unique();
   const slug = `erp${suffix.replace(/[^a-z0-9]/g, "").slice(0, 6)}`;

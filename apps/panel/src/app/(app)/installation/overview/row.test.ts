@@ -4,6 +4,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import ptBR from "../../../../i18n/pt-BR/installation";
+import { LocaleProvider } from "../../../../i18n/provider";
 import { OverviewRow, type OverviewRowView } from "./row";
 
 const base: OverviewRowView = {
@@ -18,42 +19,42 @@ const base: OverviewRowView = {
   queue: { late: 0, failedLast24h: 0 },
 };
 
-const render = (row: OverviewRowView): string => renderToStaticMarkup(createElement(OverviewRow, { row, t: ptBR.overview }));
+const render = (row: OverviewRowView): string => renderToStaticMarkup(createElement(LocaleProvider, { locale: "pt-BR", children: createElement(OverviewRow, { row, t: ptBR.overview }) }));
 
 /** A classe do selo que contém o texto. O `Badge` só expõe o tom pela classe de cor. */
 const badgeClassOf = (html: string, text: string): string => {
   const match = new RegExp(`<span class="([^"]*)">${text}</span>`).exec(html);
-  expect(match, `selo com "${text}"`).not.toBeNull();
+  expect(match, `badge with "${text}"`).not.toBeNull();
   return match![1]!;
 };
 
-describe("a linha da visão geral", () => {
-  it("sem linha em atenção, não aparece \"0 pedem atenção\"; com duas, aparece", () => {
+describe("organization overview row", () => {
+  it("shows the count only when lines need attention", () => {
     expect(render(base)).not.toContain("pedem atenção");
     const html = render({ ...base, trunk: { connected: 1, attention: 2, down: 0, check: { status: "warn" } } });
     expect(html).toContain("1 conectadas, 0 caídas, 2 pedem atenção");
   });
 
-  it("o selo do Motor tem a cor da Saúde: chave própria com teste inconclusivo sai amarela", () => {
+  it("uses the health warning tone when the engine key check is inconclusive", () => {
     const html = render({ ...base, engine: { state: "own_key", check: { status: "warn" } } });
     const cls = badgeClassOf(html, "Com chave própria");
     expect(cls).toContain("bg-warn-soft");
     expect(cls).not.toContain("bg-ok-soft");
   });
 
-  it("só uma linha em atenção não é \"Nenhuma linha cadastrada\"", () => {
+  it("counts a line that needs attention as a registered line", () => {
     const html = render({ ...base, trunk: { connected: 0, attention: 1, down: 0, check: { status: "warn" } } });
     expect(html).not.toContain("Nenhuma linha cadastrada");
     expect(html).toContain("0 conectadas, 0 caídas, 1 pedem atenção");
   });
 
-  it("sem resposta do processo de voz, mostra que ele não respondeu, e não números", () => {
+  it("explains when line counts are unavailable because the voice process did not respond", () => {
     const html = render({ ...base, trunk: null });
     expect(html).toContain("O processo de voz não respondeu");
     expect(html).not.toContain("conectadas");
   });
 
-  it("o teto do mês: \"Sem teto\" sem teto, e o gasto do mês de o teto com ele (fatia 7c)", () => {
+  it("shows localized monthly spend and cap or marks the organization as uncapped", () => {
     expect(render(base)).toContain("Sem teto");
     const html = render({ ...base, spendCapCents: 5000 });
     expect(html).toContain("Teto do mês");

@@ -1,4 +1,4 @@
-// dono: @DeskLabs-OpenSource/maintainers
+// dono: @s-actom
 // motivo: o aviso da caixa postal, a saudação da passagem entre agentes e as falas da agenda
 //   escolhiam idioma por um mapa de três valores copiado em cada lugar, com a queda para o pt-BR
 //   escrita à mão; `en-US` de agente configurado saía em português na passagem e na agenda (#348).
@@ -18,7 +18,7 @@ const SOURCES = ["packages", "apps/voice/src"];
 /** A lista literal dos três idiomas, em qualquer ordem e espaçamento, numa linha. */
 const LIST = /\[[^\]\n]{0,120}\]/;
 /** Queda escrita à mão: `x ? y : "pt-BR"`, `x ?? "pt-BR"` ou o objeto indexado pela mesma ideia. */
-const OWN_FALLBACK = /\?[^\n]*?:\s*["']pt-BR["']|\?\?\s*["']pt-BR["']/;
+const OWN_FALLBACK = /(?:\?[^\n]*?:|\?\?)\s*["'](?:pt-BR|en|es)["']/;
 
 function check(root: string): string[] {
   const violations: string[] = [];
@@ -33,7 +33,7 @@ function check(root: string): string[] {
       }
     }
     for (const line of text.split("\n")) {
-      if (OWN_FALLBACK.test(line)) violations.push(`${file}: escolhe o idioma falado com queda própria para o pt-BR; use \`spokenLanguageOf\``);
+      if (OWN_FALLBACK.test(line)) violations.push(`${file}: uses a hardcoded spoken-language fallback; use \`spokenLanguageOf\``);
     }
   }
   // Os três lugares têm de passar pelo normalizador: trocar a chamada por um mapa novo é o defeito
@@ -49,15 +49,15 @@ describe("spoken-language-has-one-map", () => {
   it("só o normalizador conhece a lista dos idiomas falados", () => {
     expectClean(
       check(REPO_ROOT),
-      "O idioma de uma fala fixa se escolhe com `spokenLanguageOf(stored)` de `@deskvoice/core`: ele aceita `xx-YY` e `xx`, escolhe o idioma que as falas têm e cai no padrão do produto sem lançar. Não copie a lista para outro arquivo nem escreva a queda para o pt-BR à mão.",
+      "O idioma de uma fala fixa se escolhe com `spokenLanguageOf(stored)` de `@deskvoice/core`: ele aceita `xx-YY` e `xx`, escolhe o idioma que as falas têm e cai no padrão do produto sem lançar. Não copie a lista para outro arquivo nem escreva a queda para um idioma à mão.",
     );
   });
 
   it("reprova lista copiada, queda própria e lugar que não chama o normalizador", () => {
     expect(check(fixture("spoken-language-has-one-map"))).toEqual([
       "packages/tools/src/agenda-speech.ts: lista de idiomas falados copiada; use `spokenLanguageOf` de `@deskvoice/core`",
-      "packages/tools/src/agenda-speech.ts: escolhe o idioma falado com queda própria para o pt-BR; use `spokenLanguageOf`",
-      "apps/voice/src/call-session.ts: escolhe o idioma falado com queda própria para o pt-BR; use `spokenLanguageOf`",
+      "packages/tools/src/agenda-speech.ts: uses a hardcoded spoken-language fallback; use `spokenLanguageOf`",
+      "apps/voice/src/call-session.ts: uses a hardcoded spoken-language fallback; use `spokenLanguageOf`",
       "packages/tools/src/agenda-speech.ts: escolhe idioma falado sem passar por `spokenLanguageOf`",
       "apps/voice/src/call-session.ts: escolhe idioma falado sem passar por `spokenLanguageOf`",
     ]);

@@ -1,4 +1,6 @@
-const analysts = {
+import type { AnalystsDictionary } from "../en/analysts";
+
+const analysts: AnalystsDictionary = {
   /** O item no menu de Configurações. */
   menu: "Analistas",
   title: "Analistas ao vivo",
@@ -73,4 +75,3 @@ const analysts = {
 };
 
 export default analysts;
-export type AnalystsDictionary = typeof analysts;

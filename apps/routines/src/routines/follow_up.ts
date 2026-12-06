@@ -5,11 +5,11 @@ import type { Routine } from "../types";
 
 // Corpo fixo: o título da pendência é texto sobre quem ligou, e o corpo de um aviso não sai por
 // prazo nenhum. O sino mostra o título lendo a pendência pelo `follow_up_id`.
-export const PANEL_BODY: Record<FollowUpStage, string> = { due: "Pendência para agora", overdue: "Pendência vencida" };
+export const PANEL_BODY: Record<FollowUpStage, string> = { due: "Follow-up due now", overdue: "Overdue follow-up" };
 // O WhatsApp é um canal fora da instalação: só a contagem, nunca o título.
 export const WHATSAPP_BODY: Record<FollowUpStage, string> = {
-  due: "Você tem 1 pendência vencendo agora no painel do DeskVoice",
-  overdue: "Você tem 1 pendência vencida no painel do DeskVoice",
+  due: "You have one follow-up due now in Arcanex Voice.",
+  overdue: "You have one overdue follow-up in Arcanex Voice.",
 };
 
 const reminderSchema = z.object({ followUpId: z.uuid(), stage: z.enum(["due", "overdue"]) });
@@ -50,7 +50,7 @@ const routine: Routine = {
       await withOrg(deps.db, task.organizationId, async (q) => {
         // O payload lido ao reivindicar a tarefa pode ser de antes do apagamento a pedido do titular.
         const erased = task.callId !== null && (await lockCall(q, task.callId)).erased;
-        const body = erased ? `Pendência: ${ERASED_TEXT}` : details ? `Pendência: ${title}\n\n${details}` : `Pendência: ${title}`;
+        const body = erased ? `Follow-up: ${ERASED_TEXT}` : details ? `Follow-up: ${title}\n\n${details}` : `Follow-up: ${title}`;
         await q.exec("insert into notifications (organization_id, call_id, channel, body, status, created_at) values ($1, $2, 'panel', $3, 'sent', $4)", [
           task.organizationId,
           task.callId,

@@ -1,4 +1,4 @@
-// dono: @DeskLabs-OpenSource/maintainers
+// dono: @s-actom
 // motivo: a cerca de SQL cru só barrava `pg` e `.query(`. Uma rota nova que chamasse `withSystem`
 //   lia e gravava dados de todas as organizações e passava em tudo (achado da revisão fria de
 //   2026-11-11). O acesso que atravessa organizações só vale em arquivo listado, com o motivo.

@@ -7,8 +7,8 @@
 // modelos vêm interceptadas no navegador, no formato das rotas. O resto (a página, o salvar, o PATCH e a
 // leitura do agente depois) é o da instalação de verdade.
 import { expect, test, type Page, type Route } from "@playwright/test";
-import agents from "../../src/i18n/pt-BR/agents";
-import common from "../../src/i18n/pt-BR/common";
+import agents from "../../src/i18n/en/agents";
+import common from "../../src/i18n/en/common";
 import { signIn, unique } from "./session";
 
 const SAMPLE = "/e2e-amostra-da-voz-que-falha.mp3";
@@ -53,7 +53,7 @@ const pipelineBlock = (page: Page) => page.locator("#pipeline");
 const listen = (page: Page) => pipelineBlock(page).getByRole("button", { name: fill(agents.pipelineVoiceListen, { voice: VOICE }), exact: true });
 const failure = (page: Page) => pipelineBlock(page).getByRole("alert").filter({ hasText: agents.pipelineVoiceSampleFailed });
 
-test("pipeline: o Ouvir de uma amostra que falha diz o erro, e nada é baixado antes do clique", async ({ page }) => {
+test("shows a preview playback error and waits for a click before downloading", async ({ page }) => {
   await signIn(page);
   const pieces = await interceptPieces(page);
   const agentId = await createAgent(page, { engine: "gemini-live" });
@@ -69,7 +69,7 @@ test("pipeline: o Ouvir de uma amostra que falha diz o erro, e nada é baixado a
   expect(pieces.sampleRequests()).toBeGreaterThan(0);
 });
 
-test("pipeline: o navegador que recusa o play() faz o Ouvir dizer o erro", async ({ page }) => {
+test("shows a preview playback error when the browser rejects play()", async ({ page }) => {
   // O `play()` recusado sem que o endereço falhe (o bloqueio de áudio do navegador): só a recusa do
   // `play()` avisa, porque nenhum `error` chega ao elemento.
   await page.addInitScript(() => {
@@ -88,7 +88,7 @@ test("pipeline: o navegador que recusa o play() faz o Ouvir dizer o erro", async
   expect(pieces.sampleRequests()).toBe(0);
 });
 
-test("pipeline: salvar um agente Gemini pela tela, mexendo no bloco, não leva `pipeline` no PATCH; sem a chave da transcrição, o Pipeline não é escolhível", async ({ page }) => {
+test("saves changes on a Gemini agent without sending pipeline settings and disables Pipeline without a transcription key", async ({ page }) => {
   await signIn(page);
   await interceptPieces(page);
   const agentId = await createAgent(page, { engine: "gemini-live" });
@@ -139,7 +139,7 @@ const CHOICE = { transcriber: "openai", brain: "openai", model: "modelo-a", synt
 const engineField = (page: Page) => page.getByRole("combobox", { name: agents.engine, exact: true });
 const agentPatch = (page: Page) => page.waitForRequest((request) => request.method() === "PATCH" && /\/api\/v1\/agents\/[^/]+$/.test(request.url()));
 
-test("pipeline (6b): escolher o Pipeline e a voz pela tela leva as peças no PATCH, e a recusa do servidor aparece na tela", async ({ page }) => {
+test("saves Pipeline component selections and shows the server rejection", async ({ page }) => {
   await signIn(page);
   await interceptAssembled(page);
   const agentId = await createAgent(page, { engine: "gemini-live" });
@@ -174,7 +174,7 @@ test("pipeline (6b): escolher o Pipeline e a voz pela tela leva as peças no PAT
   expect([stored.data.engine, stored.data.pipeline]).toEqual(["gemini-live", null]);
 });
 
-test("pipeline (6b): o agente no Pipeline mostra a escolha gravada, e voltar ao Gemini leva `pipeline: null`, que o servidor grava", async ({ page }) => {
+test("restores saved Pipeline selections and clears them when switching back to Gemini", async ({ page }) => {
   await signIn(page);
   await interceptAssembled(page);
   const agentId = await createAgent(page, { engine: "gemini-live" });
@@ -197,7 +197,7 @@ test("pipeline (6b): o agente no Pipeline mostra a escolha gravada, e voltar ao 
   expect((await patch).postDataJSON()).toEqual(expect.objectContaining({ engine: "gemini-live", pipeline: null }));
 });
 
-test("pipeline (abas): salvar de outra aba com uma peça faltando abre a aba Agente, rola até o bloco e diz a peça, sem PATCH", async ({ page }) => {
+test("opens Agent, scrolls to the missing component, and skips the PATCH from another tab", async ({ page }) => {
   // Ressalva da revisora no #605: a peça que falta está no bloco da aba Agente, e o salvar pode vir de
   // qualquer aba do formulário. O bloco não é um campo que o navegador recuse: quem abre a aba e rola é o `reveal`.
   await signIn(page);
@@ -232,7 +232,7 @@ test("pipeline (abas): salvar de outra aba com uma peça faltando abre a aba Age
   expect(patches).toBe(0);
 });
 
-test("pipeline (DESA-589): a voz marcada no bloco com outro motor avisa na hora, fica na tela depois do salvar, e o botão só troca o campo Motor", async ({ page }) => {
+test("keeps a pending voice visible when another engine is selected and switches only the engine when requested", async ({ page }) => {
   await signIn(page);
   await interceptAssembled(page);
   const agentId = await createAgent(page, { engine: "gemini-live" });

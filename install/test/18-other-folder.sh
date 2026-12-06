@@ -24,7 +24,7 @@ for cmd in "install.sh --yes --force" "install.sh --dry-run --yes --force" "upda
   script="${cmd%% *}"; : > "$FAKE_DIR/calls.log"
   # shellcheck disable=SC2086  # o comando e as opções, de propósito
   out="$(bash "$KIT"/$cmd 2>&1)"; equal "$cmd, de outra pasta: para com erro" 1 "$?"
-  contains "$cmd, de outra pasta: diz qual pasta é a dona" "$out" "instalado a partir de outra pasta ($OUTRA/deploy)"
+  contains "$cmd, de outra pasta: diz qual pasta é a dona" "$out" "managed from another directory ($OUTRA/deploy)"
   contains "$cmd, de outra pasta: diz o comando a rodar de lá" "$out" "cd $OUTRA && bash install/$script"
   equal "$cmd, de outra pasta: não pede mais nada ao Docker" 0 "$(other_calls)"
   equal "$cmd, de outra pasta: não grava nem apaga arquivo" "$before" "$(snapshot)"
@@ -40,13 +40,13 @@ printf '%s\n' postgres asterisk panel voice routines caddy > "$FAKE_DIR/running"
 mkdir -p "$SANDBOX/segundo/deploy"; cp "$D/docker-compose.yml" "$D/images.env" "$SANDBOX/segundo/deploy/"
 out="$(DESKVOICE_DEPLOY_DIR="$SANDBOX/segundo/deploy" bash "$KIT/update.sh" --to 0.9.0 --yes 2>&1)"; equal "segundo clone sem instalação: para" 1 "$?"
 contains "segundo clone sem instalação: aponta a pasta dona" "$out" "cd $OUTRA && bash install/update.sh"
-lacks "segundo clone sem instalação: não manda rodar o instalador aqui" "$out" "ainda não foi instalado nesta pasta"
+lacks "segundo clone sem instalação: não manda rodar o instalador aqui" "$out" "is not installed here, or the installation did not finish"
 
 # Adotar com a dona viva: duas pastas mandariam nos mesmos contêineres. (Pela opção da linha de
 # comando; os casos adiante usam a variável.)
 : > "$FAKE_DIR/calls.log"
 out="$(bash "$KIT/install.sh" --adopt --yes --force 2>&1)"; equal "adotar com a dona existente: para" 1 "$?"
-contains "adotar com a dona existente: diz que ela existe" "$out" "pertence a $OUTRA/deploy, que existe"
+contains "adotar com a dona existente: diz que ela existe" "$out" "is managed from $OUTRA/deploy, which still exists"
 contains "adotar com a dona existente: manda rodar de lá" "$out" "cd $OUTRA && bash install/install.sh"
 equal "adotar com a dona existente: não tira nenhum contêiner" 0 "$(grep -c ' down ' "$FAKE_DIR/calls.log")"
 equal "adotar com a dona existente: não grava nem apaga arquivo" "$before" "$(snapshot)"
@@ -56,7 +56,7 @@ GONE="$SANDBOX/apagada/deploy"; echo "$GONE" > "$FAKE_DIR/project_dir"
 for cmd in "backup.sh" "healthcheck.sh" "install.sh --yes --force"; do
   # shellcheck disable=SC2086  # o comando e as opções, de propósito
   out="$(bash "$KIT"/$cmd 2>&1)"; equal "$cmd, dona inexistente, sem a opção: para" 1 "$?"
-  contains "$cmd, dona inexistente: diz que a pasta não existe mais" "$out" "$GONE, que não existe mais"
+  contains "$cmd, dona inexistente: diz que a pasta não existe mais" "$out" "$GONE, which no longer exists"
   contains "$cmd, dona inexistente: diz como adotar" "$out" "DESKVOICE_ADOPT=yes bash $KIT/install.sh"
   lacks "$cmd, dona inexistente: não manda para a pasta que não existe" "$out" "cd $SANDBOX/apagada"
 done
@@ -70,7 +70,7 @@ cp -R "$D/asterisk" "$N/"; rm -rf "$N/asterisk/generated"; cp "$D/docker-compose
 adopt() { DESKVOICE_DEPLOY_DIR="$N" DESKVOICE_ADOPT=yes DESKVOICE_VERSION=0.1.0 bash "$KIT/install.sh" --yes --force 2>&1; }
 : > "$FAKE_DIR/calls.log"; cp "$FAKE_DIR/ss_udp" "$FAKE_DIR/ss_udp.antes"; : > "$FAKE_DIR/ss_udp"
 out="$(adopt)"; equal "adotar sem os arquivos de ambiente: para" 1 "$?"
-contains "adotar sem os arquivos de ambiente: diz que vêm da pasta antiga" "$out" "precisa ser o da pasta antiga ($GONE)"
+contains "adotar sem os arquivos de ambiente: diz que vêm da pasta antiga" "$out" "requires the original configuration from $GONE"
 equal "adotar sem os arquivos de ambiente: nenhum segredo novo gravado" "" "$(ls -A "$N"/.env "$N"/app.env "$N"/migrate.env 2>/dev/null)"
 equal "adotar sem os arquivos de ambiente: não tira nenhum contêiner" 0 "$(grep -c ' down ' "$FAKE_DIR/calls.log")"
 mv "$FAKE_DIR/ss_udp.antes" "$FAKE_DIR/ss_udp"
@@ -86,7 +86,7 @@ printf 'ExecStart=/usr/bin/env bash %s/install/docker-user.sh apply 5060/udp\n' 
 out="$(unset DESKVOICE_DOCKER_USER_DROP; adopt)"; equal "adotar com os arquivos de ambiente: termina bem" 0 "$?"
 equal "adotar: o serviço do DOCKER-USER aponta para esta pasta, com as mesmas portas" \
   "ExecStart=/usr/bin/env bash $KIT/docker-user.sh apply 5060/udp" "$(grep '^ExecStart=' "$DU_UNIT")"
-contains "adotar: diz de que pasta adotou" "$out" "feita a partir de $GONE"
+contains "adotar: diz de que pasta adotou" "$out" "originally created from $GONE"
 equal "adotar: os segredos são os da pasta antiga" "$secrets_before" "$(cat "$N/.env" "$N/app.env" "$N/migrate.env" | grep -E 'PASSWORD|SECRET|TOKEN' | cksum)"
 equal "adotar: tira os contêineres antigos uma vez" 1 "$(grep -c ' down --remove-orphans' "$FAKE_DIR/calls.log")"
 equal "adotar: nenhum volume é apagado" 0 "$(grep -cE ' volume rm| down .*(-v|--volumes)' "$FAKE_DIR/calls.log")"
@@ -102,7 +102,7 @@ equal "adotar: não cria outro dono" 0 "$(grep -c 'create-owner' "$FAKE_DIR/call
 # Depois da adoção, a pasta nova é a dona: os outros comandos rodam dela.
 DESKVOICE_DEPLOY_DIR="$N" bash "$KIT/healthcheck.sh" >/dev/null 2>&1; equal "depois de adotar: a checagem roda da pasta nova" 0 "$?"
 out="$(DESKVOICE_DEPLOY_DIR="$N" DESKVOICE_ADOPT=yes bash "$KIT/install.sh" --yes --force 2>&1)"; equal "adotar de novo, já sendo a dona: para" 1 "$?"
-contains "adotar de novo: diz para rodar sem a opção" "$out" "Rode sem a opção"
+contains "adotar de novo: diz para rodar sem a opção" "$out" "Run without DESKVOICE_ADOPT"
 
 # ── A instalação é desta pasta, escrita por outro caminho (link simbólico): segue ──
 ln -s "$D" "$SANDBOX/atalho"; echo "$SANDBOX/atalho" > "$FAKE_DIR/project_dir"
@@ -112,5 +112,5 @@ bash "$KIT/healthcheck.sh" >/dev/null 2>&1; equal "a mesma pasta por um link: a 
 # ── Máquina sem nenhum contêiner do DeskVoice: instalação nova, segue normal ──
 rm -f "$FAKE_DIR/project_dir"; : > "$FAKE_DIR/running"; rm -f "$D/.env" "$D/app.env" "$D/migrate.env"
 out="$(bash "$KIT/install.sh" --dry-run --yes --force 2>&1)"; equal "instalação nova: a simulação vai até o fim" 0 "$?"
-lacks "instalação nova: nenhuma recusa por pasta" "$out" "outra pasta"
+lacks "instalação nova: nenhuma recusa por pasta" "$out" "managed from another directory"
 finish

@@ -6,9 +6,9 @@ export default defineConfig({
   test: {
     projects: [
       { test: { name: "unit", include: sources, exclude: ["**/*.db.test.ts", "**/node_modules/**"] } },
-      // Testes que precisam de Postgres real. Rodam em série: compartilham um banco descartável.
+      // Run PostgreSQL tests serially because they share a disposable database.
       { test: { name: "db", include: sources.map((s) => s.replace(".test.ts", ".db.test.ts")), fileParallelism: false, globalSetup: ["scripts/test-db-setup.ts"] } },
-      // Cercas: só leem o repositório. Nenhuma depende de banco, rede ou relógio.
+      // Repository checks use local files and require no database, network, or system clock.
       { test: { name: "fences", include: ["fences/**/*.test.ts"] } },
     ],
   },

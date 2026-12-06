@@ -1,6 +1,4 @@
-import type { HealthDictionary } from "../pt-BR/health";
-
-const health: HealthDictionary = {
+const health = {
   title: "System health",
   lead: "Each part of the installation and each connection between them, in the order of someone looking for a fault: from the outside in. No line sums up the others.",
   recheck: "Check again",
@@ -76,12 +74,12 @@ const health: HealthDictionary = {
   actions: {
     database_down: "Check on the server whether Postgres is up and whether there is free disk. The health check shows both:",
     voice_down: "Check the voice process on the server. The health check says whether the container is stopped; its logs say why:",
-    telephony_down: "The most common cause is Asterisk not having read the configuration. Run the installer again on the server, in the DeskVoice folder; it keeps what already exists:",
-    routines_not_listening: "The routines process stopped or lost its database connection. Restart it on the server, in the DeskVoice folder; if it stops again, its logs say why:",
+    telephony_down: "The most common cause is Asterisk not having read the configuration. Run the installer again on the server, in the installation folder; it keeps what already exists:",
+    routines_not_listening: "The routines process stopped or lost its database connection. Restart it on the server, in the installation folder; if it stops again, its logs say why:",
     routines_late: "It usually clears by itself in a moment, when many tasks arrive together. If the date above does not change, check the routines logs on the server:",
     routines_stuck: "The process is stuck on a task. Restart the routines on the server; what was in the queue resumes:",
     agent_silent: "Without it, updating from the panel waits, and updating from the terminal still works. The reason is on the server, in deploy/agent/agent.log.",
-    agent_never: "It is the agent that runs an update requested in the panel. To install it, run once on the server, in the DeskVoice folder:",
+    agent_never: "It is the agent that runs an update requested in the panel. To install it, run once on the server, in the installation folder:",
     trunk_none: "Register your carrier's line in Phone line.",
     trunk_down: "Open Phone line: each line shows its own state and the reason.",
     engine_none: "Register a voice engine key in Settings → Artificial intelligence. Without it, only the simulated engine answers.",
@@ -89,7 +87,7 @@ const health: HealthDictionary = {
     engine_model_unavailable: "Check on the provider's site whether the account has access to this model (some require a paid plan or verification), then test the key again in Settings → Artificial intelligence.",
     engine_no_credit: "Add credit, or raise the spending limit, on the provider's site. Then test the key again in Settings → Artificial intelligence.",
     engine_check_inconclusive: "Test the key again in Settings → Artificial intelligence. The test result says what was missing.",
-    engine_region_unavailable: "The provider does not serve this server's country, and a new key will not fix it. Use another voice engine on the agents, or install DeskVoice on a server in a supported country.",
+    engine_region_unavailable: "The provider does not serve this server's country, and a new key will not fix it. Use another voice engine on the agents, or install Arcanex Voice on a server in a supported country.",
     engine_key_problem: "Sign in to the panel and see the result in Settings → Artificial intelligence.",
     whatsapp_no_number: "Connect a number in Settings → WhatsApp.",
     whatsapp_dropped: "Connect the number again in Settings → WhatsApp.",
@@ -98,7 +96,7 @@ const health: HealthDictionary = {
     whatsapp_unavailable: "Run the updater on the server: it generates the missing key.",
     whatsapp_calls_no_number: "Connect a number under Phone line, or remove the service if you will not use it.",
     whatsapp_calls_no_agent: "Choose the agent that answers under Phone line.",
-    whatsapp_calls_unconfirmed: "Call the connected number from another number. If it rings only on the phone, WhatsApp did not deliver the call to DeskVoice: on the phone, check in Linked devices how many devices are linked to the number.",
+    whatsapp_calls_unconfirmed: "Call the connected number from another number. If it rings only on the phone, WhatsApp did not deliver the call to Arcanex Voice: on the phone, check in Linked devices how many devices are linked to the number.",
     whatsapp_calls_dropped: "Connect the number again under Phone line. WhatsApp disconnects linked devices when the main phone goes unused for more than 14 days.",
     whatsapp_calls_service_failed: "The server tries again within a few minutes. The reason is under Phone line.",
     whatsapp_calls_service_down: "See the service logs on the server:",
@@ -109,3 +107,6 @@ const health: HealthDictionary = {
 };
 
 export default health;
+export type HealthDictionary = typeof health;
+export type HealthReason = keyof HealthDictionary["reasons"];
+export type HealthAction = keyof HealthDictionary["actions"];

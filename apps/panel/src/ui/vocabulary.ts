@@ -1,6 +1,6 @@
 import { checkVocabulary, VOCABULARY_MAX_TERM_LENGTH, VOCABULARY_MAX_TERMS, type VocabularyProblem, type VocabularyResult } from "@deskvoice/core/vocabulary";
 import { fill } from "../i18n/locales";
-import type { AgentsDictionary } from "../i18n/pt-BR/agents";
+import type { AgentsDictionary } from "../i18n/en/agents";
 
 /**
  * O campo de vocabulário é uma caixa de texto, um termo por linha. A tela só corta o texto em

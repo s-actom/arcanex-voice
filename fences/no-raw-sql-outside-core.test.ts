@@ -1,4 +1,4 @@
-// dono: @DeskLabs-OpenSource/maintainers
+// dono: @s-actom
 // motivo: no Deskcomm cada consulta filtrava a empresa à mão e as que esqueciam vazavam dado entre
 //   empresas. Aqui `withOrg` (packages/core) é a única porta para o banco.
 // revisar em: 2027-05-10

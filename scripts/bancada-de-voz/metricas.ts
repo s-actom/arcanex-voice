@@ -147,11 +147,11 @@ const ms = (v: number | null): string => (v === null ? "—" : `${Math.round(v)}
 
 /** A tabela em Markdown, pronta para a seção "Medida". Só números agregados: nenhum texto de voz. */
 export function tabelaEmMarkdown(linhas: readonly LinhaDaTabela[]): string {
-  const cabecalho = "| Serviço | Linha | Vocab. | Caso | Frases | WER | Acerto em nomes (frases) | Parcial p50/p95 (ms) | Final p50/p95 (ms) | Sem final | Fora do ritmo | Custo (US$) |";
+  const cabecalho = "| Service | Line | Vocabulary | Case | Utterances | WER | Name accuracy (utterances) | Partial p50/p95 (ms) | Final p50/p95 (ms) | No final result | Off schedule | Cost (US$) |";
   const separador = "|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|";
   const corpo = linhas.map(
     (l) =>
-      `| ${l.servico} | ${l.linha} | ${l.vocabulario ? "com" : "sem"} | ${l.caso} | ${l.frases} | ${pct(l.wer)} | ${pct(l.acertoEmNomes)} (${l.frasesComTermo}) | ${ms(l.parcialP50)} / ${ms(l.parcialP95)} | ${ms(l.finalP50)} / ${ms(l.finalP95)} | ${l.semFinal} | ${l.foraDoRitmo} | ${l.custoUsd.toFixed(4)} |`,
+      `| ${l.servico} | ${l.linha} | ${l.vocabulario ? "on" : "off"} | ${l.caso} | ${l.frases} | ${pct(l.wer)} | ${pct(l.acertoEmNomes)} (${l.frasesComTermo}) | ${ms(l.parcialP50)} / ${ms(l.parcialP95)} | ${ms(l.finalP50)} / ${ms(l.finalP95)} | ${l.semFinal} | ${l.foraDoRitmo} | ${l.custoUsd.toFixed(4)} |`,
   );
   return [cabecalho, separador, ...corpo].join("\n");
 }

@@ -2,7 +2,7 @@
 // (`apps/voice/src/call-session.ts`), e um valor abaixo de meio centavo vira zero no arredondamento.
 // A tela diz isso sempre, e avisa em destaque quando o que está digitado vai sem teto (#610, 3.5).
 import type { ReactNode } from "react";
-import type ptBR from "../../../../i18n/pt-BR/agents";
+import type ptBR from "../../../../i18n/en/agents";
 
 /** Os centavos que o formulário manda: a mesma conta do salvar, com vírgula ou ponto. */
 export function costCeilingCents(text: string): number {

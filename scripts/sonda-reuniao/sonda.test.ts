@@ -37,12 +37,19 @@ describe("o nome de exibição", () => {
     expect(displayName("Lia")).toBe("Lia (IA)");
     expect(displayName("Lia (IA)")).toBe("Lia (IA)");
     expect(displayName("Lia (ia) ")).toBe("Lia (IA)");
-    expect(displayName("  ")).toBe("Sonda DeskVoice (IA)");
+    expect(displayName("  ")).toBe("Arcanex Voice Probe (IA)");
   });
 });
 
 describe("a recusa antes do navegador", () => {
   const link = "https://meet.google.com/abc-defg-hij";
+  it("uses English probe audio by default and honors an explicit file", () => {
+    expect(parseOptions([link]).speech.map((file) => file.split("/").slice(-3).join("/"))).toEqual([
+      "assets/unavailable-notice/en.wav",
+      "ivr-notice/en/no-choice.wav",
+    ]);
+    expect(parseOptions([link, "--fala", "example-pt.wav"]).speech).toEqual(["example-pt.wav"]);
+  });
   it("sem --anfitriao-presente não anda", () => {
     expect(refusal(parseOptions([link, "--saida", "/tmp/nao-usada"]))).toMatch(/anfitriao-presente/);
     expect(refusal(parseOptions([link, "--anfitriao-presente", "--saida", "/tmp/nao-usada"]))).toBeNull();
@@ -51,7 +58,7 @@ describe("a recusa antes do navegador", () => {
     expect(refusal(parseOptions(["https://example.com/x", "--anfitriao-presente", "--saida", "/tmp/nao-usada"]))).toMatch(/meet\.google\.com/);
   });
   it("a espera do lobby tem limite", () => {
-    expect(() => parseOptions([link, "--espera-lobby", "5", "--saida", "/tmp/nao-usada"])).toThrow(/10 a 1800/);
+    expect(() => parseOptions([link, "--espera-lobby", "5", "--saida", "/tmp/nao-usada"])).toThrow(/10 to 1800/);
     expect(parseOptions([link, "--nome", "Lia", "--saida", "/tmp/nao-usada"]).name).toBe("Lia (IA)");
   });
 });
@@ -68,7 +75,7 @@ describe("o áudio", () => {
   it("recusa WAV que não é PCM16", () => {
     const wav = writeWav({ sampleRate: 8000, samples: new Int16Array(4) });
     wav.writeUInt16LE(8, 34);
-    expect(() => readWav(wav)).toThrow(/16 bits/);
+    expect(() => readWav(wav)).toThrow(/16-bit PCM/);
     expect(() => readWav(Buffer.from("nada disso"))).toThrow(/RIFF/);
   });
 
@@ -157,7 +164,7 @@ describe("a pasta da gravação é só de quem roda", () => {
   it("recusa uma pasta que já existia, mesmo vazia, e não mexe nela", () => {
     const ready = path.join(base, "preparada");
     mkdirSync(ready, { mode: 0o777 });
-    expect(() => createOutDir(ready)).toThrow(/já existe/);
+    expect(() => createOutDir(ready)).toThrow(/already exists/);
     expect(mode(ready)).toBe(0o777);
   });
 
@@ -165,7 +172,7 @@ describe("a pasta da gravação é só de quem roda", () => {
     const target = path.join(base, "alvo");
     mkdirSync(target);
     symlinkSync(target, path.join(base, "atalho"));
-    expect(() => createOutDir(path.join(base, "atalho"))).toThrow(/já existe/);
+    expect(() => createOutDir(path.join(base, "atalho"))).toThrow(/already exists/);
   });
 
   it("grava os arquivos com 0600 e não reaproveita um que já exista", () => {

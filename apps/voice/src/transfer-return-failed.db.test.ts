@@ -1,6 +1,6 @@
 // A transferência sem atendimento que não chega a voltar (Vapi · fatia 5a, ajuste 2, DESA-355): a
 // conversa e o Asterisk juntos, com a ARI falsa. Sem atendimento e sem volta, a ligação fica como não
-// atendida (`transfer_unanswered`, e não `transferred`), o aviso "retorne a ligação" sai uma vez, e a
+// atendida (`transfer_unanswered`, e não `transferred`), o aviso "Call them back" sai uma vez, e a
 // linha do tempo não diz que a ligação voltou.
 import { withSystem } from "@deskvoice/core";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
@@ -73,8 +73,8 @@ async function cenario(label: string) {
 }
 
 const count = (kinds: string[], kind: string): number => kinds.filter((each) => each === kind).length;
-/** Os avisos "retorne a ligação" (o "Ligação transferida" da ferramenta sai em toda transferência, e não conta). */
-const avisos = (callId: string) => withSystem(app, (q) => q.many<{ body: string }>("select body from notifications where call_id = $1 and body like '%retorne a ligação%'", [callId]));
+/** Os avisos "Call them back" (o "Ligação transferida" da ferramenta sai em toda transferência, e não conta). */
+const avisos = (callId: string) => withSystem(app, (q) => q.many<{ body: string }>("select body from notifications where call_id = $1 and body like '%Call them back%'", [callId]));
 
 /** Sem atendimento e sem volta: não atendida, uma vez, sem `transfer_returned`, com um aviso só. */
 async function confereNaoAtendida(organizationId: string, callId: string, session: { done: Promise<unknown> }, dialStatus: string): Promise<void> {
@@ -89,9 +89,9 @@ async function confereNaoAtendida(organizationId: string, callId: string, sessio
   expect(events.find((each) => each.kind === "call_ended")?.payload).toMatchObject({ status: "transferred", reason: "transfer_unanswered" });
   const sent = await avisos(callId);
   expect(sent).toHaveLength(1);
-  expect(sent[0]?.body).toContain("retorne a ligação");
-  expect(sent[0]?.body).toContain(`Ninguém atendeu a transferência para ${DESTINO} (${dialStatus})`);
-  expect(sent[0]?.body).not.toContain("voltou para o agente");
+  expect(sent[0]?.body).toContain("Call them back");
+  expect(sent[0]?.body).toContain(`No one answered the transfer to ${DESTINO} (${dialStatus})`);
+  expect(sent[0]?.body).not.toContain("returned to the agent");
   const tasks = await tasksOf(app, organizationId);
   expect(tasks.filter((task) => task.kind === "review_call")).toHaveLength(1);
   expect(tasks.filter((task) => task.kind === "summarize_call")).toHaveLength(1);
@@ -183,7 +183,7 @@ describe("transferência sem atendimento que não volta, com a sessão", { timeo
     expect(events.find((each) => each.kind === "transfer_completed")?.payload).toMatchObject({ status: "CALLER_HANGUP", answered: false });
     const sent = await avisos(callId);
     expect(sent).toHaveLength(1);
-    expect(sent[0]?.body).toContain("retorne a ligação");
+    expect(sent[0]?.body).toContain("Call them back");
     const tasks = await tasksOf(app, organizationId);
     expect(tasks.filter((task) => task.kind === "review_call")).toHaveLength(1);
   });
@@ -225,7 +225,7 @@ describe("transferência sem atendimento que não volta, com a sessão", { timeo
     await calls.channelDestroyed(channelId, "Normal Clearing");
     const sent = await avisos(callId);
     expect(sent).toHaveLength(1);
-    expect(sent[0]?.body).toContain("voltou para o agente");
+    expect(sent[0]?.body).toContain("returned to the agent");
     expect((await callOf(app, callId)).end_reason).toBe("process_shutdown");
   });
 });

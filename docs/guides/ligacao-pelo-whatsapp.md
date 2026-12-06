@@ -1,113 +1,122 @@
-# Conectar o número à ligação pelo WhatsApp
+<a name="conectar-o-número-à-ligação-pelo-whatsapp"></a>
 
-A ligação pelo WhatsApp faz o agente atender quem liga para a empresa pelo WhatsApp, com as mesmas
-ferramentas, aviso de gravação e tetos da ligação pelo telefone. Instale o serviço, conecte o número
-e escolha o agente que atende. Em Chamadas, a ligação pelo WhatsApp aparece como uma ligação
-recebida, com o número de quem ligou. Quando o WhatsApp esconde o número (`@lid`), o que hoje é o
-caso comum, vale o telefone que a própria chamada informa, sem confirmação do WhatsApp, como o número
-que a operadora repassa. Quem repassa esse telefone é a imagem do WaCalls que o kit usa, um fork com o
-conserto (JotaDev66/WaCalls#69) até os autores o publicarem; com a imagem oficial (d16a076), quem
-liga com o número oculto apareceria como número não identificado. Provado numa ligação real em
-13/11/2026. A ligação ainda não tem um canal "WhatsApp" próprio na lista e na linha do tempo.
+# Connect a number for WhatsApp calls
 
-O desenho completo, com o que se sabe e o que não se sabe, está em
-[`docs/specs/2026-11-12-ligacao-pelo-whatsapp.md`](../specs/2026-11-12-ligacao-pelo-whatsapp.md).
+An agent can answer calls to your business on WhatsApp using the same tools, recording notice,
+and limits as a phone call. Install the service, pair the number, and choose the agent.
 
-## Antes de conectar: o risco
+The call appears as inbound under **Calls**. When WhatsApp hides the caller's number (`@lid`),
+Arcanex Voice displays the number reported by the call, which WhatsApp does not verify. This is
+similar to a number supplied by a carrier. The vendored WaCalls source includes the inherited fix that forwards the number. See the
+[WaCalls source and build notes](../../deploy/wacalls/README.md) and [upstream PR #69](https://github.com/JotaDev66/WaCalls/pull/69).
+The original project verified caller identification on a real call on November 13, 2026,
+using its previous build. At that stage, the call list and timeline did not yet have a separate
+WhatsApp channel. See the [WhatsApp calling design](../specs/2026-11-12-ligacao-pelo-whatsapp.md).
 
-O serviço é o [WaCalls](https://github.com/JotaDev66/WaCalls), um cliente **não oficial** do
-WhatsApp: ele conecta o número como mais um aparelho vinculado, como o WhatsApp Web, e fala o
-protocolo de chamada do WhatsApp sem a API oficial da Meta. Os termos do WhatsApp proíbem acesso
-automatizado e preveem suspender a conta. Na prática:
+<a name="antes-de-conectar-o-risco"></a>
 
-- o número pode ser restringido ou bloqueado, sem aviso;
-- use um número dedicado ao atendimento, nunca o seu pessoal;
-- a imagem do WaCalls é a do canal `develop` dos autores, de julho de 2026, sem versão publicada.
-  Se o WhatsApp passar a exigir um cliente mais novo, o pareamento pode parar de funcionar.
+## Before connecting
 
-## O mesmo número no WhatsApp por QR Code e na ligação
+[WaCalls](https://github.com/JotaDev66/WaCalls) is an unofficial WhatsApp client. It pairs the
+number as a linked device and uses WhatsApp's calling protocol outside Meta's official API.
+WhatsApp's terms prohibit automated access and allow account suspension. WhatsApp can restrict
+or block the number without notice. Use a dedicated business number. Pairing may stop working if WhatsApp requires a newer client than the one the project packages.
 
-Pode (decisão do dono em 12/11/2026). São dois aparelhos conectados ao mesmo WhatsApp, e a tela avisa
-quando o número é o mesmo: se ele for bloqueado, as mensagens e as ligações param juntas.
+<a name="o-mesmo-número-no-whatsapp-por-qr-code-e-na-ligação"></a>
 
-## Quantos aparelhos conectados
+## Using the same number for messages and calls
 
-Quem decide em que aparelhos a ligação toca é o WhatsApp, do lado dele. A central de ajuda
-([multiatendimento](https://faq.whatsapp.com/395911122612120/), conferida em 20/11/2026) diz que
-contas com mais de quatro dispositivos conectados recebem ligações só no aparelho principal, e não
-diz se o celular entra na conta. Um relato (#489), numa conta WhatsApp Business com quatro aparelhos
-vinculados contando o DeskVoice, teve as ligações tocando só no celular: nem o WhatsApp Web, que
-tocava antes, tocou mais. A causa ainda não foi confirmada.
+The project owner allowed one number to handle both on November 12, 2026. Each service takes a
+linked-device slot. The panel warns if you pair the same number because a ban would stop both
+calls and messages.
 
-Até lá, deixe o DeskVoice com **no máximo dois outros aparelhos vinculados** além dele (WhatsApp Web,
-computador, outro celular), e confira com uma ligação de teste depois de conectar. A tela de Saúde só
-mostra a linha da ligação pelo WhatsApp como ok depois que uma ligação pelo WhatsApp chega desde a
-conexão. Se a ligação tocar só no celular, o WhatsApp não a entregou ao DeskVoice: desconecte, em
-Dispositivos conectados, um aparelho que não seja o DeskVoice e ligue de novo.
+<a name="quantos-aparelhos-conectados"></a>
 
-## Instalar o serviço
+## Linked-device limits
 
-Em **Linha telefônica**, no bloco Ligação pelo WhatsApp, um dono ou administrador clica em "Instalar o serviço de
-ligação pelo WhatsApp". O painel só grava o pedido; o agente do servidor (`install/agent.sh`, uma
-passada por minuto) confere o disco (1,2 GB livres), baixa a imagem e sobe o serviço. A tela
-acompanha.
+WhatsApp decides which devices ring. WhatsApp's [multi-agent help page](https://faq.whatsapp.com/395911122612120/),
+checked November 20, 2026, said that with more than four linked devices, calls ring on the main
+phone only. It did not say whether it counts the phone itself. In report #489, a WhatsApp Business
+account with four linked devices including Arcanex Voice rang only on the main phone. WhatsApp Web,
+which had rung before, also stopped receiving calls. The cause was unverified.
 
-O que ele custa: a imagem tem 18,5 MB comprimidos (registro de imagens, 12/11/2026). Memória e disco
-com o serviço de pé **ainda não foram medidos**; o teto de memória é de 256 MB.
+Keep **at most two other linked devices** alongside Arcanex Voice until this behavior is understood.
+Place a test call after pairing. The WhatsApp calls row in **Health** reports success after a
+call has arrived since pairing. If only the main phone rings, WhatsApp did not deliver the call
+to Arcanex Voice. Remove a different device from **Linked devices** and try again.
 
-O serviço fica só na rede interna do servidor, sem porta publicada. Quem fala com ele é o processo
-de voz, com um token que o instalador gerou e ninguém digita.
+<a name="instalar-o-serviço"></a>
 
-## Conectar
+## Install the service
 
-1. Clique em "Conectar". Em alguns segundos aparece um QR Code.
-2. No celular do número, abra o WhatsApp → Mais opções (ou Configurações) → Dispositivos conectados
-   → Conectar dispositivo, e leia o código.
-3. A tela mostra o número conectado e desde quando, e deixa um aviso no painel.
+An owner or administrator opens **Phone line → WhatsApp calls** and selects **Install the
+WhatsApp calls service**. The panel records the request. The server agent (`install/agent.sh`)
+checks for 1.2 GB of free disk, builds the service from the pinned archive, and starts it.
+The panel shows progress.
 
-O código é trocado sozinho e vale poucos minutos. Se ninguém o ler a tempo, a tela diz e oferece
-"Gerar novo código": a tentativa anterior é apagada e outra começa.
+The compressed image in the original implementation measured 18.5 MB in its registry on
+November 12, 2026. Running memory and disk use for the Arcanex Voice build have yet to be measured. The memory cap is 256 MB.
 
-## O agente que atende
+The service uses the server's internal network. Only the voice process connects to it with a
+token from the installer. You do not need to enter that token.
 
-Com o número conectado, escolha em "Quem atende" o agente das ligações pelo WhatsApp. Sem agente
-escolhido, nada é atendido, e a checagem de saúde avisa.
+<a name="conectar"></a>
 
-- O agente atende assim que a ligação chega (decisão do dono em 12/11/2026). O celular da empresa
-  toca e para.
-- O aviso de gravação sai antes da saudação, como no telefone, e valem os tetos de custo e de duração
-  do agente.
-- A ligação pelo WhatsApp conta no mesmo limite de ligações recebidas ao mesmo tempo das que chegam
-  pela operadora (Configurações).
-- **Não atendida pelo agente** (nenhum agente escolhido, agente desligado ou limite atingido): ela
-  continua tocando no celular e nos aparelhos de quem trabalha, a recusa aparece em Chamadas, e o
-  painel recebe um aviso. O DeskVoice nunca recusa a ligação no WhatsApp.
-- **Não há transferência** neste canal: quando alguém pede para falar com a equipe, o agente oferece
-  deixar um recado (`notify_human`). O número de transferência do agente não vale aqui.
-- **Motor sem chave ou que cai no meio:** quem ligou ouve o sinal de falha (três bipes), a ligação
-  cai, e o painel recebe o aviso, como no telefone.
+## Pair the number
 
-O áudio é o do resto do DeskVoice, 8 kHz: o WhatsApp entrega 16 kHz, e a voz fica com qualidade de
-telefone fixo.
+1. Click **Connect** and wait for the QR code.
+2. On the phone, open **WhatsApp → More options** (or **Settings**) **→ Linked devices → Link a
+   device**, and scan the code.
+3. The panel shows the connected number and connection time and posts a notification.
 
-## Quando o número cai
+The code refreshes automatically and expires after a few minutes. If time runs out, select
+**Generate new code** to replace the previous attempt.
 
-Se alguém remover o aparelho em Dispositivos conectados, ou o WhatsApp encerrar a conexão, a tela e
-a checagem de saúde (linha "Ligação pelo WhatsApp") mostram o número como desconectado, e o painel
-recebe um aviso. O WhatsApp desconecta os aparelhos vinculados quando o celular principal fica mais
-de 14 dias sem uso. Para voltar, "Conectar de novo" e ler o código outra vez.
+<a name="o-agente-que-atende"></a>
 
-A queda só é percebida quando alguém abre o painel (a tela ou a saúde), como no WhatsApp por QR Code.
+## Choose the answering agent
 
-## Desconectar e remover
+After pairing, choose an agent in **Who answers**. Without an agent selected, Arcanex Voice leaves
+calls ringing and reports the missing selection in **Health**.
 
-"Desconectar" tira o aparelho do celular e apaga a sessão no serviço. "Remover o serviço" só vale sem
-número conectado: o agente para o contêiner e tira a imagem do disco. O volume `wacalls-data`, com o
-pareamento, fica no servidor, e não entra no backup. Depois de restaurar um backup ou de mudar de
-servidor, é preciso ler o QR Code de novo.
+- The agent answers as soon as the call arrives, as decided by the project owner on November
+  12, 2026. The business phone rings and stops.
+- The recording notice plays before the greeting. The agent's cost and duration limits apply.
+- A WhatsApp call counts against the organization's concurrent inbound limit alongside carrier calls.
+- If the agent is unavailable, no agent is selected, or the limit has been reached, the call
+  keeps ringing on linked devices. Arcanex Voice records the refusal in **Calls** and posts a panel
+  notification. It leaves the WhatsApp call itself open.
+- WhatsApp calls cannot transfer to a person. The agent offers to take a message with
+  `notify_human`. The agent's transfer number is unused on this channel.
+- If the engine has no key or drops mid-call, the caller hears three beeps and the call ends.
+  The panel receives a notification.
 
-## Na VPS
+WhatsApp delivers audio at 16 kHz. Arcanex Voice uses 8 kHz phone-quality audio.
 
-- Estado do serviço: `bash install/healthcheck.sh` (linha "Ligação pelo WhatsApp").
-- Registros: `docker compose -f deploy/docker-compose.yml --profile whatsapp-calls logs --tail 50 wacalls`.
-- O que o agente fez: `deploy/agent/agent.log`.
+<a name="quando-o-número-cai"></a>
+
+## If the connection drops
+
+If WhatsApp ends the session or someone removes the device, the panel and **Health** report it
+as disconnected, and the panel posts a notification. WhatsApp disconnects linked devices when
+the main phone goes unused for more than 14 days. Choose **Connect again** and scan the code to
+restore the connection.
+
+The panel detects the drop when someone opens **Phone line** or **Health**, as with QR-code messaging.
+
+<a name="desconectar-e-remover"></a>
+
+## Disconnect or remove the service
+
+**Disconnect** removes the linked device and deletes its service session. To remove the service,
+disconnect the number first. **Remove the service** stops the container and removes the image.
+The `wacalls-data` volume remains on the server and is outside the backup. Pair again after
+restoring a backup or moving to a different VPS.
+
+<a name="na-vps"></a>
+
+## Checks on the VPS
+
+- Service status: `bash install/healthcheck.sh`, under **WhatsApp calls**.
+- Service logs: `docker compose -f deploy/docker-compose.yml --profile whatsapp-calls logs --tail 50 wacalls`.
+- Update agent log: `deploy/agent/agent.log`.

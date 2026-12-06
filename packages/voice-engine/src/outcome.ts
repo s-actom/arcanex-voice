@@ -84,27 +84,27 @@ export function settleOutcome(guess: OutcomeGuess): OutcomeGuess {
  * resposta. Quem muda é só o transporte.
  */
 export function outcomePrompt(input: { transcript: string; tools: readonly string[] }): string {
-  return [...outcomeInstructions(input), "", "Transcrição:", input.transcript].join("\n");
+  return [...outcomeInstructions(input), "", "Transcript:", input.transcript].join("\n");
 }
 
 /** As instruções do desfecho, sem a transcrição: o pedido completo (`analysisPrompt`) começa por elas. */
 export function outcomeInstructions(input: { tools: readonly string[] }): string[] {
-  const tools = input.tools.length > 0 ? input.tools.join(", ") : "nenhuma";
+  const tools = input.tools.length > 0 ? input.tools.join(", ") : "none";
   return [
-    "Você lê a transcrição de uma ligação de atendimento e diz o desfecho comercial dela.",
+    "Read the call transcript and classify its business outcome.",
     "",
-    "Escolha um desfecho desta lista:",
-    "- booked: o cliente marcou horário, agendou visita ou fechou algo.",
-    "- callback_requested: o cliente pediu para ser chamado depois, ou disse que retorna.",
-    "- message_taken: o cliente deixou recado para outra pessoa retornar.",
-    "- not_interested: o cliente disse que não quer, ou pediu para não ser mais contatado.",
-    "- info_only: o cliente só pediu uma informação e encerrou, sem marcar nada.",
-    "- unknown: a conversa não sustenta nenhuma das opções acima.",
+    "Choose one outcome:",
+    "- booked: the caller scheduled an appointment or visit, or closed a deal.",
+    "- callback_requested: the caller asked for a callback or said they would call back.",
+    "- message_taken: the caller left a message so someone else could call back.",
+    "- not_interested: the caller declined or asked not to be contacted again.",
+    "- info_only: the caller asked for information and ended the call without booking.",
+    "- unknown: the conversation does not support any of the other outcomes.",
     "",
-    "Regras:",
-    "- Baseie-se somente nas falas transcritas. Não invente o que não está escrito.",
-    "- Na dúvida entre duas opções, use unknown com confiança baixa.",
-    `- Ferramentas chamadas durante a ligação: ${tools}. Um agendamento confirmado pesa para booked; uma ferramenta que falhou não pesa.`,
-    "- Em evidence, copie a fala do CLIENTE que sustenta o desfecho (até 280 caracteres). Em unknown, deixe vazio.",
+    "Rules:",
+    "- Use only what was said in the transcript. Do not invent details.",
+    "- If you are unsure between two options, use unknown with low confidence.",
+    `- Tools called during the call: ${tools}. A confirmed appointment supports booked. A failed tool call does not support it.`,
+    "- In evidence, quote the caller's words supporting the outcome, up to 280 characters. Leave it empty for unknown.",
   ];
 }

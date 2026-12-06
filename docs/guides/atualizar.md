@@ -1,80 +1,91 @@
-# Atualizar o DeskVoice
+<a name="atualizar-o-deskvoice"></a>
 
-Há dois caminhos, e os dois fazem a mesma coisa no servidor: backup conferido, troca de versão,
-mudanças no banco, conferência de saúde e volta sozinha para a versão anterior se a nova não
-responder. O sistema fica fora do ar por alguns minutos e **as chamadas em andamento caem**.
-Escolha um horário sem ligações.
+# Update Arcanex Voice
 
-Antes de atualizar, leia as notas da versão. Se houver um bloco "Requer atenção", há algo que
-você precisa fazer antes ou logo depois.
+Updating from the panel or terminal runs the same steps on the server. Arcanex Voice verifies a
+backup, installs the new version, migrates the database, and checks service health. If the new
+version does not respond, Arcanex Voice rolls back automatically. The system is offline for a few
+minutes and **active calls drop**. Choose a time without calls.
 
-## Pela tela
+Read the release notes before updating. An **Action required** section lists steps to take
+before or right after the update. Older notes call this section **Requer atenção**.
 
-Em **Administrar a instalação → Atualização**, no bloco Versão e atualização:
+<a name="pela-tela"></a>
 
-1. A tela mostra a versão **em execução** (lida do próprio painel, na hora), a **mais recente
-   publicada** e as notas das versões entre a instalada e aquela para a qual o servidor iria.
-2. O dono ou um administrador clica em **Atualizar** e confirma com a própria senha. A
-   confirmação diz de qual versão para qual. A versão nomeada é a que o servidor anunciou: é
-   para ela, e só para ela, que a atualização vai.
-3. Em até um minuto o agente do servidor começa. O painel sai do ar durante a troca; a tela
-   volta sozinha.
-4. No fim, a tela diz o resultado: atualizou, não havia o que atualizar, **não foi aplicada**
-   (o servidor segue na versão anterior, respondendo) ou **falhou**. Nos dois últimos casos, a
-   saída do atualizador fica na tela, sem senhas. A tela mostra o fim dela; a saída inteira, com a
-   mesma máscara, fica no servidor em `deploy/agent/last-update.log` (as duas anteriores em
-   `last-update.log.1` e `.2`), e só o dono do arquivo a lê.
+## Update from the panel
 
-Operador vê o bloco e não pode pedir.
+Open **Administer the installation → Update** and find the **Version and update** section.
 
-### O que a tela pode mostrar no lugar do botão
+1. Check **Running on this server** and **Latest published**. The panel reads the running
+   version directly and shows release notes between the installed and proposed versions.
+2. An owner or administrator clicks **Update to** and confirms with their password. Check the
+   exact source and target versions in the prompt. The request authorizes that target only.
+3. The server agent starts within one minute. The panel goes offline during the change and
+   returns automatically.
+4. Read the result. The update finished, no change was needed, the server returned to its prior
+   version, or the update failed. For rollback or failure, the panel shows the end of the updater
+   output with passwords masked. The full log uses the same masking and is readable only by the
+   file owner at `deploy/agent/last-update.log`. The two previous logs have suffixes `.1` and `.2`.
 
-| A tela diz | O que é | O que fazer |
+Operators can view the section. Requesting an update requires an owner or administrator.
+
+<a name="o-que-a-tela-pode-mostrar-no-lugar-do-botão"></a>
+
+### When the update button is unavailable
+
+| What the panel says | Meaning | What to do |
 |---|---|---|
-| O agente de atualização ainda não falou com o painel | O agente não está instalado neste servidor. É o caso de quem atualizou a partir da 0.1.0, que não tinha agente | No servidor, na pasta do DeskVoice: `bash install/update.sh` (ou `sudo bash install/agent.sh --install`). Não atualiza nada: instala o agente |
-| O agente não está respondendo desde ... | O agente parou de passar, ou não consegue falar com o painel | Veja `deploy/agent/agent.log` no servidor. O botão continua: um pedido feito assim espera o agente e vence em 15 minutos |
-| Este servidor roda a versão "local" | As imagens foram construídas no servidor (`--build`, ou processador ARM numa versão sem imagem ARM) | Atualize pelo terminal: `git pull && bash install/install.sh --build` |
-| Não foi possível consultar as versões publicadas | O painel não alcançou a lista pública de versões | A versão em execução continua certa. Sem as notas a tela não oferece o botão; a consulta é refeita em um minuto. Pelo terminal dá para atualizar |
-| A versão já existe, mas as notas ainda não estão disponíveis | O servidor já enxerga uma versão nova, e a página dela ainda não foi publicada (ou a consulta falhou) | Espere alguns minutos. O botão aparece quando as notas puderem ser lidas: ninguém confirma sem ver o que muda |
-| O pedido não foi executado: saiu uma versão mais nova | Entre a sua confirmação e a execução saiu outra versão. O servidor não atualiza para uma versão que ninguém confirmou | Nada foi alterado. Leia as notas da versão nova e peça de novo |
-| O pedido venceu | O agente não pegou o pedido em 15 minutos, ou começou e não devolveu resultado em 30 | Nada fica travado: outro pedido já pode ser feito. Se venceu depois de começar, confira antes `bash install/healthcheck.sh` |
+| The update agent has not talked to the panel yet | The agent may be missing, as on first updates from 0.1.0, or may have just been installed | From the checkout directory on the VPS, run `bash install/update.sh` (or `sudo bash install/agent.sh --install`) to install the agent |
+| The update agent has not responded since … | The agent stopped or cannot reach the panel | Check `deploy/agent/agent.log` on the server. The button stays available. A request waits for the agent for up to 15 minutes |
+| This server runs version `local` | The images were built on the host with `--build`, or the ARM host used a release without an ARM image | Update from the terminal with `git pull && bash install/install.sh --build` |
+| The published versions could not be checked | The panel cannot reach the public release list | The running version is still accurate. The panel checks again in one minute. You can also update from the terminal |
+| The target version exists but its notes are unavailable | The server sees a release whose release page is unavailable or whose lookup failed | Wait a few minutes and read the notes when the button returns |
+| A newer release superseded your request | The server found a different target after your confirmation | No update ran. Read the new release notes and request the update again |
+| The request expired | The agent did not take it within 15 minutes, or started and did not report back within 30 minutes | You can submit a new request. If the previous one started, first run `bash install/healthcheck.sh` |
 
-### Como funciona, e por quê
+<a name="como-funciona-e-por-quê"></a>
 
-O painel roda em contêiner e **não tem acesso ao Docker do servidor**. Ele só registra o pedido.
-Quem atualiza é o agente (`install/agent.sh`), que o instalador agenda para passar a cada
-minuto. A cada passada o agente anuncia a versão instalada e lê do painel **um sim ou um não**.
-Nunca um comando e nunca um número de versão: para qual versão ir, o servidor decide pelas
-versões publicadas no repositório, e **avisa o painel antes**, para a tela mostrar exatamente
-a versão que seria instalada. O pedido guarda a versão que você confirmou; se na hora de
-executar o servidor já enxergar outra, o painel encerra o pedido e responde "não".
+### How the update agent works
 
-A versão mais recente e as notas vêm da lista pública de releases do projeto no GitHub. A
-consulta é a mesma para todo mundo: não leva versão, endereço nem identificador da sua
-instalação. O GitHub vê o IP do servidor, como em qualquer acesso.
+The panel runs in a container without access to the host's Docker socket. It records the update
+request. The installer schedules `install/agent.sh` to run once a minute, announce the installed
+version, and read a Boolean response from the panel. The server selects a target from the
+published versions and tells the panel before showing the confirmation. The panel records the
+version you approved. If the server sees a newer target at execution time, the panel closes the
+pending request and tells the agent to stop.
 
-A decisão e as alternativas descartadas estão em
-[`0010-atualizar-pela-tela.md`](../decisions/0010-atualizar-pela-tela.md).
+The panel reads the public release list and notes from GitHub without sending the installation's
+version, address, or identifier. GitHub sees the server's IP address as it would for any request.
+See the [panel update decision](../decisions/0010-atualizar-pela-tela.md) for alternatives considered.
 
-## Pelo terminal
+<a name="pelo-terminal"></a>
 
-```bash
-bash install/update.sh              # vai para a versão publicada mais recente
-bash install/update.sh --to 0.3.0   # ou para uma versão específica
-```
-
-É o mesmo atualizador que a tela aciona. Os problemas mais comuns e o que fazer estão em
-[`install/README.md`](../../install/README.md).
-
-## Quem está na 0.1.0
-
-A 0.1.0 não tem o agente, então a primeira atualização é pelo terminal, como sempre foi. O
-atualizador que roda nessa vez ainda é o da 0.1.0, que não conhece o agente. Por isso, depois
-dela, rode o atualizador **mais uma vez**:
+## Update from the terminal
 
 ```bash
-bash install/update.sh   # 1ª vez: atualiza
-bash install/update.sh   # 2ª vez: nada a atualizar; instala o agente e entrega o segredo dele ao painel
+# Update to the latest published release.
+bash install/update.sh
+
+# Or update to a specific release.
+bash install/update.sh --to 0.3.0
 ```
 
-Na segunda vez o painel reinicia (alguns segundos). Dali em diante, a atualização é pela tela.
+This is the same updater the panel runs. See the [installation guide](../../install/README.md)
+for common problems and recovery steps.
+
+<a name="quem-está-na-010"></a>
+
+## Update from 0.1.0
+
+Release 0.1.0 predates the update agent. The first update runs that release's updater, which does
+not know how to install the agent. Run the updater again afterward:
+
+```bash
+# First run: update Arcanex Voice.
+bash install/update.sh
+
+# Second run: install the agent and pass its secret to the panel.
+bash install/update.sh
+```
+
+The second run restarts the panel for a few seconds. After that, you can update from the panel.

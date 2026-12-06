@@ -4,7 +4,7 @@ import type { ProcessingLocation } from "@deskvoice/voice-engine/types";
 import { useState } from "react";
 import { fill } from "../../../../i18n/locales";
 import { useLocale } from "../../../../i18n/provider";
-import type { VoiceDictionary } from "../../../../i18n/pt-BR/voice";
+import type { VoiceDictionary } from "../../../../i18n/en/voice";
 import { ApiFailure, api, useApi } from "../../../../ui/api";
 import { useErrorText } from "../../../../ui/errors";
 import { formatDateTime } from "../../../../ui/format";

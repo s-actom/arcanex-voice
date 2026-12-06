@@ -67,10 +67,10 @@ const STUCK_CALL_SLACK_SECONDS = 120;
  * são em dólar, a moeda do extrato (`usage_ledger`), como na tela de Custos.
  */
 export const SPEND_CAP_NOTICE = (dialed: string, capCents: number): string =>
-  `Uma ligação para ${dialed} foi recusada porque esta organização chegou ao teto de gasto do mês, de US$ ${(capCents / 100).toFixed(2)}. O gasto do mês é aproximado: inclui custo estimado e não inclui o que não pôde ser medido. Quem administra a instalação pode mudar o teto. Outras recusas pelo mesmo motivo nos próximos 10 minutos aparecem só em Chamadas.`;
+  `A call to ${dialed} was refused because the organization reached its monthly spending limit of US$${(capCents / 100).toFixed(2)}. Monthly spend includes estimates and excludes unmeasured costs. An installation administrator can change the limit. Other refusals for this reason over the next 10 minutes appear only in Calls.`;
 
 const VOICEMAIL_LIMIT_NOTICE = (dialed: string, limit: number): string =>
-  `Uma ligação para ${dialed} recebeu sinal de ocupado porque já havia ${limit} recados sendo gravados ao mesmo tempo, o limite de ligações simultâneas definido em Configurações → Ligações. Outras recusas pelo mesmo motivo nos próximos 10 minutos aparecem só em Chamadas.`;
+  `A call to ${dialed} received a busy signal because ${limit} voicemail messages were already being recorded, the concurrent call limit under Settings → Calls. Other refusals for this reason over the next 10 minutes appear only in Calls.`;
 
 // O teto de uma extensão no Asterisk: o destino que não é número vai no aviso cortado aqui.
 const DIALED_TEXT_MAX = 80;
@@ -82,15 +82,15 @@ const DIALED_TEXT_MAX = 80;
  * com a frase de sempre.
  */
 function dialedTextOf(exten: string): string {
-  if (exten === "s" || exten === "") return "um número que este tronco não informou";
+  if (exten === "s" || exten === "") return "a number the trunk did not report";
   return `“${Array.from(exten).slice(0, DIALED_TEXT_MAX).join("")}”`;
 }
 
 const NOTICE: Record<Refusal, (dialed: string, limit: number) => string> = {
-  no_agent: (dialed) => `Uma ligação para ${dialed} foi recusada porque nenhum agente atende esse número. Escolha o agente do número em Linha telefônica.`,
-  agent_disabled: (dialed) => `Uma ligação para ${dialed} foi recusada porque o agente desse número está desligado. Ligue o agente ou escolha outro em Linha telefônica.`,
+  no_agent: (dialed) => `A call to ${dialed} was refused because no agent is assigned to this number. Assign an agent in Phone line.`,
+  agent_disabled: (dialed) => `A call to ${dialed} was refused because the assigned agent is disabled. Enable the agent or select another in Phone line.`,
   inbound_limit_reached: (dialed, limit) =>
-    `Uma ligação para ${dialed} recebeu sinal de ocupado porque já havia ${limit} ligações recebidas em andamento, o limite definido em Configurações → Ligações. Outras recusas pelo mesmo motivo nos próximos 10 minutos aparecem só em Chamadas.`,
+    `A call to ${dialed} received a busy signal because ${limit} incoming calls were already in progress, the limit under Settings → Calls. Other refusals for this reason over the next 10 minutes appear only in Calls.`,
 };
 
 /**

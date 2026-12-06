@@ -127,14 +127,14 @@ describe("deepgram", () => {
     await sessao.fechar();
   });
 
-  it("resposta fora do esquema vira erro, sem o conteúdo; o erro do serviço chega sem a chave", async () => {
+  it("reports schema errors without payloads and provider errors without keys", async () => {
     const s = await servidorFalso({ aoTexto: (_t, srv) => srv.fechar() });
     const { eventos, sessao } = await abrir(criarDeepgram({ url: s.url, chave: () => CHAVE }));
     s.mandar({ type: "Results", is_final: true, channel: { alternatives: [{ transcript: 42 }] } });
     s.mandar({ type: "Desconhecido", texto: "fala secreta" });
     s.mandar({ type: "Error", variant: "Auth", description: `chave ${CHAVE} recusada` });
     await ate(() => eventos.erros.length === 3);
-    expect(eventos.erros[0]?.message).toMatch(/fora do esquema \(.*channel\.alternatives\.0\.transcript/);
+    expect(eventos.erros[0]?.message).toMatch(/does not match the schema \(.*channel\.alternatives\.0\.transcript/);
     expect(eventos.erros[1]?.message).not.toContain("fala secreta");
     expect(eventos.erros[2]?.message).toBe("deepgram: Auth: chave *** recusada");
     expect(eventos.finais).toEqual([]);
@@ -143,8 +143,8 @@ describe("deepgram", () => {
 
   it("conexão recusada diz o HTTP, e o serviço sem chave não roda", async () => {
     const s = await servidorFalso({ recusar: 401 });
-    await expect(criarDeepgram({ url: s.url, chave: () => CHAVE }).abrir({ idioma: "pt-BR", vocabulario: [] }, "estreita", coletor(), relogioFalso())).rejects.toThrow("deepgram: recusou a conexão (HTTP 401)");
-    expect(criarDeepgram({ chave: () => undefined }).indisponivel()).toBe("chave não entregue (BANCADA_DEEPGRAM_API_KEY)");
+    await expect(criarDeepgram({ url: s.url, chave: () => CHAVE }).abrir({ idioma: "pt-BR", vocabulario: [] }, "estreita", coletor(), relogioFalso())).rejects.toThrow("deepgram: refused the connection (HTTP 401)");
+    expect(criarDeepgram({ chave: () => undefined }).indisponivel()).toBe("API key missing (BANCADA_DEEPGRAM_API_KEY)");
     expect(criarDeepgram({ chave: () => CHAVE }).indisponivel()).toBeNull();
   });
 
@@ -153,7 +153,7 @@ describe("deepgram", () => {
     const { eventos, sessao } = await abrir(criarDeepgram({ url: s.url, chave: () => CHAVE }));
     s.fechar(1011);
     await ate(() => eventos.erros.length === 1);
-    expect(eventos.erros[0]?.message).toBe("deepgram: fechou a conexão no meio (código 1011)");
+    expect(eventos.erros[0]?.message).toBe("deepgram: closed the connection early (code 1011)");
     await sessao.fechar();
   });
 });
@@ -161,7 +161,7 @@ describe("deepgram", () => {
 describe("assemblyai", () => {
   const turno = (transcript: string, fim: boolean, formatado: boolean, words: { text: string }[] = []) => ({ type: "Turn", turn_order: 0, transcript, end_of_turn: fim, turn_is_formatted: formatado, end_of_turn_confidence: 0.5, words, utterance: "" });
 
-  it("abre com o modelo multilíngue, a taxa, o formato e o vocabulário em keyterms_prompt; a chave pura no cabeçalho", async () => {
+  it("opens with the multilingual model, sample rate, encoding, vocabulary and authorization header", async () => {
     const s = await servidorFalso({
       aoTexto: (t, srv) => {
         if (JSON.parse(t).type !== "Terminate") return;
@@ -200,16 +200,16 @@ describe("assemblyai", () => {
     s.mandar({ type: "Turn", transcript: "sem os outros campos" });
     await ate(() => eventos.erros.length === 3);
     expect(eventos.erros.map((e) => e.message)).toEqual([
-      'assemblyai: o serviço aplicou o modelo "universal-streaming-english", e não o pedido',
+      'assemblyai: the service applied model "universal-streaming-english" instead of "universal-streaming-multilingual"',
       "assemblyai: Invalid API key ***",
-      expect.stringMatching(/^assemblyai: resposta fora do esquema/),
+      expect.stringMatching(/^assemblyai: response does not match the schema/),
     ]);
     expect(await sessao.fechar()).toEqual({ custoUsd: null });
   });
 
   it("sem chave não roda; o teto conta o triplo do preço, porque cobra a sessão", () => {
     const servico = criarAssemblyAI({ chave: () => undefined });
-    expect(servico.indisponivel()).toBe("chave não entregue (BANCADA_ASSEMBLYAI_API_KEY)");
+    expect(servico.indisponivel()).toBe("API key missing (BANCADA_ASSEMBLYAI_API_KEY)");
     expect(servico.preco.tetoUsdPorMinuto).toBeCloseTo(3 * servico.preco.usdPorMinuto, 12);
   });
 });
@@ -248,7 +248,7 @@ describe("soniox", () => {
     expect(eventos.erros).toEqual([]);
   });
 
-  it("sem vocabulário não manda contexto; erro do serviço e resposta fora do esquema viram erro", async () => {
+  it("omits empty vocabulary context and reports provider and schema errors", async () => {
     const s = await servidorFalso({ aoTexto: (t, srv) => t === "" && srv.fechar() });
     const { eventos, sessao } = await abrir(criarSoniox({ url: s.url, chave: () => CHAVE }), "larga", []);
     await ate(() => s.textos.length === 1);
@@ -259,7 +259,7 @@ describe("soniox", () => {
     s.mandar({ tokens: [{ text: 1 }] });
     await ate(() => eventos.erros.length === 2);
     expect(eventos.erros[0]?.message).toBe("soniox: unauthenticated: bad key ***");
-    expect(eventos.erros[1]?.message).toMatch(/^soniox: resposta fora do esquema \(tokens\.0/);
+    expect(eventos.erros[1]?.message).toMatch(/^soniox: response does not match the schema \(tokens\.0/);
     await sessao.fechar();
   });
 });
@@ -304,7 +304,7 @@ describe("a chave não sai", () => {
       // A chave também vai no endereço, para que um erro que repita o endereço a mostre.
       const falha = await criar({ url: `ws://127.0.0.1:${porta}/${CHAVE}`, chave: () => CHAVE }).abrir({ idioma: "pt-BR", vocabulario: [] }, "estreita", coletor(), relogioFalso()).catch((e: Error) => e);
       expect(falha).toBeInstanceOf(Error);
-      expect((falha as Error).message).toMatch(new RegExp(`^${id}: erro ao abrir \\(`));
+      expect((falha as Error).message).toMatch(new RegExp(`^${id}: connection failed \\(`));
       visto.push(String(falha), (falha as Error).stack ?? "");
     }
     vi.restoreAllMocks();

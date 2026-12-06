@@ -8,8 +8,8 @@ for v in "" sem-arroba.com a@b "a b@c.com" a@@b.com .a@b.com a..b@c.com a@b..com
 
 for v in voz.empresa.com.br exemplo.com a-b.exemplo.io xn--80ak6aa92e.com; do check "domínio válido: $v" valid_domain "$v"; done
 for v in "" localhost https://voz.com voz.com/painel voz.com:8080 "voz .com" Voz.Empresa.com -a.com a-.com 203.0.113.10 a..com voz.c; do refuse "domínio inválido: '$v'" valid_domain "$v"; done
-contains "domínio com https explica o conserto" "$(valid_domain https://voz.com)" "sem http"
-contains "IP no lugar de domínio explica o conserto" "$(valid_domain 203.0.113.10)" "deixe o domínio vazio"
+contains "domínio com https explica o conserto" "$(valid_domain https://voz.com)" "without http:// or https://"
+contains "IP no lugar de domínio explica o conserto" "$(valid_domain 203.0.113.10)" "leave the domain empty"
 
 for v in "senha-boa-123" "frase com espaco no meio" "0123456789a"; do check "senha válida" valid_password "$v"; done
 for v in "" curta "123456789" "1234567890" " comeca-com-espaco" "termina-com-espaco " "tem	tab-no-meio"; do refuse "senha inválida: '$v'" valid_password "$v"; done

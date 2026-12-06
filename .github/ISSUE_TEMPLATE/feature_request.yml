@@ -1,40 +1,40 @@
-name: Ideia ou pedido
-description: Algo que o DeskVoice deveria fazer
+name: Feature request
+description: Suggest a Arcanex Voice improvement
 labels: ["enhancement"]
 body:
   - type: textarea
     id: problem
     attributes:
-      label: Qual problema isto resolve, e para quem
-      description: Conte a situação real. "Minha clínica perde ligação fora do horário" ajuda mais que "adicionar agendamento".
+      label: What problem would this solve and for whom?
+      description: Describe a real situation. For example, "My clinic misses calls after hours."
     validations:
       required: true
   - type: textarea
     id: proposal
     attributes:
-      label: Como você imagina que funcionaria
-      description: Na tela e na ligação. Não precisa saber como se implementa.
+      label: How would it work?
+      description: Describe what happens in the dashboard or on the call. Implementation details are optional.
     validations:
       required: true
   - type: textarea
     id: today
     attributes:
-      label: Como você resolve hoje
+      label: How do you solve this today?
   - type: dropdown
     id: kind
     attributes:
-      label: Que tipo de peça parece ser
-      description: Ajuda a apontar o ponto de entrada no código. Na dúvida, deixe em branco.
+      label: Which part of Arcanex Voice would this affect?
+      description: This helps maintainers find the relevant code. Leave it blank if you are unsure.
       options:
-        - Ferramenta que o agente usa na chamada
-        - Motor de voz
-        - Rotina depois da chamada
-        - Tela do painel
-        - Instalação e operação
-        - Não sei
+        - Tool the agent uses on a call
+        - Voice engine
+        - Post-call routine
+        - Dashboard screen
+        - Installation and operations
+        - Not sure
   - type: checkboxes
     id: contribute
     attributes:
-      label: Quer implementar?
+      label: Would you like to implement it?
       options:
-        - label: Posso abrir o PR (a skill `deskvoice-contribuir` guia o caminho)
+        - label: I can open a pull request (see the `deskvoice-contribuir` skill)

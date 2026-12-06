@@ -1,196 +1,177 @@
-# Política de segurança
+<a name="política-de-segurança"></a>
 
-## Como relatar uma vulnerabilidade
+# Security policy
 
-**Não abra issue pública para vulnerabilidade.**
+<a name="como-relatar-uma-vulnerabilidade"></a>
 
-Use o relato privado do GitHub:
-[abrir um aviso de segurança](https://github.com/DeskLabs-OpenSource/DeskVoice/security/advisories/new).
-O relato chega só aos mantenedores, e o histórico fica auditável.
+## Reporting a vulnerability
 
-O que esperar:
+**Report vulnerabilities privately. Keep them out of public issues.**
 
-- **Confirmação de recebimento** em até 7 dias.
-- **Avaliação e resposta** em até 30 dias, com plano de correção quando a falha for confirmada.
-- **Crédito** no aviso publicado, se você quiser.
+[Open a private GitHub security advisory](https://github.com/s-actom/arcanex-voice/security/advisories/new).
+Only the maintainers receive the report, and GitHub keeps a record of the exchange.
 
-Ajuda muito se o relato trouxer: a versão ou o commit, os passos para reproduzir e o que um
-atacante consegue fazer. Não inclua dados reais de terceiros, como números de telefone ou
-transcrições.
+- **Acknowledgment** within 7 days.
+- **Assessment and response** within 30 days, with a remediation plan if the maintainers confirm the issue.
+- **Credit** in the published advisory if you want it.
 
-## Versões suportadas
+Include the version or commit, steps to reproduce, and the impact. Leave out real third-party
+personal data such as phone numbers and transcripts.
 
-Correções de segurança saem para a versão mais recente publicada. Mantenha a sua instalação
-atualizada.
+<a name="versões-suportadas"></a>
 
-| Versão | Recebe correção |
+## Supported versions
+
+Security fixes ship for the latest published release. Keep your installation up to date.
+
+| Version | Receives fixes |
 |---|---|
-| A mais recente publicada | Sim |
-| Anteriores | Não |
+| Latest published release | Yes |
+| Earlier releases | No |
 
-## Escopo
+<a name="escopo"></a>
 
-Interessam em especial relatos sobre:
+## Scope
 
-- **Vazamento entre organizações:** dado de uma organização lido ou alterado por outra,
-  contornando a camada de isolamento.
-- **Autenticação e sessão do painel:** entrar sem credencial, elevar papel, reutilizar sessão.
-- **Segredos:** senha de tronco, chave de IA ou chave de cifra expostas em resposta de API, log,
-  evento ou backup.
-- **Controle da telefonia:** qualquer forma de originar, transferir ou escutar chamada sem
-  permissão, ou de alcançar a interface de controle do Asterisk de fora.
-- **Ligações de saída:** originar chamada com a política desligada, ou contornar teto, janela
-  de horário ou lista de não ligar.
-- **Aprovação humana:** fazer o agente executar o que dependia de aprovação sem que alguém
-  tenha aprovado.
-- **Webhooks:** fazer a ferramenta de webhook alcançar endereço interno ou não cadastrado.
-- **Instalador e atualização:** execução de comando ou escrita de arquivo fora do previsto.
+The project is especially interested in reports about:
 
-Fora do escopo do projeto: configuração do servidor de quem hospeda (firewall, sistema
-operacional, acesso SSH) e falhas dos provedores de IA ou de telefonia. Melhorias no instalador
-que tornem o padrão mais seguro são bem-vindas como issue comum.
+- **Cross-organization data exposure.** One organization reads or changes another's data outside
+  the isolation layer.
+- **Panel authentication and sessions.** Sign-in without credentials, privilege escalation, or
+  improper session reuse.
+- **Secrets.** A trunk password, AI key, or encryption key appears in an API response, log, event,
+  or backup.
+- **Telephony control.** Unauthorized call origination, transfer, or listening, or external
+  exposure of the Asterisk control interface.
+- **Outbound calls.** Calls proceed while the policy is disabled or bypass caps, permitted hours,
+  or the do-not-call list.
+- **Human approval.** An agent takes an action before its required approval is granted.
+- **Webhooks.** The webhook tool can reach an internal or unregistered address.
+- **Installer and updater.** Commands run or files are written outside their intended scope.
 
-## A porta de controle do Asterisk nunca é publicada
+The host's firewall, operating system, and SSH configuration are outside the project's scope, as
+are vulnerabilities in AI or telephony providers. Use a standard issue for installer improvements
+that make the defaults safer.
 
-O DeskVoice comanda o Asterisk pela interface ARI. Quem alcança essa interface controla as
-chamadas da instalação. Por isso:
+<a name="a-porta-de-controle-do-asterisk-nunca-é-publicada"></a>
 
-- **A porta do ARI só existe na rede interna do Docker.** A instalação padrão não a publica, e
-  nenhum guia do projeto pede que você a publique.
-- O mesmo vale para a porta do AudioSocket e para o Postgres.
-- Para fora, a instalação expõe o painel (80 e 443), a sinalização SIP e a faixa de áudio RTP.
-  Nada mais.
+## Asterisk control interface
 
-Se você alterar os arquivos de implantação, não acrescente publicação de porta para o ARI. Se
-encontrar uma instalação padrão em que ele esteja acessível de fora, isso é uma vulnerabilidade:
-relate.
+Arcanex Voice uses ARI to control Asterisk calls. Access to ARI gives access to call control.
 
-## Limites conhecidos desta fundação
+- The default installation keeps ARI on the **internal Docker network**. Keep it internal when
+  changing deployment files.
+- Keep AudioSocket and Postgres on the internal network as well.
+- The installation exposes the panel on ports 80 and 443, SIP signaling, and the RTP audio range.
 
-Preferimos dizer o que ainda não está fechado a deixar alguém descobrir em produção.
+Report external access to ARI in a default installation as a vulnerability.
 
-- **Troca de organização por injeção de SQL.** O isolamento entre organizações é feito no banco
-  (RLS) a partir de um valor que a própria conexão define. Se um dia existir uma falha de injeção
-  de SQL numa consulta, quem a explorar e souber o identificador de outra organização consegue
-  trocar de organização. Hoje as consultas são parametrizadas e uma cerca reprova SQL fora de
-  `packages/core`. Fechar de vez pede outro desenho, e é uma frente aberta no roadmap.
-- **Limite de tentativas de login em memória.** Vale por processo do painel. Reiniciar o painel
-  zera a contagem.
-- **Trancar alguém fora pede muitos endereços, ou o mesmo endereço que ele.** O bloqueio conta
-  pelo par e-mail + endereço (5 falhas em 15 minutos): quem erra a senha de alguém tranca só o
-  próprio endereço, e o dono entra de outro lugar. Dois casos ainda trancam o dono. Com muitos
-  endereços, 50 falhas na mesma hora contra um e-mail recusam esse e-mail de qualquer lugar até
-  a mais antiga sair da janela de uma hora; cada endereço dá no máximo 20 falhas por hora a um
-  e-mail, então isso pede pelo menos 3 endereços errando a hora inteira (em IPv6, "endereço"
-  é o bloco /64: endereços do mesmo /64 contam como um só). E quando todo mundo
-  chega com o mesmo endereço (túnel SSH, que é o padrão sem domínio, ou um proxy que não repassa
-  o endereço de quem chamou), o par vira "e-mail" de novo: 5 falhas bloqueiam aquele e-mail para
-  todos por 15 minutos, e 20 falhas em quaisquer contas bloqueiam a entrada de todos. A saída de
-  emergência é `bash install/reset-password.sh`, de dentro da VPS. Os números e o porquê estão
-  em [`0009`](docs/decisions/0009-autenticacao.md).
-- **A cerca de SQL não lê o conteúdo das consultas.** Ela barra conexão direta com o Postgres e
-  uso não listado de `withSystem`. Uma consulta errada dentro de `withOrg` ainda é barrada pelo
-  banco (RLS), não pela cerca.
-- **O CI instala de verdade só o caminho mais simples.** O job `install` constrói as imagens e
-  sobe a instalação no runner, sem domínio, e confere uma passada do agente de atualização e o
-  que a entrada única deixa passar. Atualização entre versões, volta, backup e restauração
-  seguem rodando contra um Docker simulado: uma falha deles que só aparece com Docker real
-  (permissão de arquivo entre contêineres, por exemplo) passa pelo CI. Nenhuma atualização
-  pela tela rodou de ponta a ponta numa instalação real.
-- **Tarefa atrasada pode rodar duas vezes.** A recuperação de tarefa presa mede a idade pelo
-  horário agendado, não pelo horário em que foi pega. As rotinas da fundação são seguras de
-  repetir; rotina nova precisa ser também.
-- **O que o segredo do agente de atualização protege, e o que não.** A rota por onde o agente do
-  servidor fala com o painel só responde a quem traz o segredo gerado pelo instalador, e não é
-  alcançável pela internet: o agente chama de dentro do contêiner do painel. O segredo fica em
-  `deploy/.env` e o Compose o entrega só ao painel; os processos de voz e de rotinas não o
-  recebem. Ele protege contra outro processo da rede interna do Docker (um contêiner do operador
-  ligado a ela, ou um processo de voz ou de rotinas comprometido) se passando pelo agente. O pior que alguém com o segredo consegue é anunciar uma
-  versão falsa, marcar um pedido como concluído ou fazer um pedido pendente ser lido; ele não
-  ganha execução no servidor, porque a rota só devolve um booleano. O segredo **não** protege
-  contra quem tem acesso ao servidor: essa pessoa lê `deploy/.env` e já pode rodar o
-  atualizador. E quem tem conta de dono ou administrador no painel, com a senha, consegue tirar
-  o sistema do ar por alguns minutos pedindo uma atualização: é o recurso funcionando.
-- **O WhatsApp por QR Code usa um cliente não oficial.** O número conectado em Configurações é
-  mantido pelo [WAHA](https://github.com/devlikeapro/waha), que fala com o WhatsApp como um
-  aparelho conectado, e não pela API oficial da Meta. O WhatsApp pode restringir ou bloquear o
-  número, sem aviso; use um número dedicado. O pareamento (a credencial do aparelho) fica no
-  volume `waha-sessions` da VPS, sem cifra própria: quem tem acesso ao servidor ou a esse volume
-  envia e lê como o número. Ele não entra no backup, e continua no disco depois que o serviço
-  é removido pela tela (o painel tenta desfazer o pareamento antes; confira no telefone, em
-  Dispositivos conectados). O serviço só existe na instalação que o pediu (Configurações →
-  WhatsApp); quem o baixa, sobe e remove é o agente do servidor, que recebe do painel só um sim
-  ou não. O contêiner do WAHA roda como o usuário padrão da imagem (root dentro do contêiner),
-  só na rede interna, sem porta publicada, com o painel e a documentação da API dele desligados. A imagem é de terceiros, fixada por resumo: uma
-  falha de segurança nela chega à instalação até a versão ser trocada aqui.
-- **O que a chave do WAHA protege, e o que não.** A chave (`WAHA_API_KEY`, em `deploy/.env`) é
-  gerada pelo instalador e entregue a painel, voz e rotinas, os três processos que falam com o
-  WAHA; o contêiner do WAHA guarda só o hash dela. Ela protege o número contra outro contêiner
-  ligado à rede interna do Docker. **Não** separa os três processos entre si: um processo de
-  painel, de voz ou de rotinas comprometido usa a chave para enviar mensagem a qualquer número
-  pelo WhatsApp conectado (as regras de destino, a confirmação humana e o teto por ligação são
-  da ferramenta, não do WAHA), para ler o QR Code de uma conexão em andamento, para parar ou
-  desfazer a conexão e, como o WAHA atende a instalação inteira, para agir na sessão de qualquer
-  organização dela. O WAHA não entrega as mensagens recebidas a ninguém nesta versão (nenhum
-  webhook, e estados, grupos, canais e difusão são ignorados), mas quem tem a chave pode pedir a
-  ele o que a API oferece. O endereço do WAHA é fixo no código: nenhuma configuração do operador
-  faz o DeskVoice mandar a chave para outro lugar. A chave não protege contra quem tem acesso ao
-  servidor.
-- **A queda do WhatsApp só é percebida com a tela aberta.** Nesta versão o WAHA não avisa o
-  painel. Uma sessão que caiu aparece na próxima visita a Configurações; até lá, cada envio falha
-  com o motivo na linha do tempo da chamada, e o aviso por WhatsApp para a equipe fica marcado
-  como falho, sem alerta no painel.
-- **O que o segundo sim ou não do agente permite.** A rota do agente responde dois booleanos:
-  há atualização pedida, e esta instalação quer o serviço de WhatsApp. Quem tem conta de dono ou
-  administrador no painel, ou quem consegue escrever no banco do painel, consegue fazer o
-  servidor baixar e subir o WAHA (a imagem é a que o kit da instalação fixa, nunca uma vinda do
-  painel), gastando cerca de 3,2 GB de disco e 323 MiB de memória (medidos na 0.3.0), ou tirar o serviço do ar. Não
-  consegue escolher imagem, comando ou endereço, nem apagar o pareamento do número. Também não
-  consegue encher o disco: o agente confere o espaço antes de baixar (5 GB livres) e, sem ele,
-  não baixa. Pouca memória não bloqueia, só avisa: numa VPS pequena o serviço pode disputar
-  memória com o resto, até o teto de 1280 MB. A regra para qualquer campo novo nessa resposta
-  está no registro `0010`.
-- **A ligação pelo WhatsApp usa um cliente não oficial.** O número conectado em Configurações →
-  Ligação pelo WhatsApp fica no [WaCalls](https://github.com/JotaDev66/WaCalls), que entra como
-  mais um aparelho vinculado e implementa a chamada do WhatsApp por engenharia reversa, sem a API
-  oficial da Meta. Os termos do WhatsApp proíbem acesso automatizado e preveem suspender a conta:
-  o número pode ser bloqueado, sem aviso, e se for o mesmo do WhatsApp por QR Code, mensagens e
-  ligações param juntas. Use um número dedicado. A imagem é a do canal `develop` dos autores,
-  fixada por resumo; não há versão publicada, e uma falha de segurança nela chega à instalação até
-  o resumo ser trocado aqui. O pareamento fica no volume `wacalls-data`, sem cifra própria: quem
-  tem acesso ao servidor ou a esse volume age como o aparelho. Ele não entra no backup e fica no
-  disco depois que o serviço é removido (o painel tenta desfazer a sessão antes; confira no
-  telefone, em Dispositivos conectados). Nesta versão nenhuma ligação é atendida: o serviço só
-  conecta o número.
-- **O que o token do WaCalls protege, e o que não.** O token (`WACALLS_API_TOKEN`) e o usuário e a
-  senha do administrador do WaCalls são gerados pelo instalador em `deploy/.env` e nunca
-  mostrados. O token chega só ao processo de voz e ao contêiner do WaCalls; o painel pede ao
-  processo de voz e nunca o recebe. Ele vai sempre no cabeçalho, nunca no endereço (o WaCalls
-  também aceita `?access_token=`, e o DeskVoice não usa essa forma). O contêiner não publica porta
-  nenhuma, nem TCP nem UDP. O token protege o número contra outro contêiner na rede interna; **não**
-  protege contra um processo de voz comprometido, que com ele vê o QR Code de uma conexão em
-  andamento, desfaz a conexão de qualquer organização da instalação e, quando o atendimento
-  existir, atende ou origina ligações. Também não protege contra quem tem acesso ao servidor.
-  O terceiro sim ou não da rota do agente (`whatsappCalls`) segue a mesma regra do segundo: o pior
-  que o painel consegue é fazer o servidor baixar e subir o WaCalls que o kit fixou (o agente
-  confere 1,2 GB livres antes), ou tirá-lo do ar.
-- **Mensagem enviada sem conferir o endereço do número.** Antes de enviar pelo número conectado,
-  o DeskVoice pergunta ao WhatsApp o endereço certo do destino. Se o WAHA recusar essa consulta
-  em si, a mensagem sai para o número como ele é, e a ressalva fica registrada (na linha do tempo
-  da chamada, ou no aviso). No Brasil isso pode significar mensagem que não chega, quando o
-  WhatsApp guarda o número sem o nono dígito.
-- **A atualização pela tela confia no repositório.** O servidor atualiza para a maior tag
-  publicada no repositório de onde foi clonado e baixa as imagens dessa versão. Quem controla o
-  repositório ou o registro de imagens controla o que a instalação passa a rodar, como já era
-  na atualização pelo terminal. As tags não têm assinatura conferida.
-- **Motor de voz caído não fala.** Quem está na linha ouve um sinal de aviso e é transferido ou
-  desligado. Uma mensagem gravada é melhor e ainda não existe.
-- **Nada foi provado com operadora real.** A conversa inteira roda em simulação e a configuração
-  carrega num Asterisk de verdade, mas nenhuma ligação por tronco SIP foi feita. Veja a tabela
-  "O que ele faz hoje" no [README](README.md).
+<a name="limites-conhecidos-desta-fundação"></a>
 
-## Responsabilidade de quem hospeda
+## Known foundation limitations
 
-Cada instalação é operada por quem a instalou. Atualizar o sistema, restringir o acesso SSH,
-guardar backup fora da máquina e proteger as contas dos provedores é responsabilidade do
-operador.
+- **Organization isolation in the database.** Row-level security uses an organization value set
+  by the database connection. A SQL injection flaw could undermine that isolation. Queries use
+  parameters, and a repository check restricts SQL outside `packages/core`. Additional isolation
+  work is on the roadmap.
+- **In-memory sign-in rate limiting.** Each panel process keeps its own count. Restarting it
+  resets the count.
+- **Sign-in rate limiting can affect legitimate users.** The limiter allows 5 failed attempts
+  per email and source in 15 minutes. A lockout at that threshold only affects that source,
+  so the account holder can sign in elsewhere. The account-wide limit is 50 failures in a
+  rolling hour and blocks sign-in from all sources until the oldest failure ages out. The
+  limit for one source is 20 failures per email per hour, so that threshold needs failures
+  across at least three sources. Addresses in the same IPv6 `/64` count as one source.
+  A default SSH tunnel or a proxy that omits the client address puts everyone on one source.
+  In that case, 5 failures block the account for everyone for 15 minutes, and 20 failures
+  across accounts block everyone on that source. The recovery command on the VPS is
+  `bash install/reset-password.sh`. See the [authentication decision](docs/decisions/0009-autenticacao.md).
+- **Coverage of the SQL repository check.** The check prevents direct Postgres connections and
+  unlisted uses of `withSystem`. Database row-level security handles organization isolation
+  within `withOrg`.
+- **CI exercises the simplest real install.** The `install` job builds images, starts an
+  installation without a domain, and checks one update-agent run and the single entry point.
+  Tests for updates between versions, rollback, backup, and restore use simulated Docker. They may
+  miss failures specific to real Docker, such as file permissions between containers. This
+  foundation record had no end-to-end proof of a panel update on a real installation.
+- **An overdue task can run twice.** Recovery uses the scheduled time to identify stuck tasks.
+  The foundation routines can run safely more than once. Keep new routines safe to retry.
+- **Update agent authentication.** The installer generates a secret for the update agent's
+  internal panel route and stores it in `deploy/.env`. Compose supplies it only to the panel.
+  The agent calls the route from inside the panel container. The secret authenticates agent
+  requests from within the Docker network. A caller with the secret can report a false version,
+  mark a request complete, or cause a pending request to be read. The route returns a Boolean and
+  cannot execute commands on the host. Anyone with host access can already read `deploy/.env`
+  and run the updater. An owner or administrator with their panel password can request an update,
+  which can take the installation offline for a few minutes.
+- **WhatsApp QR-code pairing uses an unofficial client.** [WAHA](https://github.com/devlikeapro/waha)
+  maintains the number paired in Settings as a linked device outside Meta's official API.
+  WhatsApp may restrict or block the number without notice. Use a dedicated number. The linked
+  device credential lives in the VPS's `waha-sessions` volume without separate encryption.
+  Access to the VPS or the volume grants access to the paired device. The volume is outside the
+  backup and stays on disk if the panel removes the service. The panel attempts to unlink it
+  first. Check **Linked devices** on the phone. The update agent installs or removes WAHA only
+  when requested in **Settings → WhatsApp**. The container runs as the image's default user
+  (root inside the container), on the internal network, with its own panel and API documentation
+  disabled. The third-party image is pinned by digest. A fix in the image reaches installations
+  when the project updates that digest.
+- **WAHA API key scope.** The installer generates `WAHA_API_KEY` in `deploy/.env`. The panel,
+  voice process, and routines receive the key. WAHA stores only its hash. The key authenticates
+  requests from the Docker network. The three processes share access, so a compromised process
+  can act on the installation-wide WhatsApp session. The Arcanex Voice tool enforces destination
+  rules, human confirmation, and per-call limits. WAHA does not enforce those tool rules. The API
+  also provides access to active pairing QR codes and session controls. This version does not
+  deliver incoming messages to Arcanex Voice. It has no webhook and ignores status updates, groups,
+  channels, and broadcasts. The address is fixed in code, so operators cannot redirect key
+  delivery through configuration. The key provides no protection from someone with host access.
+- **The panel detects a disconnected WhatsApp session when an operator visits Settings.** WAHA
+  does not send a disconnect notification in this version. Until the next status check, each
+  failed send records the reason on its call timeline. A team alert sent over WhatsApp is marked
+  failed without a panel alert.
+- **The update agent can enable WAHA.** In this foundation stage, the route returns separate
+  Boolean flags for a requested update and the WhatsApp service. An installation owner,
+  administrator, or anyone who can write to the panel database can request that the server start
+  or stop WAHA. The installer chooses the image. WAHA used about 3.2 GB of disk and 323 MiB of
+  memory in upstream release 0.3.0. The request cannot change the image, command, or address, or delete
+  the number's pairing. The agent requires 5 GB of free disk before downloading. It warns on low
+  memory and allows the container up to 1280 MB. See the [update agent decision](docs/decisions/0010-atualizar-pela-tela.md)
+  for the rules on adding response fields.
+- **WhatsApp calling uses an unofficial client.** [WaCalls](https://github.com/JotaDev66/WaCalls)
+  pairs the number in **Settings → WhatsApp calls** as a linked device. It implements WhatsApp
+  calling through reverse engineering, outside Meta's official API. WhatsApp's terms prohibit
+  automated access and provide for account suspension. A number can be blocked without notice,
+  and calls and messages both stop if they use the same number. Use a dedicated number. The optional service builds locally from [pinned vendored source](deploy/wacalls/README.md).
+  Source fixes reach installations when the project updates that source and rebuilds the service.
+  The `wacalls-data` volume holds the pairing without separate encryption. Access to the VPS or
+  volume grants access to the linked device. The volume is outside the backup and remains after
+  service removal. The panel attempts to unlink first. Check **Linked devices** on the phone.
+  This foundation stage covered pairing only.
+- **WaCalls token scope.** The installer generates `WACALLS_API_TOKEN` and the WaCalls administrator
+  username and password in `deploy/.env`. It does not display them. Only the voice process and
+  WaCalls container receive the token. The panel sends requests through the voice process. Arcanex Voice
+  sends the token in a header. WaCalls supports `?access_token=`, which Arcanex Voice leaves unused.
+  The container publishes neither TCP nor UDP ports. The token authenticates requests from the
+  internal network. A compromised voice process can use the pairing QR and session operations
+  across the installation and, once call handling is available, access call operations. The
+  token provides no protection from someone with host access. The update agent's third Boolean,
+  `whatsappCalls`, can start or stop the version of WaCalls pinned by the installation kit. The
+  agent checks for 1.2 GB of free disk before preparing the local build.
+- **WhatsApp destination lookup failures.** Before sending through a paired number, Arcanex Voice asks
+  WhatsApp for the destination address. If WAHA rejects the lookup itself, Arcanex Voice sends to the
+  number as supplied and records the fallback on the timeline or notification. In Brazil, a
+  message may fail to arrive when WhatsApp stores the number without its ninth digit.
+- **Panel updates trust the repository.** The host updates to the highest published tag from its
+  source repository and pulls that release's images. The repository and registry determine the
+  installed code, as they do for a terminal update. The updater does not verify tag signatures.
+- **Voice engine outages.** If the engine drops, the caller hears a tone and Arcanex Voice transfers
+  or ends the call. A recorded fallback message remains open work.
+- **Real carrier calls.** This foundation record covers simulated calls and configuration loaded
+  by a real Asterisk instance. See the [README evidence table](README.md#what-it-does-today) for
+  current proof by capability.
+
+<a name="responsabilidade-de-quem-hospeda"></a>
+
+## Hosting responsibilities
+
+The person or team running an installation updates its operating system, restricts SSH access,
+keeps off-host backups, and protects provider accounts.

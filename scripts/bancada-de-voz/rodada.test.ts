@@ -110,8 +110,8 @@ describe("o teto dos externos", () => {
     expect(m.medidos).toHaveLength(2);
     expect(orcamento.gasto).toBe(6);
     expect(orcamento.gasto).toBeLessThanOrEqual(orcamento.tetoUsd);
-    expect(m.saida).toContain("- sessao, linha estreita, vocabulário com: parou no teto (US$ 6.0000 gastos) antes do caso 3 de 10");
-    expect(m.saida).toContain("\nGasto: US$ 6.0000 de US$ 7.");
+    expect(m.saida).toContain("- sessao, line estreita, with vocabulary: stopped at the budget cap (US$ 6.0000 spent) before case 3 of 10");
+    expect(m.saida).toContain("\nSpend: US$ 6.0000 of US$ 7.");
   });
 
   it("a estimativa usa o tetoUsdPorMinuto quando existe, e o usdPorMinuto quando não", () => {
@@ -126,7 +126,7 @@ describe("o teto dos externos", () => {
     const orcamento = await rodada(["--teto-usd", "9", ...UMA_LINHA], m.pecas);
     expect(m.medidos).toEqual(["a", "a", "a", "b"]);
     expect(orcamento.gasto).toBe(8);
-    expect(m.saida).toContain("- b, linha estreita, vocabulário com: parou no teto (US$ 8.0000 gastos) antes do caso 2 de 3");
+    expect(m.saida).toContain("- b, line estreita, with vocabulary: stopped at the budget cap (US$ 8.0000 spent) before case 2 of 3");
   });
 
   it("teto zero: o que custa não roda, o que não custa roda", async () => {
@@ -147,18 +147,18 @@ describe("o gasto por serviço", () => {
     expect(orcamento.porServico()).toEqual([["deepgram-falso", 0.5], ["soniox-falso", 1]]);
     expect(m.saida).toContain("- deepgram-falso: US$ 0.5000");
     expect(m.saida).toContain("- soniox-falso: US$ 1.0000");
-    expect(m.saida).toContain("\nGasto: US$ 1.5000 de US$ 10.");
+    expect(m.saida).toContain("\nSpend: US$ 1.5000 of US$ 10.");
   });
 });
 
 describe("o serviço sem chave", () => {
   it("não roda, e o motivo vai para o 'Não medido'", async () => {
     const comChave = falso("com", { usdPorMinuto: 0.1 });
-    const semChave = falso("sem", { usdPorMinuto: 0.1 }, "chave não entregue (BANCADA_SEM_API_KEY)");
+    const semChave = falso("sem", { usdPorMinuto: 0.1 }, "API key missing (BANCADA_SEM_API_KEY)");
     const m = montar([comChave, semChave], { itens: 2 });
     await rodada(["--teto-usd", "10", ...UMA_LINHA], m.pecas);
     expect(m.medidos).toEqual(["com", "com"]);
-    expect(m.saida).toContain("- sem: chave não entregue (BANCADA_SEM_API_KEY)");
+    expect(m.saida).toContain("- sem: API key missing (BANCADA_SEM_API_KEY)");
   });
 
   it("os três externos de verdade, sem as variáveis, não rodam, e nem o áudio é gerado", async () => {
@@ -167,9 +167,9 @@ describe("o serviço sem chave", () => {
     await rodada(["--teto-usd", "10", ...UMA_LINHA], m.pecas);
     expect(m.medidos).toEqual([]);
     expect(m.montou()).toBe(false);
-    expect(m.saida).toContain("- deepgram: chave não entregue (BANCADA_DEEPGRAM_API_KEY)");
-    expect(m.saida).toContain("- assemblyai: chave não entregue (BANCADA_ASSEMBLYAI_API_KEY)");
-    expect(m.saida).toContain("- soniox: chave não entregue (BANCADA_SONIOX_API_KEY)");
+    expect(m.saida).toContain("- deepgram: API key missing (BANCADA_DEEPGRAM_API_KEY)");
+    expect(m.saida).toContain("- assemblyai: API key missing (BANCADA_ASSEMBLYAI_API_KEY)");
+    expect(m.saida).toContain("- soniox: API key missing (BANCADA_SONIOX_API_KEY)");
   });
 });
 
@@ -186,8 +186,8 @@ describe("o filtro", () => {
     expect(recebidos[1]?.ids).toEqual(recebidos[0]?.ids);
     expect(recebidos[1]?.vocabulario).toEqual(recebidos[0]?.vocabulario);
     const tudo = m.saida.join("\n");
-    expect(tudo).toMatch(/Conjunto do filtro: \d+ itens \(leitura \d+, dos quais \d+ "nenhum"; fundo \d+; terminou \d+\)/);
-    expect(tudo).toMatch(/Termo esperado entre as opções da leitura: (\d+) de \1\./);
+    expect(tudo).toMatch(/Filter dataset: \d+ items \(reading \d+, including \d+ "nenhum"\. Background \d+\. End of turn \d+\)/);
+    expect(tudo).toMatch(/Expected term among reading choices: (\d+) of \1\./);
   });
 
   it("o serviço que custou mais que o reservado para a rodada, e o 'Não medido' diz quanto passou", async () => {
@@ -197,7 +197,7 @@ describe("o filtro", () => {
     const orcamento = await rodada(["--teto-usd", "10", ...UMA_LINHA], m.pecas);
     expect(m.medidos).toEqual(["a"]);
     expect(orcamento.excesso).toBeGreaterThan(0.9);
-    expect(m.saida.join("\n")).toContain(`a, linha estreita, vocabulário com: parou porque o custo real passou do pior caso reservado em US$ ${orcamento.excesso.toFixed(8)}`);
+    expect(m.saida.join("\n")).toContain(`a, line estreita, with vocabulary: stopped because actual cost exceeded the worst-case reservation by US$ ${orcamento.excesso.toFixed(8)}`);
   });
 });
 
@@ -215,7 +215,7 @@ describe("a saída da rodada não contém chave", () => {
     expect(m.medidos).toContain("assemblyai");
     expect(m.medidos).toContain("soniox");
     const tudo = m.saida.join("\n");
-    expect(tudo).toContain("## Transcrição");
+    expect(tudo).toContain("## Transcription");
     expect(tudo).toContain("- deepgram: US$");
     expect(tudo).toContain("Jev: erro com ***");
     expect(tudo).toContain("rótulo ***");
@@ -229,7 +229,7 @@ describe("a saída da rodada não contém chave", () => {
 
   it("a rodada sem --teto-usd não começa", async () => {
     const m = montar([falso("a", { usdPorMinuto: 0 })]);
-    await expect(rodada([], m.pecas)).rejects.toThrow("--teto-usd é obrigatório");
+    await expect(rodada([], m.pecas)).rejects.toThrow("--teto-usd is required");
     expect(m.medidos).toEqual([]);
   });
 });

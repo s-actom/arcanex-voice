@@ -1,19 +1,19 @@
 #!/usr/bin/env bash
-# Backup: dump do banco + os três arquivos de ambiente + arquivos gerados do Asterisk, numa pasta por backup.
+# Back up the database, the three environment files, and generated Asterisk configuration.
 #
-#   bash install/backup.sh            faz o backup e mantém os 14 mais recentes
-#   bash install/backup.sh --keep 30  muda a rotação (ou DESKVOICE_BACKUP_KEEP=30)
+#   bash install/backup.sh            create a backup and keep the latest 14
+#   bash install/backup.sh --keep 30  change retention (or use DESKVOICE_BACKUP_KEEP=30)
 #
-# Só diz "concluído" depois de RESTAURAR o dump num banco de rascunho e contar as linhas
-# de cada tabela. Essas contagens vão para o manifesto, e é contra elas que o restore.sh
-# confere. Backup que ninguém consegue abrir não é backup.
+# The backup restores the dump into a temporary database and saves the row counts of each
+# table in the manifest. The restore script checks the new counts against the manifest.
 #
-# O pareamento do WhatsApp por QR Code (volume waha-sessions) e o da ligação pelo WhatsApp (volume
-# wacalls-data) NÃO entram no backup: são a credencial viva de um aparelho conectado, e uma cópia
-# antiga dela não volta a valer. Depois de restaurar em outro servidor, a tela pede para ler o QR
-# Code de novo.
+# The waha-sessions and wacalls-data volumes are not backed up. They contain live WhatsApp
+# pairing credentials. After restoring to a new server, pair again by scanning a QR code
+# in the dashboard.
 #
-# Agendar todo dia às 3h:  crontab -e  →  0 3 * * * cd /caminho/DeskVoice && bash install/backup.sh
+# To schedule a daily backup at 03:00, run crontab -e and add:
+#   0 3 * * * cd /path/to/arcanex-voice && bash install/backup.sh
+#
 source "$(dirname "${BASH_SOURCE[0]}")/_common.sh"
 
 keep="${DESKVOICE_BACKUP_KEEP:-14}"
@@ -21,25 +21,25 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --keep) keep="${2:-}"; shift 2 ;;
     -h|--help) sed -n '2,16p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
-    *) die "Não conheço a opção $1." "Use --keep <quantidade> ou nenhuma opção." ;;
+    *) die "Unknown option: $1." "Use --keep <count> or run without options." ;;
   esac
 done
-case "$keep" in ''|*[!0-9]*|0) die "A rotação precisa ser um número a partir de 1 (recebi: '$keep')." "Exemplo: bash install/backup.sh --keep 14" ;; esac
+case "$keep" in ''|*[!0-9]*|0) die "The retention count must be at least 1 (received '$keep')." "Example: bash install/backup.sh --keep 14" ;; esac
 require_install
 
 # O backup tem o banco inteiro e os arquivos de ambiente: só o dono lê.
 umask 077
 mkdir -p "$BACKUP_DIR"
-chmod 700 "$BACKUP_DIR" 2>/dev/null || warn "Não consegui fechar a pasta $BACKUP_DIR só para você; os arquivos dentro dela saem protegidos mesmo assim."
+chmod 700 "$BACKUP_DIR" 2>/dev/null || warn "Could not restrict access to $BACKUP_DIR. The backup files themselves still have restricted permissions."
 
 # ── Trava: dois backups ao mesmo tempo disputariam o banco de rascunho ──
 lock="$BACKUP_DIR/.lock"
 if ! mkdir "$lock" 2>/dev/null; then
   other="$(cat "$lock/pid" 2>/dev/null || true)"
   if [ -n "$other" ] && kill -0 "$other" 2>/dev/null; then
-    die "Já existe um backup rodando (processo $other)." "Espere ele terminar e rode de novo."
+    die "A backup is already running (process $other)." "Wait for it to finish and try again."
   fi
-  warn "Achei a trava de um backup que não terminou (processo ${other:-desconhecido} não existe mais). Assumindo a trava."
+  warn "Found a stale backup lock (process ${other:-unknown} has exited). Taking over the lock."
 fi
 echo $$ > "$lock/pid"
 
@@ -60,24 +60,24 @@ trap cleanup EXIT
 
 mkdir "$partial"
 
-step "Copiando o banco"
+step "Copying the database"
 if ! dc exec -T postgres pg_dump -U "$DB_USER" -d "$DB_NAME" -Fc --no-owner > "$partial/db.dump"; then
-  die "O dump do banco falhou no meio; apaguei o arquivo incompleto." "Confira se o banco está no ar (bash install/healthcheck.sh) e se há espaço em disco (df -h)."
+  die "The database dump failed. Removed the partial file." "Check the database with bash install/healthcheck.sh and free disk space with df -h."
 fi
-[ -s "$partial/db.dump" ] || die "O dump do banco saiu vazio; apaguei o arquivo." "Confira se o banco está no ar: bash install/healthcheck.sh"
-ok "dump gravado ($(du -h "$partial/db.dump" | awk '{print $1}'))"
+[ -s "$partial/db.dump" ] || die "The database dump was empty and has been removed." "Check the database with bash install/healthcheck.sh."
+ok "Database dump saved ($(du -h "$partial/db.dump" | awk '{print $1}'))"
 
-step "Conferindo se o backup abre"
+step "Verifying the backup restores"
 dc exec -T postgres createdb -U "$DB_USER" "$scratch" \
-  || die "Não consegui criar o banco de rascunho para conferir o backup." "Confira o espaço em disco (df -h) e rode de novo."
+  || die "Could not create the temporary database to verify the backup." "Check free space with df -h and try again."
 if ! dc exec -T postgres pg_restore -U "$DB_USER" -d "$scratch" --no-owner --exit-on-error < "$partial/db.dump" >/dev/null; then
-  die "O dump foi gravado mas não restaura: está corrompido. Apaguei para ninguém confiar nele." "Rode o backup de novo. Se repetir, rode bash install/diagnose.sh e peça ajuda."
+  die "The database dump could not be restored. Removed the unusable backup." "Run the backup again. If it fails again, run bash install/diagnose.sh and share the report when asking for help."
 fi
-counts="$(table_counts "$scratch")" || die "Não consegui contar as linhas do backup restaurado." "Rode o backup de novo."
-[ -n "$counts" ] || die "O backup restaurou sem nenhuma tabela: o banco de origem está vazio ou o dump está errado." "Confira se a instalação terminou (bash install/healthcheck.sh) antes de fazer backup."
+counts="$(table_counts "$scratch")" || die "Could not count the rows in the restored backup." "Run the backup again."
+[ -n "$counts" ] || die "The restored backup had no tables. The source database is empty or the dump is invalid." "Run bash install/healthcheck.sh to verify the installation before backing it up."
 ok "restaurado num banco de rascunho: $(printf '%s\n' "$counts" | wc -l | tr -d ' ') tabelas contadas"
 
-step "Guardando a configuração"
+step "Saving configuration"
 cp "$ENV_FILE" "$partial/env"
 cp "$APP_ENV_FILE" "$partial/app.env"
 cp "$MIGRATE_ENV_FILE" "$partial/migrate.env"
@@ -101,8 +101,8 @@ removed=0
 for old in $(cd "$BACKUP_DIR" && ls -1d [0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9] 2>/dev/null | sort -r | tail -n +"$((keep + 1))"); do
   if [ -n "$old" ] && [ -f "$BACKUP_DIR/$old/manifest.txt" ]; then rm -rf "${BACKUP_DIR:?}/$old"; removed=$((removed + 1)); fi
 done
-[ "$removed" -gt 0 ] && info "Rotação: removi $removed backup(s) antigo(s); ficam os $keep mais recentes."
+[ "$removed" -gt 0 ] && info "Removed $removed older backup(s) and kept the latest $keep."
 
-ok "Backup concluído e conferido: $dest"
+ok "Backup completed and verified: $dest"
 # A última linha é o caminho: o update.sh lê daqui.
 echo "$dest"

@@ -172,8 +172,8 @@ describe("teto de gasto do mês: a ligação pela operadora", { timeout: 120_000
     expect(opened()).toBe(1);
     expect(await ledgerOf(app, refused.callId)).toEqual([]);
     expect(await panelNotices(capped.organizationId)).toEqual([expect.objectContaining({ call_id: refused.callId, body: SPEND_CAP_NOTICE("+553130000002", 250) })]);
-    expect(SPEND_CAP_NOTICE("+553130000002", 250)).toContain("US$ 2.50");
-    expect(SPEND_CAP_NOTICE("+553130000002", 250)).toContain("aproximado");
+    expect(SPEND_CAP_NOTICE("+553130000002", 250)).toContain("US$2.50");
+    expect(SPEND_CAP_NOTICE("+553130000002", 250)).toContain("includes estimates");
   });
 
   it("T2: número sem agente e com a caixa postal ligada, no teto: nenhum recado, a mesma recusa", async () => {
@@ -219,14 +219,14 @@ describe("teto de gasto do mês: a ligação pela operadora", { timeout: 120_000
     clock.advance(9 * 60_000);
     const second = await ring(ari, capped.trunkId, "553130000006");
     expect(await callOf(app, second.callId)).toMatchObject({ end_reason: "spend_cap_reached" });
-    expect((await panelNotices(capped.organizationId)).filter((notice) => notice.body.includes("teto de gasto"))).toEqual([expect.objectContaining({ call_id: first.callId })]);
+    expect((await panelNotices(capped.organizationId)).filter((notice) => notice.body.includes("monthly spending limit"))).toEqual([expect.objectContaining({ call_id: first.callId })]);
     // E o aviso do teto não cala o de simultâneas: cada um conta pelo próprio `end_reason`.
     await withOrg(app, capped.organizationId, async (q) => {
       expect(await limitNoticedLately(q, clock, "spend_cap_reached")).toBe(true);
     });
     clock.advance(2 * 60_000);
     const third = await ring(ari, capped.trunkId, "553130000006");
-    expect((await panelNotices(capped.organizationId)).filter((notice) => notice.body.includes("teto de gasto")).map((notice) => notice.call_id).sort()).toEqual([first.callId, third.callId].sort());
+    expect((await panelNotices(capped.organizationId)).filter((notice) => notice.body.includes("monthly spending limit")).map((notice) => notice.call_id).sort()).toEqual([first.callId, third.callId].sort());
   });
 
   it("suspensa e no teto: a recusa é `organization_suspended`, sem o aviso do teto", async () => {

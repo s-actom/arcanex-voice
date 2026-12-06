@@ -3,7 +3,7 @@ import { speechFilterQuestions } from "../speech-filter";
 import jev, { estimatedInputTokens, JEV_PRICING } from "./jev";
 
 const KEY = "jev-test-key-que-nunca-aparece";
-const input = { state: "Agente: Em que cidade?\nPessoa: moro em meu gasto", questions: speechFilterQuestions("moro em meu gasto", ["Melgaço", "Betim"]) };
+const input = { state: "Agent: Em que cidade?\nCaller: moro em meu gasto", questions: speechFilterQuestions("moro em meu gasto", ["Melgaço", "Betim"]) };
 
 interface Sent {
   url: string;

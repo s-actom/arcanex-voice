@@ -26,7 +26,7 @@ const DEFAULT_TIMEOUT_MS = 10_000;
 
 export const LAYA_PRICING: EnginePricing = {
   checkedOn: "2026-11-18",
-  source: "Laya: roda nesta instalação, no serviço `laya` do Compose. Sem custo por pedido; o custo é memória e CPU",
+  source: "Laya: runs locally in the `laya` Compose service. It uses memory and CPU and has no per-request charge",
 };
 
 const scheduleTimeout = (fn: () => void, delayMs: number): (() => void) => {

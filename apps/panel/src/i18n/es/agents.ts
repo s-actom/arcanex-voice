@@ -1,4 +1,4 @@
-import type { AgentsDictionary } from "../pt-BR/agents";
+import type { AgentsDictionary } from "../en/agents";
 
 const agents: AgentsDictionary = {
   title: "Agentes",

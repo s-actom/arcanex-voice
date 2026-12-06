@@ -1,6 +1,6 @@
 import type { ProcessingLocation } from "@deskvoice/voice-engine/types";
 import { fill, type Locale } from "../../../../i18n/locales";
-import type { SpeechFilterDictionary } from "../../../../i18n/pt-BR/speech-filter";
+import type { SpeechFilterDictionary } from "../../../../i18n/en/speech-filter";
 
 /**
  * A página de retenção lida pelo projeto, por fornecedor: o endereço, a data que ela traz e o dia da

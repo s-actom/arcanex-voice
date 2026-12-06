@@ -94,7 +94,7 @@ describe("send_whatsapp", () => {
     const net = fakeFetch();
     const result = await runTool(tool(net), { to: "31 98888-7777", text: "Cliente aguardando retorno." }, ctx);
     expect(result.ok).toBe(false);
-    expect(result.message).toMatch(/só posso enviar para o número desta ligação ou para a equipe/);
+    expect(result.message).toMatch(/this tool sends only to the caller or a teammate/);
     expect(net.requests).toHaveLength(0);
   });
 
@@ -106,7 +106,7 @@ describe("send_whatsapp", () => {
     for (const to of ["+5511912345678", "+5531977776666"]) {
       const result = await runTool(tool(net), { to, text: "Clique neste link." }, ctx);
       expect(result.ok).toBe(false);
-      expect(result.message).toMatch(/só posso enviar para o número desta ligação ou para a equipe/);
+      expect(result.message).toMatch(/this tool sends only to the caller or a teammate/);
       expect(result.message).toMatch(/request_approval/);
       expect(result.message).toMatch(/create_task/);
     }
@@ -121,7 +121,7 @@ describe("send_whatsapp", () => {
 
     const sixth = await runTool(tool(net), { text: "mensagem 6" }, ctx);
     expect(sixth.ok).toBe(false);
-    expect(sixth.message).toMatch(/limite de 5 mensagens por ligação/);
+    expect(sixth.message).toMatch(/limit of 5 messages/);
     expect(net.requests).toHaveLength(5);
   });
 
@@ -141,7 +141,7 @@ describe("send_whatsapp", () => {
     const net = fakeFetch();
     const result = await runTool(tool(net), { text: "Oi" }, ctx);
     expect(result.ok).toBe(false);
-    expect(result.message).toMatch(/não tem número identificado/);
+    expect(result.message).toMatch(/has no identified number/);
     expect(net.requests).toEqual([]);
   });
 
@@ -150,7 +150,7 @@ describe("send_whatsapp", () => {
     const net = fakeFetch();
     const result = await runTool(tool(net), { text: "Oi" }, ctx);
     expect(result.ok).toBe(false);
-    expect(result.message).toMatch(/não está configurado/);
+    expect(result.message).toMatch(/is not configured/);
     expect(net.requests).toEqual([]);
   });
 
@@ -159,14 +159,14 @@ describe("send_whatsapp", () => {
     const net = fakeFetch();
     const result = await runTool(tool(net), { to: "meu número", text: "Oi" }, ctx);
     expect(result.ok).toBe(false);
-    expect(result.message).toMatch(/não é um telefone válido/);
+    expect(result.message).toMatch(/is not a valid phone number/);
     expect(net.requests).toEqual([]);
   });
 
   it("recusa do conector vira falha dizível, com o motivo só na linha do tempo, e não conta no limite", async () => {
     const ctx = await fixture("whatsapp recusado", { trust: true });
     const result = await runTool(tool(fakeFetch(() => new Response("nope", { status: 503 }))), { text: "Oi" }, ctx);
-    expect(result).toEqual({ ok: false, message: expect.stringMatching(/^Não consegui concluir/) });
+    expect(result).toEqual({ ok: false, message: expect.stringMatching(/^The request could not be completed/) });
     expect((await eventsOf(app, ctx.callId)).at(-1)?.payload.error).toBe("WhatsApp connector (webhook) answered HTTP 503");
   });
 
@@ -203,7 +203,7 @@ describe("send_whatsapp", () => {
       expect(approval).toMatchObject({ status: "approved", default_on_timeout: "denied", expires_at: new Date(t0.getTime() + 120_000) });
       expect(approval?.question).toContain(CALLER);
       expect(approval?.question).toContain("Seu código é 4812.");
-      expect(approval?.context).toEqual({ text: expect.stringMatching(/pode ser forjado/) });
+      expect(approval?.context).toEqual({ text: expect.stringMatching(/can be spoofed/) });
       expect((await notificationsOf(app, ctx.organizationId)).map((notification) => notification.channel)).toEqual(["panel"]);
       expect((await eventsOf(app, ctx.callId)).map((event) => event.kind)).toEqual(["tool_called", "approval_requested", "approval_decided", "tool_result"]);
     });
@@ -221,7 +221,7 @@ describe("send_whatsapp", () => {
       const net = fakeFetch();
       const result = await runTool(tool(net), { text: "Oi" }, ctx);
       expect(result).toMatchObject({ ok: false, data: { outcome: "denied", decision: "denied" } });
-      expect(result.message).toMatch(/não autorizou o envio/);
+      expect(result.message).toMatch(/approver declined/);
       expect(result.message).toMatch(/create_task/);
       expect(net.requests).toEqual([]);
     });
@@ -230,14 +230,14 @@ describe("send_whatsapp", () => {
       const ctx = await fixture("whatsapp negado demais", { onWait: humanDecides("denied") });
       const net = fakeFetch();
       for (let i = 0; i < MAX_WHATSAPP_APPROVALS_PER_CALL; i++) {
-        expect((await runTool(tool(net), { text: `Oi ${i}` }, ctx)).message).toMatch(/não autorizou o envio/);
+        expect((await runTool(tool(net), { text: `Oi ${i}` }, ctx)).message).toMatch(/approver declined/);
       }
       const notices = (await notificationsOf(app, ctx.organizationId)).length;
       expect(notices).toBeGreaterThan(0);
 
       const extra = await runTool(tool(net), { text: "Oi de novo" }, ctx);
       expect(extra).toMatchObject({ ok: false });
-      expect(extra.message).toMatch(/já pedi confirmação de envio 3 vezes/);
+      expect(extra.message).toMatch(/limit of 3 approval requests/);
       expect(ctx.waits).toHaveLength(MAX_WHATSAPP_APPROVALS_PER_CALL);
       expect(await approvalsOf(ctx)).toHaveLength(MAX_WHATSAPP_APPROVALS_PER_CALL);
       expect(await notificationsOf(app, ctx.organizationId)).toHaveLength(notices);
@@ -252,7 +252,7 @@ describe("send_whatsapp", () => {
       const net = fakeFetch();
       const result = await runTool(tool(net), { text: "Oi" }, ctx);
       expect(result).toMatchObject({ ok: false, data: { outcome: "expired", decision: "denied" } });
-      expect(result.message).toMatch(/Ninguém confirmou o envio a tempo/);
+      expect(result.message).toMatch(/No one approved the message in time/);
       expect((await approvalsOf(ctx))[0]?.status).toBe("expired");
       expect(net.requests).toEqual([]);
     });
@@ -260,7 +260,7 @@ describe("send_whatsapp", () => {
     it("não incomoda ninguém com confirmação quando o conector já barra o envio", async () => {
       const ctx = await fixture("whatsapp sem conector e sem confianca", { connector: null });
       const net = fakeFetch();
-      expect((await runTool(tool(net), { text: "Oi" }, ctx)).message).toMatch(/não está configurado/);
+      expect((await runTool(tool(net), { text: "Oi" }, ctx)).message).toMatch(/is not configured/);
       expect(ctx.waits).toEqual([]);
       expect(await approvalsOf(ctx)).toEqual([]);
     });
@@ -271,7 +271,7 @@ describe("send_whatsapp", () => {
       const net = fakeFetch();
       const result = await runTool(tool(net), { text: "Oi" }, ctx);
       expect(result.ok).toBe(false);
-      expect(result.message).toMatch(/não tem número identificado/);
+      expect(result.message).toMatch(/has no identified number/);
       // E o valor cru nunca vira destino, nem casando com o argumento.
       expect((await runTool(tool(net), { to: "anonymous", text: "Oi" }, ctx)).ok).toBe(false);
       expect(net.requests).toEqual([]);
@@ -300,7 +300,7 @@ describe("send_whatsapp", () => {
 
       expect(results.map((result) => result.ok).sort()).toEqual([false, false, true]);
       expect(net.requests).toBe(1);
-      for (const result of results.filter((entry) => !entry.ok)) expect(result.message).toMatch(/limite de 5 mensagens por ligação/);
+      for (const result of results.filter((entry) => !entry.ok)) expect(result.message).toMatch(/limit of 5 messages/);
     });
 
     it("conta o envio que já saiu mesmo antes de o tool_result estar gravado", async () => {
@@ -356,15 +356,15 @@ describe("send_whatsapp pelo número conectado por QR Code (conector waha)", () 
     const ctx = await connected("waha confirma", { onWait: humanDecides("denied") });
     const result = await runTool(wahaTool, { text: "Seu código é 4812." }, ctx);
     expect(result.ok).toBe(false);
-    expect(result.message).toMatch(/não autorizou o envio/);
+    expect(result.message).toMatch(/approver declined/);
     expect(waha.sent).toEqual([]);
   });
 
   it("mantém as regras de destino e o teto de 5 por ligação", async () => {
     const ctx = await connected("waha limites", { trust: true });
-    expect((await runTool(wahaTool, { to: "+5511912345678", text: "terceiro" }, ctx)).message).toMatch(/só posso enviar para o número desta ligação ou para a equipe/);
+    expect((await runTool(wahaTool, { to: "+5511912345678", text: "terceiro" }, ctx)).message).toMatch(/this tool sends only to the caller or a teammate/);
     for (let sent = 1; sent <= 5; sent++) expect((await runTool(wahaTool, { text: `mensagem ${sent}` }, ctx)).ok).toBe(true);
-    expect((await runTool(wahaTool, { text: "mensagem 6" }, ctx)).message).toMatch(/limite de 5 mensagens por ligação/);
+    expect((await runTool(wahaTool, { text: "mensagem 6" }, ctx)).message).toMatch(/limit of 5 messages/);
     expect(waha.sent).toHaveLength(5);
   });
 
@@ -372,7 +372,7 @@ describe("send_whatsapp pelo número conectado por QR Code (conector waha)", () 
     const ctx = await connected("waha sem whatsapp", { trust: true });
     waha.contacts.clear();
     const result = await runTool(wahaTool, { text: "Oi" }, ctx);
-    expect(result).toEqual({ ok: false, message: expect.stringContaining(`O número ${CALLER} não tem WhatsApp, e nada foi enviado.`) as string });
+    expect(result).toEqual({ ok: false, message: expect.stringContaining(`${CALLER} is not registered with WhatsApp. Nothing was sent.`) as string });
     expect((await eventsOf(app, ctx.callId)).at(-1)?.payload).toMatchObject({ name: "send_whatsapp", ok: false, message: result.message });
     expect(waha.sent).toEqual([]);
   });
@@ -383,7 +383,7 @@ describe("send_whatsapp pelo número conectado por QR Code (conector waha)", () 
     if (session) session.status = "FAILED";
     waha.requests.length = 0;
     const result = await runTool(wahaTool, { text: "Oi" }, ctx);
-    expect(result).toEqual({ ok: false, message: expect.stringMatching(/^Não consegui concluir/) as string });
+    expect(result).toEqual({ ok: false, message: expect.stringMatching(/^The request could not be completed/) as string });
     expect((await eventsOf(app, ctx.callId)).at(-1)?.payload.error).toBe("The WhatsApp number of this installation is not connected (session is FAILED): connect it in Settings → WhatsApp");
     expect(waha.requests.map((request) => request.method)).toEqual(["GET"]);
     expect(waha.sent).toEqual([]);
@@ -396,7 +396,7 @@ describe("send_whatsapp pelo número conectado por QR Code (conector waha)", () 
     waha.override("GET /api/contacts/check-exists", undefined);
     expect(result).toMatchObject({ ok: true, data: { to: CALLER, addressVerified: false } });
     expect(waha.sent).toEqual([{ session: wahaSessionName(ctx.organizationId), chatId: "5531999998888@c.us", text: "Oi" }]);
-    expect((await eventsOf(app, ctx.callId)).at(-1)?.payload.message).toMatch(/não confirmou o endereço deste número/);
+    expect((await eventsOf(app, ctx.callId)).at(-1)?.payload.message).toMatch(/could not verify the address for this number/);
   });
 
   it("sem a chave da instalação, falha dizendo isso em vez de enviar", async () => {

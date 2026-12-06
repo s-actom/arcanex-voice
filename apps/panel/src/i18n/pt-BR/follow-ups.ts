@@ -1,4 +1,6 @@
-const followUps = {
+import type { FollowUpsDictionary } from "../en/follow-ups";
+
+const followUps: FollowUpsDictionary = {
   title: "Pendências",
   lead: "O que ficou combinado nas ligações e precisa de uma pessoa: retornar, enviar, conferir. Cada uma tem um responsável, um prazo e um fecho que fica na linha do tempo da ligação.",
   views: { mine: "Minhas", open: "Abertas", overdue: "Vencidas", closed: "Fechadas" },
@@ -34,4 +36,3 @@ const followUps = {
 };
 
 export default followUps;
-export type FollowUpsDictionary = typeof followUps;

@@ -1,10 +1,10 @@
 import { expect, test } from "@playwright/test";
-import common from "../../src/i18n/pt-BR/common";
+import common from "../../src/i18n/en/common";
 import { fill } from "../../src/i18n/locales";
-import team from "../../src/i18n/pt-BR/team";
+import team from "../../src/i18n/en/team";
 import { signIn, unique } from "./session";
 
-test("equipe: o link do convite aparece uma vez, e revogar pede confirmação nomeando a pessoa", async ({ page }) => {
+test("shows the invite link once and names the invitee before revocation", async ({ page }) => {
   const id = unique();
   const name = `Pessoa de teste ${id}`;
   const email = `convite-${id}@example.test`;

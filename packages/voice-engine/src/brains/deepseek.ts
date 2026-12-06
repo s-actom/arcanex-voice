@@ -64,7 +64,7 @@ const readModel = (item: unknown): BrainModel | null => {
 
 /** O pedido termina dizendo o formato: o `json_object` exige que o texto peça JSON, e não leva schema. */
 export const promptWithSchema = (prompt: string, schema: object): string =>
-  `${prompt}\n\nResponda só com um objeto JSON que siga este JSON Schema:\n${JSON.stringify(schema)}`;
+  `${prompt}\n\nReturn only a JSON object matching this JSON Schema:\n${JSON.stringify(schema)}`;
 
 const chatBody = z.object({
   choices: z.array(z.object({ message: z.object({ content: z.string().nullish() }) })).min(1),

@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
-import agents from "../../src/i18n/pt-BR/agents";
-import common from "../../src/i18n/pt-BR/common";
+import agents from "../../src/i18n/en/agents";
+import common from "../../src/i18n/en/common";
+import { fill } from "../../src/i18n/locales";
 import { signIn, unique } from "./session";
 
 // "Pode passar a ligação para" na tela do agente (fatia 4b do desenho de 13/11, seção 4.2).
@@ -21,7 +22,7 @@ const save = async (page: Page) => {
 const targetsOf = async (page: Page, id: string): Promise<string[]> =>
   ((await (await page.request.get(`/api/v1/agents/${id}`)).json()) as { data: { agentHandoffTargets: string[] } }).data.agentHandoffTargets;
 
-test("passagem: a dona marca Vendas na Recepção, grava, e apagar Vendas deixa a Recepção editável e sem destino", async ({ page }) => {
+test("saves an agent handoff target and keeps the originating agent editable after deleting the target", async ({ page }) => {
   await signIn(page);
   const suffix = unique();
   const recepcao = `Recepção ${suffix}`;
@@ -52,8 +53,8 @@ test("passagem: a dona marca Vendas na Recepção, grava, e apagar Vendas deixa 
   await page.goto(`/agents/${vendasId}`);
   await page.getByRole("button", { name: agents.delete }).click();
   // A confirmação diz o que vai junto: Vendas sai da lista da Recepção.
-  await expect(page.getByText(`${vendas} também sai de "Pode passar a ligação para" em: ${recepcao}.`)).toBeVisible();
-  await page.getByRole("button", { name: `Apagar ${vendas}` }).click();
+  await expect(page.getByText(fill(agents.deleteHandoffTargets, { name: vendas, agents: recepcao }))).toBeVisible();
+  await page.getByRole("button", { name: fill(agents.deleteYes, { name: vendas }) }).click();
   await expect(page).toHaveURL(/\/agents$/);
 
   // A Recepção fica sem destino, e editar o nome continua funcionando.

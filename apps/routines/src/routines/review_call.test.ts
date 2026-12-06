@@ -13,7 +13,7 @@ describe("review_call: as regras fixas", () => {
 
   it("o título e os detalhes são texto fixo por caso, com o número", () => {
     for (const found of REVIEW_CASES) {
-      expect(reviewTitle("+5531988887777", found)).toBe(`Retornar para +5531988887777: ${CASE_PHRASE[found]}`);
+      expect(reviewTitle("+5531988887777", found)).toBe(`Call back +5531988887777: ${CASE_PHRASE[found]}`);
       expect(reviewDetails(found)).toContain(CASE_PHRASE[found]);
       expect(reviewTitle("+5531988887777", found).length).toBeLessThanOrEqual(200);
     }

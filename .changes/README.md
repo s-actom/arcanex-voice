@@ -1,83 +1,94 @@
-# Fragmentos de versão
+# Release fragments
 
-Cada mudança que quem opera uma instalação percebe traz **um arquivo** aqui: `.changes/<slug>.md`.
-Na hora da release, os fragmentos viram a seção nova do `CHANGELOG.md` e são apagados. Ninguém
-edita o `CHANGELOG.md` à mão e ninguém digita o número da versão.
+Add one Markdown file at `.changes/<slug>.md` for each change an operator will notice. The release
+workflow uses those fragments to generate the next `CHANGELOG.md` entry, then removes them.
 
-Por que assim: um arquivo por mudança não dá conflito entre PRs paralelos (um `CHANGELOG.md`
-editado por todos dá sempre), e o número calculado não depende de alguém lembrar a última tag.
+Separate fragments let contributors work on release notes without editing the same part of the
+changelog. The release tool calculates the next version from the latest tag.
 
-## Formato
+<a name="formato"></a>
+
+## Format
 
 ```markdown
 ---
 impact: new_capability
 section: added
-title: O agente transfere a ligação para um humano
+title: Agents can transfer calls to a human
 ---
 
-Durante a chamada, o agente agora pode passar a ligação para o número configurado no painel,
-em Agentes. Nada a configurar em instalações existentes. Crédito: @seu-usuario.
+The agent can transfer a call to the number configured in the dashboard under Agents. Existing
+installations need no changes. Credit: @username.
 ```
 
-| Campo | Valores | O que responde |
-|---|---|---|
-| `impact` | `nothing_changes`, `new_capability`, `operator_action` | O que acontece com quem **já tem** uma instalação rodando |
-| `section` | `added`, `changed`, `fixed` | Em que parte da nota o item aparece |
-| `title` | uma frase | O que muda, na voz de quem usa. Vira o negrito que abre o item |
+| Field | Accepted values | Purpose |
+| --- | --- | --- |
+| `impact` | `nothing_changes`, `new_capability`, `operator_action` | Tells operators what the upgrade means for an existing installation |
+| `section` | `added`, `changed`, `fixed` | Places the entry in the release notes |
+| `title` | One sentence | Explains what changed and becomes the bold text at the beginning of the entry |
 
-O corpo é **um parágrafo**, escrito para quem opera a instalação e nunca viu o código, e termina
-com o crédito a quem fez (`Crédito: @usuario.`). Sem títulos, sem lista de arquivos alterados.
+Write the body as a single paragraph for someone who operates DeskVoice. End it with
+`Credit: @username.`. Keep headings and file lists out of the paragraph.
 
-### Quando o operador precisa agir
+<a name="quando-o-operador-precisa-agir"></a>
 
-`impact: operator_action` exige um bloco `## Requer atenção` dizendo exatamente o que fazer:
+### When the operator needs to act
+
+Use `impact: operator_action` and an `## Action required` section with explicit instructions.
 
 ```markdown
 ---
 impact: operator_action
 section: changed
-title: O áudio das chamadas passa a usar outra faixa de portas
+title: Call audio uses a new port range
 ---
 
-A faixa de portas de áudio mudou para caber mais chamadas simultâneas. Crédito: @seu-usuario.
+The new audio port range supports more concurrent calls. Credit: @username.
 
-## Requer atenção
+## Action required
 
-Libere as portas UDP 10000 a 10400 no firewall da VPS antes de atualizar. Sem isso as ligações
-conectam e ficam mudas.
+Open UDP ports 10000 through 10400 on the VPS firewall before upgrading. Calls can connect without
+audio while those ports are blocked.
 ```
 
-O contrário também é recusado: bloco `## Requer atenção` sem `impact: operator_action`.
+Only `operator_action` fragments can include this section. The parser still accepts the legacy
+markers `## Requer atenção` and `Crédito:` so open contributions can be processed.
 
-## A régua da versão
+<a name="a-régua-da-versão"></a>
 
-| `impact` | Versão |
-|---|---|
-| `nothing_changes` (conserto; nada a fazer nem a aprender) | patch |
-| `new_capability` (dá para fazer algo que antes não dava) | minor |
-| `operator_action` (quem atualiza precisa fazer algo) | minor, com o aviso em destaque na nota |
+## Version calculation
 
-Vale o maior entre os fragmentos da release. **Major só por decisão explícita** do dono do
-projeto (`--major`); nenhum fragmento produz major. "Exige ação do operador" é um campo separado
-do número: aparece no topo da nota e no título da release, qualquer que seja a versão.
+| Impact | Version change |
+| --- | --- |
+| `nothing_changes` | Patch |
+| `new_capability` | Minor |
+| `operator_action` | Minor, with an action notice in the release notes |
 
-## Comandos
+The largest change determines the next version. A major release requires the project owner's
+explicit decision through `--major`. An operator action notice appears at the top of the notes
+and in the release title regardless of the version increment.
+
+<a name="comandos"></a>
+
+## Commands
 
 ```bash
-pnpm release:check                              # valida os fragmentos e diz que versão sairia
-pnpm exec tsx scripts/release.ts cut            # mantenedores: monta o CHANGELOG.md e apaga os fragmentos
-pnpm exec tsx scripts/release.ts cut --major    # só por decisão do dono
+pnpm release:check                              # Validate fragments and preview the next version.
+pnpm exec tsx scripts/release.ts cut            # Maintainers: generate the changelog and remove included fragments.
+pnpm exec tsx scripts/release.ts cut --major    # Requires the project owner's decision.
 ```
 
-A cerca `fences/release-fragments-are-valid.test.ts` reprova fragmento inválido no `pnpm verify`.
-A cerca `fences/released-fragments-do-not-return.test.ts` reprova o fragmento cujo título já está
-no `CHANGELOG.md`: a versão já o publicou e apagou, e ele voltou por um PR antigo. Apague-o do PR.
-O corte de verdade acontece no workflow `release` (`.github/workflows/release.yml`): ele abre o PR
-`release/X.Y.Z`, e o merge desse PR cria a tag.
+`pnpm verify` runs `fences/release-fragments-are-valid.test.ts` to validate fragments and
+`fences/released-fragments-do-not-return.test.ts` to catch titles already published in
+`CHANGELOG.md`. Remove any previously published fragment from the pull request.
 
-## Não sabe se precisa de fragmento?
+The [release workflow](../.github/workflows/release.yml) opens the `release/X.Y.Z` pull request.
+Merging that pull request creates the tag.
 
-Mudou algo que o dono de uma instalação percebe (tela, ligação, instalador, custo)? Precisa.
-Só teste, refatoração interna ou documentação de contribuição? Não precisa. Na dúvida, abra o PR
-sem: escrever o fragmento que faltou é trabalho dos mantenedores, com o seu crédito.
+<a name="não-sabe-se-precisa-de-fragmento"></a>
+
+## When to add a fragment
+
+Add one when an operator can see the change in the dashboard, on a call, during installation, or
+in a bill. Tests, internal refactors, and contribution documentation need no fragment. If the
+impact is unclear, the maintainer can add a fragment with your credit during review.

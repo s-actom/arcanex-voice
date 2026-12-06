@@ -10,13 +10,12 @@ updates:
     groups:
       minor-and-patch:
         update-types: [minor, patch]
-    # Versão maior é decisão, com PR próprio que diz o que muda (CONTRIBUTING, "Versão maior de
-    # dependência"): pode subir o piso do Node (engines >=22) sem ninguém perceber.
+    # Major updates get a dedicated PR. Check whether they would raise the supported Node version.
     ignore:
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
 
-  # As actions são fixadas por SHA com a versão em comentário; o Dependabot atualiza os dois.
+  # Actions pin both the commit SHA and human-readable version.
   - package-ecosystem: github-actions
     directories:
       - /
@@ -26,39 +25,29 @@ updates:
     commit-message:
       prefix: chore(ci)
 
-  # A base das imagens (FROM no Dockerfile) é fixada por versão e resumo; sem quem a atualize, ela
-  # congela as correções de segurança do Node e do Alpine. O Dependabot troca etiqueta e resumo
-  # juntos. As imagens do CI sobem à mão, com o resumo conferido no registro.
+  # Dependabot updates Dockerfile tags and digests together. Update CI image pins manually.
   - package-ecosystem: docker
     directory: /
     schedule:
       interval: weekly
     commit-message:
       prefix: chore(deps)
-    # O projeto está no Node 22 (.nvmrc e engines). Trocar de versão maior do Node é decisão, com
-    # PR próprio que mexe nos dois juntos, e não uma atualização de base.
+    # Update .nvmrc and engines together when changing the supported Node major version.
     ignore:
       - dependency-name: node
         update-types: ["version-update:semver-major"]
 
-  # As imagens de terceiros do deploy/docker-compose.yml, fixadas por versão e resumo. Postgres e
-  # Caddy estão escritos por extenso; Asterisk e WAHA vêm dentro de ${VAR:-imagem@sha256:…}, e não
-  # se sabe se o Dependabot enxerga imagem dentro de interpolação. Conferir na primeira execução
-  # (Insights → Dependency graph → Dependabot); a que ele não enxergar continua subindo à mão.
-  # O Asterisk está fixado só por resumo, sem etiqueta. O Dependabot enxerga a imagem dentro da
-  # interpolação e propõe o resumo mais novo do registro, que pode ser outra versão maior: o #434
-  # (18/11/2026) e o #581 (25/11/2026) levavam da 20.20.1 para a 23, e os dois foram fechados. A
-  # regra de semver-major abaixo não pega troca só de resumo, por isso o Asterisk é ignorado por
-  # inteiro e sobe à mão, num PR próprio com ensaio (CONTRIBUTING, "Versão maior de dependência").
+  # Dependabot reads image references in Compose interpolation. Asterisk uses a digest without
+  # a tag, so Dependabot can propose a different major release without triggering the semver-major
+  # filter. Update Asterisk manually through a dedicated PR with verification.
   - package-ecosystem: docker-compose
     directory: /deploy
     schedule:
       interval: weekly
     commit-message:
       prefix: chore(deps)
-    # Versão maior do Postgres muda o formato dos arquivos do banco: a instalação existente não sobe
-    # com a imagem nova sem uma conversão (pg_upgrade, ou dump e restauração) feita pelo kit. Do
-    # Caddy e do WAHA, também é decisão. Ver CONTRIBUTING, "Versão maior de dependência".
+    # A Postgres major release requires a database conversion plan in the installer. Caddy and WAHA
+    # major releases also need a dedicated review.
     ignore:
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]

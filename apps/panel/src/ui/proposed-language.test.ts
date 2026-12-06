@@ -8,7 +8,7 @@ describe("proposedLanguage", () => {
     expect(proposedLanguage("pt-BR")).toBe("pt-BR");
   });
 
-  it("proposes pt-BR, as always, when the organization has no language or something else", () => {
-    for (const value of [null, undefined, "", "fr", "pt", "ES", 3]) expect(proposedLanguage(value)).toBe("pt-BR");
+  it("proposes English when the organization has no supported language", () => {
+    for (const value of [null, undefined, "", "fr", "pt", "ES", 3]) expect(proposedLanguage(value)).toBe("en");
   });
 });

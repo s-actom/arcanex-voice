@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
-import common from "../../src/i18n/pt-BR/common";
-import installation from "../../src/i18n/pt-BR/installation";
-import invite from "../../src/i18n/pt-BR/invite";
+import common from "../../src/i18n/en/common";
+import installation from "../../src/i18n/en/installation";
+import invite from "../../src/i18n/en/invite";
 import { fill } from "../../src/i18n/locales";
 import { signIn, unique } from "./session";
 
@@ -30,7 +30,7 @@ async function createOrganization(page: Page, name: string): Promise<void> {
 
 const rowOf = (page: Page, name: string) => page.getByRole("listitem").filter({ has: page.getByText(name, { exact: true }) });
 
-test("suspender um cliente: a confirmação nomeia a organização, quem é só dele vê a tela de suspensa, e a reativação devolve o painel", async ({ page }) => {
+test("names the organization before suspension and restores dashboard access when reactivated", async ({ page }) => {
   const id = unique();
   const client = `Cliente suspenso ${id}`;
   const email = `suspensa-${id}@example.test`;

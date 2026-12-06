@@ -5,7 +5,7 @@
 
 /** Lê um WAV PCM16 mono. Devolve as amostras e a taxa. */
 export function lerWav(arquivo: Buffer): { pcm16: Buffer; taxaHz: number } {
-  if (arquivo.toString("ascii", 0, 4) !== "RIFF" || arquivo.toString("ascii", 8, 12) !== "WAVE") throw new Error("não é WAV");
+  if (arquivo.toString("ascii", 0, 4) !== "RIFF" || arquivo.toString("ascii", 8, 12) !== "WAVE") throw new Error("input is not a WAV file");
   let taxaHz = 0;
   let offset = 12;
   while (offset + 8 <= arquivo.length) {
@@ -15,13 +15,13 @@ export function lerWav(arquivo: Buffer): { pcm16: Buffer; taxaHz: number } {
       const formato = arquivo.readUInt16LE(offset + 8);
       const canais = arquivo.readUInt16LE(offset + 10);
       const bits = arquivo.readUInt16LE(offset + 22);
-      if (formato !== 1 || canais !== 1 || bits !== 16) throw new Error(`WAV precisa ser PCM16 mono (veio formato ${formato}, ${canais} canais, ${bits} bits)`);
+      if (formato !== 1 || canais !== 1 || bits !== 16) throw new Error(`WAV input must be mono PCM16 (received format ${formato}, ${canais} channels, ${bits} bits)`);
       taxaHz = arquivo.readUInt32LE(offset + 12);
     }
     if (id === "data") return { pcm16: Buffer.from(arquivo.subarray(offset + 8, Math.min(arquivo.length, offset + 8 + tamanho))), taxaHz };
     offset += 8 + tamanho + (tamanho % 2);
   }
-  throw new Error("WAV sem bloco de dados");
+  throw new Error("WAV input is missing a data chunk");
 }
 
 export function amostras(pcm16: Buffer): Float64Array {
@@ -75,10 +75,10 @@ export function misturar(
   snrDb: number,
   fala: { inicio: number; fim: number },
 ): { mistura: Float64Array; snrMedidoDb: number; ruidoNoNivel: Float64Array; escala: number } {
-  if (ruido.length < voz.length) throw new Error("o ruído precisa cobrir a voz inteira");
+  if (ruido.length < voz.length) throw new Error("noise audio must cover the full speech segment");
   const rmsVoz = rms(voz, fala.inicio, fala.fim);
   const rmsRuido = rms(ruido, fala.inicio, fala.fim);
-  if (rmsVoz === 0 || rmsRuido === 0) throw new Error("voz ou ruído sem energia no trecho da fala");
+  if (rmsVoz === 0 || rmsRuido === 0) throw new Error("speech or noise audio has no energy in the speech segment");
   const ganho = rmsVoz / (rmsRuido * 10 ** (snrDb / 20));
   const mistura = new Float64Array(voz.length);
   let pico = 0;

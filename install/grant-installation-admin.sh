@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Dá a uma conta a marca de quem administra a instalação: atualizar e, quando houver mais de uma
-# organização, cuidar de todas. É a saída de emergência para quando ninguém mais administra.
+# Grant an account access to update the installation and administer all its organizations.
+# Use this command if nobody has installation administrator access.
 #
-#   bash install/grant-installation-admin.sh                 pergunta o e-mail
-#   bash install/grant-installation-admin.sh voce@empresa.com.br
+#   bash install/grant-installation-admin.sh                 prompt for the email address
+#   bash install/grant-installation-admin.sh you@example.com pass the email address explicitly
 #
-# Só funciona de dentro da VPS: quem tem acesso ao servidor já é dono da instalação.
+# Run from the VPS that hosts the installation.
 source "$(dirname "${BASH_SOURCE[0]}")/_common.sh"
 
 email="${1:-}"
@@ -15,18 +15,18 @@ esac
 require_install
 
 if [ -z "$email" ]; then
-  [ -t 0 ] || die "Faltou o e-mail." "Passe o e-mail como argumento: bash install/grant-installation-admin.sh voce@empresa.com.br"
-  read -r -p "  E-mail da conta que vai administrar a instalação: " email || die "Não consegui ler a resposta." "Passe o e-mail como argumento: bash install/grant-installation-admin.sh voce@empresa.com.br"
+  [ -t 0 ] || die "Missing email address." "Pass the email address as an argument: bash install/grant-installation-admin.sh you@example.com"
+  read -r -p "  Email address of the new installation administrator: " email || die "Could not read the answer." "Pass the email address as an argument: bash install/grant-installation-admin.sh you@example.com"
 fi
-reason="$(valid_email "$email")" || die "O e-mail não vale: $reason." "Confira e rode de novo. Nada foi alterado."
+reason="$(valid_email "$email")" || die "Invalid email address: $reason." "Check the address and try again. No changes were made."
 
 # Roda no serviço `migrate`, o mesmo de `reset-password.sh`: é o que tem a conexão certa.
 status=0
 dc run --rm -T migrate pnpm --filter @deskvoice/routines run grant-installation-admin -- --email "$email" </dev/null || status=$?
 
 case "$status" in
-  0) ok "A conta $email passou a administrar a instalação. Fica gravado na auditoria da instalação." ;;
-  3) ok "A conta $email já administrava a instalação. Nada foi alterado." ;;
-  2) die "Não existe conta com o e-mail $email nesta instalação." "Confira o e-mail. Nada foi alterado." ;;
-  *) die "Não consegui dar a marca à conta." "Confira se o banco está no ar com bash install/healthcheck.sh e rode de novo." ;;
+  0) ok "Granted installation administrator access to $email and recorded it in the installation audit log." ;;
+  3) ok "$email already has installation administrator access. No changes were made." ;;
+  2) die "No account with email $email exists in this installation." "Check the email address. No changes were made." ;;
+  *) die "Could not grant installation administrator access." "Check the database with bash install/healthcheck.sh and try again." ;;
 esac

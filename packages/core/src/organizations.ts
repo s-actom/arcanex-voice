@@ -4,6 +4,7 @@ import { ADMINS_EXPLICIT_KEY, FOUNDING_ORGANIZATION_KEY, recordInstallationEvent
 import { copyDefaultLimits } from "./limits";
 import { defaultLanguage, defaultTimezone } from "./organization-defaults";
 import { hashToken } from "./password";
+import { DEFAULT_SPOKEN_LANGUAGE } from "./spoken-language";
 import { storableJsonText } from "./storable";
 import { ORG_EVENT_KINDS, type Db, type OrgEventKind, type OrgQuery } from "./types";
 import { withOrg, withSystem } from "./with-org";
@@ -55,17 +56,12 @@ async function recordOrgEventFor(q: OrgQuery, organizationId: string, kind: OrgE
 const sameSet = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && new Set(a).size === a.length && a.every((id) => b.includes(id));
 
 /**
- * O nascimento de uma organização, igual venha da tela (`addOrganization`) ou do instalador
- * (`create-owner`): a linha da organização, com o idioma `defaults.language` COPIADO (sem padrão,
- * nulo, e os formulários propõem pt-BR); a política de saída desligada, com o fuso `defaults.timezone`
- * COPIADO (sem padrão, o da coluna); e a linha de limites, com `defaults.limits` COPIADO (sem padrão,
- * nenhum limite e a saída travada). Mudar um padrão depois não mexe nela. Devolve o `id`.
- *
- * Quem chama grava o resto (auditoria, dono, papel na instalação) na MESMA transação. `q` tem de ser
- * de `withSystem`.
+ * Creates an organization for the panel or installer, copying the installation language, timezone
+ * and limits. Without configured defaults, it uses English and the database timezone. Outbound calls
+ * start disabled. Callers complete setup in the same `withSystem` transaction.
  */
 export async function insertNewOrganization(q: OrgQuery, name: string, now: Date): Promise<string> {
-  const created = await q.one<{ id: string }>("insert into organizations (name, created_at, language) values ($1, $2, $3) returning id", [name, now, await defaultLanguage(q)]);
+  const created = await q.one<{ id: string }>("insert into organizations (name, created_at, language) values ($1, $2, $3) returning id", [name, now, (await defaultLanguage(q)) ?? DEFAULT_SPOKEN_LANGUAGE]);
   if (!created) throw new Error("Insert into organizations returned no row");
   const organizationId = created.id;
   const timezone = await defaultTimezone(q);

@@ -23,19 +23,19 @@ export interface CallDigest {
 }
 
 const OUTCOME: Record<CallStatus, string> = {
-  ringing: "ainda tocando",
-  in_progress: "ainda em andamento",
-  transferred: "transferida para um humano",
-  completed: "concluída",
-  failed: "falhou",
-  refused: "recusada",
+  ringing: "still ringing",
+  in_progress: "still in progress",
+  transferred: "transferred to a person",
+  completed: "completed",
+  failed: "failed",
+  refused: "refused",
 };
 const EDGE_TURNS = 3;
 const MAX_TURN_CHARS = 200;
 
 const line = (turn: CallDigest["turns"][number]): string => {
   const text = turn.text.length > MAX_TURN_CHARS ? `${turn.text.slice(0, MAX_TURN_CHARS)}…` : turn.text;
-  return `${turn.speaker === "user" ? "Cliente" : "Agente"}: ${text}`;
+  return `${turn.speaker === "user" ? "Caller" : "Agent"}: ${text}`;
 };
 
 /**
@@ -45,16 +45,16 @@ const line = (turn: CallDigest["turns"][number]): string => {
  * escolhida por configuração da organização. O `CallDigest` já é a entrada que ela precisa.
  */
 export function extractiveSummary(digest: CallDigest): string {
-  const parts = [`Desfecho: ${OUTCOME[digest.status]}${digest.endReason ? ` (${digest.endReason})` : ""}.`];
+  const parts = [`Outcome: ${OUTCOME[digest.status]}${digest.endReason ? ` (${digest.endReason})` : ""}.`];
   if (digest.turns.length === 0) {
-    parts.push("Sem falas transcritas.");
+    parts.push("No speech was transcribed.");
   } else if (digest.turns.length <= EDGE_TURNS * 2) {
-    parts.push("Conversa:", ...digest.turns.map(line));
+    parts.push("Conversation:", ...digest.turns.map(line));
   } else {
-    parts.push("Começo da conversa:", ...digest.turns.slice(0, EDGE_TURNS).map(line));
-    parts.push(`Fim da conversa (${digest.turns.length} falas no total):`, ...digest.turns.slice(-EDGE_TURNS).map(line));
+    parts.push("Beginning of the conversation:", ...digest.turns.slice(0, EDGE_TURNS).map(line));
+    parts.push(`End of the conversation (${digest.turns.length} turns total):`, ...digest.turns.slice(-EDGE_TURNS).map(line));
   }
-  if (digest.toolsUsed.length > 0) parts.push(`Ferramentas usadas: ${digest.toolsUsed.join(", ")}.`);
+  if (digest.toolsUsed.length > 0) parts.push(`Tools used: ${digest.toolsUsed.join(", ")}.`);
   return parts.join("\n");
 }
 
@@ -73,7 +73,7 @@ async function ownerToNotify(q: OrgQuery): Promise<string | null> {
 export const OWNER_NOTICE_SETTING = "whatsapp.notify_owner_on_call_end";
 // O WhatsApp é um canal fora da instalação: corpo fixo, sem fala e sem número de quem ligou (a mesma
 // regra do `WHATSAPP_BODY` de `follow_up.ts`). O resumo fica no painel.
-export const OWNER_NOTICE_BODY = "Uma ligação terminou. O resumo está no painel do DeskVoice";
+export const OWNER_NOTICE_BODY = "A call ended. Read the summary in Arcanex Voice.";
 
 /**
  * Avisa pelo WhatsApp quem opera a instalação de que uma ligação terminou.
@@ -133,7 +133,7 @@ const routine: Routine = {
       // conversa vazia, e avisar antes mandaria o dono a um resumo sem fala.
       // A existência da própria tarefa é a marca de "já pedi": sem isso, chamada sem fala nenhuma
       // faria o resumo e a transcrição se reenfileirarem sem fim. A marca dura enquanto a tarefa está
-      // na tabela (a concluída sai na faxina de 7 dias do runner), e só a transcrição volta a pedir
+      // na tabela (a completed sai na faxina de 7 dias do runner), e só a transcrição volta a pedir
       // este resumo: depois da faxina, ninguém o pede de novo.
       if (transcriptionEnabledOf(valueOf(TRANSCRIPTION_SETTING)) && autoTranscriptionEnabledOf(valueOf(AUTO_TRANSCRIPTION_SETTING))) {
         const asked = await q.one<{ n: number }>("select count(*)::int as n from tasks where call_id = $1 and kind = 'transcribe_call'", [callId]);

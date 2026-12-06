@@ -1,6 +1,4 @@
-import type { ApprovalsDictionary } from "../pt-BR/approvals";
-
-const approvals: ApprovalsDictionary = {
+const approvals = {
   title: "Approvals",
   lead: "Requests an agent made in the middle of a call. Until you answer, the person waits on the line.",
   emptyTitle: "No request is waiting for an answer.",
@@ -23,3 +21,4 @@ const approvals: ApprovalsDictionary = {
 };
 
 export default approvals;
+export type ApprovalsDictionary = typeof approvals;

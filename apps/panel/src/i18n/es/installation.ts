@@ -1,4 +1,4 @@
-import type { InstallationDictionary } from "../pt-BR/installation";
+import type { InstallationDictionary } from "../en/installation";
 
 const installation: InstallationDictionary = {
   menu: "Administrar la instalación",
@@ -74,8 +74,8 @@ const installation: InstallationDictionary = {
     defaultsTimezone: "Huso horario",
     defaultsTimezoneHint: "Nombre IANA, como America/Sao_Paulo. Es el huso de la ventana de llamadas y del mes de costo de la organización nueva, y ella puede cambiarlo después. Vacío: America/Sao_Paulo, como siempre.",
     defaultsLanguage: "Idioma",
-    defaultsLanguageHint: "El idioma que proponen el agente nuevo y el menú nuevo de la organización. No cambia el idioma de la pantalla, que es de cada navegador. Sin valor por defecto: portugués, como siempre.",
-    defaultsLanguageNone: "Sin valor por defecto (portugués)",
+    defaultsLanguageHint: "Los agentes y menús telefónicos nuevos usan el idioma de la organización. El idioma del panel es una preferencia del navegador. Si la instalación no define un idioma, las organizaciones empiezan en inglés.",
+    defaultsLanguageNone: "Sin idioma de instalación (inglés)",
     defaultsLanguages: { "pt-BR": "Portugués (Brasil)", en: "Inglés", es: "Español" },
     defaultsSaved: "Valores por defecto para organizaciones nuevas guardados. El cambio está en la Auditoría.",
     bornWith: "Nace con: {limits}.",

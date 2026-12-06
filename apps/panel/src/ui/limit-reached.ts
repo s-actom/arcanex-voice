@@ -1,5 +1,5 @@
 import { fill } from "../i18n/locales";
-import type { CommonDictionary } from "../i18n/pt-BR/common";
+import type { CommonDictionary } from "../i18n/en/common";
 
 /**
  * A recusa de criar além do limite da organização (seção 3.4 do desenho do R8), na língua da tela,

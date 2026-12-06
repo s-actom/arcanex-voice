@@ -1,5 +1,5 @@
 /**
- * AssemblyAI Universal-Streaming, modelo multilíngue, falando direto com o serviço (sem SDK).
+ * AssemblyAI Universal-Streaming, multilingual model, using the service directly without an SDK.
  *
  * Fontes, conferidas em 15/11/2026:
  * - idiomas: assemblyai.com/docs/streaming/universal-streaming/multilingual-transcription. O
@@ -12,10 +12,10 @@
  *   ignorado, sem erro: por isso a sessão confere o modelo que voltou;
  * - vocabulário: `keyterms_prompt`, até 100 termos. A página só mostra o formato JSON da lista; na
  *   URL, a bancada manda essa mesma lista em JSON;
- * - preço: assemblyai.com/pricing. US$ 0,15 por hora, com keyterms sem custo a mais no multilíngue,
- *   cobrado pela **duração da sessão**, e não pelo áudio. O custo da tabela é o
- *   `session_duration_seconds` do `Termination`. Para o teto, a bancada conta o triplo por minuto
- *   de áudio, porque a sessão dura mais que o áudio (a espera pelo final, o fechamento).
+ * - pricing: assemblyai.com/pricing. US$ 0.15 per hour with keyterms included in the multilingual model.
+ *   Billing uses **session duration**. The report uses
+ *   `session_duration_seconds` from `Termination`. The reservation uses triple the rate per
+ *   minute of audio to cover the wait for final transcription and session close.
  *
  * Chave: `BANCADA_ASSEMBLYAI_API_KEY`, no cabeçalho `Authorization` (sem "Bearer").
  *
@@ -63,12 +63,12 @@ export function criarAssemblyAI(opcoes: OpcoesDoExterno = {}): ServicoMedido {
   const entrega = (linha: Linha) => (linha === "estreita" ? { taxaHz: 8000 as const, mulaw: false } : { taxaHz: 16000 as const, mulaw: false });
   return {
     id: "assemblyai",
-    rotulo: "AssemblyAI Universal-Streaming (multilíngue)",
+    rotulo: "AssemblyAI Universal-Streaming (multilingual)",
     modelo: MODELO,
     preco: {
       usdPorMinuto: USD_POR_HORA / 60,
       tetoUsdPorMinuto: (3 * USD_POR_HORA) / 60,
-      fonte: "assemblyai.com/pricing (US$ 0,15 por hora de sessão, keyterms inclusos no multilíngue)",
+      fonte: "assemblyai.com/pricing (US$ 0.15 per session hour, keyterms included in the multilingual model)",
       conferidoEm: "2026-11-15",
     },
     entrega,
@@ -92,7 +92,7 @@ export function criarAssemblyAI(opcoes: OpcoesDoExterno = {}): ServicoMedido {
         }
         if (mensagem.type === "Begin") {
           const modelo = mensagem.configuration?.model;
-          if (modelo !== undefined && modelo !== MODELO) eventos.erro(erroDoServico("assemblyai", `o serviço aplicou o modelo "${modelo}", e não o pedido`, chave));
+          if (modelo !== undefined && modelo !== MODELO) eventos.erro(erroDoServico("assemblyai", `the service applied model "${modelo}" instead of "${MODELO}"`, chave));
           return;
         }
         if (mensagem.type === "Termination") {
@@ -107,7 +107,7 @@ export function criarAssemblyAI(opcoes: OpcoesDoExterno = {}): ServicoMedido {
         if (parcial) eventos.parcial(parcial, relogio.agora());
       });
       socket.on("close", (codigo) => {
-        if (!fechando) eventos.erro(erroDoServico("assemblyai", `fechou a conexão no meio (código ${codigo})`, chave));
+        if (!fechando) eventos.erro(erroDoServico("assemblyai", `closed the connection early (code ${codigo})`, chave));
       });
       return {
         enviar: (pcm16) => {

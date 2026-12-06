@@ -1,207 +1,195 @@
 ---
 name: deskvoice-operar
-description: 'Operar uma instalação do DeskVoice que já está rodando: configurar um agente, a linha telefônica e as regras de ligação de saída; ler a linha do tempo de uma chamada; entender e limitar custos; conectar um WhatsApp por QR Code; atualizar, fazer backup, restaurar e diagnosticar. Use quando a pessoa perguntar "como configuro o agente", "como escrevo as instruções", "por que o agente transferiu", "o que aconteceu nessa ligação", "quanto custou", "como ligo as ligações de saída", "como atualizo", "como faço backup", "o agente não está usando a ferramenta", "como conecto o WhatsApp", "o WhatsApp caiu", "o QR Code não aparece".'
+description: "Operate an existing Arcanex Voice installation. Configure agents, phone lines, outbound calls, and WhatsApp, understand timelines and costs, and update, back up, restore, or diagnose an installation."
 ---
 
-# Operar o DeskVoice
+# Operate Arcanex Voice
 
-Tudo aqui se faz **pelo painel**. Se um passo parece pedir SSH ou edição de arquivo, pare: ou há
-uma tela para isso, ou é defeito (abra uma issue). As exceções são os scripts de `install/`, no
-fim.
+Use the panel for routine changes. If a feature requires SSH or manual file edits, check whether a
+panel control already exists and file an issue if it does not. Section 7 covers the installation
+scripts that run on the server.
 
-Não invente tela, campo ou número: confira no painel da pessoa, ou no código
-(`apps/panel/src/app/`), antes de afirmar.
+Verify screens, fields, and numbers in the user's panel or under `apps/panel/src/app/`.
 
-## 1. Configurar um agente (tela Agentes)
+## 1. Configure an agent
 
-| Campo | Como preencher bem |
+Use the Agents screen.
+
+| Field | What to set |
 |---|---|
-| Nome e papel | Quem ele é para quem liga: "Ana, recepção" |
-| Instruções | Quem é, o que resolve, o que **não** resolve e **quando chama um humano**. Frases curtas: é fala, não texto. Diga o que fazer quando não souber ("ofereça transferir") |
-| Saudação | A primeira frase que a pessoa ouve. Com saudação, o agente fala primeiro |
-| Motor de voz | Gemini Live ou OpenAI Realtime (pedem a chave, em Configurações → Inteligência artificial), ou o simulado para demonstração |
-| Ferramentas | Ligue **só** as que as instruções mandam usar. Ferramenta ligada sem instrução é chamada na hora errada |
-| Duração máxima | Padrão de 600 segundos. Ao atingir, a chamada encerra com aviso |
-| Teto de custo por chamada | Padrão de 500 centavos. Ao atingir, a chamada encerra e a linha do tempo registra |
-| Número de transferência | Para onde vai quando precisa de uma pessoa. Sem ele, `transfer_to_human` não tem destino |
+| Name and role | How the caller knows the agent, for example "Ana, reception" |
+| Instructions | State the role, its scope, when to involve a person, and what to do when unsure. Write short lines for speech |
+| Greeting | The first line the caller hears. When set, the agent speaks first |
+| Voice engine | Gemini Live or OpenAI Realtime, with a key in Settings → Artificial intelligence. Use the simulated engine for a demo |
+| Tools | Enable only the tools named in the instructions, with a clear trigger for each |
+| Maximum duration | Defaults to 600 seconds. The call ends with a notice at the limit |
+| Cost ceiling per call | Defaults to 500 cents. At the limit, the call ends and records an event |
+| Transfer number | The destination when a person is needed. Without it, `transfer_to_human` has nowhere to send the call |
 
-Ferramentas da fundação: `end_call`, `transfer_to_human`, `notify_human`, `request_approval`,
-`send_whatsapp`, `send_dtmf`, `call_webhook`, `create_task`.
+The foundation tools are `end_call`, `transfer_to_human`, `notify_human`, `request_approval`,
+`send_whatsapp`, `send_dtmf`, `call_webhook`, and `create_task`.
 
-### Perguntar à equipe algo de sim ou não
+### Ask the team a yes-or-no question
 
-O `request_approval` também serve para o agente perguntar à equipe algo que só ela sabe, com a
-pessoa na linha e sem transferir: "o doutor atende sábado?", "ainda há vaga hoje à tarde?". A
-pergunta vai para a tela Aprovações (e para quem recebe os avisos), e quem responde clica em
-aprovar ou negar. O agente recebe a resposta e a repassa.
+With `request_approval`, the agent can ask the team a question while the caller waits, without a
+transfer. For example, ask if the doctor sees patients on Saturdays or has an opening that
+afternoon. The team sees the question in Approvals and in notifications. The agent relays the
+answer from Approve or Deny.
 
-| O que saber | Como é |
+| Setting | Behavior |
 |---|---|
-| Respostas | `approved` (sim), `denied` (não) ou `expired` (ninguém respondeu no prazo). Não há texto livre de volta: escreva a pergunta de modo que "aprovar" signifique "sim" |
-| Prazo | De 30 a 300 segundos, 120 sem valor. A pessoa fica esperando na linha esse tempo |
-| Sem resposta | Vale o que o operador escolheu em Configurações → Ligações → "Pedido de aprovação sem resposta". O padrão é negar. **Se estiver em aprovar, um prazo vencido vira "sim"**: o agente diria que o doutor atende sábado sem ninguém ter confirmado. Para usar a ferramenta assim, deixe em negar |
-| Teto | 3 pedidos por ligação; acima disso a ferramenta não roda |
-| Quando serve | Só se houver alguém olhando o painel naquele instante. Sem isso, a pessoa espera à toa: prefira `create_task` ou `notify_human` e a equipe retorna |
+| Answers | `approved` means yes, `denied` means no, and `expired` means nobody answered in time. Word the question so approval means yes. There is no free-text response |
+| Timeout | 30 to 300 seconds, with a default of 120. The caller waits on the line |
+| No reply | Settings → Calls determines the fallback for an unanswered request. The default is deny. If set to approve, a timeout becomes yes without a reply from the team. Keep deny for this use |
+| Limit | At most three requests per call |
+| When to use it | Use while someone is watching the panel. Otherwise use `create_task` or `notify_human` so the team can follow up |
 
-Sugestão de frase para as instruções do agente:
+Example instruction for the agent:
 
-> Se a pessoa perguntar algo sobre agenda ou atendimento que você não sabe (por exemplo, se o
-> doutor atende sábado), use `request_approval` com uma pergunta de sim ou não para a equipe, como
-> "O doutor atende neste sábado?", e no contexto diga quem perguntou e para quê. Se aprovarem, a
-> resposta é sim; se negarem, é não. Se ninguém responder, não afirme nada: diga que a equipe vai
-> confirmar e retornar.
+> If the caller asks about scheduling or availability and you do not know the answer, use
+> `request_approval` to ask the team a yes-or-no question, such as "Is the doctor seeing patients
+> this Saturday?" Include who asked and why. Approval means yes and denial means no. If nobody
+> responds, say the team will confirm and get back to the caller.
 
-**Teste sempre ligando.** Mudou as instruções? Ligue, faça o caso difícil e leia a linha do tempo.
+After changing instructions, make a call, reproduce the difficult case, and check the timeline.
 
-## 2. Configurar a linha (tela Linha telefônica)
+## 2. Configure a phone line
 
-1. Cadastre o **tronco**: servidor, usuário, senha e modo de autenticação, **registro** ou **IP**
-   (a operadora informa qual). A senha é cifrada no banco.
-2. Use a **verificação** da própria tela. Ela diz se o tronco registrou e, se não, o erro.
-3. Cadastre o **número** em formato internacional (`+5531999998888`) e **ligue o número ao agente**.
+1. Add the trunk on the Phone line screen. Set server, username, password, and authentication
+   by registration or IP, as specified by the carrier. The system encrypts the password at rest.
+2. Run the screen's verification. It reports whether the trunk registered and shows errors.
+3. Add the number in international format (`+5531999998888`) and assign it to the agent.
 
-A tela gera a configuração do Asterisk: não há arquivo para editar. Tronco não registra: usuário e
-senha, modo, e, no modo por IP, se a operadora liberou o IP público da VPS. Ligação muda é rede:
-skill `deskvoice-instalar`.
+The panel generates the Asterisk configuration. If registration fails, check credentials,
+authentication mode, and whether the carrier allows the VPS public IP in IP mode. For calls
+without audio, check networking with `deskvoice-instalar`.
 
-Ligação recebida que não chega ao agente, com o tronco registrado: o Asterisk pode estar recusando
-antes do dialplan ("No matching endpoint found", ligação de um endereço que nenhuma linha
-reconhece, como a operadora que mudou de IP; ou "extension not found", número que não está no
-dialplan). Essas recusas são NOTICE e não ficam em `docker compose -f deploy/docker-compose.yml logs
-asterisk`. Com acesso ao servidor, ligue um registro temporário, repita a ligação, leia e desligue:
-`asterisk -rx "logger add channel /tmp/recusas.log notice"`, depois `grep` no arquivo, depois
-`asterisk -rx "logger remove channel /tmp/recusas.log"` e apague o arquivo (os comandos inteiros,
-com o `docker compose exec`, estão em `install/README.md`, na linha "Log do Asterisk"). O arquivo
-não tem teto enquanto o registro está ligado: poucos minutos, e apague depois. O registro some se
-o Asterisk reiniciar.
+With a registered trunk and inbound calls that never reach the agent, Asterisk may reject them
+before the dialplan. "No matching endpoint found" can mean an unknown carrier address.
+"extension not found" means the number is absent from the dialplan. These NOTICE messages do
+not appear in `docker compose -f deploy/docker-compose.yml logs asterisk`. With server access,
+add a temporary channel using `asterisk -rx "logger add channel /tmp/recusas.log notice"`.
+Repeat the call, read the matching lines with `grep`, then remove the channel with
+`asterisk -rx "logger remove channel /tmp/recusas.log"` and delete the log. See
+`install/README.md` for the full `docker compose exec` commands. The log grows without a cap
+while the channel is active. Use it for only a few minutes. The channel disappears on restart.
 
-## 3. Ligações de saída (tela Ligações de saída)
+## 3. Configure outbound calls
 
-Vêm **desligadas**, de propósito. Para ligar, o dono da instalação declara a **finalidade** e a
-**base legal**. A partir daí valem, sempre:
+Outbound calls start disabled. To enable them, the owner declares the purpose and legal basis.
+The following rules apply to every call.
 
-| Regra | Padrão |
+| Rule | Default |
 |---|---|
-| Teto diário por linha | 200 |
-| Janela de horário | 09:00 às 20:00, no fuso configurado (`America/Sao_Paulo`) |
-| Tentativas por contato | 3 |
-| Lista de não ligar | Número nela nunca é chamado. Pediu para não receber ligação? Entra na lista |
-| Aviso de gravação | Falado no início da chamada |
+| Daily ceiling per line | 200 |
+| Calling window | 09:00 to 20:00 in the configured time zone (`America/Sao_Paulo`) |
+| Attempts per contact | 3 |
+| Do-not-call list | Numbers on the list are never called. Add anyone who asks to stop receiving calls |
+| Recording notice | Spoken at the start of the call |
 
-Toda ligação de saída passa por essa checagem, e cada recusa tem um motivo próprio que aparece na
-tela. **Não há importação de lista para discagem, nem jeito de afrouxar o teto por fora da tela**:
-disparo em massa bloqueia a linha de quem usa e prejudica quem recebe. Não ajude a contornar.
+Each refusal shows a reason on screen. Bulk list dialing and bypasses for the screen's ceiling are
+outside the product scope. Mass dialing can get the operator's line blocked and harms recipients.
 
-Antes de ligar o recurso, leia com a pessoa
-[`ligacoes-de-saida.md`](../../../docs/doctrine/ligacoes-de-saida.md) e
-[`conformidade-brasil.md`](../../../docs/guides/conformidade-brasil.md). Regra de telecomunicação
-muda: confira a fonte e a data antes de afirmar o que é permitido.
+Before enabling outbound calls, review the [outbound policy](../../../docs/doctrine/ligacoes-de-saida.md)
+and [Brazilian compliance guide](../../../docs/guides/conformidade-brasil.md) with the operator.
+Verify the source and date of any telecommunications rule before telling the operator what is
+permitted.
 
-## 4. Ler a linha do tempo de uma chamada (tela Chamadas → a chamada)
+## 4. Read a call timeline
 
-Cada passo é um evento, em ordem. É a primeira coisa a olhar quando alguém pergunta "o que
-aconteceu nessa ligação?".
+Open a call from Calls to see its events in order.
 
-| Evento | Quer dizer |
+| Event | Meaning |
 |---|---|
-| `call_started`, `call_answered` | A ligação chegou e o agente atendeu |
-| `recording_notice` | O aviso de gravação foi falado |
-| `transcript_user`, `transcript_agent` | O que cada lado disse |
-| `tool_called`, `tool_result` | O agente usou uma ferramenta, e o que ela devolveu |
-| `approval_requested`, `approval_decided` | O agente pediu autorização à equipe, e a resposta (ou o prazo que venceu) |
-| `human_notified` | Alguém da equipe foi avisado |
-| `transfer_started`, `transfer_completed` | A ligação foi passada para uma pessoa |
-| `engine_failed` | O motor de voz caiu no meio; quem ligou ouviu uma desculpa |
-| `call_refused` | A chamada foi recusada ao atender; o motivo vem junto (ex.: `engine_not_configured`) |
-| `cost_ceiling_reached` | Bateu o teto de custo e encerrou |
-| `call_ended` | Fim, com o motivo |
-| `task_queued`, `task_finished` | O que ficou rodando depois (resumo, aviso, webhook) |
-| `outcome_not_classified` | O desfecho (ligado em Configurações → Desfecho, análise e transcrição) não foi classificado: chave recusada, modelo inexistente, sem crédito, provedor fora do ar, resposta fora do formato, ou a ligação já estava no teto de custo |
+| `call_started`, `call_answered` | The call arrived and the agent answered |
+| `recording_notice` | The system spoke the recording notice |
+| `transcript_user`, `transcript_agent` | What each person or agent said |
+| `tool_called`, `tool_result` | The agent invoked a tool and received its result |
+| `approval_requested`, `approval_decided` | The agent asked for approval and received a decision or timed out |
+| `human_notified` | A team member received a notification |
+| `transfer_started`, `transfer_completed` | The call transferred to a person |
+| `engine_failed` | The voice engine failed during the call and the caller heard a fallback |
+| `call_refused` | The system refused the call for a recorded reason, such as `engine_not_configured` |
+| `cost_ceiling_reached` | The call hit its cost ceiling and ended |
+| `call_ended` | The call ended with a recorded reason |
+| `task_queued`, `task_finished` | Work left to run after the call, such as a summary, notification, or webhook |
+| `outcome_not_classified` | Outcome classification failed due to a rejected key, unknown model, missing credit, provider failure, malformed reply, or the call already at its cost ceiling. Check the outcome, analysis, and transcription settings |
 
-Perguntas comuns, e onde está a resposta:
+- When a tool did not run, check whether the tool is enabled and its trigger is in the
+  instructions. If it ran and failed, read `tool_result` for missing configuration or downtime.
+- When a transfer seems premature, the operator reads the transcript before `transfer_started`.
+  Instructions that transfer whenever the agent is unsure can send too many calls to people.
+- When a caller waited and hung up, look for `approval_requested` without a decision. A timeout
+  applies the fallback. Check Approvals and the notification recipients.
+- For a dropped call with `engine_failed`, check the AI provider's account and usage limit.
 
-- **"O agente não usou a ferramenta."** Não há `tool_called`? A ferramenta está desligada no
-  agente, ou as instruções não mandam usá-la naquele caso. Há `tool_called` com `tool_result`
-  de falha? Leia a mensagem: é configuração faltando ou serviço fora do ar.
-- **"Transferiu sem motivo."** Leia a transcrição logo antes de `transfer_started`. Em geral as
-  instruções mandam transferir "na dúvida" e são amplas demais.
-- **"Ficou esperando e desligou."** `approval_requested` sem resposta: ninguém da equipe decidiu
-  no prazo, e valeu o padrão do pedido. Veja a tela Aprovações e quem recebe os avisos.
-- **"Caiu no meio."** `engine_failed`: conta ou limite de uso no provedor de IA.
+## 5. Read costs
 
-## 5. Custos (tela Custos)
+Costs estimates each call by engine from provider usage and the published rates checked on the date
+specified by the engine. Use the provider invoice for actual charges. AI cost excludes the carrier
+and VPS. Shorter instructions, lower maximum duration or per-call ceilings, and earlier transfer
+for requests the agent cannot handle can reduce usage. See the [cost guide](../../../docs/guides/custos.md).
 
-- Cada chamada tem custo registrado, por motor, a partir do consumo que o provedor informa. É
-  **estimativa** pelo preço de tabela conferido na data que o motor declara: a fatura do provedor
-  é a que vale.
-- O custo da IA não inclui a operadora (minutos do tronco) nem a VPS.
-- Para gastar menos: instruções mais curtas e diretas, duração máxima menor, teto por chamada
-  menor, e transferir cedo o que o agente não resolve.
-- Guia: [`custos.md`](../../../docs/guides/custos.md).
+## 6. Connect WhatsApp by QR code
 
-## 6. WhatsApp por QR Code (tela Configurações → WhatsApp)
+The agent sends alerts and caller messages through a WhatsApp number connected by QR code.
+Only owners and administrators can see the settings. Treat the first connection as a test because
+this workflow has yet to be verified with a real number.
 
-O agente avisa a equipe e escreve para quem está na ligação por um número de WhatsApp conectado
-por QR Code. Só dono e administrador veem o bloco. **Ainda sem prova com um número real**: trate
-a primeira conexão como teste.
+Arcanex Voice leaves the optional service uninstalled by default. On 0.3.0, measured on November 12,
+2026 on an 8 GB VPS with no number paired, the service used about 323 MiB RAM and 3.2 GB disk.
+Idle Arcanex Voice used about 380 MiB RAM. Memory with a paired number was unmeasured.
+State the resource cost before enabling the service and install it only when needed.
 
-**O serviço não vem instalado.** Ele custa cerca de 323 MiB de memória sem número conectado e 3,2 GB em
-disco (medido na 0.3.0, em 12/11/2026, numa VPS de 8 GB; com um número conectado ainda não foi
-medido), quase o mesmo que os cerca de 380 MiB do DeskVoice inteiro parado. Diga o custo antes de mandar instalar, e não instale em quem não vai usar.
+WAHA is an unofficial WhatsApp client and WhatsApp may block the number. Use a dedicated number.
+Keep personal numbers and the company's primary number out of this workflow.
 
-Antes de conectar, diga o risco à pessoa, sem amenizar: é um **cliente não oficial** do WhatsApp
-(o WAHA), o número **pode ser bloqueado**, e por isso tem de ser um **número dedicado**, nunca o
-pessoal nem o principal da empresa.
-
-| Passo | O que acontece |
+| Step | What happens |
 |---|---|
-| Instalar o serviço | Botão "Instalar o serviço de WhatsApp". O painel só registra o pedido; o agente do servidor (o da atualização pela tela) baixa e sobe o serviço em alguns minutos, e a tela acompanha |
-| Conectar | A tela mostra o QR Code. No celular do número: WhatsApp → Dispositivos conectados → Conectar dispositivo. O código é trocado sozinho (60 s o primeiro, 20 s os seguintes, até 6); venceu, "Gerar novo código" |
-| Já havia conector externo | A tela avisa que ele será substituído e pede a confirmação. O token gravado é apagado |
-| Conectado | A tela mostra o número e desde quando. "Enviar mensagem de teste" manda para o WhatsApp de quem está logado, o de "Meu contato" |
-| Desconectar | Pede confirmação nomeando o número. O aparelho some de "Dispositivos conectados", e para voltar é preciso ler o QR Code de novo |
-| Remover o serviço | Só aparece sem número conectado. Em até um minuto libera a memória e apaga do disco a imagem do serviço (3,2 GB), e só ela. O pareamento antigo fica guardado, sem uso: reinstalar pede o QR Code de novo. Peça à pessoa para conferir no celular do número, em Dispositivos conectados, se o aparelho saiu |
+| Install the service | Request installation on the WhatsApp screen. The server update agent downloads and starts the service within a few minutes. The panel shows progress |
+| Connect | Scan the QR code in WhatsApp under Linked devices → Link a device. The first code lasts 60 seconds. Later codes last 20 seconds, up to six. Generate a new code if it expires |
+| Replace an external connector | The panel requests confirmation before replacing the connector and erasing its stored token |
+| Check a connection | The panel shows the number and when it connected. A test message goes to the signed-in user's WhatsApp number from My contact |
+| Disconnect | Confirm the named number. The device disappears from Linked devices. Scan a new QR code to reconnect |
+| Remove the service | Available after disconnecting. Within a minute it releases memory and removes only its 3.2 GB image. The old pairing stays unused. Reinstalling requires a new QR code. Check Linked devices on the phone to verify the device was removed |
 
-Quando algo não sai:
-
-| O que a pessoa vê | Causa | O que fazer |
+| Symptom | Cause | Action |
 |---|---|---|
-| "A conexão caiu" | O aparelho foi removido no celular, ou o WhatsApp encerrou a sessão | Conectar de novo; pode pedir QR Code |
-| "A sessão está parada" | O serviço reiniciou e não retomou | Conectar de novo; não pede QR Code |
-| "O serviço não tem mais os dados" | Backup restaurado em outra VPS: o pareamento não entra no backup | Conectar de novo e ler o QR Code |
-| "Preparando o serviço" que não termina, com aviso de que o agente não fala ou não responde | Quem instala é o agente, e ele não está passando | No servidor: `bash install/agent.sh` executa o pedido na hora; `sudo bash install/agent.sh --install` devolve o agendamento |
-| "O servidor não tem espaço em disco", com quanto falta | O agente exige 5 GB livres antes de baixar; nada foi baixado | Liberar espaço (`backups/`) ou aumentar o disco; ele confere de novo em cerca de 10 minutos |
-| Aviso de pouca memória com o serviço de pé | Ao instalar havia menos memória disponível que o teto do serviço (1280 MB) | Não impede o uso; acompanhar, e remover o serviço se o servidor apertar |
-| "Os arquivos não saíram do disco" depois de remover | Outra coisa no servidor usa a mesma imagem | O servidor tenta de novo a cada minuto; na hora: `bash install/agent.sh`. Nunca mande rodar `docker image prune` ou `docker system prune`: apaga imagem de outros sistemas |
-| "O servidor não conseguiu baixar o serviço" | Internet, Docker Hub fora ou no limite de downloads, ou disco cheio | `df -h`; o servidor tenta de novo sozinho em cerca de 10 minutos; registro em `deploy/agent/agent.log` |
-| "Este servidor ainda não tem a chave do serviço" | Atualizado por um atualizador antigo | `bash install/update.sh` uma vez |
-| "O serviço de WhatsApp não respondeu" | O contêiner `waha` parou | `bash install/healthcheck.sh`, linha "WhatsApp"; log: `docker compose -f deploy/docker-compose.yml --profile whatsapp logs --tail 50 waha` |
-| Mensagem não chegou, tela diz conectado | O destino não tem WhatsApp, ou o WhatsApp restringiu o número | Linha do tempo da chamada, evento `tool_result`. Com o número restrito, **não** desconecte nem reconecte: pare de escrever para contatos novos e espere |
+| Connection dropped | The phone removed the device or WhatsApp ended the session | Reconnect. A QR code may be required |
+| Session stopped | The service restarted without resuming | Reconnect. No QR code required |
+| Pairing data missing | A backup restored to another VPS excludes pairing | Reconnect with a new QR code |
+| Service preparation stalls and the update agent is unavailable | The server agent has not picked up the request | Run `bash install/agent.sh` on the server to process the request. Use `sudo bash install/agent.sh --install` to restore scheduling |
+| Low disk space | The agent did not download because it requires 5 GB free | Free disk space, for example from old backups, or expand the disk. It retries in about 10 minutes |
+| Low memory warning with service up | The free memory was below the service limit (1280 MB) during install | Monitor the server and remove the service if memory becomes constrained |
+| Image remains after removal | Another container uses the same image | The server retries every minute. Run `bash install/agent.sh` to retry immediately. Avoid `docker image prune` and `docker system prune`, which can delete images other systems need |
+| Failed download | Network, Docker Hub outage or rate limit, or disk space | Check `df -h` and `deploy/agent/agent.log`. Retries run after about 10 minutes |
+| Service key missing | The installation used an older updater | Run `bash install/update.sh` once |
+| Service did not respond | The `waha` container stopped | Check WhatsApp in `bash install/healthcheck.sh` and inspect `docker compose -f deploy/docker-compose.yml --profile whatsapp logs --tail 50 waha` |
+| Message did not arrive while connected | The recipient lacks WhatsApp or WhatsApp restricted the connected number | Check `tool_result` on the call timeline. If restricted, leave the session connected, stop messaging new contacts, and wait |
 
-Limites para dizer com clareza:
+- The panel detects a disconnected session only when someone opens it. With the panel closed,
+  failed sends record a reason in the timeline without an alert.
+- Each organization can connect one number. The WAHA service belongs to this installation.
+- Do not suggest messaging lists or contacting strangers first. That can lead to number blocking.
+- If the service cannot verify the number's address, the message goes to the number as supplied,
+  and the timeline records that the address was not verified.
+- A failed WhatsApp alert appears in the call timeline as a failed task. This version does not
+  show its failure reason in the panel.
 
-- A tela só percebe a queda quando alguém a abre. Com a tela fechada, o envio falha com o motivo
-  na linha do tempo, sem alerta.
-- Um número por organização. O WAHA é o da própria instalação; não dá para apontar para outro.
-- Não oriente ninguém a mandar mensagem para lista, nem a escrever primeiro para desconhecidos:
-  é o que bloqueia o número, e disparo em massa não entra no DeskVoice.
-- Se o serviço não responder à consulta do endereço do número, a mensagem sai mesmo assim, para
-  o número como ele é, e a linha do tempo diz que o endereço não foi conferido.
-- Um aviso por WhatsApp que falha aparece na linha do tempo da chamada como tarefa que falhou; o
-  motivo não aparece na tela nesta versão.
+See the [WhatsApp QR guide](../../../docs/guides/whatsapp-por-qr-code.md).
 
-Guia: [`whatsapp-por-qr-code.md`](../../../docs/guides/whatsapp-por-qr-code.md).
+## 7. Maintain the installation
 
-## 7. Manter a instalação (na VPS, na pasta do projeto)
+Run server commands from the project directory on the VPS.
 
-| Tarefa | Comando | O que saber |
+| Task | Command or screen | What to expect |
 |---|---|---|
-| Ver a saúde | `bash install/healthcheck.sh` | Uma linha por peça; `aviso` é configuração faltando, `falha` é quebrado |
-| Backup | `bash install/backup.sh` | Só diz "concluído" depois de restaurar o dump num rascunho e contar as linhas. Guarde cópia fora da VPS |
-| Atualizar pela tela | Administrar a instalação → Atualização → Versão e atualização | Mostra a versão em execução, a mais recente publicada e as notas entre as duas. Dono ou administrador clica em atualizar e confirma com a senha; o sistema sai do ar por alguns minutos e **as chamadas em andamento caem**. Quem executa é o agente do servidor, que lê do painel só um sim ou não. A versão nomeada na confirmação é a que o servidor anunciou; enquanto as notas dela não estiverem publicadas, a tela não oferece o botão, e se sair outra versão entre a confirmação e a execução o pedido termina sem alterar nada ("saiu uma versão mais nova": é só pedir de novo). A tela diz o resultado: atualizou, não foi aplicada (segue na versão anterior) ou falhou, com o fim da saída do atualizador; a saída inteira das três últimas atualizações fica no servidor em `deploy/agent/last-update.log` (e `.1`, `.2`). Se a tela disser que o agente não está instalado ou não responde, ou que a instalação é `local`, ela mostra o comando; o registro do agente fica em `deploy/agent/agent.log`, e `bash install/healthcheck.sh` tem a linha "Agente de atualização". Um pedido parado vence sozinho (15 minutos sem o agente pegar, 30 sem resultado) e outro pode ser feito. Guia: [`atualizar.md`](../../../docs/guides/atualizar.md) |
-| Atualizar pelo terminal | `bash install/update.sh` | Faz backup, troca a versão, aplica as migrations e confere a saúde; se não ficar saudável, volta sozinho. Vai para a versão publicada mais recente, ou para a de `--to 0.3.0`. Nunca constrói imagem: se a versão não baixa, para antes de mexer em qualquer coisa e diz o comando para testar. Leia antes as notas da versão: se o título diz "requer atenção", há algo a fazer. Quem veio da 0.1.0 roda uma segunda vez depois de atualizar: é ela que instala o agente da atualização pela tela |
-| Agente de atualização | `sudo bash install/agent.sh --install` | Instala ou conserta o agendamento do agente (timer do systemd `deskvoice-agent.timer`; sem systemd, cron). `--dry-run` só diz o que faria. O instalador e o `update.sh` já fazem isso sozinhos |
-| Restaurar | `bash install/restore.sh latest` | **Substitui o banco atual.** Confere as contagens antes de trocar. Mudando de VPS: `--with-config`. O pareamento do WhatsApp não vem no backup: em outra VPS, leia o QR Code de novo |
-| Pedir ajuda | `bash install/diagnose.sh` | Gera um arquivo sem segredos para anexar numa issue |
+| Health | `bash install/healthcheck.sh` | One line per component. Warnings indicate missing configuration. Failures indicate a broken check |
+| Backup | `bash install/backup.sh` | The script reports completion after restoring the dump into a temporary database and checking row counts. Keep a copy off the VPS |
+| Update in the panel | Manage installation → Update → Version and update | Shows installed and latest published versions and intervening release notes. The owner or an administrator confirms with their password. The system goes offline for a few minutes and active calls drop. The server agent sees only the update request. It applies the version named at confirmation if notes are published and no newer release has appeared. If a newer release appears, request the update again. The panel reports success, unchanged version, or failure with the end of the updater output. The three most recent full logs are `deploy/agent/last-update.log`, `.1`, and `.2`. If the agent is absent or unresponsive, or the installation is `local`, the panel shows a command. See `deploy/agent/agent.log` and the Update agent health line. Requests expire after 15 minutes without pickup or 30 minutes without a result. See the [update guide](../../../docs/guides/atualizar.md) |
+| Update in the terminal | `bash install/update.sh` | Backs up, changes version, applies migrations, checks health, and rolls back if unhealthy. Applies the latest published release or a specified version such as `--to 0.3.0`. It stops before making changes and reports a test command if the release image cannot be downloaded. Read any "Action required" notes before updating. From 0.1.0, run it again after updating to install the panel update agent |
+| Install or repair the update agent | `sudo bash install/agent.sh --install` | Sets up `deskvoice-agent.timer` on systemd or cron otherwise. Use `--dry-run` to preview. The installer and updater already perform this step |
+| Restore | `bash install/restore.sh latest` | Replaces the current database after checking counts. Use `--with-config` when moving VPS. Backups exclude WhatsApp pairing. Scan the QR code again on another VPS |
+| Ask for help | `bash install/diagnose.sh` | Generates a report without secrets to attach to an issue |
 
-Antes de restaurar, confirme com a pessoa, nomeando o que será substituído.
+Before restoring, ask for confirmation and name what the restore will replace.

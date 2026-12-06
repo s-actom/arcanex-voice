@@ -2,8 +2,8 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import type { CommonDictionary } from "../../../../i18n/pt-BR/common";
-import type { TimelineDictionary } from "../../../../i18n/pt-BR/timeline";
+import type { CommonDictionary } from "../../../../i18n/en/common";
+import type { TimelineDictionary } from "../../../../i18n/en/timeline";
 import { fill, type Locale } from "../../../../i18n/locales";
 import { api } from "../../../../ui/api";
 import { useAction } from "../../../../ui/errors";

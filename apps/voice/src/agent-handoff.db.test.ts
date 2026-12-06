@@ -6,7 +6,7 @@ import { createSimulatedEngine, estimateCostCents, type SimulatedScript, type Vo
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 import { forceHandoffTargets, openTestDbs } from "../../../packages/core/test/helpers";
 import { z } from "zod";
-import { DEFAULT_RECORDING_NOTICE, HANDOFF_GREETINGS, handoffGreetingFor, startCallSession, type CallSession } from "./call-session";
+import { HANDOFF_GREETINGS, handoffGreetingFor, startCallSession, type CallSession } from "./call-session";
 import { startSimulatedCall } from "./simulate";
 import {
   callOf,
@@ -28,6 +28,9 @@ import {
 import { waitFor } from "./testing/helpers";
 import { AFTER_CLOSE_MS, AFTER_WORDS_MS, ASK_TO_REPEAT, WHILE_SPEAKING_MS, WITHOUT_WORDS_MS } from "./silence-guard";
 import { IDLE_ASK, IDLE_FIRST_MS } from "./caller-idle";
+import { recordingNoticeOf } from "./session-config";
+
+const PORTUGUESE_RECORDING_NOTICE = recordingNoticeOf(undefined, "pt-BR");
 
 const { app, owner } = openTestDbs();
 let harness: SessionHarness | undefined;
@@ -157,7 +160,7 @@ describe("a passagem com o motor simulado", { timeout: 120_000 }, () => {
     expect(keyed.configs).toHaveLength(0);
     const [result] = await toolResults(callId);
     expect(result).toMatchObject({ name: "transfer_to_agent", ok: false });
-    expect(String(result?.message)).toMatch(/você continua na linha/);
+    expect(String(result?.message)).toMatch(/Tell the caller you will continue helping them/);
     // O roteiro do primeiro só segue depois de receber o resultado: ele recebeu, e falou.
     expect((await payloadsOf(callId, "transcript_agent")).map((payload) => payload.text)).toContain("Continuo com você.");
   });
@@ -268,7 +271,7 @@ describe("a passagem com o motor simulado", { timeout: 120_000 }, () => {
     await session.done;
   });
 
-  it("o segundo abre no idioma dele, e um idioma fora do mapa cai no pt-BR", async () => {
+  it("the next agent opens in its own language and unsupported languages fall back to English", async () => {
     const { ids, call } = await team("handoff-language", {
       Recepção: { script: [handoffCall("Agenda"), { end: true }] },
       Agenda: { language: "es", script: [{ say: "¿Qué día le queda mejor?" }, { end: true }] },
@@ -280,7 +283,7 @@ describe("a passagem com o motor simulado", { timeout: 120_000 }, () => {
     expect(await payloadsOf(callId, "transcript_agent")).toContainEqual({ text: HANDOFF_GREETINGS.es, agentId: ids.Agenda });
     expect(HANDOFF_GREETINGS.es).not.toBe(HANDOFF_GREETINGS["pt-BR"]);
     expect(handoffGreetingFor("en")).toBe(HANDOFF_GREETINGS.en);
-    expect(handoffGreetingFor("fr")).toBe(HANDOFF_GREETINGS["pt-BR"]);
+    expect(handoffGreetingFor("fr")).toBe(HANDOFF_GREETINGS.en);
   });
 });
 
@@ -416,9 +419,9 @@ describe("as recusas", { timeout: 120_000 }, () => {
     expect(await kindsOf(app, callId)).not.toContain("agent_handoff");
     const [outside, self] = await toolResults(callId);
     expect(outside).toMatchObject({ ok: false });
-    expect(String(outside?.message)).toMatch(/"Financeiro" não está entre .* Os destinos são: Agendamento\./);
+    expect(String(outside?.message)).toMatch(/"Financeiro" is not an available handoff destination.*Available agents: Agendamento\./);
     expect(self).toMatchObject({ ok: false });
-    expect(String(self?.message)).toMatch(/Você já é Recepção/);
+    expect(String(self?.message)).toMatch(/You are already Recepção/);
   });
 
   it("o nome com o rótulo, como a lista das instruções mostra, também passa a ligação", async () => {
@@ -444,7 +447,7 @@ describe("as recusas", { timeout: 120_000 }, () => {
     expect(await kindsOf(app, callId)).not.toContain("agent_handoff");
     const [self] = await toolResults(callId);
     expect(self).toMatchObject({ name: "transfer_to_agent", ok: false });
-    expect(String(self?.message)).toMatch(/Você já é Recepção/);
+    expect(String(self?.message)).toMatch(/You are already Recepção/);
     expect((await payloadsOf(callId, "transcript_agent")).at(-1)).toEqual({ text: "Sigo eu." });
   });
 
@@ -496,7 +499,7 @@ describe("o custo por trecho", { timeout: 120_000 }, () => {
     expect(await payloadsOf(callId, "agent_handoff")).toEqual([expect.objectContaining({ engine: "simulated-pricey" })]);
 
     // O primeiro fala o aviso de gravação ao atender.
-    const firstSeconds = (simulatedSpeechMs(DEFAULT_RECORDING_NOTICE) + simulatedSpeechMs(firstLine)) / 1000;
+    const firstSeconds = (simulatedSpeechMs(PORTUGUESE_RECORDING_NOTICE) + simulatedSpeechMs(firstLine)) / 1000;
     const secondSeconds = (simulatedSpeechMs(HANDOFF_GREETINGS["pt-BR"]) + simulatedSpeechMs(secondLine)) / 1000;
     const firstCost = estimateCostCents(cheap.engine.pricing, { seconds: firstSeconds });
     const secondCost = estimateCostCents(pricey.engine.pricing, { seconds: secondSeconds });
@@ -764,7 +767,7 @@ describe("as corridas da troca de sessão (fatia 4d)", { timeout: 120_000 }, () 
     await waitFor(async () => first.toolResults.length === 2, "the two refusals");
     for (const refused of first.toolResults) {
       expect(refused.result).toMatchObject({ ok: false, noEffect: true });
-      expect(String((refused.result as { message: string }).message)).toMatch(/Outra passagem desta ligação está em curso/);
+      expect(String((refused.result as { message: string }).message)).toMatch(/Another handoff is in progress/);
     }
     expect(first.toolResults.map((refused) => refused.id).sort()).toEqual(["t2", "t3"]);
     expect(third.configs).toEqual([]);

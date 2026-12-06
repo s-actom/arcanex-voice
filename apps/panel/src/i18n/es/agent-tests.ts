@@ -1,4 +1,4 @@
-import type { AgentTestsDictionary } from "../pt-BR/agent-tests";
+import type { AgentTestsDictionary } from "../en/agent-tests";
 
 const agentTests: AgentTestsDictionary = {
   tabTitle: "Pruebas del agente",

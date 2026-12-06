@@ -1,15 +1,18 @@
 ---
 name: deskvoice-motor-de-voz
-description: 'Como adicionar ou alterar um motor de voz no DeskVoice (o provedor de IA que ouve e fala na ligação: Gemini Live, OpenAI Realtime, o simulado, ou um novo). Use quando a pessoa pedir "suportar o provedor X", "adicionar um modelo de voz", "trocar a voz", "pipeline STT + LLM + TTS", ou for mexer em packages/voice-engine. Cobre: um arquivo em packages/voice-engine/src/engines/, a interface VoiceEngine, áudio PCM16 8 kHz na borda, teste de contrato com servidor falso e preço com data e fonte.'
+description: "Integrate or change an Arcanex Voice speech engine, including Gemini Live, OpenAI Realtime, simulated, or a pipeline. Use one file per engine, follow the VoiceEngine contract, keep PCM16 at 8 kHz at the telephony edge, test with a mock server, and cite pricing."
 ---
 
-# Adicionar um motor de voz
+# Add a voice engine
 
-Um motor é **um arquivo** em `packages/voice-engine/src/engines/`, que exporta um `VoiceEngine`
-como `default`. `loadEngines()` descobre pela pasta e **falha alto** se o export não for um motor
-ou se o `id` repetir. Não há lista para editar.
+Put the engine in one file under `packages/voice-engine/src/engines/` and export a `VoiceEngine`
+as the default. `loadEngines()` discovers engines by directory and fails on an invalid export
+or duplicate `id`.
 
-## 1. O contrato (`packages/voice-engine/src/types.ts`)
+## 1. Check the contract
+
+Read `packages/voice-engine/src/types.ts` before writing. If the example and the source differ,
+use the source.
 
 ```ts
 interface VoiceEngine {
@@ -48,70 +51,62 @@ interface VoiceSessionEvents {
 }
 ```
 
-Confira no arquivo antes de escrever: se este resumo divergir, vale o arquivo.
+## 2. Follow the session contract
 
-## 2. As regras que não são negociáveis
+- Use PCM16 mono at 8 kHz in both directions at the AudioSocket edge. Convert any provider-specific
+  sample rate or format inside the engine using `resample(pcm16, fromHz, toHz)` from `../resample`.
+- Resolve `connect` only once the session can receive audio. Reject an invalid key or refused
+  connection so the call can be refused with a reason before it is answered.
+- On a failure during the call, emit `error` followed by `closed`. `apps/voice` uses that
+  sequence to speak a fallback, transfer or end the call, and record `engine_failed`.
+- Make `close()` idempotent and avoid emitting `error` during close.
+- Speak first when `greeting` is present.
+- Emit `interrupted` when the caller speaks over the agent so playback can drop queued audio.
+- Emit `usage` for cost calculation and cost ceiling enforcement.
+- Validate provider messages with Zod. Ignore malformed messages without closing the session.
+- Accept `apiKey` as a parameter. Do not read environment variables or the database for it.
+- Implement `checkKey` without opening a voice session or incurring a charge. Choose the cheapest
+  request that verifies the key and access to the model used by `connect`. Both existing providers
+  read the model with `checkKeyOverHttp` from `../key-check`. Map responses to `KeyCheckResult`.
+  Keyless engines return `not_needed`. Cite the documentation and date as you do for pricing.
+- Avoid direct reads of the clock.
 
-- **Áudio na borda é sempre PCM16 mono 8 kHz**, nos dois sentidos. É o que o Asterisk entrega
-  pelo AudioSocket. O que o provedor pede (16 kHz, 24 kHz, outro formato) é assunto interno do
-  motor: converta com `resample(pcm16, fromHz, toHz)`, de `../resample`. Nunca empurre a
-  conversão para quem chama.
-- **`connect` só resolve com a sessão pronta** para receber áudio. Chave inválida ou conexão
-  recusada **rejeita** o `connect`: é o que permite recusar a chamada com motivo em vez de
-  atender mudo.
-- **Queda no meio vira `error` seguido de `closed`.** Nunca silêncio: `apps/voice` depende disso
-  para falar a desculpa, transferir ou encerrar, e registrar `engine_failed`.
-- **`close()` é idempotente** e não emite `error`.
-- **`greeting` presente: o agente fala primeiro.**
-- **`interrupted`** quando a pessoa fala por cima: quem toca o áudio descarta o que ainda não saiu.
-- **`usage` é emitido**: sem ele a chamada não tem custo, e o teto por chamada não funciona.
-- **Mensagem do provedor é entrada externa**: valide com zod. Mensagem fora do formato é ignorada
-  sem derrubar a sessão.
-- **A chave vem por parâmetro** (`apiKey`). O motor não lê variável de ambiente nem banco.
-- **`checkKey` não gasta nem abre sessão de voz.** Use a chamada mais barata que prova a chave e
-  o acesso ao modelo de `connect` (os dois motores leem o modelo com `checkKeyOverHttp`, de
-  `../key-check`), e traduza a resposta para o vocabulário fechado de `KeyCheckResult`. Motor sem
-  chave devolve `not_needed`. Cite a página da documentação e a data, como no preço.
-- **Nada olha o relógio.**
+### 2.1 Optional agent guidance with `guide`
 
-### 2.1 Orientação ao agente (`guide`, opcional)
+`guide(text)` gives the agent context from a live analyst without generating speech by itself.
+See section 3.3 of `docs/specs/2026-11-17-analistas-ao-vivo.md`.
 
-`guide(text)` entrega ao agente um contexto (a orientação do analista ao vivo) que **não vira fala
-por si**. O desenho é `docs/specs/2026-11-17-analistas-ao-vivo.md`, seção 3.3.
+- Declare `guide` only if the provider documents a way to add context without requesting a
+  reply or interrupting current speech. When the method is absent, the caller records the lack
+  of guidance support. See the opening comment in the Gemini Live engine.
+- Keep guidance out of `say` and avoid requesting a reply, such as with OpenAI's `response.create`.
+  The next reply uses the context in the normal conversation flow.
+- If a reply is in progress, wait for it to finish and deliver queued guidance in order, before
+  the next queued reply. A provider `error` that releases the reply queue also releases guidance.
+- Send nothing after `close`.
+- Cite the provider page and date in the opening comment. Identify behavior that you have not
+  verified against the live server.
+- With a mock server, verify a single context item and no reply request, and verify three guidance
+  items arrive in order after the active reply. Use `vi.spyOn(session, "say")` to fail the test
+  if `guide` calls `say`. In the simulated engine, `{ sayGuided: { guided, unguided } }` speaks
+  `guided` only when guidance arrived since the previous step.
 
-- **Só declare o método se o provedor documenta um jeito de dar contexto sem pedir resposta e sem
-  cortar a fala em curso.** Sem isso, deixe o método ausente: quem chama vê e registra que o motor
-  não recebe orientação. É o caso do Gemini Live (o comentário de topo dele diz por quê).
-- **Nunca passe por `say`**, nem peça resposta (no OpenAI, nada de `response.create`). A resposta
-  seguinte sai pelo fluxo normal da conversa e já leva o contexto.
-- **Com resposta em curso, espere o fim dela** e solte as orientações na ordem, antes da próxima
-  resposta da fila. Um `error` do provedor que solta a fila de respostas solta também a de
-  orientações.
-- **Depois de `close`, nada sai.**
-- Cite no comentário de topo a página e a data, e o que não foi confirmado contra o servidor real.
-- Teste com o servidor falso: exatamente um item de contexto e nenhum pedido de resposta; a espera
-  pelo fim da resposta, com três orientações na ordem; e um `vi.spyOn(session, "say")` que falha se
-  `guide` chamar `say`. No simulado, o passo `{ sayGuided: { guided, unguided } }` fala `guided` só
-  se chegou orientação desde o passo anterior.
+For WebSockets, use `SessionEmitter` from `../emitter` for events and `openProviderSocket` from
+`../provider-socket` for the connection and closing contract.
 
-Para WebSocket, reutilize o que já existe: `SessionEmitter` (`../emitter`) entrega os eventos, e
-`openProviderSocket` (`../provider-socket`) abre a conexão e já garante o contrato de fechamento.
+## 3. Implement the engine
 
-## 3. Passo a passo
+1. Read `engines/openai-realtime.ts` or `engines/gemini-live.ts` and its test in full.
+   `simulated.ts` demonstrates the contract without a network.
+2. Check the provider's current official documentation. In the opening comment, list the pages
+   you used and say what remains unverified against the live server.
+3. Create `packages/voice-engine/src/engines/<id>.ts` with `export default`.
+4. Send `instructions`, `voiceId`, `language`, and `tools` when opening the session. Convert
+   input and output audio. Emit `toolCall` and send the tool result with the same `id`.
+   Emit transcripts by turn and consumption in `usage`.
+5. Add pricing and a contract test.
 
-1. Leia um motor vizinho inteiro, com o teste: `engines/openai-realtime.ts` ou
-   `engines/gemini-live.ts`. O `simulated.ts` mostra o contrato sem rede.
-2. Abra a **documentação oficial atual** do provedor e escreva contra ela. No comentário de topo
-   do arquivo, liste as páginas consultadas e **o que você não confirmou contra o servidor real**.
-   Não escreva protocolo de memória.
-3. Crie `packages/voice-engine/src/engines/<id>.ts` com `export default`.
-4. Mapeie: `instructions`, `voiceId`, `language` e `tools` na abertura da sessão; áudio de entrada
-   e de saída com a conversão; chamada de ferramenta em `toolCall`, e `sendToolResult` de volta
-   com o mesmo `id`; transcrição por turno; consumo em `usage`.
-5. Preencha o preço (abaixo).
-6. Escreva o teste de contrato (abaixo).
-
-## 4. Preço, com data e fonte
+## 4. Record pricing and the source
 
 ```ts
 pricing: {
@@ -123,28 +118,26 @@ pricing: {
 }
 ```
 
-Centavos de dólar. Preço de provedor muda: `checkedOn` e `source` são obrigatórios, e o valor é o
-que você leu na página nesse dia, não o que lembra. Na dúvida entre dois valores, use o maior:
-superestimar um pouco é aceitável, subestimar fura o teto de custo de alguém.
-`estimateCostCents(pricing, usage)` faz a conta.
+Use US cents and include `checkedOn` and `source`. Record the price you read on that date.
+If two rates could apply, use the higher one to avoid exceeding a customer's ceiling.
+`estimateCostCents(pricing, usage)` calculates the estimate.
 
-## 5. Teste de contrato com servidor falso (`<id>.test.ts`, ao lado)
+## 5. Test against a mock server
 
-Um servidor WebSocket de mentira **na porta `0`**, que fala o protocolo do provedor. Nenhuma
-chamada à internet, nenhuma chave real. Cubra, como os vizinhos:
+Put `<id>.test.ts` beside the engine. Bind a mock WebSocket server to port `0` and have it speak
+the provider protocol. Use no internet requests or real keys. Cover these cases.
 
-1. abertura da sessão: chave, modelo, voz, instruções e ferramentas chegam como o provedor espera;
-2. `connect` só resolve depois da confirmação do servidor; com `greeting`, o agente fala primeiro;
-3. áudio de quem ligou sai convertido para a taxa do provedor;
-4. fala recebida vira `audio` em 8 kHz; transcrição sai por turno;
-5. chamada de ferramenta vira `toolCall`, e o resultado volta com o `id`;
-6. interrupção vira `interrupted`;
-7. mensagem fora do formato é ignorada;
-8. queda do socket vira `error` seguido de `closed`;
-9. `close()` duas vezes não gera erro;
-10. conexão recusada rejeita o `connect`;
-11. `checkKey` contra um servidor HTTP falso (`../testing/fake-http`): cada resultado do
-    vocabulário, a chave no cabeçalho certo e o tempo limite.
+1. The key, model, voice, instructions, and tools arrive in the expected format.
+2. `connect` resolves after the server confirmation. With `greeting`, the agent speaks first.
+3. Caller audio is converted to the provider's rate.
+4. Received speech becomes 8 kHz `audio`. Transcripts are emitted by turn.
+5. The tool request becomes `toolCall`. The result uses the same `id`.
+6. The engine emits `interrupted` on interruption.
+7. The engine ignores malformed messages.
+8. A dropped socket emits `error` and then `closed`.
+9. Calling `close()` twice produces no error.
+10. A refused connection rejects `connect`.
+11. Use `../testing/fake-http` to test every `checkKey` result, the key header, and the timeout.
 
 ```bash
 pnpm vitest run --project unit packages/voice-engine
@@ -152,20 +145,20 @@ pnpm vitest run --project unit apps/voice     # a chamada simulada continua inte
 pnpm verify
 ```
 
-Prove por sabotagem: comente a conversão de taxa ou o tratamento de queda, veja cair, restaure.
+Remove rate conversion or failure handling, verify the relevant test fails, then restore it.
 
-## 6. O que o teste não prova, e você diz no PR
+## 6. Report live verification in the pull request
 
-O servidor falso prova o seu entendimento do protocolo, não o provedor. No PR, declare: testou
-com chave real? Quantas ligações, em que idioma? Como soou em pt-BR, e qual foi a demora até a
-primeira fala? Se não testou com chave real, diga. Um mantenedor testa antes do merge.
+The mock test exercises your implementation of the protocol. State whether you used a real key,
+how many calls you made and in which languages, how Brazilian Portuguese sounded, and how long
+the first response took. If no real key was used, say so. A maintainer tests before merge.
 
-## 7. Antes do PR
+## 7. Before opening the pull request
 
-- [ ] O PR toca só o arquivo do motor e o teste.
-- [ ] Preço com `checkedOn` e `source`.
-- [ ] Comentário de topo com as páginas consultadas e o que não foi confirmado.
-- [ ] Código de terceiros adaptado? Crédito no [`CREDITS.md`](../../../CREDITS.md).
-- [ ] Fragmento em `.changes/` (`impact: new_capability`, `section: added`).
+- [ ] The PR touches only the engine file and its test.
+- [ ] Pricing includes `checkedOn` and `source`.
+- [ ] The opening comment cites the documentation and unverified behavior.
+- [ ] Adapted third-party code is credited in [CREDITS.md](../../../CREDITS.md).
+- [ ] The fragment in `.changes/` uses `impact: new_capability` and `section: added`.
 
-O caminho do PR é a skill `deskvoice-contribuir`.
+Use `deskvoice-contribuir` for the PR workflow.

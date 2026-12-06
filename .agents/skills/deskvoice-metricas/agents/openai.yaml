@@ -1,6 +1,6 @@
 interface:
-  display_name: "Métricas do DeskVoice"
-  short_description: "Ligações, desfecho, nota, custo, falhas e fila, com régua declarada e sem transcrição, nome ou telefone"
-  default_prompt: "Use a skill deskvoice-metricas e me diga como está a operação nos últimos 30 dias."
+  display_name: "DeskVoice metrics"
+  short_description: "Measure call outcomes, scores, costs, failures, and queues without collecting personal call data."
+  default_prompt: "Use deskvoice-metricas to report on the past 30 days of operation."
 policy:
   allow_implicit_invocation: true

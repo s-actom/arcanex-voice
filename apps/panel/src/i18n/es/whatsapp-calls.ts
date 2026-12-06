@@ -1,4 +1,4 @@
-import type { WhatsAppCallsDictionary } from "../pt-BR/whatsapp-calls";
+import type { WhatsAppCallsDictionary } from "../en/whatsapp-calls";
 
 const whatsappCalls: WhatsAppCallsDictionary = {
   title: "Llamadas por WhatsApp",
@@ -11,18 +11,18 @@ const whatsappCalls: WhatsAppCallsDictionary = {
   unavailable: "El proceso de voz de este servidor todavía no tiene la clave del servicio de llamadas por WhatsApp. Esto ocurre cuando la actualización la hizo un actualizador antiguo. Ejecuta en el servidor, una vez:",
   serviceAbsent: "El servicio de llamadas por WhatsApp no está instalado en este servidor.",
   serviceCost:
-    "Es una pieza aparte, que solo se descarga y se enciende si lo pides. La imagen tiene cerca de 19 MB para descargar (verificado en el registro de imágenes el 12/11/2026). La memoria y el espacio en disco que usa todavía no se midieron; el techo de memoria es de 256 MB.",
+    "El servidor construye e inicia este servicio opcional cuando lo solicitas. La compilación descarga las imágenes base y las dependencias. El servicio tiene un límite de memoria de 256 MB.",
   installService: "Instalar el servicio de llamadas por WhatsApp",
-  servicePreparing: "Preparando el servicio: el servidor está descargando las llamadas por WhatsApp. Tarda unos minutos, y esta pantalla lo acompaña.",
+  servicePreparing: "El servidor está construyendo el servicio de llamadas por WhatsApp. Esto puede tardar unos minutos.",
   serviceFailed: {
-    no_disk: "El servidor no tiene espacio en disco para el servicio de llamadas por WhatsApp. No se descargó nada.",
-    pull_failed: "El servidor no logró descargar el servicio de llamadas por WhatsApp. Suele ser la internet del servidor, el registro de imágenes caído o falta de espacio en disco.",
-    start_failed: "El servidor descargó el servicio de llamadas por WhatsApp, pero no arrancó. Suele ser falta de memoria o de espacio en disco.",
+    no_disk: "El servidor necesita más espacio libre en disco para construir el servicio de llamadas por WhatsApp.",
+    pull_failed: "El servidor no pudo construir el servicio de llamadas por WhatsApp. Revisa el registro de compilación, la conexión de red y el espacio libre en disco.",
+    start_failed: "El servicio de llamadas por WhatsApp se construyó, pero no se pudo iniciar. Revisa los registros, la memoria disponible y el espacio en disco.",
     remove_failed: "El servidor no logró quitar el servicio de llamadas por WhatsApp.",
     unknown: "El servidor no logró instalar el servicio de llamadas por WhatsApp.",
   },
-  noDisk: "El servidor no tiene espacio en disco para el servicio de llamadas por WhatsApp: hay {free} GB libres y pide {needed} GB. Faltan cerca de {missing} GB. No se descargó nada. Libera espacio (copias antiguas en backups/, por ejemplo) o amplía el disco.",
-  lowMemory: "Cuando se instaló el servicio, el servidor tenía menos memoria disponible que su techo (256 MB). Está en marcha, pero puede faltar memoria para el resto de DeskVoice. Vigila el servidor, o quita el servicio.",
+  noDisk: "El servidor tiene {free} GB libres y necesita {needed} GB para construir el servicio de llamadas por WhatsApp. Libera unos {missing} GB o amplía el disco.",
+  lowMemory: "Cuando se instaló el servicio, el servidor tenía menos memoria disponible que su techo (256 MB). Está en marcha, pero puede faltar memoria para el resto de Arcanex Voice. Vigila el servidor, o quita el servicio.",
   imageKept: "El servicio se quitó y la memoria se liberó, pero sus archivos no salieron del disco, porque otra cosa en este servidor los usa. El servidor lo intenta de nuevo solo cada minuto. Para intentarlo ahora, ejecuta en el servidor:",
   serviceRetry: "El servidor lo intenta de nuevo solo en unos 10 minutos. El registro de lo que pasó queda en el servidor, en deploy/agent/agent.log.",
   serviceRemoving: "Quitando el servicio de llamadas por WhatsApp del servidor. Tarda hasta un minuto.",
@@ -65,7 +65,7 @@ const whatsappCalls: WhatsAppCallsDictionary = {
     logged_out:
       "El número se desconectó: el dispositivo fue quitado en Dispositivos vinculados, en el teléfono, o WhatsApp cerró la conexión. WhatsApp desconecta los dispositivos vinculados cuando el teléfono principal pasa más de 14 días sin uso.",
     qr_expired: "El código QR no se leyó a tiempo, y el intento se cerró.",
-    pairing_failed: "WhatsApp cerró el intento antes de mostrar el código QR. Inténtalo de nuevo. Si vuelve a ocurrir, actualiza DeskVoice.",
+    pairing_failed: "WhatsApp cerró el intento antes de mostrar el código QR. Inténtalo de nuevo. Si vuelve a ocurrir, actualiza Arcanex Voice.",
     missing:
       "El servicio de llamadas por WhatsApp ya no tiene esta conexión. Esto ocurre cuando se reinicia con un intento que no llegó a emparejarse, y también después de restaurar una copia, de cambiar de servidor o de reinstalar el servicio, porque el emparejamiento no entra en la copia.",
   },

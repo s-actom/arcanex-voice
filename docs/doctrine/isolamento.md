@@ -1,76 +1,73 @@
-# Doutrina de isolamento
+<a name="doutrina-de-isolamento"></a>
 
-> Lei sobre **de quem é cada dado**: todo dado de produto pertence a uma organização, e só se
-> chega a ele por uma camada que sabe disso. Uma camada só, e um teste gerado para toda tabela.
+# Data isolation rule
 
-## O princípio-raiz
+Every piece of product data belongs to an organization. All access goes through the same
+organization-aware layer, with isolation tests generated for every table.
 
-> **"Se o programador esquecer, o dado vaza?"**
+<a name="o-princípio-raiz"></a>
 
-Se a resposta for "sim", o isolamento depende de memória, e memória falha. A proteção precisa
-estar no caminho por onde todo acesso passa, e não em cada consulta.
+## Design question
 
-## O erro que originou a regra
+Could a developer forget a filter and expose another organization's data? Isolation belongs on
+the common access path so that each query gets it automatically.
 
-No DeskcommCRM, o isolamento entre empresas foi furado. O desenho de lá ajuda a entender como:
-parte do código acessava o banco com privilégio e precisava filtrar a organização à mão, e o
-teste de isolamento cobria uma lista fixa de tabelas. A regra existia e estava documentada. O
-que faltava era ela ser impossível de esquecer.
+<a name="o-erro-que-originou-a-regra"></a>
 
-## Por que isto vale mesmo com uma empresa só na tela
+## Why this rule exists
 
-A fundação opera uma organização por instalação na tela. Mesmo assim o banco nasce com
-organização em tudo, por dois motivos:
+DeskcommCRM had a cross-organization leak. Some code used a privileged database connection and
+had to filter the organization manually. A fixed table list made it possible to overlook a new
+table in the isolation tests. Documenting the rule did not prevent either error.
 
-1. **Acrescentar isolamento depois é a migração mais cara que existe.** Toda tabela, toda
-   consulta e todo teste mudam ao mesmo tempo.
-2. **Uma chamada é dado sensível.** Transcrição, número de quem ligou, o que foi combinado. O
-   custo de errar é alto demais para ficar para depois.
+<a name="por-que-isto-vale-mesmo-com-uma-empresa-só-na-tela"></a>
 
-A decisão está registrada na [decisão 0006](../decisions/0006-organizacao-desde-o-primeiro-dia.md).
+## Why it applies to single-organization installations
 
-## A lei
+The foundation panel supported one organization per installation. The database still records
+an organization on its data. Adding isolation later would require changing tables, queries,
+and tests together. Calls also contain sensitive data, including transcripts, caller numbers,
+and agreements. See [decision 0006](../decisions/0006-organizacao-desde-o-primeiro-dia.md).
 
-1. **Toda tabela tem `organization_id uuid not null`.** As exceções são duas e estão escritas:
-   `organizations` e `schema_migrations`.
-2. **Todo acesso a dado de produto passa por `withOrg`.** Dentro dela, a consulta só enxerga a
-   organização informada.
-3. **Não se escreve SQL fora de `packages/core`.** Processos e pacotes usam as funções do
-   núcleo.
-4. **O punhado de operações que atravessa organizações é nomeado e pequeno:** entrar no painel,
-   reivindicar tarefa da fila, descobrir de que organização é o número chamado. Elas têm uma
-   porta própria no núcleo. Não se cria outra sem revisão.
-5. **A organização vem de fonte confiável:** a sessão de quem entrou, o número que recebeu a
-   chamada, a tarefa reivindicada. Nunca do corpo de uma requisição.
-6. **Na API, toda rota exige sessão e organização** antes de tocar no banco.
+<a name="a-lei"></a>
 
-## Como aplicar
+## Rules
 
-- Vai ler ou gravar dado de produto? Receba a consulta presa à organização. Não abra conexão
-  por conta própria.
-- Criou tabela? Ela nasce com `organization_id`, e o teste de isolamento passa a cobri-la
-  sozinho.
-- Uma ferramenta recebe o contexto da chamada já preso à organização. Não aceite organização
-  como argumento vindo do modelo.
-- Precisa de uma operação que atravessa organizações? Isso é um pedido de decisão, no formato do
-  [`GOVERNANCE.md`](../../GOVERNANCE.md), e não um atalho no seu PR.
+1. Every table has `organization_id uuid not null`, except `organizations` and `schema_migrations`.
+2. Access product data through `withOrg`. Queries inside that call see the specified organization only.
+3. Keep SQL in `packages/core`. Use its functions from processes and other packages.
+4. Keep cross-organization operations limited and named. Panel sign-in, claiming a queued task,
+   and mapping a called number to its organization have their own entry points in the core.
+   Review any new path.
+5. Get the organization from a trusted source, such as a signed-in session, the called number,
+   or a claimed task. Keep request bodies out of the decision.
+6. Every API route requires a session and organization before accessing the database.
 
-## Como a regra é cobrada
+<a name="como-aplicar"></a>
 
-- **Cerca de organização:** reprova tabela sem `organization_id`.
-- **Cerca de SQL:** reprova consulta crua fora de `packages/core`.
-- **Teste de isolamento gerado:** para cada tabela com `organization_id`, uma linha da
-  organização A não aparece nem é alterada dentro de `withOrg` da organização B. A lista de
-  tabelas vem do catálogo do banco, e não de uma lista escrita à mão. Tabela nova entra no teste
-  sem ninguém lembrar de acrescentá-la.
+## Applying the rule
 
-Esse último ponto é a correção direta do erro do Deskcomm: lá, o teste cobria uma lista fixa, e
-a tabela nova ficava de fora.
+- Receive an organization-scoped query when reading or writing product data.
+- Give new tables `organization_id` so the generated isolation test covers them.
+- Pass call context that already contains the organization into tools. The model cannot select
+  an organization in its arguments.
+- When you need a cross-organization operation, open a decision request. See [Governance](../../GOVERNANCE.md).
 
-## O que o CI não vê
+<a name="como-a-regra-é-cobrada"></a>
 
-- **Dado de uma organização em texto de log ou em mensagem de erro** devolvida a outra.
-- **Identificador previsível** usado como única proteção de um recurso.
-- **Cache em memória** compartilhado entre organizações.
+## Automated checks
 
-Encontrou um vazamento? Não abra issue pública. Siga o [`SECURITY.md`](../../SECURITY.md).
+- The organization check rejects tables without `organization_id`.
+- The SQL check rejects raw queries outside `packages/core`.
+- For every table with `organization_id`, the generated isolation test confirms that an
+  organization A row is invisible and cannot be changed through organization B's `withOrg`.
+  The test reads the database catalog and automatically includes new tables. This addresses
+  the fixed-list coverage problem in DeskcommCRM.
+
+<a name="o-que-o-ci-não-vê"></a>
+
+## Human review
+
+Check for another organization's data in logs or in error messages returned to callers, predictable
+identifiers used as authorization, and in-memory caches shared across organizations. Report leaks
+privately as described in the [security policy](../../SECURITY.md).

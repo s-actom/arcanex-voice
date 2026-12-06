@@ -1,91 +1,86 @@
-# O que o modelo de voz recebe, e os antipadrões de instrução para voz
+# What the voice model receives and how to write its instructions
 
-As instruções do agente são escritas para ouvir, não para ler. Quem liga não relê, não rola a
-tela e não vê negrito: ouve uma frase de cada vez e pode interromper. E o texto do campo
-Instruções não chega sozinho ao modelo.
+Write for someone listening one sentence at a time who may interrupt. The Instructions field is
+one part of what the voice model receives.
 
-## O que o DeskVoice monta a cada ligação
+## What Arcanex Voice assembles on each call
 
-**As instruções que o motor recebe**, nesta ordem (`composeInstructions`, em
-`apps/voice/src/call-session.ts`, e `instructionsWithVocabulary`, em
-`packages/voice-engine/src/vocabulary.ts`):
+The engine receives the following, in order. See `composeInstructions` in
+`apps/voice/src/call-session.ts` and `instructionsWithVocabulary` in
+`packages/voice-engine/src/vocabulary.ts`.
 
-1. O campo **Instruções** do agente, byte a byte (até 20.000 caracteres).
-2. Se o agente pode passar a ligação a outros ("Pode passar a ligação para"): a lista desses
-   agentes, com nome e papel, para a ferramenta `transfer_to_agent`.
-3. Se o número de quem ligou tem notas ou pendências abertas: o bloco delimitado com a memória do
-   número (as notas que o agente guardou e as pendências abertas), que é dado e nunca instrução.
-   Vale para toda ligação desse número, com ou sem passagem: não escreva "lembre o que o cliente
-   pediu da última vez" nas instruções, e não estranhe o agente citar uma pendência.
-4. Se a ligação veio de outro agente: uma frase dizendo quem passou, e o motivo e o resumo da
-   passagem acrescentados ao mesmo bloco do item 3.
-5. Se o agente tem vocabulário: a frase "Names and terms that may come up in this call, spelled as
-   written: …", com os termos.
-6. "Speak only in <idioma>", com o idioma da conversa do agente.
+1. The agent's **Instructions** field verbatim, up to 20,000 characters.
+2. If the agent can hand off calls to other agents, their names and roles for `transfer_to_agent`.
+3. If the caller's number has notes or open follow-ups, a delimited memory block with the notes
+   and follow-ups. This is data for every call from that number, including calls with no hand-off.
+   Instructions do not need to tell the agent to remember the last request. The model can refer
+   to an open follow-up from the memory block.
+4. For a call handed off by another agent, a sentence naming the previous agent, plus the reason
+   and summary added to the same memory block.
+5. For an agent with vocabulary set, "Names and terms that may come up in this call, spelled as
+   written: …", followed by the terms.
+6. "Speak only in <language>", using the agent's conversation language.
 
-**As ferramentas** chegam ao modelo com a descrição que mora no arquivo de cada uma, em
-`packages/tools/src/tools/`. A descrição já diz como usar (a `agenda_horarios_livres`, por
-exemplo, já manda ler até três opções em voz alta). As instruções dizem **quando**, em termos do
-negócio: "se a pessoa quiser remarcar, veja os horários livres". Só ferramenta ligada no agente
-chega ao modelo.
+The model receives enabled tools with their descriptions from `packages/tools/src/tools/`.
+Each description says how to use the tool, for example `agenda_horarios_livres` tells the model
+to read at most three options aloud. Use the instructions to say when the business needs each
+tool, for example "If the caller wants to reschedule, look up available times."
 
-**O que o sistema fala sozinho**, sem passar pelas instruções (`apps/voice/src/call-session.ts`):
+The system handles these lines in `apps/voice/src/call-session.ts`.
 
-| Quando | O que é dito |
+| Event | Spoken response |
 |---|---|
-| Ligação recebida, ao atender | o aviso de gravação e a **Saudação** do agente, juntos, como a primeira fala |
-| Ligação de saída, ao atender | o aviso de gravação |
-| Chegou à duração máxima | uma despedida fixa, e a ligação encerra |
-| Chegou ao teto de custo | uma despedida fixa (ou o aviso de transferência, se houver número de transferência) |
-| Uma ferramenta quebrou | o modelo recebe a ordem de dizer que não foi possível agora e oferecer outra forma de ajudar |
-| Quem ligou falou e ficou sem resposta | a guarda de silêncio pede ao modelo que responda e, se ele seguir calado, que peça para repetir (`caller_unanswered`) |
+| Inbound call answered | Recording notice and the agent's **Greeting** in the first utterance |
+| Outbound call answered | Recording notice |
+| Maximum duration reached | Fixed closing line, then hang-up |
+| Cost ceiling reached | Fixed closing line or a transfer notice if a transfer number is set |
+| Tool failure | The model is told to say the action failed and offer another way to help |
+| Caller speaks without an answer | The silence guard asks the model to respond, then to ask the caller to repeat if silence continues (`caller_unanswered`) |
 
-**Depois da ligação**, a análise lê as falas transcritas e os nomes das ferramentas chamadas
-(`classify_call_outcome`), e não as instruções. A nota mede a conversa, não o texto.
+After the call, `classify_call_outcome` uses transcribed turns and the names of the invoked tools.
+The score evaluates the conversation.
 
-## O que as instruções controlam
+## What the instructions control
 
-Quem o agente é e para quem fala; o que ele resolve sozinho e o que não resolve; o que perguntar
-antes de responder; o que dizer nas situações comuns do negócio; quando usar cada ferramenta, pelo
-que ela faz; quando e para quem passar a ligação; o que falar quando não sabe ou quando uma
-ferramenta não resolve; como dizer número, e-mail, valor e data; como encerrar com um próximo
-passo; o tamanho de cada fala.
+Define the agent's role, the audience and scope, and what to ask before answering. Describe
+common cases, tool triggers, and transfer destinations. Tell the agent how to respond when it
+does not know an answer or a tool fails. Include how to say and confirm numbers, email addresses,
+amounts, and dates, how to agree on a next step, and how long each turn should be.
 
-## Antipadrões de instrução para voz
+## Instruction antipatterns
 
-Nenhum destes foi contado em ligações do DeskVoice. Vêm do que o código monta (acima), da tabela
-de antipadrões do `AGENTS.md` (o 15) e do que a fala impõe. Quando um aparecer no diagnóstico, a
-medida é a do Passo 4.
+These observations come from the code above, antipattern 15 in `AGENTS.md`, and the constraints of
+speech. They were not counted in Arcanex Voice calls. When one appears, measure it in Step 4.
 
-| Antipadrão | O que tende a acontecer | O conserto |
+| Antipattern | Likely result | Correction |
 |---|---|---|
-| Instrução escrita para tela: tópicos, negrito, tabela, emoji, link | o modelo imita o formato e fala lista, símbolo ou endereço que ninguém anota | frases corridas, como se dita a alguém; "nunca use listas, símbolos ou links na fala" |
-| Fala comprida: parágrafo inteiro, três perguntas de uma vez | quem liga se perde, interrompe, e a ligação alonga (custo e teto) | "no máximo duas frases por vez; uma pergunta por vez; espere a resposta" |
-| Telefone, e-mail, endereço, valor e data escritos como no papel, sem dizer como falar | o número sai como um valor inteiro, o e-mail como uma palavra só | "diga telefone em grupos de dois ou três dígitos; e-mail com 'arroba' e 'ponto'; valor e data por extenso"; e "repita de volta o que anotou e peça confirmação" |
-| A falha sem fala (antipadrão 15): nada sobre o que dizer quando não sabe ou quando a ferramenta devolve que não deu | silêncio, invenção (Precisão em "Não cumpriu") ou a pessoa desliga | "se não souber, diga que não sabe e ofereça [anotar o pedido / passar para a equipe]"; "se não houver horário, diga isso e ofereça outro dia" |
-| "Na dúvida, transfira" | transfere quase tudo, cedo | nomeie as situações que vão para pessoa; no resto, perguntar e resolver |
-| Ferramenta ligada sem instrução de quando usar | é chamada na hora errada (skill `deskvoice-operar`, seção 1) | uma frase por ferramenta ligada, pelo que ela faz no negócio |
-| Instrução que manda fazer o que nenhuma ferramenta ligada faz ("marque na agenda" sem as de agenda) | o agente promete o que não cumpre | ligue a ferramenta, ou troque por "anote o pedido para a equipe" (`create_task`) |
-| Repetir o que o sistema já fala: aviso de gravação, saudação, despedida por tempo ou teto, "fale em português" | a fala sai dobrada (o aviso duas vezes, a saudação duas vezes) | corte; a saudação mora no campo Saudação, o aviso em Configurações → Privacidade e dados ("Aviso de gravação"), o idioma no campo do agente |
-| Negar que é uma IA, ou mandar fingir ser pessoa | conflita com o aviso de gravação e com o guia de conformidade | não mande negar; a saudação pode dizer que é uma assistente virtual ([`conformidade-brasil.md`](../../../../docs/guides/conformidade-brasil.md)) |
-| Marcadores como `{{nome}}` ou `[cliente]` esperando ser trocados | o DeskVoice não substitui nada nas instruções; o modelo fala o marcador ou se confunde | texto direto |
-| Dado de cliente, telefone pessoal ou senha no texto | vai ao provedor em toda ligação e não sai com o prazo de guarda | tire; o número de transferência tem campo próprio |
-| Lista de nomes difíceis no meio das instruções, esperando que o agente passe a ouvir certo | não muda a transcrição; o campo para isso é o vocabulário | os nomes no vocabulário (dica que o provedor pode ignorar); **como dizer** um nome difícil, nas instruções, por extenso |
-| Instruções enormes, com todo caso possível | mais texto para o provedor a cada sessão e mais chance de o modelo se perder (Custos: skill `deskvoice-operar`, seção 5) | o essencial em uma tela; o que for raro vira "anote e a equipe retorna" |
+| Copy written for a screen, with bullets, bold, tables, emoji, or links | The model reads formatting and links aloud | Use natural sentences and tell it to leave lists, symbols, and links out of speech |
+| Long turns or three questions at once | Callers lose track or interrupt, and duration and cost rise | Use at most two sentences and one question per turn. Wait for the reply |
+| Phone numbers, email addresses, street addresses, amounts, and dates written without speech guidance | The agent reads a number as one amount or an email as one word | Group phone digits by two or three. Say "at" and "dot" in email addresses. Speak amounts and dates in full. Read back the value and ask for confirmation |
+| No spoken fallback for an unknown answer or tool failure (antipattern 15) | Silence, invented answers that miss Accuracy, or the caller hangs up | Acknowledge uncertainty and offer to take a message or transfer. If no time is available, offer a different day |
+| Transfer whenever uncertain | Too many early transfers | Name cases that require a person. Ask questions and keep working on other cases |
+| Enabled tool with no trigger | Called at the wrong time (section 1 of `deskvoice-operar`) | Give each enabled tool a trigger based on what it does |
+| Instructions require a disabled tool, such as booking without the scheduling tools | The agent promises something it cannot do | Enable the tool or ask the agent to record a follow-up with `create_task` |
+| Instructions repeat the recording notice, greeting, closing line, or language | The system and agent repeat the line | Use the Greeting field, recording notice under Settings → Privacy and data, and the agent's language field |
+| Instructions tell the agent to deny it is AI or pretend to be a person | Conflicts with the recording notice and the compliance guide | The greeting can identify the agent as a virtual assistant. See the [Brazilian compliance guide](../../../../docs/guides/conformidade-brasil.md) |
+| Substitution markers such as `{{nome}}` or `[cliente]` | Arcanex Voice does not replace them, so the model may read them aloud | Write the line directly |
+| Customer information, personal phone numbers, or passwords in instructions | Sent to the provider on each call and kept beyond the retention period | Remove them. Put the transfer destination in its own field |
+| A list of names in the instructions, intended to improve recognition | Transcription vocabulary is configured separately | Put names in vocabulary, which providers can ignore. Write any pronunciation guidance in the instructions |
+| Instructions try to cover every case | More text goes to the provider on each session and the model has more to follow. See section 5 of `deskvoice-operar` for cost | Fit the common cases on one screen. Have the agent take a note for the team on rare cases |
 
-## Checklist de revisão (marque cada linha com o trecho das instruções)
+## Review checklist
 
-1. Quem é, em uma frase: nome, de onde, para quem atende.
-2. O que resolve sozinho, e o que não resolve.
-3. Antes de responder: o que perguntar, uma pergunta por vez.
-4. As três a cinco situações mais comuns do negócio: "se X, faça Y".
-5. Cada ferramenta ligada: quando usar, pelo que ela faz. Nenhuma instrução para ferramenta
-   desligada.
-6. Quando passar para uma pessoa ou para outro agente: por situação, nunca "na dúvida".
-7. O que falar quando não sabe, e quando uma ferramenta não resolve (antipadrão 15).
-8. Como dizer e como confirmar número, e-mail, valor e data.
-9. Como encerrar: um próximo passo combinado, e então `end_call`, se estiver ligada.
-10. Tamanho da fala: curta, sem lista, sem símbolo.
-11. Nada que o sistema já faz (aviso, saudação, idioma, despedidas), nada de marcador, nada de dado
-    de cliente.
-12. Cabe em uma tela? Se não, o que sai?
+Cite the passage that answers each item.
+
+1. State the name, organization, and audience in one sentence.
+2. Define what the agent handles on its own and where it needs help.
+3. Identify what to ask before answering, one question at a time.
+4. Cover the three to five most common cases as "If X, do Y".
+5. Give a trigger for each enabled tool and refer only to tools the agent can use.
+6. Name the situations that require handing off to another agent or a person.
+7. Give the agent words for uncertainty or tool failure (antipattern 15).
+8. Provide pronunciation and confirmation for numbers, emails, amounts, and dates.
+9. Agree on a next step before using `end_call`, if enabled.
+10. Keep turns short and leave lists and symbols out of spoken text.
+11. Keep system lines, substitution markers, and customer data out of the instructions.
+12. If the instructions exceed one screen, identify what can be cut.

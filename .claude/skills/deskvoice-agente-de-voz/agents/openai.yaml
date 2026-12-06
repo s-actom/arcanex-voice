@@ -1,6 +1,6 @@
 interface:
-  display_name: "Afinar o agente de voz"
-  short_description: "Diagnóstico pela análise e pela linha do tempo, texto novo com antes e depois e o sim da pessoa, medida depois"
-  default_prompt: "Use a skill deskvoice-agente-de-voz e me ajude: as respostas do meu agente de voz estão ruins."
+  display_name: "Improve a voice agent"
+  short_description: "Use call analysis and the timeline to diagnose problems, revise instructions with approval, and measure the result."
+  default_prompt: "Use deskvoice-agente-de-voz to help me improve my voice agent's responses."
 policy:
   allow_implicit_invocation: true

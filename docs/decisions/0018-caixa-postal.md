@@ -1,55 +1,95 @@
-# 0018: A caixa postal grava o recado depois de um aviso, e só com a gravação ligada
+<a name="0018-a-caixa-postal-grava-o-recado-depois-de-um-aviso-e-só-com-a-gravação-ligada"></a>
 
-- **Estado:** aceita; passa a valer quando o PR que a traz entrar na `main`
-- **Data:** 2026-11-15
-- **Quem decidiu:** o dono do projeto, em 15/11/2026 (pedido de decisão "caixa postal", sobre o PR #184 e a issue #172, atualizado com o PR #231; resposta: "Pode seguir com sua recomendação em todos docs de decisao abertos", que vale 1A, 2A, 3A, 4B e 5A)
+# 0018: Voicemail requires a recording notice and enabled call recording
 
-## Contexto
+- **Status:** Accepted, effective when the implementation PR merged into `main`
+- **Date:** November 15, 2026
+- **Decision maker:** The original project owner approved choices 1A, 2A, 3A, 4B, and 5A for
+  issue #172 and PRs #184 and #231. The reply was "Pode seguir com sua recomendação em todos docs de decisao abertos".
 
-Uma ligação recebida que não acha quem atenda (o número não tem agente, ou o agente está desligado) era recusada e desligada, e o recado se perdia. O @webtecnica desenhou a caixa postal na issue #172 e listou quatro perguntas ao dono; a sessão revisora acrescentou uma quinta. O PR #184 trouxe a sessão que toca o aviso, grava e encerra, sem quem a chamasse. O PR #231 trouxe o encanamento: a decisão em `inbound.ts`, a sessão própria do recado, a gravação na pasta das gravações e a tela, mas com um bipe só, sem aviso falado, e com chave própria que gravava mesmo com a gravação das chamadas desligada.
+<a name="contexto"></a>
 
-A caixa postal grava a voz de quem liga num caminho sem agente, e a gravação vem desligada de fábrica por organização ([0016](0016-gravacao-desligada-de-fabrica.md)). E atender a ligação para gravar o recado passa a gerar minuto pago na operadora que cobra a recebida atendida, onde hoje a recusa não custa nada.
+## Context
 
-## Decisão
+Inbound calls went unanswered when the number had no agent or its agent was disabled. The system
+refused the call and lost the message. @webtecnica proposed voicemail and four decisions in
+issue #172. Review added a fifth. PR #184 implemented the session that plays a notice, records,
+and hangs up, without routing calls to it. PR #231 added `inbound.ts` handling, the voicemail
+session, the recordings directory, and the panel. It initially played only a beep and used a
+separate switch that could record even when call recording was off.
 
-1. **O aviso é um áudio já gravado (escolha 1A).** Antes de gravar, quem liga ouve "No momento, ninguém pode atender. Esta ligação será gravada. Deixe o seu recado depois do sinal." e um bipe, em pt-BR, inglês ou espanhol, no idioma escolhido em Configurações → Ligações (`voicemail.language`, pt-BR de fábrica). O texto não muda pela tela. Os três arquivos ficam em `apps/voice/assets/voicemail-notice/`, gerados com o Piper e vozes de licença livre por `scripts/aviso-da-caixa-postal/gerar.sh` (créditos em [`CREDITS.md`](../../CREDITS.md)).
-   - Nada do que quem ligou diz antes de o aviso terminar de tocar entra no arquivo. O transporte põe o aviso na fila e ele sai em quadros de 20 ms; a sessão espera o transporte dizer que a fila esvaziou (`drained`) para começar a gravar quem ligou.
-   - O tempo máximo do recado (`voicemail.max_seconds`, de 5 a 300, 60 de fábrica) conta a partir do fim do aviso.
-   - O aviso fica no canal do agente da gravação, como a fala do agente numa conversa: o arquivo é a prova do que quem ligou ouviu.
-2. **Quem transcreve é a chave do agente do número (escolha 2A).** O recado entra no caminho de toda chamada que termina: o resumo vai para a fila, e com a transcrição automática ligada (`calls.auto_transcription_enabled`, mais a licença `calls.transcription_enabled`) a gravação é transcrita pelo provedor do motor do agente do número, quando há um (o agente desligado). Sem agente no número, não há chave: a linha do tempo do recado diz isso, e o recado fica só em áudio.
-3. **O recado não ocupa a vaga de uma conversa, e tem teto próprio (escolha 3A).** O recado não gasta IA e não conta no teto de conversas simultâneas (`inbound.max_concurrent_calls`). Os recados ao mesmo tempo têm o mesmo número como limite próprio: no limite, o recado seguinte recebe ocupado, como a conversa no dela. Sem esse teto, uma rajada para um número sem agente abriria um canal de áudio e um arquivo por chamada. A chamada do recado é marcada na própria linha (`calls.voicemail`), para as duas contagens se separarem desde o momento em que ela nasce.
-4. **Sem cifra no disco (escolha 4B).** O recado fica como as gravações das chamadas: sem cifra, no volume `recordings`. O guia de conformidade diz isso com clareza.
-5. **A caixa postal obedece à gravação da organização (escolha 5A).** Com `calls.recording_enabled` desligada, não há caixa postal, e a ligação é recusada como antes. Uma chave só diz se esta empresa grava voz. O interruptor da caixa postal (`voicemail.enabled`) continua existindo e vem desligado, porque atender gera custo na operadora; a tela diz as duas coisas e avisa quando a caixa postal está ligada com a gravação desligada.
+Voicemail needs to respect the organization's recording default. See [0016](0016-gravacao-desligada-de-fabrica.md).
+Answering to record a message can also incur carrier charges for an inbound call that was
+previously refused without charge.
 
-Além das escolhas, dois ajustes da revisão do PR #231: o fim do recado deixa um aviso no painel (recado novo, atendida sem recado, ou recado que não pôde ser gravado) e enfileira o resumo, que é o caminho do aviso ao responsável pelo WhatsApp. E o tempo gravado se chama `recordedSeconds`, porque inclui o silêncio: não é tempo de fala (revisão do PR #184).
+<a name="decisão"></a>
 
-O encanamento, a sessão do recado e a tela são trabalho de @webtecnica no PR #231, com o commit dele preservado, e o desenho é o da issue #172 e do PR #184.
+## Decision
 
-## Alternativas
+1. **Play a prerecorded notice (1A).** Play the notice and a beep in Brazilian Portuguese,
+   English, or Spanish, according to `voicemail.language` under call settings. The default is
+   `pt-BR`. The original Portuguese wording is "No momento, ninguém pode atender. Esta ligação será gravada. Deixe o seu recado depois do sinal."
+   Operators cannot edit it from the panel. The files are in `apps/voice/assets/voicemail-notice/`,
+   generated with Piper and freely licensed voices by `scripts/aviso-da-caixa-postal/gerar.sh`.
+   See [third-party notices](../../CREDITS.md).
+   - Queue the notice in 20 ms frames. Wait for `drained` before recording caller audio, so
+     earlier caller speech is excluded.
+   - Start `voicemail.max_seconds` after the notice. It accepts 5 to 300 seconds and defaults to 60.
+   - Store the notice on the recording's agent channel as evidence of what the caller heard.
+2. **Use the agent's key for transcription (2A).** Queue the usual call summary. When both
+   automatic transcription (`calls.auto_transcription_enabled`) and transcription permission
+   (`calls.transcription_enabled`) are on, send the recording to the engine provider for the
+   disabled agent attached to the number. If the number has no agent, there is no key. The
+   timeline says why the message remains audio only.
+3. **Give voicemail its own concurrency cap (3A).** Recording costs no AI usage and does not
+   occupy a conversation slot. Concurrent voicemails use a separate cap with the same value as
+   `inbound.max_concurrent_calls`. A caller over the cap gets busy. This bounds concurrent audio
+   channels and files. Set `calls.voicemail` at creation to distinguish the two counts.
+4. **Store audio unencrypted in this phase (4B).** Use the same `recordings` volume as call
+   recordings. Disclose storage behavior in the compliance guide.
+5. **Use the organization's recording flag (5A).** If `calls.recording_enabled` is off, refuse
+   the call as before. Keep a separate `voicemail.enabled` toggle, disabled by default because
+   answering may incur a charge. The panel explains both flags and warns if voicemail is on
+   while recording is off.
 
-| Escolha | Alternativa | Por que não |
+Review of PR #231 added a panel notice for a new message, a call answered without a message, or
+a recording failure. It also queues the summary used for WhatsApp notification to the owner.
+Review of PR #184 named the duration `recordedSeconds`, which includes silence. The routing,
+session, and panel were contributed by @webtecnica in PR #231, following issue #172 and PR #184.
+
+<a name="alternativas"></a>
+
+## Alternatives
+
+| Choice | Alternative | Reason for declining |
 |---|---|---|
-| 1 | B. Voz sintética lendo um texto da tela | Depende de provedor e de chave, e gasta a cada ligação; a caixa postal existe justamente para quando não há agente |
-| 1 | Só o bipe, como no PR #231 | Seria a única gravação do produto sem aviso de que está gravando |
-| 2 | B. Uma chave de transcrição própria da organização | Mais uma chave e mais uma tela, para o caso do número sem agente |
-| 3 | B. O recado conta no teto das conversas | Com o teto atingido, quem liga continua sem onde deixar recado, um dos casos que a caixa postal quer cobrir |
-| 3 | Recado sem teto nenhum | Uma rajada abre um canal e um arquivo por chamada |
-| 4 | A. Cifrar o áudio já na primeira fase | CPU na gravação e uma chave a mais para guardar e restaurar do backup, e as gravações das chamadas já ficam sem cifra |
-| 5 | B. Chave própria da caixa postal, sem depender da gravação | A gravação de voz ficaria ligada por um caminho separado da chave que diz se a empresa grava |
+| 1 | B. Synthesize operator-configured notice text | Requires a provider and key for a feature meant to work when no agent answers, and would cost money on each call |
+| 1 | Only a beep, as in PR #231 | Records without stating that recording is in progress |
+| 2 | B. Add an organization transcription key | Adds configuration and a key for numbers that have no agent |
+| 3 | B. Count voicemail against active conversations | Prevents callers leaving a message when the conversational limit is full |
+| 3 | No voicemail cap | A burst of calls opens an audio channel and file per call |
+| 4 | A. Encrypt the original voicemail format | Adds work while recording and a key to back up and restore. Other recordings were already unencrypted |
+| 5 | B. Allow voicemail independently of recording | Could record audio even when the organization's recording switch was off |
 
-## Consequências
+<a name="consequências"></a>
 
-- Quem quer a caixa postal precisa ligar a gravação das chamadas, e com ela passa a gravar também as conversas.
-- Atender a ligação gera minuto na operadora que cobra a recebida atendida. A caixa postal nasce desligada, e quem atualiza não passa a atender nada sem decidir.
-- O texto do aviso é fixo nos três idiomas. Mudar a frase é gerar os arquivos de novo pelo script e mandar um PR.
-- A transcrição do recado manda ao provedor também o aviso, que está no canal do agente, e a linha do tempo mostra o aviso como fala do agente.
-- O botão "Transcrever" da tela da chamada usa o motor gravado na chamada, e o recado não tem motor: nele, o botão recusa. O recado com agente é transcrito pela transcrição automática.
-- A ligação pelo WhatsApp continua recusando quando não há quem atenda: o áudio vem do provedor, não do AudioSocket, e o recado ali é outra peça.
-- Nenhuma ligação real por tronco passou pela caixa postal até esta decisão; o caminho foi provado com um transporte de teste que leva o tempo do aviso para tocar.
+## Consequences
 
-## Quando revisar
+- Enabling recording for voicemail also enables recording for conversations.
+- An answered inbound call can incur carrier charges. Updates leave voicemail disabled until
+  the operator chooses it.
+- To change the fixed wording, regenerate the assets in all three languages and open a PR.
+- Automatic transcription receives the notice on the agent channel and logs it as agent speech.
+- The call screen's **Transcribe** action uses the recorded call engine. Voicemail has no
+  recorded engine, so that action refuses it. Automatic transcription uses the assigned agent.
+- WhatsApp calls still refuse when no agent answers. Their audio comes from the WhatsApp provider,
+  so voicemail on that channel would be separate work.
+- No real SIP trunk call exercised voicemail before this decision. The tested transport played
+  the notice for its actual duration.
 
-- Quando alguém pedir outro texto de aviso, outro idioma ou a voz sintética.
-- Quando a gravação passar a ter cifra em repouso.
-- Quando o recado pelo WhatsApp entrar.
-- Em qualquer caso, até 2027-05-15.
+<a name="quando-revisar"></a>
+
+## Review triggers
+
+Revisit when a different notice or language is requested, when recordings use encryption at
+rest, or when WhatsApp voicemail is introduced. The original review deadline was May 15, 2027.

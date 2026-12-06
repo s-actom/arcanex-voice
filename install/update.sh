@@ -1,23 +1,23 @@
 #!/usr/bin/env bash
-# Atualiza o DeskVoice. Nunca roda sem backup, e desfaz tudo se a versão nova não ficar saudável.
+# Update Arcanex Voice. The updater verifies a backup first and rolls back if the new version is unhealthy.
 #
-#   bash install/update.sh                atualiza para a versão publicada mais recente
-#   bash install/update.sh --to 0.3.0     atualiza para uma versão específica
-#   --yes                                 não pede confirmação
+#   bash install/update.sh             update to the latest release
+#   bash install/update.sh --to 0.3.0   update to a specific version
+#   --yes                              skip the confirmation prompt
 #
-# Ordem: mostra versão atual e alvo → backup conferido → troca a versão → migrations →
-# checagem de saúde. Se alguma peça essencial não responder, volta para a versão anterior
-# e restaura o banco do backup, dizendo o que aconteceu.
+# The updater prints the current and target versions, verifies the backup, applies migrations,
+# and checks health. If an essential service fails, it restores the prior version and database.
 #
-# O atualizador nunca constrói imagem: se a versão alvo não baixa, ele para antes de mexer em
-# qualquer coisa e diz o que fazer.
+# If the target images cannot be downloaded, the update stops before changing the installation.
+# The updater only uses published images.
 #
-# Quem atualiza é o atualizador da versão de DESTINO. Este script (o da versão instalada) decide o
-# alvo, faz o backup, troca o código e então passa a vez ao update.sh que acabou de chegar, com
-# --resume. Assim, o que uma versão nova precisa fazer de diferente ao ser instalada (uma
-# migração de configuração, o agendamento do agente) roda de fato, em vez de ficar no script
-# antigo que já estava na memória. O que passa de um para o outro são as variáveis
-# DESKVOICE_UPDATE_*: quem as grava é sempre a versão ANTERIOR, então elas nunca mudam de nome
+# The installed updater chooses the target, creates the backup, checks out the new code, and
+# hands off to the target version's update.sh with --resume. That runs configuration migrations
+# and other setup from the target version instead of the old script already in memory.
+# The previous version sets DESKVOICE_UPDATE_* variables, so preserve existing names and meaning
+# and give any new variable a default.
+#
+#
 # nem de sentido; variável nova entra com padrão.
 source "$(dirname "${BASH_SOURCE[0]}")/_common.sh"
 
@@ -34,12 +34,12 @@ while [ $# -gt 0 ]; do
     # Uso interno: é como o atualizador da versão anterior passa a vez a este.
     --resume) resume=1 ;;
     -h|--help) sed -n '2,13p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
-    *) die "Não conheço a opção $1." "Use --to <versão> e/ou --yes." ;;
+    *) die "Unknown option: $1." "Use --to <version>, --yes, or both." ;;
   esac
   shift
 done
 require_install
-docker info >/dev/null 2>&1 || die "Não consegui falar com o Docker." "Confira se ele está rodando: sudo systemctl start docker"
+docker info >/dev/null 2>&1 || die "Could not reach Docker." "Check if Docker is running with sudo systemctl start docker."
 
 is_git=0; if is_clone; then is_git=1; fi
 previous_commit=""; backup_dir=""; entry_was_ok=0
@@ -50,42 +50,42 @@ if [ "$resume" = 1 ]; then
   backup_dir="${DESKVOICE_UPDATE_BACKUP:-}"; entry_was_ok="${DESKVOICE_UPDATE_ENTRY_WAS_OK:-0}"
   target="$(version_of_tag "$target")"
   { [ -n "$current" ] && is_version "$target" && [ -f "$backup_dir/manifest.txt" ]; } \
-    || die "--resume é de uso interno do atualizador e veio sem o que ele precisa (versão de origem, alvo e backup)." "Rode sem essa opção: bash install/update.sh"
+    || die "--resume is for internal updater use and requires the original version, target version, and backup." "Run without this option: bash install/update.sh"
 else
 
 # Pode ser um número, `local` (imagens construídas aqui) ou o que uma instalação de antes do
 # formato único gravou (um canal, ou o número com `v`). Qualquer coisa diferente do alvo converge.
 current="$(env_get "$ENV_FILE" DESKVOICE_VERSION)"
 
-step "Versões"
+step "Versions"
 if [ -z "$target" ]; then
-  [ "$is_git" = 1 ] || die "Não sei qual é a versão mais recente: esta pasta não é um clone do repositório." "Diga a versão: bash install/update.sh --to <versão>"
-  fetch_versions || die "Não consegui consultar as versões publicadas." "Confira a internet da VPS (git -C $REPO_DIR fetch --tags origin) ou diga a versão: bash install/update.sh --to <versão>"
+  [ "$is_git" = 1 ] || die "Could not find the latest release because this directory is not a Git checkout." "Specify a version: bash install/update.sh --to <version>"
+  fetch_versions || die "Could not look up published releases." "Check the VPS connection with git -C $REPO_DIR fetch --tags origin, or specify the version with bash install/update.sh --to <version>."
   target="$(latest_version)"
-  [ -n "$target" ] || die "Ainda não há nenhuma versão publicada para atualizar." "Quando houver, rode de novo; ou diga a versão: bash install/update.sh --to <versão>"
+  [ -n "$target" ] || die "There are no published releases to update to." "Run again after a release is published, or specify one with bash install/update.sh --to <version>."
 fi
 # Aceita o número (0.3.0) e a tag do git (v0.3.0); daqui em diante é sempre o número.
 target="$(version_of_tag "$target")"
-is_version "$target" || die "O nome de versão '$target' não vale." "Use o número da versão, como 0.3.0."
+is_version "$target" || die "Invalid version '$target'." "Enter a version number such as 0.3.0."
 target_tag="$(tag_of_version "$target")"
-info "Atual: $current"
-info "Alvo:  $target"
+info "Current: $current"
+info "Target:  $target"
 if [ "$current" = "$target" ]; then
   # Quem chegou a esta versão pelo atualizador de uma versão sem agente ganha o agente aqui.
   converge_agent
   # E quem chegou a ela sem as chaves dos serviços de WhatsApp ganha as chaves.
   converge_whatsapp_keys
-  ok "Esta instalação já está na versão $target. Nada a fazer."
+  ok "This installation is already on version $target."
   exit 0
 fi
 
 if [ "$is_git" = 1 ]; then
   [ -z "$(git -C "$REPO_DIR" status --porcelain --untracked-files=no)" ] \
-    || die "Há arquivos do DeskVoice alterados à mão nesta pasta; atualizar por cima poderia perder essas mudanças." "Veja quais com: git status  — desfaça (git checkout -- <arquivo>) ou guarde uma cópia, e rode de novo."
+    || die "The checkout has local edits that the update could overwrite." "Check git status. Save or revert your edits before trying again."
   previous_commit="$(git -C "$REPO_DIR" symbolic-ref -q --short HEAD || git -C "$REPO_DIR" rev-parse HEAD)"
-  git -C "$REPO_DIR" fetch --tags --quiet origin || warn "Não consegui buscar as versões no GitHub; sigo com o que já está nesta máquina."
+  git -C "$REPO_DIR" fetch --tags --quiet origin || warn "Could not fetch releases from GitHub. Continuing with the local tags."
   git -C "$REPO_DIR" rev-parse --verify --quiet "refs/tags/$target_tag" >/dev/null \
-    || die "A versão $target não existe no repositório (procurei a tag $target_tag)." "Veja as versões com: git tag --list  — e rode de novo com --to <versão>."
+    || die "Version $target does not exist in this repository. Tag $target_tag is missing." "List versions with git tag --list and run again with --to <version>."
 fi
 # Em ARM, a versão alvo tem de ter imagem arm64 (as de antes da 0017 não têm). Pergunta antes do
 # backup: sem isso, a frase clara vira o erro cru do `docker pull`, depois de um backup à toa.
@@ -94,23 +94,23 @@ case "$arch" in aarch64|arm64)
   arm64_rc=0; published_arm64 "$target" || arm64_rc=$?
   case "$arm64_rc" in
     0) ;;
-    1) die "$(no_arm64_image "$target" "$arch") Nada foi alterado: a instalação segue na versão $current." "Atualize para uma versão que tenha a imagem ARM, ou construa a $target nesta máquina: git -C $REPO_DIR checkout $target_tag && bash install/install.sh --build" ;;
-    *) warn "Não consegui perguntar ao registro de imagens se a versão $target tem imagem para ARM. Sigo: se o download falhar, nada é alterado." ;;
+    1) die "$(no_arm64_image "$target" "$arch") No changes were made. The installation remains on version $current." "Update to a release with an ARM image, or build $target on this machine with: git -C $REPO_DIR checkout $target_tag && bash install/install.sh --build" ;;
+    *) warn "Could not check the registry for an ARM image for version $target. If the download fails, the installation will stay on its current version." ;;
   esac ;;
 esac
 missing_network="$(missing_proxy_network)"
-[ -z "$missing_network" ] || die "A rede $missing_network, em que o Caddy do DeskVoice entra para o proxy do outro sistema publicar o painel, não existe mais nesta máquina: com ela faltando, o Compose não sobe serviço nenhum, e a atualização terminaria com tudo parado. Nada foi alterado." "Suba o outro sistema, que recria a rede, e rode de novo. Para deixar de usar a rede: DESKVOICE_PROXY_NETWORK=off bash install/install.sh"
-confirm "Atualizar de $current para $target? (faço um backup antes; se algo falhar, volto sozinho)" \
-  || die "Atualização cancelada: nada foi alterado." "Quando quiser, rode de novo."
+[ -z "$missing_network" ] || die "The configured proxy network $missing_network is missing. Services could not start after the update without it. No changes were made." "Start the other system to recreate the network, then try again. To remove the network mapping, run DESKVOICE_PROXY_NETWORK=off bash install/install.sh."
+confirm "Update from $current to $target? The updater backs up first and rolls back if the update fails." \
+  || die "Update canceled. No changes were made." "Run the updater again when ready."
 
-step "Backup antes de mexer"
+step "Creating a backup before updating"
 # Na atualização pela tela, este backup tem de vir DEPOIS de o agente aceitar o pedido (o agente
 # só chama este script com o pedido já em `running`). Se a atualização voltar, o banco é
 # restaurado daqui: ele precisa conter o pedido em `running`, para o resultado que o agente
 # entrega depois encontrar o que fechar. Não mova o backup para antes da conversa com o painel.
 backup_dir="$(bash "$KIT_DIR/backup.sh" | tee /dev/stderr | tail -n 1)" \
-  || die "O backup falhou, então a atualização NÃO começou. Nada foi alterado." "Resolva o problema do backup acima (bash install/backup.sh) e rode de novo."
-[ -f "$backup_dir/manifest.txt" ] || die "O backup não deixou manifesto em '$backup_dir'; sem backup conferido eu não atualizo." "Rode bash install/backup.sh e veja o erro."
+  || die "Backup failed. The update did not start and no changes were made." "Resolve the backup error with bash install/backup.sh, then run the updater again."
+[ -f "$backup_dir/manifest.txt" ] || die "The backup manifest is missing from '$backup_dir'. A verified backup is required." "Run bash install/backup.sh and check the error."
 
 # Guarda as imagens atuais com outro nome, para a volta não depender de baixar nem de reconstruir.
 for service in $APP_SERVICES; do
@@ -142,41 +142,41 @@ wait_healthy() {
 }
 roll_back() {  # roll_back "<o que falhou>"
   fail "$1"
-  step "Voltando para a versão $current"
+  step "Rolling back to version $current"
   NO_COLOR=1 bash "$KIT_DIR/healthcheck.sh" --essential 2>&1 | sed 's/^/  /' >&2 || true
   local problems=""
-  apply_version "$current" "$previous_commit" || problems="$problems não consegui voltar o código para $previous_commit;"
+  apply_version "$current" "$previous_commit" || problems="$problems could not check out the previous commit $previous_commit;"
   # A configuração do Asterisk volta a ser a dos modelos da versão anterior (em subshell: uma falha
   # aqui entra na lista de problemas, sem interromper a volta). Com --rollback: a versão anterior
   # pode não ter o modelo do modules.conf ou do logger.conf (ver render_asterisk_config). A checagem que a volta usa
   # (wait_healthy) já é a da versão anterior: roda num bash novo, que lê o arquivo do disco.
-  ( render_asterisk_config --rollback ) >/dev/null 2>&1 || problems="$problems não consegui regerar a configuração do Asterisk da versão $current;"
+  ( render_asterisk_config --rollback ) >/dev/null 2>&1 || problems="$problems could not regenerate Asterisk configuration for $current;"
   for service in $APP_SERVICES; do
     docker tag "$(image_ref "$service" rollback)" "$(image_ref "$service" "$current")" 2>/dev/null || true
   done
   # O banco pode já ter recebido migrations da versão nova: volta ao estado do backup.
-  bash "$KIT_DIR/restore.sh" --yes "$backup_dir" || problems="$problems a restauração do banco falhou;"
-  dc up -d --remove-orphans >/dev/null 2>&1 || problems="$problems os serviços não subiram;"
+  bash "$KIT_DIR/restore.sh" --yes "$backup_dir" || problems="$problems database restore failed;"
+  dc up -d --remove-orphans >/dev/null 2>&1 || problems="$problems services failed to start;"
   # Como na ida: o Caddy que ficou de pé ainda lê o Caddyfile da versão de destino até reiniciar.
   dc restart caddy >/dev/null 2>&1 || true
   # E o Asterisk volta a usar a configuração da versão anterior, regerada acima.
   converge_asterisk
   if [ -z "$problems" ] && wait_healthy; then
-    die "A atualização para $target não deu certo e foi desfeita: você está de volta na versão $current, com o banco do backup de antes da atualização ($backup_dir) e tudo respondendo." "Nada se perdeu além do que entrou durante a tentativa. Rode bash install/diagnose.sh e abra uma issue com o arquivo, dizendo que a atualização para $target voltou."
+    die "The update to $target failed and rolled back to version $current. The database was restored from $backup_dir. The services are responding." "Changes made during the update attempt were lost. Run bash install/diagnose.sh and attach the report to an issue about the rollback from $target."
   fi
-  die "A atualização para $target falhou E a volta para $current não terminou bem:${problems:- a versão anterior não respondeu depois de voltar.}" "Seus dados estão no backup $backup_dir. Não rode mais nada: gere o diagnóstico (bash install/diagnose.sh) e peça ajuda."
+  die "The update to $target failed, and rollback to $current did not complete:${problems:- the previous version did not respond after rollback.}" "Your data is in the backup at $backup_dir. Run bash install/diagnose.sh and share the report when asking for help before making other changes."
 }
 # Cada versão deixa no servidor cerca de 2 GB de imagens que mais nada usa. Só roda depois de tudo
 # responder e de a etiqueta `rollback` sair: a volta desta execução usa aquela etiqueta, e não
 # estas. Ficam a versão que roda e a de onde se acabou de sair, para descer sem internet. A
 # `local`, construída nesta máquina, sai mesmo sendo a de onde se saiu: a instalação passou a rodar
-# a imagem publicada. Só as três imagens do DeskVoice, por nome exato, e `docker rmi` sem força:
+# a imagem publicada. Só as três imagens do Arcanex Voice, por nome exato, e `docker rmi` sem força:
 # ele recusa imagem que algum contêiner usa, e essa recusa é a trava. Nunca `prune`. Falha é aviso.
 # As imagens de terceiros (WAHA, WaCalls, Caddy...) que o Compose da versão de onde se saiu fixava
 # por resumo e o da nova não fixa mais: a troca de imagem de um serviço deixava a antiga no disco
 # (issue #163; a do WAHA tem mais de 3 GB). Só a referência exata, com resumo, que o próprio
-# DeskVoice fixou: imagem de outro sistema nesta VPS não entra nem por nome parecido. `docker rmi`
-# sem força recusa a que algum contêiner usa. Ao contrário das do DeskVoice, a da versão de onde se
+# Arcanex Voice fixou: imagem de outro sistema nesta VPS não entra nem por nome parecido. `docker rmi`
+# sem força recusa a que algum contêiner usa. Ao contrário das do Arcanex Voice, a da versão de onde se
 # saiu não fica: voltar a ela pede internet para baixá-la de novo. Falha é aviso.
 pinned_images() { sed -nE 's/^[[:space:]]*image:[[:space:]]*(\$\{[A-Z_]+:-)?([^}[:space:]]+@sha256:[0-9a-f]{64})\}?[[:space:]]*$/\2/p' | sort -u; }
 remove_unpinned_images() {
@@ -189,13 +189,13 @@ remove_unpinned_images() {
     if out="$(docker rmi "$ref" 2>&1)"; then removed="$removed $ref"; continue; fi
     case "$out" in
       *"No such image"*) ;;
-      *) warn "Não consegui remover a imagem $ref, que a versão $target deixou de usar; a atualização está completa, ela só ocupa espaço. Veja se algum contêiner a usa: docker ps -a --filter ancestor=$ref" ;;
+      *) warn "The update completed, but unused image $ref could not be removed. Check for containers using it with: docker ps -a --filter ancestor=$ref" ;;
     esac
   done
   [ -n "$removed" ] || return 0
-  ok "Imagens de terceiros que a versão $target deixou de usar removidas, para liberar disco:"
+  ok "Removed third-party images no longer used by version $target to free disk space:"
   for ref in $removed; do info "  $ref"; done
-  info "Voltar para a versão $current pede internet, para baixá-las de novo."
+  info "Rolling back to $current requires an internet connection to download them again."
 }
 
 remove_old_images() {
@@ -203,7 +203,7 @@ remove_old_images() {
   for service in $APP_SERVICES; do
     repo="$(image_repo "$service")"
     if ! tags="$(docker image ls --format '{{.Tag}}' "$repo" 2>/dev/null)"; then
-      warn "Não consegui listar as imagens antigas de $repo: as que houver ficam no disco."; continue
+      warn "Could not list old images for $repo. They will remain on disk."; continue
     fi
     for tag in $tags; do
       if [ "$tag" = "$target" ] || [ "$tag" = "<none>" ]; then continue; fi
@@ -213,30 +213,30 @@ remove_old_images() {
         removed="$removed $ref"
         if [ "$tag" = "$LOCAL_VERSION" ]; then local_removed=1; fi
       else
-        warn "Não consegui remover a imagem antiga $ref; a atualização está completa, ela só ocupa espaço. Veja se algum contêiner a usa: docker ps -a --filter ancestor=$ref"
+        warn "The update completed, but the old image $ref could not be removed. Check for containers using it with: docker ps -a --filter ancestor=$ref"
       fi
     done
   done
   [ -n "$removed" ] || return 0
-  ok "Imagens de versões antigas do DeskVoice removidas, para liberar disco:"
+  ok "Removed old Arcanex Voice images to free disk space:"
   for ref in $removed; do info "  $ref"; done
-  if [ "$current" != "$LOCAL_VERSION" ]; then info "A imagem da versão $current fica, para voltar a ela sem internet."; fi
+  if [ "$current" != "$LOCAL_VERSION" ]; then info "The image for $current stays on disk for an offline rollback."; fi
   if [ "$local_removed" = 1 ]; then
-    info "A imagem construída nesta máquina (local) saiu: a instalação roda agora a imagem publicada da versão $target. A local só volta construindo de novo: bash install/install.sh --build"
+    info "Removed the locally built image. The installation now runs the published $target image. To use a local build again, run bash install/install.sh --build."
   fi
 }
 
 if [ "$resume" = 0 ]; then
   if entry_ok; then entry_was_ok=1; fi
-  step "Trocando para a versão $target"
+  step "Switching to version $target"
   if [ -n "$previous_commit" ]; then
-    git -C "$REPO_DIR" checkout --quiet "refs/tags/$target_tag" || die "Não consegui trocar o código para a versão $target. Nada foi alterado: a instalação segue na versão $current." "Veja o motivo com: git -C $REPO_DIR status  — e rode de novo."
+    git -C "$REPO_DIR" checkout --quiet "refs/tags/$target_tag" || die "Could not check out version $target. No changes were made. The installation remains on version $current." "Check git -C $REPO_DIR status and try again."
     # O código no disco agora é o da versão de destino: a vez passa ao atualizador dela. Antes,
     # confere que ele ao menos carrega; se não, o código volta e nada mais foi tocado.
     if grep -q 'DESKVOICE_UPDATE_FROM' "$KIT_DIR/update.sh" 2>/dev/null; then
       if ! bash -n "$KIT_DIR/update.sh" || ! bash -n "$KIT_DIR/_common.sh"; then
         git -C "$REPO_DIR" checkout --quiet "$previous_commit" || true
-        die "O atualizador da versão $target não carrega (erro de sintaxe acima). Nada foi alterado: a instalação segue na versão $current." "Abra uma issue dizendo a versão de origem e a de destino."
+        die "The updater for version $target could not load. See the syntax error above. No changes were made. The installation remains on version $current." "Open an issue with the original and target versions."
       fi
       export DESKVOICE_UPDATE_FROM="$current" DESKVOICE_UPDATE_FROM_REF="$previous_commit" DESKVOICE_UPDATE_BACKUP="$backup_dir" DESKVOICE_UPDATE_ENTRY_WAS_OK="$entry_was_ok"
       exec bash "$KIT_DIR/update.sh" --resume --to "$target" --yes
@@ -254,12 +254,12 @@ ensure_wacalls || true
 # não é saída: até este ponto só a versão foi trocada, então basta voltá-la. O banco e os
 # serviços não foram tocados.
 # shellcheck disable=SC2086
-if pull_output="$(dc pull -q $APP_SERVICES 2>&1)"; then ok "Imagens da versão $target baixadas"
+if pull_output="$(dc pull -q $APP_SERVICES 2>&1)"; then ok "Pulled the images for version $target"
 else
   printf '%s\n' "$pull_output" | tail -n 5 | sed 's/^/    /' >&2
   apply_version "$current" "$previous_commit" \
-    || die "Não consegui baixar as imagens da versão $target, e também não consegui voltar o código para $previous_commit." "Os serviços seguem rodando na versão anterior e o banco não foi tocado. Rode: git -C $REPO_DIR checkout $previous_commit  — e depois bash install/diagnose.sh para pedir ajuda."
-  die "Não consegui baixar as imagens da versão $target (resposta do Docker acima). Nada foi alterado: a instalação segue na versão $current, e o banco não foi tocado." "Causas prováveis: a internet da VPS ou o ghcr.io fora do ar; ou a versão acabou de sair e as imagens ainda estão sendo publicadas (espere alguns minutos). Teste com: docker pull $(image_ref panel "$target")  — e rode bash install/update.sh de novo."
+    || die "Could not pull the images for version $target or check out the previous commit $previous_commit." "Services are still on the previous version and the database is unchanged. Run git -C $REPO_DIR checkout $previous_commit, then bash install/diagnose.sh for a report to share when asking for help."
+  die "Could not pull the images for version $target. See the Docker error above. The installation remains on version $current and the database is unchanged." "Check the VPS connection and ghcr.io status. If the version just shipped, wait a few minutes for the images. Try docker pull $(image_ref panel "$target") before rerunning bash install/update.sh."
 fi
 # Só em instalação que ligou o WhatsApp pela tela: o WAHA é peça de terceiros, vinda de outro
 # registro. Baixar agora, e não no `up`, faz a falta dele parar a atualização aqui, onde só a
@@ -268,15 +268,15 @@ fi
 if whatsapp_enabled && ! pull_output="$(dc pull -q waha 2>&1)"; then
   printf '%s\n' "$pull_output" | tail -n 5 | sed 's/^/    /' >&2
   apply_version "$current" "$previous_commit" \
-    || die "Não consegui baixar a imagem do serviço de WhatsApp (WAHA), e também não consegui voltar o código para $previous_commit." "Os serviços seguem rodando na versão anterior e o banco não foi tocado. Rode: git -C $REPO_DIR checkout $previous_commit  — e depois bash install/diagnose.sh para pedir ajuda."
-  die "Não consegui baixar a imagem do serviço de WhatsApp (WAHA), que esta instalação usa (resposta do Docker acima). Nada foi alterado: a instalação segue na versão $current, e o banco não foi tocado." "Causas prováveis: a internet da VPS, o Docker Hub fora do ar ou o limite de downloads dele (espere uma hora). Confira também o espaço em disco (df -h): a imagem ocupa cerca de 3,2 GB. Depois rode bash install/update.sh de novo."
+    || die "Could not pull the WhatsApp service image (WAHA) or check out the previous commit $previous_commit." "Services are still on the previous version and the database is unchanged. Run git -C $REPO_DIR checkout $previous_commit, then bash install/diagnose.sh for a report to share when asking for help."
+  die "Could not pull the WhatsApp service image (WAHA). See the Docker error above. The installation remains on version $current and the database is unchanged." "Check the VPS connection and Docker Hub status. If Docker Hub rate-limited the download, wait an hour. Check disk space with df -h because the image uses about 3.2 GB. Then rerun bash install/update.sh."
 fi
-# O mesmo para a ligação pelo WhatsApp (WaCalls), que vem do ghcr.io.
-if whatsapp_calls_enabled && ! pull_output="$(dc pull -q wacalls 2>&1)"; then
+# If enabled, build WaCalls from pinned local source before changing the database.
+if whatsapp_calls_enabled && ! pull_output="$(wacalls_build 2>&1)"; then
   printf '%s\n' "$pull_output" | tail -n 5 | sed 's/^/    /' >&2
   apply_version "$current" "$previous_commit" \
-    || die "Não consegui baixar a imagem do serviço de ligação pelo WhatsApp (WaCalls), e também não consegui voltar o código para $previous_commit." "Os serviços seguem rodando na versão anterior e o banco não foi tocado. Rode: git -C $REPO_DIR checkout $previous_commit  — e depois bash install/diagnose.sh para pedir ajuda."
-  die "Não consegui baixar a imagem do serviço de ligação pelo WhatsApp (WaCalls), que esta instalação usa (resposta do Docker acima). Nada foi alterado: a instalação segue na versão $current, e o banco não foi tocado." "Causas prováveis: a internet da VPS ou o ghcr.io fora do ar. Depois rode bash install/update.sh de novo."
+    || die "Could not build the WhatsApp calls image (WaCalls) or check out the previous commit $previous_commit." "Services are still on the previous version and the database is unchanged. Run git -C $REPO_DIR checkout $previous_commit, then bash install/diagnose.sh for a report to share when asking for help."
+  die "Could not build the WhatsApp calls image (WaCalls). See the Docker error above. The installation remains on version $current and the database is unchanged." "Check Docker storage and the build output before rerunning bash install/update.sh."
 fi
 render_asterisk_config
 # Instalação de antes da entrada única: o Caddy passa a ser a única porta publicada, na mesma
@@ -287,39 +287,39 @@ env_unset "$ENV_FILE" DESKVOICE_IMAGE_PREFIX
 # O painel que vai subir já recebe o segredo do agente de atualização.
 ensure_agent_token || true
 
-step "Aplicando as mudanças no banco"
+step "Applying database changes"
 # shellcheck disable=SC2086
 dc stop $APP_SERVICES >/dev/null 2>&1 || true
-dc run --rm migrate || roll_back "As migrations da versão $target falharam."
-ok "Banco atualizado"
+dc run --rm migrate || roll_back "Database migrations for version $target failed."
+ok "Database updated"
 
-step "Subindo e conferindo"
-dc up -d --remove-orphans || roll_back "Os serviços da versão $target não subiram."
+step "Starting and checking services"
+dc up -d --remove-orphans || roll_back "Services for version $target failed to start."
 # O Caddyfile é montado como arquivo, e a troca de versão o substitui por outro: o contêiner que
 # já estava de pé só passa a ler o novo ao reiniciar.
 dc restart caddy >/dev/null 2>&1 || true
 # Os arquivos do Asterisk regravados acima: o que mudou é recarregado, sem derrubar ligação em
 # andamento. Reinicia só se recarregar não basta (ver converge_asterisk).
 converge_asterisk
-wait_healthy || roll_back "A versão $target subiu, mas nem toda peça essencial respondeu, ou o painel deixou de abrir pelo endereço que abria antes."
+wait_healthy || roll_back "Version $target started, but an essential service stopped responding or the dashboard became unreachable at its previous address."
 
 for service in $APP_SERVICES; do docker rmi "$(image_ref "$service" rollback)" >/dev/null 2>&1 || true; done
 # Instalação que veio de uma versão sem agente passa a tê-lo; nas outras, só confere.
 install_agent_schedule
-ok "Atualizado para $target, com todas as peças essenciais respondendo."
+ok "Updated to $target. All essential services are responding."
 # Pelo caminho de quem usa: a porta publicada. Não provoca volta (a regra da volta é a de cima,
 # pela entrada de dentro da rede), mas a atualização não termina calada sobre isso.
 probe_url="$(published_probe_url "$(env_get "$APP_ENV_FILE" PUBLIC_IP)")"
 reach="$(probe_published "$probe_url")"
-if [ "$reach" = 200 ]; then ok "O painel responde pela porta publicada ($probe_url)"
-elif [ -n "$reach" ]; then warn "As peças respondem, mas a porta publicada do painel (${probe_url:-nenhuma}) não respondeu daqui (resposta: $reach): confira se o painel abre no navegador e rode bash install/healthcheck.sh"
-else warn "Não conferi a porta publicada do painel: falta o comando curl nesta máquina. Confira se o painel abre no navegador."; fi
-remove_old_images || warn "A limpeza das imagens antigas parou no meio; a atualização está completa."
-remove_unpinned_images || warn "A limpeza das imagens de terceiros parou no meio; a atualização está completa."
+if [ "$reach" = 200 ]; then ok "The dashboard responds through the published port ($probe_url)"
+elif [ -n "$reach" ]; then warn "Services respond, but the published dashboard port (${probe_url:-none}) did not answer this check (response: $reach). Open the dashboard in your browser and run bash install/healthcheck.sh."
+else warn "The published dashboard port could not be checked because curl is unavailable. Try opening the dashboard in your browser."; fi
+remove_old_images || warn "The update completed. Cleanup of old images stopped early."
+remove_unpinned_images || warn "The update completed. Cleanup of third-party images stopped early."
 # Perto do fim de propósito: a tela mostra só o fim da saída, e esta linha é a prova de que quem
 # terminou foi o atualizador da versão de destino, e não o que estava instalado.
-if [ "$resume" = 1 ]; then info "O atualizador da versão $target assumiu a atualização a partir da $current."; fi
-info "Backup de antes da atualização: $backup_dir"
-info "Relatório completo: bash install/healthcheck.sh"
+if [ "$resume" = 1 ]; then info "The updater from version $target took over the update from $current."; fi
+info "Backup taken before the update: $backup_dir"
+info "Full report: bash install/healthcheck.sh"
 }
 main "$@"

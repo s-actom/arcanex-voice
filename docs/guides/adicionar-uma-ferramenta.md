@@ -1,91 +1,92 @@
-# Adicionar uma ferramenta
+<a name="adicionar-uma-ferramenta"></a>
 
-Uma ferramenta é o que o agente **faz** durante a chamada: avisar alguém, pedir uma aprovação,
-chamar um webhook, transferir. Este guia mostra como escrever uma.
+# Add a tool
 
-É a contribuição mais comum e a mais simples: **uma ferramenta é um arquivo.** Você não edita
-lista, índice nem registro. O sistema descobre a ferramenta pela pasta.
+A tool lets an agent take an action during a call, such as notifying a person, asking for
+approval, calling a webhook, or transferring the call. Put each tool in its own file. The system
+finds it by directory, so no registration edit is needed.
 
-> Usa um assistente de código? Abra o repositório nele e peça para criar uma ferramenta. A skill
-> `deskvoice-ferramenta` carrega este roteiro.
+If you use a coding assistant, open the repository in it and invoke `deskvoice-ferramenta`.
 
-## Antes de escrever: precisa mesmo de uma ferramenta nova?
+<a name="antes-de-escrever-precisa-mesmo-de-uma-ferramenta-nova"></a>
 
-| Situação | Caminho |
+## Check whether an existing tool meets the need
+
+| Need | Use |
 |---|---|
-| Preciso que o agente avise um sistema meu de algo | A ferramenta `call_webhook` já faz isso, para URLs cadastradas na tela. Sem código |
-| Preciso que algo aconteça depois da chamada | A ferramenta `create_task` abre uma pendência com responsável e prazo |
-| Preciso que o agente consulte ou execute algo e use a resposta na conversa | Ferramenta nova. Siga este guia |
+| Notify your own system | `call_webhook` calls a URL registered in the panel |
+| Arrange work after the call | `create_task` opens a follow-up with an assignee and due date |
+| Read or write something and use the result during the conversation | Add a tool |
 
-E uma segunda pergunta: **a ferramenta é de uso geral ou de um ramo de negócio?**
+General-purpose tools for scheduling, billing, and CRM lookups may fit the main repository.
+Keep industry-specific behavior, such as the workflow of one clinic or an internal company
+system, in a webhook or a tool in your fork. See the [roadmap](../../ROADMAP.md) for loading
+tools from outside the repository.
 
-- **Uso geral** (agenda, cobrança, consulta a um CRM): pode virar contribuição para o
-  repositório.
-- **De nicho** (a regra de uma clínica, o sistema interno de uma empresa): não entra no núcleo.
-  Hoje, o caminho é o webhook ou manter a ferramenta no seu fork. Carregar ferramentas de fora
-  do repositório é uma frente aberta no [`ROADMAP.md`](../../ROADMAP.md).
+<a name="onde-a-ferramenta-mora"></a>
 
-## Onde a ferramenta mora
+## Choose the tool file
 
-Em `packages/tools/src/tools/`, um arquivo por ferramenta, com o teste ao lado. O nome do
-arquivo é o nome da ferramenta, em inglês e com sublinhado, como as que já existem: `end_call`,
-`transfer_to_human`, `notify_human`, `request_approval`, `send_whatsapp`, `send_dtmf`,
-`call_webhook`, `create_task`, `stop_recording`.
+Add a file to `packages/tools/src/tools/` with its test beside it. Name it after the tool, using
+English and underscores. Examples include `end_call`, `transfer_to_human`, `notify_human`,
+`request_approval`, `send_whatsapp`, `send_dtmf`, `call_webhook`, `create_task`, and `stop_recording`.
+Read a neighboring tool to see the exports and event recording that the loader expects.
 
-Abra uma delas antes de começar. A forma de exportar e de registrar eventos é a que está lá, e
-a descoberta por pasta espera o mesmo formato.
+<a name="o-contrato"></a>
 
-## O contrato
+## Tool contract
 
-Toda ferramenta implementa a interface `Tool`:
+Each tool implements `Tool`:
 
 ```ts
 interface Tool<Input = unknown> {
   name: string;
   description: string;
-  parameters: Record<string, unknown>; // JSON Schema entregue ao motor de voz
-  inputSchema: ZodType<Input>;         // validação da entrada
-  personalTextArgs?: boolean;          // os argumentos são texto sobre quem ligou: não vão para `tool_called`
+  parameters: Record<string, unknown>; // JSON Schema given to the voice engine
+  inputSchema: ZodType<Input>;         // input validation
+  personalTextArgs?: boolean;          // omit personal text about the caller from tool_called
   run(input: Input, ctx: ToolContext): Promise<ToolResult>;
 }
 
 interface ToolResult {
   ok: boolean;
-  message: string; // texto devolvido ao modelo
+  message: string; // text returned to the model
   data?: unknown;
 }
 ```
 
-E recebe, ao rodar, o contexto da chamada:
+The runtime gives the tool the call context:
 
 ```ts
 interface ToolContext {
   organizationId: string;
   callId: string;
   agentId: string;
-  q: OrgQuery;          // acesso ao banco, já preso à organização
-  clock: Clock;         // use isto, nunca `new Date()`
+  q: OrgQuery;          // database access scoped to the organization
+  clock: Clock;         // use this instead of reading the system clock directly
   telephony: {
     transfer(toE164: string): Promise<void>;
-    sendDtmf?(digits: string): Promise<void>; // ausente onde o canal não manda tecla
+    sendDtmf?(digits: string): Promise<void>; // absent on channels without keypad support
     hangup(): Promise<void>;
   };
-  say(text: string): void; // faz o agente dizer algo enquanto a ferramenta trabalha
+  say(text: string): void; // plays a response while the tool is working
   waitForApproval(approvalId: string, timeoutMs: number): Promise<ApprovalOutcome>;
 }
 ```
 
-## Um exemplo
+<a name="um-exemplo"></a>
 
-Uma ferramenta que informa se a empresa está aberta agora. Ela é pequena de propósito: mostra a
-forma, e não uma integração.
+## Example: look up opening hours
+
+This example illustrates the tool structure. Implement `loadOpeningHours` and `isOpenAt` for your
+own configuration and check a neighboring tool for the export format.
 
 ```ts
 import { z } from "zod";
 import type { Tool } from "../types";
 
 const inputSchema = z.object({
-  // Dia e hora que a pessoa perguntou. Sem valor, a ferramenta usa o momento da chamada.
+  // Use the time of the call when the caller does not specify another time.
   at: z.string().datetime().optional(),
 });
 
@@ -94,14 +95,14 @@ type Input = z.infer<typeof inputSchema>;
 export const checkOpeningHours: Tool<Input> = {
   name: "check_opening_hours",
   description:
-    "Informa se a empresa está aberta em um dia e horário. Use quando a pessoa perguntar " +
-    "sobre horário de funcionamento. Não use para marcar ou remarcar horário.",
+    "Checks whether the business is open at a given date and time. Use it when the caller " +
+    "asks about opening hours. Do not use it to book or reschedule an appointment.",
   parameters: {
     type: "object",
     properties: {
       at: {
         type: "string",
-        description: "Data e hora em ISO 8601. Omita para consultar o momento atual.",
+        description: "Date and time in ISO 8601. Omit to use the current time.",
       },
     },
   },
@@ -109,14 +110,14 @@ export const checkOpeningHours: Tool<Input> = {
 
   async run(input, ctx) {
     const when = input.at ? new Date(input.at) : ctx.clock.now();
-    const hours = await loadOpeningHours(ctx.q); // lê a configuração da organização
+    const hours = await loadOpeningHours(ctx.q); // reads the organization's settings
 
     if (!hours) {
       return {
         ok: false,
         message:
-          "O horário de funcionamento não está configurado. Diga que você não tem essa " +
-          "informação e ofereça transferir para uma pessoa.",
+          "Opening hours are not configured. Tell the caller you do not have that " +
+          "information and offer to transfer them to a person.",
       };
     }
 
@@ -124,117 +125,121 @@ export const checkOpeningHours: Tool<Input> = {
     return {
       ok: true,
       message: open
-        ? "A empresa está aberta nesse horário."
-        : "A empresa está fechada nesse horário. Informe o próximo horário de abertura.",
+        ? "The business is open at that time."
+        : "The business is closed at that time. Tell the caller when it next opens.",
       data: { open },
     };
   },
 };
 ```
 
-O exemplo é ilustrativo. `loadOpeningHours` e `isOpenAt` não existem no repositório: são o
-trabalho da sua ferramenta. Confira a forma de exportação numa ferramenta vizinha antes de
-copiar.
+<a name="as-sete-regras-de-uma-boa-ferramenta"></a>
 
-## As sete regras de uma boa ferramenta
+## Seven rules for tools
 
-### 1. A descrição é escrita para o modelo
+<a name="1-a-descrição-é-escrita-para-o-modelo"></a>
 
-É a descrição que faz o agente decidir usar a ferramenta. Diga **quando usar** e **quando não
-usar**. Uma descrição vaga faz o agente chamar a ferramenta na hora errada, ou nunca.
+### 1. Write the description for the model
 
-### 2. A entrada vem do modelo, e o modelo erra
+Say when to use the tool and when to skip it. The model uses that description to decide whether
+to call the tool.
 
-Valide tudo com zod. O modelo pode mandar campo faltando, tipo errado ou um valor inventado.
-Entrada inválida devolve `ok: false` com uma mensagem que ajude o modelo a corrigir.
+<a name="2-a-entrada-vem-do-modelo-e-o-modelo-erra"></a>
 
-Nunca aceite como argumento algo que o contexto já fornece. Organização, chamada e agente vêm
-do `ctx`, e não do modelo.
+### 2. Validate every model argument
 
-### 3. A mensagem de retorno diz ao agente o que falar
+The model may omit fields, send the wrong type, or invent a value. Validate with `zod` and return
+`ok: false` with a useful message for invalid input. Get the organization, call, and agent from
+`ctx` directly.
 
-`message` não é um log. É o texto que o modelo recebe para continuar a conversa. Escreva o que
-aconteceu e o que ele deve dizer a quem está na linha.
+<a name="3-a-mensagem-de-retorno-diz-ao-agente-o-que-falar"></a>
 
-### 4. Falha nunca é silêncio
+### 3. Tell the agent what to say
 
-Se não deu certo, devolva `ok: false` com uma mensagem clara e uma saída: oferecer transferência,
-anotar o recado. Nunca devolva sucesso quando não houve sucesso. A ferramenta `send_whatsapp` é
-o exemplo da casa: sem conector configurado, ela diz isso, em vez de fingir que enviou.
+The return `message` goes to the model for its next turn. Say what happened and what the agent
+should tell the caller.
 
-### 5. Quem está na linha não pode ficar no vazio
+<a name="4-falha-nunca-é-silêncio"></a>
 
-Se a ferramenta demora mais de um instante, use `ctx.say` antes de começar: "Um instante, estou
-conferindo." Três segundos de silêncio ao telefone parecem uma ligação caída.
+### 4. Give the caller a next step on failure
 
-### 6. O que a ferramenta faz aparece na linha do tempo
+Return `ok: false` with a clear message and an option, such as taking a message or transferring.
+`send_whatsapp` does this when the operator has not configured a connector.
 
-Toda execução registra `tool_called` e `tool_result`. Veja como as ferramentas existentes fazem,
-e siga a mesma forma. Não coloque dado sensível no evento: senha, chave, número de cartão.
+<a name="5-quem-está-na-linha-não-pode-ficar-no-vazio"></a>
 
-Se os argumentos que o modelo manda são texto sobre a pessoa que ligou (o título de uma pendência,
-uma nota sobre ela), declare `personalTextArgs: true` no próprio arquivo da ferramenta. Aí
-`tool_called` grava `{ omitted: "personal_text" }` no lugar dos argumentos: a linha do tempo não sai
-pelo prazo de guarda, e o texto precisa morar num lugar que o prazo e a exportação alcançam. É o que
-`create_task` faz, guardando o texto na pendência.
+### 5. Give feedback while a slow tool runs
 
-### 7. Ação que não tem volta pede confirmação
+For slow operations, call `ctx.say` first, for example, "One moment while I check." Even three
+seconds of silence can sound like a dropped call.
 
-Se a ferramenta cancela, apaga ou cobra, diga na descrição que o agente deve confirmar com a
-pessoa antes, nomeando o que vai acontecer. Se a decisão não deve ser do agente, use
-`request_approval` para pedir a um humano da equipe. A lei está na
-[doutrina da ação destrutiva](../doctrine/destrutivo-pede-confirmacao.md).
+<a name="6-o-que-a-ferramenta-faz-aparece-na-linha-do-tempo"></a>
 
-## Regras de forma que a máquina cobra
+### 6. Record tool activity in the timeline
 
-- **Banco só pelo `ctx.q`.** SQL fora de `packages/core` reprova. Se a ferramenta precisa de uma
-  consulta nova, a função mora no núcleo.
-- **Hora só pelo `ctx.clock`.**
-- **Chamada HTTP para fora:** não aceite URL vinda do modelo. Endereço de destino é configuração
-  do operador, feita na tela. A ferramenta `call_webhook` recusa endereço privado e de loopback:
-  siga o mesmo cuidado.
-- **Segredo** (chave de um serviço externo) é configuração cifrada, e nunca variável de
-  ambiente nova.
-- **Configuração tem tela.** Se a ferramenta precisa de um dado do operador, ele informa pelo
-  painel.
+Follow an existing tool to record `tool_called` and `tool_result`. Keep keys, passwords, and
+card numbers out of events.
 
-## O teste
+For arguments that contain free text about a caller, such as a follow-up title or note, set
+`personalTextArgs: true`. `tool_called` then records `{ omitted: "personal_text" }` instead of
+those arguments. The timeline is outside the retention schedule, so store the text in a record
+covered by retention and export. `create_task` stores the text in the follow-up.
 
-O teste mora ao lado da ferramenta. No mínimo:
+<a name="7-ação-que-não-tem-volta-pede-confirmação"></a>
 
-1. **Caminho feliz:** entrada válida, resultado esperado, eventos registrados.
-2. **Entrada inválida:** devolve `ok: false`, não lança erro.
-3. **Dependência falhando:** o serviço externo fora do ar devolve `ok: false` com mensagem
-   útil.
-4. **Sem configuração:** a ferramenta diz que não está configurada.
+### 7. Confirm irreversible actions
 
-O teste recebe um relógio falso e não abre porta fixa. Se precisar de um servidor de mentira,
-abra na porta `0`.
+For tools that cancel, delete, or charge, tell the agent to confirm aloud and name the action.
+Use `request_approval` when a member of the team should decide. See the [confirmation rule](../doctrine/destrutivo-pede-confirmacao.md).
 
-Depois, veja a ferramenta numa chamada inteira com o motor simulado: o roteiro dele tem um passo
-que faz o agente chamar uma ferramenta.
+<a name="regras-de-forma-que-a-máquina-cobra"></a>
 
-## Antes de abrir o PR
+## Repository conventions
+
+- Use `ctx.q` for database access, with new queries in `packages/core`.
+- Read the time through `ctx.clock`.
+- Send outbound HTTP only to operator-configured destinations. Keep model-generated URLs out
+  of the request path. Follow `call_webhook`'s restrictions on private and loopback addresses.
+- Store external service keys as encrypted settings.
+- Put all operator settings in the panel.
+
+<a name="o-teste"></a>
+
+## Test the tool
+
+Keep tests next to the tool and cover these cases:
+
+1. Valid input returns the expected result and records events.
+2. Invalid input returns `ok: false` without throwing.
+3. An unreachable dependency returns `ok: false` with a useful message.
+4. Missing configuration produces an explicit response.
+
+Inject a test clock. If a mock server is needed, bind it to port `0`. Then exercise the tool in
+a complete simulated call. The simulation includes a tool-call step.
+
+<a name="antes-de-abrir-o-pr"></a>
+
+## Before opening the PR
 
 ```bash
 pnpm verify
 ```
 
-E a lista do que o CI não vê:
+- [ ] The description says when to use the tool and when to skip it.
+- [ ] Every failure gives the agent a next step.
+- [ ] Slow operations use `ctx.say`.
+- [ ] Irreversible actions require confirmation or approval.
+- [ ] Events contain no sensitive data.
+- [ ] The tool contains no rules unique to one industry.
+- [ ] The panel supports any operator settings the tool needs.
 
-- [ ] A descrição diz quando usar e quando não usar.
-- [ ] Toda falha devolve mensagem com uma saída para o agente.
-- [ ] Demora tem `ctx.say`.
-- [ ] Ação sem volta pede confirmação ou aprovação.
-- [ ] Nenhum dado sensível nos eventos.
-- [ ] Não há regra de um ramo de negócio dentro da ferramenta.
-- [ ] Se a ferramenta precisa de configuração, existe tela para ela.
+Keep changes in the tool's directory and, if needed, its settings screen. Explain any other
+change in the PR.
 
-O PR de uma ferramenta nova deveria tocar a pasta da ferramenta e, se houver configuração, a
-tela. Tocou em outro lugar? Explique por quê na descrição.
+<a name="documentos-relacionados"></a>
 
-## Documentos relacionados
+## Related documents
 
-- [`um-arquivo-por-peca.md`](../doctrine/um-arquivo-por-peca.md): por que não há lista central.
-- [`sistema-vivo.md`](../doctrine/sistema-vivo.md): as perguntas que a peça responde.
-- [`CONTRIBUTING.md`](../../CONTRIBUTING.md): o caminho do PR.
+- [One file per component](../doctrine/um-arquivo-por-peca.md) explains directory discovery.
+- [System integration](../doctrine/sistema-vivo.md) lists the questions every component answers.
+- [Contributing](../../CONTRIBUTING.md) explains the PR process.

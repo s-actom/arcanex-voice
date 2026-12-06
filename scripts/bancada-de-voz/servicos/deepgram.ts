@@ -8,7 +8,7 @@
  *   (`wss://api.deepgram.com/v1/listen`, mensagens `Results`, `Metadata`, `Error`, e `CloseStream`
  *   para fechar);
  * - vocabulário: developers.deepgram.com/docs/keyterm. `keyterm` repetido na URL, no Nova-3
- *   monolíngue e multilíngue, até 100 termos e 500 tokens somados;
+ *   monolíngue e multilingual, até 100 termos e 500 tokens somados;
  * - preço: deepgram.com/pricing. Streaming pré-pago: US$ 0,0048 por minuto (monolíngue), mais
  *   US$ 0,0013 por minuto de keyterm. A bancada conta US$ 0,0061 nos dois modos (com e sem
  *   vocabulário): sobra no "sem", e nunca falta.
@@ -62,7 +62,7 @@ export function criarDeepgram(opcoes: OpcoesDoExterno = {}): ServicoMedido {
     id: "deepgram",
     rotulo: "Deepgram Nova-3 (streaming)",
     modelo: `${MODELO}, pt-BR`,
-    preco: { usdPorMinuto: 0.0061, fonte: "deepgram.com/pricing (streaming pré-pago US$ 0,0048 + keyterm US$ 0,0013 por minuto)", conferidoEm: "2026-11-15" },
+    preco: { usdPorMinuto: 0.0061, fonte: "deepgram.com/pricing (prepaid streaming at US$ 0.0048 + US$ 0.0013 for keyterms per minute)", conferidoEm: "2026-11-15" },
     entrega,
     indisponivel: () => (lerChave() ? null : motivoSemChave(VARIAVEL_DA_CHAVE)),
     async abrir(config, linha, eventos, relogio) {
@@ -85,7 +85,7 @@ export function criarDeepgram(opcoes: OpcoesDoExterno = {}): ServicoMedido {
         else eventos.parcial(texto, relogio.agora());
       });
       socket.on("close", (codigo) => {
-        if (!fechando) eventos.erro(erroDoServico("deepgram", `fechou a conexão no meio (código ${codigo})`, chave));
+        if (!fechando) eventos.erro(erroDoServico("deepgram", `closed the connection early (code ${codigo})`, chave));
       });
       return {
         enviar: (pcm16) => {

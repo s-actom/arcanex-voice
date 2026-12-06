@@ -374,7 +374,7 @@ export function startIvrSession(deps: IvrDeps, input: IvrInput): IvrSession {
         endReason: "ivr_failed",
         speech: "failed",
         events: [["ivr_failed", { reason: "no_person_exit" }]],
-        notice: `O menu por teclas "${menu.name}" atendeu uma ligação, mas não tem nenhuma opção que leve a uma pessoa, e a ligação foi encerrada. Acrescente uma opção "pessoa" ao menu em Linha telefônica.`,
+        notice: `The "${menu.name}" keypad menu answered, then ended the call because there was no option to reach a person. Add a transfer-to-person option under Phone line.`,
       });
     }
     const prompt = menu.promptAudio;
@@ -383,7 +383,7 @@ export function startIvrSession(deps: IvrDeps, input: IvrInput): IvrSession {
       return failToPerson(
         "prompt_unreadable",
         [],
-        `O menu por teclas "${menu.name}" atendeu uma ligação, mas o anúncio não pôde ser tocado, e a ligação foi passada para ${person?.transferE164 ?? "a pessoa do menu"}. Suba o anúncio de novo em Linha telefônica.`,
+        `The "${menu.name}" keypad menu answered but could not play its announcement. The call was transferred to ${person?.transferE164 ?? "the menu’s contact"}. Upload the announcement again under Phone line.`,
       );
     }
     log("info", "ivr started", { options: menu.options.length });

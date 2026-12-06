@@ -32,9 +32,25 @@ function record(session: VoiceSession): string[] {
 
 afterEach(() => setSimulatedScript(undefined));
 
-describe("motor simulado", () => {
-  it("não pede chave: o teste responde isso sem rede", async () => {
+describe("simulated voice engine", () => {
+  it("reports that it needs no provider key without opening a connection", async () => {
     expect(await defaultEngine.checkKey("qualquer")).toEqual({ result: "not_needed" });
+  });
+
+  it.each([
+    ["en-US", "This is the Arcanex Voice simulator."],
+    ["fr-FR", "This is the Arcanex Voice simulator."],
+    ["pt-PT", "Este é o motor simulado do Arcanex Voice."],
+    ["es-MX", "Este es el simulador de Arcanex Voice."],
+  ])("localizes the default script for %s", async (language, speech) => {
+    const scheduler = manualScheduler();
+    const engine = createSimulatedEngine({ schedule: scheduler.schedule });
+    const session = await engine.connect({ ...config, language }, "");
+    const log = record(session);
+    scheduler.flush();
+    session.sendAudio(audio(1000));
+    scheduler.flush();
+    expect(log).toEqual(expect.arrayContaining([expect.stringContaining(`agent: ${speech}`)]));
   });
 
   it("executa o roteiro completo: say, expectUserAudio, toolCall que bloqueia, fail", async () => {
@@ -65,7 +81,7 @@ describe("motor simulado", () => {
     session.sendAudio(audio(500));
     session.sendToolResult("outro-id", {});
     scheduler.flush();
-    expect(log.slice(4)).toEqual(["error simulated: resultado para uma chamada de ferramenta que não está pendente: outro-id"]);
+    expect(log.slice(4)).toEqual(["error simulated: result for a tool call that is not pending: outro-id"]);
 
     session.sendToolResult("sim-1", { ok: true });
     scheduler.flush();

@@ -58,8 +58,8 @@ describe("system health", () => {
     for (const id of ["panel", "trunk", "engine"]) {
       expect(report[id]).toMatchObject({ status: expect.stringMatching(/^(ok|warn|fail)$/), detail: expect.any(String) });
     }
-    expect(report.panel).toMatchObject({ status: "ok", detail: "respondendo" });
-    expect(report.trunk).toMatchObject({ status: "warn", detail: "nenhuma linha cadastrada" });
+    expect(report.panel).toMatchObject({ status: "ok", detail: "answering" });
+    expect(report.trunk).toMatchObject({ status: "warn", detail: "no line registered" });
   });
 
   it("stopped routines show up: no listener is a failure even with an empty queue, and a stuck queue too", async () => {

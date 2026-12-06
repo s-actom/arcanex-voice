@@ -1,8 +1,10 @@
+import type { McpDictionary } from "../en/mcp";
+
 // Os servidores de ferramentas (MCP) em Configurações → Integrações, e as caixas deles na tela do
 // agente (item 8, fatia 8b).
-const mcp = {
+const mcp: McpDictionary = {
   title: "Servidores de ferramentas (MCP)",
-  lead: "Um servidor MCP oferece ferramentas para os agentes. A ligação oferece ao agente as ferramentas liberadas aqui e marcadas na tela dele. O DeskVoice guarda um retrato do que o servidor oferece, e só vale o que você marcar aqui. Ferramenta que muda no servidor volta desmarcada.",
+  lead: "Um servidor MCP oferece ferramentas para os agentes. A ligação oferece ao agente as ferramentas liberadas aqui e marcadas na tela dele. O Arcanex Voice guarda um retrato do que o servidor oferece, e só vale o que você marcar aqui. Ferramenta que muda no servidor volta desmarcada.",
   empty: "Nenhum servidor cadastrado.",
   add: "Cadastrar servidor",
   slug: "Identificador",
@@ -24,12 +26,12 @@ const mcp = {
   toolsTitle: "Ferramentas do servidor",
   toolsNone: "O servidor não oferece ferramentas.",
   allowed: "Liberar para os agentes",
-  writes: "Escreve (muda algo fora do DeskVoice)",
+  writes: "Escreve (muda algo fora do Arcanex Voice)",
   needsApproval: "Pedir aprovação de uma pessoa antes de cada uso (quem liga espera na linha até 2 minutos)",
   readOnlyHint: "O servidor diz que esta ferramenta só lê. É só uma dica: quem decide é você.",
-  unsupported: "O DeskVoice não entende os campos desta ferramenta, e ela não pode ser liberada.",
+  unsupported: "O Arcanex Voice não entende os campos desta ferramenta, e ela não pode ser liberada.",
   omitted: "O servidor oferece mais {count} ferramentas, que não entraram no retrato.",
-  incomplete: "O servidor tem mais páginas de ferramentas do que o DeskVoice lê.",
+  incomplete: "O servidor tem mais páginas de ferramentas do que o Arcanex Voice lê.",
   changeNew: "nova",
   changeChanged: "mudou: confira e marque de novo",
   changeGone: "sumiu do servidor",
@@ -51,4 +53,3 @@ const mcp = {
 };
 
 export default mcp;
-export type McpDictionary = typeof mcp;

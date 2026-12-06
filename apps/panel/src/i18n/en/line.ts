@@ -1,6 +1,4 @@
-import type { LineDictionary } from "../pt-BR/line";
-
-const line: LineDictionary = {
+const line = {
   title: "Phone line",
   lead: "Connect the line from your telephony provider and say which agent answers each number. Everything is done on this screen, with no file to edit on the server.",
   trunkLead: "The details the telephony provider gives you when you get a line. In telephony jargon, this connection is called a SIP trunk.",
@@ -90,3 +88,4 @@ const line: LineDictionary = {
 };
 
 export default line;
+export type LineDictionary = typeof line;

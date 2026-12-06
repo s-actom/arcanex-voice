@@ -77,7 +77,7 @@ the data is no longer reasonably necessary to TypeSafe, and no law requires it t
 longer. It promises no time to act on the request.
 
 Turning the filter off does not delete what was already sent: it only stops new sending.
-DeskVoice's own deletion (retention period and caller requests) does not reach TypeSafe either.
+Arcanex Voice's own deletion (retention period and caller requests) does not reach TypeSafe either.
 
 ## In the timeline
 

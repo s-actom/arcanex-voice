@@ -13,32 +13,32 @@ export function createAgendaHorariosLivres(deps: ToolDeps = {}) {
     name: "agenda_horarios_livres",
     available: deps.agenda !== undefined,
     description:
-      "Consulta os horários livres na agenda para um tipo de atendimento, num período. Use quando a pessoa quiser marcar ou remarcar e ainda não souber que horas há vaga. Devolve os horários em ISO 8601 e em palavras, no fuso da agenda: leia em voz alta o dia da semana e a hora de até três opções e peça que a pessoa escolha. NÃO use para gravar nada nem para confirmar horário: para marcar, use agenda_marcar depois que a pessoa confirmar em voz alta; para trocar um horário já marcado, use agenda_remarcar. NÃO ofereça horário que não esteja na lista devolvida.",
+      "Looks up available appointment times for a service type and date range. Use when a caller wants to book or reschedule and needs available times. It returns ISO 8601 times and words in the schedule’s time zone. Read out the weekday and time for up to three options and ask the caller to choose. Offer only returned times. Use agenda_marcar to book after verbal confirmation or agenda_remarcar to change an existing booking.",
     inputSchema: z.object({
       service_type: z
         .string()
         .min(1)
         .max(200)
-        .describe("O tipo de atendimento, exatamente como o operador cadastrou na agenda. Ex.: 'Consulta' ou 'Visita de orçamento'."),
+        .describe("The service type exactly as configured in the schedule. Example: 'Consultation' or 'Site visit for a quote'."),
       from: z.iso
         .datetime({ offset: true })
         .optional()
-        .describe("Começo da janela, em ISO 8601 com fuso. Sem valor, começa agora."),
+        .describe("Start of the search window in ISO 8601 with a time zone. Defaults to now."),
       to: z.iso
         .datetime({ offset: true })
         .optional()
-        .describe("Fim da janela, em ISO 8601 com fuso. Sem valor, sete dias depois do começo."),
+        .describe("End of the search window in ISO 8601 with a time zone. Defaults to seven days after the start."),
       duration_minutes: z
         .number()
         .int()
         .min(5)
         .max(24 * 60)
         .optional()
-        .describe("Duração do atendimento em minutos, quando for diferente da duração padrão do tipo."),
+        .describe("Appointment length in minutes if it differs from the service type’s default."),
     }),
     async run(input, ctx) {
       const client = deps.agenda;
-      if (!client) return { ok: false, message: agendaNotWired("os horários não foram consultados") };
+      if (!client) return { ok: false, message: agendaNotWired("available times were not looked up") };
 
       const from = input.from ? new Date(input.from) : ctx.clock.now();
       const to = input.to ? new Date(input.to) : new Date(from.getTime() + DEFAULT_WINDOW_MS);
@@ -46,7 +46,7 @@ export function createAgendaHorariosLivres(deps: ToolDeps = {}) {
         return {
           ok: false,
           message:
-            "O fim do período precisa ser depois do começo, e nada foi consultado. Corrija a janela e chame de novo, ou pergunte à pessoa para qual dia ela quer.",
+            "The end time must be after the start time. No lookup ran. Correct the window and try again or ask the caller which day they want.",
         };
       }
 
@@ -62,17 +62,17 @@ export function createAgendaHorariosLivres(deps: ToolDeps = {}) {
 
         // Horário provisório: a agenda não pôde ser conferida por inteiro, e a equipe confirma.
         const provisional = agenda.provisional
-          ? " Estes horários não puderam ser conferidos por inteiro: ofereça pedindo confirmação, e diga que a equipe confirma o horário depois de marcado."
+          ? " These times could not be fully verified. Ask the caller to confirm their choice and explain that the team will verify the time after booking."
           : "";
         const data = { slots: agenda.slots, timezone: agenda.timezone, hasMore: agenda.hasMore, provisional: agenda.provisional };
 
         if (agenda.slots.length === 0) {
           // Lista cortada não é agenda cheia: o que sobrou pode estar no período pedido.
           const message = agenda.hasMore
-            ? `A consulta não trouxe horário para ${input.service_type} nesse período, mas a agenda tem mais horários do que vieram. ` +
-              "NÃO diga que está lotado: pergunte um dia específico e consulte de novo com uma janela menor, ou anote o pedido (create_task)."
-            : `Não há horário livre para ${input.service_type} nesse período. Ofereça outro período, ` +
-              "ou anote o pedido para a equipe retornar (create_task). Não invente horário.";
+            ? `No times were returned for ${input.service_type} in this window. The schedule has more results. ` +
+              "Do not say it is fully booked. Ask for a specific day and search a narrower window, or take a message (create_task)."
+            : `There are no available times for ${input.service_type} in this window. Offer another window ` +
+              "or take a message for a callback (create_task). Do not invent a time.";
           return { ok: true, message, data };
         }
 
@@ -83,15 +83,15 @@ export function createAgendaHorariosLivres(deps: ToolDeps = {}) {
         return {
           ok: true,
           message:
-            `Há ${agenda.slots.length} horário(s) livre(s) para ${input.service_type} (fuso ${agenda.timezone}). ` +
-            `Leia em voz alta, uma por vez, e peça que a pessoa escolha: ${spoken}. ` +
-            "Depois que ela confirmar o dia e a hora em voz alta, chame agenda_marcar com esse horário e confirmed=true. " +
-            "Não ofereça horário fora da lista." +
+            `Available times: ${agenda.slots.length} for ${input.service_type} (${agenda.timezone}). ` +
+            `Read these out one at a time and ask the caller to choose: ${spoken}. ` +
+            "After the caller confirms the date and time aloud, call agenda_marcar with that time and confirmed=true. " +
+            "Offer only times from the list." +
             provisional,
           data,
         };
       } catch (error) {
-        return agendaFailure(error, "os horários não foram consultados", "a consulta");
+        return agendaFailure(error, "available times were not looked up", "the lookup");
       }
     },
   });

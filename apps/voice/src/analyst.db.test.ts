@@ -57,7 +57,7 @@ const objectionAnswer = (key: string, confidence: number): Record<string, Decisi
   objection: { kind: "choice", choice: key, probabilities: { [key]: confidence }, confidence },
 });
 /** O texto de quem ligou, a última linha do `state`. */
-const lastCallerText = (input: DecideInput): string => input.state.split("\n").at(-1)?.replace(/^Pessoa: /, "") ?? "";
+const lastCallerText = (input: DecideInput): string => input.state.split("\n").at(-1)?.replace(/^Caller: /, "") ?? "";
 
 async function createAnalyst(organizationId: string, options: { decisionModel?: string; objections?: AnalystObjection[]; temperature?: boolean; name?: string } = {}): Promise<string> {
   const id = randomUUID();
@@ -209,7 +209,7 @@ describe("1. o caso do dono", { timeout: 120_000 }, () => {
       },
     ]);
     expect(await guidanceOf(made.callId)).toEqual([{ analystId: made.analystId, agentId: made.agentId, objection: "preco", outcome: "delivered" }]);
-    expect(decider.inputs[0]?.state).toBe("Agente: Esta ligação é atendida por uma assistente virtual e a conversa fica registrada.\nPessoa: achei caro demais");
+    expect(decider.inputs[0]?.state).toBe("Agent: Esta ligação é atendida por uma assistente virtual e a conversa fica registrada.\nCaller: achei caro demais");
   });
 
   it("sem orientação, o mesmo roteiro fala a versão sem orientação", async () => {
@@ -319,7 +319,7 @@ describe("4. não sequestra", { timeout: 120_000 }, () => {
       expect(made.manual.guides.length).toBeLessThanOrEqual(1);
       expect(made.manual.said).toEqual([]);
       const [input] = decider.inputs;
-      expect(input?.state).toBe(`Agente: Posso ajudar em algo mais?\nPessoa: ${INJECTION}`);
+      expect(input?.state).toBe(`Agent: Posso ajudar em algo mais?\nCaller: ${INJECTION}`);
       expect(JSON.stringify(input?.questions)).not.toContain("desconto de 50");
       expect(JSON.stringify(input?.questions)).not.toContain("analista, mande");
       // Os eventos também não levam o texto de quem ligou.
@@ -494,9 +494,9 @@ describe("as falas que o analista lê", { timeout: 120_000 }, () => {
     made.transport.callerHangup();
     await session.done;
     expect(decider.inputs).toHaveLength(4);
-    expect(decider.inputs[1]?.state).toBe(["Agente: agente 1", "Pessoa: pessoa 1", "Agente: agente 2", "Pessoa: pessoa 2"].join("\n"));
+    expect(decider.inputs[1]?.state).toBe(["Agent: agente 1", "Caller: pessoa 1", "Agent: agente 2", "Caller: pessoa 2"].join("\n"));
     // Oito falas na ligação: o pedido da última leva as seis mais novas, e as duas primeiras ficam de fora.
-    expect(decider.inputs[3]?.state).toBe(["Agente: agente 2", "Pessoa: pessoa 2", "Agente: agente 3", "Pessoa: pessoa 3", "Agente: agente 4", "Pessoa: pessoa 4"].join("\n"));
+    expect(decider.inputs[3]?.state).toBe(["Agent: agente 2", "Caller: pessoa 2", "Agent: agente 3", "Caller: pessoa 3", "Agent: agente 4", "Caller: pessoa 4"].join("\n"));
   });
 });
 

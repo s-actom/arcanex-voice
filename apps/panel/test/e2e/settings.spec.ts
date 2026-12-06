@@ -2,19 +2,19 @@ import { existsSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import agents from "../../src/i18n/pt-BR/agents";
-import approvals from "../../src/i18n/pt-BR/approvals";
-import commonEn from "../../src/i18n/en/common";
+import agents from "../../src/i18n/en/agents";
+import approvals from "../../src/i18n/en/approvals";
+import commonPtBR from "../../src/i18n/pt-BR/common";
 import commonEs from "../../src/i18n/es/common";
 import { LOCALE_COOKIE } from "../../src/i18n/locales";
-import calls from "../../src/i18n/pt-BR/calls";
-import common from "../../src/i18n/pt-BR/common";
-import line from "../../src/i18n/pt-BR/line";
-import privacy from "../../src/i18n/pt-BR/privacy";
-import settings from "../../src/i18n/pt-BR/settings";
-import update from "../../src/i18n/pt-BR/update";
-import whatsapp from "../../src/i18n/pt-BR/whatsapp";
-import whatsappCalls from "../../src/i18n/pt-BR/whatsapp-calls";
+import calls from "../../src/i18n/en/calls";
+import common from "../../src/i18n/en/common";
+import line from "../../src/i18n/en/line";
+import privacy from "../../src/i18n/en/privacy";
+import settings from "../../src/i18n/en/settings";
+import update from "../../src/i18n/en/update";
+import whatsapp from "../../src/i18n/en/whatsapp";
+import whatsappCalls from "../../src/i18n/en/whatsapp-calls";
 import { signIn, unique } from "./session";
 
 const hubCard = (page: Page, key: string) => page.locator(`[data-card="${key}"]`);
@@ -33,7 +33,7 @@ async function openSection(page: Page, card: string, path: string, title: string
   await expect(backLink(page)).toBeVisible();
 }
 
-test("configurar: os blocos de uma instalação nova aparecem, e o limite de ligações recebidas persiste", async ({ page }) => {
+test("shows the settings for a fresh installation and persists the inbound call limit", async ({ page }) => {
   await signIn(page);
   // Inteligência artificial, a seção de `/settings/ai`: numa instalação nova nenhuma chave foi cadastrada.
   await openSection(page, "engines", "/settings/ai", settings.sections.ai);
@@ -87,7 +87,7 @@ async function signInAsOperator(page: Page): Promise<void> {
 
 const RECORDING_NOTICE = "/api/v1/settings/recording_notice.text";
 
-test("a ligação pelo WhatsApp mora em Linha telefônica, e saiu de Configurações › WhatsApp", async ({ page }) => {
+test("shows WhatsApp calling in Phone line rather than WhatsApp settings", async ({ page }) => {
   await signIn(page);
   // B1: o bloco está na Linha, e numa tela só.
   await page.goto("/line");
@@ -173,7 +173,7 @@ async function expectAnchorShownAfterReads(page: Page): Promise<void> {
   await expect(anchor.getByRole("heading", { name: whatsappCalls.title, exact: true })).toBeInViewport();
 }
 
-test("direto em /line#ligacao-pelo-whatsapp, com as leituras de cima atrasadas e grandes: o bloco fica na tela depois que elas chegam", async ({ page }) => {
+test("keeps the linked WhatsApp calling section in view when preceding sections load late", async ({ page }) => {
   await signIn(page);
   await holdAboveReads(page);
   // Como quem abre o link guardado: a página carrega do zero, já com o endereço do bloco.
@@ -216,7 +216,7 @@ async function showApprovalBanner(page: Page): Promise<void> {
 
 // A queda de 25/11 no CI (#574): a aprovação deixada por outro teste venceu logo depois da rolagem,
 // a faixa de cima sumiu, a página subiu 100 px e o título do bloco saiu da tela.
-test("direto em /line#ligacao-pelo-whatsapp, a faixa de aprovação some depois da rolagem: o bloco continua na tela", async ({ page }) => {
+test("keeps the linked WhatsApp calling section in view after the approval banner leaves", async ({ page }) => {
   await page.clock.install({ time: BANNER_NOW });
   await signIn(page);
   await holdAboveReads(page);
@@ -232,7 +232,7 @@ test("direto em /line#ligacao-pelo-whatsapp, a faixa de aprovação some depois 
   await expect(page.locator("#ligacao-pelo-whatsapp").getByRole("heading", { name: whatsappCalls.title, exact: true })).toBeInViewport();
 });
 
-test("em /line sem endereço de bloco, com as mesmas leituras atrasadas e grandes: a página fica no topo, e o bloco da ligação pelo WhatsApp fora da tela", async ({ page }) => {
+test("starts at the top without an anchor even when preceding sections load late", async ({ page }) => {
   await signIn(page);
   await holdAboveReads(page);
   await page.goto("/line");
@@ -241,7 +241,7 @@ test("em /line sem endereço de bloco, com as mesmas leituras atrasadas e grande
   await expect(anchor).not.toBeInViewport();
 });
 
-test("o aviso de gravação mora em Privacidade e dados, acima da gravação; saiu de Regras das ligações, o endereço do bloco abre direto nele, e salvar o texto persiste", async ({ page }) => {
+test("shows the recording notice above recording controls under Privacy and data and persists edits", async ({ page }) => {
   await signIn(page);
   const before = ((await (await page.request.get(RECORDING_NOTICE)).json()) as { data: { value: string | null } }).data.value;
   try {
@@ -274,7 +274,7 @@ test("o aviso de gravação mora em Privacidade e dados, acima da gravação; sa
   }
 });
 
-test("o operador lê o aviso de gravação em Privacidade e dados, sem editar, e não vê a ligação pelo WhatsApp", async ({ page }) => {
+test("lets operators read the recording notice and hides WhatsApp calling settings", async ({ page }) => {
   const text = `Aviso lido pelo operador ${unique()}.`;
   await signIn(page);
   const before = ((await (await page.request.get(RECORDING_NOTICE)).json()) as { data: { value: string | null } }).data.value;
@@ -303,7 +303,7 @@ test("o operador lê o aviso de gravação em Privacidade e dados, sem editar, e
   }
 });
 
-test("subtelas de Configurações: sem barra de abas, com o nome no título e \"← Configurações\" de volta à central", async ({ page }) => {
+test("opens settings pages with their own heading and a back link to the settings hub", async ({ page }) => {
   await signIn(page);
   const sections = [
     { card: "rules", path: "/settings/calls", title: settings.sections.calls, heading: settings.approvalTitle },
@@ -327,7 +327,7 @@ test("subtelas de Configurações: sem barra de abas, com o nome no título e \"
   }
 });
 
-test("Minha conta: mora no bloco da conta, abre /settings/account e é a única marcada nela", async ({ page }) => {
+test("opens My account from the account block and marks it as the only current page", async ({ page }) => {
   await signIn(page);
   await page.goto("/calls");
   const aside = page.locator("aside");
@@ -342,8 +342,8 @@ test("Minha conta: mora no bloco da conta, abre /settings/account e é a única 
   await expect(aside.locator('[aria-current="page"]')).toHaveCount(1);
 });
 
-for (const [locale, dictionary] of [["pt-BR", common], ["en", commonEn], ["es", commonEs]] as const) {
-  test(`Minha conta no celular, em ${locale}: o bloco da conta, embaixo da tela, leva a /settings/account`, async ({ page, baseURL }) => {
+for (const [locale, dictionary] of [["pt-BR", commonPtBR], ["en", common], ["es", commonEs]] as const) {
+  test(`opens My account from the mobile account block in ${locale}`, async ({ page, baseURL }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.context().addCookies([{ name: LOCALE_COOKIE, value: locale, url: baseURL ?? "http://127.0.0.1:3080" }]);
     await signIn(page);
@@ -367,7 +367,7 @@ const SUBSCREENS = readdirSync(SETTINGS_DIR, { withFileTypes: true })
 /** A subtela que só redireciona (central de configuração, parte 8): o endereço antigo da tela de atualizar. */
 const REDIRECT_ONLY = "/settings/system";
 
-test("nenhuma tela de Configurações fica órfã: cada subtela tem um cartão na central, e a conta tem o bloco da conta", async ({ page }) => {
+test("links every settings page from the hub or the account block", async ({ page }) => {
   expect(SUBSCREENS).toHaveLength(12);
   await signIn(page);
   await page.goto("/settings");
@@ -395,7 +395,7 @@ async function rewrite<T>(page: Page, path: string, change: (data: T) => T): Pro
 type EngineRead = { requiresKey: boolean; keyConfigured: boolean };
 const firstSteps = (page: Page) => page.getByRole("region", { name: settings.hub.firstSteps.title });
 
-test("a central em /settings: sem barra de abas, e cada cartão abre a tela que já existe", async ({ page }) => {
+test("opens existing settings pages from their cards without a tab bar", async ({ page }) => {
   await signIn(page);
   await page.goto("/settings");
   await expect(page).toHaveURL(/\/settings$/);
@@ -424,7 +424,7 @@ test("a central em /settings: sem barra de abas, e cada cartão abre a tela que 
   }
 });
 
-test("Primeiros passos: numa organização nova os três passos estão pendentes, e com agente, linha e chave o cartão some", async ({ page }) => {
+test("shows the three setup tasks for a new organization and hides the card after all three are complete", async ({ page }) => {
   await signIn(page);
   // A organização nova, pelas três leituras que o cartão faz: sem agente, sem linha, sem chave.
   await rewrite<unknown[]>(page, "/agents", () => []);
@@ -451,7 +451,7 @@ test("Primeiros passos: numa organização nova os três passos estão pendentes
   await expect(firstSteps(page)).toHaveCount(0);
 });
 
-test("o cartão do WhatsApp: com o QR por ler ou desconectado não diz pronto; sem o serviço, desligado", async ({ page }) => {
+test("shows WhatsApp as pending for an unread QR code or disconnected number and off without the service", async ({ page }) => {
   await signIn(page);
   await page.goto("/settings");
   // Na instalação do CI o serviço não vem instalado.
@@ -473,7 +473,7 @@ test("o cartão do WhatsApp: com o QR por ler ou desconectado não diz pronto; s
 // Item 8.10 da régua: o teste da chave do motor, provado sem chave real. Nenhum pedido sai para um
 // provedor: o motor simulado responde que não pede chave, e um motor sem chave salva é recusado
 // antes de qualquer rede.
-test("testar a chave: o motor simulado não pede chave, e um motor sem chave salva não chega a testar", async ({ page }) => {
+test("skips engine key checks for Simulated and for an engine without a saved key", async ({ page }) => {
   await signIn(page);
   const simulated = await page.request.post("/api/v1/engines/simulated/key-check");
   expect(simulated.status()).toBe(200);
@@ -494,7 +494,7 @@ test("testar a chave: o motor simulado não pede chave, e um motor sem chave sal
 
 // Fatia 2b: o prazo de resposta de cada webhook é gravado e volta ao recarregar. A lista começa e
 // termina vazia, para não mudar o cartão de Integrações dos outros testes.
-test("webhooks: o prazo de resposta nasce em 10 s, é gravado e volta ao recarregar", async ({ page }) => {
+test("defaults the webhook response timeout to 10 seconds and saves the configured value", async ({ page }) => {
   await signIn(page);
   const putHooks = async (value: unknown) => expect((await page.request.put("/api/v1/settings/webhooks.allowed", { data: { value } })).status()).toBe(200);
   await putHooks(null);
@@ -525,7 +525,7 @@ const OPTIONALS = ["calls.outcome_enabled", "calls.analysis_enabled", "calls.tra
 const putSetting = async (page: Page, key: string, value: unknown) => expect((await page.request.put(`/api/v1/settings/${key}`, { data: { value } })).status()).toBe(200);
 const readSetting = async (page: Page, key: string): Promise<unknown> => ((await (await page.request.get(`/api/v1/settings/${key}`)).json()) as { data: { value: unknown } }).data.value;
 
-test("depois da ligação: o opcional ligado antes aparece ligado na tela nova, da mesma chave, e a tela de IA fica só com as chaves", async ({ page }) => {
+test("keeps an enabled after-call option on its new page and shows only keys under AI", async ({ page }) => {
   await signIn(page);
   try {
     // Antes: o que a tela de IA gravava ao ligar cada opcional (`put(chave, true)`), pela mesma rota.
@@ -555,7 +555,7 @@ test("depois da ligação: o opcional ligado antes aparece ligado na tela nova, 
   }
 });
 
-test("o link de cadastrar a chave, na tela do agente sem chave, cai na tela de IA", async ({ page }) => {
+test("opens AI Settings from the agent's missing-key link", async ({ page }) => {
   await signIn(page);
   const engines = ((await (await page.request.get("/api/v1/engines")).json()) as { data: Array<{ id: string; requiresKey: boolean; keyConfigured: boolean }> }).data;
   const withoutKey = engines.find((engine) => engine.requiresKey && !engine.keyConfigured);
@@ -573,7 +573,7 @@ test("o link de cadastrar a chave, na tela do agente sem chave, cai na tela de I
 
 // Fatia 4: o relatório de cada ligação é pedido por webhook, desmarcado de fábrica, e a escolha volta
 // ao recarregar. A lista começa e termina vazia, como no teste do prazo.
-test("webhooks: a caixa do relatório de cada ligação nasce desmarcada, é gravada e volta ao recarregar", async ({ page }) => {
+test("starts with call-report webhooks disabled and persists enabling them", async ({ page }) => {
   await signIn(page);
   const putHooks = async (value: unknown) => expect((await page.request.put("/api/v1/settings/webhooks.allowed", { data: { value } })).status()).toBe(200);
   await putHooks(null);
@@ -599,7 +599,7 @@ test("webhooks: a caixa do relatório de cada ligação nasce desmarcada, é gra
 
 // Parte 6 do desenho da central (A4): o destino da classificação (endpoint, chave e modelo) é item
 // técnico, e fica no "Avançado" do motor, fechado ao abrir a tela de IA.
-test("IA: o endpoint da classificação fica escondido até abrir o Avançado do motor", async ({ page }) => {
+test("shows the classification endpoint when advanced engine settings are opened", async ({ page }) => {
   await signIn(page);
   const engines = ((await (await page.request.get("/api/v1/engines")).json()) as { data: Array<{ label: string; classifyTarget: boolean }> }).data;
   const target = engines.find((engine) => engine.classifyTarget);

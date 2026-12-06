@@ -1,12 +1,10 @@
-import type { WhatsAppDictionary } from "../pt-BR/whatsapp";
-
-const whatsapp: WhatsAppDictionary = {
+const whatsapp = {
   title: "WhatsApp",
   lead: "Connect a WhatsApp number by scanning a QR code, as in WhatsApp Web. Team notices and the messages the agent sends during a call go out through it.",
   unavailable: "This server does not have the key of the WhatsApp service yet. This happens when the update was done by an old updater. Run on the server, once:",
   serviceAbsent: "The WhatsApp service is not installed on this server.",
   serviceCost:
-    "It is a separate piece, downloaded and turned on only if you ask. It costs about 323 MiB of memory with no number connected and 3.2 GB of disk, measured on version 0.3.0 on November 12, 2026, on an 8 GB VPS. Memory use with a number connected has not been measured yet; the ceiling is 1280 MB. The whole of DeskVoice, without it and idle, uses about 380 MiB in the same measurement.",
+    "It is a separate piece, downloaded and turned on only if you ask. It costs about 323 MiB of memory with no number connected and 3.2 GB of disk, measured on version 0.3.0 on November 12, 2026, on an 8 GB VPS. Memory use with a number connected has not been measured yet; the ceiling is 1280 MB. The whole of Arcanex Voice, without it and idle, uses about 380 MiB in the same measurement.",
   installService: "Install the WhatsApp service",
   servicePreparing: "Preparing the service: the server is downloading WhatsApp. It takes a few minutes, and this screen follows along.",
   serviceFailed: {
@@ -17,7 +15,7 @@ const whatsapp: WhatsAppDictionary = {
     unknown: "The server could not install the WhatsApp service.",
   },
   noDisk: "The server does not have disk space for the WhatsApp service: there are {free} GB free and it asks for {needed} GB. About {missing} GB are missing. Nothing was downloaded. Free up space (old backups in backups/, for example) or enlarge the disk.",
-  lowMemory: "When the service was installed, the server had less available memory than its ceiling (1280 MB). It is running, but with a number connected there may not be enough memory for the rest of DeskVoice. Keep an eye on the server, or remove the service.",
+  lowMemory: "When the service was installed, the server had less available memory than its ceiling (1280 MB). It is running, but with a number connected there may not be enough memory for the rest of Arcanex Voice. Keep an eye on the server, or remove the service.",
   imageKept: "The service was removed and the memory was freed, but its files (about 3.2 GB) did not leave the disk, because something else on this server uses them. The server tries again by itself every minute. To try now, run on the server:",
   serviceRetry: "The server tries again by itself in about 10 minutes. The record of what happened stays on the server, in deploy/agent/agent.log.",
   serviceRemoving: "Removing the WhatsApp service from the server. It takes up to a minute.",
@@ -28,7 +26,7 @@ const whatsapp: WhatsAppDictionary = {
   agentNever: "The agent of this server, which is what installs and removes the service, has not talked to the panel yet. Without it, the request keeps waiting. To run it now, run on the server:",
   agentSilent: "The agent of this server, which is what installs and removes the service, is not responding. The request keeps waiting until it comes back. To run it now, run on the server:",
   testUnverified: "Test message sent to {to}, but the WhatsApp service did not confirm the address of this number before sending. Check your phone to see whether it arrived.",
-  testMessage: "DeskVoice test message. The WhatsApp of this installation is connected, and notices arrive here.",
+  testMessage: "Arcanex Voice test message. The WhatsApp of this installation is connected, and notices arrive here.",
   riskTitle: "Before you connect",
   risk: "This connection uses an unofficial WhatsApp client, not Meta's official API. WhatsApp may restrict or block the number without warning. Use a number dedicated to this, never your personal one or the company's main one.",
   riskStrangers:
@@ -72,3 +70,4 @@ const whatsapp: WhatsAppDictionary = {
 };
 
 export default whatsapp;
+export type WhatsAppDictionary = typeof whatsapp;

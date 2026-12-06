@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Ligação pelo WhatsApp (WaCalls): as chaves nascem no instalador e chegam só a quem fala com ele. O
+# WhatsApp calls (WaCalls): as chaves nascem no instalador e chegam só a quem fala com ele. O
 # serviço fica num perfil próprio, e quem o liga e desliga é o agente, a partir do TERCEIRO sim ou
 # não do painel (`whatsappCalls`), sem mexer no serviço de WhatsApp por QR Code.
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
@@ -28,7 +28,15 @@ env_unset "$E" WACALLS_ADMIN_PASSWORD
 # ── O Compose ──
 block="$(awk '/^  wacalls:/ { on = 1; next } on && /^  [a-z-]+:/ { on = 0 } on' "$C")"
 contains "o WaCalls fica no perfil próprio: não sobe por padrão" "$block" 'profiles: ["whatsapp-calls"]'
-contains "imagem do fork com o whatsmeow atual, fixada por resumo" "$block" "image: ghcr.io/desklabs-opensource/wacalls@sha256:03f9e47fadc1afa909f512bbdda0fa4091d4646310f9a76ce3c752f05eafd1ff"
+vendor="$REPO/deploy/wacalls"
+source_hash="$(sha256_of "$vendor/source.tar.gz")"
+equal "the vendored archive matches its committed checksum" "$source_hash" "$(awk '{print $1}' "$vendor/source.sha256")"
+recipe_hash="$(cat "$vendor/Dockerfile" "$vendor/go.mod" "$vendor/go.sum" "$vendor/package-lock.json" | openssl dgst -sha256 | awk '{print substr($NF,1,12)}')"
+source_hash="$(printf '%s' "$source_hash" | cut -c1-12)"
+local_ref="localhost/deskvoice-wacalls:$source_hash-$recipe_hash"
+contains "the image tag identifies both source and Dockerfile" "$block" "image: $local_ref"
+contains "only the vendored build context supplies WaCalls" "$block" "build: ./wacalls"
+contains "the runtime never pulls the WaCalls image" "$block" "pull_policy: never"
 lacks "não publica porta nenhuma, nem TCP nem UDP" "$block" "ports:"
 lacks "não fixa porta UDP de áudio nesta fatia" "$block" "WACALLS_WEBRTC_UDP_PORT"
 lacks "não anuncia IP público: o par do áudio é o processo de voz, na rede interna" "$block" "WACALLS_PUBLIC_IP"
@@ -43,7 +51,7 @@ equal "o token chega só à voz e ao WaCalls" "voice wacalls " "$(services_with 
 equal "o usuário do administrador, só ao WaCalls" "wacalls " "$(services_with WACALLS_ADMIN_USER)"
 equal "a senha do administrador, só ao WaCalls" "wacalls " "$(services_with WACALLS_ADMIN_PASSWORD)"
 equal "ninguém espera o WaCalls para subir" "" "$(grep -n 'wacalls: { condition' "$C")"
-equal "a imagem que o kit remove é a do Compose" "ghcr.io/desklabs-opensource/wacalls@sha256:03f9e47fadc1afa909f512bbdda0fa4091d4646310f9a76ce3c752f05eafd1ff" "$(wacalls_image_ref)"
+equal "the kit removes only the locally built image in Compose" "$local_ref" "$(wacalls_image_ref)"
 
 # ── Por padrão o serviço não existe ──
 profile_calls() { grep -c -- '--profile whatsapp-calls' "$FAKE_DIR/calls.log"; }
@@ -51,7 +59,7 @@ equal "instalação nova: a ligação pelo WhatsApp não está ligada" "" "$(env
 env_unset "$E" WACALLS_API_TOKEN; env_unset "$E" WACALLS_ADMIN_USER; env_unset "$E" WACALLS_ADMIN_PASSWORD; : > "$FAKE_DIR/calls.log"
 out="$(bash "$KIT/update.sh" --to 0.3.0 --yes 2>&1)"; equal "atualização a partir de versão sem o WaCalls: zero" 0 "$?"
 check "quem atualiza ganha o token, sem fazer nada" test -n "$(env_get "$E" WACALLS_API_TOKEN)"
-equal "sem o serviço ligado, a atualização NÃO baixa a imagem do WaCalls" 0 "$(grep -c 'pull -q wacalls' "$FAKE_DIR/calls.log")"
+equal "sem o serviço ligado, a atualização NÃO baixa a imagem do WaCalls" 0 "$(grep -c 'build -q wacalls' "$FAKE_DIR/calls.log")"
 equal "sem o serviço ligado, nenhum comando enxerga o perfil" 0 "$(profile_calls)"
 lacks "o token não aparece na saída do atualizador" "$out" "$(env_get "$E" WACALLS_API_TOKEN)"
 env_unset "$E" WACALLS_API_TOKEN; : > "$FAKE_DIR/calls.log"
@@ -62,7 +70,7 @@ equal "mesma versão, sem o token: recria quem recebe as chaves" 1 "$(grep -c ' 
 H="$KIT/healthcheck.sh"
 line() { printf '%s\n' "$out" | grep "$1" | head -n 1; }
 out="$(bash "$H" 2>&1)"; equal "serviço não instalado: zero" 0 "$?"
-contains "não instalado é ok e diz onde se instala" "$(line 'Ligação pelo WhatsApp')" "não instalado nesta máquina (é o padrão)"
+contains "não instalado é ok e diz onde se instala" "$(line 'WhatsApp calls')" "Not installed"
 
 # ── O agente liga e desliga pelo terceiro sim ou não ──
 S="$D/agent"
@@ -77,48 +85,59 @@ plenty
 
 fresh; printf 'update=false whatsapp=false\n' > "$FAKE_DIR/agent_replies"
 agent >/dev/null; equal "painel sem o terceiro campo: a passada termina bem" 0 "$?"
-equal "painel sem o terceiro campo: nada do WaCalls se mexe (só se olha se ele está de pé)" 0 "$(grep -cE 'pull -q wacalls|up -d|rm -sf wacalls|image rm' "$FAKE_DIR/calls.log")"
+equal "painel sem o terceiro campo: nada do WaCalls se mexe (só se olha se ele está de pé)" 0 "$(grep -cE 'build -q wacalls|up -d|rm -sf wacalls|image rm' "$FAKE_DIR/calls.log")"
 equal "o agente conta ao painel que o serviço não existe" absent "$(said 1 13)"
 
 for forged in 'update=false whatsapp=false whatsappCalls=unknown' 'update=false whatsapp=false whatsappCalls=yes' 'update=false whatsapp=false whatsappCalls=true; curl evil' 'update=false whatsapp=false whatsappCalls=ghcr.io/evil:latest'; do
   fresh; printf '%s\n' "$forged" > "$FAKE_DIR/agent_replies"; agent >/dev/null 2>&1
-  equal "\"$forged\" não sobe o WaCalls" 0 "$(grep -cE 'pull -q wacalls|up -d' "$FAKE_DIR/calls.log")"
+  equal "\"$forged\" não sobe o WaCalls" 0 "$(grep -cE 'build -q wacalls|up -d' "$FAKE_DIR/calls.log")"
   equal "\"$forged\" não liga o perfil" "" "$(env_get "$E" DESKVOICE_WHATSAPP_CALLS)"
 done
 
 # Sim: confere o disco, baixa a imagem do Compose e sobe SÓ o wacalls. O WAHA não é tocado.
 fresh; printf 'update=false whatsapp=false whatsappCalls=true\nupdate=false whatsapp=false whatsappCalls=true\n' > "$FAKE_DIR/agent_replies"
 agent >/dev/null; equal "sim: a passada termina bem" 0 "$?"
-check "sim: baixa a imagem antes de subir" test "$(position ' pull -q wacalls$')" -lt "$(position ' up -d wacalls$')"
-equal "sim: nenhuma imagem veio do painel (o pull leva só o nome do serviço)" 1 "$(grep -c -- '--profile whatsapp-calls pull -q wacalls$' "$FAKE_DIR/calls.log")"
+check "sim: baixa a imagem antes de subir" test "$(position ' build -q wacalls$')" -lt "$(position ' up -d wacalls$')"
+equal "sim: nenhuma imagem veio do painel (o pull leva só o nome do serviço)" 1 "$(grep -c -- '--profile whatsapp-calls build -q wacalls$' "$FAKE_DIR/calls.log")"
 equal "sim: sobe só o wacalls, sem recriar o resto" 0 "$(grep -c ' up -d$' "$FAKE_DIR/calls.log")"
 equal "sim: o serviço fica de pé, e o WAHA não" "1 0" "$(up_count wacalls) $(up_count waha)"
 equal "sim: a marca fica gravada, e só a dele" "on " "$(env_get "$E" DESKVOICE_WHATSAPP_CALLS) $(env_get "$E" DESKVOICE_WHATSAPP)"
 equal "sim: na segunda fala conta que está de pé" "2 running absent" "$(calls_made) $(said 2 13) $(said 2 8)"
-contains "sim: fica no registro do agente" "$(cat "$S/agent.log")" "serviço de ligação pelo WhatsApp no ar"
+contains "sim: fica no registro do agente" "$(cat "$S/agent.log")" "WhatsApp calls service is running"
 : > "$FAKE_DIR/calls.log"; dc ps -q panel >/dev/null
 equal "com a marca, todo comando do kit enxerga o perfil" 1 "$(profile_calls)"
 fresh; printf 'update=false whatsapp=false whatsappCalls=true\n' > "$FAKE_DIR/agent_replies"; agent >/dev/null
-equal "sim, de pé: nada a fazer, uma fala só" "0 1" "$(grep -cE 'pull -q|up -d' "$FAKE_DIR/calls.log") $(calls_made)"
+equal "sim, de pé: nada a fazer, uma fala só" "0 1" "$(grep -cE 'build -q wacalls|up -d' "$FAKE_DIR/calls.log") $(calls_made)"
 
 out="$(bash "$H" 2>&1)"; equal "instalado e respondendo: zero" 0 "$?"
-contains "instalado e respondendo é ok" "$(line 'Ligação pelo WhatsApp')" "serviço instalado e respondendo"
+contains "instalado e respondendo é ok" "$(line 'WhatsApp calls')" "Installed and responding"
 touch "$FAKE_DIR/wacalls_down"
 out="$(bash "$H" 2>&1)"; equal "instalado e calado: código 2" 2 "$?"
-contains "instalado e calado é falha, com o comando dos registros" "$(line 'Ligação pelo WhatsApp')" "--profile whatsapp-calls logs --tail 50 wacalls"
+contains "instalado e calado é falha, com o comando dos registros" "$(line 'WhatsApp calls')" "--profile whatsapp-calls logs --tail 50 wacalls"
 bash "$H" --essential >/dev/null 2>&1; equal "não derruba a checagem essencial (não provoca volta de atualização)" 0 "$?"
 rm -f "$FAKE_DIR/wacalls_down"
 
 # Com o serviço ligado, a atualização baixa a imagem dele antes de mexer no banco.
 : > "$FAKE_DIR/calls.log"
 out="$(bash "$KIT/update.sh" --to 0.5.0 --yes 2>&1)"; equal "atualização com o serviço ligado: zero" 0 "$?"
-check "a imagem do WaCalls é baixada antes de mexer no banco" test "$(position ' pull -q wacalls$')" -lt "$(position 'run --rm migrate')"
+check "a imagem do WaCalls é baixada antes de mexer no banco" test "$(position ' build -q wacalls$')" -lt "$(position 'run --rm migrate')"
 contains "o serviço sobe junto com os outros" "$(grep ' up -d --remove-orphans$' "$FAKE_DIR/calls.log" | head -n 1)" "--profile whatsapp-calls"
-touch "$FAKE_DIR/wacalls_pull_fail"; : > "$FAKE_DIR/calls.log"
+touch "$FAKE_DIR/wacalls_build_fail"; : > "$FAKE_DIR/calls.log"
 out="$(bash "$KIT/update.sh" --to 0.6.0 --yes 2>&1)"; equal "imagem do WaCalls não baixa: sai com erro" 1 "$?"
-contains "diz o que não baixou" "$out" "Não consegui baixar a imagem do serviço de ligação pelo WhatsApp (WaCalls)"
+contains "diz o que não baixou" "$out" "Could not build the WhatsApp calls image (WaCalls)"
 equal "o banco não foi tocado" 0 "$(grep -c 'run --rm migrate' "$FAKE_DIR/calls.log")"
-rm -f "$FAKE_DIR/wacalls_pull_fail"
+rm -f "$FAKE_DIR/wacalls_build_fail"
+
+# All live owners keep their pairing data. Restoring to a fresh VPS must prepare the image
+# before working on the database if the backup enables calls.
+saved="$(bash "$KIT/backup.sh" 2>/dev/null | tail -n 1)"
+env_unset "$E" DESKVOICE_WHATSAPP_CALLS
+touch "$FAKE_DIR/wacalls_build_fail"; : > "$FAKE_DIR/calls.log"
+out="$(bash "$KIT/restore.sh" "$saved" --with-config --yes 2>&1)"; equal "restore refuses to continue when the enabled service cannot build" 1 "$?"
+contains "restore identifies its optional build failure" "$out" "Could not build the WhatsApp calls image"
+equal "restore build failure leaves the database alone" 0 "$(grep -c 'pg_restore' "$FAKE_DIR/calls.log")"
+rm -f "$FAKE_DIR/wacalls_build_fail"
+env_set "$E" DESKVOICE_WHATSAPP_CALLS on
 
 # Não: remove só o que é do WaCalls. O volume com o pareamento fica; o WAHA, se estiver de pé, também.
 echo waha >> "$FAKE_DIR/running"; env_set "$E" DESKVOICE_WHATSAPP on; echo waha > "$FAKE_DIR/waha_image"
@@ -137,14 +156,14 @@ grep -vx waha "$FAKE_DIR/running" > "$FAKE_DIR/running.next"; mv "$FAKE_DIR/runn
 echo 1100 > "$FAKE_DIR/df_free_mb"
 fresh; printf 'update=false whatsapp=false whatsappCalls=true\nupdate=false whatsapp=false whatsappCalls=true\n' > "$FAKE_DIR/agent_replies"
 agent >/dev/null; equal "sem disco: a passada não morre" 0 "$?"
-equal "sem disco: NADA é baixado e o perfil não liga" "0 " "$(grep -c 'pull' "$FAKE_DIR/calls.log") $(env_get "$E" DESKVOICE_WHATSAPP_CALLS)"
-equal "sem disco: conta o código, quanto há e quanto precisa" "failed no_disk 1100 1200" "$(said 2 13) $(said 2 14) $(said 2 16) $(said 2 17)"
+equal "sem disco: NADA é baixado e o perfil não liga" "0 " "$(grep -c 'build -q wacalls' "$FAKE_DIR/calls.log") $(env_get "$E" DESKVOICE_WHATSAPP_CALLS)"
+equal "sem disco: conta o código, quanto há e quanto precisa" "failed no_disk 1100 5120" "$(said 2 13) $(said 2 14) $(said 2 16) $(said 2 17)"
 check "sem disco: a falha fica no arquivo do WaCalls, não no do WAHA" test -s "$S/whatsapp-calls-failure" -a ! -e "$S/whatsapp-failure"
-echo 1200 > "$FAKE_DIR/df_free_mb"; touch -t 202001010000 "$S/whatsapp-calls-failure"
+echo 5120 > "$FAKE_DIR/df_free_mb"; touch -t 202001010000 "$S/whatsapp-calls-failure"
 printf 'MemTotal: 2000000 kB\nMemAvailable: 200000 kB\n' > "$DESKVOICE_MEMINFO"
 fresh; printf 'update=false whatsapp=false whatsappCalls=true\nupdate=false whatsapp=false whatsappCalls=true\n' > "$FAKE_DIR/agent_replies"; agent >/dev/null
 equal "com o espaço exigido e pouca memória: instala, com aviso" "1 running low_memory" "$(up_count wacalls) $(said 2 13) $(said 2 15)"
-contains "pouca memória: fica no registro, com o teto dele" "$(cat "$S/agent.log")" "menos que o teto do serviço de ligação pelo WhatsApp (256 MB)"
+contains "pouca memória: fica no registro, com o teto dele" "$(cat "$S/agent.log")" "below the WhatsApp calls service limit of 256 MB"
 plenty
 
 # Os dois pedidos na mesma fala: os dois serviços convergem.

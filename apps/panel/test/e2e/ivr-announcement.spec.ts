@@ -1,8 +1,8 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import common from "../../src/i18n/pt-BR/common";
-import ivr from "../../src/i18n/pt-BR/ivr";
+import common from "../../src/i18n/en/common";
+import ivr from "../../src/i18n/en/ivr";
 import { signIn, unique } from "./session";
 
 // O anúncio do menu por teclas, convertido no navegador (DESA-187, item 3 da DESA-180). Nunca se salva
@@ -11,7 +11,7 @@ import { signIn, unique } from "./session";
 //
 // Os arquivos de `fixtures/` são um tom sintético de 440 Hz, 1 s, mono, gerado aqui (sem direito
 // autoral de ninguém):
-//   ffmpeg -f lavfi -i "sine=frequency=440:duration=1:sample_rate=22050" -ac 1 -b:a 32k -map_metadata -1 -fflags +bitexact tom-1s.mp3
+//   ffmpeg -f lavfi -i "sine=frequency=440:duration=1:sample_rate=22050" -ac 1 -b:a 32k -map_metadata -1 -fflags +bitexact tone-1s.mp3
 //   ffmpeg -f lavfi -i "sine=frequency=440:duration=1:sample_rate=22050" -ac 1 -c:a aac -b:a 32k -map_metadata -1 -fflags +bitexact -movflags +faststart tom-1s.m4a
 
 /** Ao lado do spec, sem depender de ESM ou CommonJS. */
@@ -118,17 +118,17 @@ test.beforeEach(async ({ page }) => {
   await signIn(page);
 });
 
-test("anúncio em MP3: salvo como WAV PCM16 mono a 8 kHz, com 1 s gravado e o tom dentro", async ({ page }) => {
+test("stores a one-second MP3 announcement as 8 kHz mono PCM16 WAV with the original tone", async ({ page }) => {
   const menu = await createMenu(page);
   const row = await rowOf(page, menu);
   const saved = page.waitForResponse((response) => response.request().method() === "PUT" && response.url().endsWith(`/api/v1/ivr-menus/${menu.id}/audio`));
-  await row.locator('input[type="file"]').setInputFiles({ name: "tom-1s.mp3", mimeType: "audio/mpeg", buffer: await fixture("tom-1s.mp3") });
+  await row.locator('input[type="file"]').setInputFiles({ name: "tone-1s.mp3", mimeType: "audio/mpeg", buffer: await fixture("tone-1s.mp3") });
   expect((await saved).status()).toBe(200);
   await expectToneOfOneSecond(page, menu);
   await expect(row.getByText(ivr.unreadable)).toHaveCount(0);
 });
 
-test("anúncio em M4A (AAC): convertido com 1 s, ou recusado com a frase; nunca silêncio", async ({ page }) => {
+test("converts a one-second M4A announcement or shows a clear rejection", async ({ page }) => {
   const menu = await createMenu(page);
   const uploads = uploadsOf(page, menu);
   const row = await rowOf(page, menu);
@@ -157,7 +157,7 @@ test("anúncio em M4A (AAC): convertido com 1 s, ou recusado com a frase; nunca 
   }
 });
 
-test("arquivo que não é áudio, e áudio com menos de 0,2 s: recusados com a frase, e nada sobe", async ({ page }) => {
+test("rejects a non-audio file and an announcement shorter than 0.2 seconds without uploading either", async ({ page }) => {
   const menu = await createMenu(page);
   const uploads = uploadsOf(page, menu);
   const row = await rowOf(page, menu);
@@ -176,7 +176,7 @@ test("arquivo que não é áudio, e áudio com menos de 0,2 s: recusados com a f
   expect((await menuOf(page, menu.id)).promptAudioMs).toBeNull();
 });
 
-test("a rota recusa o anúncio com menos de 0,2 s (`ivr_prompt_too_short`): a tela mostra a frase dele, e não a genérica", async ({ page }) => {
+test("shows the specific server error for announcements shorter than 0.2 seconds", async ({ page }) => {
   const menu = await createMenu(page);
   const row = await rowOf(page, menu);
   // A tela recusa antes de subir; para chegar à recusa da rota, o PUT sai da tela com o tom de 1 s e
@@ -185,7 +185,7 @@ test("a rota recusa o anúncio com menos de 0,2 s (`ivr_prompt_too_short`): a te
     route.request().method() === "PUT" ? route.continue({ postData: shortWav(100) }) : route.continue(),
   );
   const refused = page.waitForResponse((response) => response.request().method() === "PUT" && response.url().endsWith(`/api/v1/ivr-menus/${menu.id}/audio`));
-  await row.locator('input[type="file"]').setInputFiles({ name: "tom-1s.mp3", mimeType: "audio/mpeg", buffer: await fixture("tom-1s.mp3") });
+  await row.locator('input[type="file"]').setInputFiles({ name: "tone-1s.mp3", mimeType: "audio/mpeg", buffer: await fixture("tone-1s.mp3") });
   const response = await refused;
   expect(response.status()).toBe(400);
   expect(((await response.json()) as { error: { code: string } }).error.code).toBe("ivr_prompt_too_short");

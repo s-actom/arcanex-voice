@@ -40,7 +40,7 @@ export const TAXA_LARGA = 16000;
 
 function ambiente(nome: string): string {
   const valor = process.env[nome];
-  if (!valor) throw new Error(`${nome} não definido (veja scripts/bancada-de-voz/README.md)`);
+  if (!valor) throw new Error(`${nome} is unset. See scripts/bancada-de-voz/README.md for setup.`);
   return valor;
 }
 

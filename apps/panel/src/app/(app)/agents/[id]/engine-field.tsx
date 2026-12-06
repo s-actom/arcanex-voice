@@ -1,6 +1,6 @@
 "use client";
 
-import type { AgentsDictionary } from "../../../../i18n/pt-BR/agents";
+import type { AgentsDictionary } from "../../../../i18n/en/agents";
 import { Field, Select } from "../../../../ui/kit";
 import { agentEngines, type Engine } from "../../../../ui/types";
 import type { PipelineMissing } from "./pipeline-pieces";

@@ -1,147 +1,144 @@
-# Doutrina de versionamento
+<a name="doutrina-de-versionamento"></a>
 
-> Lei sobre **o número da versão**: com que régua ele é decidido, quem o decide e o que ele
-> promete a quem já tem o DeskVoice instalado.
+# Versioning rule
 
-## O princípio-raiz
+This rule defines how Arcanex Voice calculates release numbers, who can authorize a major release,
+and what an operator can expect when updating an existing installation.
 
-A pergunta que decide o número **não é** "o que mudou no código?". Tudo muda, e uma régua que
-mede tudo não separa nada.
+<a name="o-princípio-raiz"></a>
 
-A pergunta é:
+## Start with the operator
+
+The release number starts with one question:
 
 > **"O que o dono da VPS precisa fazer?"**
 
-O número não é medalha de esforço nem medida de tamanho. É uma promessa operacional para alguém
-que vai atualizar sem ler o diff, num servidor em que o telefone da empresa está tocando agora.
+In English, what does the VPS operator need to do? An operator should be able to update without
+reading a code diff while the business phone is still in use.
 
-Quem lê o número é o operador, não o autor. A régua é escrita da cadeira dele.
+<a name="a-régua"></a>
 
-## A régua
+## Impact and version number
 
-| O que acontece com quem já instalou | `impact` do fragmento | Número |
+| Effect on an existing installation | Fragment `impact` | Version change |
 |---|---|---|
-| Não precisa fazer nada, e nada do que funcionava mudou de forma | `nothing_changes` | O último número sobe |
-| Não precisa fazer nada, e o sistema ganhou capacidade nova | `new_capability` | O número do meio sobe |
-| Precisa agir | `operator_action` | O número do meio sobe, **e o aviso vai em destaque** |
+| The operator needs to do nothing and existing capabilities work the same way | `nothing_changes` | Increment the patch number |
+| The operator needs to do nothing and Arcanex Voice gains a capability | `new_capability` | Increment the minor number |
+| The operator needs to act | `operator_action` | Increment the minor number and highlight the action |
 
-A terceira linha é a parte que mais importa, e tem seção própria abaixo.
+Only the project owner can explicitly authorize a major release. Release fragments, workflows,
+and agents do not produce one.
 
-**Versão maior só sai por decisão explícita do dono do projeto.** Nenhum fragmento, workflow ou
-agente produz versão maior.
+<a name="o-teste-de-uma-linha"></a>
 
-### O teste de uma linha
+### The one-line test
 
-Antes de classificar, escreva a frase que o operador vai ler antes de atualizar:
+Before choosing an impact, write the sentence an operator will read before updating:
 
-- "Você não precisa fazer nada." → `nothing_changes`.
-- "Você não precisa fazer nada. Agora o sistema também faz X." → `new_capability`.
-- "Antes de atualizar, você precisa…" → `operator_action`, com a ação escrita.
+- "You don't need to do anything." → `nothing_changes`.
+- "You don't need to do anything. Arcanex Voice can now do X." → `new_capability`.
+- "Before updating, you need to…" → `operator_action`. Name the action.
 
-### Por que "mudou o comportamento" não é a régua
+<a name="por-que-mudou-o-comportamento-não-é-a-régua"></a>
 
-Um conserto de defeito, por definição, muda o comportamento. Com essa régua, todo conserto vira
-capacidade nova, e o número deixa de distinguir "consertamos o que estava quebrado" de "o
-sistema faz algo novo". O DeskcommCRM viveu isso, e a régua pela pergunta do operador nasceu lá.
+### Bug fixes and capabilities
 
-## "Exige ação do operador" é campo separado do número
+A bug fix changes behavior by definition. Treating every behavior change as a capability would
+make the release number useless for distinguishing fixes from new features. DeskcommCRM ran into
+this and adopted the operator's question as the test.
 
-Juntar as duas coisas num número só produz dois erros opostos:
+<a name="exige-ação-do-operador-é-campo-separado-do-número"></a>
 
-- Uma mudança pequena que exige ação fica com número pequeno, e o operador atualiza sem saber
-  que precisava fazer algo.
-- Para evitar isso, tudo o que exige ação ganha número grande, e o número grande deixa de
-  significar o que deveria.
+## Operator action is a separate field
 
-Por isso são duas informações independentes. Uma mudança que exige ação não ganha um número
-especial: ela ganha um **aviso**, que aparece no topo das notas e no título da versão, qualquer
-que seja o número.
+A small code change may require an operator to take action, and a large rewrite may require
+none. Mark required actions in the release title and at the top of the notes, regardless of
+the version number.
 
-| Informação | Responde | Quem lê |
+| Information | Question it answers | Reader |
 |---|---|---|
-| O número | O sistema ganhou capacidade, ou só foi consertado? | Quem acompanha o projeto |
-| Exige ação do operador | Preciso fazer alguma coisa antes ou depois de atualizar? O quê? | Quem vai atualizar |
+| Version number | Does the release add a capability or fix what was already there? | People following the project |
+| Action required | What do I need to do before or after updating? | Operators preparing to update |
 
-O custo que o campo mede é o do operador, e não o do autor. Uma mudança de três linhas que pede
-um passo manual exige ação. Uma reescrita de mil linhas que não pede nada, não.
+Actions include running a command, filling in a new field in the panel, reconfiguring a trunk,
+checking something with a carrier, and telling a team that a screen moved.
 
-O que conta como ação: rodar um comando, preencher um campo novo na tela, reconfigurar o tronco,
-conferir algo na operadora, avisar a equipe de que uma tela mudou de lugar.
+<a name="o-ideal-é-o-campo-vazio"></a>
 
-### O ideal é o campo vazio
+### Updates should be automatic
 
-A regra do projeto é que **atualizar não exige nada do operador**. Mudança que exigiria editar
-arquivo à mão na VPS não entra: vira issue com um plano de migração que faça a atualização
-cuidar disso sozinha. O campo existe para as exceções que sobrarem, e não como licença para
-criá-las.
+Design updates so the operator does not have to intervene. If a change would require manual
+file editing on the VPS, open an issue for a migration plan that automates the work. Use the
+action field for exceptions that remain after that work.
 
-## Fragmentos em `.changes/`
+<a name="fragmentos-em-changes"></a>
 
-Ninguém edita o arquivo de notas de versão à mão, e ninguém digita o número. Cada mudança traz
-o próprio **fragmento**: um arquivo pequeno em `.changes/`, com três campos e um parágrafo.
+## Release fragments in `.changes/`
+
+Generate the release notes and version from fragments. Each change includes a small file in
+`.changes/` with three fields and a paragraph.
 
 ```markdown
 ---
 impact: new_capability
 section: added
-title: O agente transfere a ligação para um humano
+title: The agent can transfer a call to a person
 ---
 
-Durante a chamada, o agente agora pode passar a ligação para o número configurado no painel,
-em Agentes. Nada a configurar em instalações existentes. Crédito: @seu-usuario.
+During a call, the agent can transfer to the number configured in the Agents screen.
+Existing installations require no additional setup. Credit: @your-username.
 ```
 
-| Campo | Valores | O que responde |
+| Field | Values | Purpose |
 |---|---|---|
-| `impact` | `nothing_changes`, `new_capability`, `operator_action` | O que acontece com quem já tem uma instalação rodando |
-| `section` | `added`, `changed`, `fixed` | Em que parte das notas o item aparece |
-| `title` | Uma frase | O que muda, na voz de quem usa |
+| `impact` | `nothing_changes`, `new_capability`, `operator_action` | Describes the effect on an existing installation |
+| `section` | `added`, `changed`, `fixed` | Places the entry in the release notes |
+| `title` | One sentence | Explains what changes in the operator's terms |
 
-Um fragmento com `operator_action` é obrigado a trazer um bloco `## Requer atenção`, dizendo
-exatamente o que fazer. O contrário também é recusado: bloco de atenção sem `operator_action`.
+A fragment with `operator_action` must include an `## Action required` block that says exactly
+what to do. The block is allowed only with `operator_action`.
 
-No lançamento, os fragmentos são somados: o maior impacto decide o número, os títulos viram as
-notas, os avisos vão para o topo, e os fragmentos são apagados.
+At release time, the greatest impact determines the version, fragment titles become release
+notes, action notices appear at the top, and the tool removes the included fragments. Keeping
+one fragment per change avoids conflicts on the same changelog. See the [one-file rule](um-arquivo-por-peca.md).
 
-O porquê do fragmento é o mesmo da [doutrina de um arquivo por peça](um-arquivo-por-peca.md): um
-arquivo de notas único é um arquivo que todo PR edita, e todo PR colidiria nele.
+1. Write one fragment for each change an operator notices. An internal refactor with no user impact can skip it.
+2. Write the title in English for the operator. "The timeline shows each tool's cost" tells the reader what changed.
+3. Choose impact based on the effect on an existing installation.
+4. Let the release tool calculate the version from the fragments.
+5. End the fragment paragraph with `Credit: @username.` to name the contributor.
 
-Regras do fragmento:
+See the [fragment format and commands](../../.changes/README.md). The `release-fragments-are-valid`
+check rejects malformed fragments. `pnpm release:check` prints the version the current fragments
+would produce.
 
-1. **Um fragmento por mudança que o operador percebe.** Refatoração interna sem efeito para quem
-   usa não precisa de fragmento.
-2. **O título é escrito para o operador**, em português, sem nome de função. "A linha do tempo
-   agora mostra o custo de cada ferramenta", e não "adiciona campo `cost` ao payload".
-3. **Quem escolhe o impacto é a régua**, e não o tamanho do diff.
-4. **O número não é escolhido por ninguém.** Ele é calculado a partir dos fragmentos.
-5. **As notas nomeiam quem fez.** O parágrafo do fragmento termina com o crédito a quem fez a
-   mudança.
+Maintainers own the fragment for outside contributions. You can include a fragment if you know
+how to write it. Otherwise, send the PR without it. See [Contributing](../../CONTRIBUTING.md).
 
-O formato completo e os comandos estão em [`.changes/README.md`](../../.changes/README.md). A
-cerca `release-fragments-are-valid` reprova fragmento malformado, e `pnpm release:check` diz que
-versão sairia com os fragmentos atuais.
+<a name="quem-decide"></a>
 
-**Contribuindo de fora?** O fragmento é trabalho dos mantenedores. Se você souber escrevê-lo,
-ajuda. Se não, mande o PR sem ele. Está dito em [`CONTRIBUTING.md`](../../CONTRIBUTING.md).
+## Decision authority
 
-## Quem decide
-
-| Decisão | Quem |
+| Decision | Who decides |
 |---|---|
-| Impacto de uma mudança | Quem escreve o fragmento, pela régua. A revisão confere |
-| Número da versão | Ninguém. É calculado |
-| Se a mudança exige ação | Quem escreve o fragmento. Na dúvida, exige |
-| Versão maior | Só o dono do projeto |
-| Quando lançar | Mantenedores |
+| Change impact | The fragment author applies the impact table. The reviewer checks it |
+| Release number | The release tool calculates it |
+| Whether action is required | The fragment author. If unsure, mark it required |
+| Major release | The project owner |
+| Release timing | Maintainers |
 
-## Verificação
+<a name="verificação"></a>
 
-- A cerca de fragmentos reprova fragmento inválido.
-- O CI atualiza uma instalação da última versão publicada, com dados, até o estado do PR. É a
-  prova de que "você não precisa fazer nada" é verdade.
-- Na revisão: a frase do teste de uma linha está escrita no PR?
+## Verification
 
-## Documentos relacionados
+- The fragment check rejects malformed fragments.
+- CI updates a populated installation from the last published release to the PR state. That
+  verifies that the update can run without operator intervention.
+- During review, check that the PR includes the one-line test.
 
-- [`um-caminho-de-schema.md`](um-caminho-de-schema.md): o que a atualização faz com o banco.
-- [`GOVERNANCE.md`](../../GOVERNANCE.md): a regra de produto "quem já instalou não é surpreendido".
+<a name="documentos-relacionados"></a>
+
+## Related documents
+
+- [Schema migrations](um-caminho-de-schema.md) explains what the updater does to the database.
+- [Governance](../../GOVERNANCE.md) explains how to tell operators when an upgrade needs action.

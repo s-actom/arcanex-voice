@@ -1,67 +1,103 @@
-# 0011: Sem domínio, o painel não vai para a internet sem conexão segura
+<a name="0011-sem-domínio-o-painel-não-vai-para-a-internet-sem-conexão-segura"></a>
 
-- **Estado:** aceita em 2026-11-12, opção A
-- **Data:** 2026-11-11
-- **Quem decidiu:** o dono do projeto, em 2026-11-12, antes do corte da 0.3.0, que é a primeira versão com esse padrão. A pergunta foi: "sem domínio, o painel fica só dentro do servidor e é preciso um túnel SSH para abri-lo; quem já instalou não muda; você aprova esse padrão?". A resposta foi sim. Os itens marcados **[construtor]** são escolhas de desenho, e continuam abertos à revisão.
-- **Origem:** método da Fábrica, `manual/11-instalacao.md` (regras 3, 13 e 20) e itens 11.5, 11.16, 11.22 e 11.25 da conformidade.
+# 0011: Keep the panel local by default when there is no domain
 
-## Contexto
+- **Status:** Option A accepted November 12, 2026
+- **Date:** November 11, 2026
+- **Decision maker:** The original project owner approved before release 0.3.0, the first release with this default. The original question was "sem domínio, o painel fica só dentro do servidor e é preciso um túnel SSH para abri-lo; quem já instalou não muda; você aprova esse padrão?". Items marked **[builder]** remain open to review.
+- **Origin:** Foundation installation method, `manual/11-instalacao.md` rules 3, 13, and 20. Compliance items 11.5, 11.16, 11.22, and 11.25.
 
-Em 2026-11-11, uma instalação do zero numa segunda VPS, com as portas 80 e 443 livres e sem domínio, recebeu `DESKVOICE_PANEL_LOCAL_ONLY=1`. A opção foi ignorada em silêncio: ela só existia para o caso de as portas serem de outro proxy, e nesse modo o valor nem era validado. O Caddy publicou `0.0.0.0:80` e o instalador anunciou `http://<IP>` ([`instalacao-real.md`](../fundacao/instalacao-real.md)).
+<a name="contexto"></a>
 
-O defeito mostrou uma regra mais larga. Sem domínio não há HTTPS, e o padrão do instalador, com a porta 80 livre, era publicar a tela de login em HTTP para a internet: o e-mail e a senha do dono trafegam sem criptografia. Quem instala sem domínio "só para testar" é justamente quem menos percebe isso.
+## Context
 
-## Decisão **[dono]**: o padrão sem domínio
+On November 11, 2026, a fresh installation on the second test VPS had ports 80 and 443 free, no
+domain, and `DESKVOICE_PANEL_LOCAL_ONLY=1`. The installer ignored the setting because it had only
+been used behind another proxy, and the value was unvalidated there. Caddy published
+`0.0.0.0:80` and installation reported `http://<IP>`. See the
+[real installation record](../fundacao/instalacao-real.md).
 
-**Pergunta:** sem domínio, o instalador publica a tela de login na internet por HTTP, ou deixa o painel só dentro da VPS?
+This exposed the owner's first sign-in over public HTTP when port 80 was free. Without a domain,
+the previous default let the credentials travel without encryption, including for people who
+were setting up a quick test.
 
-| Opção | O que é | Custo |
+<a name="decisão-dono-o-padrão-sem-domínio"></a>
+
+## Owner decision: the default without a domain
+
+| Option | Behavior | Cost |
 |---|---|---|
-| **A. Só local (o padrão que vale)** | Sem domínio, o Caddy publica só em `127.0.0.1`, numa porta local. A pessoa entra por túnel SSH, com o comando que o instalador mostra, ou aponta um domínio e ganha HTTPS | Quem não sabe o que é um túnel SSH tem um passo a mais antes de ver o painel. O instalador entrega o comando pronto, mas é mais um conceito para quem instala pela primeira vez |
-| **B. HTTP aberto, com aviso** | Como era: sem domínio e com a 80 livre, o painel abre em `http://<IP>` | A senha do dono trafega sem criptografia na primeira entrada, e a tela de login fica exposta a qualquer varredura. O aviso existe e é lido por poucos |
-| **C. Recusar instalar sem domínio** | O instalador para e pede o domínio | Perde quem quer ver o produto antes de mexer em DNS, que é o caso de uso do "sem domínio" |
+| **A. Loopback only** | Bind Caddy to `127.0.0.1`. The installer gives the SSH tunnel command. An operator can add a domain for HTTPS | An initial extra step for people new to SSH tunnels |
+| **B. Public HTTP, with a warning** | Open `http://<IP>` when port 80 is free | First sign-in credentials travel without encryption, and the public sign-in page is exposed to scans |
+| **C. Require a domain** | Stop the installer and ask for a domain | Blocks operators who want to try the product before configuring DNS |
 
-**Recomendação:** A. Quem instala sem domínio ainda está testando, e o custo de um túnel é pequeno perto do de uma senha lida no caminho. A opção B continua disponível, por pedido explícito.
+**Recommendation and outcome.** Choose A. Keep B as an explicit opt-in. The owner approved A
+on November 12, 2026. Release 0.3.0 used it for fresh installs. Reinstall and update preserve
+existing exposure. Changing the variable default can reverse the decision.
 
-**Resposta do dono (2026-11-12):** A. A 0.3.0 saiu com esse padrão. O que segue continua valendo: nenhuma instalação existente muda, porque reinstalar e atualizar mantêm a exposição que já estava. A também é o caminho reversível, porque voltar ao comportamento antigo é trocar o padrão de uma variável.
+**Unverified.** The project had not measured how often the tunnel stopped a first-time
+installation, or whether any hosting provider blocked SSH port forwarding. No external
+contributor had performed the installation on their own at this point. It also remained
+unverified whether the infrastructure partner supplied a hostname already pointing to the VPS,
+which might have allowed HTTPS without a customer-owned domain or a tunnel.
 
-**Não medido:** quantas pessoas desistem no passo do túnel. Nenhuma instalação por pessoa de fora do projeto aconteceu ainda. Também não foi medido se algum provedor de VPS bloqueia o encaminhamento de portas por SSH.
+<a name="o-que-vale-enquanto-isso-construtor"></a>
 
-**Pergunta em aberto, não medida:** a VPS parceira entrega algum nome com DNS pronto, apontado para a máquina? Se entregar, existe uma terceira via que esta decisão não considerou: HTTPS sem a pessoa ter um domínio próprio, o que tiraria o túnel do caminho de quem instala nela. Ninguém conferiu isso; a resposta pode mudar a recomendação.
+## Implementation decisions **[builder]**
 
-## O que vale enquanto isso **[construtor]**
-
-| Tema | O que vale | Onde está |
+| Area | Behavior | Implementation |
 |---|---|---|
-| Padrão sem domínio | Painel só em `127.0.0.1`, com as portas 80 e 443 livres ou não. A mensagem final ensina o túnel SSH e diz como apontar um domínio | `install/install.sh` (a decisão `exposure`) |
-| Porta local | `3080`, ou a seguinte livre; `DESKVOICE_PANEL_PORT` escolhe outra. É a mesma do modo "80 e 443 de outro proxy", que já existia: um número só para documentar e para o túnel. A reinstalação mantém a porta que já estava publicada | `install/install.sh`, `pick_free_port` |
-| Publicar por HTTP pelo IP | Só com `DESKVOICE_PANEL_PUBLIC_HTTP=yes`, ou respondendo "s" à pergunta do modo interativo, que nomeia o risco (a senha trafega sem criptografia) e tem "não" como resposta padrão | `install/install.sh` |
-| Valores aceitos | `DESKVOICE_PANEL_LOCAL_ONLY` e `DESKVOICE_PANEL_PUBLIC_HTTP` aceitam **só `yes`**. `1`, `true`, `sim`, `no` e qualquer outro param a instalação com erro que diz o valor aceito, em todo modo e antes de gravar qualquer arquivo. Um valor só, porque cada sinônimo aceito é um caso a mais para testar, e a documentação já dizia `yes` | `install/install.sh` (início) |
-| Opção sem efeito | Com domínio, as duas opções param com erro que nomeia a opção e o modo: com as portas livres o painel precisa ser alcançado de fora para o certificado; atrás de outro proxy ele já fica só em `127.0.0.1`. `DESKVOICE_PANEL_PORT` para do mesmo jeito quando o painel sai pelas portas 80/443. As duas opções juntas também | idem |
-| Quem já instalou | Reinstalar e atualizar **não mudam a exposição**. Quem está publicado em HTTP continua, com um aviso em destaque e o comando para fechar (`DESKVOICE_PANEL_LOCAL_ONLY=yes bash install/install.sh`). Quem está local continua local, na mesma porta | `published_exposure` em `install/_common.sh`; `install/test/16-install-proves-entry.sh` |
-| O endereço anunciado é o testado | O endereço da mensagem final é lido do `docker-compose.override.yml` gravado, o mesmo arquivo que o Compose publica e que a checagem de saúde sonda. Antes de anunciar, o instalador pede a rota de saúde pela porta publicada | `published_address`, `published_probe_url` em `install/_common.sh` |
-| "Pronto" só depois de entrar | Com o dono recém-criado, o instalador faz login pela entrada única, confere que uma rota autenticada responde e sai. Login recusado para o dono recém-criado ou porta local sem resposta param a instalação com o que falhou; endereço de fora que ainda não abre (domínio) termina com zero e título próprio, sem dar o endereço como certo. Sem a senha em mãos (reinstalação), ele diz que não testou | `login_probe_js`, `try_login` em `install/_common.sh` |
+| Default without a domain | Bind the panel to `127.0.0.1` regardless of whether ports 80 and 443 are free. Explain the SSH tunnel and domain setup after installation | `exposure` in `install/install.sh` |
+| Local port | Use `3080` or the next free port. `DESKVOICE_PANEL_PORT` selects another. Use the same fallback behind an existing proxy. Reinstall keeps the bound port | `pick_free_port` in `install/install.sh` |
+| Public HTTP by IP | Require `DESKVOICE_PANEL_PUBLIC_HTTP=yes` or an explicit affirmative answer in interactive mode after warning that passwords travel unencrypted. The historical prompt used `s` and defaulted to no | `install/install.sh` |
+| Accepted values | `DESKVOICE_PANEL_LOCAL_ONLY` and `DESKVOICE_PANEL_PUBLIC_HTTP` accept only `yes`. Reject `1`, `true`, `sim`, `no`, and other values before writing files in any mode. State the accepted value | Start of `install/install.sh` |
+| Incompatible options | With a domain, reject both options: Caddy needs public reachability for certificates when the ports are free, and uses only `127.0.0.1` behind another proxy. Reject `DESKVOICE_PANEL_PORT` when publishing on ports 80 and 443. Reject both exposure flags together | `install/install.sh` |
+| Existing installations | Preserve exposure on reinstall or update. Keep public HTTP with a clear warning and local-only command (`DESKVOICE_PANEL_LOCAL_ONLY=yes bash install/install.sh`). Preserve the port on a local installation | `published_exposure` in `install/_common.sh` and `install/test/16-install-proves-entry.sh` |
+| Address verification | Read the advertised address from the written `docker-compose.override.yml` that Compose and the health check use. Request the health route on the published port before reporting it | `published_address` and `published_probe_url` in `install/_common.sh` |
+| Readiness | For a newly created owner, sign in through the single entry point, check an authenticated route, and sign out. A rejected sign-in or unreachable local port fails installation. An unreachable public domain is a separate successful installation state. State when reinstall cannot verify sign-in without the current password | `login_probe_js` and `try_login` in `install/_common.sh` |
 
-### Como o login é provado sem expor a senha **[construtor]**
+<a name="como-o-login-é-provado-sem-expor-a-senha-construtor"></a>
 
-A sonda roda dentro do contêiner do painel e fala com o Caddy, pelo mesmo caminho da linha "Entrada única" da checagem de saúde. O e-mail e a senha chegam a ela pela **entrada padrão** (`docker compose exec -T`), como já acontecia na criação do dono: nada vai em argumento de processo, e nada é impresso. No instalador, a variável `DESKVOICE_OWNER_PASSWORD` é tirada do ambiente logo depois das perguntas; a senha fica numa variável não exportada, que nenhum processo filho herda, e é apagada depois da sonda. É uma tentativa só, porque o painel limita tentativas por e-mail; se o limite já estourou, o instalador diz que não testou e por quê. A sessão criada é encerrada na mesma sonda.
+### How the installer verifies sign-in **[builder]**
 
-## Alternativas descartadas
+The probe runs inside the panel container and calls Caddy through the same path as the single
+entry point health check. `docker compose exec -T` supplies the email address and password on
+standard input without displaying them or passing them as process arguments. After collecting
+installer answers, remove `DESKVOICE_OWNER_PASSWORD` from the environment, keep the value in an
+unexported variable, and clear it after the probe. Attempt sign-in once because the panel rate
+limits the account. If it is already rate limited, report that sign-in could not be verified and
+why. The probe ends the session it creates.
 
-| Alternativa | Por que não |
+<a name="alternativas-descartadas"></a>
+
+## Alternatives considered
+
+| Alternative | Reason for declining |
 |---|---|
-| Aceitar `1`, `true` e `sim` como sinônimos de `yes` | Cada sinônimo é um valor a mais que precisa valer igual em todo modo, e o próximo defeito seria um sinônimo aceito num modo e não em outro. Recusar com a mensagem dizendo o valor aceito custa uma tentativa a quem errou |
-| Mudar para local quem já está publicado em HTTP, na reinstalação ou na atualização | Tiraria do ar, sem aviso, o painel de quem o abre pelo IP (regra 7 do `GOVERNANCE.md`: quem já instalou não é surpreendido) |
-| Certificado autoassinado no IP | O navegador mostra um alerta que ensina a pessoa a clicar em "continuar mesmo assim", e o microfone segue dependendo de exceção manual |
-| Testar o login direto na porta do painel, sem passar pelo Caddy | Provaria o painel, e não o caminho de quem usa. A regra é conferir pelo endereço que vai ser anunciado |
-| Testar o login com `curl`, de fora dos contêineres | O corpo precisa ser JSON, e montar JSON com uma senha arbitrária em shell é onde aspas e barras quebram. O `curl` fica com a conferência da porta publicada, que não leva segredo |
+| Treat `1`, `true`, and `sim` as equivalents to `yes` | Each adds a condition to test in every mode. A clear error tells the operator which value works |
+| Make existing public HTTP installations local on reinstall or update | Would abruptly remove access through the IP address, contrary to rule 7 of `GOVERNANCE.md` |
+| Use a self-signed certificate for the IP address | The browser warning encourages clicking through, and microphone access still requires a manual exception |
+| Probe the panel directly, bypassing Caddy | Would not verify the path the operator uses |
+| Probe sign-in with `curl` outside the containers | Escaping arbitrary passwords into shell-generated JSON is brittle. Use `curl` for the published port probe, which sends no password |
 
-## Consequências
+<a name="consequências"></a>
 
-- Instalação nova sem domínio deixa de abrir pelo IP. Quem seguia um tutorial antigo vai encontrar `http://localhost:3080` e um comando de túnel no lugar de `http://<IP>`. Os três READMEs, o guia da primeira ligação, o `install/start.sh` e a skill de instalação dizem o padrão novo.
-- A instalação com domínio cujo endereço de fora ainda não abre (o DNS ainda não aponta para a VPS, ou a VPS não alcança o próprio endereço público) **termina com código zero**, com um título próprio, "Instalado; o endereço ainda não abre", em vez de "Pronto". É o estado mais comum de quem instala com domínio pela primeira vez, e um código de erro ali faria um assistente conduzindo a instalação entender "quebrou" e tentar de novo. A mensagem não dá o endereço como certo: diz a causa provável, o que fazer e que não é preciso instalar de novo. O login é testado por dentro mesmo assim (a sonda fala com o Caddy pela rede interna, sem conferir certificado); se o certificado ainda não saiu e a sonda não chega à tela de entrada, vira aviso. Parar com erro fica para o defeito de verdade: a porta **local** sem resposta (nesse modo, a 80 desta máquina), o login recusado para o dono recém-criado, ou a sessão que não vale.
-- O login recusado só é erro quando o dono foi criado nesta execução. Se o dono já estava no banco (reinstalação, ou instalação que estava parada), a senha das respostas pode não ser a dele: a recusa é aviso.
-- O comando do túnel sai com o usuário preenchido (`SUDO_USER`, ou o usuário que rodou o instalador).
-- A conferência da porta publicada é feita de dentro da própria VPS. Ela prova que o Compose publicou a porta e que o Caddy responde nela; não prova que o firewall do provedor deixa passar de fora. No modo aberto por HTTP a mensagem final diz isso.
-- No modo "80 e 443 de outro proxy, com domínio", o endereço público depende de um passo de quem opera o proxy. O instalador confere até a porta local e diz que foi até ali.
-- O job `install` do CI instala sem domínio: passa a exercitar o padrão local, lendo a porta do arquivo de publicação como já fazia.
+## Consequences
+
+- A fresh installation without a domain displays `http://localhost:3080` and an SSH tunnel
+  command rather than `http://<IP>`. The READMEs, first-call guide, `install/start.sh`, and
+  installation skill document the default introduced here.
+- If a public domain does not open because DNS is incomplete or the VPS cannot reach its own
+  public address, installation exits with code zero and a separate status, originally
+  "Instalado; o endereço ainda não abre". It gives the probable cause and explains that a reinstall
+  is unnecessary. The internal Caddy probe still checks sign-in without verifying the certificate.
+  If certificate setup prevents reaching sign-in, report a warning. A missing local response,
+  rejected credentials for an owner just created, or invalid session is an installation error.
+- Rejected credentials for an existing owner are a warning. The answers may not contain the
+  current password on reinstall. The tunnel command uses `SUDO_USER` or the installer user.
+- The port probe runs on the VPS. It verifies Compose publishing and a Caddy response. The host
+  firewall may still block outside access, which the public HTTP mode makes clear.
+- Behind another proxy, the operator configures the public domain. The installer reports that
+  verification covered only the local port.
+- The CI `install` job uses no domain, reads the published port from the generated file, and
+  exercises the loopback default.

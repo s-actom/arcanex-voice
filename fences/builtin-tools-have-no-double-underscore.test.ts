@@ -1,4 +1,4 @@
-// dono: @DeskLabs-OpenSource/maintainers
+// dono: @s-actom
 // motivo: a ferramenta de um servidor MCP chega ao motor como `<slug>__<nome>`. Se uma ferramenta
 //   da pasta tivesse `__` no nome, um servidor cadastrado com o slug certo poderia oferecer ao motor
 //   uma ferramenta com o mesmo nome de uma nossa, e o modelo não saberia qual chama.

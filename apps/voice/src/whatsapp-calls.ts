@@ -196,11 +196,11 @@ type Refusal = "no_agent" | "agent_disabled" | "inbound_limit_reached";
 
 const NOTICE: Record<Refusal, (from: string, to: string, limit: number) => string> = {
   no_agent: (from, to) =>
-    `Uma ligação pelo WhatsApp de ${from} para ${to} não foi atendida pelo agente porque nenhum agente atende esse número. Ela continuou tocando no celular. Escolha o agente em Linha telefônica, no bloco Ligação pelo WhatsApp.`,
+    `A WhatsApp call from ${from} to ${to} kept ringing on the phone because no agent was assigned to the number. Assign an agent in Phone line → WhatsApp calls.`,
   agent_disabled: (from, to) =>
-    `Uma ligação pelo WhatsApp de ${from} para ${to} não foi atendida pelo agente porque o agente desse número está desligado. Ela continuou tocando no celular. Ligue o agente ou escolha outro em Linha telefônica, no bloco Ligação pelo WhatsApp.`,
+    `A WhatsApp call from ${from} to ${to} kept ringing on the phone because its assigned agent is disabled. Enable it or choose another agent under Phone line → WhatsApp calls.`,
   inbound_limit_reached: (from, to, limit) =>
-    `Uma ligação pelo WhatsApp de ${from} para ${to} não foi atendida pelo agente porque já havia ${limit} ligações recebidas em andamento, pela operadora e pelo WhatsApp, o limite definido em Configurações. Ela continuou tocando no celular. Outras pelo mesmo motivo nos próximos 10 minutos aparecem só em Chamadas.`,
+    `A WhatsApp call from ${from} to ${to} kept ringing on the phone because ${limit} carrier and WhatsApp calls were already in progress, the limit in Settings. Other calls with this reason over the next 10 minutes appear only in Calls.`,
 };
 
 /**
@@ -410,7 +410,7 @@ function createAnswering(options: WacallsOptions, deps: WhatsAppAnswerDeps, sche
       if (refusal) {
         const overLimit = refusal === "inbound_limit_reached";
         await recordEvent(q, call.id, "call_refused", { reason: refusal, from, to, channel: "whatsapp", ...(overLimit && { limit }) }, clock.now());
-        if (!(overLimit && (await limitNoticedLately(q, clock)))) await panelNotice(q, clock, call.id, NOTICE[refusal](from ?? "um número que o WhatsApp não informou", to, limit));
+        if (!(overLimit && (await limitNoticedLately(q, clock)))) await panelNotice(q, clock, call.id, NOTICE[refusal](from ?? "an unreported WhatsApp number", to, limit));
       }
       return { callId: call.id, agentId, refusal, unavailable: null, unavailableReason: null };
     });
@@ -449,7 +449,7 @@ function createAnswering(options: WacallsOptions, deps: WhatsAppAnswerDeps, sche
         organizationId,
         callId,
         entry.ended ? "caller_hangup" : "whatsapp_answer_failed",
-        entry.ended ? undefined : `Uma ligação pelo WhatsApp de ${from ?? "um número que o WhatsApp não informou"} não pôde ser atendida pelo agente: ${detail}. Ela continuou tocando no celular. Confira a linha Ligação pelo WhatsApp em Saúde.`,
+        entry.ended ? undefined : `The agent could not answer a WhatsApp call from ${from ?? "an unreported WhatsApp number"}: ${detail}. It kept ringing on the phone. Check WhatsApp calls under Health.`,
       );
       return false;
     }

@@ -16,18 +16,18 @@ import { AgendaError, type AgendaRefusal } from "./connectors/agenda";
 /** A agenda ainda não tem cliente ligado nesta central (o conector é a fatia seguinte). */
 export function agendaNotWired(outcome: string): string {
   return (
-    `A agenda não está ligada nesta central, e ${outcome}. Diga à pessoa, com naturalidade, ` +
-    "que você não consegue mexer na agenda agora e ofereça anotar o pedido para a equipe retornar " +
-    "(create_task) ou transferir para uma pessoa (transfer_to_human)."
+    `Scheduling is not configured, and ${outcome}. Tell the caller ` +
+    "you cannot access the schedule now. Offer to take a message for the team to call back " +
+    "(create_task) or transfer to a person (transfer_to_human)."
   );
 }
 
 /** A agenda respondeu com erro ou não respondeu: a ligação continua, sem promessa falsa. */
 export function agendaUnavailable(outcome: string): string {
   return (
-    `O sistema de agenda não respondeu agora, e ${outcome}. Diga à pessoa que não foi possível ` +
-    "concluir neste momento e ofereça anotar o pedido para a equipe retornar (create_task) ou transferir " +
-    "para uma pessoa (transfer_to_human). NÃO diga que está marcado."
+    `The scheduling service did not respond, and ${outcome}. Tell the caller you could not ` +
+    "complete the request now. Offer to take a message for a callback (create_task) or transfer " +
+    "to a person (transfer_to_human). Do not say the appointment is booked."
   );
 }
 
@@ -39,28 +39,28 @@ export function agendaRefused(refusal: AgendaRefusal, outcome: string): string {
   switch (refusal) {
     case "unknown_service":
       return (
-        `Esse tipo de atendimento não está na agenda, e ${outcome}. Pergunte à pessoa qual atendimento ela quer, ` +
-        "usando o nome que o operador cadastrou, ou anote o pedido para a equipe retornar (create_task)."
+        `This service type is not in the schedule, and ${outcome}. Ask which service the caller wants, ` +
+        "using its configured name, or take a message for a callback (create_task)."
       );
     case "not_published":
       return (
-        `A agenda ainda não tem horários publicados para esse atendimento, e ${outcome}. NÃO diga que está lotado ` +
-        "e não invente horário: diga que a equipe confirma o horário e anote o pedido (create_task)."
+        `The schedule has no published times for this service, and ${outcome}. Do not say it is fully booked ` +
+        "or invent a time. Tell the caller the team will confirm the time and take a message (create_task)."
       );
     case "slot_unavailable":
       return (
-        `Esse horário não está mais livre, e ${outcome}. Consulte de novo agenda_horarios_livres e ofereça um dos ` +
-        "horários que voltarem. Não insista no horário anterior."
+        `This time is no longer available, and ${outcome}. Call agenda_horarios_livres again and offer one of the ` +
+        "times it returns. Do not offer the previous time again."
       );
     case "appointment_not_found":
       return (
-        `Esse agendamento não foi encontrado na agenda, ou é cuidado em outro sistema, e ${outcome}. Não tente de novo: ` +
-        "anote o pedido para a equipe retornar (create_task)."
+        `This appointment was not found or is managed in another system, and ${outcome}. Do not retry. ` +
+        "Take a message for a callback (create_task)."
       );
     case "ambiguous_contact":
       return (
-        `Há mais de um cadastro com o número de quem ligou, e ${outcome}. Diga à pessoa que a equipe confirma o horário ` +
-        "e anote o pedido (create_task) com o dia e a hora que ela escolheu. Não chame de novo."
+        `More than one contact shares the caller’s number, and ${outcome}. Tell the caller the team will confirm the time ` +
+        "and take a message (create_task) including their chosen date and time. Do not retry."
       );
     case "other":
       return agendaUnavailable(outcome);
@@ -73,18 +73,18 @@ export function agendaRefused(refusal: AgendaRefusal, outcome: string): string {
  */
 export function agendaUncertain(what: string): string {
   return (
-    `Não foi possível confirmar agora se ${what} ficou gravado na agenda. Diga à pessoa que você não conseguiu ` +
-    "confirmar neste momento e que a equipe confere e retorna. NÃO diga que está marcado, NÃO diga que não foi marcado " +
-    "e NÃO chame a ferramenta de novo."
+    `It is unclear whether ${what} was recorded. Tell the caller you could not ` +
+    "confirm it and the team will check and get back to them. Do not say it was or was not booked, " +
+    "and do not call the tool again."
   );
 }
 
 /** A ligação não tem um número que o cliente possa usar (oculto, ou ligação sem número). */
 export function agendaNoCallerNumber(): string {
   return (
-    "O número de quem ligou não está disponível (número oculto ou ligação sem número), e o horário não foi marcado. " +
-    "Diga à pessoa que a equipe confirma o horário e anote o pedido (create_task) com o dia e a hora que ela escolheu " +
-    "e um telefone de contato, se ela quiser dar."
+    "The caller’s number is hidden or unavailable, and the appointment was not booked. " +
+    "Tell the caller that the team will confirm the time and take a message (create_task) with their chosen date and time " +
+    "and a contact number if they choose to provide one."
   );
 }
 

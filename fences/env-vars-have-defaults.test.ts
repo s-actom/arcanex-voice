@@ -1,4 +1,4 @@
-// dono: @DeskLabs-OpenSource/maintainers
+// dono: @s-actom
 // motivo: no Deskcomm, recurso novo exigia variável de ambiente digitada à mão na VPS e nascia
 //   quebrado em toda instalação existente (conectar o tronco pedia editar arquivo por SSH).
 // revisar em: 2027-05-10

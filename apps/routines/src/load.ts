@@ -22,8 +22,8 @@ export async function loadRoutines(dir: string = DEFAULT_DIR): Promise<Map<strin
     const module: { default?: unknown } = await import(pathToFileURL(join(dir, file)).href);
     const routine = module.default;
     // Falha alta: rotina que some em silêncio só seria notada com tarefas falhando na fila.
-    if (!isRoutine(routine)) throw new Error(`${file}: o export default não é uma Routine`);
-    if (routines.has(routine.kind)) throw new Error(`${file}: tipo de rotina repetido: ${routine.kind}`);
+    if (!isRoutine(routine)) throw new Error(`${file}: the default export is not a Routine`);
+    if (routines.has(routine.kind)) throw new Error(`${file}: duplicate routine kind: ${routine.kind}`);
     routines.set(routine.kind, routine);
   }
   return routines;

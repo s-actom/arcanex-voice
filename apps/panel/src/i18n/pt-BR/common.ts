@@ -1,4 +1,6 @@
-const common = {
+import type { CommonDictionary } from "../en/common";
+
+const common: CommonDictionary = {
   nav: {
     calls: "Chamadas",
     approvals: "Aprovações",
@@ -172,13 +174,13 @@ const common = {
     update_target_changed: "O servidor passou a apontar para outra versão depois que esta tela foi aberta. Confira as notas e confirme de novo.",
     update_notes_missing: "As notas desta versão ainda não estão disponíveis. Tente de novo em alguns minutos.",
     mcp_http_error: "O servidor MCP respondeu com erro. Confira o endereço e o segredo.",
-    mcp_protocol_error: "O servidor respondeu fora do protocolo MCP que o DeskVoice entende.",
+    mcp_protocol_error: "O servidor respondeu fora do protocolo MCP que o Arcanex Voice entende.",
     mcp_timeout: "O servidor MCP não respondeu dentro do prazo.",
     mcp_destination_blocked: "Esse endereço não é um endereço público da internet.",
     mcp_unreachable: "Não conseguimos falar com o servidor MCP.",
     mcp_redirect: "O servidor pediu outro endereço; cadastre o endereço final.",
     mcp_snapshot_changed: "As ferramentas mudaram no servidor desde a busca. Busque de novo antes de salvar.",
-    mcp_tool_unsupported: "Uma ferramenta marcada está fora do que o DeskVoice entende e não pode ser liberada.",
+    mcp_tool_unsupported: "Uma ferramenta marcada está fora do que o Arcanex Voice entende e não pode ser liberada.",
     mcp_tools_in_use: "Agentes usam ferramentas que deixariam de valer. Confirme digitando o identificador do servidor.",
     mcp_server_exists: "Já existe um servidor com este identificador. Escolha outro, ou edite o servidor cadastrado.",
     mcp_server_changed: "O servidor foi alterado enquanto você salvava. Recarregue a página.",
@@ -210,4 +212,3 @@ const common = {
 };
 
 export default common;
-export type CommonDictionary = typeof common;

@@ -1,5 +1,5 @@
 import { fill } from "../../../i18n/locales";
-import type { CostsDictionary } from "../../../i18n/pt-BR/costs";
+import type { CostsDictionary } from "../../../i18n/en/costs";
 import type { Costs } from "../../../ui/types";
 
 type EngineRow = Costs["byEngine"][number];

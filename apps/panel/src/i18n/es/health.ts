@@ -1,4 +1,4 @@
-import type { HealthDictionary } from "../pt-BR/health";
+import type { HealthDictionary } from "../en/health";
 
 const health: HealthDictionary = {
   title: "Salud del sistema",
@@ -76,12 +76,12 @@ const health: HealthDictionary = {
   actions: {
     database_down: "Revisa en el servidor si Postgres está en pie y si hay disco libre. La revisión de salud muestra las dos cosas:",
     voice_down: "Revisa en el servidor el proceso de voz. La revisión de salud dice si el contenedor está detenido; sus registros dicen por qué:",
-    telephony_down: "La causa más común es que Asterisk no leyó la configuración. Ejecuta de nuevo el instalador en el servidor, en la carpeta de DeskVoice; conserva lo que ya existe:",
-    routines_not_listening: "El proceso de rutinas se detuvo o perdió la conexión con la base de datos. Reinícialo en el servidor, en la carpeta de DeskVoice; si se cae de nuevo, sus registros dicen por qué:",
+    telephony_down: "La causa más común es que Asterisk no leyó la configuración. Ejecuta de nuevo el instalador en el servidor, en la carpeta de instalación; conserva lo que ya existe:",
+    routines_not_listening: "El proceso de rutinas se detuvo o perdió la conexión con la base de datos. Reinícialo en el servidor, en la carpeta de instalación; si se cae de nuevo, sus registros dicen por qué:",
     routines_late: "Suele resolverse solo en un momento, cuando llegan muchas tareas juntas. Si la fecha de arriba no cambia, revisa los registros de las rutinas en el servidor:",
     routines_stuck: "El proceso está trabado en una tarea. Reinicia las rutinas en el servidor; lo que estaba en la cola se retoma:",
     agent_silent: "Sin él, la actualización desde el panel espera, y desde la terminal sigue funcionando. El motivo queda en el servidor, en deploy/agent/agent.log.",
-    agent_never: "Es él quien ejecuta la actualización pedida desde el panel. Para instalarlo, ejecuta una vez en el servidor, en la carpeta de DeskVoice:",
+    agent_never: "Es él quien ejecuta la actualización pedida desde el panel. Para instalarlo, ejecuta una vez en el servidor, en la carpeta de instalación:",
     trunk_none: "Registra la línea de tu operadora en Línea telefónica.",
     trunk_down: "Abre Línea telefónica: cada línea muestra su propio estado y el motivo.",
     engine_none: "Registra la clave de un motor de voz en Configuración → Inteligencia artificial. Sin ella solo atiende el motor simulado.",
@@ -89,7 +89,7 @@ const health: HealthDictionary = {
     engine_model_unavailable: "Revisa en el sitio del proveedor si la cuenta tiene acceso a este modelo (algunos piden plan de pago o verificación) y vuelve a probar la clave en Configuración → Inteligencia artificial.",
     engine_no_credit: "Agrega crédito, o sube el tope de gasto, en el sitio del proveedor. Luego vuelve a probar la clave en Configuración → Inteligencia artificial.",
     engine_check_inconclusive: "Vuelve a probar la clave en Configuración → Inteligencia artificial. El resultado de la prueba dice qué faltó.",
-    engine_region_unavailable: "El proveedor no atiende el país de este servidor, y cambiar la clave no lo resuelve. Usa otro motor de voz en los agentes, o instala DeskVoice en un servidor en un país atendido.",
+    engine_region_unavailable: "El proveedor no atiende el país de este servidor, y cambiar la clave no lo resuelve. Usa otro motor de voz en los agentes, o instala Arcanex Voice en un servidor en un país atendido.",
     engine_key_problem: "Entra al panel y mira el resultado en Configuración → Inteligencia artificial.",
     whatsapp_no_number: "Conecta un número en Configuración → WhatsApp.",
     whatsapp_dropped: "Conecta el número de nuevo en Configuración → WhatsApp.",
@@ -98,7 +98,7 @@ const health: HealthDictionary = {
     whatsapp_unavailable: "Ejecuta el actualizador en el servidor: genera la clave que falta.",
     whatsapp_calls_no_number: "Conecta un número en Línea telefónica, o quita el servicio si no lo vas a usar.",
     whatsapp_calls_no_agent: "Elige el agente que atiende en Línea telefónica.",
-    whatsapp_calls_unconfirmed: "Llama desde otro número al número conectado. Si suena solo en el celular, WhatsApp no entregó la llamada a DeskVoice: revisa en el celular, en Dispositivos vinculados, cuántos dispositivos están vinculados al número.",
+    whatsapp_calls_unconfirmed: "Llama desde otro número al número conectado. Si suena solo en el celular, WhatsApp no entregó la llamada a Arcanex Voice: revisa en el celular, en Dispositivos vinculados, cuántos dispositivos están vinculados al número.",
     whatsapp_calls_dropped: "Conecta el número de nuevo en Línea telefónica. WhatsApp desconecta los dispositivos vinculados cuando el teléfono principal pasa más de 14 días sin uso.",
     whatsapp_calls_service_failed: "El servidor lo intenta de nuevo en unos minutos. El motivo está en Línea telefónica.",
     whatsapp_calls_service_down: "Revisa los registros del servicio en el servidor:",

@@ -126,14 +126,14 @@ export function isAgent(request: Request, deps: ServerDeps): boolean {
   return timingSafeEqual(digest(given), digest(deps.agentToken));
 }
 
-export const STARTED = "A atualização do DeskVoice começou. O sistema fica fora do ar por alguns minutos, e as chamadas em andamento caem. Quem administra a instalação acompanha o resultado em Administrar a instalação → Atualização.";
+export const STARTED = "The Arcanex Voice update has started. The system will be offline for a few minutes, and active calls will end. Installation administrators can check the result in Administer the installation → Update.";
 export const FINISHED: Record<NonNullable<AgentReport["result"]>["outcome"] | "expired" | "superseded", (version: string) => string> = {
-  succeeded: (version) => `A atualização do DeskVoice terminou: o sistema está na versão ${version}.`,
-  nothing_to_do: () => "O pedido de atualização terminou sem mudança: o servidor já estava na versão publicada mais recente.",
-  rolled_back: () => "A atualização do DeskVoice não foi aplicada: o sistema segue na versão anterior e está respondendo. Quem administra a instalação vê o motivo em Administrar a instalação → Atualização.",
-  failed: () => "A atualização do DeskVoice falhou e o sistema pode não ter voltado inteiro. Quem administra a instalação vê o que aconteceu em Administrar a instalação → Atualização e confere o servidor.",
-  superseded: () => "O pedido de atualização do DeskVoice não foi executado: saiu uma versão mais nova depois que ele foi feito, e ninguém confirmou essa. Nada foi alterado. Quem administra a instalação vê as notas em Administrar a instalação → Atualização e pode pedir de novo.",
-  expired: () => "O pedido de atualização do DeskVoice venceu sem resultado. Quem administra a instalação vê o que aconteceu em Administrar a instalação → Atualização; outro pedido já pode ser feito.",
+  succeeded: (version) => `Arcanex Voice has updated to version ${version}.`,
+  nothing_to_do: () => "The server was already running the latest release. No update was needed.",
+  rolled_back: () => "The update did not go through. Arcanex Voice is responding on the previous version. Installation administrators can check the reason in Administer the installation → Update.",
+  failed: () => "The Arcanex Voice update failed. Some services may still be down. Installation administrators can check Administer the installation → Update and inspect the server.",
+  superseded: () => "Arcanex Voice skipped the update because a newer release was published after the request and still needs approval. The installation is unchanged. Installation administrators can review the release notes and request the update in Administer the installation → Update.",
+  expired: () => "The Arcanex Voice update request expired without a result. Installation administrators can review the details and request another update in Administer the installation → Update.",
 };
 
 interface Notice {
@@ -144,14 +144,14 @@ interface Notice {
 
 const SERVICE_NOTICE: Record<"whatsapp" | "whatsappCalls", Record<(typeof WHATSAPP_SERVICE_STATES)[number], string>> = {
   whatsapp: {
-    running: "O serviço de WhatsApp está instalado neste servidor. Conecte um número em Configurações → WhatsApp.",
-    failed: "O servidor não conseguiu instalar ou remover o serviço de WhatsApp. Ele tenta de novo em alguns minutos; o motivo está em Configurações → WhatsApp.",
-    absent: "O serviço de WhatsApp foi removido deste servidor.",
+    running: "The WhatsApp service is installed on this server. Connect a number in Settings → WhatsApp.",
+    failed: "The server could not install or remove the WhatsApp service. It will try again in a few minutes. Check the reason in Settings → WhatsApp.",
+    absent: "The WhatsApp service was removed from this server.",
   },
   whatsappCalls: {
-    running: "O serviço de ligação pelo WhatsApp está instalado neste servidor. Conecte um número em Linha telefônica.",
-    failed: "O servidor não conseguiu instalar ou remover o serviço de ligação pelo WhatsApp. Ele tenta de novo em alguns minutos; o motivo está em Linha telefônica.",
-    absent: "O serviço de ligação pelo WhatsApp foi removido deste servidor.",
+    running: "WhatsApp calling is installed on this server. Connect a number in Phone line.",
+    failed: "The server could not install or remove WhatsApp calling. It will try again in a few minutes. Check the reason in Phone line.",
+    absent: "WhatsApp calling was removed from this server.",
   },
 };
 /** Onde mora o pedido de cada serviço, e o prefixo das colunas do relato do agente. */

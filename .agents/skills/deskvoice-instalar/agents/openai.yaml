@@ -1,6 +1,6 @@
 interface:
-  display_name: "Instalar o DeskVoice numa VPS"
-  short_description: "Do servidor à primeira ligação: o que perguntar, portas, tronco, healthcheck e ligação muda (NAT, RTP)"
-  default_prompt: "Use a skill deskvoice-instalar e me conduza na instalação do DeskVoice na minha VPS."
+  display_name: "Install DeskVoice on a VPS"
+  short_description: "Set up the server, ports, and trunk, check system health, and troubleshoot silent calls."
+  default_prompt: "Use deskvoice-instalar to guide me through installing DeskVoice on my VPS."
 policy:
   allow_implicit_invocation: true

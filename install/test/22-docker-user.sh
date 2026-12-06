@@ -54,7 +54,7 @@ boot() {  # o que o systemd faz no boot: roda o ExecStart do serviço gravado
 : > "$FAKE_DIR/calls.log"
 out="$(tool apply 5060/udp)"; equal "apply: sai com zero" 0 "$?"
 equal "apply: duas regras, uma por ponte" 2 "$(rules)"
-contains "apply: diz que fechou" "$out" "porta fechada: 5060/udp"
+contains "apply: diz que fechou" "$out" "Port blocked: 5060/udp"
 # A direção: o que chega de fora é barrado venha pela interface que vier, inclusive por uma ponte do
 # host chamada br-host, que não é do Docker; o que o contêiner abre para fora, e o que passa entre
 # contêineres da mesma rede, não. br-0123456789ab é a ponte de uma rede do Compose.
@@ -79,7 +79,7 @@ equal "serviço: ligado no boot e já ativo, sem esperar pelo start" 1 "$(calls 
 
 out="$(tool apply 5060/udp)"; equal "apply duas vezes: sai com zero" 0 "$?"
 equal "apply duas vezes: continua com as duas" 2 "$(rules)"
-contains "apply duas vezes: diz que já estava" "$out" "já estava fechada: 5060/udp"
+contains "apply duas vezes: diz que já estava" "$out" "Already blocked: 5060/udp"
 
 # ── Depois de reiniciar a máquina: a cadeia volta vazia, e o serviço do boot repõe ──
 rm -f "$STATE"; equal "reinício: a cadeia volta vazia" 0 "$(rules)"
@@ -100,7 +100,7 @@ equal "duas portas: quatro regras" 4 "$(rules)"
 contains "duas portas: a faixa foi para conntrack como min:max" "$(cat "$STATE")" "--ctorigdstport 10000:10200"
 out="$(tool apply 5060/udp)"; equal "porta que sai da lista: sai com zero" 0 "$?"
 equal "porta que sai da lista: ficam as duas da 5060" 2 "$(rules)"
-contains "porta que sai da lista: diz que reabriu" "$out" "porta reaberta: 10000:10200/udp"
+contains "porta que sai da lista: diz que reabriu" "$out" "Port reopened: 10000:10200/udp"
 contains "serviço: passa a repor só a que ficou" "$(cat "$UNIT")" "apply 5060/udp"
 
 # ── A regra criada à mão, mais de uma vez, não ganha uma terceira: aplicar confere antes ──
@@ -110,14 +110,14 @@ for bridge in docker+ br-+ docker+ br-+; do
 done
 equal "cópias da regra à mão: duas de cada" 4 "$(rules)"
 out="$(tool apply 5060/udp)"; equal "cópias da regra à mão: sai com zero" 0 "$?"
-contains "cópias da regra à mão: diz que já estava" "$out" "já estava fechada"
+contains "cópias da regra à mão: diz que já estava" "$out" "Already blocked"
 equal "cópias da regra à mão: o kit não soma uma terceira" 4 "$(rules)"
 
 # ── show: lista a regra e o que o serviço repõe ──
 out="$(tool show)"; equal "show: sai com zero" 0 "$?"
 contains "show: mostra a porta" "$out" "--ctorigdstport 5060"
-contains "show: diz o que o boot repõe" "$out" "no boot, o serviço repõe: 5060/udp"
-lacks "show sem regra antiga: não avisa de --dport" "$out" "regra antiga com --dport"
+contains "show: diz o que o boot repõe" "$out" "At boot the service restores: 5060/udp"
+lacks "show sem regra antiga: não avisa de --dport" "$out" "legacy --dport rule"
 # A regra com --dport, de antes do #426, convive com a nova e corta o áudio de retorno: o show a lista
 # e avisa, com ou sem interface, e não troca nem apaga nenhuma delas.
 saved="$(cat "$STATE")"
@@ -129,7 +129,7 @@ out="$(tool show)"; equal "show com --dport: sai com zero" 0 "$?"
 contains "show com --dport: lista a sem interface" "$out" "  -p udp -m udp --dport 10000:10200 -j DROP"
 contains "show com --dport: lista a com -i eth0" "$out" "  -i eth0 -p udp -m udp --dport 5060 -j DROP"
 lacks "show com --dport: a que aceita o provedor não é aviso" "$out" "-j ACCEPT"
-contains "show com --dport: avisa que corta o áudio" "$out" "a voz pode chegar só de um lado"
+contains "show com --dport: avisa que corta o áudio" "$out" "one-way audio or no audio"
 contains "show com --dport: a sem interface sai pelo apply" "$out" "bash install/docker-user.sh apply"
 contains "show com --dport: a com interface sai à mão" "$out" "iptables -D DOCKER-USER"
 contains "show com --dport: continua listando a nova" "$out" "--ctorigdstport 5060"
@@ -139,14 +139,14 @@ printf '%s\n' "$saved" > "$STATE"
 # ── Simulação: diz o que faria e não altera nada ──
 before="$(cat "$STATE")"; : > "$FAKE_DIR/calls.log"
 out="$(tool --dry-run apply 5060/udp 5061/tcp)"; equal "simulação: sai com zero" 0 "$?"
-contains "simulação: mostra a regra que escreveria" "$out" "[simulação] faria:"
-contains "simulação: diz que o serviço ficaria ativo agora e no boot" "$out" "ligá-lo agora e no boot"
+contains "simulação: mostra a regra que escreveria" "$out" "[dry run] would:"
+contains "simulação: diz que o serviço ficaria ativo agora e no boot" "$out" "enable it now and at boot"
 equal "simulação: não mexeu nas regras" "$before" "$(cat "$STATE")"
 equal "simulação: não chamou o systemd" 0 "$(calls '^systemctl ')"
 # A porta que sai da lista também: na simulação, a reabertura só é dita.
 out="$(tool --dry-run apply 5061/tcp)"; equal "simulação, porta saindo da lista: sai com zero" 0 "$?"
 equal "simulação, porta saindo da lista: a regra da 5060/udp continua" "$before" "$(cat "$STATE")"
-contains "simulação, porta saindo da lista: diz que reabriria" "$out" "[simulação] faria: reabrir 5060/udp"
+contains "simulação, porta saindo da lista: diz que reabriria" "$out" "[dry run] would: reopen 5060/udp"
 equal "simulação, porta saindo da lista: nenhum -D" 0 "$(calls '^iptables .*-D ')"
 
 # ── Quem instala sem ser root, pelo sudo: conferir a cadeia e achar o comando pedem o mesmo
@@ -154,14 +154,14 @@ equal "simulação, porta saindo da lista: nenhum -D" 0 "$(calls '^iptables .*-D
 if [ "$(id -u)" != 0 ]; then
   saved="$(cat "$STATE")"; touch "$FAKE_DIR/iptables_needs_root"
   out="$(tool apply 5060/udp)"; equal "sem root: sai com zero" 0 "$?"
-  lacks "sem root: não acha que a cadeia falta" "$out" "não existe nesta máquina"
+  lacks "sem root: não acha que a cadeia falta" "$out" "The DOCKER-USER chain is missing"
   # No Debian o iptables mora em /usr/sbin, fora do PATH de quem não é root; o sudo o acha.
   SBIN="$SANDBOX/sbin"; NOSBIN="$SANDBOX/nosbin"; mkdir -p "$SBIN" "$NOSBIN"
   ln -s "$TEST_DIR/fake/iptables" "$SBIN/iptables"
   for f in "$TEST_DIR"/fake/*; do [ "${f##*/}" = iptables ] || ln -s "$f" "$NOSBIN/"; done
   echo "$SBIN" > "$FAKE_DIR/sudo_path"
   out="$(PATH="$NOSBIN:${PATH#"$TEST_DIR/fake:"}" tool apply 5060/udp)"; equal "sem /usr/sbin no PATH: sai com zero" 0 "$?"
-  lacks "sem /usr/sbin no PATH: acha o iptables pelo sudo" "$out" "Não achei o comando iptables"
+  lacks "sem /usr/sbin no PATH: acha o iptables pelo sudo" "$out" "Could not find iptables on this machine"
   rm -f "$FAKE_DIR/iptables_needs_root" "$FAKE_DIR/sudo_path"
   printf '%s\n' "$saved" > "$STATE"
 fi
@@ -169,12 +169,12 @@ fi
 # ── Porta inválida e cadeia que não existe: para com o conserto, sem tocar em nada ──
 for bad in 5060 5060/sctp 5060:10200 70000/tcp 10200:10000/udp; do
   out="$(tool apply "$bad")"; equal "porta '$bad': recusa" 1 "$?"
-  contains "porta '$bad': diz a forma aceita" "$out" "Use a forma do ufw"
+  contains "porta '$bad': diz a forma aceita" "$out" "Use the ufw format, for example 5060/udp or 10000:10200/udp"
 done
 equal "porta inválida: nada foi escrito" 4 "$(rules)"
 touch "$FAKE_DIR/no_docker_user"
 out="$(tool apply 5060/udp)"; equal "sem a cadeia DOCKER-USER: para com erro" 1 "$?"
-contains "sem a cadeia DOCKER-USER: aponta o Docker" "$out" "quem a cria é o Docker"
+contains "sem a cadeia DOCKER-USER: aponta o Docker" "$out" "Docker creates it at startup"
 rm -f "$FAKE_DIR/no_docker_user"
 
 # ── A regra no formato de antes (sem as interfaces), de quem já a tinha: o kit põe a nova no lugar, e diz ──
@@ -187,11 +187,11 @@ equal "formato antigo: duas cópias" 2 "$(legacy)"
 before="$(cat "$STATE")"
 out="$(tool --dry-run apply 5060/udp)"; equal "formato antigo, simulação: sai com zero" 0 "$?"
 equal "formato antigo, simulação: não mexeu nas regras" "$before" "$(cat "$STATE")"
-contains "formato antigo, simulação: diz que trocaria" "$out" "[simulação] faria: trocar a regra antiga de 5060/udp"
+contains "formato antigo, simulação: diz que trocaria" "$out" "[dry run] would: replace the legacy rule for 5060/udp"
 out="$(tool apply 5060/udp)"; equal "formato antigo: sai com zero" 0 "$?"
 equal "formato antigo: nenhuma cópia antiga fica" 0 "$(legacy)"
 equal "formato antigo: ficam as duas novas" 2 "$(rules)"
-contains "formato antigo: diz que trocou" "$out" "Troquei a regra antiga de 5060/udp"
+contains "formato antigo: diz que trocou" "$out" "Replaced the legacy rule for 5060/udp"
 
 # ── A forma que a documentação ensinava antes do #426 (--dport, sem conntrack): também sai, e é dita ──
 # Medida numa instalação viva em 28/11/2026, escrita por uma unit feita à mão em 15/11: ela barra TODO
@@ -208,12 +208,12 @@ equal "--dport: duas cópias" 2 "$(dport_count)"
 before="$(cat "$STATE")"
 out="$(tool --dry-run apply 5060/udp)"; equal "--dport, simulação: sai com zero" 0 "$?"
 equal "--dport, simulação: não mexeu nas regras" "$before" "$(cat "$STATE")"
-contains "--dport, simulação: diz que trocaria" "$out" "[simulação] faria: trocar a regra antiga de 5060/udp"
+contains "--dport, simulação: diz que trocaria" "$out" "[dry run] would: replace the legacy rule for 5060/udp"
 out="$(tool apply 5060/udp)"; equal "--dport: sai com zero" 0 "$?"
 equal "--dport: nenhuma cópia antiga fica" 0 "$(dport_count)"
 equal "--dport: ficam as duas novas" 2 "$(rules)"
-contains "--dport: diz que trocou" "$out" "Troquei a regra antiga de 5060/udp"
-contains "--dport: explica por que a mídia de retorno morria" "$out" "a voz chegava só de um lado"
+contains "--dport: diz que trocou" "$out" "Replaced the legacy rule for 5060/udp"
+contains "--dport: explica por que a mídia de retorno morria" "$out" "causing one-way audio"
 # A faixa também: `--dport 10000:10200` é a regra que aquela instalação gravava para o áudio.
 rm -f "$STATE"
 # shellcheck disable=SC2086
@@ -259,8 +259,8 @@ check "sem portas: o disable vem antes do daemon-reload" test "${disable_at:-999
 for help in --help ""; do
   # shellcheck disable=SC2086  # sem argumento nenhum, de propósito, no segundo caso
   out="$(tool $help)"; equal "ajuda '${help:-sem comando}': sai com zero" 0 "$?"
-  contains "ajuda '${help:-sem comando}': começa no cabeçalho" "$out" "A regra da cadeia DOCKER-USER"
-  contains "ajuda '${help:-sem comando}': vai até a última linha dele" "$out" "não fecha o que não foi medido (issue #142)."
+  contains "ajuda '${help:-sem comando}': começa no cabeçalho" "$out" "Manage DOCKER-USER rules for ports published by Docker"
+  contains "ajuda '${help:-sem comando}': vai até a última linha dele" "$out" "these rules do not cover IPv6"
   lacks "ajuda '${help:-sem comando}': não passa do cabeçalho" "$out" "source"
   lacks "ajuda '${help:-sem comando}': não mostra o shebang" "$out" "#!/usr/bin/env"
 done
@@ -277,9 +277,9 @@ printf 'UNCONN 0 0 0.0.0.0:5060 0.0.0.0:*\n' > "$FAKE_DIR/ss_udp"
 rm -rf "$STATE" "$UNIT"
 out="$(DESKVOICE_DOCKER_USER_DROP="5060/tcp" bash "$KIT/install.sh" --dry-run --yes 2>&1)"
 equal "install.sh, simulação: sai com zero" 0 "$?"
-contains "install.sh, simulação: diz o que faria" "$out" "fechar no DOCKER-USER 5060/tcp"
+contains "install.sh, simulação: diz o que faria" "$out" "block 5060/tcp in DOCKER-USER"
 equal "install.sh, simulação: não fechou nada" 0 "$(rules 2>/dev/null || echo 0)"
 out="$(DESKVOICE_DOCKER_USER_DROP="5060/tcp 5061" bash "$KIT/install.sh" --dry-run --yes 2>&1)"
 equal "install.sh, porta inválida na lista: recusa" 1 "$?"
-contains "install.sh, porta inválida: nomeia a porta" "$out" "A porta '5061' em DESKVOICE_DOCKER_USER_DROP não vale"
+contains "install.sh, porta inválida: nomeia a porta" "$out" "Invalid port '5061' in DESKVOICE_DOCKER_USER_DROP"
 finish

@@ -1,31 +1,30 @@
-# Erros recorrentes, e como cada um se evita aqui
+# Recurring contribution mistakes
 
-Estes erros foram medidos no DeskcommCRM, o projeto irmão, ao longo de meses de triagem de PR. O
-DeskVoice nasceu com uma regra para cada um. A coluna da direita é o que você faz.
+These issues came from months of DeskcommCRM pull request triage. Arcanex Voice has a rule for each.
 
-| # | O erro no Deskcomm | Como ficou no DeskVoice | O que você faz |
+| No. | What happened in DeskcommCRM | Arcanex Voice safeguard | What to do |
 |---|---|---|---|
-| 1 | Migration com número sequencial: PRs paralelos disputavam o mesmo número (renumeradas 11 vezes em dois meses) | Nome com carimbo de tempo; cerca `migrations-are-timestamped-and-unique`; hook `pre-commit` | `db/migrations/$(date -u +%Y%m%dT%H%M%S)_o_que_muda.sql`. Colisão com PR aberto é trabalho dos mantenedores |
-| 2 | Um segundo retrato do schema (baseline) que divergia das migrations | Um caminho só; o CI atualiza um banco da última versão, com dados | Nunca edite migration publicada. Migration nova precisa funcionar sobre banco que já tem dados: corrija os dados antes de criar a restrição |
-| 3 | Peça nova registrada num arquivo-índice: todo PR colidia na mesma lista | Descoberta por pasta; cerca `one-file-per-piece` | Ferramenta, motor e rotina são um arquivo novo. Se você precisou editar uma lista, pare |
-| 4 | Consulta que esquecia o filtro de empresa vazava dado entre empresas | `withOrg` é a única porta; cercas `no-raw-sql-outside-core` e `every-table-has-organization-id` | Use `ctx.q` ou `withOrg`. Tabela nova nasce com `organization_id uuid not null` |
-| 5 | Recurso novo exigia variável de ambiente digitada na VPS e nascia quebrado em quem já usava | Cerca `env-vars-have-defaults` | Configuração de operador vai em `settings` e ganha tela. Variável nova só com padrão em `loadConfig` |
-| 6 | Seção de versão escrita à mão no CHANGELOG quase publicou uma versão pelo merge de um PR | Fragmentos em `.changes/`; o número é calculado | Nunca toque no `CHANGELOG.md`. Escreva o fragmento, ou mande sem |
-| 7 | PR aberto a partir da `main` do fork levava marca, `.env` e configuração da instalação da pessoa | Hook `pre-push`; pré-voo | `git switch -c fix/o-que-conserta origin/main` |
-| 8 | Autor fechava o próprio PR achando que tinha errado o lugar (seis vezes, uma delas levando um conserto real) | Boas-vindas automáticas; modelo de PR | Não feche. Workflow parado no primeiro PR é o normal |
-| 9 | PR bom ficava vermelho por causa alheia: teste com hora real, porta fixa, fuso, ou estado acumulado da `main` | Teste recebe `Clock` e porta `0`; check de PR mede só o diff; cada job diz de quem é a causa | Leia o resumo do job antes de "consertar". Não escreva teste que lê o relógio |
-| 10 | Mudança de comportamento sem teste, ou com teste que não ficava vermelho sem o conserto | Prova por sabotagem no passo 5 | Sabote, conte os vermelhos, escreva no PR |
-| 11 | Frase em português escrita direto no componente chegava à tela de quem usa em outro idioma | Cerca `ui-text-lives-in-dictionaries` | Texto de tela mora em `apps/panel/src/i18n/<idioma>/<feature>.ts`, nos três idiomas |
-| 12 | Controle na tela que o motor ignorava (a tela gravava, ninguém lia) | Doutrina do sistema vivo: toda peça tem duas conexões | No PR, cite o arquivo que lê o que a sua tela grava |
-| 13 | Segredo e dado pessoal real entraram no repositório | Varredura no hook e no CI | Dados inventados em teste e exemplo. Chave real vazou? Revogue primeiro |
-| 14 | Commit assinado como `root@servidor`: o trabalho sumia do perfil de quem fez | Conferência no passo 8 | `git config user.email "<e-mail da sua conta>"` antes de commitar |
-| 15 | Decisão de produto embutida em código (mudar regra para atender o próprio caso) | `GOVERNANCE.md` | Vira pergunta na issue, com o padrão que vale sem resposta |
-| 16 | "Funciona na instalação nova" e quebrava em quem já tinha dados | Teste de atualização no job `db` | Pense em quem já instalou. Se precisa de ação, `impact: operator_action` e o bloco `## Requer atenção` |
-| 17 | Rodar só um pedaço da suíte e chamar de verde | `pnpm verify` é a mesma sequência do CI | Rode `pnpm verify` inteiro e cole o rodapé |
+| 1 | Concurrent PRs chose the same sequential migration number. Migrations were renumbered 11 times in two months | Timestamped migrations, `migrations-are-timestamped-and-unique`, and the `pre-commit` hook | Use `db/migrations/$(date -u +%Y%m%dT%H%M%S)_o_que_muda.sql` as a filename pattern. Maintainers resolve collisions with open PRs |
+| 2 | A separate schema baseline diverged from migrations | CI upgrades a populated database from the previous release using the same schema path | Leave published migrations untouched. New migrations must handle existing data. Correct the data before adding a constraint |
+| 3 | New components collided in a central index | Directory discovery and `one-file-per-piece` | Add one file for a tool, engine, or routine. If an index needs changing, stop and check the pattern |
+| 4 | Queries missing the company filter leaked data across companies | `withOrg`, `no-raw-sql-outside-core`, and `every-table-has-organization-id` | Use `ctx.q` or `withOrg`. Add `organization_id uuid not null` to a new table |
+| 5 | A feature broke existing installations until someone added an environment variable over SSH | `env-vars-have-defaults` | Store operator configuration in `settings` and expose it in the panel. New required environment variables need a default in `loadConfig` |
+| 6 | A handwritten changelog entry nearly published a release when a PR merged | Fragments in `.changes/` and an automatically calculated version | Leave `CHANGELOG.md` alone. Write a fragment or submit the PR without one |
+| 7 | PRs from a fork's `main` carried branding, `.env`, and settings specific to the contributor's installation | `pre-push` hook and preflight | Create a named branch, for example `git switch -c fix/describe-the-fix origin/main` |
+| 8 | Contributors closed their own PRs because they thought the destination was wrong. This happened six times, once losing a real fix | Automatic welcome and PR template | Keep the PR open. Workflows waiting for approval on a first PR are expected |
+| 9 | Good PRs failed because tests used the real clock, fixed ports, the host time zone, or accumulated `main` state | Test with an injected `Clock` and port `0`. PR checks measure the diff, and job summaries identify the likely cause | Read the summary first. Keep direct clock reads out of tests |
+| 10 | Behavior changed without a test, or a test passed without the fix | Failing control in Step 5 | Remove the fix, count the failures, restore, and record the result in the PR |
+| 11 | Portuguese copy written directly into a component reached users of other languages | `ui-text-lives-in-dictionaries` | Put interface text in `apps/panel/src/i18n/<locale>/<feature>.ts` for all three languages |
+| 12 | A screen saved a setting the engine never read | System integration requires a caller and consumer for every component | Cite the file that reads the setting written by the screen |
+| 13 | Secrets and real personal data reached the repository | Hook and CI scans | Use invented data. If a real key leaks, revoke it first |
+| 14 | A `root@server` author email hid the work from the contributor's profile | Authorship check in Step 8 | Set `git config user.email "<your account email>"` before committing |
+| 15 | A product rule was changed in code for one use case | `GOVERNANCE.md` | Ask in the issue and state the default if nobody responds |
+| 16 | A change worked on new installations but broke existing data | Upgrade check in the `db` job | Account for existing installations. If the upgrade requires action, use `impact: operator_action` and `## Action required` |
+| 17 | A partial suite was reported as passing | The same sequence runs in `pnpm verify` and CI | Run all of `pnpm verify` and share the summary |
 
-## O que não é erro seu
+## Issues the contributor does not have to fix
 
-- Workflows aguardando aprovação no primeiro PR.
-- Job cancelado porque você empurrou de novo.
-- Falha ao instalar dependências, baixar imagem base ou subir o banco do job.
-- Fragmento faltando, conflito com a `main`, carimbo colidindo com PR aberto.
+- Workflows waiting for approval on a first PR.
+- Jobs canceled by a later push.
+- Failure to install dependencies, pull a base image, or start the job's database.
+- A missing release fragment, conflict with `main`, or timestamp collision with an open PR.

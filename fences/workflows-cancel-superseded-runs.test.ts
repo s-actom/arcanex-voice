@@ -1,4 +1,4 @@
-// dono: @DeskLabs-OpenSource/maintainers
+// dono: @s-actom
 // motivo: no Deskcomm cada push num PR deixava o run anterior vivo e a fila de CI entupiu no teto de
 //   jobs simultâneos da conta. Um run por PR: o novo cancela o anterior.
 // revisar em: 2027-05-10

@@ -20,7 +20,7 @@ describe("computeBump", () => {
   });
 
   it("recusa cortar sem fragmento, mesmo com pedido de major", () => {
-    expect(() => computeBump([], true)).toThrow(/nenhum fragmento/);
+    expect(() => computeBump([], true)).toThrow(/no fragments/);
   });
 });
 

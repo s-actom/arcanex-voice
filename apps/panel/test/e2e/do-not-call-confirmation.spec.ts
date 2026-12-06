@@ -1,14 +1,14 @@
 import { randomInt } from "node:crypto";
 import { expect, test } from "@playwright/test";
-import common from "../../src/i18n/pt-BR/common";
+import common from "../../src/i18n/en/common";
 import { fill } from "../../src/i18n/locales";
-import outbound from "../../src/i18n/pt-BR/outbound";
+import outbound from "../../src/i18n/en/outbound";
 import { formatPhone } from "../../src/ui/format";
 import { signIn } from "./session";
 
 // Lei: docs/doctrine/destrutivo-pede-confirmacao.md. Tirar alguém da lista de não ligar desfaz uma
 // proteção que a pessoa pediu: o clique na lixeira só pergunta, nomeando o número.
-test("lista de não ligar: remover pede confirmação com o número, e cancelar não remove", async ({ page }) => {
+test("names the number before removing it from the do-not-call list and keeps it when canceled", async ({ page }) => {
   // Número inventado, num fixo de BH com final sorteado: cada execução usa o seu.
   const e164 = `+55313555${String(randomInt(10_000)).padStart(4, "0")}`;
   const number = formatPhone(e164);

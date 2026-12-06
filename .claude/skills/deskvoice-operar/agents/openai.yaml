@@ -1,6 +1,6 @@
 interface:
-  display_name: "Operar uma instalação do DeskVoice"
-  short_description: "Agente, linha, ligação de saída, linha do tempo, custos, WhatsApp, atualização, backup e diagnóstico"
-  default_prompt: "Use a skill deskvoice-operar e me ajude a configurar e entender a minha instalação."
+  display_name: "Operate DeskVoice"
+  short_description: "Manage agents, calling, timelines, costs, WhatsApp, updates, backups, and diagnostics."
+  default_prompt: "Use deskvoice-operar to help me configure and understand my installation."
 policy:
   allow_implicit_invocation: true

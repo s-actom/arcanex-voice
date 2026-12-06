@@ -27,30 +27,30 @@ describe("stop_recording", () => {
     const result = await runTool(stopRecording, { reason: PEDIDO }, ctx);
 
     expect(result).toMatchObject({ ok: true, data: { recording: "stopped" } });
-    expect(result.message).toContain("pedido ficou registrado");
+    expect(result.message).toContain("request was logged");
     expect(pedidos).toEqual([PEDIDO]);
     const called = (await eventsOf(app, ctx.callId)).find((event) => event.kind === "tool_called");
     expect(called?.payload).toEqual({ name: "stop_recording", args: { omitted: "personal_text" } });
     expect(JSON.stringify(await eventsOf(app, ctx.callId))).not.toContain(PEDIDO);
   });
 
-  it("sem gravação em curso, diz que a ligação não está sendo gravada e não afirma registro", async () => {
+  it("sem gravação em curso, diz que a ligação not being recorded e não afirma registro", async () => {
     const { ctx } = await withRecording("parar gravacao sem gravar", "not_recording");
 
     const result = await runTool(stopRecording, { reason: PEDIDO }, ctx);
 
     expect(result).toMatchObject({ ok: true, data: { recording: "not_recording" } });
-    expect(result.message).toContain("não está sendo gravada");
+    expect(result.message).toContain("not being recorded");
     expect(result.message).not.toContain("ficou registrado");
   });
 
-  it("pedido repetido na mesma ligação: diz que já tinha parado", async () => {
+  it("pedido repetido na mesma ligação: diz que already stopped", async () => {
     const { ctx } = await withRecording("parar gravacao de novo", "already_stopped");
 
     const result = await runTool(stopRecording, { reason: PEDIDO }, ctx);
 
     expect(result).toMatchObject({ ok: true, data: { recording: "already_stopped" } });
-    expect(result.message).toContain("já tinha parado");
+    expect(result.message).toContain("already stopped");
   });
 
   it("exige o motivo, porque é ele que fica como prova do pedido; sem ele, nada é parado", async () => {

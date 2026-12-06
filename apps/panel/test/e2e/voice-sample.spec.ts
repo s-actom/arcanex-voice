@@ -4,7 +4,7 @@
 // repositório, e o arquivo que ele aponta não existe.
 import { expect, test, type Page } from "@playwright/test";
 import { fill } from "../../src/i18n/locales";
-import agents from "../../src/i18n/pt-BR/agents";
+import agents from "../../src/i18n/en/agents";
 import { signIn, unique } from "./session";
 
 const SAMPLE = "voice-samples/e2e-fixture/sem-arquivo.pt-BR.mp3";
@@ -33,19 +33,20 @@ async function openAgentWithFixtureSample(page: Page): Promise<string> {
   return voice;
 }
 
-test("Ouvir: o navegador recusa o play() e a tela diz que a amostra não tocou", async ({ page }) => {
+test("shows a preview error when the browser rejects play()", async ({ page }) => {
   await page.addInitScript(() => {
     HTMLMediaElement.prototype.play = () => Promise.reject(new DOMException("recusado pelo teste", "NotAllowedError"));
   });
   const voice = await openAgentWithFixtureSample(page);
   const listen = page.getByRole("button", { name: fill(agents.voiceListenLabel, { voice }) });
   await expect(listen).toBeEnabled();
+  await expect(page.getByText(agents.voiceSampleInPortuguese)).toBeVisible();
   await expect(page.getByRole("alert").filter({ hasText: agents.voiceSampleFailed })).toHaveCount(0);
   await listen.click();
   await expect(page.getByRole("alert").filter({ hasText: agents.voiceSampleFailed })).toBeVisible();
 });
 
-test("Ouvir: o arquivo da amostra não carrega, o <audio> dá error e a tela diz que a amostra não tocou", async ({ page }) => {
+test("shows a preview error when the audio file cannot load", async ({ page }) => {
   // O play() aceita e só pede o arquivo: o que diz "não tocou" aqui é o `error` do <audio>.
   await page.addInitScript(() => {
     HTMLMediaElement.prototype.play = function (this: HTMLMediaElement) {
@@ -61,6 +62,7 @@ test("Ouvir: o arquivo da amostra não carrega, o <audio> dá error e a tela diz
   const voice = await openAgentWithFixtureSample(page);
   const listen = page.getByRole("button", { name: fill(agents.voiceListenLabel, { voice }) });
   await expect(listen).toBeEnabled();
+  await expect(page.getByText(agents.voiceSampleInPortuguese)).toBeVisible();
   // Nada é baixado antes do clique (`preload="none"`).
   expect(asked).toEqual([]);
   await listen.click();

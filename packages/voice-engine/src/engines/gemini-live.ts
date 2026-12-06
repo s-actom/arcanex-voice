@@ -29,7 +29,7 @@
  *     da API respondia 400 com `API_KEY_INVALID`; as duas são tratadas como chave recusada;
  *   - se a leitura do modelo confere crédito (402) ou só a chave: a resposta "aceita" não promete crédito.
  *     Medido em 2026-11-16 numa instalação: com o crédito pré-pago esgotado, a leitura do modelo aceitou
- *     a chave, e a Live API fechou o socket antes do `setupComplete` com código 1011 e o motivo "Your
+ *     a chave, e a Live API fechou o socket antes do `setupComplete` com code 1011 e o motivo "Your
  *     prepayment credits are depleted…". Esse motivo chega ao `connect` pelo `onClosed`;
  *   - `responseModalities`/`speechConfig` vão dentro de `setup.generationConfig`, como na referência da
  *     API; o exemplo do guia de WebSocket mostra `responseModalities` direto em `setup`;
@@ -151,7 +151,7 @@ const TEXT_PRICING: EnginePricing = {
 const TRANSCRIBE_MAX_BYTES = Math.floor(((20_000_000 - 100_000) * 3) / 4);
 /** Transcrever, não resumir: resumo e desfecho são outras peças, com outro dono. */
 const TRANSCRIBE_PROMPT =
-  "Transcreva a fala deste áudio literalmente, no idioma em que foi dita, sem resumir, sem comentar, sem traduzir e sem marcar quem fala. Se não houver fala, responda com um texto vazio.";
+  "Transcribe the audio word for word in the language spoken. Do not summarize, comment, translate or label speakers. Return empty text if there is no speech.";
 const generateText = z.object({ candidates: z.array(z.object({ content: z.object({ parts: z.array(z.object({ text: z.string().optional() })) }) })).min(1) });
 const generateUsage = z.object({
   usageMetadata: z.object({ promptTokenCount: z.number(), candidatesTokenCount: z.number().optional(), thoughtsTokenCount: z.number().optional() }),
@@ -466,7 +466,7 @@ const engine: VoiceEngine = {
         void resume(conn);
         return;
       }
-      fail(conn.error ?? new Error(`Gemini Live: a conexão caiu (${reason})`));
+      fail(conn.error ?? new Error(`Gemini Live: the connection dropped (${reason})`));
     };
 
     const open = async (resumeHandle: string | undefined): Promise<Connection> => {
@@ -493,7 +493,7 @@ const engine: VoiceEngine = {
           if (parsed.data.setupComplete) setupDone();
           onMessage(conn, parsed.data);
         },
-        onClosed: (detail) => setupFailed(new Error(`Gemini Live: a conexão fechou antes de confirmar a sessão (${detail})`)),
+        onClosed: (detail) => setupFailed(new Error(`Gemini Live: the connection closed before the session was confirmed (${detail})`)),
         timeout: options,
       });
       conn.socket = socket;
@@ -501,7 +501,7 @@ const engine: VoiceEngine = {
       if (closing) {
         conn.retired = true;
         await socket.close();
-        throw new Error("Gemini Live: a sessão fechou durante a retomada");
+        throw new Error("Gemini Live: the session closed during resumption");
       }
       socket.send(setupMessage(config, options.model, resumeHandle));
       await awaitSessionReady(ready, socket, { label: "Gemini Live", emitter: events, timeout: options });
@@ -533,7 +533,7 @@ const engine: VoiceEngine = {
           return;
         }
         held = [];
-        fail(new Error(`Gemini Live: a conexão ia fechar e a retomada da sessão falhou (${cause instanceof Error ? cause.message : String(cause)})`));
+        fail(new Error(`Gemini Live: the connection was about to close and session resumption failed (${cause instanceof Error ? cause.message : String(cause)})`));
         old.retired = true;
         void old.socket?.close();
         return;
@@ -581,7 +581,7 @@ const engine: VoiceEngine = {
       sendToolResult(id, result) {
         const name = toolNames.get(id);
         if (!name) {
-          emitter.emit("error", new Error(`Gemini Live: resultado para uma chamada de ferramenta desconhecida: ${id}`));
+          emitter.emit("error", new Error(`Gemini Live: result for an unknown tool call: ${id}`));
           return;
         }
         toolNames.delete(id);

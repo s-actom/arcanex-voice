@@ -1,21 +1,12 @@
-# Entrada única do DeskVoice: painel e voz do navegador saem pelo mesmo endereço, em todo modo
-# de instalação. O que muda de um modo para outro vem do arquivo que o instalador grava
-# (deploy/docker-compose.override.yml): onde este Caddy escuta e em quem ele confia.
-#
-#   CADDY_SITE             domínio (HTTPS automático nas portas 80/443) ou `:80` (só HTTP: sem
-#                          domínio, ou atrás do proxy que já existe na máquina, que cuida do HTTPS)
-#   CADDY_TRUSTED_PROXIES  de quem este Caddy aceita o cabeçalho X-Forwarded-For
+# The dashboard and browser audio share one public address.
+# The installer writes bindings and trusted proxies in deploy/docker-compose.override.yml.
+# CADDY_SITE is a domain for automatic HTTPS or :80 for HTTP.
+# CADDY_TRUSTED_PROXIES identifies trusted senders of X-Forwarded-For.
 {
 	servers {
-		# Quem fala com este Caddy sem estar nesta lista tem o X-Forwarded-For DESCARTADO e
-		# trocado pelo endereço real da conexão: visitante nenhum escolhe o próprio "endereço"
-		# para escapar do limite de tentativas de login.
-		#
-		# Padrão: só o próprio contêiner (ninguém de fora chega por ali), ou seja, ninguém.
-		# Atrás do proxy do operador o instalador grava `private_ranges`: o vizinho imediato,
-		# na rede privada desta máquina, passa a ser ouvido, e este Caddy acrescenta o endereço
-		# dele no fim da lista. O painel então lê o segundo item contado do fim
-		# (TRUSTED_PROXY_HOPS=2), que é o que o proxy do operador escreveu.
+		# Untrusted connections get their actual source address for sign-in rate limiting.
+		# Behind an operator-managed proxy, Caddy trusts the private gateway and appends
+		# its address. TRUSTED_PROXY_HOPS=2 makes the dashboard read the previous address.
 		trusted_proxies static {$CADDY_TRUSTED_PROXIES:127.0.0.1/32}
 	}
 }
@@ -23,23 +14,21 @@
 {$CADDY_SITE::80} {
 	encode zstd gzip
 
-	# "Falar com o agente": o áudio do navegador vai ao processo de voz por WebSocket, na mesma
-	# origem do painel. O Caddy repassa a troca de protocolo sozinho, desde que quem estiver na
-	# frente dele (proxy do operador) também repasse os cabeçalhos Upgrade e Connection.
+	# Browser audio uses WebSocket on the dashboard origin. An operator-managed proxy
+	# in front of Caddy must forward Upgrade and Connection.
 	handle /voice-ws* {
 		reverse_proxy voice:8091
 	}
 
-	# A rota do agente de atualização não é para a internet: o agente (install/agent.sh) fala de
-	# dentro do contêiner do painel, sem passar por aqui. Quem pedir por este endereço recebe
-	# "não existe". O painel recusa de novo por conta própria qualquer pedido que veio por proxy.
+	# The agent contacts the dashboard from inside its container. Caddy blocks this route.
+	# The dashboard also rejects requests that have passed through a proxy.
 	handle /api/v1/system/agent* {
 		respond 404
 	}
 
 	handle {
 		reverse_proxy panel:3000 {
-			# O painel usa eventos enviados pelo servidor (SSE) para a tela ao vivo.
+			# Flush immediately for server-sent events on the live dashboard.
 			flush_interval -1
 		}
 	}

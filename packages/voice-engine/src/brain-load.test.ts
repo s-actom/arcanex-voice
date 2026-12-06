@@ -60,6 +60,6 @@ describe("loadBrains", () => {
     await rm(join(dir, "broken.ts"));
     await writeFile(join(dir, "first.ts"), fixtureBrain("same"));
     await writeFile(join(dir, "second.ts"), fixtureBrain("same"));
-    await expect(loadBrains(dir)).rejects.toThrow(/repetido/);
+    await expect(loadBrains(dir)).rejects.toThrow(/duplicate language model ID/);
   });
 });

@@ -1,4 +1,4 @@
-import type { ShareDictionary } from "../pt-BR/share";
+import type { ShareDictionary } from "../en/share";
 
 const share: ShareDictionary = {
   title: "Enlace para quien llamó",

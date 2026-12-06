@@ -149,7 +149,7 @@ export class SipProbe {
       "CSeq: 1 OPTIONS",
       `Contact: <sip:${user}@${local}:${this.local.port}>`,
       "Accept: application/sdp",
-      "User-Agent: DeskVoice sonda-sip",
+      "User-Agent: Arcanex Voice SIP Probe",
       "Content-Length: 0",
       "",
       "",
@@ -178,7 +178,7 @@ export class SipProbe {
     const sdp = [
       "v=0",
       `o=- 1 1 IN ${v6 ? "IP6" : "IP4"} ${this.local.address}`,
-      "s=DeskVoice sonda-sip",
+      "s=Arcanex Voice SIP Probe",
       `c=IN ${v6 ? "IP6" : "IP4"} ${this.local.address}`,
       "t=0 0",
       `m=audio ${this.local.port + 2} RTP/AVP 0 8`,
@@ -196,7 +196,7 @@ export class SipProbe {
       `Call-ID: ${callId}`,
       `CSeq: ${cseq} ${method}`,
       ...extra,
-      "User-Agent: DeskVoice sonda-sip",
+      "User-Agent: Arcanex Voice SIP Probe",
     ];
     const request = [
       ...head("INVITE", uri, branch, `<${uri}>`, 1, [`Contact: <sip:${from}@${local}:${this.local.port}>`, "Content-Type: application/sdp"]),

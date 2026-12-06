@@ -1,15 +1,14 @@
-# Consultas prontas: agregadas, só leitura, filtradas pela organização
+# Read-only aggregate queries by organization
 
-Antes de rodar qualquer uma, leia [`acesso-e-lgpd.md`](acesso-e-lgpd.md) (como entrar no banco e o
-que nunca sai dele) e [`regua-e-armadilhas.md`](regua-e-armadilhas.md) (o que cada número quer
-dizer).
+Before running a query, read the [data access rules](acesso-e-lgpd.md) and
+[metric definitions](regua-e-armadilhas.md).
 
-## Como rodar
+## Run the queries
 
-Parâmetros do `psql`: `org` (o id da organização, da consulta C0), `de` e `ate` (dias no formato
-`AAAA-MM-DD`, **os dois inclusive**, no fuso da organização: a mesma régua da tela de Custos).
+Set the `psql` variables `org` to the ID from C0, and `de` and `ate` to the inclusive start and
+end dates in `YYYY-MM-DD`. Use the organization's time zone, as the Costs screen does.
 
-Cada consulta vai num arquivo `.sql` dentro deste envelope, sem tirar nenhuma linha dele:
+Put each query in a `.sql` file inside this envelope. Keep every line.
 
 ```sql
 begin read only;
@@ -21,36 +20,35 @@ select set_config('app.organization_id', :'org', true);
 rollback;
 ```
 
-- `begin read only`: o banco recusa qualquer escrita dentro da transação.
-- `set local role deskvoice_app` com `app.organization_id`: a mesma trava de organização que o
-  produto usa (`withOrg`). Uma linha de outra organização não passa nem se o filtro faltar.
-- O filtro `organization_id = :'org'` continua em **toda** tabela de toda consulta. As duas travas
-  são de propósito: a do papel protege do erro de digitação, a do filtro protege quando alguém
-  roda a consulta fora do envelope.
-- `rollback` no fim: nada fica aberto.
+- `begin read only` rejects writes in the transaction.
+- `set local role deskvoice_app` and `app.organization_id` apply the same organization isolation
+  as `withOrg`. They protect against accidentally missing the query filter.
+- Keep `organization_id = :'org'` on every table. This filter also protects against running
+  the query outside the envelope.
+- Finish with `rollback` to close the transaction.
 
-O fuso de cada consulta é o da política de saída da organização (`outbound_policy.timezone`), com
-`America/Sao_Paulo` quando ela não tem política: o mesmo critério de `/api/v1/system/costs`.
+The time zone is `outbound_policy.timezone`, falling back to `America/Sao_Paulo` without a
+policy, as in `/api/v1/system/costs`.
 
-Toda consulta abaixo foi rodada no banco de teste antes de entrar aqui; a saída está no PR que a
-trouxe. Consulta nova segue o mesmo caminho: banco de teste, depois a instalação.
+The PR that introduced these queries records the test database output. Run new queries on a
+test database before running them on an installation.
 
-## C0: achar o id da organização
+## C0. Find the organization ID
 
-O endereço de uma chamada no painel termina no id dela (`/calls/<id>`). Abra qualquer chamada da
-organização e use esse id:
+Open a call for the organization and use its ID, the last part of `/calls/<id>`.
 
 ```sql
 select organization_id from calls where id = :'chamada';
 ```
 
-É a única consulta sem o filtro de organização, porque é ela que descobre o filtro. Roda fora do
-envelope (ainda sem `org`), mas em transação só de leitura: `begin read only;` antes e
-`rollback;` depois. Devolve um id e mais nada.
+This query discovers the organization ID. Run it outside the envelope because `org` is still
+unknown, with `begin read only;` before it and `rollback;` after. It returns only the ID.
 
-## Panorama (rode sempre, antes de aprofundar)
+## Baseline queries
 
-### C1: ligações por dia, direção e canal
+Run these before investigating a symptom.
+
+### C1. Calls by day, direction, and channel
 
 ```sql
 with z as (select coalesce((select timezone from outbound_policy where organization_id = :'org'), 'America/Sao_Paulo') as zone)
@@ -69,12 +67,11 @@ select to_char((c.started_at at time zone z.zone)::date, 'YYYY-MM-DD') as dia,
  group by 1, 2, 3 order by 1, 2, 3;
 ```
 
-Régua: a ligação conta no dia em que **começou**. `canal` separa linha (`phone`), WhatsApp,
-navegador (`web`, a conversa pelo painel) e simulada (`simulated`, o botão da tela de Chamadas):
-as duas últimas são teste da equipe, e somá-las com as de verdade engana. A mediana de duração
-conta só a ligação atendida e terminada.
+Calls count on the day they start. `canal` separates `phone`, `whatsapp`, `web` (talk in the
+panel), and `simulated` (from Calls). Keep `web` and `simulated` separate as team tests.
+Median duration includes only answered and completed calls.
 
-### C2: quando as pessoas ligam (dia da semana × hora)
+### C2. Inbound calls by day of week and hour
 
 ```sql
 with z as (select coalesce((select timezone from outbound_policy where organization_id = :'org'), 'America/Sao_Paulo') as zone)
@@ -88,9 +85,9 @@ select extract(isodow from (c.started_at at time zone z.zone))::int as dia_seman
  group by 1, 2 order by 1, 2;
 ```
 
-Régua: só entrada, só linha e WhatsApp. `dia_semana` vai de 1 (segunda) a 7 (domingo).
+Includes inbound `phone` and `whatsapp` only. `dia_semana` is 1 for Monday through 7 for Sunday.
 
-### C3: como as ligações terminaram
+### C3. Call end reasons
 
 ```sql
 with z as (select coalesce((select timezone from outbound_policy where organization_id = :'org'), 'America/Sao_Paulo') as zone)
@@ -105,13 +102,12 @@ select c.status,
  group by 1, 2 order by 3 desc;
 ```
 
-Régua: `end_reason` é código. Todo ponto de escrita grava um código (a ferramenta `end_call`
-grava `end_call`; o motivo que o agente escreve fica nos `args` do `tool_called`), e a cerca
-`call-end-reasons-have-a-sentence` exige uma frase no dicionário para cada um. A troca por
-`(frase livre)` é defesa: se algo fora da forma de código chegar por outro caminho, não sai do banco. A frase de cada código está em
-`apps/panel/src/i18n/pt-BR/timeline.ts`.
+`end_reason` is a code. `end_call` records `end_call` as the code. The agent's explanation stays
+in the `tool_called` arguments. `call-end-reasons-have-a-sentence` checks that every code appears
+in the dictionary at `apps/panel/src/i18n/en/timeline.ts`. The query returns `(frase livre)` for other
+values to keep free text in the database.
 
-### C4: desfecho das ligações
+### C4. Call outcomes
 
 ```sql
 with z as (select coalesce((select timezone from outbound_policy where organization_id = :'org'), 'America/Sao_Paulo') as zone)
@@ -125,15 +121,14 @@ select coalesce(c.outcome, '(sem desfecho)') as desfecho,
  group by 1 order by 2 desc;
 ```
 
-Régua: toda ligação do período. `(sem desfecho)` junta a ligação que não foi atendida (compare
-`ligacoes` com `atendidas`), o desfecho desligado em Configurações → Desfecho, análise e transcrição e o
-desfecho que tentou e não classificou: a C9 separa este último. Taxa de desfecho se calcula sobre
-`atendidas`, nunca sobre `ligacoes`.
+Includes every call in the period. `(sem desfecho)` covers unanswered calls (compare `ligacoes`
+and `atendidas`), disabled classification, and classification failure. C9 isolates failures.
+Use `atendidas` as the denominator for outcome rates.
 
-### C5: custo por motor e modelo
+### C5. Cost by engine and model
 
-Para o total, por dia, por agente e por motor, **use a tela Custos** (skill `deskvoice-operar`,
-seção 5): ela já soma do jeito certo. Esta consulta só acrescenta o que a tela não abre, o modelo:
+Use Costs for totals by day, agent, and engine. This query adds the model breakdown.
+See section 5 of `deskvoice-operar` for the panel.
 
 ```sql
 with z as (select coalesce((select timezone from outbound_policy where organization_id = :'org'), 'America/Sao_Paulo') as zone)
@@ -149,11 +144,11 @@ select l.engine as motor, coalesce(l.model, '(sem modelo)') as modelo,
  group by 1, 2 order by 5 desc nulls last;
 ```
 
-Régua: o dia é o da linha do extrato (`usage_ledger.at`), como na tela. Valor em centavos de
-**dólar**, a partir do micro-centavo (1 centavo = 1 000 000). `sem_custo_medido > 0` quer dizer
-que o zero daquela linha não é grátis; `com_custo_estimado > 0`, que o valor inclui estimativa.
+The day comes from `usage_ledger.at`, as in the panel. Amounts are in US cents and one cent is
+1,000,000 microcents. If `sem_custo_medido` is positive, zero on those rows is unmeasured.
+If `com_custo_estimado` is positive, the total includes estimates.
 
-### C6: custo por desfecho
+### C6. Cost by outcome
 
 ```sql
 with z as (select coalesce((select timezone from outbound_policy where organization_id = :'org'), 'America/Sao_Paulo') as zone),
@@ -172,13 +167,13 @@ select coalesce(c.outcome, '(sem desfecho)') as desfecho,
  group by 1 order by 2 desc;
 ```
 
-Régua: aqui o custo entra **inteiro na ligação**, no dia em que ela começou, e não no dia da linha
-do extrato. Por isso o total pode diferir da tela Custos no mesmo período (a classificação do
-desfecho às vezes cai no dia seguinte). Diga isso ao lado do número.
+The query attributes the full cost to the day the call started. Classification can run the
+following day, so the total can differ from Costs, which uses the ledger date. State the
+definition beside the number.
 
-## Aprofundar
+## Symptom queries
 
-### C7: nota da análise, por agente e por critério
+### C7. Analysis score by agent and criterion
 
 ```sql
 with z as (select coalesce((select timezone from outbound_policy where organization_id = :'org'), 'America/Sao_Paulo') as zone)
@@ -204,12 +199,12 @@ select cr->>'id' as criterio, cr->>'status' as situacao, count(*) as ligacoes
  group by 1, 2 order by 1, 2;
 ```
 
-Régua: nota de 0 a 10, pela rubrica de `packages/core/src/analysis.ts` (`RUBRIC`, cinco critérios
-de dois pontos). Lê só o `id` e o `status` de cada critério. O campo `evidence` é citação da
-ligação, e o resto da análise (`strengths`, `weaknesses`, `objections`, `nextStep`) é texto: nunca
-saem do banco. A nota de uma ligação está na tela da chamada; esta consulta só junta.
+`RUBRIC` in `packages/core/src/analysis.ts` defines five two-point criteria and a score from 0 to
+10. Read only the `id` and `status` of each criterion. `evidence` is a quote, and `strengths`,
+`weaknesses`, `objections`, and `nextStep` are free text. Keep them in the database. Use the
+call screen for an individual score.
 
-### C8: passagem de bastão (transferência, passagem entre agentes, aprovação)
+### C8. Transfers, agent hand-offs, and approvals
 
 ```sql
 with z as (select coalesce((select timezone from outbound_policy where organization_id = :'org'), 'America/Sao_Paulo') as zone)
@@ -236,11 +231,11 @@ select p.status as situacao, count(*) as pedidos,
  group by 1 order by 2 desc;
 ```
 
-Régua: evento conta no dia em que aconteceu. Aprovação conta no dia em que foi pedida; `expired`
-é o prazo que venceu sem ninguém decidir (valeu o padrão do pedido). A pergunta e o contexto do
-pedido (`question`, `context`) são texto e não saem.
+Events count on the event day. Approvals count on the request day. `expired` means the request
+timed out without a decision and its default applied. Keep `question` and `context` in the
+database.
 
-### C9: o que não foi medido (desfecho, análise, transcrição)
+### C9. Missing outcomes, analyses, and transcriptions
 
 ```sql
 with z as (select coalesce((select timezone from outbound_policy where organization_id = :'org'), 'America/Sao_Paulo') as zone)
@@ -252,10 +247,10 @@ select e.kind as evento, coalesce(e.payload->>'reason', '(sem motivo)') as motiv
  group by 1, 2 order by 1, 3 desc;
 ```
 
-Régua: `reason` desses três eventos é código (`no_credit`, `brain_unavailable`, `cost_ceiling`…);
-a frase de cada um está no dicionário da linha do tempo.
+`reason` is a code for these events, such as `no_credit`, `brain_unavailable`, or `cost_ceiling`.
+Use the timeline dictionary for the corresponding copy.
 
-### C10: falhas que a pessoa na linha sentiu
+### C10. Failures the caller experienced
 
 ```sql
 with z as (select coalesce((select timezone from outbound_policy where organization_id = :'org'), 'America/Sao_Paulo') as zone)
@@ -273,11 +268,11 @@ select e.kind as evento,
  group by 1, 2 order by 3 desc;
 ```
 
-Régua: `tool_result` entra só quando falhou, pelo nome da ferramenta. A mensagem de erro
-(`error`, `message`, `detail`) fica no banco: pode trazer o que a pessoa disse ou o retorno de um
-serviço de fora. Para ler uma falha, abra a chamada na tela.
+Includes failed `tool_result` events, grouped by the tool's name. Error fields such as `error`,
+`message`, and `detail` can contain caller speech or an external service response, so keep them
+in the database. The operator can open the call in the panel to review a failure.
 
-### C11: o trabalho depois da ligação (fila e pendências)
+### C11. Queued work and follow-ups
 
 ```sql
 with z as (select coalesce((select timezone from outbound_policy where organization_id = :'org'), 'America/Sao_Paulo') as zone)
@@ -303,11 +298,11 @@ select f.status as situacao, count(*) as pendencias,
  group by 1 order by 2 desc;
 ```
 
-Régua: tarefa e pendência contam no dia em que nasceram. `atrasadas_agora` e `vencidas_agora`
-dependem da hora em que a consulta roda: anote a hora no relatório. O erro da tarefa
-(`last_error`), o título, o detalhe e a nota de fechamento da pendência são texto e não saem.
+Tasks and follow-ups count on the day they were created. Record the measurement time for
+`atrasadas_agora` and `vencidas_agora`, which depend on the current time. Keep `last_error`,
+follow-up titles, descriptions, and closing notes in the database.
 
-### C12: ligações de saída contra o teto
+### C12. Outbound calls against the daily ceiling
 
 ```sql
 with z as (select coalesce((select timezone from outbound_policy where organization_id = :'org'), 'America/Sao_Paulo') as zone),
@@ -325,6 +320,5 @@ select to_char((c.started_at at time zone z.zone)::date, 'YYYY-MM-DD') as dia,
  group by 1 order by 1;
 ```
 
-Régua: o teto é **por linha**, por dia, no fuso da política; `linhas_usadas` só conta, não mostra
-o número. O motivo de cada recusa sai na C10 (`call_refused`). `ligadas_hoje` é o estado de agora,
-não o do dia da linha.
+The ceiling is per line per day in the policy time zone. `linhas_usadas` counts lines without
+listing numbers. C10 shows `call_refused` reasons. `ligadas_hoje` is the current enabled state.

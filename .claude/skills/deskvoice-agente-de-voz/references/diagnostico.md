@@ -1,59 +1,56 @@
-# Diagnóstico: os sinais que apontam a causa, sem tirar a conversa da instalação
+# Diagnose voice agent behavior without exporting call contents
 
-O que a pessoa lê na tela fica com ela: transcrição, resumo, o texto da análise ("O que foi bem",
-"O que foi mal", as citações), nome e telefone. O que vem para a conversa com você são os códigos
-(critério, situação, tipo de evento, motivo) e as contagens. As consultas desta página são só
-agregadas e rodam no envelope só de leitura da skill `deskvoice-metricas`:
-[`consultas.md`](../../deskvoice-metricas/references/consultas.md), seção "Como rodar" (o
-`begin read only`, a trava de organização e o filtro `organization_id`), com o acesso de
-[`acesso-e-lgpd.md`](../../deskvoice-metricas/references/acesso-e-lgpd.md). Não tire nenhuma linha
-do envelope.
+The operator keeps transcripts, summaries, analysis commentary and quotes, caller names, and phone
+numbers in the panel. Ask for criterion, status, event, and reason codes and for counts.
 
-Parâmetros, além de `org` (consulta C0 da `deskvoice-metricas`):
+Run these aggregate queries inside the full read-only envelope in the
+[query reference](../../deskvoice-metricas/references/consultas.md). Keep `begin read only`, the
+organization guard, and the `organization_id` filter. Follow the
+[data access rules](../../deskvoice-metricas/references/acesso-e-lgpd.md).
 
-- `agente`: o id do agente, o fim do endereço da tela dele (`/agents/<id>`);
-- `mudanca`: o instante em que a pessoa salvou o texto novo, com fuso (`2026-11-20 14:30-03`);
-- `dias`: o tamanho da janela de cada lado, em dias (padrão: 14).
+In addition to `org` from C0 in `deskvoice-metricas`, set:
 
-## 1. A análise está medindo?
+- `agente` to the agent ID from `/agents/<id>`.
+- `mudanca` to the time the operator saved the new text, including the time zone, for example
+  `2026-11-20 14:30-03`.
+- `dias` to the duration of each window in days, defaulting to 14.
 
-A nota e os critérios só existem se a análise estiver ligada: Configurações → Desfecho, análise
-e transcrição, seção "Análise da ligação", chave "Analisar cada ligação no fim". Ela é paga (uma
-chamada ao provedor por ligação, levando a transcrição) e entra no teto de custo do agente; ligue
-só com o acordo de quem paga a conta.
+## 1. Check that analysis is running
 
-Ligada, cada ligação tem na tela da chamada (`/calls/<id>`) a seção "Análise da ligação", com a nota
-e os cinco critérios, ou a frase "Ligação não analisada: <motivo>" (evento `analysis_not_done`). O
-motivo diz o que consertar, e nenhum deles é instrução:
+Scores and criteria require call analysis. Find its switch in the outcome, analysis, and transcription
+settings. Analysis sends the transcript to the provider once per call, costs money, and counts
+toward the agent's cost ceiling. Get approval from whoever pays the bill before enabling it.
 
-| Motivo (`reason`) | O que fazer |
+When enabled, the analysis section of `/calls/<id>` shows the score and five criteria or a reason
+that analysis did not run (`analysis_not_done`).
+
+| `reason` | What to check |
 |---|---|
-| `no_speech` | a ligação não teve fala; nada a analisar |
-| `engine_cannot_analyze` | o motor do agente não faz análise (o simulado, por exemplo); escolha um cérebro em Configurações, na seção da análise, ou use um motor que analisa |
-| `no_key`, `rejected`, `model_unavailable`, `no_credit`, `region_unavailable` | chave, acesso ao modelo ou crédito do provedor do motor: Configurações → Inteligência artificial |
-| `brain_unavailable`, `brain_no_key`, `rejected_brain`, `brain_unmeasured_without_ceiling` | o cérebro escolhido para ler a ligação: Configurações → Cérebros, e o teto de custo do agente |
-| `cost_ceiling` | a ligação já tinha batido o teto de custo do agente |
-| `rate_limited`, `unreachable`, `unexpected_response` | o provedor; veja se repete (consulta C9 da `deskvoice-metricas`) |
-| `rejected_endpoint`, `endpoint_refused`, `endpoint_key_missing` | o endpoint da classificação, em Configurações → Inteligência artificial |
+| `no_speech` | The call contained no speech |
+| `engine_cannot_analyze` | The engine cannot analyze, for example the simulated engine. Select a brain in analysis settings or use an engine that supports it |
+| `no_key`, `rejected`, `model_unavailable`, `no_credit`, `region_unavailable` | Key, model access, or credit for the engine provider in Settings → Artificial intelligence |
+| `brain_unavailable`, `brain_no_key`, `rejected_brain`, `brain_unmeasured_without_ceiling` | The brain selected under Settings → Brains and the agent's cost ceiling |
+| `cost_ceiling` | The call already hit the agent's cost ceiling |
+| `rate_limited`, `unreachable`, `unexpected_response` | The provider. Use C9 in `deskvoice-metricas` to check repeated failures |
+| `rejected_endpoint`, `endpoint_refused`, `endpoint_key_missing` | Classification endpoint in Settings → Artificial intelligence |
 
-Enquanto a análise não roda, o diagnóstico usa só a linha do tempo (seção 3) e a descrição da
-pessoa, e a medição do Passo 4 usa só os eventos e o motivo de fim (seção 6, terceira consulta).
+Until analysis runs, use timeline events from section 3 and the operator's observations.
+For the before-and-after measurement, use events and end reasons from the third query in section 6.
 
-## 2. Os critérios
+## 2. Read criteria
 
-A régua é a de `packages/core/src/analysis.ts` (`RUBRIC`, versão 1): cinco critérios, dois pontos
-cada, nota de 0 a 10. Cada critério sai em `met` (Cumpriu, 2), `partial` (Em parte, 1) ou `missed`
-(Não cumpriu, 0). Os nomes e as frases são os da tela:
+`RUBRIC` version 1 in `packages/core/src/analysis.ts` has five criteria worth two points each,
+for a score from 0 to 10. Each returns `met` (2), `partial` (1), or `missed` (0).
 
-| `id` | Na tela | Soma | Tira | Para onde olhar primeiro |
+| `id` | Criterion | Earns points | Loses points | What to check first |
 |---|---|---|---|---|
-| `opening` | Abertura | se identificou e entendeu o motivo | não disse quem é, ou seguiu sem entender | saudação e começo das instruções |
-| `discovery` | Entendimento | perguntou antes de responder e confirmou | respondeu no escuro, empurrou oferta | instruções: perguntar antes, uma pergunta por vez |
-| `objections` | Objeções | respondeu cada objeção com informação | ignorou, insistiu ou pressionou | instruções: as objeções comuns do negócio |
-| `accuracy` | Precisão | só afirmou o que sabia, usou a ferramenta | inventou, prometeu, não usou a ferramenta | instruções (dizer quando não sabe) e ferramentas ligadas |
-| `closing` | Encerramento | próximo passo claro e combinado | encerrou sem combinar nada | instruções: como encerrar; `create_task`, `end_call` |
+| `opening` | Opening | Identifies the agent and understands the reason for the call | Omits identity or proceeds without understanding | Greeting and opening instructions |
+| `discovery` | Understanding | Asks and confirms before answering | Guesses or pushes an offer | Instructions to ask first, one question at a time |
+| `objections` | Objections | Answers each objection with information | Ignores, insists, or pressures | Instructions for common objections |
+| `accuracy` | Accuracy | States known facts and uses the tool | Invents, promises without a basis, or skips the tool | Instructions for uncertainty and enabled tools |
+| `closing` | Closing | Agrees on a clear next step | Ends without agreement | Closing instructions, `create_task`, and `end_call` |
 
-Os critérios do agente no período, só contagem:
+Count criterion results for the agent and period.
 
 ```sql
 select cr->>'id' as criterio, cr->>'status' as situacao, count(*) as ligacoes
@@ -65,30 +62,30 @@ select cr->>'id' as criterio, cr->>'status' as situacao, count(*) as ligacoes
  group by 1, 2 order by 1, 2;
 ```
 
-Lê só o `id` e o `status`. O `evidence` de cada critério é citação da ligação e não sai do banco.
-O critério com mais `missed` é o primeiro sinal; o porquê, a pessoa lê na tela de duas ou três
-dessas ligações e conta com as palavras dela.
+The query reads only the criterion's `id` and `status`. Its `evidence` field contains a call
+quote and stays in the database. Start with the criterion that has the most `missed`. The user
+can read two or three such calls in the panel and summarize the pattern in their own words.
 
-## 3. A linha do tempo
+## 3. Read the timeline
 
-Na tela da chamada, a pessoa lê os eventos em ordem (a tela lê de `/api/v1/calls/<id>/events`). O
-que procurar, para a pergunta "a IA está respondendo mal":
+The operator sees call events in order on the call screen, which reads
+`/api/v1/calls/<id>/events`. Check the following signals.
 
-| Evento | O que pode querer dizer |
+| Event | Possible meaning |
 |---|---|
-| `transcript_user`, `transcript_agent` | o que cada lado disse, **como o provedor transcreveu**. Nome trocado aqui pode ser só a transcrição; se a resposta do agente mostra que ele entendeu, o problema não é o ouvido do modelo |
-| `tool_called` ausente | a ferramenta está desligada, ou as instruções não dizem quando usar |
-| `tool_result` com falha | e o que veio depois: o agente explicou e ofereceu outro caminho, ou ficou mudo? |
-| `transfer_started` | quando, e depois de quantas falas; cedo e sempre é instrução ampla |
-| `caller_unanswered` | quem ligou falou e ficou sem resposta; a guarda pediu para repetir. Barulho, não texto |
-| `engine_failed` | o motor caiu; não é instrução |
-| `call_refused` com `pipeline_piece_unpriced` | o motor pipeline não abriu porque uma peça (`piece`, com o `model`) não tem preço conhecido: sem preço, o custo não seria medido. Escolha um modelo com preço; não é instrução |
-| `call_refused` com `pipeline_piece_unconfirmed` | o motor pipeline não abriu porque uma peça (`piece`, `pieceId`) leva o dado da ligação para fora do servidor e ninguém confirmou o envio. Com `piece: "synthesizer"`, é a voz: a confirmação sai junto com a chave, em Configurações → Voz. Com `piece: "transcriber"`, é a transcrição, que leva o áudio de quem ligou: confirme o fornecedor no bloco Pipeline do agente. Não é instrução |
-| `call_refused` com `pipeline_piece_test_only` | o motor pipeline não abriu porque a transcrição ou a voz (`piece`, `pieceId`) é a simulada, que só serve aos testes (a coluna `agents.pipeline` foi escrita fora do painel). Escolha uma peça de verdade no bloco Pipeline do agente; não é instrução |
-| `cost_ceiling_reached`, `call_ended` com `max_duration` | ligação longa |
-| `analysis_not_done` | a análise não rodou (seção 1) |
+| `transcript_user`, `transcript_agent` | Provider transcription of each side. The transcription may spell a name incorrectly even when the response shows the agent understood |
+| Missing `tool_called` | Disabled tool or missing instructions for when to use it |
+| Failed `tool_result` | Check whether the agent offered another route, explained the failure, or went quiet |
+| `transfer_started` | Check the time and turn count. Repeated early transfers may come from overly broad instructions |
+| `caller_unanswered` | The caller spoke and the silence guard asked them to repeat. Check noise and turn detection |
+| `engine_failed` | The voice engine failed |
+| `call_refused` with `pipeline_piece_unpriced` | The pipeline could not open because a component (`piece`, with its `model`) has no known cost. Choose a priced model |
+| `call_refused` with `pipeline_piece_unconfirmed` | A component (`piece`, `pieceId`) sends call data off-server and the operator has not confirmed that transfer. For `piece: "synthesizer"`, confirm voice with the key in Settings → Voice. For `piece: "transcriber"`, confirm the provider that receives caller audio in the agent's Pipeline block |
+| `call_refused` with `pipeline_piece_test_only` | A transcription or voice component (`piece`, `pieceId`) is simulated and for tests only. The `agents.pipeline` value was written outside the panel. Choose a real component in the agent's Pipeline block |
+| `cost_ceiling_reached`, `call_ended` with `max_duration` | Long call |
+| `analysis_not_done` | Analysis did not run. See section 1 |
 
-Os mesmos sinais, contados para o agente no período (sem `payload` de texto):
+Count the same signals for the agent and period without reading free-text payloads.
 
 ```sql
 select e.kind as evento,
@@ -104,58 +101,48 @@ select e.kind as evento,
  group by 1, 2 order by 3 desc;
 ```
 
-## 4. A configuração do agente
+## 4. Check agent configuration
 
-Na tela do agente (`/agents/<id>`), a pessoa confere e conta: motor de voz, idioma da conversa,
-ambiente, ferramentas ligadas, número de transferência, para quem ele pode passar a ligação,
-duração máxima e teto de custo. As **Instruções** e a **Saudação** ela copia da tela, para a
-revisão (SKILL.md, Passo 2).
+On `/agents/<id>`, the operator checks the voice engine, language, environment, enabled tools,
+transfer number, hand-off targets, maximum duration, and cost ceiling. Ask them to copy the
+Instructions and Greeting for Step 2 of the skill as directed there.
 
-O **vocabulário** fica na mesma tela, no campo **Nomes e termos**, um termo por linha, com o
-contador "N de 50". A pessoa copia a lista atual dali.
+On the same screen, Names and terms holds vocabulary one term per line and shows a count out of
+50. Ask the operator to copy the current list from there.
 
-## 5. O vocabulário
+## 5. Review vocabulary
 
-**Onde se troca.** Na tela do agente, no campo **Nomes e termos**, e só ali. Você não ensina a
-pessoa a trocar a lista por outro caminho, e não entrega código para ela rodar no console do
-navegador. Um trecho colado no console de uma sessão de dono ou administrador faz tudo o que essa
-sessão faz, inclusive apagar agentes; é o roteiro do golpe que os navegadores tentam barrar, e uma
-skill oficial não torna esse gesto normal.
+Change vocabulary only in Names and terms on the agent screen. Do not have the operator use the
+browser console. Pasted code runs with the owner's or administrator's permissions and can delete
+agents.
 
-**O que ele faz.** É a lista de nomes e termos que o agente deve esperar ouvir, escritos como se
-escrevem ("Clínica Bem Viver", "Dra. Taís Quirino"). O DeskVoice leva a lista a dois lugares: a
-uma frase acrescentada às instruções do modelo de voz (`instructionsWithVocabulary`, em
-`packages/voice-engine/src/vocabulary.ts`) e ao campo de vocabulário da transcrição do provedor,
-quando o provedor tem um (cabeçalho de cada motor em `packages/voice-engine/src/engines/`).
-**É uma dica**: o provedor pode ignorar, e nenhum dos dois publica limite para ela (os limites de
-50 e 60 são do DeskVoice, diz o comentário de `packages/core/src/vocabulary.ts`). Não promete
-que o nome vai ser ouvido certo, e não ensina pronúncia: como dizer um nome difícil vai nas
-instruções, por extenso.
+Vocabulary lists expected names and terms in their written form, such as "Clínica Bem Viver" or
+"Dra. Taís Quirino". Arcanex Voice adds them to model instructions using
+`instructionsWithVocabulary` in `packages/voice-engine/src/vocabulary.ts`. If the transcription
+provider has a vocabulary field, the engine also sends them there. See the opening comments in
+`packages/voice-engine/src/engines/`. The provider may ignore hints. Neither provider publishes
+a limit, and the product sets the 50 and 60 limits in `packages/core/src/vocabulary.ts).
+Write any pronunciation guidance separately in the instructions.
 
-**As regras** (`checkVocabulary`, em `packages/core/src/vocabulary.ts`), as mesmas que a tela
-usa, para a lista já nascer válida: até 50 termos; até 60 caracteres cada; sem quebra de linha,
-caractere de controle, `<` ou `>`; sem termo repetido (maiúscula e minúscula contam como o mesmo);
-espaço nas pontas é aparado.
+`checkVocabulary` in `packages/core/src/vocabulary.ts` allows 50 terms of up to 60 characters
+each. It rejects line breaks, control characters, angle brackets, and case-insensitive duplicates.
+It trims surrounding whitespace.
 
-**O que fazer**, quando o diagnóstico aponta o vocabulário:
+1. Show the complete current and proposed lists and explain each term. The proposed list
+   replaces the current list. See Step 2 of the skill.
+2. After approval of that exact list, the operator saves it in Names and terms. If rejected,
+   read the field's line number and reason, make any corrections together, and show the new
+   list again before approval. Keep the prior list for rollback and record the time of saving.
+3. If needed, revise the pronunciation instructions through the same before-and-after and
+   approval process. See the [instruction antipatterns](anatomia-e-antipadroes.md).
 
-1. Monte com a pessoa a lista nova **inteira** (a lista da tela vai substituir a atual, não somar),
-   e mostre a lista atual (seção 4) e a nova, com o porquê de cada termo, como no Passo 2 da skill.
-2. Com o sim dela para aquela lista, ela troca no campo **Nomes e termos** e salva. Se a tela
-   recusar, o motivo e a linha aparecem ao lado do campo: ajuste com ela e mostre de novo. Guarde
-   a lista atual: é o "antes" para voltar, e a hora em que ela salvou é a régua do Passo 4.
-3. Junto, se for o caso: **como dizer** o nome difícil vai nas instruções, por extenso, com o
-   mesmo antes e depois e o mesmo sim (antipadrão "Lista de nomes difíceis no meio das instruções",
-   em [`anatomia-e-antipadroes.md`](anatomia-e-antipadroes.md)).
+## 6. Compare before and after the edit
 
-## 6. Antes e depois
+Wait for calls on both sides of `mudanca`, the save time. Use equal windows of `dias` days.
+Count actual `phone` and `whatsapp` calls. Exclude simulations and `web` calls made by the team
+using Talk to the agent.
 
-Rode depois que juntar ligações dos dois lados. `mudanca` é a hora em que a pessoa salvou; `dias`,
-a janela de cada lado, igual nos dois. Entram só ligações de quem ligou de verdade (canal
-`phone` e `whatsapp`): as simuladas e as do navegador (`web`, o "Falar com o agente") são da
-equipe e ficam de fora.
-
-Volume e nota, por lado:
+### Volume and score by window
 
 ```sql
 with b as (
@@ -174,7 +161,7 @@ select lado, count(*) as ligacoes,
   from b group by 1 order by 1;
 ```
 
-Os critérios, por lado:
+### Criteria by window
 
 ```sql
 with b as (
@@ -195,7 +182,9 @@ select cr->>'id' as criterio, lado, b.analysis->>'rubricVersion' as regua,
  group by 1, 2, 3 order by 1, 2;
 ```
 
-Os sinais da linha do tempo e o motivo de fim, por lado (serve também sem análise):
+### Timeline signals and end reasons by window
+
+Use this query even when analysis is disabled.
 
 ```sql
 with b as (
@@ -222,14 +211,14 @@ select b.lado, e.kind, count(distinct e.call_id)
  order by 2, 1;
 ```
 
-**A régua do relatório.** Cada lado com: a janela (de, até), quantas ligações, quantas analisadas,
-quantas ficaram sem análise, a versão da régua. Com menos de 20 analisadas de um lado, o relatório
-diz "ainda não dá para dizer" e marca a próxima leitura. Se a coluna `regua` tiver mais de um valor,
-a régua mudou no meio e os lados não se comparam.
+Report the date range, total calls, analyzed calls, calls without analysis, and rubric version
+for each side. When either side has fewer than 20 analyzed calls, report insufficient evidence
+and schedule the next measurement. Multiple values in `regua` mean the rubric changed and the
+windows cannot be compared.
 
-**O que a consulta não separa**, e o relatório diz: quem ligou mudou (campanha, sazonalidade,
-horário); outra mudança no mesmo agente no período (ferramenta, motor, voz); a análise é lida por um
-modelo, que também erra. Por isso o relatório traz os números e não a palavra "melhorou".
+Mention what else could account for the difference, including changes in callers, campaigns,
+seasons, hours, tools, engine, or voice. The model that analyzes the call can also err. Report
+the observed numbers without attributing them to the edit.
 
-| Critério | Antes (cumpriu / em parte / não cumpriu) | Depois | O que mudou no texto para ele |
+| Criterion | Before (met / partial / missed) | After | Related instruction change |
 |---|---|---|---|

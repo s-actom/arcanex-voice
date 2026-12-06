@@ -41,7 +41,7 @@ async function descobrirServicos(): Promise<ServicoMedido[]> {
   const servicos: ServicoMedido[] = [];
   for (const arquivo of arquivos) {
     const modulo: { default?: unknown } = await import(pathToFileURL(join(pasta, arquivo)).href);
-    if (!ehServicoMedido(modulo.default)) throw new Error(`${arquivo}: o export default não é um ServicoMedido`);
+    if (!ehServicoMedido(modulo.default)) throw new Error(`${arquivo}: the default export must implement ServicoMedido`);
     servicos.push(modulo.default);
   }
   return servicos;
@@ -85,7 +85,7 @@ async function montarItens(frases: readonly Frase[], pasta: string): Promise<Ite
 
 async function medirItem(servico: ServicoMedido, linha: Linha, comVocabulario: boolean, vocabulario: readonly string[], item: Item, relogio: Relogio): Promise<ResultadoBruto> {
   const entrega = servico.entrega(linha);
-  if (!entrega) throw new Error("linha não suportada");
+  if (!entrega) throw new Error("line type is unsupported");
   const audio = passarPelaLinha(item.pcm16k, linha, entrega);
   const finais: { texto: string; em: number }[] = [];
   let primeiroParcial: number | null = null;

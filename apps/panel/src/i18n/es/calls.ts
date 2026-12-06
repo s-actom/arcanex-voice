@@ -1,4 +1,4 @@
-import type { CallsDictionary } from "../pt-BR/calls";
+import type { CallsDictionary } from "../en/calls";
 
 const calls: CallsDictionary = {
   title: "Llamadas",
@@ -26,8 +26,8 @@ const calls: CallsDictionary = {
   demoAgent: {
     name: "Agente de demostración",
     role: "Recepción",
-    greeting: "Hola, llamaste a la demostración de DeskVoice.",
-    instructions: "Atiende con cordialidad y muestra cómo funciona DeskVoice.",
+    greeting: "Hola, llamaste a la demostración de Arcanex Voice.",
+    instructions: "Atiende con cordialidad y muestra cómo funciona Arcanex Voice.",
   },
 };
 

@@ -46,7 +46,7 @@ const AGENT_TEST_MAX_TURNS = 12;
 export const AGENT_TEST_STALE_MS = AGENT_TEST_MAX_TURNS * AGENT_TEST_TURN_TIMEOUT_MS + 60_000;
 
 /** O que o modelo recebe quando pede uma ferramenta sem resposta escrita no teste. */
-export const NO_WRITTEN_RESULT = { ok: false, message: "Em teste: esta ferramenta não tem resposta escrita no teste." } as const;
+export const NO_WRITTEN_RESULT = { ok: false, message: "This tool has no scripted response in the test." } as const;
 
 export type AgentTestErrorCode = "turn_timeout" | "tool_loop" | "cost_ceiling" | "engine_failed";
 export type AgentTestStatus = "passed" | "failed" | "error";
@@ -128,7 +128,7 @@ async function assemble(
   const mcpServers = await sessionMcpServers(q, deps.secretKey, log);
   const enabled = enabledToolsFor({ installed: deps.tools, names: agent.agent_tools, targets, canTransfer: true, returned: false, mcpServers, log });
   const notice = await q.one<{ value: unknown }>("select value from settings where organization_id = $1 and key = $2", [organizationId, RECORDING_NOTICE_SETTING]);
-  const config = sessionConfig(agent, instructions, inboundOpening(recordingNoticeOf(notice?.value), agent.greeting), enabled, "text");
+  const config = sessionConfig(agent, instructions, inboundOpening(recordingNoticeOf(notice?.value, agent.language), agent.greeting), enabled, "text");
   return { config, hash: configHash({ instructions, tools: config.tools, engine: engine.id, model: null, language: agent.language }) };
 }
 

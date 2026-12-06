@@ -41,8 +41,8 @@ async function loadPieces<T extends { id: string }>(dir: string, is: (value: unk
   for (const file of files) {
     const module: { default?: unknown } = await import(pathToFileURL(join(dir, file)).href);
     const piece = module.default;
-    if (!is(piece)) throw new Error(`${file}: o export default não é um ${what}`);
-    if (pieces.has(piece.id)) throw new Error(`${file}: id de ${noun} repetido: ${piece.id}`);
+    if (!is(piece)) throw new Error(`${file}: the default export is not a ${what}`);
+    if (pieces.has(piece.id)) throw new Error(`${file}: duplicate ${noun} ID: ${piece.id}`);
     pieces.set(piece.id, piece);
   }
   return pieces;
@@ -59,8 +59,8 @@ export async function loadEngines(dir: string = DEFAULT_DIR): Promise<Map<string
     const module: { default?: unknown } = await import(pathToFileURL(join(dir, file)).href);
     const engine = module.default;
     // Falha alta: um motor que some da lista em silêncio só seria notado numa ligação muda.
-    if (!isVoiceEngine(engine)) throw new Error(`${file}: o export default não é um VoiceEngine`);
-    if (engines.has(engine.id)) throw new Error(`${file}: id de motor repetido: ${engine.id}`);
+    if (!isVoiceEngine(engine)) throw new Error(`${file}: the default export is not a VoiceEngine`);
+    if (engines.has(engine.id)) throw new Error(`${file}: duplicate voice engine ID: ${engine.id}`);
     engines.set(engine.id, engine);
   }
   return engines;
@@ -71,12 +71,12 @@ export async function loadEngines(dir: string = DEFAULT_DIR): Promise<Map<string
  * arquivo exporta um `StreamingTranscriber` como `default`, e não existe lista central.
  */
 export async function loadTranscribers(dir: string = DEFAULT_TRANSCRIBERS_DIR): Promise<Map<string, StreamingTranscriber>> {
-  const transcribers = await loadPieces(dir, isStreamingTranscriber, "StreamingTranscriber", "transcritor");
+  const transcribers = await loadPieces(dir, isStreamingTranscriber, "StreamingTranscriber", "transcriber");
   // `keySetting` só pode apontar para a chave de um motor (`engine.<id>.api_key`): uma peça que
   // lesse qualquer nome de settings levaria para o fornecedor um valor que não foi gravado como chave dele.
   for (const transcriber of transcribers.values()) {
     if (transcriber.keySetting !== undefined && !ENGINE_KEY_SETTING.test(transcriber.keySetting)) {
-      throw new Error(`transcritor ${transcriber.id}: keySetting fora das chaves de motor (engine.<id>.api_key): ${transcriber.keySetting}`);
+      throw new Error(`transcriber ${transcriber.id}: keySetting must point to an engine key (engine.<id>.api_key): ${transcriber.keySetting}`);
     }
   }
   return transcribers;
@@ -101,8 +101,8 @@ export async function loadDecisionModels(dir: string = DECIDERS_DIR): Promise<Ma
     const module: { default?: unknown } = await import(pathToFileURL(join(dir, file)).href);
     const model = module.default;
     // Falha alta, como nos motores: um modelo que some em silêncio deixaria o filtro desligado sem aviso.
-    if (!isDecisionModel(model)) throw new Error(`${file}: o export default não é um DecisionModel`);
-    if (models.has(model.id)) throw new Error(`${file}: id de modelo de decisão repetido: ${model.id}`);
+    if (!isDecisionModel(model)) throw new Error(`${file}: the default export is not a DecisionModel`);
+    if (models.has(model.id)) throw new Error(`${file}: duplicate decision model ID: ${model.id}`);
     models.set(model.id, model);
   }
   return models;
@@ -133,8 +133,8 @@ export async function loadSynthesizers(dir: string = SYNTHESIZERS_DIR): Promise<
     const module: { default?: unknown } = await import(pathToFileURL(join(dir, file)).href);
     const synthesizer = module.default;
     // Falha alta, como nos motores: uma voz que some em silêncio só seria notada numa ligação muda.
-    if (!isSpeechSynthesizer(synthesizer)) throw new Error(`${file}: o export default não é um SpeechSynthesizer`);
-    if (synthesizers.has(synthesizer.id)) throw new Error(`${file}: id de voz repetido: ${synthesizer.id}`);
+    if (!isSpeechSynthesizer(synthesizer)) throw new Error(`${file}: the default export is not a SpeechSynthesizer`);
+    if (synthesizers.has(synthesizer.id)) throw new Error(`${file}: duplicate synthesizer ID: ${synthesizer.id}`);
     synthesizers.set(synthesizer.id, synthesizer);
   }
   return synthesizers;

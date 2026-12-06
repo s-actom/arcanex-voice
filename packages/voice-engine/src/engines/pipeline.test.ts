@@ -1976,7 +1976,7 @@ describe("motor pipeline: as três falas do motor no idioma do agente (DESA-517)
   // O texto entregue à voz simulada: o `push` de cada fala, que é o que a voz lê.
   const pushed = (voice: ReturnType<typeof countedVoice>): string[] => voice.log.filter((line) => line.startsWith("push"));
 
-  for (const [language, spoken] of [["en-US", "en"], ["es-MX", "es"], ["pt-BR", "pt-BR"], ["fr-FR", "pt-BR"]] as const) {
+  for (const [language, spoken] of [["en-US", "en"], ["es-MX", "es"], ["pt-BR", "pt-BR"], ["fr-FR", "en"]] as const) {
     it(`${language}: a fala de falha e a de transferência ficam prontas em ${spoken}, e é ela que toca na queda`, async () => {
       brain = await startFakeBrain();
       for (const [transferOnFailure, table] of [[false, PIPELINE_FAILURE_SPEECH], [true, PIPELINE_TRANSFER_SPEECH]] as const) {

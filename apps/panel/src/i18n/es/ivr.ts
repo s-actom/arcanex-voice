@@ -1,4 +1,4 @@
-import type { IvrDictionary } from "../pt-BR/ivr";
+import type { IvrDictionary } from "../en/ivr";
 
 const ivr: IvrDictionary = {
   title: "Menús por teclas",

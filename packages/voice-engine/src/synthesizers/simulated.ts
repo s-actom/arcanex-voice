@@ -15,7 +15,7 @@ const TONE_HZ = 300;
 const AMPLITUDE = 3000;
 const MODEL = "simulated";
 
-const PRICING: SynthesizerPricing = { centsPerThousandCharacters: 0, checkedOn: "2026-11-17", source: "voz simulada: não chama provedor, não tem custo" };
+const PRICING: SynthesizerPricing = { centsPerThousandCharacters: 0, checkedOn: "2026-11-17", source: "simulated voice: no provider calls or charges" };
 
 /** O tom de `characters` caracteres, em PCM16 mono 8 kHz little-endian. */
 export function toneFor(characters: number): Buffer {
@@ -89,7 +89,7 @@ class SimulatedSpeech implements Speech {
 export function createSimulatedSynthesizer(schedule: Schedule = (task) => setImmediate(task)): SpeechSynthesizer {
   return {
     id: "simulated",
-    label: "Voz simulada",
+    label: "Simulated voice",
     provider: "none",
     processingLocation: { kind: "this-server" },
     defaultModel: MODEL,

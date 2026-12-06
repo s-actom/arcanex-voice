@@ -8,8 +8,8 @@ export type NotificationBody = string | { panel: string; whatsapp: string };
 /** Quantos títulos de pendência a linha de contexto do painel cita. A contagem é sempre a inteira. */
 export const CONTEXT_TITLES = 3;
 
-const times = (n: number): string => (n === 1 ? "1 vez" : `${n} vezes`);
-const openFollowUps = (n: number): string => (n === 1 ? "1 pendência aberta" : `${n} pendências abertas`);
+const times = (n: number): string => (n === 1 ? "once" : `${n} times`);
+const openFollowUps = (n: number): string => (n === 1 ? "1 open follow-up" : `${n} open follow-ups`);
 // O título é texto escrito pelo modelo: entra numa linha só, sem quebra que pareça outra parte do aviso.
 const oneLine = (text: string): string => text.replace(/\s+/g, " ").trim();
 
@@ -35,9 +35,9 @@ export function callerContextLine(history: CallerHistory | null, channel: "panel
   const open = history.openFollowUpCount - history.simulatedOpenFollowUpCount;
   if (called === 0 && open === 0) return null;
   const parts: string[] = [];
-  if (called > 0) parts.push(`Este número já ligou ${times(called)}`);
+  if (called > 0) parts.push(`This number has called ${times(called)}`);
   if (open > 0) {
-    const count = called > 0 ? openFollowUps(open) : `Este número tem ${openFollowUps(open)}`;
+    const count = called > 0 ? `Open follow-ups (${open} total)` : `This number has ${openFollowUps(open)}`;
     if (channel === "whatsapp") parts.push(count);
     else {
       // `callerHistory` traz as reais primeiro: os títulos citados nunca são de uma simulada.
@@ -46,10 +46,10 @@ export function callerContextLine(history: CallerHistory | null, channel: "panel
         .slice(0, CONTEXT_TITLES)
         .map((followUp) => oneLine(followUp.title));
       const more = open - titles.length;
-      parts.push(`${count}: ${titles.join("; ")}${more > 0 ? `; e mais ${more}` : ""}`);
+      parts.push(`${count}: ${titles.join(", ")}${more > 0 ? `, and ${more} more` : ""}`);
     }
   }
-  return `${parts.join("; ")}.`;
+  return `${parts.join(". ")}.`;
 }
 
 /**

@@ -1,7 +1,7 @@
 import { text } from "node:stream/consumers";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { accountExists, createDb, createMember, hashPassword, insertNewOrganization, loadConfig, recordFoundingOrganization, withSystem, type Db } from "@deskvoice/core";
+import { DEFAULT_SPOKEN_LANGUAGE, accountExists, createDb, createMember, hashPassword, insertNewOrganization, loadConfig, recordFoundingOrganization, withSystem, type Db } from "@deskvoice/core";
 import { loadTools } from "@deskvoice/tools";
 import { z } from "zod";
 import { cliArgs } from "./args";
@@ -9,24 +9,24 @@ import { cliArgs } from "./args";
 export const MIN_PASSWORD_LENGTH = 10;
 
 const inputSchema = z.object({
-  email: z.email("e-mail inválido"),
-  name: z.string().trim().min(1, "informe o nome"),
-  organization: z.string().trim().min(1, "informe o nome da organização"),
-  password: z.string().min(MIN_PASSWORD_LENGTH, `a senha precisa ter pelo menos ${MIN_PASSWORD_LENGTH} caracteres`),
+  email: z.email("Invalid email address"),
+  name: z.string().trim().min(1, "Enter a name"),
+  organization: z.string().trim().min(1, "Enter the organization name"),
+  password: z.string().min(MIN_PASSWORD_LENGTH, `The password must be at least ${MIN_PASSWORD_LENGTH} characters long`),
 });
 
 export type OwnerInput = z.input<typeof inputSchema>;
 export type CreateOwnerResult = { created: true; organizationId: string; userId: string; agentId: string } | { created: false; reason: "email_exists" };
 
 const EXAMPLE_AGENT = {
-  name: "Recepção",
-  roleLabel: "Recepcionista",
-  greeting: "Olá! Aqui é a recepção. Como posso ajudar você hoje?",
+  name: "Reception",
+  roleLabel: "Receptionist",
+  greeting: "Hello, this is reception. How can I help you today?",
   instructions: [
-    "Você é a recepcionista virtual desta empresa e atende ligações em português do Brasil.",
-    "Fale de forma calma, cordial e direta, com frases curtas, como numa conversa por telefone.",
-    "Descubra o que a pessoa precisa. Se souber responder, responda. Se não souber, não invente: anote o recado e avise a equipe.",
-    "Se a pessoa pedir para falar com alguém, transfira a ligação. Antes de encerrar, pergunte se pode ajudar em mais alguma coisa.",
+    "You are this company’s virtual receptionist. Answer calls in English.",
+    "Use short sentences and speak in a calm, friendly, direct tone.",
+    "Find out what the caller needs. Answer if you know. If you are unsure, take a message and notify the team.",
+    "If the caller asks to speak to someone, transfer the call. Before ending the call, ask if they need anything else.",
   ].join("\n"),
 };
 
@@ -61,15 +61,15 @@ export async function createOwner(db: Db, input: OwnerInput, now: Date = new Dat
     // A conta e o vínculo de dono, pela função que grava os dois juntos.
     const member = await createMember(q, { organizationId, email, name, passwordHash, role: "owner" });
     // Entre a conferência acima e aqui outra execução criou a conta: lançar desfaz a organização.
-    if (!member) throw new Error(`já existe uma conta com o e-mail ${email}`);
+    if (!member) throw new Error(`An account already uses the email address ${email}`);
     const userId = member.userId;
     // Numa instalação nova a migration não achou organização: a primeira criada aqui é a fundadora, e
     // o dono dela administra a instalação (seção 3.2 do desenho do R8). Se a fundadora já existe,
     // nada muda: uma organização nova não dá papel na instalação a ninguém.
     await recordFoundingOrganization(q, organizationId);
     const agentId = await insert(
-      "insert into agents (organization_id, name, role_label, instructions, greeting, engine, language, tools) values ($1, $2, $3, $4, $5, 'simulated', 'pt-BR', $6) returning id",
-      [organizationId, EXAMPLE_AGENT.name, EXAMPLE_AGENT.roleLabel, EXAMPLE_AGENT.instructions, EXAMPLE_AGENT.greeting, tools],
+      "insert into agents (organization_id, name, role_label, instructions, greeting, engine, language, tools) values ($1, $2, $3, $4, $5, 'simulated', $6, $7) returning id",
+      [organizationId, EXAMPLE_AGENT.name, EXAMPLE_AGENT.roleLabel, EXAMPLE_AGENT.instructions, EXAMPLE_AGENT.greeting, DEFAULT_SPOKEN_LANGUAGE, tools],
     );
     return { created: true as const, organizationId, userId, agentId };
   });
@@ -81,7 +81,7 @@ async function main(): Promise<void> {
     options: { email: { type: "string" }, name: { type: "string" }, organization: { type: "string" }, "password-stdin": { type: "boolean" } },
   });
   if (!values.email || !values.name || !values.organization || !values["password-stdin"]) {
-    throw new Error('uso: create-owner --email <e-mail> --name "<nome>" --organization "<empresa>" --password-stdin  (a senha vem pela entrada padrão, nunca por argumento)');
+    throw new Error('Usage: create-owner --email <email> --name "<name>" --organization "<organization>" --password-stdin (the password is read from standard input)');
   }
   const password = (await text(process.stdin)).replace(/\r?\n$/, "");
 
@@ -91,8 +91,8 @@ async function main(): Promise<void> {
     const result = await createOwner(db, { email: values.email, name: values.name, organization: values.organization, password });
     process.stdout.write(
       result.created
-        ? `Organização "${values.organization}" criada, com ${values.email} como dono e o agente de exemplo "${EXAMPLE_AGENT.name}".\n`
-        : `Já existe uma conta com o e-mail ${values.email}. Nada foi criado nem alterado.\n`,
+        ? `Created organization "${values.organization}" with ${values.email} as its owner and "${EXAMPLE_AGENT.name}" as its example agent.\n`
+        : `An account already uses the email address ${values.email}. No changes were made.\n`,
     );
   } finally {
     await db.close();

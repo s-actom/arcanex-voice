@@ -1,4 +1,4 @@
-// dono: @DeskLabs-OpenSource/maintainers
+// dono: @s-actom
 // motivo: o endereço das imagens estava escrito no workflow de publicação, no kit e no Compose, e
 //   o formato da versão divergia (X.Y.Z no CI, vX.Y.Z no atualizador): a atualização nunca achava
 //   a imagem e construía na VPS. A instalação também gravava o canal `stable` em vez do número.

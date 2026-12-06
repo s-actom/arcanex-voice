@@ -1,32 +1,38 @@
-# Uso pelo dono
+# Upstream owner testing record
 
-> Registro criado em 2026-11-11 pela auditoria de conformidade, a partir do que o dono informou.
-> Atualizado em 2026-11-13 com o uso de 12 e 13/11, escrito pela sessão que acompanhou o dono e
-> mediu cada caso. Atualizado em 2026-11-28 com as ligações pelo WhatsApp de 26 e 28/11, lidas
-> pelo canal (`channel = 'whatsapp'`) na instalação de prova. Horários em UTC.
+The compliance review opened this record on November 11, 2026, from operator reports. The
+maintenance session added the November 12 and 13 measurements on November 13. The November 28
+update lists the November 26 and 28 WhatsApp calls filtered by `channel = 'whatsapp'`. Times are
+UTC. This record describes DeskVoice before the Arcanex Voice rebrand.
 
-## O que aconteceu
+<a name="o-que-aconteceu"></a>
 
-| Data | O que o dono tentou | Onde travou | Situação hoje |
-|---|---|---|---|
-| 2026-11-11 | Entrar no painel | Não achou como criar uma conta | Entregue no PR #5 (equipe, convite por link e troca de senha) |
-| 2026-11-11 | Incluir a equipe | Não achou como gerir a equipe | Entregue no PR #5 |
-| 2026-11-11 | Ouvir o agente sem ter linha telefônica | Não havia jeito de conversar com o agente pelo painel | Entregue no PR #4. Provado num navegador pelo dono em 2026-11-13 (linha abaixo) |
-| 2026-11-12 | Conectar um número de WhatsApp por QR Code no DeskVoice da VPS de teste | Sem domínio, a tela não fica aberta para fora: precisou de um túnel SSH até o painel | Conectou às 11:35. O acesso sem domínio é a decisão 0011 |
-| 2026-11-12 | Manter o WhatsApp por QR conectado | A conexão caiu sozinha às 12:18, 43 minutos depois de parear | Investigado em 13/11. O WhatsApp removeu o aparelho (`stream:error` código 401, `conflict type="device_removed"`, no log do WAHA). O WAHA não tinha reiniciado, e diante desse conflito ele mesmo decide não reconectar ("do not reconnect the session"). O painel registrou o aviso de desconexão. Às 12:12:50, cinco minutos antes, o WAHA recebeu a lista de aparelhos do número ("got my own devices"); o log não diz se ela mudou. Não se sabe se a remoção partiu do celular ou do WhatsApp, e a pergunta ao dono está aberta |
-| 2026-11-12 | Configurações | A página empilhava 13 blocos, e o dono disse que estava ficando horrível | Entregue nos PRs #117 (sete seções, cada uma com endereço próprio) e #118 (frases que localizavam blocos "nesta página") |
-| 2026-11-13 | Parear o número dedicado na ligação pelo WhatsApp, pela tela | Abriu a página do ensaio do WaCalls (já removida) em vez do painel, e achou que tinha caído. Uma tentativa às 23:24 de 12/11 não pareou | Pareado às 02:17 pelo painel, no bloco "Ligação pelo WhatsApp" da página única de Configurações (a divisão em seções do #117 entrou às 04:13), na VPS exclusiva do DeskVoice |
-| 2026-11-13 | Falar com o agente pelo navegador, com motor real | — | Chamada de 179 s às 02:21. O agente tentou transferir (não havia número de transferência, e disse isso) e avisou a equipe duas vezes. É a primeira prova num navegador de verdade |
-| 2026-11-13 | Ligar para o número pelo WhatsApp e falar com o agente | Primeiro relato: a resposta do agente não chegava ao celular, embora estivesse na gravação e no histórico. Depois o dono corrigiu: chegava, mas mais devagar que pelo navegador | Medido nas gravações: entre o fim da fala de quem liga e o começo da resposta, 0,2 a 1,8 s pelo navegador e 4 a 5 s pelo WhatsApp. A gravação mostra que, nas pausas, nenhum áudio de quem liga chegou ao DeskVoice: o lado de quem liga fica em zero exato, que é como a gravação preenche o tempo sem áudio recebido (`apps/voice/src/recording.ts`, `append`), enquanto pelo navegador as pausas têm o ruído do microfone. Sem áudio, o detector de turno do motor não vê o fim da fala. A explicação provável é que o celular para de mandar áudio no silêncio (transmissão descontínua); isso não foi medido no WaCalls, e a ligação de prova confirma ou não. Consertado no #136 (ramo `feat/ligacao-whatsapp-fatia-2`, commit `3bf508f`, teste com sabotagem) e instalado na VPS exclusiva. A ligação de prova do dono depois do conserto foi em 2026-11-15 às 12:08, pelo WhatsApp, com o agente Helena: 161 s, encerrada por quem ligou. Depois dela, o dono deu o sim para a 0.11.0. A demora entre fala e resposta não foi medida na gravação dessa ligação |
-| 2026-11-26 | Ligar pelo WhatsApp e falar com o agente (ligação real de 1 min 23 s, às 17:35 UTC, na 0.49.0: a instalação foi da 0.48.0 para a 0.49.0 às 16:35 UTC e para a 0.50.0 às 20:05 UTC, pelos manifestos de backup) | Depois de o agente responder, a guarda contra o silêncio disse "Desculpe, a linha está com bastante barulho. Pode repetir, por favor?" (`guardTurns: 1` no `turn_latency`). O provedor já preparava a resposta quando o prazo da guarda venceu | Consertado no #606, que saiu na 0.50.0: com o OpenAI Realtime, a guarda espera mais 4 s quando a resposta já está a caminho |
-| 2026-11-28 | Ligar pelo WhatsApp e falar com o agente, na 0.55.1 (ligação real de 53 s, às 20:18 UTC) | O primeiro trecho de quem ligou chegou como "Isso aí.", e o agente pediu, com palavras dele, para repetir ("Desculpa, cortou um pouquinho aqui. Você pode repetir, por favor?"). Não é a frase fixa da guarda | Quatro respostas do agente, metade em até 838 ms e a mais lenta em 1112 ms (`turn_latency`). `guardTurns: 0`, sem o pedido de repetir do sistema. O agente se apresentou como assistente virtual quando perguntado. Gravação salva, resumo e análise feitos, 12 centavos de dólar na ligação. Quem ligou desligou com o agente falando. O "Você ainda está aí?" e o encerramento pelo agente não foram exercitados |
+## Observations
 
-## O que não está registrado
+| Date | Operator action | Issue or observation | Recorded result |
+| --- | --- | --- | --- |
+| November 11 | Sign in and add team members | The operator could not create an account or manage the team. | PR #5 added team management, invitation links, and password changes. |
+| November 11 | Hear the voice agent before setting up a phone line | There was no dashboard conversation path. | PR #4 added the path. The operator verified it in a browser on November 13. |
+| November 12 | Pair a WhatsApp number by QR code | The dashboard was accessible only through a tunnel because the installation had no domain. | The number connected at 11:35. See decision 0011 for domainless access. |
+| November 12 | Keep the QR session connected | The session dropped at 12:18, 43 minutes after pairing. | The November 13 investigation found WAHA's `stream:error` 401 and `conflict type="device_removed"`. WAHA had not restarted and logged "do not reconnect the session". The dashboard displayed a disconnection notice. At 12:12:50 WAHA logged "got my own devices"; the log did not show whether the device list changed. The source of the removal was unresolved. |
+| November 12 | Open Settings | The page stacked 13 sections and was difficult to use. | PR #117 introduced seven separate sections and #118 updated location references. |
+| November 13 | Pair a dedicated WhatsApp calling number | The operator first opened the separate WaCalls test page. Attempting to pair at 23:24 on November 12 had failed. | Pairing succeeded at 02:17 from the dashboard. The Settings reorganization deployed at 04:13. |
+| November 13 | Talk to a real voice engine in a browser | — | The 02:21 call ran for 179 seconds. The agent reported that it had no transfer number and notified the team twice. This was the first verified call from a browser. |
+| November 13 | Call the agent from WhatsApp | The operator first reported missing audio, then clarified that replies arrived more slowly than in the browser. | Recordings showed 0.2–1.8 seconds from caller speech ending to the browser reply and 4–5 seconds through WhatsApp. During pauses, no caller audio reached DeskVoice; the recording filled the missing interval with zero samples. The browser recorded microphone noise during pauses. Discontinuous transmission from the phone was a hypothesis, with no WaCalls measurement. PR #136 fixed the issue in `3bf508f` and the fix was installed on the dedicated VPS. The operator called at 12:08 on November 15 with agent Helena. The call lasted 161 seconds and ended at the caller. The operator then approved 0.11.0. The latency of that recording was not measured. |
+| November 26 | Call through WhatsApp on 0.49.0 | At 17:35, during a 1m 23s call, the silence guard said "Desculpe, a linha está com bastante barulho. Pode repetir, por favor?" with `guardTurns: 1`. The provider was generating its response when the guard expired. Backup manifests show the installation upgraded to 0.49.0 at 16:35 and to 0.50.0 at 20:05. | PR #606, shipped in 0.50.0, added a four-second wait for OpenAI Realtime when a response was already on its way. |
+| November 28 | Call through WhatsApp on 0.55.1 | In a 53-second call at 20:18, the first caller fragment arrived as "Isso aí." and the agent itself asked "Desculpa, cortou um pouquinho aqui. Você pode repetir, por favor?". | The agent gave four replies. Half began within 838 ms and the slowest in 1112 ms. `guardTurns` was zero. The agent identified itself as virtual when asked. Recording, summary, and analysis were saved. The call cost USD 0.12. The caller hung up while the agent was speaking. The "Você ainda está aí?" prompt and an agent-initiated hang-up were not exercised. |
 
-O dono não percorreu, ou não há registro de que tenha percorrido: cadastrar a linha, responder
-uma aprovação e ver o custo. A chave de IA e o agente das chamadas de 13/11 foram configurados,
-mas não há registro de quem configurou.
+<a name="o-que-não-está-registrado"></a>
 
-## Itens de conformidade ligados a este registro
+## Missing observations
 
-8.6 (gestão de equipe pela tela), 6.1 e 6.9 (o que a autenticação não tem), 13.8.
+The record has no owner test for registering a line, answering an approval, or viewing costs.
+The AI key and agent for the November 13 calls were configured, but the operator who configured
+them was unrecorded.
+
+<a name="itens-de-conformidade-ligados-a-este-registro"></a>
+
+## Related review items
+
+8.6 covers dashboard team management, 6.1 and 6.9 cover authentication gaps, and 13.8 covers
+operator usage evidence.

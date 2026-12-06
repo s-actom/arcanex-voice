@@ -1,6 +1,4 @@
-import type { TimelineDictionary } from "../pt-BR/timeline";
-
-const timeline: TimelineDictionary = {
+const timeline = {
   back: "Calls",
   live: "Live",
   liveHint: "The timeline updates by itself while the call happens.",
@@ -34,7 +32,7 @@ const timeline: TimelineDictionary = {
       objections: { name: "Objections", adds: "Answered each objection with information, without ignoring or pressing. With no objection in the conversation, it counts as met.", takes: "Ignored the objection, insisted without answering, or pressed." },
       accuracy: { name: "Accuracy", adds: "Only stated what it knew, used the tool when there was one for it, and said when it did not know.", takes: "Made up information, promised what it cannot deliver, or did not use the available tool." },
       closing: { name: "Closing", adds: "Ended with a clear next step agreed with the person.", takes: "Ended without agreeing on anything, or left the person not knowing what happens next." },
-    },
+    } as Record<string, { name: string; adds: string; takes: string }>,
     temperatureTitle: "Caller temperature",
     temperatureSteps: { start: "Start", middle: "Middle", end: "End" },
     temperatures: { cold: "Cold", warm: "Warm", hot: "Hot", unknown: "No speech" },
@@ -113,7 +111,7 @@ const timeline: TimelineDictionary = {
     deliver_webhook: "Delivery to an external system",
     follow_up: "Follow-up task",
     expire_approval: "Expired request check",
-  },
+  } as Record<string, string>,
   events: {
     call_started: "The call came in",
     call_started_whatsapp: "The call came in through WhatsApp",
@@ -180,7 +178,7 @@ const timeline: TimelineDictionary = {
       turnsOne: "1 turn",
       turnsMany: "{count} turns",
       approximate: "Approximate measure: this engine does not report the end of speech, so the real wait is a little longer.",
-      /** O nome do motor como a tela de agentes mostra; o motor fora da lista aparece pelo id. */
+      /** Use the name shown on the agent screen, or the ID if the engine is missing. */
       engines: { "openai-realtime": "OpenAI Realtime", "gemini-live": "Gemini Live", simulated: "the simulated engine" } as Record<string, string>,
     },
     call_refused: "Call refused",
@@ -289,7 +287,7 @@ const timeline: TimelineDictionary = {
       brain_no_key: "The brain chosen to read calls has no key saved. Nothing was sent, not even to the voice engine. Save the key in Settings → Brains.",
       brain_unmeasured_without_ceiling: "The price of the chosen model ({model}) is not known, and the agent has no cost ceiling. Without a ceiling, an unmeasured cost would have no limit, so nothing was sent. Turn on the agent's cost ceiling or choose a model with a price.",
       spend_cap_reached: "The organization had reached its monthly spending cap, and nothing was sent to the provider. The installation administration can change the cap.",
-    },
+    } as Record<string, string>,
     outcome_not_classified_status: "Provider response: HTTP {status}",
     call_analyzed: "Call analyzed: score {score} out of 10",
     analysis_not_done: "Call not analyzed: {reason}",
@@ -315,7 +313,7 @@ const timeline: TimelineDictionary = {
       brain_no_key: "the chosen brain has no key saved",
       brain_unmeasured_without_ceiling: "the price of the chosen model ({model}) is not known, and the agent has no cost ceiling",
       spend_cap_reached: "the organization had reached its monthly spending cap, and nothing was sent to the provider",
-    },
+    } as Record<string, string>,
     analyst_read: {
       read: "The analyst read the conversation.",
       temperature: "Temperature {score} of 5 ({confidence}% confidence).",
@@ -505,8 +503,8 @@ const timeline: TimelineDictionary = {
     cost_ceiling: "The call reached the cost ceiling set on the agent.",
     engine_failed: "The voice engine failed.",
     script_finished: "The simulation script ended.",
-    shutdown: "DeskVoice was shut down or updated in the middle of the call.",
-    internal_error: "DeskVoice hit an internal error and ended the call.",
+    shutdown: "Arcanex Voice was shut down or updated in the middle of the call.",
+    internal_error: "Arcanex Voice hit an internal error and ended the call.",
     no_answer: "The call rang and nobody answered, or the caller gave up before it connected.",
     web_never_connected: "The browser call never connected.",
     whatsapp_answer_failed: "The agent could not answer the WhatsApp call, which kept ringing on the phone. Check the WhatsApp calls line in Health.",
@@ -529,3 +527,4 @@ const timeline: TimelineDictionary = {
 };
 
 export default timeline;
+export type TimelineDictionary = typeof timeline;

@@ -2,7 +2,7 @@
 // quem liga e o que se espera: as ferramentas, com os campos conferidos e a resposta escrita, e os
 // trechos de fala. O estado mora na página; aqui só se desenha e se avisa a mudança.
 import { fill } from "../../../../../i18n/locales";
-import type { AgentTestsDictionary } from "../../../../../i18n/pt-BR/agent-tests";
+import type { AgentTestsDictionary } from "../../../../../i18n/en/agent-tests";
 import { Button, Field, Notice, Panel, Select, Switch, TextArea, TextInput } from "../../../../../ui/kit";
 import { ARG_KINDS, MAX_TURNS, blankArg, blankTool, blankTurn, type ArgDraft, type ArgKind, type DraftProblem, type TestDraft, type ToolDraft, type TurnDraft } from "./form";
 

@@ -1,41 +1,13 @@
 name: publish-image
 
-# Em tag `vX.Y.Z`: constrói e publica as três imagens (panel, voice, routines) para `linux/amd64`
-# e `linux/arm64`, com a etiqueta `X.Y.Z` (sem `v`), que é o mesmo número que a instalação grava.
-#
-# O endereço das imagens e a conversão entre a tag do git e a etiqueta da imagem NÃO estão
-# escritos aqui: vêm de deploy/images.env e de install/_common.sh (`image_ref`, `version_of_tag`),
-# os mesmos que o instalador e o atualizador usam. O que este workflow publica e o que a VPS pede
-# saem do mesmo lugar.
-#
-# Duas arquiteturas desde a decisão 0017, que revisa a 0013: um job por arquitetura, o arm64 num
-# runner ARM nativo do GitHub (`ubuntu-24.04-arm`, sem custo em repositório público) e não por
-# emulação. As duas rodam em paralelo, cada uma com o seu teto: o amd64 não espera a construção do
-# arm64, e uma arquitetura que falha não derruba a outra.
-#
-# Cada job publica por resumo (`push-by-digest`), num artefato próprio: as duas arquiteturas
-# escrevem a mesma etiqueta, e etiqueta é um ponteiro só — quem chegasse por último apagaria o
-# índice do outro. O job `merge` lê os dois resumos e monta o índice de cada imagem com
-# `docker buildx imagetools create`. Por isso a etiqueta `X.Y.Z` nasce com as duas arquiteturas ou
-# não nasce: versão que sai numa arquitetura só quebra a instalação em ARM no meio da lista de
-# versões, que é o que a 0013 já recusava. O `verify-public` confere as duas antes da release.
-#
-# Não há canal `stable`: a instalação descobre a versão pelas tags do repositório e grava o número.
-# Etiqueta móvel sem leitor acaba usada por alguém.
-#
-# A release do GitHub é publicada aqui, no último job, depois que as três imagens baixam sem
-# credencial e têm as duas arquiteturas: "release publicada" significa "instalável".
-#
-# `workflow_dispatch` existe para o release.yml disparar este workflow na tag que ele acabou de
-# criar (tag empurrada pelo GITHUB_TOKEN não aciona `on: push`). Disparado fora de uma tag, recusa,
-# salvo em ensaio.
-#
-# Ensaio (`ensaio: true`, disparado à mão em qualquer ramo): roda a publicação inteira sem publicar
-# versão. Constrói e envia por resumo, sem etiqueta, para os três repositórios de verdade, nas duas
-# arquiteturas; o `merge` monta os índices com `--dry-run`, que falha se um resumo não está no
-# repositório da sua imagem; o `verify-public` pergunta por cada repositório@resumo sem credencial.
-# Nenhuma etiqueta nasce e a release não roda. Nasceu do corte da 0.12.0, em que este workflow rodou
-# de verdade pela primeira vez já numa tag, e a tag ficou sem imagens.
+# On vX.Y.Z each native architecture runner builds the release images for linux/amd64 or
+# linux/arm64. The build jobs push digests and leave version tags to merge, which creates
+# a two-architecture index for each image. The installer resolves the same names through
+# deploy/images.env and the helpers in install/_common.sh. Verify public availability before
+# creating the GitHub release. Keep version tags immutable.
+# release.yml dispatches this workflow explicitly because a tag pushed with GITHUB_TOKEN
+# does not trigger the push event. Rehearsal (ensaio=true) builds and uploads the individual
+# digests, builds the index in dry-run mode, and verifies anonymous access without tagging.
 
 on:
   push:
@@ -43,7 +15,7 @@ on:
   workflow_dispatch:
     inputs:
       ensaio:
-        description: "Ensaio: constrói e confere sem etiquetar nem publicar a release"
+        description: "Rehearsal: build and verify without tagging or publishing the release"
         type: boolean
         default: false
 
@@ -68,30 +40,29 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - name: Há o que publicar?
+      - name: Check whether there is a release to publish
         id: probe
         env:
           ENSAIO: ${{ github.event_name == 'workflow_dispatch' && inputs.ensaio == true }}
         run: |
           source install/_common.sh
           if [ "${ENSAIO}" = true ]; then
-            # Ensaio: nenhuma etiqueta nasce, então a versão só dá nome ao que se constrói.
+            # Use a placeholder version during rehearsal. No version tag is created.
             { echo "ensaio=true"; echo "version=0.0.0-ensaio"; echo "dockerfile=true"; } >> "${GITHUB_OUTPUT}"
-            echo "ENSAIO em ${GITHUB_REF} (${GITHUB_SHA}): constrói e confere, sem etiquetar nem publicar." | tee -a "${GITHUB_STEP_SUMMARY}"
+            echo "Rehearsal for ${GITHUB_REF} (${GITHUB_SHA}): builds and verifies without tagging or publishing." | tee -a "${GITHUB_STEP_SUMMARY}"
             exit 0
           fi
           echo "ensaio=false" >> "${GITHUB_OUTPUT}"
-          # Versão só sai de commit que está na main. Não há regra de tags no repositório, então
-          # qualquer pessoa com escrita consegue empurrar uma tag de qualquer commit: aqui ela não publica.
+          # Only publish commits reachable from main.
           git fetch --quiet origin main
           if ! git merge-base --is-ancestor "${GITHUB_SHA}" origin/main; then
-            echo "::error::A tag ${GITHUB_REF} aponta para um commit que não está na main. Nada foi publicado."
+            echo "::error::Tag ${GITHUB_REF} points to a commit outside main. Nothing was published."
             exit 1
           fi
           tag="${GITHUB_REF#refs/tags/}"
           version="$(version_of_tag "${tag}")"
           if [ "${tag}" = "${GITHUB_REF}" ] || [ "$(tag_of_version "${version}")" != "${tag}" ] || ! is_version "${version}"; then
-            echo "::error::Imagem só se publica a partir de uma tag vX.Y.Z (veio de ${GITHUB_REF})."
+            echo "::error::Publishing an image requires a vX.Y.Z tag (received ${GITHUB_REF})."
             exit 1
           fi
           echo "version=${version}" >> "${GITHUB_OUTPUT}"
@@ -99,18 +70,11 @@ jobs:
             echo "dockerfile=true" >> "${GITHUB_OUTPUT}"
           else
             echo "dockerfile=false" >> "${GITHUB_OUTPUT}"
-            echo "Publicação PULADA: esta tag ainda não tem Dockerfile na raiz." | tee -a "${GITHUB_STEP_SUMMARY}"
+            echo "Publication skipped because this tag has no root Dockerfile." | tee -a "${GITHUB_STEP_SUMMARY}"
           fi
 
-  # Uma matriz de duas linhas: a arquitetura e onde ela é construída. O `ubuntu-24.04-arm` é o
-  # runner ARM do GitHub, nativo e sem emulação; os rótulos `ubuntu-*-arm` não existem em
-  # repositório privado, e este é aberto.
-  #
-  # As três imagens saem no mesmo job e no mesmo construtor, uma depois da outra: voz e rotinas
-  # saem do mesmo estágio `base` (dependências instaladas, pacotes do núcleo) e, construídas em
-  # jobs separados, cada uma refaria esse estágio, com camadas de resumos diferentes — a VPS
-  # guardaria as duas cópias (cerca de 900 MB a mais na 0.3.0). Aqui o estágio sai uma vez por
-  # arquitetura e as duas imagens dividem as camadas. O `verify-public` confere isso nas duas.
+  # Use native architecture runners. Build voice and routines in the same runner so they share
+  # the dependencies in their base stage. verify-public compares layers separately for each platform.
   build:
     name: build (${{ matrix.arch }})
     needs: [probe]
@@ -121,8 +85,7 @@ jobs:
       contents: read
       packages: write
     strategy:
-      # A arquitetura que falha não derruba a construção da outra: o diagnóstico de cada uma fica
-      # inteiro no seu próprio log. Nenhuma das duas publica a etiqueta sozinha.
+      # Keep each architecture's diagnostics. A release always requires both digests.
       fail-fast: false
       matrix:
         include:
@@ -142,22 +105,36 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ github.token }}
-      - name: Nomes das imagens, pela mesma função que o instalador usa
+      - name: Verify the vendored WaCalls build on this architecture
+        env:
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          source install/_common.sh
+          ref="$(wacalls_image_ref)"
+          docker buildx build --platform "${PLATFORM}" --load --tag "${ref}" deploy/wacalls
+          docker run --rm --network none \
+            -e WACALLS_ADMIN_USER=smoke-test -e WACALLS_ADMIN_PASSWORD=not-a-production-password \
+            --entrypoint sh "${ref}" -eu -c '
+              wacalls -addr=127.0.0.1:8080 -db=/tmp/wacalls-test.db &
+              server=$!
+              trap "kill $server 2>/dev/null || true" EXIT
+              for attempt in 1 2 3 4 5; do
+                if wget -qO- http://127.0.0.1:8080/healthz >/dev/null; then exit 0; fi
+                sleep 1
+              done
+              exit 1'
+      - name: Resolve image names through the installer helper
         id: image
         env:
           VERSION: ${{ needs.probe.outputs.version }}
         run: |
           source install/_common.sh
-          # O `name=` do construtor é o repositório de CADA imagem, sem etiqueta: quem carrega a
-          # etiqueta é o `merge`, depois que os dois resumos existem. Um repositório só para as três
-          # (o do panel) mandava a voz e as rotinas para dentro de deskvoice-panel, e o `merge` não
-          # as achava no repositório delas (corte da 0.12.0, run 43723273704).
-          for process in ${APP_SERVICES}; do
+          # Use the repository for each image without the tag. Merge adds the version tag after both digests exist.
+          for process in ${APP_SERVICES} laya; do
             ref="$(image_ref "${process}" "${VERSION}")"
             echo "${process}_repo=${ref%:*}" >> "${GITHUB_OUTPUT}"
           done
-      # `push-by-digest`: cada arquitetura vai para o registro pelo resumo do seu manifesto, sem
-      # etiqueta. A etiqueta sai uma vez, no `merge`, com os dois resumos dentro do índice.
+      # Publish each platform's manifest by digest. Only merge creates the version tag.
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         id: voice
         with:
@@ -200,25 +177,36 @@ jobs:
             org.opencontainers.image.version=${{ needs.probe.outputs.version }}
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.licenses=MIT
-      - name: Resumos das três imagens, para o merge
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        id: laya
+        with:
+          context: ./deploy/laya
+          target: laya
+          platforms: ${{ matrix.platform }}
+          outputs: type=image,name=${{ steps.image.outputs.laya_repo }},push-by-digest=true,name-canonical=true,push=true
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.version=${{ needs.probe.outputs.version }}
+            org.opencontainers.image.revision=${{ github.sha }}
+      - name: Collect image digests for merging
         env:
           VOICE: ${{ steps.voice.outputs.digest }}
           ROUTINES: ${{ steps.routines.outputs.digest }}
           PANEL: ${{ steps.panel.outputs.digest }}
-          # A arquitetura vai por variável de shell: escrita no script com a sintaxe de expressão
-          # do workflow, sem as chaves duplas, o bash para com "bad substitution" (corte da 0.12.0).
+          LAYA: ${{ steps.laya.outputs.digest }}
+          # Pass the matrix architecture through the environment before using it in Bash.
           ARCH: ${{ matrix.arch }}
         run: |
           mkdir -p "${RUNNER_TEMP}/digests"
-          for pair in "voice:${VOICE}" "routines:${ROUTINES}" "panel:${PANEL}"; do
+          for pair in "voice:${VOICE}" "routines:${ROUTINES}" "panel:${PANEL}" "laya:${LAYA}"; do
             process="${pair%%:*}"; digest="${pair#*:}"
             case "${digest}" in
               sha256:?*) ;;
-              *) echo "::error::O construtor não devolveu o resumo da imagem ${process} (${ARCH})." ; exit 1 ;;
+              *) echo "::error::The builder did not return a digest for ${process} (${ARCH})." ; exit 1 ;;
             esac
             printf '%s\n' "${digest}" > "${RUNNER_TEMP}/digests/${process}"
           done
-          printf 'Resumos (%s):\n' "${ARCH}" >> "${GITHUB_STEP_SUMMARY}"
+          printf 'Digests (%s):\n' "${ARCH}" >> "${GITHUB_STEP_SUMMARY}"
           cat "${RUNNER_TEMP}/digests/"* | tee -a "${GITHUB_STEP_SUMMARY}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -227,8 +215,7 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
-  # A junção: um índice por imagem, com os dois resumos. Sem este passo a arquitetura que
-  # chegasse por último sobrescreveria a etiqueta da outra, e não haveria índice nenhum.
+  # Build a single index for both platforms so parallel builds cannot overwrite each other's tag.
   merge:
     name: merge
     needs: [probe, build]
@@ -252,36 +239,33 @@ jobs:
         with:
           pattern: digests-*
           path: ${{ runner.temp }}/digests
-      - name: Juntar os dois resumos no índice de cada imagem
+      - name: Merge both architecture digests into each image index
         env:
           VERSION: ${{ needs.probe.outputs.version }}
           ENSAIO: ${{ needs.probe.outputs.ensaio }}
         run: |
           source install/_common.sh
           set -eo pipefail
-          for process in ${APP_SERVICES}; do
+          for process in ${APP_SERVICES} laya; do
             ref="$(image_ref "${process}" "${VERSION}")"
             repo="${ref%:*}"
             digests=()
             for arch in amd64 arm64; do
               file="${RUNNER_TEMP}/digests/digests-${arch}/${process}"
               if [ ! -s "${file}" ]; then
-                echo "::error::Falta o resumo de ${arch} para deskvoice-${process}: a versão não sai com uma arquitetura só, então nada foi etiquetado."
+                echo "::error::The ${arch} digest is missing for deskvoice-${process}. Both architectures are required, so nothing was tagged."
                 exit 1
               fi
               digests+=("${repo}@$(cat "${file}")")
             done
-            # Em ensaio, `--dry-run` monta o índice sem enviar: ele busca cada resumo no repositório
-            # citado e falha se não o acha, que é o par repositório↔resumo que se quer provar.
+            # The rehearsal verifies that each digest exists in the expected repository without creating a tag.
             dry_run=()
             if [ "${ENSAIO}" = true ]; then dry_run=(--dry-run); fi
             docker buildx imagetools create "${dry_run[@]}" --tag "${ref}" "${digests[@]}"
-            echo "ok${dry_run:+ (ensaio)}: ${ref} (amd64 ${digests[0]#*@}, arm64 ${digests[1]#*@})" | tee -a "${GITHUB_STEP_SUMMARY}"
+            echo "ok${dry_run:+ (rehearsal)}: ${ref} (amd64 ${digests[0]#*@}, arm64 ${digests[1]#*@})" | tee -a "${GITHUB_STEP_SUMMARY}"
           done
 
-  # Publicar não basta: a VPS de quem instala baixa sem credencial. Um pacote novo no registro
-  # nasce privado, e aí toda instalação para com "não consegui baixar as imagens". Este job não
-  # entra no registro: pergunta pelas imagens como a VPS pergunta, e diz o conserto se não as vê.
+  # Verify anonymous registry access as a fresh VPS would use it. New packages may need to be made public.
   verify-public:
     name: verify-public
     needs: [probe, merge]
@@ -294,21 +278,20 @@ jobs:
         with:
           persist-credentials: false
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      # Ensaio: não há etiqueta para perguntar. Pergunta por cada repositório@resumo que os builds
-      # enviaram, sem credencial, como a VPS perguntaria, e confere a arquitetura de cada um.
+      # In rehearsal, verify per-architecture digests because there is no version tag.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: needs.probe.outputs.ensaio == 'true'
         with:
           pattern: digests-*
           path: ${{ runner.temp }}/digests
-      - name: Ensaio, cada resumo baixa sem credencial do repositório da sua imagem?
+      - name: Verify public digest pulls in the rehearsal
         if: needs.probe.outputs.ensaio == 'true'
         env:
           VERSION: ${{ needs.probe.outputs.version }}
         run: |
           source install/_common.sh
           missing=0
-          for process in ${APP_SERVICES}; do
+          for process in ${APP_SERVICES} laya; do
             ref="$(image_ref "${process}" "${VERSION}")"
             repo="${ref%:*}"
             for arch in amd64 arm64; do
@@ -316,68 +299,74 @@ jobs:
               found="$(docker buildx imagetools inspect --raw "${repo}@${digest}" 2>/dev/null \
                 | jq -r 'if .manifests then (.manifests[] | select(.platform.architecture != "unknown") | .platform.architecture) else empty end' \
                 | sort -u | tr '\n' ' ')" || found=""
-              if [ -z "${found}" ] && docker buildx imagetools inspect "${repo}@${digest}" >/dev/null 2>&1; then found="(manifesto único)"; fi
+              if [ -z "${found}" ] && docker buildx imagetools inspect "${repo}@${digest}" >/dev/null 2>&1; then found="(single manifest)"; fi
               case " ${found} " in
-                *" ${arch} "*|*"(manifesto único)"*) echo "ok: ${repo}@${digest} (${arch}: ${found})" | tee -a "${GITHUB_STEP_SUMMARY}" ;;
-                *) missing=1; echo "::error::${repo}@${digest} (${arch}) não baixa sem credencial do repositório de ${process}, ou não é ${arch} (veio: ${found:-nada})." ;;
+                *" ${arch} "*|*"(single manifest)"*) echo "ok: ${repo}@${digest} (${arch}: ${found})" | tee -a "${GITHUB_STEP_SUMMARY}" ;;
+                *) missing=1; echo "::error::${repo}@${digest} (${arch}) could not be pulled without credentials from the ${process} repository or has the wrong architecture (found: ${found:-none})." ;;
               esac
             done
           done
           exit "${missing}"
-      - name: As três imagens baixam sem credencial?
+      - name: Verify all release images are public
         if: needs.probe.outputs.ensaio != 'true'
         env:
           VERSION: ${{ needs.probe.outputs.version }}
         run: |
           source install/_common.sh
           missing=0
-          for process in ${APP_SERVICES}; do
+          for process in ${APP_SERVICES} laya; do
             ref="$(image_ref "${process}" "${VERSION}")"
             if docker buildx imagetools inspect "${ref}" >/dev/null 2>&1; then
               echo "ok: ${ref}" | tee -a "${GITHUB_STEP_SUMMARY}"
             else
               missing=1
-              echo "::error::${ref} foi publicada, mas não baixa sem credencial. Abra o pacote deskvoice-${process} na organização (Packages), em Package settings mude a visibilidade para Public, e reexecute só este job."
+              echo "::error::${ref} was published but cannot be pulled without credentials. Open deskvoice-${process} under the repository owner's Packages, set visibility to Public in Package settings, and rerun this job."
             fi
           done
           exit "${missing}"
-      # O índice multiarquitetura não tem `rootfs`: as arquiteturas se conferem nos filhos. É esta
-      # lista que a instalação em ARM consulta ao puxar, então ela tem de estar aqui.
-      - name: Cada imagem tem as duas arquiteturas?
+      # Read platform metadata from the index's manifest entries.
+      - name: Verify both architectures in each image
         if: needs.probe.outputs.ensaio != 'true'
         env:
           VERSION: ${{ needs.probe.outputs.version }}
         run: |
           source install/_common.sh
           missing=0
-          for process in ${APP_SERVICES}; do
+          for process in ${APP_SERVICES} laya; do
             ref="$(image_ref "${process}" "${VERSION}")"
             found="$(docker buildx imagetools inspect --raw "${ref}" \
               | jq -r '.manifests[] | select(.platform.architecture != "unknown") | "\(.platform.os)/\(.platform.architecture)"' \
               | sort -u | tr '\n' ' ')"
-            echo "${process}: ${found:-nenhuma arquitetura}" | tee -a "${GITHUB_STEP_SUMMARY}"
+            echo "${process}: ${found:-no architecture}" | tee -a "${GITHUB_STEP_SUMMARY}"
             for want in linux/amd64 linux/arm64; do
               case " ${found} " in
                 *" ${want} "*) ;;
-                *) missing=1; echo "::error::${ref} não tem a arquitetura ${want} (tem: ${found:-nenhuma})." ;;
+                *) missing=1; echo "::error::${ref} does not include architecture ${want} (found: ${found:-none})." ;;
               esac
             done
           done
           exit "${missing}"
-      # Aviso, e não erro: camada repetida custa disco, não quebra instalação, e não segura a
-      # versão. Voz e rotinas só diferem no último passo (`COPY apps/<processo>`); se diferem
-      # antes disso, o estágio `base` foi construído duas vezes. Vale por arquitetura: a base do
-      # arm64 é a do arm64.
-      - name: Voz e rotinas dividem as camadas da base?
+      - name: Pull Laya for both architectures without registry credentials
         if: needs.probe.outputs.ensaio != 'true'
-        # Se o formato do `imagetools inspect` mudar, este passo falha sozinho e não segura a versão.
+        env:
+          VERSION: ${{ needs.probe.outputs.version }}
+        run: |
+          source install/_common.sh
+          ref="$(image_ref laya "${VERSION}")"
+          docker pull --platform linux/amd64 "${ref}"
+          docker pull --platform linux/arm64 "${ref}"
+      # Warn if voice and routines do not share their base layers. Duplicate layers take disk space
+      # without preventing installation. Compare amd64 with amd64 and arm64 with arm64.
+      - name: Check that voice and routines share their base layers
+        if: needs.probe.outputs.ensaio != 'true'
+        # Layer diagnostics do not block release if the inspect output format changes.
         continue-on-error: true
         env:
           VERSION: ${{ needs.probe.outputs.version }}
         run: |
           source install/_common.sh
           repo_of() { local ref; ref="$(image_ref "$1" "${VERSION}")"; printf '%s' "${ref%:*}"; }
-          digest_of() { # digest_of <processo> <arquitetura>
+          digest_of() { # digest_of <service> <architecture>
             docker buildx imagetools inspect --raw "$(image_ref "$1" "${VERSION}")" \
               | jq -r --arg arch "$2" '.manifests[] | select(.platform.os == "linux" and .platform.architecture == $arch) | .digest' \
               | head -n 1
@@ -388,42 +377,41 @@ jobs:
             routines="$(layers "$(repo_of routines)" "$(digest_of routines "${arch}")")"
             read -r total shared < <(jq -rn --argjson a "${voice}" --argjson b "${routines}" \
               '[([$a, $b] | map(length) | max), ([range(0; [$a, $b] | map(length) | min)] | map(select($a[.] == $b[.])) | length)] | @tsv')
-            echo "Voz e rotinas (${arch}): ${shared} de ${total} camadas iguais." | tee -a "${GITHUB_STEP_SUMMARY}"
+            echo "Voice and routines (${arch}): ${shared} of ${total} shared layers." | tee -a "${GITHUB_STEP_SUMMARY}"
             if [ "${shared}" -lt "$((total - 1))" ]; then
-              echo "::warning::Voz e rotinas (${arch}) dividem só ${shared} de ${total} camadas: o estágio base foi construído mais de uma vez, e a VPS guarda as duas cópias."
+              echo "::warning::Voice and routines (${arch}) share only ${shared} of ${total} layers. The base stage was built more than once, so the VPS keeps both copies."
             fi
           done
 
-  # Só agora a versão aparece como release: as imagens existem, baixam sem credencial e têm as
-  # duas arquiteturas.
+  # Create the release only after public access and both architectures are verified.
   release:
     name: release
     needs: [probe, verify-public]
-    # Ensaio não publica release: nenhuma etiqueta nasceu.
+    # Rehearsal leaves tags and releases untouched.
     if: needs.probe.outputs.ensaio != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
-      contents: write # publica a release do GitHub
+      contents: write # Publish the GitHub release.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
-      - name: Publicar a release com as notas da versão
+      - name: Publish the release with its notes
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.probe.outputs.version }}
         run: |
           set -euo pipefail
           if gh release view "v${VERSION}" >/dev/null 2>&1; then
-            echo "A release v${VERSION} já existe: nada a publicar." | tee -a "${GITHUB_STEP_SUMMARY}"
+            echo "Release v${VERSION} already exists." | tee -a "${GITHUB_STEP_SUMMARY}"
             exit 0
           fi
           pnpm exec tsx scripts/release.ts notes "${VERSION}" > "${RUNNER_TEMP}/notes.md"
           title="v${VERSION}"
-          # "Exige ação do operador" é um campo à parte do número: aparece no título da release.
-          if grep -q '^### Requer atenção' "${RUNNER_TEMP}/notes.md"; then title="v${VERSION} (requer atenção)"; fi
+          # An action requirement is separate from the version number and appears in the release title.
+          if grep -Eq '^### (Action required|Requer atenção)[[:space:]]*$' "${RUNNER_TEMP}/notes.md"; then title="v${VERSION} (action required)"; fi
           prerelease=""
           case "${VERSION}" in *-*) prerelease="--prerelease" ;; esac
           # shellcheck disable=SC2086

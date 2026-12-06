@@ -51,7 +51,7 @@ export async function askApproval(ctx: ToolContext, request: ApprovalRequest): P
   // ferramenta vencer o pedido, ele não fica pendente para sempre no painel.
   await enqueueTask(ctx.q, { kind: "expire_approval", payload: { approvalId: approval.id }, callId: ctx.callId, runAt: expiresAt });
 
-  const { withheld } = await notifyHumans(ctx, `Aprovação pedida durante uma ligação: ${request.question}\n\n${request.context}`, { whatsapp: true });
+  const { withheld } = await notifyHumans(ctx, `Approval requested during a call: ${request.question}\n\n${request.context}`, { whatsapp: true });
   await recordEvent(
     ctx.q,
     ctx.callId,

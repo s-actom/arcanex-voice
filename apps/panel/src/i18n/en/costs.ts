@@ -1,6 +1,4 @@
-import type { CostsDictionary } from "../pt-BR/costs";
-
-const costs: CostsDictionary = {
+const costs = {
   title: "Costs",
   lead: "How much the agents spent with the voice providers.",
   period: "Period",
@@ -14,7 +12,7 @@ const costs: CostsDictionary = {
   calls: "Calls: {n}",
   analystLine: "Analyst · {model}",
   analystNote: "Live analyst requests, on each caller turn",
-  /** A linha de uma peça separada do motor, como as do pipeline (fatia 5c). `{piece}` é qual peça; `{label}`, o nome dela. */
+  /** A component cost separate from its engine. {piece} is the component type and {label} is its name. */
   pieceLine: "{piece} · {label}",
   pieces: { transcriber: "Transcription", brain: "Brain", synthesizer: "Voice" },
   pieceNote: "A piece apart from the engine (like those of the pipeline): the cost comes from its own usage (minutes heard, tokens or characters).",
@@ -35,3 +33,4 @@ const costs: CostsDictionary = {
 };
 
 export default costs;
+export type CostsDictionary = typeof costs;

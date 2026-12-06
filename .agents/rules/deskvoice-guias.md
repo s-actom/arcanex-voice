@@ -1,25 +1,24 @@
 ---
 trigger: always_on
-description: Guias do assistente do DeskVoice e quando usar cada um
+description: When to use each DeskVoice assistant guide
 ---
 
-Este repositório embute guias (skills em `.agents/skills/`) para situações recorrentes. Quando o pedido
-casar com uma linha da tabela, carregue a skill ANTES de agir: a pessoa pode não saber que ela existe.
+The repository ships guides in `.agents/skills/` for recurring tasks. Load the matching skill before acting.
 
-| Situação | Skill |
-|---|---|
-| Vai contribuir, corrigir um bug, abrir ou atualizar um PR, criar uma migration, resolver conflito com a main; ou o CI ficou vermelho e não se sabe de quem é a causa | `deskvoice-contribuir` |
-| Vai escrever ou revisar código aqui; "isso é permitido?", "por que essa regra existe?", "por que a cerca reprovou?" | `deskvoice-doutrina` |
-| Vai criar ou alterar uma ferramenta que o agente usa durante a chamada | `deskvoice-ferramenta` |
-| Vai adicionar ou alterar um motor de voz (provedor de IA de voz) | `deskvoice-motor-de-voz` |
-| Vai instalar numa VPS, ou a instalação falhou: painel não abre, tronco não registra, ligação muda | `deskvoice-instalar` |
-| Tem uma instalação rodando: configurar agente, linha e ligações de saída, ler a linha do tempo de uma chamada, custos, atualizar, backup, diagnóstico | `deskvoice-operar` |
-| Quer saber como está a operação de uma instalação: quantas ligações, desfecho, nota, custo, falhas, fila; pede relatório das ligações | `deskvoice-metricas` |
-| "As respostas da IA estão ruins": o agente fala demais, fala como robô, inventa, transfere tudo, não entende um nome; quer revisar as instruções ou o vocabulário de um agente | `deskvoice-agente-de-voz` |
-| Vai acrescentar ou alterar uma peça (ferramenta, motor, rotina, rota, tela, tabela, evento); "essa peça está viva?", "como preencho a lista do sistema vivo no PR?" | `deskvoice-sistema-vivo` |
+| Task | Skill |
+| --- | --- |
+| Contribute, fix a bug, prepare a pull request, add a migration, resolve a conflict with main, or diagnose a CI failure | `deskvoice-contribuir` |
+| Write or review code, check whether a pattern is allowed, or investigate a failed repository check | `deskvoice-doutrina` |
+| Add or change a tool the agent uses during a call | `deskvoice-ferramenta` |
+| Add or change a voice AI provider | `deskvoice-motor-de-voz` |
+| Install on a VPS, troubleshoot an unreachable dashboard, fix trunk registration, or diagnose silent calls | `deskvoice-instalar` |
+| Configure an agent, phone line, or outbound calls, review a timeline or costs, update, back up, or diagnose an installation | `deskvoice-operar` |
+| Report on call volume, outcomes, analysis scores, costs, failures, or queues | `deskvoice-metricas` |
+| Improve a voice agent's instructions, vocabulary, responses, or transfer decisions | `deskvoice-agente-de-voz` |
+| Add or change a component, or fill out the living system pull request checklist | `deskvoice-sistema-vivo` |
 
-Antes da primeira contribuição num clone, rode
-`bash .agents/skills/deskvoice-contribuir/scripts/who-am-i.sh`: se a resposta começar com `mantenedor`,
-a skill `deskvoice-contribuir` fica quieta, a menos que seja pedida por nome.
+Before contributing from a new checkout, run
+`bash .agents/skills/deskvoice-contribuir/scripts/who-am-i.sh`. If its response starts with
+`mantenedor`, load `deskvoice-contribuir` only when explicitly requested.
 
-A autoridade sobre como escrever código neste repositório é o `AGENTS.md` da raiz.
+Follow the root `AGENTS.md` for repository conventions.

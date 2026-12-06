@@ -10,7 +10,7 @@ export interface Pcm {
 
 /** Lê um WAV PCM de 16 bits (mono ou estéreo). Qualquer outro formato é recusado com o motivo. */
 export function readWav(buffer: Buffer): Pcm {
-  if (buffer.toString("ascii", 0, 4) !== "RIFF" || buffer.toString("ascii", 8, 12) !== "WAVE") throw new Error("não é um WAV (falta RIFF/WAVE)");
+  if (buffer.toString("ascii", 0, 4) !== "RIFF" || buffer.toString("ascii", 8, 12) !== "WAVE") throw new Error("Invalid WAV file: missing the RIFF or WAVE header.");
   let offset = 12;
   let format: { channels: number; sampleRate: number; bits: number; code: number } | undefined;
   while (offset + 8 <= buffer.length) {
@@ -21,7 +21,7 @@ export function readWav(buffer: Buffer): Pcm {
       format = { code: buffer.readUInt16LE(body), channels: buffer.readUInt16LE(body + 2), sampleRate: buffer.readUInt32LE(body + 4), bits: buffer.readUInt16LE(body + 14) };
     } else if (id === "data") {
       if (!format) throw new Error("WAV sem bloco fmt antes do data");
-      if (format.code !== 1 || format.bits !== 16) throw new Error(`WAV precisa ser PCM de 16 bits (veio código ${format.code}, ${format.bits} bits)`);
+      if (format.code !== 1 || format.bits !== 16) throw new Error(`WAV audio must use 16-bit PCM (received format code ${format.code}, ${format.bits} bits).`);
       const frames = Math.floor(Math.min(size, buffer.length - body) / (2 * format.channels));
       const samples = new Int16Array(frames);
       for (let i = 0; i < frames; i += 1) {

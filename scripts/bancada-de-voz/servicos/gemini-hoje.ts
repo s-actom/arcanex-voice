@@ -10,12 +10,12 @@ import { servicoDoMotor, type MotorDeHoje } from "./_motor-de-hoje";
 
 export const GEMINI_DE_HOJE: MotorDeHoje = {
   id: "gemini-hoje",
-  rotulo: "Gemini Live de hoje (inputAudioTranscription)",
+  rotulo: "Gemini Live current engine (inputAudioTranscription)",
   carregar: async () => (await import("../../../packages/voice-engine/src/engines/gemini-live")).default,
   modelo: "gemini-3.8-live (padrão do motor)",
   variavelDaChave: "BANCADA_GEMINI_API_KEY",
   piorCasoUsdPorMinuto: 0.03,
-  fontePreco: "preço do motor gemini-live (ai.google.dev/gemini-api/docs/pricing)",
+  fontePreco: "engine pricing for gemini-live (ai.google.dev/gemini-api/docs/pricing)",
   conferidoEm: "2026-11-10",
 };
 

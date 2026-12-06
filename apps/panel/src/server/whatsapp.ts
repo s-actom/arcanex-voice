@@ -128,11 +128,11 @@ async function record(q: OrgQuery, now: Date, session: WahaSession | null): Prom
     [next.status, failure, phone, now],
   );
   if (next.status === "connected") {
-    await notice(q, now, `WhatsApp conectado${phone ? `: ${phone}` : ""}. Os avisos e as mensagens do agente passam a sair por este número.`);
+    await notice(q, now, `WhatsApp connected${phone ? `: ${phone}` : ""}. Notifications and agent messages will now be sent from this number.`);
   } else if (next.status === "failed" && before.status === "connected") {
-    await notice(q, now, `O WhatsApp${phone ? ` ${phone}` : ""} desconectou. Os avisos e as mensagens por WhatsApp não saem até alguém conectar de novo, em Configurações → WhatsApp.`);
+    await notice(q, now, `WhatsApp${phone ? ` ${phone}` : ""} disconnected. To resume sending notifications and messages, reconnect a number in Settings → WhatsApp.`);
   } else if (next.status === "failed") {
-    await notice(q, now, "A conexão do WhatsApp não foi concluída: o QR Code não foi lido a tempo ou a conexão falhou. Tente de novo em Configurações → WhatsApp.");
+    await notice(q, now, "WhatsApp could not connect. The QR code expired or the connection failed. Try again in Settings → WhatsApp.");
   }
   return after;
 }
@@ -228,7 +228,7 @@ export async function disconnect(deps: ServerDeps, org: Org, session: Session): 
     await q.exec("update whatsapp_sessions set status = 'disconnected', failure = null, phone_e164 = null, connected_at = null, updated_at = $1", [now]);
     await q.exec("delete from settings where key = $1 and value->>'type' = 'waha'", [CONNECTOR_KEY]);
     if (before && before.status !== "disconnected") {
-      await notice(q, now, `WhatsApp${before.phone ? ` ${before.phone}` : ""} desconectado por ${session.name}. Os avisos e as mensagens por WhatsApp não saem até um número ser conectado de novo.`);
+      await notice(q, now, `${session.name} disconnected WhatsApp${before.phone ? ` ${before.phone}` : ""}. WhatsApp notifications and messages will resume when a number is connected.`);
     }
     return view(await readStored(q, now), true);
   });
@@ -287,8 +287,8 @@ async function setServiceWanted(q: OrgQuery, session: Session, wanted: boolean, 
     q,
     now,
     wanted
-      ? `${session.name} pediu a instalação do serviço de WhatsApp neste servidor. O servidor baixa e sobe o serviço em alguns minutos.`
-      : `${session.name} pediu a remoção do serviço de WhatsApp deste servidor. O número fica desconectado, e a memória e o disco são liberados em instantes.`,
+      ? `${session.name} requested the WhatsApp service. The server will download and start it in a few minutes.`
+      : `${session.name} requested removal of the WhatsApp service. This disconnects the number and frees memory and disk space shortly.`,
   );
 }
 

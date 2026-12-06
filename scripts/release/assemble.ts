@@ -1,31 +1,29 @@
-/**
- * Fragmentos → seção do `CHANGELOG.md`. Módulo puro: a data entra por parâmetro.
- */
+/** Assemble changelog sections from fragments and an explicit release date. */
 import type { Fragment, Section } from "./fragment";
 
-export const ATTENTION_TITLE = "### Requer atenção";
+export const ATTENTION_TITLE = "### Action required";
 
 const SECTION_TITLES: Record<Section, string> = {
-  added: "### Adicionado",
-  changed: "### Alterado",
-  fixed: "### Corrigido",
+  added: "### Added",
+  changed: "### Changed",
+  fixed: "### Fixed",
 };
 
 const VERSION_HEADING = /^## \[(\d+\.\d+\.\d+)\]/;
-const EMPTY_CHANGELOG = "# Changelog\n\nO que muda em cada versão do DeskVoice, na voz de quem opera a instalação.\nEste arquivo é montado a partir de `.changes/`; não edite à mão.\n";
+const EMPTY_CHANGELOG = "# Changelog\n\nArcanex Voice release notes for installation operators.\nGenerated from `.changes/`. Edit the fragments to update future release notes.\n";
 
-/** `- **título** texto`, com as linhas seguintes recuadas para continuarem no mesmo item. */
+/** Indent continuation lines so they stay inside the Markdown list item. */
 function item(title: string, text: string): string {
   const [first = "", ...others] = text.split("\n");
   return [`- **${title}** ${first}`.trimEnd(), ...others.map((line) => (line.trim() ? `  ${line}` : ""))].join("\n");
 }
 
 export function assembleSection(fragments: readonly Fragment[], version: string, date: string): string {
-  if (fragments.length === 0) throw new Error("nenhum fragmento: não há seção a montar");
+  if (fragments.length === 0) throw new Error("no fragments to assemble into a release section");
   const ordered = [...fragments].sort((a, b) => a.file.localeCompare(b.file));
   const parts = [`## [${version}] - ${date}`];
 
-  // O aviso vem primeiro e sob um título só: é o que o operador precisa ler antes de atualizar.
+  // Group required actions at the top so operators see them before updating.
   const withAttention = ordered.filter((fragment) => fragment.attention);
   if (withAttention.length > 0) {
     parts.push(ATTENTION_TITLE, withAttention.map((fragment) => item(fragment.title, fragment.attention ?? "")).join("\n"));
@@ -37,7 +35,7 @@ export function assembleSection(fragments: readonly Fragment[], version: string,
   return parts.join("\n\n");
 }
 
-/** A versão mais nova do CHANGELOG, ou `null` se ele ainda não tem nenhuma. */
+/** Latest changelog version, or null when no version exists. */
 export function latestVersion(changelog: string): string | null {
   for (const line of changelog.split("\n")) {
     const version = VERSION_HEADING.exec(line)?.[1];
@@ -46,7 +44,7 @@ export function latestVersion(changelog: string): string | null {
   return null;
 }
 
-/** Insere a seção acima da versão anterior (ou ao fim do cabeçalho, na primeira versão). */
+/** Insert the new section above the previous release or after the initial header. */
 export function applyToChangelog(changelog: string, section: string): string {
   const lines = (changelog.trim() ? changelog : EMPTY_CHANGELOG).trimEnd().split("\n");
   const at = lines.findIndex((line) => VERSION_HEADING.test(line));
@@ -55,7 +53,7 @@ export function applyToChangelog(changelog: string, section: string): string {
   return `${head}\n\n${section}${tail}\n`;
 }
 
-/** O texto de uma versão, sem a linha do título: vira a nota da release no GitHub. */
+/** Return the body of the selected changelog section for the GitHub release. */
 export function extractSection(changelog: string, version: string): string | null {
   const lines = changelog.split("\n");
   const start = lines.findIndex((line) => VERSION_HEADING.exec(line)?.[1] === version);

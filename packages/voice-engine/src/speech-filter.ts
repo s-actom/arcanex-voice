@@ -84,16 +84,16 @@ export function speechFilterQuestions(text: string, vocabulary: readonly string[
   const questions: Partial<Record<SpeechQuestionId, DecisionQuestion>> = {
     background: {
       kind: "noul",
-      instruction: "A última fala é de quem está na ligação, conversando com o agente (e não fala de fundo, como TV, rádio, anúncio ou outra pessoa na sala)?",
+      instruction: "Is the latest speech from the caller addressing the agent, as opposed to background speech from a TV, radio, announcement or someone else in the room?",
     },
-    finished: { kind: "noul", instruction: "A pessoa terminou o pensamento (e não só fez uma pausa no meio)?" },
+    finished: { kind: "noul", instruction: "Did the caller finish their thought, or did they just pause mid-sentence?" },
   };
   if (vocabulary.length > 0) {
     const options: Record<string, string> = {};
-    for (const term of readingOptions(text, vocabulary)) options[term] = term === NO_TERM ? "nenhum destes termos foi dito; o texto está certo como está" : `a pessoa disse ${term}`;
+    for (const term of readingOptions(text, vocabulary)) options[term] = term === NO_TERM ? "the caller used none of these terms and the transcript is correct as written" : `the caller said ${term}`;
     questions.reading = {
       kind: "choice",
-      instruction: "O texto da pessoa veio de uma transcrição, que pode ter escrito errado um nome. Qual destes termos a pessoa disse?",
+      instruction: "The transcript may have misspelled a name. Which of these terms did the caller say?",
       options,
     };
   }
@@ -102,7 +102,7 @@ export function speechFilterQuestions(text: string, vocabulary: readonly string[
 
 /** O `state` do pedido: a última fala do agente, quando houver, e o trecho novo de quem ligou. */
 export function speechFilterState(lastAgentText: string | undefined, callerText: string): string {
-  return [...(lastAgentText ? [`Agente: ${lastAgentText}`] : []), `Pessoa: ${callerText}`].join("\n");
+  return [...(lastAgentText ? [`Agent: ${lastAgentText}`] : []), `Caller: ${callerText}`].join("\n");
 }
 
 /** O que fica preso ao trecho de quem ligou. O texto ouvido nunca muda: isto vai ao lado dele. */

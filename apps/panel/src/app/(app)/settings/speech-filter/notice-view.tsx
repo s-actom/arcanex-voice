@@ -1,7 +1,7 @@
 "use client";
 
 import { useLocale } from "../../../../i18n/provider";
-import type { SpeechFilterDictionary } from "../../../../i18n/pt-BR/speech-filter";
+import type { SpeechFilterDictionary } from "../../../../i18n/en/speech-filter";
 import { noticeOf, type NoticeModel } from "./notice";
 
 /**

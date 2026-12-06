@@ -69,7 +69,7 @@ describe("deliver_crm_note: o resumo da ligação como nota no CRM (#330, fatia 
     expect(nota?.url).toBe(`${CRM}/api/v1/conversations/${CONVERSA}/notes`);
     const corpo = (nota?.body as { body: string }).body;
     const resumo = (await withSystem(app, (q) => q.one<{ summary: string }>("select summary from calls where id = $1", [callId])))?.summary;
-    expect(corpo).toBe(`DeskVoice call · inbound · ${t0.toISOString().slice(0, 16).replace("T", " ")} UTC · 2 min\n\n${resumo}`);
+    expect(corpo).toBe(`Arcanex Voice call · inbound · ${t0.toISOString().slice(0, 16).replace("T", " ")} UTC · 2 min\n\n${resumo}`);
     expect(JSON.stringify(net.requests.map((request) => request.body))).not.toContain(TOKEN);
     expect(await eventos(callId, "crm_note_sent")).toEqual([{ status: 201, attempt: 1 }]);
   });
@@ -172,8 +172,8 @@ describe("noteBody", () => {
   const base = { direction: "outbound" as const, started_at: t0, ended_at: new Date(t0.getTime() + 20_000), summary: "Retorno do pedido de orçamento." };
   it("cabeçalho no idioma do agente, com a duração de pelo menos 1 minuto", () => {
     const quando = `${t0.toISOString().slice(0, 16).replace("T", " ")} UTC`;
-    expect(noteBody({ ...base, language: "pt-BR" })).toBe(`Ligação pelo DeskVoice · feita · ${quando} · 1 min\n\nRetorno do pedido de orçamento.`);
-    expect(noteBody({ ...base, language: "es" })).toBe(`Llamada por DeskVoice · realizada · ${quando} · 1 min\n\nRetorno do pedido de orçamento.`);
-    expect(noteBody({ ...base, ended_at: null, language: null })).toBe(`Ligação pelo DeskVoice · feita · ${quando}\n\nRetorno do pedido de orçamento.`);
+    expect(noteBody({ ...base, language: "pt-BR" })).toBe(`Ligação pelo Arcanex Voice · feita · ${quando} · 1 min\n\nRetorno do pedido de orçamento.`);
+    expect(noteBody({ ...base, language: "es" })).toBe(`Llamada por Arcanex Voice · realizada · ${quando} · 1 min\n\nRetorno do pedido de orçamento.`);
+    expect(noteBody({ ...base, ended_at: null, language: null })).toBe(`Arcanex Voice call · outbound · ${quando}\n\nRetorno do pedido de orçamento.`);
   });
 });

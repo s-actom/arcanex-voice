@@ -23,7 +23,7 @@ describe("agenda_remarcar", () => {
     const result = await createAgendaRemarcar({ agenda: crm }).run({ appointment_id: marcado.id, starts_at: NOVO_HORARIO, confirmed: false }, contextoDaAgenda());
 
     expect(result.ok).toBe(false);
-    expect(result.message).toContain("falta a confirmação");
+    expect(result.message).toContain("the caller has not confirmed");
     // Recusa antes de chamar a agenda: a vaga do teto por ligação volta.
     expect(result.noEffect).toBe(true);
     expect(crm.pedidos.remarcacoes).toEqual([]);
@@ -36,7 +36,7 @@ describe("agenda_remarcar", () => {
     const result = await createAgendaRemarcar({ agenda: crm }).run({ appointment_id: "nao-existe", starts_at: NOVO_HORARIO, confirmed: true }, contextoDaAgenda());
 
     expect(result.ok).toBe(false);
-    expect(result.message).toContain("não respondeu");
+    expect(result.message).toContain("did not respond");
     expect(result.message).toContain("create_task");
   });
 

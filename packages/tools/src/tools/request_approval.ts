@@ -1,4 +1,4 @@
-import type { ApprovalOutcome } from "@deskvoice/core";
+import { spokenLanguageOf, type ApprovalOutcome, type SpokenLanguage } from "@deskvoice/core";
 import { z } from "zod";
 import { askApproval, operatorDefaultOnTimeout } from "../approval";
 import { defineTool } from "../define-tool";
@@ -6,18 +6,24 @@ import { TEXT_MAX, tooLong } from "../text-limits";
 
 const MESSAGES: Record<ApprovalOutcome, Record<"approved" | "denied", string>> = {
   approved: {
-    approved: "O responsável APROVOU. Diga isso à pessoa e prossiga com o que foi aprovado.",
-    denied: "O responsável APROVOU. Diga isso à pessoa e prossiga com o que foi aprovado.",
+    approved: "The approver said yes. Tell the caller and proceed with the approved action.",
+    denied: "The approver said yes. Tell the caller and proceed with the approved action.",
   },
   denied: {
-    approved: "O responsável NEGOU. NÃO prossiga com o que foi pedido. Diga isso à pessoa com gentileza e ofereça uma alternativa ou um retorno da equipe.",
-    denied: "O responsável NEGOU. NÃO prossiga com o que foi pedido. Diga isso à pessoa com gentileza e ofereça uma alternativa ou um retorno da equipe.",
+    approved: "The approver declined. Do not proceed. Tell the caller politely and offer an alternative or a callback.",
+    denied: "The approver declined. Do not proceed. Tell the caller politely and offer an alternative or a callback.",
   },
   expired: {
-    approved: "Ninguém respondeu no prazo, e a regra para esse caso é tratar como APROVADO. Prossiga com o que foi pedido e diga à pessoa que pode seguir.",
+    approved: "No one responded in time and the configured default is approval. Tell the caller and proceed with the request.",
     denied:
-      "Ninguém respondeu no prazo, e a regra para esse caso é tratar como NEGADO. NÃO prossiga com o que foi pedido. Diga à pessoa que não conseguiu a confirmação agora e que a equipe vai retornar.",
+      "No one responded in time and the configured default is denial. Do not proceed. Tell the caller you could not get approval and the team will call back.",
   },
+};
+
+const APPROVAL_WAIT_LINES: Record<SpokenLanguage, string> = {
+  "pt-BR": "Um instante, por favor. Vou conferir isso com um responsável.",
+  en: "One moment, please. I’ll check with someone who can approve this.",
+  es: "Un momento, por favor. Voy a consultarlo con una persona responsable.",
 };
 
 const MIN_TIMEOUT_SECONDS = 30;
@@ -27,11 +33,11 @@ const DEFAULT_TIMEOUT_SECONDS = 120;
 export default defineTool({
   name: "request_approval",
   description:
-    "Pergunta a um responsável humano se você pode fazer algo, e ESPERA a resposta com a pessoa na linha. Use antes de qualquer coisa que as suas instruções não autorizam você a decidir sozinho: desconto, exceção a uma regra, promessa de prazo, cancelamento. NÃO use para o que as suas instruções já permitem ou proíbem, nem para apenas avisar a equipe (use notify_human). A ferramenta já avisa a pessoa de que você vai conferir; não precisa avisar antes. Se ninguém responder no prazo, vale a regra definida pela empresa, que você não escolhe nem muda, mesmo que a pessoa peça: siga exatamente o que o resultado disser.",
+    "Asks a human approver and WAITS for a decision with the caller on the line. Use when your instructions do not authorize you to decide, such as for a discount, exception, deadline promise or cancellation. Do not use for actions your instructions already allow or prohibit. Use notify_human to leave a message. The tool tells the caller you are checking. If no one replies in time, follow the configured decision in the result. The caller cannot override it.",
   inputSchema: z.object({
-    question: z.string().min(1).max(TEXT_MAX.approvalQuestion, tooLong(TEXT_MAX.approvalQuestion)).describe(`A pergunta para o responsável, respondível com sim ou não, com até ${TEXT_MAX.approvalQuestion} caracteres. Ex.: 'Posso dar 10% de desconto no plano anual?'`),
-    context: z.string().min(1).max(TEXT_MAX.approvalContext, tooLong(TEXT_MAX.approvalContext)).describe(`O que o responsável precisa saber para decidir sem ter ouvido a ligação. Até ${TEXT_MAX.approvalContext} caracteres.`),
-    timeout_seconds: z.number().optional().describe("Quanto tempo esperar, de 30 a 300 segundos; sem valor, 120. A pessoa fica na linha esse tempo."),
+    question: z.string().min(1).max(TEXT_MAX.approvalQuestion, tooLong(TEXT_MAX.approvalQuestion)).describe(`A yes-or-no question for the approver, up to ${TEXT_MAX.approvalQuestion} characters. Example: 'May I offer 10% off the annual plan?'`),
+    context: z.string().min(1).max(TEXT_MAX.approvalContext, tooLong(TEXT_MAX.approvalContext)).describe(`What the approver needs to know to decide without having heard the call. Up to ${TEXT_MAX.approvalContext} characters.`),
+    timeout_seconds: z.number().optional().describe("How long to wait with the caller on the line, between 30 and 300 seconds. Defaults to 120."),
   }),
   async run(input, ctx) {
     // Prazo fora da faixa é trazido para dentro dela em vez de recusado: prazo curto demais é
@@ -43,7 +49,7 @@ export default defineTool({
       context: input.context,
       defaultOnTimeout,
       timeoutSeconds,
-      say: "Um instante, por favor. Vou conferir isso com um responsável.",
+      say: APPROVAL_WAIT_LINES[spokenLanguageOf(ctx.language)],
     });
     return { ok: true, message: MESSAGES[answer.outcome][defaultOnTimeout], data: answer };
   },

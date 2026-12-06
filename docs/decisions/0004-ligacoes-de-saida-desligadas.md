@@ -1,65 +1,53 @@
-# 0004: Ligações de saída existem e vêm desligadas
+<a name="0004-ligações-de-saída-existem-e-vêm-desligadas"></a>
 
-- **Estado:** aceita
-- **Data:** 2026-11-10
-- **Quem decidiu:** dono do projeto
+# 0004: Outbound calls are disabled by default
 
-## Contexto
+- **Status:** Accepted
+- **Date:** November 10, 2026
+- **Decision maker:** Original project owner
 
-Um agente que só atende resolve metade dos casos. Lembrar de uma consulta, confirmar uma
-entrega e retornar um contato pedido são usos legítimos de uma ligação feita pelo agente.
+<a name="contexto"></a>
 
-O mesmo recurso, sem limite, é uma máquina de disparo. E o ambiente em que ele vai rodar é
-este:
+## Context
 
-- No Brasil, a Anatel bloqueia linhas com padrão de chamadas curtas em massa.
-- A regulamentação de telemarketing está em mudança. Segundo noticiado pela imprensa, novos
-  critérios de bloqueio valem a partir de 12/11/2026, e a MP 1.396/2026 ainda aguarda
-  regulamentação. **O projeto não leu os textos oficiais.** Confira a fonte oficial antes de
-  tomar qualquer decisão com base nesta frase.
-- O projeto é open source e instalado por pessoas que, em boa parte, não conhecem essas regras.
+Appointment reminders, delivery confirmations, and a requested callback can benefit from an
+outbound agent call. Without limits the same capability enables mass dialing.
 
-## Decisão
+The original design recorded Anatel's practice of blocking lines with many short calls. Press
+reports said new criteria would apply from November 12, 2026 and that Provisional Measure
+1,396/2026 awaited regulation. The project had not reviewed the official texts. Verify them
+before deciding how to operate. The default must account for open source installations run by
+people who may not already know the rules.
 
-O recurso de ligações de saída **existe** e **vem desligado**.
+<a name="decisão"></a>
 
-O dono da instalação o liga pela tela, depois de declarar a finalidade e a base legal. A partir
-daí, toda tentativa de ligação passa por uma checagem única que impõe: teto diário por linha,
-lista de não ligar, janela de horário, limite de tentativas por pessoa e aviso de gravação.
+## Decision
 
-O projeto não aceita contribuição que facilite disparo em massa. A lei completa está na
-[doutrina de ligações de saída](../doctrine/ligacoes-de-saida.md).
+Provide outbound calling disabled by default. The operator enables it from the panel after
+declaring the purpose and legal basis. One shared policy check applies a daily cap per line,
+the do-not-call list, a calling window, and a per-person retry limit. Calls include a recording
+notice. Decline contributions that make bulk dialing easier. See the [outbound policy](../doctrine/ligacoes-de-saida.md).
 
-## Alternativas descartadas
+<a name="alternativas-descartadas"></a>
 
-| Alternativa | Por que não |
+## Alternatives considered
+
+| Alternative | Reason for declining |
 |---|---|
-| Não ter o recurso | Empurra quem tem uso legítimo para um fork sem limite nenhum. Um recurso com cerca protege mais do que a ausência dele |
-| Recurso ligado de fábrica, com os limites | Um padrão ligado decide por quem não leu. A primeira ligação de saída de uma instalação precisa ser um ato consciente |
-| Recurso ligado por variável de ambiente | Contraria a regra de que nada exige SSH, e esconde a decisão num arquivo que ninguém lê |
-| Limites como recomendação na documentação | Documentação não segura ninguém às 23h de uma sexta. O que protege quem recebe a ligação precisa estar no código |
-| Deixar o recurso para uma extensão de terceiros | O ponto mais sensível do sistema ficaria fora da revisão e dos testes do projeto |
+| Exclude outbound calling | People with legitimate uses may build a fork without safeguards. A guarded implementation can support them |
+| Enable it by default with limits | The first outbound call should follow a deliberate operator decision |
+| Enable it with an environment variable | Requires SSH and hides operator intent in a configuration file |
+| Document limits as recommendations | Code must enforce the protections every time a call starts |
+| Delegate outbound calls to an extension | This puts a sensitive capability outside the project's tests and review |
 
-## Consequências
+<a name="consequências"></a>
 
-**Boas:**
+## Consequences
 
-- Uma instalação recém-feita não consegue incomodar ninguém.
-- Os casos legítimos cabem dentro dos limites.
-- A posição do projeto sobre disparo em massa fica escrita, e a triagem recusa sem precisar
-  consultar o dono.
+A new installation cannot make unsolicited outbound calls. Legitimate use cases can run within
+limits. Triage can apply the written policy without asking the owner.
 
-**Custos:**
-
-- Quem quer volume vai reclamar, ou vai embora. É o resultado pretendido.
-- Os valores iniciais dos limites são uma escolha conservadora do projeto, e não uma leitura da
-  norma. Eles podem estar mais rígidos ou mais frouxos do que a regra aplicável a um caso
-  concreto.
-- O projeto precisa acompanhar a regulamentação e rever esta decisão quando os textos oficiais
-  estiverem publicados e lidos.
-
-**O que esta decisão não é:** aconselhamento jurídico. Quem opera a instalação responde pelo
-uso que faz dela.
-
-**Quando rever:** depois da publicação e da leitura dos textos oficiais sobre os novos
-critérios de bloqueio e sobre a regulamentação da MP citada.
+Operators seeking volume will need a different product. Defaults reflect the project's choices
+and may need adjustment to meet the rules for a specific operation. The operator is responsible
+for their use of the installation. Revisit this decision after checking official blocking
+criteria and the law's implementing rules.

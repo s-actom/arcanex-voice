@@ -3,7 +3,7 @@ import type { Tool, ToolContext, ToolResult } from "./types";
 import { TOOL_CALLED_ARGS_MAX } from "./text-limits";
 
 const FAILURE_MESSAGE =
-  "Não consegui concluir isso agora. Diga a quem está na linha, com naturalidade, que não foi possível concluir neste momento, e ofereça outra forma de ajudar.";
+  "The request could not be completed. Tell the caller and offer another way to help.";
 
 /**
  * Quantas vezes cada ferramenta de escrita pode gastar uma vaga numa mesma ligação. Gasta a vaga toda
@@ -131,7 +131,7 @@ export async function runTool(tool: Tool, rawArgs: unknown, ctx: ToolContext): P
   const parsed = tool.inputSchema.safeParse(args);
   if (!parsed.success) {
     const problems = parsed.error.issues.map((issue) => `${issue.path.join(".") || "argumentos"}: ${issue.message}`).join("; ");
-    result = { ok: false, message: `Argumentos inválidos para ${tool.name} (${problems}). Corrija os argumentos e chame a ferramenta de novo.` };
+    result = { ok: false, message: `Invalid arguments for ${tool.name} (${problems}). Correct the arguments and try again.` };
   } else {
     const budget = tool.budget?.max ?? MAX_SUCCESSFUL_CALLS_PER_CALL[tool.name];
     try {
@@ -139,7 +139,7 @@ export async function runTool(tool: Tool, rawArgs: unknown, ctx: ToolContext): P
       if (slot === null) {
         result = {
           ok: false,
-          message: `Nada foi feito: nesta ligação o limite de ${budget} chamadas a ${tool.name} já foi alcançado, e este pedido não foi registrado. Diga a quem está na linha, com naturalidade, que por esta ligação não dá para registrar mais nada desse tipo, que o que foi registrado antes continua valendo, e que, se precisar, a pessoa pode ligar de novo ou aguardar o retorno da equipe. Não diga que este pedido foi tratado.`,
+          message: `This call has reached the limit of ${budget} uses of ${tool.name}, and this request was not recorded. Tell the caller you cannot record another request of this type on this call. Earlier requests still stand. They can call again or wait for the team to get back to them. Do not say this request was handled.`,
         };
       } else {
         release = slot;

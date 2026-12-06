@@ -1,4 +1,6 @@
-const speechFilter = {
+import type { SpeechFilterDictionary } from "../en/speech-filter";
+
+const speechFilter: SpeechFilterDictionary = {
   /** O item no menu de Configurações. */
   menu: "Filtro de fala",
   title: "Filtro de fala",
@@ -69,4 +71,3 @@ const speechFilter = {
 };
 
 export default speechFilter;
-export type SpeechFilterDictionary = typeof speechFilter;

@@ -1,8 +1,4 @@
-// O idioma com que uma organização nova nasce (R8, seção 3.5, fatia 8a; forma A da DESA-208):
-// `defaults.language` em `installation_settings`, COPIADO para `organizations.language` da nova na
-// criação. É essa coluna, que chega à tela por `GET /auth/me`, que o agente novo e o menu novo
-// propõem (`proposedLanguage`). Sem padrão, a coluna fica nula e os formulários propõem pt-BR, como
-// sempre. A fundadora e as que já existem não mudam, nem quando o padrão muda.
+// New organizations store the installation override or English. Changing the override leaves existing organizations intact.
 import { randomUUID } from "node:crypto";
 import { withSystem } from "@deskvoice/core";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
@@ -84,23 +80,26 @@ describe("the language a new organization starts with", () => {
     await s.setDefault({ language: null });
     expect(await languageOf(org)).toBe("es");
     expect(await languageOf(next)).toBe("en");
-    // A fundadora e a que já existia antes de qualquer padrão seguem sem idioma, propondo pt-BR.
+    // Legacy null values stay in storage. The new-agent and menu forms use the English fallback.
     for (const old of [s.founding, s.existing]) {
       expect(await languageOf(old)).toBeNull();
-      expect(await proposedFor(old)).toBe("pt-BR");
+      expect(await proposedFor(old)).toBe("en");
     }
   });
 
-  it("I3: without a default, the new one stores null and its form proposes pt-BR, as today, and nothing is stored", async () => {
+  it("I3: without an installation override, new organizations store and propose English", async () => {
     const s = await scene();
     expect((await call(readDefaults, { cookie: s.admin.cookie })).data).toEqual({ timezone: null, language: null });
     const org = await s.create();
-    expect(await languageOf(org)).toBeNull();
-    expect(await proposedFor(org)).toBe("pt-BR");
-    // Tirar o padrão depois de ter um: a próxima volta a nascer nula.
-    await s.setDefault({ language: "en" });
+    expect(await languageOf(org)).toBe("en");
+    expect(await proposedFor(org)).toBe("en");
+    await s.setDefault({ language: "pt-BR" });
+    const customized = await s.create();
+    expect(await languageOf(customized)).toBe("pt-BR");
+    expect(await proposedFor(customized)).toBe("pt-BR");
     await s.setDefault({ language: null });
-    expect(await languageOf(await s.create())).toBeNull();
+    expect(await languageOf(await s.create())).toBe("en");
+    expect(await storedDefault()).toEqual([null]);
   });
 
   it("I4: a language outside the list is refused with 400, and a valid time zone in the same request is not stored either", async () => {
@@ -138,7 +137,7 @@ describe("the language a new organization starts with", () => {
     const s = await scene();
     await system("insert into installation_settings (key, value) values ('defaults.language', to_jsonb('fr'::text)) returning key");
     expect((await call(readDefaults, { cookie: s.admin.cookie })).data).toEqual({ timezone: null, language: null });
-    expect(await languageOf(await s.create())).toBeNull();
+    expect(await languageOf(await s.create())).toBe("en");
   });
 
   it("only who administers the installation changes the default", async () => {

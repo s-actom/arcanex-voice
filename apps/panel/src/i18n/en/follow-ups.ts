@@ -1,6 +1,4 @@
-import type { FollowUpsDictionary } from "../pt-BR/follow-ups";
-
-const followUps: FollowUpsDictionary = {
+const followUps = {
   title: "Follow-ups",
   lead: "What was agreed on calls and needs a person: call back, send, check. Each one has an owner, a due time and a closing that stays on the call timeline.",
   views: { mine: "Mine", open: "Open", overdue: "Overdue", closed: "Closed" },
@@ -36,3 +34,4 @@ const followUps: FollowUpsDictionary = {
 };
 
 export default followUps;
+export type FollowUpsDictionary = typeof followUps;

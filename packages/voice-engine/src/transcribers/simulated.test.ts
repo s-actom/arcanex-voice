@@ -22,10 +22,25 @@ async function open(options: Parameters<typeof createSimulatedTranscriber>[0] = 
   return { transcriber, stream, session, pieces, usage, errors, closed };
 }
 
-describe("transcritor simulado", () => {
-  it("sem chave, sem custo, e descoberto como peça da pasta", async () => {
+describe("simulated transcriber", () => {
+  it("registers a local transcriber with no provider key or cost", async () => {
     expect(simulated).toMatchObject({ id: "simulated", keyless: true, provider: "none", processingLocation: { kind: "this-server" }, pricing: { centsPerMinute: 0 } });
     expect(await simulated.checkKey?.("")).toEqual({ result: "not_needed" });
+  });
+
+  it.each([
+    ["en", "(caller speech)"],
+    ["fr-FR", "(caller speech)"],
+    ["pt-BR", "(fala de quem ligou)"],
+    ["es-MX", "(habla de la persona que llama)"],
+  ])("localizes the default transcript for %s", async (language, text) => {
+    const stream = await simulated.connect({ language, vocabulary: [] }, "");
+    const pieces: TranscriptPiece[] = [];
+    stream.on("piece", (piece) => pieces.push(piece));
+    stream.sendAudio(Buffer.alloc(16_000));
+    await tick();
+    expect(pieces.at(-1)).toMatchObject({ text, final: true });
+    await stream.close();
   });
 
   it("devolve o roteiro pelo relógio do áudio: cada trecho sai quando chega o áudio dele, depois de quem mandou", async () => {

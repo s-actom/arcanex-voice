@@ -11,12 +11,12 @@ import { servicoDoMotor, type MotorDeHoje } from "./_motor-de-hoje";
 
 export const OPENAI_DE_HOJE: MotorDeHoje = {
   id: "openai-hoje",
-  rotulo: "OpenAI Realtime de hoje (gpt-4o-mini-transcribe lateral)",
+  rotulo: "OpenAI Realtime current engine (with gpt-4o-mini-transcribe)",
   carregar: async () => (await import("../../../packages/voice-engine/src/engines/openai-realtime")).default,
   modelo: "gpt-realtime-2.1 + gpt-4o-mini-transcribe (padrão do motor)",
   variavelDaChave: "BANCADA_OPENAI_API_KEY",
   piorCasoUsdPorMinuto: 0.1,
-  fontePreco: "preço do motor openai-realtime (developers.openai.com/api/docs/pricing)",
+  fontePreco: "engine pricing for openai-realtime (developers.openai.com/api/docs/pricing)",
   conferidoEm: "2026-11-12",
 };
 

@@ -245,11 +245,11 @@ describe("a discagem da religação", { timeout: 120_000 }, () => {
     expect(await s.results()).toEqual([{ action: "call_back_refused", attempt: 1, callId: refused?.id, refusalCode: "outbound_not_allowed" }]);
     const followUps = await s.followUps();
     expect(followUps).toEqual([{ call_id: s.originId, title: callBackFailedTitle(CALLER, "outbound_not_allowed") }]);
-    expect(followUps[0]?.title).toContain("a administração da instalação bloqueou");
+    expect(followUps[0]?.title).toContain("the installation administrator blocked");
     expect(logs.filter((entry) => entry.level === "error")).toEqual([]);
   });
 
-  // O teto de gasto do mês (R8, fatia 7c): a religação travada pelo teto é recusada pela porta única com o
+  // O monthly spending limit (R8, fatia 7c): a religação travada pelo teto é recusada pela porta única com o
   // próprio código, e nunca aparece como defeito da telefonia (`originate_failed`).
   it("T7: o teto do mês é atingido entre o agendamento e a hora de discar: spend_cap_reached, sem discar, com a pendência e sem log de código inesperado", async () => {
     const s = await scene("cb spend cap");
@@ -264,7 +264,7 @@ describe("a discagem da religação", { timeout: 120_000 }, () => {
     expect(await s.results()).toEqual([{ action: "call_back_refused", attempt: 1, callId: refused?.id, refusalCode: "spend_cap_reached" }]);
     const followUps = await s.followUps();
     expect(followUps).toEqual([{ call_id: s.originId, title: callBackFailedTitle(CALLER, "spend_cap_reached") }]);
-    expect(followUps[0]?.title).toContain("teto de gasto do mês");
+    expect(followUps[0]?.title).toContain("monthly spending limit");
     expect(logs.filter((entry) => entry.level === "error")).toEqual([]);
   });
 

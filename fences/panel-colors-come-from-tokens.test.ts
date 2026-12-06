@@ -1,4 +1,4 @@
-// dono: @DeskLabs-OpenSource/maintainers
+// dono: @s-actom
 // motivo: cor escrita como valor numa tela fica fora de `apps/panel/src/design/tokens.css`, a
 //   fonte única dos dois temas, e ninguém a vê: o `#fff` do QR Code do WhatsApp entrou assim no
 //   PR #25 (medição de 12/11, itens 4.2 e 4.3). Cor nova vira token, e a tela usa o nome.

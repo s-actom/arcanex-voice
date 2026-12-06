@@ -1,6 +1,4 @@
-import type { SpeechFilterDictionary } from "../pt-BR/speech-filter";
-
-const speechFilter: SpeechFilterDictionary = {
+const speechFilter = {
   menu: "Speech filter",
   title: "Speech filter",
   lead: "A decision model reads the text of what the caller says and marks what may be background speech, or suggests the likely reading of a term in the agent's vocabulary. It only marks and suggests: it never deletes or changes what the person said. It comes turned off.",
@@ -42,17 +40,18 @@ const speechFilter: SpeechFilterDictionary = {
     undeclared: "{provider} does not declare where it processes the text.",
     country: "{provider}'s service is hosted {country}.",
   },
-  countries: { US: "in the United States" },
-  providers: { typesafe: "TypeSafe", elevenlabs: "ElevenLabs", openai: "OpenAI" },
+  countries: { US: "in the United States" } as Record<string, string>,
+  providers: { typesafe: "TypeSafe", elevenlabs: "ElevenLabs", openai: "OpenAI" } as Record<string, string>,
   retention: {
     typesafe: [
       "TypeSafe keeps the personal data it receives, such as this text, for as long as reasonably necessary to provide the service or for its business or commercial purposes, with no period set in the policy.",
       "On request, it deletes this data or keeps it in a form that does not identify the person once it is no longer reasonably necessary, unless the law requires it to keep the data longer.",
     ],
-  },
+  } as Record<string, string[]>,
   retentionUnread: "The project has not read this provider's retention policy.",
   source: "Source: the provider's privacy policy (last updated {updated}), read on {read}.",
   locationSource: "Source for the location: the provider's page, read on {read}.",
 };
 
 export default speechFilter;
+export type SpeechFilterDictionary = typeof speechFilter;

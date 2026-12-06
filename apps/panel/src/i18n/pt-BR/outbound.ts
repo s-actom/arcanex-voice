@@ -1,4 +1,6 @@
-const outbound = {
+import type { OutboundDictionary } from "../en/outbound";
+
+const outbound: OutboundDictionary = {
   title: "Ligações de saída",
   lead: "As regras das ligações que o agente faz, em vez de receber.",
   offTitle: "As ligações de saída estão desligadas.",
@@ -7,8 +9,8 @@ const outbound = {
   lockedTitle: "As ligações de saída estão bloqueadas.",
   locked: "A administração da instalação bloqueou as ligações de saída desta organização.",
   lockedKept: "A sua escolha fica guardada como está e volta a valer quando a administração desbloquear.",
-  why: "Elas nascem desligadas de propósito. Uma central que disca sozinha pode incomodar quem não pediu contato, fazer o provedor bloquear a sua linha e trazer responsabilidade legal para você. Por isso, antes de ligar, o DeskVoice pede que você declare para que vai usar as ligações e com que base.",
-  noMass: "O DeskVoice não importa lista para discagem em massa. Cada ligação de saída nasce de uma conversa ou de uma tarefa.",
+  why: "Elas nascem desligadas de propósito. Uma central que disca sozinha pode incomodar quem não pediu contato, fazer o provedor bloquear a sua linha e trazer responsabilidade legal para você. Por isso, antes de ligar, o Arcanex Voice pede que você declare para que vai usar as ligações e com que base.",
+  noMass: "O Arcanex Voice não importa lista para discagem em massa. Cada ligação de saída nasce de uma conversa ou de uma tarefa.",
   purpose: "Finalidade",
   purposeHint: "Para que o agente vai ligar. Exemplo: confirmar consultas marcadas pelos próprios pacientes.",
   legalBasis: "Base legal",
@@ -39,4 +41,3 @@ const outbound = {
 };
 
 export default outbound;
-export type OutboundDictionary = typeof outbound;

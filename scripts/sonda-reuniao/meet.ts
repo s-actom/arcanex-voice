@@ -21,7 +21,7 @@ export const maskCode = (code: string): string => `${code.slice(0, 3)}-****-${co
 
 /** O nome de exibição sempre termina com "(IA)" (seção 6 do desenho). O sufixo não sai. */
 export function displayName(name: string): string {
-  const clean = name.replace(/\s*\(IA\)\s*$/i, "").trim() || "Sonda DeskVoice";
+  const clean = name.replace(/\s*\(IA\)\s*$/i, "").trim() || "Arcanex Voice Probe";
   return `${clean} (IA)`;
 }
 

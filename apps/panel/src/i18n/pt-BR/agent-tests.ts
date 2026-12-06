@@ -1,5 +1,7 @@
+import type { AgentTestsDictionary } from "../en/agent-tests";
+
 // A tela dos testes do agente (fatia 7c, seção 5.6 de docs/specs/2026-11-21-testes-do-agente.md).
-const agentTests = {
+const agentTests: AgentTestsDictionary = {
   /** O título da aba Testes, na tela do agente. */
   tabTitle: "Testes do agente",
   lead: "Cada teste é uma conversa escrita: o que quem liga diz e o que o agente precisa fazer. O teste roda só quando você clica.",
@@ -140,4 +142,3 @@ const agentTests = {
 };
 
 export default agentTests;
-export type AgentTestsDictionary = typeof agentTests;

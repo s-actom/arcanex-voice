@@ -1,4 +1,6 @@
-const team = {
+import type { TeamDictionary } from "../en/team";
+
+const team: TeamDictionary = {
   title: "Equipe",
   lead: "Quem entra neste painel e o que cada pessoa pode fazer. Ninguém cria conta sozinho: a pessoa entra por um convite seu.",
   roles: {
@@ -47,4 +49,3 @@ const team = {
 };
 
 export default team;
-export type TeamDictionary = typeof team;

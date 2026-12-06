@@ -36,7 +36,7 @@ function fetchQueFala(antes: () => void) {
   return { fetch, pedidos };
 }
 
-describe("bancada do cérebro: pedido → primeiro texto", () => {
+describe("bancada do cérebro: request to first text", () => {
   it("tem 30 pedidos curtos e sintéticos", () => {
     expect(PEDIDOS).toHaveLength(30);
     for (const pedido of PEDIDOS) expect(pedido.length).toBeLessThanOrEqual(60);
@@ -114,22 +114,22 @@ describe("bancada do cérebro: pedido → primeiro texto", () => {
 
   it("sem a chave do Gemini, a linha dele diz não medido", async () => {
     const texto = await rodar({});
-    expect(texto).toContain("- gemini (gemini-2.5-flash-lite): não medido (chave não entregue: BANCADA_GEMINI_API_KEY)");
+    expect(texto).toContain("- gemini (gemini-2.5-flash-lite): not measured (API key missing: BANCADA_GEMINI_API_KEY)");
   });
 
   it("sem chave nenhuma, diz não medido em cada cérebro e não chama nada", async () => {
     const texto = await rodar({});
-    expect(texto).toContain("- openai (gpt-4.1-mini): não medido (chave não entregue: BANCADA_OPENAI_API_KEY)");
-    expect(texto).toContain("não medido (chave não entregue: BANCADA_OPENROUTER_API_KEY)");
-    expect(texto).toContain("não medido (chave não entregue: BANCADA_DEEPSEEK_API_KEY)");
-    expect(texto).toContain("- anthropic (claude-haiku-4-5-20251001): não medido (chave não entregue: BANCADA_ANTHROPIC_API_KEY)");
+    expect(texto).toContain("- openai (gpt-4.1-mini): not measured (API key missing: BANCADA_OPENAI_API_KEY)");
+    expect(texto).toContain("not measured (API key missing: BANCADA_OPENROUTER_API_KEY)");
+    expect(texto).toContain("not measured (API key missing: BANCADA_DEEPSEEK_API_KEY)");
+    expect(texto).toContain("- anthropic (claude-haiku-4-5-20251001): not measured (API key missing: BANCADA_ANTHROPIC_API_KEY)");
   });
 
   it("com chave, mede e nunca escreve a chave", async () => {
     const relogio = relogioFalso();
     const { fetch } = fetchQueFala(() => relogio.andar(300));
     const texto = await rodar({ BANCADA_OPENAI_API_KEY: CHAVE }, { relogio, fetch, limite: 3 });
-    expect(texto).toContain("- openai (gpt-4.1-mini): pedido → primeiro texto p50 300 ms, p95 300 ms (3/3 com texto;");
+    expect(texto).toContain("- openai (gpt-4.1-mini): request to first text p50 300 ms, p95 300 ms (3/3 with text.");
     expect(texto).not.toContain(CHAVE);
   });
 });

@@ -1,29 +1,16 @@
-# DeskVoice: uma VPS, um comando.
+# Arcanex Voice Compose services.
 #
-# Quem publica porta no host: só o Caddy (a entrada única do painel e da voz do navegador) e o
-# Asterisk (SIP e RTP, UDP). Postgres, painel, voz, rotinas, o WAHA (WhatsApp), o WaCalls (ligação
-# pelo WhatsApp), o Laya (filtro local) e a ARI do Asterisk ficam na rede interna, e painel e voz
-# NUNCA publicam porta: tudo o que é web entra pelo Caddy.
+# Caddy publishes the shared dashboard and browser-audio address. Asterisk publishes SIP
+# and RTP over UDP. The other services and Asterisk ARI stay on the internal network.
+# The installer writes Caddy's host bindings to docker-compose.override.yml.
 #
-# As portas do Caddy não estão neste arquivo. O instalador as grava em
-# `docker-compose.override.yml`, porque dependem da máquina: 80/443 quando estão livres, ou
-# uma porta local única quando já são de outro proxy. Sem esse arquivo o Caddy sobe sem porta
-# publicada: nada fica exposto por engano.
+# .env supplies values interpolated by Compose, including the version, ports, update agent
+# token, and optional service credentials. app.env serves the dashboard and workers
+# without the database owner password. migrate.env only serves the migration task.
 #
-# Os valores vêm de três arquivos gerados por `install/install.sh`, separados por menor
-# privilégio. Não há variável para preencher à mão: o que é escolha de quem opera fica no painel.
-#   .env         só o que o próprio Compose interpola (senha do Postgres, portas, versão, o
-#                segredo do agente de atualização, entregue só ao painel, a chave do WAHA,
-#                entregue a painel, voz e rotinas, as chaves do WaCalls, entregues só a ele e à
-#                voz, e as marcas de que cada serviço de WhatsApp foi instalado pela tela)
-#   app.env      o que painel, voz e rotinas recebem; não contém a senha do dono do banco
-#   migrate.env  credenciais do dono do schema; só o serviço `migrate` recebe
-#
-# O endereço das imagens do DeskVoice vem de `images.env`, a fonte única, que o kit passa ao
-# Compose junto com o `.env`. A versão é sempre um número (X.Y.Z), gravado pelo instalador, ou
-# `local` quando as imagens foram construídas na própria máquina. Sem o kit (`docker compose`
-# direto, para desenvolver), o nome cai em `localhost/...:dev`: não existe em registro nenhum,
-# então só se constrói.
+# The install kit passes images.env separately as the canonical registry namespace.
+# An installation records its release version or local for a local build. Direct Compose
+# builds without those files use localhost image names and the dev tag.
 
 name: deskvoice
 
@@ -36,9 +23,7 @@ x-app: &app
     options: { max-size: "10m", max-file: "5" }
 
 services:
-  # Peça de terceiros, com versão exata e resumo: a instalação de amanhã baixa a mesma imagem de
-  # hoje. Trocar a versão de correção do Postgres 17 não pede migração de dados; a versão maior
-  # não se troca sem plano.
+  # Digests pin third-party images. Plan data migrations before a Postgres major upgrade.
   postgres:
     image: postgres:17.12-alpine@sha256:a77aa70e641402a21411b92b721c58d10f23b50ae5fdd2333efd22d166e1e5f7
     restart: unless-stopped
@@ -56,14 +41,13 @@ services:
     networks: [internal]
     logging: *logging
 
-  # Aplica as migrations e sai. Os processos só sobem depois que ele termina bem:
-  # instalar e atualizar passam pelo mesmo caminho de schema.
+  # Apply migrations before the application services start.
   migrate:
     <<: *app
     image: ${DESKVOICE_IMAGE_PREFIX:-localhost}/deskvoice-routines:${DESKVOICE_VERSION:-dev}
     build: { context: .., target: routines, args: { APP_VERSION: "${DESKVOICE_VERSION:-dev}" } }
     restart: "no"
-    # Único serviço com as credenciais do dono do schema.
+    # Only this task receives schema owner credentials.
     env_file: [app.env, migrate.env]
     command: ["pnpm", "--filter", "@deskvoice/routines", "run", "migrate"]
     depends_on:
@@ -73,18 +57,15 @@ services:
     <<: *app
     image: ${DESKVOICE_IMAGE_PREFIX:-localhost}/deskvoice-panel:${DESKVOICE_VERSION:-dev}
     build: { context: .., target: panel, args: { APP_VERSION: "${DESKVOICE_VERSION:-dev}" } }
-    # O segredo do agente de atualização chega só a este serviço: vem do `.env`, que o Compose
-    # interpola, e não do `app.env`, que voz e rotinas também recebem. Vazio (instalação que ainda
-    # não tem o agente), a rota do agente não aceita ninguém.
-    # A chave do WAHA também vem do `.env`: chega a painel, voz e rotinas, que são os três que
-    # falam com ele, e não ao `migrate`, que só usa o `app.env`.
+    # The dashboard is the only service that receives UPDATE_AGENT_TOKEN.
+    # Dashboard, voice, and routines receive the WAHA caller key.
     environment:
       UPDATE_AGENT_TOKEN: "${UPDATE_AGENT_TOKEN:-}"
       WAHA_API_KEY: "${WAHA_API_KEY:-}"
     depends_on:
       migrate: { condition: service_completed_successfully }
     volumes:
-      # Gravações das chamadas: a voz grava, o painel toca na tela da chamada.
+      # The voice worker writes call recordings, and the dashboard plays them.
       - recordings:/recordings:ro
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/v1/system/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
@@ -96,8 +77,7 @@ services:
     <<: *app
     image: ${DESKVOICE_IMAGE_PREFIX:-localhost}/deskvoice-voice:${DESKVOICE_VERSION:-dev}
     build: { context: .., target: voice, args: { APP_VERSION: "${DESKVOICE_VERSION:-dev}" } }
-    # A ferramenta `send_whatsapp` roda neste processo, durante a ligação. E só este processo fala
-    # com o WaCalls (ligação pelo WhatsApp): o token dele não chega ao painel nem às rotinas.
+    # This worker runs send_whatsapp during calls and is the only client of WaCalls.
     environment:
       WAHA_API_KEY: "${WAHA_API_KEY:-}"
       WACALLS_API_TOKEN: "${WACALLS_API_TOKEN:-}"
@@ -105,7 +85,7 @@ services:
       migrate: { condition: service_completed_successfully }
       asterisk: { condition: service_healthy }
     volumes:
-      # O worker escreve aqui os troncos cadastrados no painel; o Asterisk lê.
+      # The voice worker writes trunk configuration for Asterisk.
       - asterisk-generated:/asterisk-generated
       - recordings:/recordings
     healthcheck:
@@ -118,65 +98,51 @@ services:
     <<: *app
     image: ${DESKVOICE_IMAGE_PREFIX:-localhost}/deskvoice-routines:${DESKVOICE_VERSION:-dev}
     build: { context: .., target: routines, args: { APP_VERSION: "${DESKVOICE_VERSION:-dev}" } }
-    # A entrega dos avisos por WhatsApp (`deliver_notification`) roda neste processo.
+    # This worker delivers WhatsApp notifications.
     environment:
       WAHA_API_KEY: "${WAHA_API_KEY:-}"
     volumes:
-      # O prazo de guarda (`purge_transcripts`) apaga também as gravações antigas.
+      # The retention routine removes old transcripts and recordings.
       - recordings:/recordings
     depends_on:
       migrate: { condition: service_completed_successfully }
 
-  # WhatsApp por QR Code: o WAHA (github.com/devlikeapro/waha, Apache-2.0) mantém a sessão do
-  # número conectado em Configurações. Peça de terceiros: referenciada, nunca republicada, com
-  # versão exata e resumo. A etiqueta `noweb-*` é a imagem sem navegador, e só existe para amd64;
-  # em ARM o instalador grava WAHA_IMAGE com a etiqueta `noweb-arm-*` da mesma versão.
-  #
-  # Só na rede interna, sem porta publicada: quem fala com ele são painel, voz e rotinas. O painel
-  # consulta o estado; nesta versão o WAHA não chama ninguém (nenhum webhook configurado).
-  #
-  # Fica num perfil: NÃO sobe nem é baixado por padrão. Medido em 11/11/2026 numa VPS de 8 GB, com
-  # esta imagem e sem sessão nenhuma: 3,19 GB em disco e 363 MiB de memória parado (431 MiB logo
-  # ao subir), contra cerca de 320 MiB do DeskVoice inteiro. Subir sempre dobraria a memória de
-  # quem nunca vai usar WhatsApp. Quem liga o perfil é o agente do kit (install/agent.sh), quando
-  # um dono ou administrador pede pela tela; a marca fica em deploy/.env (DESKVOICE_WHATSAPP=on).
+  # WAHA keeps QR-paired WhatsApp sessions. The noweb image uses no browser.
+  # The installer selects the same pinned release for arm64 when necessary.
+  # It stays on the internal network with no configured outbound webhook.
+  # The update agent starts it only when requested by an installation administrator.
+  # An idle service used 363 MiB (431 MiB at startup) and 3.19 GB of disk on an 8 GB
+  # VPS with no paired session on November 11, 2026.
   waha:
     profiles: ["whatsapp"]
     image: ${WAHA_IMAGE:-devlikeapro/waha:noweb-2026.10.1@sha256:0d64cce14a922f61bb9a620474086d1f5695f2522e7e1088704e6eca3a085d0c}
     restart: unless-stopped
-    # Teto, e não reserva: 1280m é o que o DeskcommCRM usa, onde o pico medido foi de 893 MiB com
-    # uma sessão em uso. Aqui, parado, usa 363 MiB (medido); com um número conectado ainda NÃO foi
-    # medido. Sem teto, um serviço que cresce leva a máquina inteira; com ele, cai só quem estourou
-    # e o `restart` o traz de volta.
+    # The cap contains runaway memory use. Memory with an active session has yet to be
+    # measured in this installation. The same cap was selected for a prior deployment.
     mem_limit: 1280m
     environment:
-      # O contêiner só conhece o hash da chave: com o prefixo `sha512:` o WAHA faz o hash do
-      # `X-Api-Key` recebido e compara. O texto puro fica com quem chama. Sem chave (instalação que
-      # ainda não passou pelo instalador desta versão) o valor é `sha512:` e nenhuma chave confere.
+      # WAHA compares a SHA-512 hash of the received X-Api-Key to this value.
+      # An unset key leaves the value at sha512: and accepts no key.
       WAHA_API_KEY: "sha512:${WAHA_API_KEY_SHA512:-}"
-      # O nome é WHATSAPP_DEFAULT_ENGINE. Com o nome errado o WAHA cai no motor com navegador
-      # (WEBJS), que esta imagem nem tem. NOWEB fala direto com o WhatsApp, sem Chromium.
+      # The NOWEB engine pairs directly without Chromium. WEBJS is absent from this image.
       WHATSAPP_DEFAULT_ENGINE: NOWEB
-      # Nem painel nem documentação da API do WAHA: nada dele é tela neste produto.
+      # The app provides its own interface instead of exposing WAHA's UI or API documentation.
       WAHA_DASHBOARD_ENABLED: "false"
       WHATSAPP_SWAGGER_ENABLED: "false"
-      # Depois de reiniciar, o WAHA retoma as sessões que estavam rodando, sem pedir QR Code de
-      # novo. É o padrão dele; fica escrito para não depender disso. (A outra variável,
-      # WHATSAPP_RESTART_ALL_SESSIONS, iniciaria também a sessão que alguém desconectou de propósito.)
+      # Resume paired sessions after restart while leaving intentionally stopped sessions off.
       WAHA_WORKER_RESTART_SESSIONS: "true"
-      # O QR Code não vai para o log do contêiner: quem lê o log não pareia o número.
+      # Keep pairing QR codes out of container logs.
       WAHA_PRINT_QR: "false"
-      # Padrão das sessões: não processar nem guardar estados, grupos, canais e listas de difusão.
-      # O painel também pede isso ao criar a sessão.
+      # Ignore status, group, channel, and broadcast messages by default.
       WAHA_SESSION_CONFIG_IGNORE_STATUS: "true"
       WAHA_SESSION_CONFIG_IGNORE_GROUPS: "true"
       WAHA_SESSION_CONFIG_IGNORE_CHANNELS: "true"
       WAHA_SESSION_CONFIG_IGNORE_BROADCAST: "true"
     volumes:
-      # O pareamento do número. Perder este volume obriga a ler o QR Code de novo.
+      # The linked device session requires a new QR scan if this volume is lost.
       - waha-sessions:/app/.sessions
     healthcheck:
-      # `/ping` responde 200 sem chave (medido). A imagem traz o Node.
+      # The unauthenticated ping endpoint responds with 200.
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/ping').then(r=>process.exit(r.status<500?0:1)).catch(()=>process.exit(1))"]
       interval: 30s
       timeout: 5s
@@ -185,84 +151,58 @@ services:
     networks: [internal]
     logging: *logging
 
-  # Ligação pelo WhatsApp: o WaCalls (github.com/JotaDev66/WaCalls, MIT) conecta o número como mais
-  # um aparelho vinculado e entrega as ligações. Peça de terceiros: referenciada, nunca republicada,
-  # fixada por resumo. Não há versão publicada: só o canal `develop` tem imagem e autenticação, e o
-  # resumo é o da imagem desse canal criada em 27/07/2026 (commit d16a076), a mesma que o DeskcommCRM
-  # fixa. Índice multiarquitetura (amd64 e arm64): uma referência serve às duas.
-  #
-  # Só na rede interna, sem porta publicada: quem fala com ele é o processo de voz, com o token.
-  # A API escuta em 8080 dentro da rede; `/healthz` é a única rota sem token.
-  #
-  # Porta UDP do áudio: nenhuma, e de propósito. O DeskcommCRM publica uma porque lá o par WebRTC é o
-  # navegador de quem atende, fora da máquina. Aqui o par vai ser o processo de voz, na mesma rede
-  # interna, e a perna até o WhatsApp é de saída. Isso é leitura de código, e o teste de contrato
-  # passa no loopback; a prova numa VPS ainda falta. Se ela mostrar que o WaCalls precisa de porta
-  # fixa, o caminho é WACALLS_WEBRTC_UDP_PORT sem publicá-la (desenho, seção 4.3).
-  #
-  # Fica num perfil: NÃO sobe nem é baixado por padrão. Quem liga o perfil é o agente do kit
-  # (install/agent.sh), quando um dono ou administrador pede pela tela; a marca fica em deploy/.env
-  # (DESKVOICE_WHATSAPP_CALLS=on). Memória e disco com o serviço de pé ainda NÃO foram medidos.
+  # WaCalls (github.com/JotaDev66/WaCalls, MIT) connects a WhatsApp number as a linked device.
+  # The voice worker uses the internal token-protected API on port 8080. Only /healthz is public
+  # within that network. The WebRTC peer is the local voice worker, so there is no published UDP
+  # port. The loopback contract passed, but traffic on a VPS has yet to be verified here.
+  # If a fixed port is required, use WACALLS_WEBRTC_UDP_PORT internally.
+  # This optional profile is enabled through DESKVOICE_WHATSAPP_CALLS=on by the update agent.
+  # Service memory and disk usage have yet to be measured.
   wacalls:
     profiles: ["whatsapp-calls"]
-    # Imagem do fork DeskLabs-OpenSource/WaCalls, que é onde o WaCalls é mantido para o DeskVoice e o
-    # DeskcommCRM: os autores originais não aceitam mais PRs. a6f66b9 = d16a076 dos autores, o
-    # conserto do caller_pn (9507c56), o whatsmeow de 16/11/2026 (o WhatsApp recusava o de julho com
-    # "Client outdated (405)") e a falha de pareamento visível em vez de "connecting" para sempre.
-    image: ghcr.io/desklabs-opensource/wacalls@sha256:03f9e47fadc1afa909f512bbdda0fa4091d4646310f9a76ce3c752f05eafd1ff
+    # Build from vendored source. The local tag identifies the source and build recipe.
+    image: localhost/deskvoice-wacalls:3a000edbef30-47bd99a48c18
+    build: ./wacalls
+    pull_policy: never
     restart: unless-stopped
-    # Teto, e não medição: é o que o DeskcommCRM usa com a mesma imagem. Sem teto, um serviço que
-    # cresce leva a máquina inteira; com ele, cai só quem estourou e o `restart` o traz de volta.
+    # The memory cap limits the impact of a runaway service.
     mem_limit: 256m
-    # O comando da imagem (`-addr=:8080 -db=/data/wacalls.db`, Dockerfile do WaCalls em d16a076) mais
-    # o teto de ligações por número. O padrão dele é 8, e acima do teto ele RECUSA a ligação no
-    # WhatsApp (`internal/voip/call/client.go:100-102`), contando também as que tocam sem ninguém
-    # atender. Quem limita é o DeskVoice (o limite de recebidas, de 1 a 50, em Configurações); o do
-    # WaCalls fica no máximo dessa faixa, como segunda trava (desenho, seção 5.1).
+    # The application's incoming call limit is 1 to 50. WaCalls counts ringing calls too
+    # and enforces 50 as a secondary limit.
     command: ["-addr=:8080", "-db=/data/wacalls.db", "-max-calls-per-session=50"]
     environment:
-      # O serviço não sobe sem administrador. Usuário e senha são gerados pelo instalador e nunca
-      # mostrados: ninguém entra na tela do WaCalls, que nem é alcançável de fora.
+      # The installer generates the required admin credentials. WaCalls has no external UI.
       WACALLS_ADMIN_USER: "${WACALLS_ADMIN_USER:-}"
       WACALLS_ADMIN_PASSWORD: "${WACALLS_ADMIN_PASSWORD:-}"
-      # O token com que o processo de voz fala com ele, sempre no cabeçalho.
+      # The voice worker sends this token in the request header.
       WACALLS_API_TOKEN: "${WACALLS_API_TOKEN:-}"
     volumes:
-      # O pareamento do número. Perder este volume obriga a ler o QR Code de novo. Não entra no backup.
+      # This pairing volume is excluded from backup. Losing it requires a new QR scan.
       - wacalls-data:/data
     networks: [internal]
     logging: *logging
 
-  # O Laya (Convai Innovations, pesos abertos, Apache-2.0): o modelo de decisão que roda nesta
-  # máquina, como opção do filtro da fala (desenho R12, decisão 3 e fatia 8a). Imagem do próprio
-  # projeto (deploy/laya/), com os pesos dentro dela, numa revisão fixa conferida por resumo: o
-  # contêiner não baixa nada ao subir.
-  #
-  # Só na rede interna, sem porta publicada: quem fala com ele é o processo de voz, em
-  # http://laya:8000 (packages/voice-engine/src/deciders/laya.ts). Não lê o app.env nem recebe chave.
-  #
-  # Fica num perfil: NÃO sobe nem é baixado por padrão, e fica fora de APP_SERVICES
-  # (install/_common.sh), que é a lista que a atualização baixa. Quem já instalou não é surpreendido.
+  # Laya is an optional local decision model (Convai Innovations, Apache-2.0 weights).
+  # The images contain verified weights and need no outbound network at startup.
+  # Only the voice worker uses http://laya:8000. This service gets no application secrets.
+  # Its profile keeps it out of the default install and update image list.
   laya:
     profiles: ["laya"]
     image: ${DESKVOICE_IMAGE_PREFIX:-localhost}/deskvoice-laya:${DESKVOICE_VERSION:-dev}
     build: { context: ./laya, target: laya }
     restart: unless-stopped
-    # Teto, e não reserva. A bancada mediu 2,3 GB de memória máxima do processo com três chamadas
-    # simultâneas (rodada 3, 15/11/2026, fora do contêiner). Estourar derruba só o Laya, e a chamada
-    # segue sem filtro.
+    # The benchmark measured peak process memory of 2.3 GB with three concurrent
+    # calls on November 15, 2026. A call continues without filtering if Laya stops.
     mem_limit: 3g
-    # O teto de CPU existe para o Laya não tirar processador do áudio das ligações: a rodada 3 mediu
-    # 2,07 núcleos com uma chamada e 2,85 com três, numa VPS de 4. A medida da fatia 8a (18/11/2026)
-    # fixou o padrão em 3: com teto 3 passou em todas as réguas; com 2, só 1% das passadas chegou a
-    # tempo com três chamadas.
+    # The CPU cap leaves time for voice processing. On a four-core VPS, a cap of 3
+    # passed the benchmark on November 18, 2026. At 2, only 1% met the deadline under
+    # three concurrent calls.
     cpus: "${LAYA_CPUS:-3}"
     environment:
-      # As linhas de cálculo do torch acompanham o teto (arredondado para baixo): mais linhas que
-      # núcleos só disputariam a mesma fatia de CPU.
+      # Round the CPU cap down when choosing the number of PyTorch threads.
       LAYA_THREADS: "${LAYA_CPUS:-3}"
     healthcheck:
-      # 200 só depois de o modelo carregar. A imagem traz o Python.
+      # Health responds with 200 after the model loads.
       test: ["CMD", "python", "-I", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4).status == 200 else 1)"]
       interval: 30s
       timeout: 5s
@@ -271,27 +211,25 @@ services:
     networks: [internal]
     logging: *logging
 
-  # Asterisk é peça de terceiros: referenciada, nunca republicada. Fixada por digest
-  # porque neste registro nem as tags de versão são imutáveis (medido no DeskcommCRM).
+  # Pin the Asterisk image by digest because version tags can change.
   asterisk:
     image: ${ASTERISK_IMAGE:-andrius/asterisk@sha256:927d4c98777149c3380c4f8d0e82b1b1ba9e7b38528f86c1e1593d5a25032f27}
     restart: unless-stopped
     mem_limit: 256m
     ports:
-      # Só UDP. A ARI (8088) é o controle total das chamadas e nunca sai da rede interna.
+      # Publish only SIP and RTP over UDP. ARI port 8088 stays internal.
       - "5060:5060/udp"
-      # Faixa de RTP: precisa ser idêntica à de asterisk/generated/rtp.conf.
+      # The RTP range must match asterisk/generated/rtp.conf.
       - "${RTP_START:-10000}-${RTP_END:-10200}:${RTP_START:-10000}-${RTP_END:-10200}/udp"
     volumes:
-      # Tudo sai de asterisk/generated, que o instalador escreve com a permissão certa: o Asterisk
-      # lê com outro usuário, e arquivo montado direto do repositório herdava o umask de quem baixou.
+      # Mount files from asterisk/generated so the installer can set permissions for Asterisk's user.
       - ./asterisk/generated/extensions.conf:/etc/asterisk/extensions.conf:ro
       - ./asterisk/generated/http.conf:/etc/asterisk/http.conf:ro
       - ./asterisk/generated/ari.conf:/etc/asterisk/ari.conf:ro
       - ./asterisk/generated/rtp.conf:/etc/asterisk/rtp.conf:ro
       - ./asterisk/generated/pjsip.conf:/etc/asterisk/pjsip.conf:ro
       - ./asterisk/generated/modules.conf:/etc/asterisk/modules.conf:ro
-      # O log vai só para o console, que o `logging` abaixo limita: sem arquivo dentro do contêiner.
+      # Docker rotates the console output. Asterisk writes no unbounded log file.
       - ./asterisk/generated/logger.conf:/etc/asterisk/logger.conf:ro
       - asterisk-generated:/etc/asterisk/generated
     healthcheck:
@@ -302,8 +240,7 @@ services:
     networks: [internal]
     logging: *logging
 
-  # Sobe sempre, em todo modo de instalação. Onde escuta (CADDY_SITE), em quem confia
-  # (CADDY_TRUSTED_PROXIES) e as portas publicadas vêm de docker-compose.override.yml.
+  # The installer writes site settings, trusted proxies, and port bindings to the Compose override.
   caddy:
     image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
     restart: unless-stopped

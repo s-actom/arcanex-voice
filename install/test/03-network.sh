@@ -44,9 +44,4 @@ equal "confiança: porta local sem domínio (aberta ou túnel)" "1 127.0.0.1/32"
 equal "porta local livre: a primeira candidata" 3080 "$(printf '80\n443\n' | pick_free_port 3080)"
 equal "porta local ocupada: pula para a próxima livre" 3082 "$(printf '80\n3080\n3081\n' | pick_free_port 3080)"
 
-check "outro provedor conhecido: mostra a parceira" partner_hint_allowed "DigitalOcean"
-check "outro provedor conhecido: mostra a parceira (EC2)" partner_hint_allowed "Amazon EC2"
-refuse "fabricante genérico: na dúvida não mostra" partner_hint_allowed "QEMU"
-refuse "fabricante vazio: não mostra" partner_hint_allowed ""
-refuse "HostGator: não mostra" partner_hint_allowed "HostGator"
 finish

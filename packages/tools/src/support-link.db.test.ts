@@ -59,7 +59,7 @@ describe.each<Kind>(["support", "member"])("a %s link with WhatsApp, for the too
       expect(net.requests).toHaveLength(1);
     } else {
       expect(result.ok).toBe(false);
-      expect(result.message).toMatch(/só posso enviar para o número desta ligação ou para a equipe/);
+      expect(result.message).toMatch(/this tool sends only to the caller or a teammate/);
       expect(net.requests).toHaveLength(0);
     }
   });

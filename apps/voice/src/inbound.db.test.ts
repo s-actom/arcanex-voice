@@ -95,7 +95,7 @@ describe("chamada recebida", { timeout: 120_000 }, () => {
     expect(await eventsOf(app, calls[0]?.id ?? "")).toEqual([{ kind: "call_refused", payload: { reason: "no_agent", from: "+5531999998888", to: NUMBER, dialed: "553133334444" } }]);
     const notices = await notificationsOf(app, organizationId);
     expect(notices).toMatchObject([{ channel: "panel", call_id: calls[0]?.id }]);
-    expect(notices[0]?.body).toMatch(/\+553133334444.*nenhum agente/);
+    expect(notices[0]?.body).toMatch(/\+553133334444.*no agent is assigned/);
   });
 
   it("número que o tronco não tem: recusa com evento, sem atender por engano", async () => {
@@ -112,7 +112,7 @@ describe("chamada recebida", { timeout: 120_000 }, () => {
     const calls = await callsOf(app, organizationId);
     expect(calls).toMatchObject([{ status: "refused", end_reason: "agent_disabled", agent_id: agentId }]);
     expect((await eventsOf(app, calls[0]?.id ?? ""))[0]).toMatchObject({ kind: "call_refused", payload: { reason: "agent_disabled" } });
-    expect((await notificationsOf(app, organizationId))[0]?.body).toMatch(/agente desse número está desligado/);
+    expect((await notificationsOf(app, organizationId))[0]?.body).toMatch(/assigned agent is disabled/);
   });
 
   it("`s` em tronco de número único vale como o número dele; com dois números, recusa", async () => {
@@ -140,7 +140,7 @@ describe("chamada recebida", { timeout: 120_000 }, () => {
     expect(calls).toMatchObject([{ status: "refused", end_reason: "no_agent", to_e164: null }]);
     expect(await eventsOf(app, calls[0]?.id ?? "")).toEqual([{ kind: "call_refused", payload: { reason: "no_agent", from: "+5531999998888", to: null, dialed: "abc" } }]);
     const body = (await notificationsOf(app, double.organizationId))[0]?.body ?? "";
-    expect(body).toBe("Uma ligação para “abc” foi recusada porque nenhum agente atende esse número. Escolha o agente do número em Linha telefônica.");
+    expect(body).toBe("A call to “abc” was refused because no agent is assigned to this number. Assign an agent in Phone line.");
 
     // O destino vai como veio, sem virar marcação, e cortado no teto de uma extensão do Asterisk.
     const long = `<b>${"x".repeat(200)}`;
@@ -151,7 +151,7 @@ describe("chamada recebida", { timeout: 120_000 }, () => {
 
     // O "s" continua com a frase de sempre.
     await receive(channel(double.trunkId, "s", "canal-3"));
-    expect((await notificationsOf(app, double.organizationId)).some((notice) => notice.body.includes("um número que este tronco não informou"))).toBe(true);
+    expect((await notificationsOf(app, double.organizationId)).some((notice) => notice.body.includes("a number the trunk did not report"))).toBe(true);
   });
 
   it("se o Asterisk não aceita o comando, o canal é desligado em vez de ficar pendurado", async () => {
@@ -199,18 +199,18 @@ describe("teto de gasto do mês: o aviso mostra o destino que não é número (D
     return { status: calls[0]?.status ?? "", end_reason: calls[0]?.end_reason ?? null, body: notices[0]?.body ?? "" };
   }
 
-  it("T1: linha de dois números, destino `abc`: a chamada é recusada pelo teto, e o aviso traz “abc”, não “não informou”", async () => {
+  it("T1: linha de dois números, destino `abc`: a chamada é recusada pelo teto, e o aviso traz “abc”, não “did not report”", async () => {
     const refused = await refusedAtCap("cap-text-double", [NUMBER, "+553144445555"], "abc");
     expect(refused).toMatchObject({ status: "refused", end_reason: "spend_cap_reached" });
     expect(refused.body).toBe(SPEND_CAP_NOTICE("“abc”", 100));
     expect(refused.body).toContain("“abc”");
-    expect(refused.body).not.toContain("não informou");
+    expect(refused.body).not.toContain("did not report");
   });
 
   it("T2 (controle): linha de dois números, destino `s`: o aviso segue com a frase de sempre", async () => {
     const refused = await refusedAtCap("cap-s-double", [NUMBER, "+553144445555"], "s");
     expect(refused).toMatchObject({ status: "refused", end_reason: "spend_cap_reached" });
-    expect(refused.body).toContain("um número que este tronco não informou");
+    expect(refused.body).toContain("a number the trunk did not report");
   });
 
   it("T3 (controle): linha de um número, destino `abc`: o aviso traz o E.164 da linha, não “abc”", async () => {
@@ -243,7 +243,7 @@ describe("teto de ligações recebidas ao mesmo tempo", { timeout: 120_000 }, ()
     ]);
     const notices = await notificationsOf(app, organizationId);
     expect(notices).toMatchObject([{ channel: "panel", call_id: refused[0]?.id }]);
-    expect(notices[0]?.body).toMatch(/\+553133334444.*ocupado.*5 ligações/);
+    expect(notices[0]?.body).toMatch(/\+553133334444.*busy signal because 5 incoming calls/);
 
     // Rajada: cada recusa fica no histórico, mas o aviso sai uma vez por janela.
     expect((await receive(incoming(trunkId), clock)).ari.log).toEqual(BUSY);
@@ -384,7 +384,7 @@ describe("caixa postal quando ninguém pode atender", { timeout: 120_000 }, () =
     expect(await withSystem(app, (q) => q.one("select voicemail from calls where id = $1", [calls[0]?.id]))).toEqual({ voicemail: true });
     expect(await eventsOf(app, calls[0]?.id ?? "")).toEqual([]);
     expect(await notificationsOf(app, organizationId)).toEqual([]);
-    expect(expected).toEqual([{ callId: calls[0]?.id, channelId: "canal-1", organizationId, agentId: null, trunkId, voicemail: { reason: "no_agent", maxSeconds: 60, language: "pt-BR" } }]);
+    expect(expected).toEqual([{ callId: calls[0]?.id, channelId: "canal-1", organizationId, agentId: null, trunkId, voicemail: { reason: "no_agent", maxSeconds: 60, language: "en" } }]);
   });
 
   it("agente desligado: atende pelo recado, com o motivo próprio, o teto e o idioma que o operador gravou", async () => {
@@ -409,7 +409,7 @@ describe("caixa postal quando ninguém pode atender", { timeout: 120_000 }, () =
     const calls = await callsOf(app, organizationId);
     expect(calls).toMatchObject([{ status: "refused", end_reason: "no_agent" }]);
     expect((await eventsOf(app, calls[0]?.id ?? "")).map((event) => event.kind)).toEqual(["call_refused"]);
-    expect((await notificationsOf(app, organizationId))[0]?.body).toMatch(/nenhum agente/);
+    expect((await notificationsOf(app, organizationId))[0]?.body).toMatch(/no agent is assigned/);
   });
 
   it("recados têm teto próprio: no limite, o recado seguinte recebe ocupado, e a conversa com agente continua cabendo", async () => {
@@ -434,7 +434,7 @@ describe("caixa postal quando ninguém pode atender", { timeout: 120_000 }, () =
     expect(await eventsOf(app, refused[0]?.id ?? "")).toEqual([
       { kind: "call_refused", payload: { reason: "inbound_limit_reached", from: "+5531999998888", to: NUMBER, dialed: "553133334444", limit: 1, voicemail: true } },
     ]);
-    expect((await notificationsOf(app, organizationId))[0]?.body).toMatch(/\+553133334444.*ocupado.*1 recados sendo gravados/);
+    expect((await notificationsOf(app, organizationId))[0]?.body).toMatch(/\+553133334444.*busy signal because 1 voicemail messages were already being recorded/);
 
     // O recado não tira a vaga da conversa: o número com agente ainda atende.
     const conversation = await receive(incoming(trunkId, "553144445555"));

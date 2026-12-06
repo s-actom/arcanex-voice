@@ -1,4 +1,4 @@
-import type { BrainsDictionary } from "../pt-BR/brains";
+import type { BrainsDictionary } from "../en/brains";
 
 const brains: BrainsDictionary = {
   menu: "Cerebros",
@@ -29,7 +29,7 @@ const brains: BrainsDictionary = {
     rate_limited: "el proveedor pidió esperar (límite de pedidos de la cuenta). Intente de nuevo en unos minutos.",
     unreachable: "el proveedor no respondió a tiempo, o está fuera de servicio. Verifique que el servidor tenga acceso a internet e intente de nuevo.",
     provider_error: "el proveedor respondió con un error de su lado. Suele pasarse solo: intente de nuevo en unos minutos.",
-    unexpected_response: "el proveedor respondió algo que DeskVoice no reconoce. Intente de nuevo; si continúa, abra un issue en el repositorio.",
+    unexpected_response: "el proveedor respondió algo que Arcanex Voice no reconoce. Intente de nuevo; si continúa, abra un issue en el repositorio.",
   },
   errors: {
     too_many_brain_checks: "Demasiadas lecturas de la lista de este proveedor en poco tiempo. Espere unos minutos e intente de nuevo.",

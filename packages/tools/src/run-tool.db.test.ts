@@ -23,7 +23,7 @@ const lastTwo = async (): Promise<{ kind: string; payload: Record<string, unknow
 describe("runTool", () => {
   it("executa a ferramenta e grava tool_called com os argumentos e tool_result com o desfecho", async () => {
     const result = await runTool(endCall, { reason: "a pessoa se despediu" }, ctx);
-    expect(result).toEqual({ ok: true, message: expect.stringContaining("encerrada") });
+    expect(result).toEqual({ ok: true, message: expect.stringContaining("The call has ended") });
     expect(ctx.hangups).toBe(1);
     expect(await lastTwo()).toEqual([
       { kind: "tool_called", at: t0, payload: { name: "end_call", args: { reason: "a pessoa se despediu" } } },
@@ -36,8 +36,8 @@ describe("runTool", () => {
     for (const bad of [{}, { reason: 42 }, undefined, "texto solto"]) {
       const result = await runTool(endCall, bad, ctx);
       expect(result.ok).toBe(false);
-      expect(result.message).toMatch(/Argumentos inválidos para end_call/);
-      expect(result.message).toMatch(/chame a ferramenta de novo/);
+      expect(result.message).toMatch(/Invalid arguments for end_call/);
+      expect(result.message).toMatch(/try again/);
     }
     expect((await runTool(endCall, {}, ctx)).message).toContain("reason");
     expect(ctx.hangups).toBe(before);
@@ -56,7 +56,7 @@ describe("runTool", () => {
       },
     });
     const result = await runTool(exploding, {}, ctx);
-    expect(result).toEqual({ ok: false, message: expect.stringMatching(/^Não consegui concluir isso agora/) });
+    expect(result).toEqual({ ok: false, message: expect.stringMatching(/^The request could not be completed/) });
     expect(JSON.stringify(result)).not.toMatch(/ECONNREFUSED|Socket|10\.0\.0\.7/);
     const [, finished] = await lastTwo();
     // O motivo fica na linha do tempo, para o operador.
@@ -94,10 +94,10 @@ describe("runTool", () => {
 
     const refusedResult = await runTool(fake, {}, ctx);
     expect(refusedResult.ok).toBe(false);
-    expect(refusedResult.message).toContain(`limite de ${allowed} chamadas a notify_human`);
+    expect(refusedResult.message).toContain(`limit of ${allowed} uses of notify_human`);
     // A recusa não faz o agente afirmar que um pedido novo foi tratado.
-    expect(refusedResult.message).toContain("este pedido não foi registrado");
-    expect(refusedResult.message).toContain("Não diga que este pedido foi tratado");
+    expect(refusedResult.message).toContain("this request was not recorded");
+    expect(refusedResult.message).toContain("Do not say this request was handled");
     // A ferramenta não roda de novo: o teto é antes da escrita, não depois dela.
     expect(runs).toBe(allowed);
     // E a recusa deixa rastro na linha do tempo, como qualquer outro desfecho.
@@ -123,7 +123,7 @@ describe("runTool", () => {
     for (let i = 0; i < MAX_CALLER_NOTES_PER_CALL; i += 1) expect((await runTool(fake, { text: `nota ${i}` }, own)).ok).toBe(true);
     const refused = await runTool(fake, { text: "a décima primeira" }, own);
     expect(refused.ok).toBe(false);
-    expect(refused.message).toContain(`limite de ${MAX_CALLER_NOTES_PER_CALL} chamadas a remember_caller_note`);
+    expect(refused.message).toContain(`limit of ${MAX_CALLER_NOTES_PER_CALL} uses of remember_caller_note`);
     expect(runs).toBe(MAX_CALLER_NOTES_PER_CALL);
   });
 
@@ -187,7 +187,7 @@ describe("runTool", () => {
 
     expect(runs).toBe(allowed);
     expect(refused).toHaveLength(3);
-    for (const result of refused) expect(result).toMatchObject({ ok: false, message: expect.stringContaining(`limite de ${allowed} chamadas a agenda_marcar`) });
+    for (const result of refused) expect(result).toMatchObject({ ok: false, message: expect.stringContaining(`limit of ${allowed} uses of agenda_marcar`) });
     expect(all.filter((result) => result.ok)).toHaveLength(allowed);
   });
 
@@ -211,7 +211,7 @@ describe("runTool", () => {
     const results = [];
     for (let i = 0; i < allowed + 3; i += 1) results.push(await runTool(fake, {}, own));
     expect(results.map((result) => result.ok)).toEqual([false, false, false, ...Array<boolean>(allowed).fill(true)]);
-    expect((await runTool(fake, {}, own)).message).toContain(`limite de ${allowed} chamadas a call_webhook`);
+    expect((await runTool(fake, {}, own)).message).toContain(`limit of ${allowed} uses of call_webhook`);
   });
 
   it("na dúvida a vaga fica gasta: ok: false sem noEffect e erro lançado contam como efeito", async () => {
@@ -233,7 +233,7 @@ describe("runTool", () => {
     for (let i = 0; i < allowed; i += 1) await runTool(fake, {}, own);
     const refusedResult = await runTool(fake, {}, own);
     expect(runs).toBe(allowed);
-    expect(refusedResult.message).toContain(`limite de ${allowed} chamadas a create_task`);
+    expect(refusedResult.message).toContain(`limit of ${allowed} uses of create_task`);
   });
 
   it("soma os sucessos que o banco já tem às chamadas em paralelo, mesmo depois de a memória esquecer a ligação", async () => {
@@ -285,7 +285,7 @@ describe("runTool", () => {
 
     expect(parallelRuns).toBe(1);
     expect(refused).toHaveLength(2);
-    for (const result of refused) expect(result).toMatchObject({ ok: false, message: expect.stringContaining(`limite de ${allowed} chamadas a agenda_remarcar`) });
+    for (const result of refused) expect(result).toMatchObject({ ok: false, message: expect.stringContaining(`limit of ${allowed} uses of agenda_remarcar`) });
     expect(all.filter((result) => result.ok)).toHaveLength(1);
   });
 });

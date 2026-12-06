@@ -126,8 +126,8 @@ describe("panel, voice and the lines that ask the voice process", () => {
     const rejected = engineLine(keys(1, [tested("rejected")]));
     expect(rejected.action).toBe("engine_key_rejected");
     expect(rejected.params).toEqual({ engine: "Gemini Live (Google)", when: "2026-03-01T14:00:00.000Z", model: "modelo-x" });
-    // A frase do terminal (`install/healthcheck.sh` só lê esta) já diz o que fazer.
-    expect(healthReport({ engine: rejected }).checks[0]?.detail).toMatch(/^a chave de Gemini Live \(Google\) foi recusada .*Cadastre uma chave válida em Configurações/);
+    // The health check reads only this field, so the detail includes the action.
+    expect(healthReport({ engine: rejected }).checks[0]?.detail).toMatch(/^the provider rejected the Gemini Live \(Google\) key .*Register a valid key in Settings/);
     expect(engineLine(keys(1, [tested("region_unavailable")])).action).toBe("engine_region_unavailable");
     // Duas chaves aceitas: vale a data do teste mais antigo.
     expect(engineLine(keys(2, [tested("accepted", "2026-03-01T14:00:00.000Z"), tested("accepted", "2026-02-01T10:00:00.000Z")])).params.when).toBe("2026-02-01T10:00:00.000Z");
@@ -155,9 +155,9 @@ describe("the report", () => {
     expect(healthReport({ engine: engineLine(keys(1)) }).worst).toBe("ok");
   });
 
-  it("gives the terminal the pt-BR sentence, with the values filled in", () => {
+  it("fills the terminal's English sentence with the measured values", () => {
     const [line] = healthReport({ trunk: trunkLine(voice("ok", ["fail", "ok"])) }).checks;
-    expect(line?.detail).toBe("1 de 2 linha(s) com problema");
+    expect(line?.detail).toBe("1 of 2 line(s) with a problem");
   });
 
   it("every failing line says what to do, in the three languages", () => {

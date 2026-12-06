@@ -1,66 +1,51 @@
-# Bancada de voz
+# Voice benchmark
 
-Mede transcritores com voz sintética, em tempo real, nas duas linhas do desenho da R12
-(`docs/specs/2026-11-14-transcricao-pura.md`, "Parte 1: a medida"). É a **única** bancada do
-projeto: a medida do ouvido (DESA-10, fatia 4) e a do ambiente barulhento (DESA-24, fatias 4 e 5)
-entram aqui como arquivos novos, e não como outra bancada.
+This manual benchmark measures streaming transcription in real time using synthetic Brazilian
+Portuguese speech and both line types from R12
+(`docs/specs/2026-11-14-transcricao-pura.md`, part 1). The same benchmark includes the speech filter
+(DESA-10, slice 4) and noisy listening conditions (DESA-24, slices 4 and 5).
 
-Script manual. **Fora do CI e fora do produto**: nada daqui entra na imagem, e nenhuma dependência
-nova entra no `package.json`. O que ela usa de fora (Piper, faster-whisper, Laya) fica num venv à
-parte, fora do repositório. `zod` e `ws` vêm de `packages/voice-engine`, que já depende deles
-(`dependencias.ts`).
+The benchmark runs outside CI and the product image. Keep Piper, faster-whisper, and Laya in a
+separate virtual environment outside the repository. The scripts use `zod` and `ws` from
+`packages/voice-engine` via `dependencias.ts`.
 
-## O que nunca entra no repositório
+## Files and credentials
 
-- **Áudio.** É gerado na hora, numa pasta temporária (`$TMPDIR/bancada-de-voz-*`).
-- **Resultado bruto** com o texto transcrito: fica nessa mesma pasta (`resultados.json`).
-- **Chave.** Vem do ambiente, numa variável própria da bancada (`BANCADA_*_API_KEY`, e
-  `JEV_API_KEY` para o Jev), entregue pelo cofre do Paperclip. Nunca em arquivo, tarefa ou
-  comentário. Os serviços externos trocam o valor da chave por `***` em todo erro, e um teste
-  (`servicos/externos.test.ts`, "a chave não sai") prova que nada do que escrevem a contém. Além
-  disso, toda linha que a rodada escreve passa por `semAsChaves` (`rodada.ts`), que troca o valor
-  de qualquer variável `*_API_KEY` do ambiente por `***`, e `rodada.test.ts` prova que a saída da
-  rodada, com as quatro chaves no ambiente, não contém nenhuma.
+- Synthetic audio and raw results, including transcribed text, stay in the temporary
+  `$TMPDIR/bancada-de-voz-*` directory. Raw results are in `resultados.json`. The terminal report shows
+  aggregate results, total spend, and skipped measurements.
+- Retrieve benchmark keys through the Paperclip vault. Pass them in their own `BANCADA_*_API_KEY`
+  variables, or `JEV_API_KEY` for Jev. Keep keys out of files, tasks, and comments.
+- External adapters redact key values as `***` in errors. `rodada.ts` also redacts values of
+  `*_API_KEY` variables in its output. `servicos/externos.test.ts` checks the adapters, and
+  `rodada.test.ts` checks the aggregate output with all four keys set to test values.
 
-O que a bancada imprime é só a tabela agregada, o gasto e o que ficou sem medida.
+## Components
 
-## Peças
-
-| Arquivo | O que faz |
+| File | Purpose |
 |---|---|
-| `conjunto/pt-br.json` | o manifesto: frase, termos, números e marcas de caso. Só texto, frases inventadas |
-| `conjunto/filtro-pt-br.json` | o conjunto do filtro (R12, fatia 1c): a última fala do agente, o trecho que a transcrição entregou e a resposta esperada da pergunta do item ("leitura" com o termo escrito errado ou sem termo, "fundo", "terminou"). Só texto, inventado |
-| `filtro.ts` | a conferência do conjunto do filtro, os pedidos (estado e as três perguntas) que o Jev e o Laya recebem, iguais para os dois, e a conta do acerto (`filtro.test.ts`, contra decisores falsos que erram de propósito) |
-| `normalizacao.ts` | a regra de normalização do WER e a do acerto exato em nomes, num arquivo só |
-| `metricas.ts` | WER, acerto em nomes, percentis e a tabela |
-| `tempo-real.ts` | o envio em pedaços de 20 ms no ritmo do relógio (provado em `tempo-real.test.ts` com relógio falso) |
-| `linhas.ts` | linha estreita (`resample` a 8 kHz; μ-law onde o motor do OpenAI usaria) e larga (16 kHz) |
-| `voz.ts` | voz sintética (Piper) e conversa de fundo; licença de cada voz no cabeçalho |
-| `sintetizador.ts` | a voz do pipeline (R5, fatia 1a): tempo do primeiro `push` ao primeiro áudio da ElevenLabs (p50/p95 de 30 falas) e caracteres contados contra o `character_count` da conta. Só com `BANCADA_ELEVENLABS_API_KEY` e `--teto-usd`; o resumo é testado em `sintetizador.test.ts` |
-| `cerebro-primeiro-texto.ts` | o cérebro do pipeline (R5, fatias 2, 2b e 2c): tempo da chamada de `Brain.chat` ao primeiro texto (p50/p95 de 30 pedidos curtos, sintéticos, sem ferramenta), na OpenAI, no OpenRouter, na DeepSeek, na Anthropic (`claude-haiku-4-5-20251001`, o mais barato da tabela) e no Gemini (`gemini-2.5-flash-lite`, o mais barato da tabela). Cancela cada pedido no primeiro texto. Só com `BANCADA_OPENAI_API_KEY`, `BANCADA_OPENROUTER_API_KEY`, `BANCADA_DEEPSEEK_API_KEY`, `BANCADA_ANTHROPIC_API_KEY` ou `BANCADA_GEMINI_API_KEY`; sem chave, diz "não medido" e sai 0. Modelo por `--modelo openai=gpt-4.1-mini` (repetível) e `--limite N`. Testada em `cerebro-primeiro-texto.test.ts` |
-| `ruido.ts` | obra e música geradas, com semente fixa ("Áudio de teste" do desenho da DESA-24) |
-| `audio.ts` | WAV, trecho da fala e mistura pela relação voz/ruído sobre o RMS |
-| `orcamento.ts` | o teto: quem vai gastar reserva o pior caso antes do pedido, e a reserva conta até virar o valor real; assim nem pedidos simultâneos passam do teto (`orcamento.test.ts`) |
-| `rodada.ts` | a rodada: argumentos, serviços com chave, o teto por item (pior caso por minuto), o gasto por serviço, o "não medido" e a saída sem chave. Testada com peças falsas em `rodada.test.ts` |
-| `medir.ts` | só liga a rodada às peças de verdade (descoberta dos serviços, áudio sintético, envio em tempo real) |
-| `servicos/*.ts` | um arquivo por serviço medido, descoberto pela pasta |
-| `servicos/deepgram.ts`, `assemblyai.ts`, `soniox.ts` | os externos em streaming, direto pelo WebSocket, sem SDK. Fonte, data, português em streaming, vocabulário e preço no cabeçalho de cada um |
-| `servicos/_externo.ts` | o que os externos têm em comum: conexão, leitura por zod, fechamento com prazo, chave fora de todo erro |
-| `servicos/externos.test.ts` | os três contra um servidor WebSocket falso, sem chave: roda no `pnpm verify` |
-| `dependencias.ts` | `zod` e `ws`, pegos de `packages/voice-engine` (sem dependência nova na raiz) |
-| `decisores/laya.ts` | o Laya: acerto, latência e CPU, sobre o conjunto do filtro. `laya_local.py` só executa os pedidos que recebe (`laya.test.ts`, com o ajudante trocado por um falso); com `BANCADA_LAYA_URL`, os mesmos pedidos vão ao serviço de `deploy/laya/` por HTTP |
-| `decisores/jev.ts` | o Jev: os mesmos pedidos do Laya, com acerto e latência (`jev.test.ts`, contra um servidor HTTP falso) |
-| `filtro-na-chamada.ts` | a medida da fatia 6 da R12: o filtro **do produto** (`deciders/jev.ts`, as perguntas de `speech-filter.ts`, o prazo de 1 s) sobre o conjunto do filtro, com a leitura por tipo de item, o fundo como marca, p50 e p95 e quantas decisões chegaram a tempo. Teto próprio de US$ 0,05 por rodada (`filtro-na-chamada.test.ts`, com um decisor falso que erra de propósito) |
-| `reducao-de-ruido.ts` | a medida da redução de ruído local em 8 kHz (fatias 4 e 4b da DESA-24): só mede, não liga nada |
-| `reducao_de_ruido.py` | os candidatos dessa medida (RNNoise, DeepFilterNet em fluxo e em torch; SpeexDSP só se pedido), um por processo |
-| `regua-da-reducao.ts` | a régua dela: perda na fala baixa por quadro (acima de 1 dB de média reprova) e na frase inteira, a fala baixa debaixo de ruído, redução do ruído, atraso e tempo por pedaço |
-| `barulho-no-provedor.ts` | a medida contra o provedor do ambiente barulhento (fatia 5 da DESA-24): resposta, interrupção falsa e frase longa, com e sem a guarda, o teto por item e a tabela. Testada sem rede em `barulho-no-provedor.test.ts` (sessão falsa e relógio falso) |
-| `plano-do-barulho.ts` | o áudio dessa medida: as frases do conjunto na voz `cadu`, misturadas a obra, música e conversa, o ruído e o "uhum" por baixo da fala do agente, e a frase longa |
-| `ambiente-barulhento.ts` | só liga essa medida às peças de verdade (os motores de `servicos/openai-hoje.ts` e `gemini-hoje.ts`, o Piper, o relógio do sistema) |
+| `conjunto/pt-br.json` | Synthetic utterance text, vocabulary terms, numbers, and case tags |
+| `conjunto/filtro-pt-br.json` | Synthetic speech-filter dataset (R12, slice 1c). Stores the last agent utterance, transcript excerpt, and expected answer for reading (`leitura`, with a misspelling or no term), background (`fundo`), or end of turn (`terminou`) |
+| `filtro.ts` | Validates the filter dataset, builds the same state and three questions for Jev and Laya, and scores them. `filtro.test.ts` uses deliberately incorrect simulated answers |
+| `normalizacao.ts`, `metricas.ts` | Normalization for WER and exact name matches, scores, percentiles, and the report table |
+| `tempo-real.ts` | Clock-paced delivery in 20 ms chunks, verified against a simulated clock in `tempo-real.test.ts` |
+| `linhas.ts` | Narrowband at 8 kHz, with μ-law where OpenAI uses it, and wideband at 16 kHz |
+| `voz.ts`, `ruido.ts`, `audio.ts` | Piper speech with voice licenses listed in the source, background chatter, seeded construction noise and music, WAV handling, and RMS-based mixing |
+| `orcamento.ts`, `rodada.ts`, `medir.ts` | Shared budget with reservations for in-flight requests, per-item and per-service costs, skipped measurements, and the CLI entry point. `orcamento.test.ts` and `rodada.test.ts` use simulated components |
+| `servicos/*.ts` | Measured services discovered by directory. Deepgram, AssemblyAI, and Soniox use WebSockets directly. Each adapter documents its source, date, Portuguese streaming, vocabulary, and pricing |
+| `servicos/_externo.ts` | Shared connection, Zod parsing, close timeout, and error redaction. `servicos/externos.test.ts` exercises the external adapters against a simulated WebSocket server in `pnpm verify` |
+| `decisores/laya.ts`, `decisores/laya_local.py` | Filter accuracy, latency, and CPU on Laya. The Python helper runs supplied requests. `BANCADA_LAYA_URL` sends the same requests to `deploy/laya/` over HTTP. `laya.test.ts` uses a simulated helper |
+| `decisores/jev.ts` | The same filter requests with Jev for accuracy and latency. `jev.test.ts` uses a simulated HTTP server |
+| `filtro-na-chamada.ts` | R12 slice 6 measures the product filter's reading and background decisions, p50 and p95, and responses within the 1 s deadline. It uses `deciders/jev.ts` and `speech-filter.ts` with a US$ 0.05 cap. `filtro-na-chamada.test.ts` uses a deliberately imperfect simulated decider |
+| `sintetizador.ts` | R5 slice 1a measures ElevenLabs from the first `push` to first audio (p50/p95 for 30 utterances) and compares counted characters with the account's `character_count`. Requires `BANCADA_ELEVENLABS_API_KEY`, `--voz <voice_id>`, and `--teto-usd`. Use `--modelo` to override the default. `sintetizador.test.ts` covers the summary |
+| `cerebro-primeiro-texto.ts` | R5 slices 2, 2b, and 2c measure `Brain.chat` to first text (p50/p95 for 30 short synthetic requests without tools). OpenAI, OpenRouter, DeepSeek, Anthropic, and Gemini use their respective `BANCADA_*_API_KEY` variables. The Anthropic and Gemini defaults in the benchmark are `claude-haiku-4-5-20251001` and `gemini-2.5-flash-lite`. Cancel each request at first text. A missing key prints "not measured" and exits 0. Use repeatable `--modelo openai=gpt-4.1-mini` and `--limite N`. `cerebro-primeiro-texto.test.ts` covers the report |
+| `reducao-de-ruido.ts`, `reducao_de_ruido.py` | Local noise reduction benchmark at 8 kHz. Each candidate runs in its own process. Test RNNoise and both variants of DeepFilterNet, or opt into SpeexDSP |
+| `regua-da-reducao.ts` | Quiet speech loss by frame and whole utterance, quiet speech in noise, noise reduction, delay, and per-chunk time. Mean frame loss above 1 dB fails |
+| `barulho-no-provedor.ts`, `plano-do-barulho.ts`, `ambiente-barulhento.ts` | DESA-24 slice 5 measures provider response time, false interruption, and long speech with the silence guard. The plan uses `cadu` utterances, construction noise, music, chatter, and "uhum". The entry point uses the OpenAI Realtime and Gemini Live engines, Piper, and the system clock. `barulho-no-provedor.test.ts` uses simulated sessions and a simulated clock |
 
-## Montar o ambiente (uma vez, fora do repositório)
+## Set up the environment
 
-Na VPS de teste não há compilador nem `pip`. O caminho que funcionou em 14/11/2026:
+The test VPS had no compiler or `pip`. This setup worked on 2026-11-14.
 
 ```bash
 mkdir -p /tmp/bancada-env && cd /tmp/bancada-env
@@ -77,51 +62,55 @@ for v in cadu/medium jeff/medium faber/medium edresson/low; do
 done
 ```
 
-## Rodar
+## Run the transcription and filter benchmarks
 
 ```bash
 export BANCADA_PIPER=/tmp/bancada-env/venv/bin/piper
 export BANCADA_VOZES=/tmp/bancada-env/vozes
 export BANCADA_PYTHON=/tmp/bancada-env/venv/bin/python
-export HF_HOME=/tmp/bancada-env/hf          # onde os pesos do Whisper e do Laya ficam
-# Só com a chave entregue por canal privado (decisão 2 da DESA-19):
+export HF_HOME=/tmp/bancada-env/hf          # Whisper and Laya model weights
+# Set only the keys delivered through a private channel (DESA-19, decision 2).
 # export BANCADA_OPENAI_API_KEY=...  BANCADA_GEMINI_API_KEY=...
-# Externos e Jev (R12, fatia 1b), pelo cofre do Paperclip:
+# Retrieve external provider and Jev keys from the Paperclip vault (R12, slice 1b).
 # export BANCADA_DEEPGRAM_API_KEY=...  BANCADA_ASSEMBLYAI_API_KEY=...  BANCADA_SONIOX_API_KEY=...
 # export JEV_API_KEY=...
 
 pnpm exec tsx scripts/bancada-de-voz/medir.ts --teto-usd 0 --decisor laya
 ```
 
-Os externos, com o teto da decisão da R12 (US$ 10, somado ao da DESA-10):
+The external providers use the R12 budget of US$ 10, shared with DESA-10.
 
 ```bash
 pnpm exec tsx scripts/bancada-de-voz/medir.ts --teto-usd 10 --servicos deepgram,assemblyai,soniox
 ```
 
-Só o Jev, com o teto dele (US$ 1). Sem nenhum serviço com chave, a bancada nem gera áudio:
+For Jev alone, use its US$ 1 cap and leave the external transcription keys unset. The benchmark
+skips audio generation if none of the selected transcription services can run.
 
 ```bash
 pnpm exec tsx scripts/bancada-de-voz/medir.ts --teto-usd 1 --servicos deepgram,assemblyai,soniox --decisor jev
 ```
 
-O serviço sem chave sai em "Não medido" como "chave não entregue". No fim, a bancada imprime o
-gasto total e o de cada serviço.
+| Option | Value |
+|---|---|
+| `--teto-usd` | Required budget in US dollars. Use `0` for free services |
+| `--servicos` | Comma-separated transcription service IDs, for example `whisper-local,openai-hoje` |
+| `--linhas` | `estreita` for narrowband, `larga` for wideband, or both |
+| `--vocabulario` | `com` with vocabulary, `sem` without vocabulary, or both |
+| `--casos` | Comma-separated transcription case tags, for example `nomes,ruido` |
+| `--limite` | First N transcription utterances after case filtering |
+| `--decisor` | `laya`, `jev`, or `laya,jev`. Each runs the full filter dataset regardless of `--casos` or `--limite` |
 
-Opções: `--servicos whisper-local,openai-hoje`, `--linhas estreita,larga`, `--vocabulario com,sem`,
-`--casos nomes,ruido`, `--limite 5` (só as primeiras frases). `--teto-usd` é obrigatório. Antes de
-cada frase, a bancada estima o pior caso pelo preço do serviço e para se ele passar do teto. Quem
-cobra pela sessão, e não pelo áudio (AssemblyAI; e Soniox, cuja página não diz), declara um pior
-caso maior por minuto (`tetoUsdPorMinuto`). O Jev estima um token por byte do pedido antes de cada
-pedido. Se o custo real de um pedido (ou de um item) passar do pior caso reservado, o pior caso
-deixou de valer: a bancada não abre pedido novo, espera os que estão em voo e diz quanto passou.
+"Not measured" lists services with missing keys and cases skipped at the budget cap. The report
+gives total and per-service spend. Each paid case reserves its worst-case cost before starting.
+AssemblyAI bills by session duration. Soniox's pricing page did not specify the basis when checked.
+Both use a higher worst-case rate (`tetoUsdPorMinuto`). Jev reserves one token per request byte plus
+a fixed allowance. If actual cost exceeds the reservation, the benchmark stops new work, waits
+for in-flight requests, and reports the excess.
 
-`--decisor laya,jev` mede os dois sobre o conjunto do filtro inteiro (o `--limite` e o `--casos`
-são das frases da transcrição, e não valem para ele).
-
-Contra o serviço do Laya (R12, fatia 8a), em vez do venv: suba o contêiner de `deploy/laya/` com a
-porta só no loopback e aponte a bancada para ele. A URL vence o `BANCADA_PYTHON`, e a tabela é a
-mesma, com os núcleos e a memória lidos do `/health` do serviço:
+To measure the Laya service instead of the Python helper (R12, slice 8a), bind the container to
+loopback and set `BANCADA_LAYA_URL`. It takes precedence over `BANCADA_PYTHON`. The report reads CPU
+and memory from the service's `/health` endpoint.
 
 ```bash
 docker build --target laya -t deskvoice-laya:local deploy/laya
@@ -129,57 +118,52 @@ docker run -d --rm --name laya-bancada -p 127.0.0.1:8000:8000 --cpus 3 --memory 
 BANCADA_LAYA_URL=http://127.0.0.1:8000 pnpm exec tsx scripts/bancada-de-voz/medir.ts --teto-usd 0 --servicos nenhum --decisor laya
 ```
 
-## Como cada número é medido
+### Measurement method
 
-- **Tempo real.** O pedaço `i` de 20 ms sai em `início + (i + 1) · 20 ms`, contra o horário
-  absoluto. Depois da fala vão 3 s de silêncio (ou do mesmo ruído), também em tempo real, para o
-  serviço fechar o turno sozinho. A bancada **não** avisa ao serviço quando a fala acabou.
-- **Início e fim da fala:** marcados na voz sintética limpa (quadros de 10 ms acima de 40 dB abaixo
-  do pico), antes de misturar o ruído.
-- **Latência até o parcial:** do início da fala ao primeiro texto parcial (ou primeiro aviso de
-  texto, nos motores de hoje, que não entregam o texto parcial).
-- **Final, nos externos:** Deepgram, cada `Results` com `is_final`; AssemblyAI, o `Turn` de fim
-  de turno já formatado (a formatação entra na latência); Soniox, o trecho inteiro no token
-  `<end>`, para uma palavra partida em dois tokens não virar duas.
-- **Jev e Laya (o filtro):** cada item do conjunto do filtro vira dois pedidos, com o estado
-  "Agente: … / Pessoa: …": as três perguntas numa passada, e a pergunta do item sozinha. Com 1 e 3
-  chamadas simultâneas (cada chamada faz todos os pedidos). Os três primeiros pedidos aquecem e não
-  contam. Latência: do Jev, o pedido HTTP inteiro, da VPS à API; do Laya, o `predict` em CPU.
-- **Acerto do filtro:** só a pergunta do item conta. "Fundo" e "terminou" são sim ou não, com 0,5
-  de fronteira (na pergunta "fundo", o sim é "é de quem está na ligação"). A leitura acerta quando
-  a escolha é o termo esperado, ou "nenhum" quando o trecho não tem termo: o decisor que sempre
-  troca perde esses. As opções são os 4 termos do vocabulário mais parecidos com algum pedaço de 1
-  a 4 palavras do trecho, em ordem alfabética (na ordem da semelhança, o certo viria primeiro), e
-  "nenhum". A saída diz em quantos itens o termo esperado está entre as opções.
-- **O fracasso, contado à parte:** quantas falas de quem liga cada modelo marcou como fundo com
-  confiança de 0,8 ou mais (o corte do desenho), e quantas leituras trocariam o texto por um termo
-  errado com essa confiança.
-- **Latência até o final:** do fim da fala ao último trecho final da frase. Sem final em 8 s depois
-  do último áudio, a frase conta como "sem final", e o WER dela conta tudo como apagado.
-- **Fora do ritmo:** cada item guarda, no resultado bruto, os bytes entregues, a duração do áudio
-  entregue, o atraso do envio inteiro (tempo real do envio menos essa duração), o pior pedaço
-  contra o seu horário e o pior atraso do relógio da bancada na espera do final. Se qualquer um
-  passa de 100 ms (`LIMITE_FORA_DO_RITMO_MS`), o item não foi medido em tempo real: sai das
-  latências e do "sem final", conta na coluna "Fora do ritmo" e segue no WER. A tela lista cada
-  um. VPS dividida com outro trabalho pesado é a causa mais comum.
-- **WER:** soma das edições sobre a soma das palavras do grupo, depois de `normalizacao.ts`.
-- **Acerto em nomes:** fração das frases com termo marcado em que **todos** os termos saíram letra
-  por letra. "Melgaco" é erro.
-- **Ruído:** obra, música e conversa de fundo (três vozes sintéticas que não são a da frase), a
-  15, 5 e 0 dB de relação voz/ruído sobre o RMS do trecho da fala. A relação medida sai na tela.
-- **Vozes:** quatro vozes do Piper. **Não são sotaques regionais**: a linha "voz" da tabela mede
-  erro por voz, e só isso.
+- Send 20 ms chunk `i` at `start + (i + 1) × 20 ms` on an absolute schedule. Send another 3 s of
+  silence or the same noise after speech so the service closes the turn on its own.
+- Find speech boundaries in the clean synthetic audio before mixing. Use 10 ms frames within
+  40 dB of peak level.
+- Measure partial latency from speech start to the first partial transcript or the first text
+  notification for engines that provide notifications only.
+- Deepgram final segments are `Results` with `is_final`. AssemblyAI reports the formatted final
+  `Turn`, so formatting time is included. Soniox groups all tokens up to `<end>` into one segment
+  so a word split across tokens stays whole.
+- Measure final latency from end of speech to the last final segment. After 8 s from the last
+  audio without a final result, count all words as deletions in the WER.
+- The raw result records bytes and duration delivered, total send delay, worst per-chunk delay,
+  and worst clock delay while waiting for the final result. If any delay exceeds
+  `LIMITE_FORA_DO_RITMO_MS` (100 ms), report the item under "Off schedule" and include it only in WER,
+  excluding it from latencies and the "No final result" count. CPU contention on a shared VPS
+  is a common cause.
+- WER divides total word edits by total words in the group after `normalizacao.ts`. Name accuracy
+  counts utterances where every marked term matches exactly. "Melgaco" counts as an error.
+- Mix construction noise, music, and synthetic background conversation at 15, 5, and 0 dB relative
+  to speech-segment RMS. The three background voices differ from the main utterance voice. The
+  report includes observed ratios. Results by voice use four Piper voices, without a regional
+  accent comparison.
+- For Jev and Laya, run the three-question batch and the single item question with the same agent
+  and caller state. At concurrency 1 and 3, each simulated call runs the full request list.
+  Exclude the first three warm-up requests. Jev latency covers the HTTP round trip from the VPS.
+  Laya latency measures `predict` on CPU.
+- Score only the item's target question. Use 0.5 for "yes" on background and end of turn. On the
+  background question, "yes" means the speech came from someone on the call. For reading, score
+  the expected vocabulary term or `nenhum` when no term applies. The options are the four
+  vocabulary terms closest to any one-to-four-word span in the excerpt, listed alphabetically,
+  plus `nenhum`. The report counts how often the expected term was offered.
+- Report two kinds of high-confidence mistakes separately. These are caller speech flagged as
+  background and reading decisions that would replace text with a wrong term at 0.8 or higher.
 
-## Redução de ruído (fatias 4 e 4b da DESA-24)
+## Noise reduction (DESA-24, slices 4 and 4b)
 
-Mede, para cada candidato aberto que roda na VPS, o que ele faria **antes** do provedor, em 8 kHz.
-Não liga nenhum candidato no produto. Não usa chave.
+This offline run measures what each open candidate would do on a VPS at 8 kHz, before sending audio
+to a provider. It does not activate any candidate in the product and requires no API key.
 
-### Os candidatos (num venv à parte, fora do repositório)
+### Set up the candidates
 
-O DeepFilterNet 0.5.6 importa `torchaudio.backend`, que saiu do `torchaudio` 2.2 em diante: ele só
-funciona com o `torch` e o `torchaudio` 2.1. Por isso o venv é outro, e não o da bancada. Tudo por
-wheel, sem compilador (caminho que funcionou em 15/11/2026):
+DeepFilterNet 0.5.6 imports `torchaudio.backend`, which was removed in torchaudio 2.2. Use a separate
+environment with torch and torchaudio 2.1. The setup below worked with binary wheels and no compiler
+on 2026-11-15.
 
 ```bash
 cd /tmp/bancada-env
@@ -190,21 +174,18 @@ curl -sL https://bootstrap.pypa.io/get-pip.py | ./venv-reducao/bin/python
 ./venv-reducao/bin/pip install --only-binary=:all: deepfilternet
 ```
 
-Os pesos do DeepFilterNet3 baixam na primeira vez para `$XDG_CACHE_HOME/DeepFilterNet`. O candidato
-que não carregar sai na tabela como "não instalou", com o motivo.
-
-O DeepFilterNet do pacote em torch só processa o áudio inteiro. Em fluxo, a bancada usa o plugin
-LADSPA que o próprio projeto publica em cada versão (o `deep_filter` em Rust, um quadro de 10 ms por
-vez). Ele é um `.so` pronto, sem compilar, carregado pelo `ctypes` do Python; o plugin publicado
-traz o **DeepFilterNet3 de baixa latência**, e não o DeepFilterNet3 do torch:
+DeepFilterNet3 downloads its weights to `$XDG_CACHE_HOME/DeepFilterNet` on first use. The report
+gives the load error for any candidate it cannot start. The torch package processes whole audio
+files. For streaming, the benchmark loads the project's prebuilt Rust LADSPA plug-in through
+Python's `ctypes`. It processes 10 ms frames and ships the low-latency DeepFilterNet3 model.
 
 ```bash
 mkdir -p /tmp/bancada-env/df-ladspa && cd /tmp/bancada-env/df-ladspa
 gh release download v0.5.6 -R Rikorose/DeepFilterNet -p 'libdeep_filter_ladspa-0.5.6-x86_64-unknown-linux-gnu.so'
-sha256sum libdeep_filter_ladspa-0.5.6-x86_64-unknown-linux-gnu.so   # 2ca3205c2911… em 15/11/2026
+sha256sum libdeep_filter_ladspa-0.5.6-x86_64-unknown-linux-gnu.so   # 2ca3205c2911… on 2026-11-15
 ```
 
-### Rodar
+### Run
 
 ```bash
 export BANCADA_PIPER=/tmp/bancada-env/venv/bin/piper
@@ -216,173 +197,140 @@ export BANCADA_DF_LADSPA=/tmp/bancada-env/df-ladspa/libdeep_filter_ladspa-0.5.6-
 pnpm exec tsx scripts/bancada-de-voz/reducao-de-ruido.ts
 ```
 
-Opções: `--candidatos rnnoise,deepfilternet-fluxo,deepfilternet` (o padrão; `speexdsp` ainda roda
-se pedido), `--frases 12` (as primeiras do conjunto).
+Use `--candidatos rnnoise,deepfilternet-fluxo,deepfilternet` to select candidates (these are the
+defaults). Add `speexdsp` to include it. Use `--frases 12` for the first 12 dataset utterances.
 
-### Como cada número é medido
+### Measurement method
 
-- **Áudio:** as frases do conjunto na voz `cadu`, com 2,5 s antes e 1,5 s depois, descidas a 8 kHz
-  pela linha estreita (`linhas.ts`). O ruído (`ruido.ts` e a conversa de `voz.ts`) desce do mesmo
-  jeito e entra pela relação voz/ruído de 15, 5 e 0 dB, sobre o RMS do trecho da fala
-  (`misturar`). A relação medida sai na tabela.
-- **Conversões:** RNNoise e DeepFilterNet trabalham em 48 kHz. O áudio sobe e desce com o
-  `resample` do produto, e a CPU dessas conversões entra na conta do candidato. Um controle "só
-  8→48→8 kHz" mostra o que as conversões sozinhas fazem.
-- **Atraso somado:** o quadro do candidato (o que ele precisa juntar antes de processar) + o atraso
-  da saída, achado pela correlação com a entrada + o que o modelo espera do futuro e não aparece na
-  saída (o lookahead do DeepFilterNet) + o lookahead das duas conversões, se elas rodassem em fluxo
-  (meia largura do núcleo do `resample`).
-- **CPU:** segundos de CPU do processo do candidato (uma linha de cálculo) mais a das conversões no
-  Node, sobre os segundos de áudio processados. Carregar o modelo não entra. O DeepFilterNet em
-  torch processa o áudio inteiro de uma vez, e a tabela de atraso diz "áudio inteiro" ao lado dele.
-- **CPU em fluxo (fatia 4b):** quem roda em fluxo (RNNoise e o plugin do DeepFilterNet) recebe o
-  áudio em pedaços de 20 ms, um de cada vez, com o estado guardado entre eles, como a ponte manda.
-  Cada pedaço é cronometrado sozinho, em relógio e em CPU do processo inteiro (todas as linhas de
-  execução), e a ele se somam as duas conversões de taxa **daquele pedaço**, com o `resample` do
-  produto chamado pedaço a pedaço. Sai o tempo por pedaço (média e p99) e a CPU de um núcleo por
-  segundo de áudio, somando todos os áudios da rodada. O sinal medido nas outras tabelas usa as
-  conversões do áudio inteiro, como na fatia 4. O plugin do DeepFilterNet faz a conta numa linha de
-  execução própria e verifica a saída a cada 2 ms: o relógio dele inclui essa espera, e a CPU de
-  um pedaço pode cair no pedaço seguinte (a média não muda). Cada áudio roda numa instância nova
-  do plugin, num processo filho (a linha de execução dele não para sozinha). Quando uma chamada
-  leva mais que o próprio áudio, o plugin avisa e aumenta o atraso no meio do áudio, e o
-  alinhamento da régua deixa de valer: esse áudio é refeito (até 4 vezes) e só o que passou sem
-  aviso volta para a régua. A tabela de CPU conta os avisos, os áudios refeitos e os que não
-  passaram sem aviso, e os pedaços de todas as tentativas entram no tempo.
-- **Quanto tira do ruído:** energia que entrou sobre a que saiu (dB) nos trechos só de ruído da
-  mistura, antes e depois da fala, sem o primeiro segundo (a adaptação do candidato). Média das
-  frases.
-- **Perda na fala baixa, medida na frase inteira:** a voz sem ruído, com o pico a −20 dB e a
-  −30 dB do fundo de escala. Energia da frase inteira que entrou sobre a que saiu, alinhada pelo
-  atraso. Média e pior frase. Na fatia 4, perda acima de 1 dB em qualquer frase reprovava. Ela
-  continua na tabela, ao lado da por quadro, mas **não decide mais**: as sílabas fortes escondem
-  as fracas, e o filtro que apaga as sílabas fracas passa nela.
-- **Perda por quadro (fatia 4b), a régua que decide:** a mesma voz sem ruído, nos dois níveis,
-  cortada em quadros de 20 ms. São "quadros com fala" os que ficam a até 30 dB do quadro mais
-  forte, na voz limpa. Do quarto mais fraco deles, a perda de cada quadro é a energia que entrou
-  sobre a que saiu, e a do áudio é a média dos quadros. Um quadro mudo na saída dá perda infinita
-  (a tabela diz a parte dos quadros fracos que calou e a perda média dos outros). **Média das frases acima de 1 dB, em
-  qualquer nível, reprova.** O teste prova que ela reprova o filtro que zera os quadros mais de
-  12 dB abaixo do mais forte, que passa na régua da frase inteira (`regua-da-reducao.test.ts`).
-- **Fala baixa debaixo de ruído (fatia 4b):** os mesmos quadros, com obra, música e conversa por
-  baixo da fala baixa a 15, 5 e 0 dB (a relação é sobre a fala baixa). A saída é comparada com a
-  **voz limpa**, só nesses quadros, alinhada pelo atraso que a mesma frase teve sem ruído. O ruído
-  que sobra na saída **não** conta como voz: o candidato recebe a voz com o ruído e, à parte, a voz
-  com o ruído invertido, e a parte da saída que é voz é a média das duas saídas, em que o ruído se
-  cancela (separação por inversão de fase, Hagerman e Olofsson, 2004). Por isso a medida debaixo
-  de ruído passa cada áudio duas vezes pelo candidato. Sem redução, a perda dá zero. O teste prova
-  que ela reprova o filtro que deixa o ruído e corta 6 dB da voz fraca, a 15, 5 e 0 dB. Célula com
-  média acima de 1 dB sai em negrito.
+- Generate `cadu` utterances with 2.5 s of leading and 1.5 s of trailing audio. Resample speech and
+  noise to 8 kHz with the narrowband path in `linhas.ts`. Use `misturar` to mix 15, 5, and 0 dB ratios
+  relative to speech RMS. The report includes observed ratios.
+- RNNoise and DeepFilterNet run at 48 kHz. Include the CPU cost of both rate conversions using
+  the product's `resample`. A control run does only the 8→48→8 kHz conversion.
+- Total delay includes the candidate frame, output delay measured by correlation, model
+  lookahead not present in the output, and streaming lookahead for both rate conversions (half
+  the `resample` kernel width).
+- Whole-audio CPU is candidate process CPU plus Node conversion CPU, divided by seconds of audio.
+  Model loading is excluded. The torch variant appears as "whole audio" in the delay table.
+- Streaming CPU in slice 4b measures 20 ms chunks sequentially, keeping state between chunks as
+  the bridge does. Record wall time and process CPU across all threads, including the two
+  chunk-by-chunk `resample` calls. Report per-chunk mean and p99 and the fraction of one CPU core
+  per second of audio across the run. The other tables use whole-file conversions as in slice 4.
+- The LADSPA plug-in runs a separate processing thread. It checks output every 2 ms, so the wall
+  time includes this wait and some CPU time can land in the next chunk without changing the mean.
+  Each clip gets a fresh plug-in in a child process because its thread does not stop on its own.
+  A clip that takes longer to process than its duration can trigger a warning and a mid-clip delay
+  change. Retry it up to four times and use only a warning-free output for signal measurements.
+  The CPU table counts warnings, retried clips, clips that never passed, and time for all attempts.
+- Noise reduction compares input and output energy in noise-only segments before and after the
+  utterance. Exclude the first second for adaptation. Average the dB values across utterances.
+- For whole-utterance quiet-speech loss, compare input and delay-aligned output energy at −20 dB
+  and −30 dB relative to full scale. Report the mean and worst utterance. Slice 4 failed candidates
+  above 1 dB on any utterance. The whole-utterance measure can hide weak syllables behind strong
+  ones, so it remains in the table for comparison.
+- For the pass/fail measure in slice 4b, take the weakest quarter of 20 ms speech frames within
+  30 dB of the strongest clean frame. Compute energy loss per frame and average across frames for
+  each clip. If a frame goes silent, report infinite loss, the silent share, and mean loss for the
+  other frames. Mean loss above 1 dB at either level fails. `regua-da-reducao.test.ts` covers a
+  filter that mutes frames more than 12 dB below the strongest and passes the whole-utterance
+  measure.
+- For quiet speech in noise, mix construction noise, music, and chatter at 15, 5, and 0 dB relative
+  to quiet speech. Use the same frames and the delay measured without noise. Run each mix twice,
+  once with the original noise and once with inverted noise. Averaging the two outputs isolates
+  speech (phase inversion, Hagerman and Olofsson, 2004). Loss is zero without noise reduction.
+  The test catches a filter that leaves noise and cuts weak speech by 6 dB at all three ratios.
+  Mean loss above 1 dB appears in bold.
 
-## Ambiente barulhento contra o provedor (fatia 5 da DESA-24)
+## Provider benchmark in noise (DESA-24, slice 5)
 
-O antes e depois do desenho `docs/specs/2026-11-14-ambiente-barulhento.md` (PR #182), em cada
-motor de hoje (OpenAI Realtime e Gemini Live), pelo próprio motor de `packages/voice-engine`: para
-`normal` e `noisy` (o `listeningEnvironment` da sessão), com e sem a guarda contra o silêncio
-(`apps/voice/src/silence-guard.ts`, com os prazos de hoje, ligada à sessão como `call-session.ts`
-liga). Não liga redução de ruído e não muda nenhum prazo nem valor do `noisy`: só mede.
+Compare `normal` and `noisy` values of `listeningEnvironment` in OpenAI Realtime and Gemini Live,
+with and without the silence guard. The design is in
+`docs/specs/2026-11-14-ambiente-barulhento.md` (PR #182). The benchmark uses
+`apps/voice/src/silence-guard.ts` with the product timeouts and connects it as `call-session.ts`
+does. Noise reduction stays off.
 
-**A rodada paga ainda não aconteceu.** Ela espera o pedido 2 da DESA-24 e a chave de cada motor por
-canal privado. Sem a chave, o motor sai como "chave não entregue", sem gerar áudio e sem abrir
-sessão, e o gasto é zero.
+The recorded plan awaits the paid run under DESA-24 request 2 and a private key for each engine.
+When a key is missing the engine reports "API key missing" and skips audio and session creation
+at zero cost.
 
-### Rodar
+### Run
 
 ```bash
 export BANCADA_PIPER=/tmp/bancada-env/venv/bin/piper
 export BANCADA_VOZES=/tmp/bancada-env/vozes
-# Só com a chave entregue por canal privado (nunca a OPENAI_API_KEY ou GEMINI_API_KEY de outro programa):
+# Use keys delivered privately for this benchmark. Keep other programs' keys separate.
 # export BANCADA_OPENAI_API_KEY=...  BANCADA_GEMINI_API_KEY=...
 
 pnpm exec tsx scripts/bancada-de-voz/ambiente-barulhento.ts --teto-usd 0
 ```
 
-**A rodada paga vai em duas chamadas** (decisão do Arquiteto na DESA-45). O teto é de US$ 5 no total
-e é dividido com a fatia 4 do R3. O pior caso dos dois motores (US$ 5,62, abaixo) não cabe nele.
-Por isso o Gemini vai primeiro, sozinho, e o OpenAI vai depois, com o que sobrar:
+DESA-45 records a US$ 5 cap shared with R3 slice 4. The combined worst case for both engines is
+US$ 5.62. Run Gemini first, then use the remaining budget for OpenAI.
 
 ```bash
-# 1. Gemini (pior caso US$ 1,30). TETO_GEMINI = US$ 5 − o gasto real da fatia 4 do R3.
+# 1. Gemini. Worst case US$ 1.30. TETO_GEMINI is US$ 5 less actual spend for R3 slice 4.
 pnpm exec tsx scripts/bancada-de-voz/ambiente-barulhento.ts --motores gemini-hoje --teto-usd "$TETO_GEMINI"
-# 2. OpenAI. TETO_OPENAI = US$ 5 − o gasto real do R3 − o gasto real do Gemini (o "Custo real" da 1).
+# 2. OpenAI. TETO_OPENAI is US$ 5 less actual R3 and Gemini spend.
 pnpm exec tsx scripts/bancada-de-voz/ambiente-barulhento.ts --motores openai-hoje --teto-usd "$TETO_OPENAI"
 ```
 
-O que não couber sai como "parou no teto", e a seção diz onde parou. Quem roda não aumenta o teto.
+Use `--motores openai-hoje,gemini-hoje`, `--frases 1` for the number of dataset utterances per noise
+type and level, `--niveis 15,5,0`, and `--partes resposta,interrupcao,longa`. The budget cap
+`--teto-usd` is required. The Markdown report includes the date, model, date pricing was checked,
+number of utterances, three tables, spend, and the stopping point if the cap was reached.
 
-Opções: `--motores openai-hoje,gemini-hoje`, `--frases 1` (quantas frases do conjunto; cada uma
-entra em cada ruído e cada nível), `--niveis 15,5,0`, `--partes resposta,interrupcao,longa`.
-`--teto-usd` é obrigatório. A saída é uma seção em markdown ("Medida contra o provedor"), com a
-data, o modelo e o preço conferido de cada motor, o número de frases, as três tabelas e o custo real.
+An offline plan generated on 2026-11-15 had 82 items per engine with `--frases 1` (worst case
+US$ 4.32 on OpenAI and US$ 1.30 on Gemini). With `--frases 2` it had 118 items per engine
+(US$ 6.20 and US$ 1.86). The reservation includes the full audio with a 20 s tail and 8 s of
+response time before the session opens. Sending stops at the first agent audio, so actual spend
+could be lower. The reservation is replaced by the provider's `usage` when closing the session.
 
-**Pior caso** (o que a bancada reserva, conferido com o plano gerado em 15/11/2026, sem rede): com
-`--frases 1` são 82 itens por motor, US$ 4,32 no OpenAI e US$ 1,30 no Gemini; com `--frases 2`, 118
-itens, US$ 6,20 e US$ 1,86. O pior caso conta o áudio inteiro de cada item (a frase com os 20 s de
-cauda) ao preço de pior caso do motor, mais 8 s de resposta. O custo real deve ser bem menor,
-porque o envio para no primeiro áudio do agente, mas isso não foi medido. Com um teto menor que o
-pior caso, a rodada mede até onde couber e diz onde parou: cada item reserva o pior caso dele antes
-de abrir a sessão, e a reserva vira o custo do `usage` ao fechar.
+### Measurement method
 
-### Como cada número é medido
+Each item opens a new session with a short-response receptionist prompt and no tools. The
+benchmark sends 8 kHz audio in clock-paced 20 ms chunks via `tempo-real.ts`. The engine converts
+as needed, including μ-law on OpenAI. Mark a send time more than 100 ms behind schedule as
+"Off schedule" and exclude it from latency calculations.
 
-Cada item abre uma sessão nova, com instruções de atendente ("responda numa frase curta"), sem
-ferramentas, e a fecha no fim. O áudio vai em pedaços de 20 ms a 8 kHz no ritmo do relógio
-(`tempo-real.ts`), como a ponte manda; o motor faz a conversão dele (μ-law no OpenAI). Item cujo
-envio atrasou mais de 100 ms contra o horário sai como "fora do ritmo", fora das latências.
+1. **Response.** Play 1 s of noise, the utterance, and 20 s of noise. Measure from the chunk
+   containing the last speech sample to first agent audio, then stop sending. An early response
+   counts separately and is excluded from latency. No audio within 20 s counts as no response.
+   Group by environment, guard, noise, and level. The latency sample for median and p90 excludes
+   guard requests to repeat, since that first audio comes from the guard. If the guard only
+   closes the turn, count the engine response. "Utterances" is the full group size and
+   "Timing sample" is the number used for latency.
+2. **False interruption.** Ask the agent to speak for about 10 s via `say`. Send silence until
+   it starts, then 12 s of construction noise, music, or chatter at 15, 5, or 0 dB relative to
+   caller speech. Alternatively, send three synthetic "uhum" interjections at speech level.
+   Count engine `interrupted` events while agent audio would still be playing. Track playback
+   duration per chunk and drop remaining audio on interruption, as the bridge does. Ignore
+   events while the agent is silent because OpenAI emits one at each detected speech start.
+3. **Long utterance.** Join dataset utterances with 0.4 s pauses to exceed 12 s. Use construction
+   noise, music, and chatter at 5 dB, with the guard on. Play the full utterance even if the
+   agent speaks. Report whether and when the guard acted before speech ended.
 
-1. **Resposta.** 1 s de ruído, a frase, e 20 s de ruído depois, sem parar. O tempo vai do instante
-   em que sai o pedaço com a última amostra da fala até o primeiro áudio do agente; o envio para ali.
-   Se o agente fala antes do fim da frase, o item é "antecipou" e não entra no tempo. Sem áudio em
-   20 s, "sem resposta". A tabela diz, por ambiente, guarda, ruído e nível, a mediana, o p90 e
-   quantas vezes a guarda fechou o turno ou pediu para repetir. A mediana e o p90 **não** contam as
-   frases em que a guarda pediu para repetir: ali o primeiro áudio é o pedido da guarda, e o tempo
-   mediria a guarda, e não o motor. A frase em que a guarda só fechou o turno entra, porque quem
-   respondeu foi o motor. "Frases" é o total do grupo, e "Na mediana" é quantas entraram na conta.
-2. **Interrupção falsa.** A bancada pede ao agente uma fala de uns 10 s (`say`), manda silêncio até
-   ele começar e, daí, 12 s do caso por baixo: obra, música ou conversa no nível em que estariam
-   debaixo da voz de quem ligou (15, 5 e 0 dB), ou três "uhum" sintéticos no nível da voz. Conta o
-   evento `interrupted` **do motor** que chega enquanto o áudio do agente ainda tocaria na ligação
-   (cada pedaço soma a duração dele; a interrupção descarta o resto, como a ponte). O `interrupted`
-   com o agente calado não conta: o OpenAI manda um a cada início de fala.
-3. **Frase longa.** Frases do conjunto emendadas com pausas de 0,4 s até passar de 12 s, sobre obra,
-   música e conversa a 5 dB, só com a guarda. A frase toca inteira, mesmo que o agente fale no meio.
-   A tabela diz se a guarda agiu antes do fim da fala, e quando.
+After first agent audio, wait up to 8 s for response `usage` before closing the session.
 
-Depois do primeiro áudio do agente, a bancada espera até 8 s pelo `usage` da resposta, para o custo
-dela entrar na conta, e só então fecha a sessão.
+## Measurement limits
 
-## O que esta bancada não finge medir
-
-- **Redução de ruído: a separação da voz na saída.** A inversão de fase supõe que o candidato
-  trata a voz com o ruído e a voz com o ruído invertido do mesmo jeito. As duas misturas têm a mesma
-  relação voz/ruído e o mesmo espectro, mas um candidato que decide por quadro pode decidir um
-  pouco diferente em cada uma, e a diferença entra na voz medida. Quanto, não foi medido.
-- **Redução de ruído: o limiar de "quadro com fala" (30 dB) e o quarto mais fraco.** São escolhas
-  da régua, provadas nos testes, e não medidas contra o ouvido de ninguém.
-- **Redução de ruído: o DeepFilterNet3 completo em fluxo.** O plugin publicado traz o modelo de
-  baixa latência; o DeepFilterNet3 do torch só roda com o áudio inteiro. O custo em fluxo do modelo
-  completo não foi medido.
-- **Redução de ruído: a ponte de verdade.** Os pedaços vêm de um arquivo, sem rede, sem μ-law e sem
-  outras chamadas na mesma VPS. A CPU de várias chamadas ao mesmo tempo não foi medida.
-- **Fala atípica.** Voz sintética alterada mediria o efeito, e não a fala. O conjunto não tem esse
-  caso. Ele só entra com um banco aberto, com licença para este uso e consentimento declarado dos
-  falantes.
-- **O filtro sobre transcrição de verdade.** O trecho errado do conjunto do filtro é escrito à
-  mão, como uma transcrição erraria. Não sai de nenhum transcritor, e o filtro não roda sobre a
-  saída da rodada de transcrição.
-- **O filtro sobre o texto parcial, a cada trecho, em paralelo com a fala.** Cada item é um
-  pedido isolado, com uma fala do agente. Quantas decisões chegariam a tempo é da fatia 6.
-- **Fundo de verdade.** "Fundo" aqui é o texto que a transcrição teria tirado de TV, rádio, anúncio
-  ou outra pessoa. Se a transcrição de verdade pega esse texto, e como, não foi medido.
-- **Ambiente barulhento contra o provedor: a rodada.** Nenhuma chamada paga saiu ainda. Tudo o que
-  esta parte diz do provedor espera a chave, e o que está escrito acima foi provado só com sessão
-  falsa e relógio falso.
-- **Ambiente barulhento: a ligação de verdade.** Sem telefonia, sem a ponte, sem gravação e sem
-  ferramenta. Depois do primeiro áudio do agente a bancada para de mandar áudio, e a ligação de
-  verdade continuaria mandando o ruído: o efeito disso na resposta que segue não foi medido. A
-  guarda é ligada como `call-session.ts` a liga, mas por código copiado, e não pelo próprio arquivo.
-- **Ambiente barulhento: o "uhum".** É o Piper falando "Uhum.", e não a concordância de uma pessoa
-  no meio da fala do agente. O nível dele é o da voz, sem medida de quanto um "uhum" real tem.
-- **Ambiente barulhento: o custo real e se US$ 5 bastam.** Só o pior caso foi calculado. A voz do
-  Piper também pode variar um pouco entre rodadas (o início da fala variou 10 ms entre duas gerações
-  da mesma frase), e o ruído não: tem semente fixa.
+- Phase inversion assumes similar treatment of the two mixes. Even at identical noise levels
+  and spectra, a frame-based filter can make different decisions and shift the measured speech.
+  The benchmark did not quantify that effect. The 30 dB threshold and weakest-quarter split
+  are test-verified measurement choices without a listening study.
+- The released LADSPA plug-in uses the low-latency model. Streaming cost for the full torch
+  DeepFilterNet3 model is unmeasured. Local streaming measurements use files without the
+  network or μ-law bridge and give no CPU estimate for simultaneous calls.
+- Atypical speech requires an open dataset licensed for this use with stated speaker consent.
+  The current dataset has no atypical speech cases.
+- The filter dataset uses hand-written mistranscriptions. It does not use actual streaming
+  transcription output, including text from a TV, radio, announcement, or another background
+  speaker. Each item runs in isolation with one agent utterance. Slice 6 measures how many
+  decisions arrive by the deadline.
+- The provider benchmark was verified with simulated sessions and a simulated clock. No paid
+  provider run was recorded. The US$ 5 budget has only worst-case calculations.
+- The provider benchmark omits telephony, the bridge, recordings, and tools. It stops sending
+  after first agent audio, so it does not measure subsequent noise during an agent response.
+  It copies the product's guard wiring rather than running `call-session.ts` itself.
+- Piper's "Uhum." runs at the speech level without a measured equivalent from a real caller.
+  Piper speech timing varied by 10 ms between two recordings of the same utterance. The noise
+  generator uses a fixed seed.

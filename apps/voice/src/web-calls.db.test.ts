@@ -12,7 +12,6 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import WebSocket from "ws";
 import { openTestDbs } from "../../../packages/core/test/helpers";
 import { tasksOf } from "../../../packages/tools/test/helpers";
-import { DEFAULT_RECORDING_NOTICE } from "./call-session";
 import { startVoiceServer, type VoiceServer } from "./server";
 import {
   approvalsOf,
@@ -35,6 +34,9 @@ import {
   type ManualEngine,
 } from "./testing/db";
 import { waitFor } from "./testing/helpers";
+import { recordingNoticeOf } from "./session-config";
+
+const PORTUGUESE_RECORDING_NOTICE = recordingNoticeOf(undefined, "pt-BR");
 
 const { app, owner } = openTestDbs();
 const USER = "0c000000-0000-4000-8000-0000000000aa";
@@ -227,7 +229,7 @@ describe("chamada pelo navegador", { timeout: 120_000 }, () => {
     expect(client.messages[0]).toEqual({ type: "ready", callId });
 
     // A abertura (aviso de gravação e saudação) chega em binário, na cadência, e então a pessoa fala.
-    const opening = `${DEFAULT_RECORDING_NOTICE} Clínica Bem Viver, bom dia.`;
+    const opening = `${PORTUGUESE_RECORDING_NOTICE} Clínica Bem Viver, bom dia.`;
     await waitFor(() => client.audioBytes >= (simulatedSpeechMs(opening) / 20) * 320, "the opening speech");
     client.speak(400);
 
@@ -268,11 +270,11 @@ describe("chamada pelo navegador", { timeout: 120_000 }, () => {
       "recording_saved",
     ]);
     expect(events[0]?.payload).toEqual({ direction: "inbound", from: null, to: null, agentId: made.agentId, channel: "web", userId: USER });
-    expect(events[2]?.payload).toEqual({ text: DEFAULT_RECORDING_NOTICE });
+    expect(events[2]?.payload).toEqual({ text: PORTUGUESE_RECORDING_NOTICE });
     expect(events[3]?.payload).toEqual({ text: opening });
     expect(events[8]?.payload).toMatchObject({ outcome: "approved" });
     // Sem número de quem ligou, a ferramenta de WhatsApp recusa com orientação, e a conversa segue.
-    expect(events[12]?.payload).toMatchObject({ name: "send_whatsapp", ok: false, message: expect.stringContaining("não tem número identificado") });
+    expect(events[12]?.payload).toMatchObject({ name: "send_whatsapp", ok: false, message: expect.stringContaining("has no identified number") });
 
     // Custo medido como em qualquer chamada, e a fala inteira do agente chegou ao navegador.
     const spokenMs = [opening, "Um instante, por favor. Vou conferir isso com um responsável.", "Aprovado. Vou mandar os detalhes.", "Obrigada, tenha um bom dia."].map(simulatedSpeechMs).reduce((sum, ms) => sum + ms, 0);

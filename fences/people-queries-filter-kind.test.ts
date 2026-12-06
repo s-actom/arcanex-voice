@@ -1,4 +1,4 @@
-// dono: @DeskLabs-OpenSource/maintainers
+// dono: @s-actom
 // motivo: o vínculo de suporte da instalação (`users.kind = 'support'`, R8 seção 3.6) mora em
 //   `users` junto com a equipe. Uma consulta nova que escolhe, conta ou lista pessoas sem filtrar
 //   `kind = 'member'` faria quem dá suporte receber resumo, virar responsável ou contar como dono.

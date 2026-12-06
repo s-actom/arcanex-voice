@@ -1,16 +1,11 @@
-# As dependências do servidor do Laya, com a versão exata: as mesmas do venv em que a bancada mediu
-# a rodada 3 (15/11/2026), para o acerto do serviço ser comparável ao da bancada. O `torch` vem do
-# índice de CPU do PyTorch, num passo à parte do Dockerfile, e está em requirements-torch.txt.
+# These versions match the November 15, 2026 Laya benchmark (round 3), except for
+# the filelock security update. The Dockerfile installs CPU PyTorch separately
+# from requirements-torch.txt and requires hashed wheels for both steps.
 #
-# Cada pacote também está preso pelo resumo: um `--hash` para cada roda (.whl) daquela versão no
-# PyPI, e o Dockerfile instala com `--require-hashes --only-binary=:all:`. Arquivo trocado no índice,
-# na mesma versão, para o build. Pacote que o pip precise e não esteja aqui também para o build.
-# Resumos lidos em 18/11/2026 da API JSON do PyPI (https://pypi.org/pypi/<nome>/<versão>/json, os
-# `digests.sha256` das entradas `bdist_wheel`). A lista está completa: `uv pip compile
-# --generate-hashes --python-version 3.12` com o torch do índice de CPU resolve exatamente estes
-# pacotes, em x86_64-manylinux_2_28 e em aarch64-manylinux_2_28.
-# Para gerar de novo (versão mudou): troque a versão e substitua as linhas `--hash` do pacote pelos
-# resumos das rodas dessa versão na mesma API, e confira com o `uv pip compile` acima.
+# For each update, replace the version and wheel hashes with the digests.sha256
+# values for bdist_wheel entries at https://pypi.org/pypi/<name>/<version>/json.
+# Check the full set with uv pip compile --generate-hashes --python-version 3.12
+# for x86_64-manylinux_2_28 and aarch64-manylinux_2_28, including CPU PyTorch.
 laya==0.4.31 \
     --hash=sha256:65a51283c7d63f1126df65739bfcf47151c98ca8ef98f987d10dcfab201b87f9
 transformers==5.20.2 \
@@ -498,8 +493,8 @@ pyyaml==6.0.3 \
     --hash=sha256:fc09d0aa354569bc501d4e787133afc08552722d3ab34836a80547331bb5d4a0
 packaging==26.3 \
     --hash=sha256:d7193f7c8e4e93f444fde0262bf90af30e16fa0ad0ad44cb553c87339b23cd1c
-filelock==4.1.0 \
-    --hash=sha256:2ce9818e3e2d8f284c1a964414447ef148d42a5fd5e2a477a7118e574b293ec1
+filelock==4.3.0 \
+    --hash=sha256:f933f39f7e01249a4a49b9abab30edc6d4b874624c3de5dd0b0d137aa8adb979
 fsspec==2026.9.0 \
     --hash=sha256:8dd6e646e99ea382bd85f97a45e6b526a442d79423a7dc673f1e2756d05fcb5f
 tqdm==4.70.1 \

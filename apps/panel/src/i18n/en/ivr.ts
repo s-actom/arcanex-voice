@@ -1,6 +1,4 @@
-import type { IvrDictionary } from "../pt-BR/ivr";
-
-const ivr: IvrDictionary = {
+const ivr = {
   title: "Keypad menus",
   lead: "Callers hear an announcement and press a key: each key leads to an AI agent, to a person (transfer to a number) or hangs up. Every menu has at least one key that leads to a person. With no key pointing to an agent, the menu works without an AI key.",
   empty: "No keypad menus. A number stays answered by its agent until you point the number to a menu.",
@@ -58,3 +56,4 @@ const ivr: IvrDictionary = {
 };
 
 export default ivr;
+export type IvrDictionary = typeof ivr;

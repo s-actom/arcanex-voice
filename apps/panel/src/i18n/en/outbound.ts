@@ -1,6 +1,4 @@
-import type { OutboundDictionary } from "../pt-BR/outbound";
-
-const outbound: OutboundDictionary = {
+const outbound = {
   title: "Outbound calls",
   lead: "The rules for calls the agent places, instead of receiving.",
   offTitle: "Outbound calls are off.",
@@ -8,8 +6,8 @@ const outbound: OutboundDictionary = {
   lockedTitle: "Outbound calls are blocked.",
   locked: "The installation administration blocked outbound calls for this organization.",
   lockedKept: "Your choice is kept as it is and applies again when the administration unblocks them.",
-  why: "They start off on purpose. A phone system that dials by itself can bother people who did not ask for contact, make the provider block your line and bring legal liability to you. So, before turning it on, DeskVoice asks you to state what the calls are for and on what basis.",
-  noMass: "DeskVoice does not import lists for mass dialing. Every outbound call starts from a conversation or a task.",
+  why: "They start off on purpose. A phone system that dials by itself can bother people who did not ask for contact, make the provider block your line and bring legal liability to you. So, before turning it on, Arcanex Voice asks you to state what the calls are for and on what basis.",
+  noMass: "Arcanex Voice does not import lists for mass dialing. Every outbound call starts from a conversation or a task.",
   purpose: "Purpose",
   purposeHint: "What the agent will call for. Example: confirm appointments booked by the patients themselves.",
   legalBasis: "Legal basis",
@@ -40,3 +38,4 @@ const outbound: OutboundDictionary = {
 };
 
 export default outbound;
+export type OutboundDictionary = typeof outbound;

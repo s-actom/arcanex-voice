@@ -4,7 +4,7 @@ import { createDb, grantInstallationAdmin, loadConfig, systemClock, type Clock, 
 import { z } from "zod";
 import { cliArgs } from "./args";
 
-const inputSchema = z.object({ email: z.email("e-mail inválido") });
+const inputSchema = z.object({ email: z.email("Invalid email address") });
 
 /**
  * Dá a uma conta a marca de quem administra a instalação (seção 3.2 do desenho do R8). É a saída
@@ -21,19 +21,19 @@ export async function grantAdmin(db: Db, input: { email: string }, clock: Clock 
 
 async function main(): Promise<void> {
   const { values } = parseArgs({ args: cliArgs(), options: { email: { type: "string" } } });
-  if (!values.email) throw new Error("uso: grant-installation-admin --email <e-mail>");
+  if (!values.email) throw new Error("Usage: grant-installation-admin --email <email>");
 
   const config = loadConfig(process.env);
   const db = createDb(config.databaseUrl, config.systemDatabaseUrl);
   try {
     const result = await grantAdmin(db, { email: values.email });
     if (result.granted) {
-      process.stdout.write(`A conta ${values.email} passou a administrar a instalação.\n`);
+      process.stdout.write(`Granted installation administrator access to ${values.email}.\n`);
     } else if (result.reason === "already_granted") {
-      process.stdout.write(`A conta ${values.email} já administrava a instalação. Nada foi alterado.\n`);
+      process.stdout.write(`${values.email} already has installation administrator access. No changes were made.\n`);
       process.exitCode = 3;
     } else {
-      process.stderr.write(`grant-installation-admin: não existe conta com o e-mail ${values.email}. Nada foi alterado.\n`);
+      process.stderr.write(`grant-installation-admin: No account has the email address ${values.email}. No changes were made.\n`);
       process.exitCode = 2;
     }
   } finally {

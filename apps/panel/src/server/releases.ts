@@ -2,7 +2,7 @@ import { z } from "zod";
 import project from "../../../../package.json";
 import type { ServerDeps } from "./context";
 
-// O endereço do repositório tem uma fonte: o campo `repository` do package.json da raiz.
+// The root package.json determines which repository supplies releases.
 const REPOSITORY = project.repository.replace(/^github:/, "");
 const RELEASES_URL = `https://api.github.com/repos/${REPOSITORY}/releases?per_page=30`;
 const TIMEOUT_MS = 5000;
@@ -40,9 +40,9 @@ export function compareVersions(a: string, b: string): number {
   return 0;
 }
 
-const ATTENTION = /^requer atenção$/i;
+const ATTENTION = /^(?:action required|requer atenção)$/i;
 
-/** A nota da versão é a seção do CHANGELOG: títulos `###` e itens `- **título** texto`. */
+/** GitHub release notes use changelog headings and bullet lists. */
 export function parseNotes(body: string): Pick<PublishedRelease, "attention" | "sections"> {
   const sections: PublishedRelease["sections"] = [];
   for (const line of body.split("\n")) {
@@ -83,7 +83,7 @@ export async function publishedReleases(deps: ServerDeps): Promise<Published> {
   if (cache && cache.running === deps.appVersion && now - cache.at < (cache.value.ok ? FRESH_MS : RETRY_MS)) return cache.value;
   let value: Published;
   try {
-    const response = await deps.fetch(RELEASES_URL, { headers: { accept: "application/vnd.github+json", "user-agent": "deskvoice-panel" }, signal: AbortSignal.timeout(TIMEOUT_MS) });
+    const response = await deps.fetch(RELEASES_URL, { headers: { accept: "application/vnd.github+json", "user-agent": "arcanex-voice-panel" }, signal: AbortSignal.timeout(TIMEOUT_MS) });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const releases = releaseSchema
       .parse(await response.json())

@@ -1,6 +1,4 @@
-import type { VoiceDictionary } from "../pt-BR/voice";
-
-const voice: VoiceDictionary = {
+const voice = {
   menu: "Voice",
   title: "Voice",
   lead: "The agent's voice in the pipeline engine, separate from the brain and the transcription. This is where the key and the voices the account already has live. Choosing the voice in the agent comes in a later version: for now, the agent does not speak with this voice.",
@@ -59,8 +57,8 @@ const voice: VoiceDictionary = {
     undeclared: "{provider} does not state where it processes the text.",
     country: "The {provider} service is hosted {country}.",
   },
-  countries: { US: "in the United States" },
-  providers: { elevenlabs: "ElevenLabs", openai: "OpenAI" },
+  countries: { US: "in the United States" } as Record<string, string>,
+  providers: { elevenlabs: "ElevenLabs", openai: "OpenAI" } as Record<string, string>,
   retention: {
     elevenlabs: [
       "By default, ElevenLabs keeps the text sent and the audio generated in the account history until someone deletes the generation or the account. The page gives no other period.",
@@ -68,7 +66,7 @@ const voice: VoiceDictionary = {
       "Its debugging and moderation logs may keep data from the generation, with no stated period.",
       "Zero retention is only on the ElevenLabs Enterprise plan.",
     ],
-  },
+  } as Record<string, string[]>,
   storage: "{provider} stores personal data {country}.",
   retentionUnread: "The project has not read this provider's retention policy.",
   retentionSource: "Retention source: the provider's documentation, read on {read}.",
@@ -77,3 +75,4 @@ const voice: VoiceDictionary = {
 };
 
 export default voice;
+export type VoiceDictionary = typeof voice;

@@ -11,7 +11,7 @@
  *   sobrecarga; 400 e 422 pedido fora da regra;
  * - teste da chave: docs.typesafe.ai/api/list-models.md. `GET /v1/models` lista os modelos da conta,
  *   sem custo de token;
- * - preço: docs.typesafe.ai/models.md. US$ 0,042 por milhão de tokens de entrada, saída grátis. A
+ * - preço: docs.typesafe.ai/models.md. US$0.042 per million input tokens, free output. A
  *   página não diz como o texto vira token nem se um pedido que falha é cobrado; diz só que o
  *   `state` e todas as perguntas entram no limite do pedido.
  *
@@ -46,7 +46,7 @@ export const JEV_PRICING: EnginePricing = {
   centsPerMillionInputTokens: 4.2,
   centsPerMillionOutputTokens: 0,
   checkedOn: "2026-11-16",
-  source: "https://docs.typesafe.ai/models.md (US$ 0,042 por milhão de tokens de entrada, saída grátis)",
+  source: "https://docs.typesafe.ai/models.md (US$0.042 per million input tokens, free output)",
 };
 
 const scheduleTimeout = (fn: () => void, delayMs: number): (() => void) => {

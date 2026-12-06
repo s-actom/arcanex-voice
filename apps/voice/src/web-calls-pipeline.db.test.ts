@@ -15,11 +15,14 @@ import { openTestDbs } from "../../../packages/core/test/helpers";
 import { putSetting } from "../../../packages/tools/test/helpers";
 import { createPipelineEngine } from "../../../packages/voice-engine/src/engines/pipeline";
 import { FixedSpeechCache } from "../../../packages/voice-engine/src/synthesis";
-import { brainKeySetting, brainModelsSetting, DEFAULT_RECORDING_NOTICE, startCallSession, synthesizerKeySetting } from "./call-session";
+import { brainKeySetting, brainModelsSetting, startCallSession, synthesizerKeySetting } from "./call-session";
 import { startVoiceServer, type VoiceServer } from "./server";
 import { callOf, createAgent, createCall, createOrganization, eventsOf, fakeAri, fakeClock, kindsOf, manualTransport, secretKey, sessionHarness, testSchedule, type AgentOptions } from "./testing/db";
 import { startFakeBrain, text, usage, type FakeBrain } from "./testing/fake-brain";
 import { waitFor } from "./testing/helpers";
+import { recordingNoticeOf } from "./session-config";
+
+const PORTUGUESE_RECORDING_NOTICE = recordingNoticeOf(undefined, "pt-BR");
 
 const { app, owner } = openTestDbs();
 const USER = "0c000000-0000-4000-8000-0000000000bb";
@@ -219,7 +222,7 @@ describe("chamada pelo navegador com o pipeline", { timeout: 120_000 }, () => {
     const events = await eventsOf(app, callId);
     expect(events.find((event) => event.kind === "call_answered")?.payload).toMatchObject({ engine: "pipeline" });
     expect(events.filter((event) => event.kind === "transcript_user").map((event) => event.payload)).toContainEqual(expect.objectContaining({ text: CALLER_SAYS }));
-    expect(events.filter((event) => event.kind === "transcript_agent").map((event) => (event.payload as { text: string }).text)).toEqual([`${DEFAULT_RECORDING_NOTICE} Bom dia.`, "Claro, posso ajudar."]);
+    expect(events.filter((event) => event.kind === "transcript_agent").map((event) => (event.payload as { text: string }).text)).toEqual([`${PORTUGUESE_RECORDING_NOTICE} Bom dia.`, "Claro, posso ajudar."]);
     expect(events.find((event) => event.kind === "call_started")?.payload).toMatchObject({ channel: "web", userId: USER });
     expect(await callOf(app, callId)).toMatchObject({ status: "completed", end_reason: "caller_hangup", engine: "pipeline", channel: "web" });
 

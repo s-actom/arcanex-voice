@@ -129,8 +129,8 @@ describe("a chave ligada", { timeout: 120_000 }, () => {
     const inbound = await callOf(organizationId, reception, "inbound");
     const outbound = await callOf(organizationId, reception, "outbound");
     const block = rememberedBlock([
-      { label: "nota", text: NOTE },
-      { label: "pendência", text: TITLE },
+      { label: "note", text: NOTE },
+      { label: "follow-up", text: TITLE },
     ]);
     expect(inbound.config.instructions).toBe(`${BASE}\n\n${block}`);
     expect(outbound.config.instructions).toBe(inbound.config.instructions);
@@ -163,29 +163,29 @@ describe("a chave ligada", { timeout: 120_000 }, () => {
     const { organizationId, reception, ids } = await clinic("memoria agente passagem", { key: true, handoff: true });
     const { config, next, events } = await callOf(organizationId, reception, "inbound", "Quer marcar.");
     const items = [
-      { label: "nota", text: NOTE },
-      { label: "pendência", text: TITLE },
+      { label: "note", text: NOTE },
+      { label: "follow-up", text: TITLE },
     ];
     expect(config.instructions).toContain(rememberedBlock(items));
     expect(next?.instructions).toBe(composeInstructions("Você cuida da agenda.", [], { fromName: "Recepção", reason: "agenda", summary: "Quer marcar." }, items));
     expect(count(next?.instructions ?? "", REMEMBERED_BLOCK_OPEN)).toBe(1);
     expect(count(next?.instructions ?? "", REMEMBERED_BLOCK_CLOSE)).toBe(1);
     const inside = (next?.instructions ?? "").slice((next?.instructions ?? "").indexOf(REMEMBERED_BLOCK_OPEN));
-    expect(inside).toBe([REMEMBERED_BLOCK_OPEN, 'motivo: "agenda"', 'resumo: "Quer marcar."', `nota: ${JSON.stringify(NOTE)}`, `pendência: ${JSON.stringify(TITLE)}`, REMEMBERED_BLOCK_CLOSE].join("\n"));
+    expect(inside).toBe([REMEMBERED_BLOCK_OPEN, 'reason: "agenda"', 'summary: "Quer marcar."', `note: ${JSON.stringify(NOTE)}`, `follow-up: ${JSON.stringify(TITLE)}`, REMEMBERED_BLOCK_CLOSE].join("\n"));
     // Lida uma vez só, e gravada de novo na passagem: o que o destino recebeu, com o bloco inteiro.
     expect(memoryEvents(events)).toEqual([
       { noteIds: [ids.note], followUpIds: [ids.followUp], chars: rememberedBlock(items).length },
-      { noteIds: [ids.note], followUpIds: [ids.followUp], chars: rememberedBlock([{ label: "motivo", text: "agenda" }, { label: "resumo", text: "Quer marcar." }, ...items]).length },
+      { noteIds: [ids.note], followUpIds: [ids.followUp], chars: rememberedBlock([{ label: "reason", text: "agenda" }, { label: "summary", text: "Quer marcar." }, ...items]).length },
     ]);
   });
 
-  it("a pendência aberta pelo supervisor entra como `Retornar para este número`, sem o telefone, nas duas direções e na passagem", async () => {
+  it("a pendência aberta pelo supervisor entra como `Retornar para this number`, sem o telefone, nas duas direções e na passagem", async () => {
     // O formato de `reviewTitle` (apps/routines/src/routines/review_call.ts).
     const { organizationId, reception } = await clinic("memoria agente sem numero no titulo", { key: true, handoff: true, title: `Retornar para ${PHONE}: a ligação caiu antes do fim` });
     const inbound = await callOf(organizationId, reception, "inbound", "Quer marcar.");
     const outbound = await callOf(organizationId, reception, "outbound");
     for (const instructions of [inbound.config.instructions, inbound.next?.instructions ?? "", outbound.config.instructions]) {
-      expect(instructions).toContain(`pendência: ${JSON.stringify("Retornar para este número: a ligação caiu antes do fim")}`);
+      expect(instructions).toContain(`follow-up: ${JSON.stringify("Retornar para this number: a ligação caiu antes do fim")}`);
       expect(instructions).not.toContain(PHONE);
     }
   });
@@ -221,15 +221,15 @@ describe("a chave ligada", { timeout: 120_000 }, () => {
     // O destino: o bloco inteiro no teto, o motivo e o resumo inteiros, e as notas mais velhas cortadas primeiro.
     const destination = blockOf(next.instructions);
     expect(destination.length).toBeLessThanOrEqual(CALLER_MEMORY_MAX_CHARS);
-    expect(destination).toContain(`motivo: "${reason}"`);
-    expect(destination).toContain(`resumo: "${summary}"`);
+    expect(destination).toContain(`reason: "${reason}"`);
+    expect(destination).toContain(`summary: "${summary}"`);
     const kept = (loaded[1]?.noteIds as string[]).length;
     expect(kept).toBeGreaterThan(0);
     expect(kept).toBeLessThan(allNotes.length);
     expect(loaded[1]).toEqual({ noteIds: allNotes.slice(0, kept), followUpIds: [ids.followUp], chars: destination.length });
     // A volta refaz o corte a partir da memória do começo: as notas cortadas no destino voltam.
     expect(loaded[2]).toEqual({ noteIds: allNotes, followUpIds: [ids.followUp], chars: blockOf(back.instructions).length });
-    expect(blockOf(back.instructions)).toContain(`nota: ${JSON.stringify(NOTE)}`);
+    expect(blockOf(back.instructions)).toContain(`note: ${JSON.stringify(NOTE)}`);
     expect(JSON.stringify(events.filter((event) => event.kind === "memory_loaded"))).not.toContain(NOTE);
   });
 
@@ -249,7 +249,7 @@ describe("a chave ligada", { timeout: 120_000 }, () => {
     if (!("callId" in started)) throw new Error(started.message);
     await started.session.done;
     expect(await kindsOf(app, started.callId)).not.toContain("memory_loaded");
-    expect(composeInstructions(`${SIMULATED_PREFIX}[{"end":true}]`, [], undefined, [{ label: "nota", text: NOTE }])).toBe(`${SIMULATED_PREFIX}[{"end":true}]`);
+    expect(composeInstructions(`${SIMULATED_PREFIX}[{"end":true}]`, [], undefined, [{ label: "note", text: NOTE }])).toBe(`${SIMULATED_PREFIX}[{"end":true}]`);
   });
 });
 

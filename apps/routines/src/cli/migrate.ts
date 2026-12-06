@@ -26,7 +26,7 @@ async function main(): Promise<void> {
   const owner = openOwnerDb(url);
   try {
     const applied = await runMigrations(owner, MIGRATIONS_DIR);
-    out(applied.length === 0 ? "Nenhuma migration nova: o banco já estava em dia." : `Migrations aplicadas (${applied.length}):\n${applied.map((name) => `  ${name}`).join("\n")}`);
+    out(applied.length === 0 ? "No new migrations. The database is up to date." : `Applied migrations (${applied.length}):\n${applied.map((name) => `  ${name}`).join("\n")}`);
 
     for (const [role, password] of [
       ["deskvoice_app", process.env.APP_DB_PASSWORD],
@@ -34,7 +34,7 @@ async function main(): Promise<void> {
     ] as const) {
       if (!password) continue;
       await setRolePassword(owner, role, password);
-      out(`Senha do papel ${role} definida.`);
+      out(`Set the password for role ${role}.`);
     }
   } finally {
     await owner.close();

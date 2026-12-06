@@ -11,9 +11,9 @@ import { defineTool } from "../define-tool";
 export default defineTool({
   name: "remember_caller_note",
   description:
-    "Guarda uma nota curta sobre quem está na linha para a próxima ligação deste mesmo número (ex.: 'prefere ser atendida de manhã', 'o pedido é o 4471'). A equipe vê a nota na tela da chamada. Use só para o que a pessoa disse e vai importar numa próxima vez. NÃO use para pedido de ação da equipe (use create_task), nem para dado sensível que a pessoa não precisaria repetir (senha, número de cartão, diagnóstico).",
+    "Saves a short note for a future call from the same number. The team can see it on the call screen. Use only for information the caller shared that will matter next time, such as a preference for morning appointments or an order number. Use create_task for team actions. Do not store sensitive data such as passwords, card numbers or diagnoses.",
   inputSchema: z.object({
-    text: z.string().trim().min(1).max(CALLER_NOTE_MAX).describe(`A nota, em uma ou duas frases, com até ${CALLER_NOTE_MAX} caracteres.`),
+    text: z.string().trim().min(1).max(CALLER_NOTE_MAX).describe(`The note in one or two sentences, up to ${CALLER_NOTE_MAX} characters.`),
   }),
   // A nota fala de quem ligou: fica só em `caller_notes`, e não nos argumentos gravados na linha do tempo.
   personalTextArgs: true,
@@ -23,17 +23,17 @@ export default defineTool({
     const saved = await saveCallerNote(ctx.q, { callId: ctx.callId, text: input.text }, ctx.clock.now());
     switch (saved.status) {
       case "saved":
-        return { ok: true, message: "Anotado para as próximas ligações deste número. Siga a conversa; não leia a nota para a pessoa.", data: { noteId: saved.id } };
+        return { ok: true, message: "The note was saved for future calls from this number. Continue without reading it aloud.", data: { noteId: saved.id } };
       case "no_number":
         return {
           ok: false,
           noEffect: true,
-          message: "Esta ligação não tem um número de telefone identificado, então nada foi anotado. Siga a conversa normalmente, sem dizer que anotou.",
+          message: "This call has no identified phone number, so nothing was saved. Continue without saying you saved a note.",
         };
       case "limit":
-        return { ok: false, noEffect: true, message: "Nesta ligação o limite de notas já foi alcançado, e esta não foi guardada. Siga a conversa normalmente, sem dizer que anotou." };
+        return { ok: false, noEffect: true, message: "This call reached the note limit and the note was not saved. Continue without saying you saved it." };
       case "not_found":
-        return { ok: false, noEffect: true, message: "Não foi possível anotar agora. Siga a conversa normalmente, sem dizer que anotou." };
+        return { ok: false, noEffect: true, message: "The note could not be saved. Continue without saying you saved it." };
     }
   },
 });

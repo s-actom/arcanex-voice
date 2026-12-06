@@ -1,13 +1,13 @@
 import type { Metadata } from "next";
 import localFont from "next/font/local";
-import { cookies, headers } from "next/headers";
+import { cookies } from "next/headers";
 import type { ReactNode } from "react";
 import { LOCALE_COOKIE, THEME_COOKIE, pickLocale } from "../i18n/locales";
 import { LocaleProvider } from "../i18n/provider";
+import { BRAND_NAME } from "../ui/brand";
 import "./globals.css";
 
-// As fontes moram no repositório (./fonts, subconjunto latino, do Fontsource 5.3.0, licença OFL ao
-// lado): a construção não baixa nada de fora, e sem acesso ao serviço de fontes a imagem ainda sai.
+// Font files and their OFL licenses are stored in ./fonts so builds work offline.
 const atkinson = localFont({
   src: [
     { path: "./fonts/atkinson-hyperlegible-latin-400-normal.woff2", weight: "400", style: "normal" },
@@ -25,11 +25,11 @@ const plexMono = localFont({
   variable: "--font-plex-mono",
 });
 
-export const metadata: Metadata = { title: "DeskVoice" };
+export const metadata: Metadata = { title: BRAND_NAME };
 
 export default async function RootLayout({ children }: { children: ReactNode }) {
   const jar = await cookies();
-  const locale = pickLocale(jar.get(LOCALE_COOKIE)?.value, (await headers()).get("accept-language"));
+  const locale = pickLocale(jar.get(LOCALE_COOKIE)?.value);
   const theme = jar.get(THEME_COOKIE)?.value;
   return (
     <html lang={locale} data-theme={theme === "light" || theme === "dark" ? theme : undefined} className={`${atkinson.variable} ${plexMono.variable}`}>

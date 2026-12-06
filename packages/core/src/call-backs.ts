@@ -58,29 +58,29 @@ export interface CallBackResultPayload {
   costCents?: number;
 }
 
-/** O motivo, em frase fixa, da pendência de reserva "Retornar para <número>: a religação não aconteceu: <motivo>". */
+/** O motivo, em frase fixa, da pendência de reserva "Retornar para <número>: the callback was not made: <motivo>". */
 export const CALL_BACK_FAILED_REASON: Record<CallBackRefusalCode | "not_answered" | "expired", string> = {
-  not_answered: "ninguém atendeu",
-  expired: "o processo de voz não discou a tempo",
-  organization_suspended: "a organização está suspensa",
-  outbound_disabled: "as ligações de saída estão desligadas",
-  outbound_not_allowed: "a administração da instalação bloqueou as ligações de saída",
-  spend_cap_reached: "a organização chegou ao teto de gasto do mês",
-  outside_window: "estava fora do horário das ligações de saída",
-  do_not_call: "o número está na lista de não ligar",
-  daily_cap_reached: "a linha chegou ao teto de ligações do dia",
-  attempts_exhausted: "o número chegou ao limite de tentativas",
-  invalid_number: "o número não é válido",
-  agent_not_found: "o agente não existe mais",
-  agent_disabled: "o agente está desligado",
-  no_line: "o agente não tem uma linha para ligar",
-  originate_failed: "a central telefônica não conseguiu discar",
+  not_answered: "no one answered",
+  expired: "the voice service did not dial in time",
+  organization_suspended: "the organization is suspended",
+  outbound_disabled: "outbound calls are disabled",
+  outbound_not_allowed: "the installation administrator blocked outbound calls",
+  spend_cap_reached: "the organization reached its monthly spending limit",
+  outside_window: "it was outside the outbound calling window",
+  do_not_call: "the number is on the do-not-call list",
+  daily_cap_reached: "the line reached its daily call limit",
+  attempts_exhausted: "the number reached its attempt limit",
+  invalid_number: "the number is invalid",
+  agent_not_found: "the agent no longer exists",
+  agent_disabled: "the agent is disabled",
+  no_line: "the agent has no outbound line",
+  originate_failed: "the phone system could not dial",
 };
-export const CALL_BACK_FAILED_PHRASE = "a religação não aconteceu";
+export const CALL_BACK_FAILED_PHRASE = "the callback was not made";
 export const callBackFailedTitle = (caller: string, reason: keyof typeof CALL_BACK_FAILED_REASON): string =>
-  `Retornar para ${caller}: ${CALL_BACK_FAILED_PHRASE}: ${CALL_BACK_FAILED_REASON[reason]}`;
+  `Call back ${caller}: ${CALL_BACK_FAILED_PHRASE}: ${CALL_BACK_FAILED_REASON[reason]}`;
 export const CALL_BACK_FAILED_DETAILS =
-  "Aberta pelo supervisor de regras fixas: a ligação caiu, e a religação não aconteceu. Veja a linha do tempo da ligação.";
+  "Automatically opened because the call dropped and the callback was not made. Check the call timeline.";
 
 const MINUTE_MS = 60 * 1000;
 

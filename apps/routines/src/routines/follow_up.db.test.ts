@@ -92,7 +92,7 @@ describe("follow_up", () => {
     const callId = await createCall(app, org, t0);
     await followUp.run(task(org, "follow_up", { title: "Retornar para Maria", details: "Quer o orçamento por e-mail." }, callId), depsFor(app));
     expect(await notificationsOf(app, org)).toEqual([
-      { id: expect.any(String), channel: "panel", target: null, body: "Pendência: Retornar para Maria\n\nQuer o orçamento por e-mail.", status: "sent", call_id: callId },
+      { id: expect.any(String), channel: "panel", target: null, body: "Follow-up: Retornar para Maria\n\nQuer o orçamento por e-mail.", status: "sent", call_id: callId },
     ]);
   });
 
@@ -101,7 +101,7 @@ describe("follow_up", () => {
     const callId = await createCall(app, org, t0);
     await withSystem(app, (q) => q.exec("update calls set erased_at = $2 where id = $1", [callId, t0]));
     await followUp.run(task(org, "follow_up", { title: "Retornar para Maria", details: "Quer o orçamento por e-mail." }, callId), depsFor(app));
-    expect((await notificationsOf(app, org)).map((notification) => notification.body)).toEqual(["Pendência: [apagado a pedido do titular]"]);
+    expect((await notificationsOf(app, org)).map((notification) => notification.body)).toEqual(["Follow-up: [apagado a pedido do titular]"]);
   });
 
   it("recusa tarefa sem pendência nem título", async () => {

@@ -1,4 +1,4 @@
-import type { VoiceDictionary } from "../pt-BR/voice";
+import type { VoiceDictionary } from "../en/voice";
 
 const voice: VoiceDictionary = {
   menu: "Voz",

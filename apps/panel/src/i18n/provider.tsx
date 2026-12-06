@@ -1,9 +1,9 @@
 "use client";
 
 import { createContext, useContext, type ReactNode } from "react";
-import type { Locale } from "./locales";
+import { DEFAULT_LOCALE, type Locale } from "./locales";
 
-const LocaleContext = createContext<Locale>("pt-BR");
+const LocaleContext = createContext<Locale>(DEFAULT_LOCALE);
 
 export function LocaleProvider({ locale, children }: { locale: Locale; children: ReactNode }) {
   return <LocaleContext.Provider value={locale}>{children}</LocaleContext.Provider>;
@@ -11,11 +11,8 @@ export function LocaleProvider({ locale, children }: { locale: Locale; children:
 
 export const useLocale = (): Locale => useContext(LocaleContext);
 
-/**
- * O dicionário da área no idioma da pessoa. Cada tela importa os três arquivos da própria área:
- * não existe índice de dicionários para todo PR editar. O tipo do pt-BR é a fonte dos outros dois.
- */
-export function useDict<T>(ptBR: T, en: NoInfer<T>, es: NoInfer<T>): T {
+/** Each screen imports its own dictionaries. English defines their shape. */
+export function useDict<T>(ptBR: NoInfer<T>, en: T, es: NoInfer<T>): T {
   const locale = useLocale();
-  return locale === "en" ? en : locale === "es" ? es : ptBR;
+  return locale === "pt-BR" ? ptBR : locale === "es" ? es : en;
 }

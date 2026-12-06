@@ -1,9 +1,9 @@
 import { expect, test } from "@playwright/test";
-import calls from "../../src/i18n/pt-BR/calls";
-import timeline from "../../src/i18n/pt-BR/timeline";
+import calls from "../../src/i18n/en/calls";
+import timeline from "../../src/i18n/en/timeline";
 import { signIn } from "./session";
 
-test("primeira ação útil: simular uma chamada abre a chamada com a linha do tempo andando", async ({ page }) => {
+test("opens the live call timeline after starting a simulated call", async ({ page }) => {
   await signIn(page);
   await page.goto("/calls");
   await expect(page.getByRole("heading", { level: 1, name: calls.title })).toBeVisible();

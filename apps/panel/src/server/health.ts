@@ -1,5 +1,6 @@
 import { fill } from "../i18n/locales";
-import ptBR, { type HealthAction, type HealthReason } from "../i18n/pt-BR/health";
+import en from "../i18n/en/health";
+import type { HealthAction, HealthReason } from "../i18n/en/health";
 import type { KeyCheckView } from "./engine-key";
 import { AGENT_SILENT_MINUTES } from "./update";
 import type { VoiceHealth } from "./voice";
@@ -28,11 +29,11 @@ export interface HealthCheck {
 }
 export interface HealthLine extends HealthCheck {
   id: HealthId;
-  /** A frase em pt-BR, para quem lê pelo terminal (`install/healthcheck.sh`). A tela usa `reason`. */
+  /** The English terminal message for install/healthcheck.sh. The panel localizes `reason`. */
   detail: string;
 }
 
-const actionOf = (reason: HealthReason): HealthAction | null => (reason in ptBR.actions ? (reason as HealthAction) : null);
+const actionOf = (reason: HealthReason): HealthAction | null => (reason in en.actions ? (reason as HealthAction) : null);
 const ok = (reason: HealthReason, params: Params = {}): HealthCheck => ({ status: "ok", reason, params, action: null });
 const warn = (reason: HealthReason, params: Params = {}): HealthCheck => ({ status: "warn", reason, params, action: actionOf(reason) });
 const fail = (reason: HealthReason & HealthAction, params: Params = {}): HealthCheck => ({ status: "fail", reason, params, action: reason });
@@ -187,7 +188,7 @@ export function whatsappCallsLine(view: WhatsAppCallsView | "down" | null, lastC
 export function healthReport(lines: Partial<Record<HealthId, HealthCheck>>): { worst: HealthStatus; checks: HealthLine[] } {
   const checks = HEALTH_ORDER.flatMap((id) => {
     const line = lines[id];
-    return line ? [{ id, ...line, detail: fill(ptBR.reasons[line.reason], line.params) }] : [];
+    return line ? [{ id, ...line, detail: fill(en.reasons[line.reason], line.params) }] : [];
   });
   const worst = checks.some((line) => line.status === "fail") ? "fail" : checks.some((line) => line.status === "warn") ? "warn" : "ok";
   return { worst, checks };

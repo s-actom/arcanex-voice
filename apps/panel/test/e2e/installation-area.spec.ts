@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import common from "../../src/i18n/pt-BR/common";
-import installation from "../../src/i18n/pt-BR/installation";
-import update from "../../src/i18n/pt-BR/update";
+import common from "../../src/i18n/en/common";
+import installation from "../../src/i18n/en/installation";
+import update from "../../src/i18n/en/update";
 import { signIn, unique } from "./session";
 
 // A navegação principal de antes da área da instalação (R8, fatia 2), escrita aqui por extenso: um
@@ -35,8 +35,8 @@ async function signInAsOperator(page: Page): Promise<void> {
 
 // O CI não dá ao e2e o segredo do agente, então o aviso de atualização não nasce de verdade aqui: a
 // lista do sino é servida pelo teste, com um aviso de atualização e um de serviço, sem assunto.
-const UPDATE_NOTICE = "A atualização do DeskVoice começou. Quem administra a instalação acompanha o resultado em Administrar a instalação → Atualização.";
-const SERVICE_NOTICE = "O serviço de WhatsApp está instalado neste servidor. Conecte um número em Configurações → WhatsApp.";
+const UPDATE_NOTICE = "The Arcanex Voice update has started. Installation administrators can check the result in Administer the installation → Update.";
+const SERVICE_NOTICE = "The WhatsApp service is installed on this server. Connect a number in Settings → WhatsApp.";
 async function serveBell(page: Page): Promise<void> {
   const base = { callId: null, createdAt: "2026-11-21T12:00:00.000Z", readAt: null, followUpId: null, followUpTitle: null, followUpStatus: null };
   const list = [
@@ -53,7 +53,7 @@ const openBell = async (page: Page): Promise<Locator> => {
 
 // A instalação do CI tem uma organização só e ninguém marcado: o dono administra pela regra da
 // fundadora. Este teste nunca cria a segunda organização, porque isso fixa a lista para sempre.
-test("com uma organização só, a navegação principal é a de antes, e a área da instalação mora no bloco da conta", async ({ page }) => {
+test("keeps installation administration in the account menu when there is one organization", async ({ page }) => {
   await signIn(page);
   await page.goto("/calls");
 
@@ -94,7 +94,7 @@ test("com uma organização só, a navegação principal é a de antes, e a áre
 // Quem não administra a instalação (aqui, um operador da fundadora com a lista implícita): o endereço
 // antigo da tela de atualizar volta à central, sem cartão "Sistema", a versão aparece sem link, e a
 // área da instalação responde "não encontrado" (central de configuração, parte 8).
-test("quem não administra a instalação não chega à tela de atualizar por nenhum caminho", async ({ page }) => {
+test("keeps the update page out of reach for users who do not administer the installation", async ({ page }) => {
   await signInAsOperator(page);
 
   await page.goto("/settings/system");
@@ -117,7 +117,7 @@ test("quem não administra a instalação não chega à tela de atualizar por ne
 
 // O aviso de atualização vai para todos, e só quem administra a instalação ganha o link para a tela do
 // resultado (central de configuração, parte 8 · acompanhamento).
-test("no sino, o dono da fundadora segue o aviso de atualização até a tela do resultado", async ({ page }) => {
+test("links an installation administrator from the update notice to the result", async ({ page }) => {
   await serveBell(page);
   await signIn(page);
   await page.goto("/calls");
@@ -132,7 +132,7 @@ test("no sino, o dono da fundadora segue o aviso de atualização até a tela do
   await expect(page.getByRole("heading", { name: update.title, exact: true })).toBeVisible();
 });
 
-test("no sino, quem não administra a instalação lê o aviso de atualização, sem link", async ({ page }) => {
+test("shows the update notice without a link for users who do not administer the installation", async ({ page }) => {
   await signInAsOperator(page);
   await serveBell(page);
   await page.goto("/calls");

@@ -228,7 +228,7 @@ describe("gemini-live (contrato com servidor falso)", () => {
     fake.drop();
     await closed;
     expect(order).toHaveLength(2);
-    expect(order[0]).toMatch(/^error Gemini Live: a conexão caiu/);
+    expect(order[0]).toMatch(/^error Gemini Live: the connection dropped/);
     expect(order[1]).toBe("closed socket_closed");
     await session.close();
     expect(order).toHaveLength(2);
@@ -339,7 +339,7 @@ describe("gemini-live (contrato com servidor falso)", () => {
       await closed;
       expect(fake.connections()).toBe(1);
       expect(order).toHaveLength(2);
-      expect(order[0]).toMatch(/^error Gemini Live: a conexão caiu/);
+      expect(order[0]).toMatch(/^error Gemini Live: the connection dropped/);
       expect(order[1]).toBe("closed socket_closed");
     });
 
@@ -372,7 +372,7 @@ describe("gemini-live (contrato com servidor falso)", () => {
       fake.drop(0);
       await closed;
       expect(order).toHaveLength(2);
-      expect(order[0]).toMatch(/^error Gemini Live: a conexão caiu/);
+      expect(order[0]).toMatch(/^error Gemini Live: the connection dropped/);
       expect(order[1]).toBe("closed socket_closed");
       expect(fake.connections()).toBe(2);
       await session.close();
@@ -390,7 +390,7 @@ describe("gemini-live (contrato com servidor falso)", () => {
       fake.refuse(1008, "session not found");
       await closed;
       expect(order).toHaveLength(2);
-      expect(order[0]).toMatch(/^error Gemini Live: a conexão ia fechar e a retomada da sessão falhou .*session not found/);
+      expect(order[0]).toMatch(/^error Gemini Live: the connection was about to close and session resumption failed .*session not found/);
       expect(order[1]).toBe("closed socket_closed");
       expect(fake.connections()).toBe(2);
       await session.close();
@@ -459,9 +459,9 @@ describe("gemini-live (contrato com servidor falso)", () => {
     const connecting = engine.connect(config, "k", { baseUrl: fake.url });
     await fake.waitFor((message) => "setup" in message);
     fake.drop();
-    await expect(connecting).rejects.toThrow(/antes de confirmar a sessão/);
+    await expect(connecting).rejects.toThrow(/before the session was confirmed/);
     await fake.stop();
-    await expect(engine.connect(config, "k", { baseUrl: fake.url })).rejects.toThrow(/não foi possível conectar/);
+    await expect(engine.connect(config, "k", { baseUrl: fake.url })).rejects.toThrow(/could not connect/);
   });
 
   it("a recusa antes do setupComplete leva o código e o motivo do provedor", async () => {
@@ -469,7 +469,7 @@ describe("gemini-live (contrato com servidor falso)", () => {
     const connecting = engine.connect(config, "k", { baseUrl: fake.url });
     await fake.waitFor((message) => "setup" in message);
     fake.refuse(1011, "Your prepayment credits are depleted.");
-    await expect(connecting).rejects.toThrow("Gemini Live: a conexão fechou antes de confirmar a sessão (código 1011; Your prepayment credits are depleted.)");
+    await expect(connecting).rejects.toThrow("Gemini Live: the connection closed before the session was confirmed (code 1011; Your prepayment credits are depleted.)");
   });
 });
 

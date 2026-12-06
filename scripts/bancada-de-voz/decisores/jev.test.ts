@@ -107,24 +107,24 @@ describe("medirJev", () => {
     // A chave só vai no cabeçalho, nunca no corpo.
     expect(JSON.stringify(s.recebidos.map((r) => r.corpo))).not.toContain(CHAVE);
 
-    expect(tabela).toContain("modelo que respondeu: jev-1.14.0");
+    expect(tabela).toContain("responding model: jev-1.14.0");
     for (const p of ["leitura", "fundo", "terminou"]) expect(linha(tabela, p)).toMatch(new RegExp(`^\\| 1 \\| ${p} \\| 2 \\| 2/2 \\(100%\\) \\| 2/2 \\(100%\\) \\| 50 / 50 \\| 50 / 50 \\| 0 \\|$`));
-    expect(tabela).toContain("fala de quem liga marcada como fundo com confiança ≥ 0.8: 0 de 1 (passada), 0 de 1 (sozinha).");
+    expect(tabela).toContain("caller speech flagged as background with confidence ≥ 0.8: 0 of 1 (batch), 0 of 1 (single).");
     // 15 pedidos de 100 tokens a US$ 0,042 por milhão.
     expect(orcamento.porServico()).toEqual([["jev", expect.closeTo((15 * 100 * 0.042) / 1e6, 12)]]);
     expect(tabela).not.toContain(CHAVE);
   });
 
   it("conta a resposta errada como errada, em cada pergunta", async () => {
-    // Erra o primeiro item de cada pergunta: 1 de 2 em cada uma.
+    // The fake misses the first of two items for each question.
     const erradas = new Set(["leitura-02", "fundo-01", "terminou-01"]);
     const s = await servidorFalso(jevCerto(itens, 100, (i) => erradas.has(i.id)));
     const tabela = await medirJev(itens, vocabulario, new Orcamento(1), { url: s.url, chave: CHAVE, relogio: relogioFalso(), concorrencias: [1] });
     for (const p of ["leitura", "fundo", "terminou"]) expect(linha(tabela, p)).toContain("| 1/2 (50%) | 1/2 (50%) |");
     // fundo-01 é de quem liga, e o falso disse "fundo" com 0,9: é o fracasso que a tabela conta à parte.
-    expect(tabela).toContain("fala de quem liga marcada como fundo com confiança ≥ 0.8: 1 de 1 (passada), 1 de 1 (sozinha).");
+    expect(tabela).toContain("caller speech flagged as background with confidence ≥ 0.8: 1 of 1 (batch), 1 of 1 (single).");
     // leitura-02 recebeu outro termo com 0,9: trocaria errado.
-    expect(tabela).toContain("leitura que trocaria por um termo errado com confiança ≥ 0.8: 1 de 2 (passada), 1 de 2 (sozinha).");
+    expect(tabela).toContain("reading would replace text with a wrong term with confidence ≥ 0.8: 1 of 2 (batch), 1 of 2 (single).");
   });
 
   it("resposta recusada, fora do esquema, ou sem a pergunta pedida conta como falha, com o motivo", async () => {
@@ -138,8 +138,8 @@ describe("medirJev", () => {
     });
     const tabela = await medirJev(itens.slice(0, 2), vocabulario, new Orcamento(1), { url: s.url, chave: CHAVE, relogio: relogioFalso(), concorrencias: [1] });
     expect(tabela).toContain("HTTP 422");
-    expect(tabela).toContain("resposta fora do esquema (answers.fundo.noul)");
-    expect(tabela).toMatch(/sem resposta do tipo pedido para (fundo|terminou|leitura)/);
+    expect(tabela).toContain("response does not match the schema (answers.fundo.noul)");
+    expect(tabela).toMatch(/missing answer of the requested type for (fundo|terminou|leitura)/);
     expect(linha(tabela, "leitura")).toContain("| — | — |");
     expect(tabela).not.toContain(CHAVE);
   });
@@ -155,8 +155,8 @@ describe("medirJev", () => {
     expect(s.recebidos.length).toBeLessThan(3 + 6 * 2 * 4);
     expect(orcamento.gasto).toBeLessThanOrEqual(teto);
     expect(orcamento.excesso).toBe(0);
-    expect(tabela).toContain(`Jev: parou no teto (US$ ${orcamento.gasto.toFixed(4)} gastos) antes de terminar.`);
-    expect(tabela).toContain(`Gasto do Jev: US$ ${orcamento.gasto.toFixed(6)}`);
+    expect(tabela).toContain(`Jev: stopped at the budget cap (US$ ${orcamento.gasto.toFixed(4)} spent) before completion.`);
+    expect(tabela).toContain(`Jev spend: US$ ${orcamento.gasto.toFixed(6)}`);
   });
 
   it("um pedido que custa mais que o reservado: nenhum pedido novo sai, e a medida diz quanto passou", async () => {
@@ -174,7 +174,7 @@ describe("medirJev", () => {
     // O teto (US$ 1) estava longe: quem parou foi o excesso, logo depois do quinto pedido.
     expect(s.recebidos).toHaveLength(5);
     expect(orcamento.excesso).toBeCloseTo(excesso, 12);
-    expect(tabela).toContain(`Jev: parou porque o custo real passou do pior caso reservado em US$ ${excesso.toFixed(8)} (US$ ${orcamento.gasto.toFixed(4)} gastos) antes de terminar.`);
+    expect(tabela).toContain(`Jev: stopped because actual cost exceeded the worst-case reservation by US$ ${excesso.toFixed(8)} (US$ ${orcamento.gasto.toFixed(4)} spent) before completion.`);
   });
 
   it("com 3 chamadas em voo, o excesso de uma não deixa as outras abrirem pedido novo, e a tabela só sai depois que as em voo voltam", async () => {
@@ -191,10 +191,10 @@ describe("medirJev", () => {
     expect(pedidos).toBeGreaterThanOrEqual(6);
     expect(pedidos).toBeLessThanOrEqual(8);
     expect(orcamento.excesso).toBeGreaterThan(0);
-    expect(tabela).toContain("parou porque o custo real passou do pior caso reservado");
+    expect(tabela).toContain("stopped because actual cost exceeded the worst-case reservation");
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(s.recebidos.length).toBe(pedidos);
-    expect(tabela).toContain(`Gasto do Jev: US$ ${orcamento.gasto.toFixed(6)}`);
+    expect(tabela).toContain(`Jev spend: US$ ${orcamento.gasto.toFixed(6)}`);
   });
 
   it("com 3 chamadas simultâneas, o teto não estoura, e a tabela só sai depois que todas voltam", async () => {
@@ -209,12 +209,12 @@ describe("medirJev", () => {
     expect(pedidos).toBeGreaterThan(3 + 3);
     expect(pedidos).toBeLessThan(3 + 3 * 6 * 2);
     expect(tabela).toContain("| 3 |");
-    expect(tabela).toContain("Jev: parou no teto");
+    expect(tabela).toContain("Jev: stopped at the budget cap");
     expect(gasto).toBeLessThanOrEqual(teto);
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(s.recebidos.length).toBe(pedidos);
     expect(orcamento.gasto).toBe(gasto);
-    expect(tabela).toContain(`Gasto do Jev: US$ ${gasto.toFixed(6)}`);
+    expect(tabela).toContain(`Jev spend: US$ ${gasto.toFixed(6)}`);
   });
 
   it("a reserva de cada pedido volta quando a resposta chega: o teto conta o gasto real, e não a soma das estimativas", async () => {
@@ -222,7 +222,7 @@ describe("medirJev", () => {
     const orcamento = new Orcamento(3 * Math.max(...estimativas(itens)));
     const tabela = await medirJev(itens, vocabulario, orcamento, { url: s.url, chave: CHAVE, relogio: relogioFalso(), concorrencias: [1] });
     expect(s.recebidos).toHaveLength(3 + 6 * 2);
-    expect(tabela).not.toContain("parou");
+    expect(tabela).not.toContain("stopped");
     expect(orcamento.gasto).toBeCloseTo((15 * 10 * 0.042) / 1e6, 12);
   });
 
@@ -233,7 +233,7 @@ describe("medirJev", () => {
     const tabela = await medirJev(itens, vocabulario, orcamento, { url: s.url, chave: CHAVE, relogio: relogioFalso(), concorrencias: [1] });
     expect(s.recebidos).toHaveLength(3 + 6 * 2);
     expect(orcamento.excesso).toBe(0);
-    expect(tabela).not.toContain("parou");
+    expect(tabela).not.toContain("stopped");
   });
 
   it("sem a chave não mede e não pede nada", async () => {
@@ -241,7 +241,7 @@ describe("medirJev", () => {
     const anterior = process.env.JEV_API_KEY;
     delete process.env.JEV_API_KEY;
     try {
-      expect(await medirJev(itens, vocabulario, new Orcamento(1), { url: s.url })).toBe("Jev: não medido (JEV_API_KEY não definido).");
+      expect(await medirJev(itens, vocabulario, new Orcamento(1), { url: s.url })).toBe("Jev: not measured (JEV_API_KEY is unset).");
     } finally {
       if (anterior !== undefined) process.env.JEV_API_KEY = anterior;
     }

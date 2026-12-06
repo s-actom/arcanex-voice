@@ -1,139 +1,146 @@
-# Visão do DeskVoice
+<a name="visão-do-deskvoice"></a>
 
-> **Central telefônica open source operada por agentes de IA, instalada na VPS de quem usa.**
-> Este documento é a fonte do posicionamento do projeto. Tudo o que for público (README, site,
-> descrições, vídeos) deriva daqui.
+# Arcanex Voice vision
 
-## A tese
+> **An open source phone system run by AI agents on your own VPS.**
+> This document defines the project's positioning for the README, website, descriptions, and videos.
 
-**A ligação não é o produto. É o começo de um trabalho.**
+<a name="a-tese"></a>
 
-Quando alguém liga para uma empresa, quer que algo aconteça: marcar, remarcar, saber onde está
-o pedido, falar com a pessoa certa. A conversa por voz é só a parte audível. O trabalho de
-verdade é o que acontece durante e depois: consultar um sistema, avisar alguém, pedir uma
-autorização, registrar o que foi combinado, cumprir o combinado.
+## What the product does
 
-Um robô que atende bem e não faz nada é uma secretária eletrônica cara. O DeskVoice existe para
-o resto: o agente atende, executa ferramentas no meio da conversa, chama um humano quando
-precisa, transfere quando é o caso e deixa tarefas rodando depois que a pessoa desliga.
+**A phone call starts a job.**
 
-## O nome
+When people call a business, they want something done. They might want to book or reschedule an
+appointment, check on an order, or talk to the right person. Most of the work happens during and
+after the conversation. Someone needs to look up a record, alert a colleague, ask for approval,
+record what was agreed, and follow through.
 
-**Desk** é a mesa de trabalho, a mesma do DeskcommCRM. **Voice** é o canal. A ideia que o nome
-carrega: a voz chega a uma mesa onde pessoas e agentes trabalham juntos, e sai de lá com o
-assunto encaminhado.
+Arcanex Voice agents answer the call, use tools during the conversation, bring in a person when
+needed, transfer calls, and let tasks continue after the caller hangs up.
 
-## A palavra central: autonomia
+<a name="o-nome"></a>
 
-Autonomia, aqui, tem definição. É um sistema com **elementos**, **conexões** e um **propósito**,
-em que agentes agem sozinhos **dentro de limites** e chamam o humano quando precisam.
+## The name
 
-Cada parte da frase tem uma peça correspondente no código:
+**Desk** is the workspace Arcanex Voice shares in name with DeskcommCRM. **Voice** is the channel.
+Calls come to a desk where people and agents work together and leave with a next step.
 
-| Na frase | No sistema |
+<a name="a-palavra-central-autonomia"></a>
+
+## Autonomy
+
+In Arcanex Voice, autonomy means a system with components, connections, and a purpose. Agents act
+independently within defined limits and involve a person when they need help.
+
+| Principle | Implementation |
 |---|---|
-| Agem sozinhos | O agente atende, decide que ferramenta usar e conduz a conversa |
-| Dentro de limites | Teto de custo e de duração por chamada, lista de ferramentas por agente, política de ligações de saída |
-| Chamam o humano | Aviso, pedido de aprovação com prazo, transferência |
-| Propósito | Toda chamada termina com um desfecho registrado e, se for o caso, tarefas na fila |
+| Act independently | The agent answers, chooses tools, and leads the conversation |
+| Work within limits | Per-call cost and duration limits, per-agent tool lists, and the outbound call policy |
+| Involve people | Notification, an approval request with a deadline, or a transfer |
+| Record an outcome | Every call ends with a recorded outcome and, when needed, queued tasks |
 
-Autonomia sem limite é risco. Limite sem autonomia é um menu de opções com voz. O projeto vive
-no meio.
+The limits give an agent room to act while keeping people in control.
 
-## Sistema vivo
+<a name="sistema-vivo"></a>
 
-O DeskVoice herda do DeskcommCRM a doutrina do sistema vivo, nas palavras de quem o criou:
+## System integration
 
-- **Tudo tem um porquê.** Nenhuma peça entra porque "pode ser útil".
-- **Nenhuma peça é ilha.** Toda peça se conecta a pelo menos duas outras.
-- **Tudo tem log.** O que aconteceu numa chamada está na linha do tempo, e a linha do tempo está
-  na tela.
-- **Onde a IA termina, o humano continua com contexto. E vice-versa.** Quem recebe uma
-  transferência sabe o que já foi dito. Quando o humano decide algo, o agente recebe a decisão
-  e segue.
+Arcanex Voice inherits the living-system doctrine from DeskcommCRM. Its creator describes it this
+way:
 
-A versão verificável dessas frases, com as perguntas que um PR precisa responder, está em
-[`docs/doctrine/sistema-vivo.md`](docs/doctrine/sistema-vivo.md).
+> **Tudo tem um porquê.** Nenhuma peça entra porque "pode ser útil".
+>
+> **Nenhuma peça é ilha.** Toda peça se conecta a pelo menos duas outras.
+>
+> **Tudo tem log.** O que aconteceu numa chamada está na linha do tempo, e a linha do tempo está na tela.
+>
+> **Onde a IA termina, o humano continua com contexto. E vice-versa.** Quem recebe uma transferência sabe o que já foi dito. Quando o humano decide algo, o agente recebe a decisão e segue.
 
-## O que acreditamos
+Every component has a reason to exist and connects to at least two others. Call activity is
+recorded and shown in the timeline. When people and agents hand work over, each gets the context
+needed to carry on. The [system integration doctrine](docs/doctrine/sistema-vivo.md) turns these
+principles into questions every PR must answer.
 
-1. **Agente que trabalha, não voz que enfeita.** A medida de uma chamada é o que ficou feito
-   quando ela acabou.
-2. **Humano no comando, no meio da ligação.** O agente pergunta "posso dar este desconto?" a uma
-   pessoa de verdade enquanto o cliente espera na linha, e a resposta volta para a conversa.
-   Se ninguém responder no prazo, vale a resposta padrão que o dono definiu.
-3. **Silêncio é defeito.** Se o modelo de IA cai, quem ligou ouve um pedido de desculpa e é
-   transferido ou a chamada é encerrada. A tela mostra o que houve. O agente nunca fica mudo
-   sem que alguém saiba.
-4. **Custo à vista.** Cada chamada mostra quanto custou, e há teto. Conta de IA não pode ser
-   surpresa de fim de mês.
-5. **O telefone é um canal regulado.** Ligar para as pessoas tem regra, e o sistema nasce do
-   lado de quem respeita a regra. Ligações de saída vêm desligadas, e o projeto não aceita nada
-   que facilite disparo em massa.
-6. **Configurar é pela tela.** Se um recurso exige SSH para ser ligado, ele não está pronto.
+<a name="o-que-acreditamos"></a>
 
-## Para quem
+## What we believe
 
-- **Negócios que atendem por telefone** e perdem ligação fora do horário, na hora do almoço ou
-  quando a recepção está ocupada: clínicas, escritórios, imobiliárias, oficinas, prestadores de
-  serviço.
-- **Implementadores**: quem instala, configura e mantém o sistema para esses negócios, e cobra
-  por esse serviço.
-- **Quem desenvolve**: gente que quer contribuir com um projeto de voz e IA em que uma
-  ferramenta nova é um arquivo, e não uma semana de leitura de código.
+1. **Measure calls by what gets done.** A clear conversation should lead to a completed action or a next step.
+2. **Keep a person in control during the call.** The agent can ask someone to approve a discount
+   while the customer is on the line. The decision goes back into the conversation. If the
+   request expires, the operator's default applies.
+3. **Treat silence as a defect.** If the AI model drops, the caller hears a response and is
+   transferred or the call ends. The panel shows what happened.
+4. **Show and cap cost.** Each call displays its cost, and a cap limits provider charges.
+5. **Treat telephony as a regulated channel.** Outbound calls are disabled by default, and
+   Arcanex Voice excludes features that facilitate mass dialing.
+6. **Put settings in the panel.** Operators should be able to enable features without SSH.
 
-## Modelo do projeto, sem letra miúda
+<a name="para-quem"></a>
 
-- **100% open source, licença MIT.** Não existe versão paga. Não existe recurso travado.
-- **Você paga a sua infraestrutura:** a VPS, as suas chaves de IA e a sua telefonia. Nada disso
-  passa pelo projeto.
-- **Parceria de infraestrutura declarada.** A HostGator é a parceira do projeto, e a VPS dela é
-  a recomendação conveniente. O link de parceria aparece identificado como tal.
-- **O caminho genérico nunca é sabotado.** Docker em qualquer VPS, pelo mesmo comando, com o
-  mesmo resultado. A recomendação é um atalho, nunca um pedágio.
-- **Sem telemetria.** A instalação não envia dados de uso a ninguém.
-- **Quem instala pode cobrar.** Implementar e manter o DeskVoice para clientes é um negócio
-  legítimo, e o projeto não pede parte dele.
+## Who it is for
 
-## Relação com o DeskcommCRM
+- **Businesses that answer by phone**, including clinics, offices, real estate agencies, repair
+  shops, and other service providers that miss calls after hours, at lunch, or while reception is busy.
+- **Implementers** who charge for installing, configuring, and maintaining Arcanex Voice for those businesses.
+- **Developers** who want to contribute to an AI voice project where adding a tool starts with one file.
 
-O DeskcommCRM já tem telefonia com IA, como módulo. Esse módulo continua existindo. O DeskVoice
-é um sistema independente em que a telefonia é o centro, e não uma função de outro produto.
-Mais adiante, o módulo do Deskcomm vira um conector para o DeskVoice.
+<a name="modelo-do-projeto-sem-letra-miúda"></a>
 
-Os dois projetos compartilham criador, doutrina e fábrica de contribuição. Não compartilham
-banco, instalação nem dependência: cada um funciona sozinho.
+## How the project works
 
-## O que seria fracasso
+- **Fully open source under MIT.** Every edition and feature is free to use.
+- **You pay for your own infrastructure.** You pay the VPS, AI, and telephony providers directly.
+- **The same installation command works with any VPS that runs Docker.** The result is the same with other providers.
+- **No telemetry.** The installation does not transmit usage data.
+- **Implementers can charge.** The project takes no share of what you earn installing and maintaining Arcanex Voice.
 
-Mesmo funcionando, o projeto teria falhado se:
+<a name="relação-com-o-deskcommcrm"></a>
 
-- o agente ficasse mudo sem avisar ninguém na tela;
-- alguma capacidade exigisse SSH para ser ligada;
-- a instalação dissesse "pronto" com a ligação muda;
-- o custo de uma chamada não aparecesse ou não respeitasse teto;
-- o sistema facilitasse disparo em massa.
+## Relationship with DeskcommCRM
 
-Cada um desses fracassos tem um teste, uma cerca ou a revisão guardando: a lista com o caminho de
-cada guarda está no [desenho da fundação](docs/specs/2026-11-10-fundacao-design.md#antiobjetivos).
+DeskcommCRM has an AI telephony module, which remains available. Arcanex Voice is an independent
+system built around telephony. The project plans to turn the DeskcommCRM module into a Arcanex Voice connector.
 
-## Como falamos
+The projects share parts of their technical history, development principles, and contribution workflow. Each runs with
+its own database and installation and has no dependency on the other.
 
-1. **Palavra-chave primeiro, jargão depois.** "Central telefônica", "agente de IA", "open
-   source", "na sua VPS" antes de qualquer nome interno.
-2. **Mostrar, não descrever.** Uma chamada simulada rodando vale mais que um parágrafo. Por isso
-   o motor simulado existe.
-3. **Estado real.** Pronto, experimental e roadmap nunca se misturam na mesma lista.
-4. **Português profissional e calmo.** Sem adjetivo vazio, sem promessa de data, sem exagero.
-5. **O teste da troca.** Se uma frase continuar verdadeira trocando "DeskVoice" pelo nome de
-   outro produto, ela é genérica e sai.
+<a name="o-que-seria-fracasso"></a>
 
-## Norte
+## Failure criteria
 
-Que uma pequena empresa brasileira consiga ter, na própria VPS e sem mensalidade de software,
-um atendimento telefônico que resolve o assunto de quem ligou. E que haja uma comunidade de
-implementadores e contribuidores vivendo disso e melhorando o sistema em público.
+The project fails its purpose if:
+
+- The agent goes silent without an alert in the panel.
+- A feature requires SSH to enable.
+- Installation reports success even though calls have no audio.
+- Call costs are missing or exceed the cap.
+- The system makes mass dialing easier.
+
+The [foundation non-goals](docs/specs/2026-11-10-fundacao-design.md#antiobjetivos) point to the
+check, test, or review that guards each case.
+
+<a name="como-falamos"></a>
+
+## How we write
+
+1. **Start with words readers know.** Say "phone system," "AI agent," "open source," and "your
+   VPS" before introducing internal names.
+2. **Show a working example.** Run a simulated call to show how the product works.
+3. **State what has been verified.** Identify what is ready, experimental, or planned.
+4. **Write calm, professional English.** Avoid empty claims, promised dates, and exaggeration.
+5. **Check for generic phrasing.** If a sentence would still hold with another product name,
+   replace it with a Arcanex Voice fact or remove it.
+
+<a name="norte"></a>
+
+## Project goal
+
+A small Brazilian business should be able to run a phone service on its own VPS that resolves
+callers' needs without a monthly software fee. Implementers should be able to make a living from
+it, and contributors should be able to improve the project in public.
 
 ---
 
-*Última revisão: 2026-11-10, na fundação do projeto.*
+*Last reviewed November 10, 2026, when the project was founded.*

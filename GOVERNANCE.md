@@ -1,167 +1,173 @@
-# Governança do DeskVoice
+<a name="governança-do-deskvoice"></a>
 
-Este documento diz quem decide o quê, e o que pode ser decidido sem esperar ninguém. Ele existe
-porque, no DeskcommCRM, o dono do projeto virou gargalo: decisões pequenas esperavam por ele, e
-contribuições boas esfriavam na fila.
+# Arcanex Voice governance
 
-A regra geral: **o que cabe numa regra escrita aqui é decidido por quem está na triagem. O que
-não cabe vira um pedido de decisão com um padrão que vale se ninguém responder.**
+Triage applies the rules in this document. When a rule leaves a question open, file a decision
+request with a default that applies if nobody replies. This lets contributors proceed without
+waiting for the project owner on routine decisions, a problem DeskcommCRM encountered.
 
-## Quem decide o quê
+<a name="quem-decide-o-quê"></a>
 
-| Papel | Quem é | Decide |
+## Decision authority
+
+| Role | Who | Decisions |
 |---|---|---|
-| Dono do projeto | Rafael Melgaço | Visão e posicionamento, licença, parcerias, versão maior, mudança nas regras de produto abaixo, entrada e saída de mantenedores |
-| Mantenedores | Pessoas com permissão de escrita, convidadas pelo dono | Merge pela fila, lançamento de versões, resposta a avisos de segurança, pedidos de decisão técnicos |
-| Triagem | Mantenedores e os agentes que operam sob este documento | Classificar issue e PR, aplicar as regras de produto, pedir mudanças, recusar o que as regras recusam |
-| Contribuidores | Qualquer pessoa | O conteúdo do próprio PR, e propor mudança em qualquer regra daqui |
+| Project owner | [@s-actom](https://github.com/s-actom) | Vision, positioning, license, major versions, product rules, and appointing or removing maintainers |
+| Maintainers | People invited by the owner who have write access | Merges through the queue, releases, responses to security advisories, and technical decision requests |
+| Triage | Maintainers and agents working under this document | Classify issues and PRs, apply product rules, request changes, and decline work the rules exclude |
+| Contributors | Anyone | Decide what goes in their own PR and propose changes to these rules |
 
-Agente de IA que participa da triagem opera sob as mesmas regras de uma pessoa, e sob a
-[doutrina de operação de agentes](docs/doctrine/operacao-de-agentes.md). Agente não decide
-versão maior, licença nem mudança de regra de produto.
+AI agents follow the same triage rules as people, plus the [agent operations rule](docs/doctrine/operacao-de-agentes.md).
+The project owner decides major versions, licensing, and changes to product rules.
 
-## Regras de produto
+<a name="regras-de-produto"></a>
 
-Com estas regras, a triagem decide sem o dono. Cada uma tem o porquê, para que se aplique ao
-caso que ninguém previu.
+## Product rules
 
-### 1. O que entra no núcleo e o que é ferramenta
+Triage can apply these rules without waiting for the owner. Use the reason behind each rule to
+resolve situations it does not explicitly mention.
 
-**Entra no núcleo** o que toda instalação precisa para uma ligação virar trabalho: atender,
-conversar, executar ferramenta, chamar o humano, transferir, registrar, medir custo, continuar
-depois da chamada, instalar e atualizar.
+<a name="1-o-que-entra-no-núcleo-e-o-que-é-ferramenta"></a>
 
-**É ferramenta ou motor**, em arquivo próprio, o que conecta o DeskVoice a um sistema de fora ou
-a um provedor: agenda, CRM, pagamento, um modelo de voz novo. Ferramenta de uso geral pode morar
-no repositório. Ela não altera o núcleo para existir.
+### 1. Core, tools, and engines
 
-O teste: se a mudança exige editar `apps/voice` ou `packages/core` para atender a um caso de
-uso, e não a uma capacidade de telefonia, ela está no lugar errado.
+The **core** covers what every installation needs to handle a call and act on it: answering,
+conversation, tool execution, human input, transfers, logging, cost tracking, post-call work,
+installation, and updates.
 
-### 2. Código de nicho nunca no núcleo
+Put an integration with an external system or provider in its own **tool or engine** file.
+Examples include scheduling, CRM, payments, and a new voice model. General-purpose tools can
+live in the repository and should fit the existing core interfaces. If a change to `apps/voice`
+or `packages/core` supports only one use case, put it in a tool or engine.
 
-Regra de clínica, de imobiliária ou de qualquer ramo não entra no núcleo, nem atrás de
-configuração. O núcleo não sabe o que é "paciente" ou "imóvel". O que varia por ramo mora nas
-instruções do agente e nas ferramentas.
+<a name="2-código-de-nicho-nunca-no-núcleo"></a>
 
-O porquê: cada condição de nicho no núcleo é um caminho que todas as outras instalações carregam
-e ninguém testa.
+### 2. Industry-specific behavior stays outside the core
 
-### 3. Nada que facilite disparo em massa
+Keep business rules for clinics, real estate, and other industries in agent instructions and
+tools. Even a configurable rule adds a branch every other installation carries and nobody tests.
 
-Não entra: importação de lista para discagem, discador automático, remoção ou afrouxamento dos
-limites de ligações de saída, forma de contornar a lista de não ligar, rotação de números para
-escapar de bloqueio.
+<a name="3-nada-que-facilite-disparo-em-massa"></a>
 
-O porquê e os limites estão na [doutrina de ligações de saída](docs/doctrine/ligacoes-de-saida.md).
-Esta regra não tem exceção por "caso de uso legítimo". Quem precisa disso precisa de outro
-software.
+### 3. No features that facilitate mass dialing
 
-### 4. Nada que exija SSH para ligar um recurso
+The project excludes dialing-list imports, autodialers, relaxed outbound caps, do-not-call
+bypasses, and number rotation intended to evade blocking. This rule applies to all use cases.
+See the [outbound call rule](docs/doctrine/ligacoes-de-saida.md).
 
-Todo recurso se liga e se configura pela tela. Variável de ambiente nova só com valor padrão ou
-gerada pelo instalador. PR que entrega capacidade sem tela fica aberto até a tela chegar, ou
-entra junto com ela.
+<a name="4-nada-que-exija-ssh-para-ligar-um-recurso"></a>
 
-### 5. Sem recurso pago, sem telemetria
+### 4. Enable and configure features from the panel
 
-Nenhuma capacidade depende de licença, chave do projeto ou serviço do projeto. A instalação não
-envia dados de uso a ninguém.
+New environment variables need a default or a value from the installer. A PR that adds a
+feature stays open until the panel supports it, or ships with the panel change.
 
-### 6. O caminho genérico nunca é sabotado
+<a name="5-sem-recurso-pago-sem-telemetria"></a>
 
-A parceria de infraestrutura é uma recomendação. Nada no instalador ou no código funciona melhor
-num provedor de VPS do que em outro por escolha do projeto.
+### 5. Free features and no telemetry
 
-### 7. Quem já instalou não é surpreendido
+Features work without a paid license, project key, or project-hosted service. Installations do
+not send usage data.
 
-Mudança que exige ação de quem opera uma instalação precisa dizer isso, no campo próprio do
-fragmento de versão. A régua está na [doutrina de versionamento](docs/doctrine/versionamento.md).
+<a name="6-o-caminho-genérico-nunca-é-sabotado"></a>
 
-## Pedido de decisão
+### 6. Keep installation equivalent across providers
 
-Quando nenhuma regra acima resolve, quem está na triagem abre uma issue de decisão. O formato é
-obrigatório, porque um pedido sem padrão trava o trabalho de alguém por tempo indeterminado.
+The installer and code provide the same capabilities on supported VPS providers.
+
+<a name="7-quem-já-instalou-não-é-surpreendido"></a>
+
+### 7. Tell operators which upgrades require action
+
+If a change requires an operator to take action, use the action field in the release fragment.
+See the [versioning rule](docs/doctrine/versionamento.md).
+
+<a name="pedido-de-decisão"></a>
+
+## Decision requests
+
+If no product rule resolves the question, triage opens a decision issue using this format. A
+default with a deadline keeps work moving.
 
 ```markdown
-## Decisão: <a pergunta, em uma frase>
+## Decision: <the question in one sentence>
 
-**Quem decide:** dono do projeto | mantenedores
-**O que está parado esperando:** <PR, issue ou frente>
+**Decision maker:** project owner | maintainers
+**Work waiting on this:** <PR, issue, or roadmap area>
 
-### Opções
-- **A.** <o que é>. Custo: <o que custa fazer e manter>.
-- **B.** <o que é>. Custo: <...>.
-- **C.** Não fazer. Custo: <o que se perde>.
+### Options
+- **A.** <option>. Cost: <implementation and maintenance cost>.
+- **B.** <option>. Cost: <implementation and maintenance cost>.
+- **C.** Make no change. Cost: <what we would give up>.
 
-### Recomendação
-<A, B ou C>, porque <uma razão ligada a quem usa>.
+### Recommendation
+<A, B, or C> because <reason tied to a user need>.
 
-### Se ninguém responder em <N> dias, vale: <opção>
+### Default if nobody responds within <N> days: <option>
 
-### Não medido
-<o que quem escreveu não conferiu, e que poderia mudar a recomendação>
+### Unverified
+<what you have yet to check that could change the decision>
 ```
 
-Regras do pedido:
+- Give every option a cost, including making no change.
+- Include a default and a deadline. If no one replies, proceed with the default when the
+  deadline passes. A new request can revisit the decision.
+- Choose a reversible default. If every option is irreversible, state that the issue must wait
+  for a decision and that the deadline does not run.
+- Fill in **Unverified**. If you have checked everything relevant, say what you checked and how.
+- Record architecture decisions in `docs/decisions/`.
 
-- **Toda opção tem custo.** "Não fazer" é sempre uma opção, e também tem custo.
-- **O padrão é obrigatório**, com prazo. Vencido o prazo sem resposta, a opção padrão vale e o
-  trabalho segue. A decisão pode ser revista depois, por um novo pedido.
-- **O padrão deve ser o caminho reversível.** Se nenhuma opção é reversível, o prazo não corre:
-  o pedido espera a resposta, e diz isso.
-- **"Não medido" não pode ficar vazio por omissão.** Se tudo foi conferido, escreva o que foi
-  conferido e como.
-- Decisão tomada que muda arquitetura vira um registro em `docs/decisions/`.
+<a name="um-único-caminho-de-merge"></a>
 
-## Um único caminho de merge
+## Merge process
 
-- Todo código chega à `main` por PR, pela **fila de merge**. Não existe merge direto, para
-  ninguém, dono incluído.
-- A fila testa cada PR sobre o estado em que ele vai entrar. É isso que impede dois PRs verdes
-  de quebrarem a `main` juntos.
-- **Check de PR só mede o diff.** O estado acumulado do repositório é check da `main`. Se a
-  `main` ficar vermelha, consertá-la é trabalho dos mantenedores e tem prioridade sobre
-  qualquer PR.
-- Quem escreveu o PR não é quem o aprova. Vale para pessoa e para agente.
-- Versão maior só sai por decisão explícita do dono.
+- Code reaches `main` by PR through the **merge queue**. The rule applies to the project owner, too.
+- The queue tests each PR against the state it will merge into, so separately passing PRs also
+  pass together.
+- PR checks measure the diff. Checks on `main` measure the entire repository. Maintainers give a
+  failing `main` priority over individual PRs.
+- A different person or agent approves the PR from the one who wrote it.
+- The project owner explicitly approves any major release.
 
-### Como está hoje, com um mantenedor só
+<a name="como-está-hoje-com-um-mantenedor-só"></a>
 
-A regra acima é a meta. Até que haja um segundo mantenedor, ou uma conta de revisão que aprove
-pelo GitHub, o caminho real é este:
+### Current workflow with one maintainer
 
-- **O merge não passa pela fila.** A conta do mantenedor faz o merge por cima da regra do ramo
-  (`--admin`), depois que a verificação `ready` do CI fecha verde no head do PR.
-- **Quem revisa é uma sessão de agente distinta da que escreveu**, que não tem o contexto de
-  trabalho de quem escreveu: recebe o pedido com o que o autor diz do PR, confere contra o
-  código e dá um veredito. Desde 12/11/2026, esse parecer fica num comentário do
-  próprio PR, com o cabeçalho "Parecer de revisão (sessão distinta da que escreveu)", o head
-  lido e o veredito. Como a conta é a mesma que abre os PRs, o GitHub não conta o comentário
-  como aprovação.
-- **Antes de 12/11/2026, a revisão por sessão distinta existiu, mas o rastro ficou fora do PR**,
-  na conversa entre as sessões. Os pareceres desse período não foram republicados: comentários
-  datados depois do merge não provariam revisão antes dele.
-- **Achado de segurança ainda aberto não vai no comentário.** No PR ficam o resumo e o
-  veredito; o detalhe segue por canal privado até a correção.
-- **Para a regra virar a meta,** falta uma de duas coisas: um segundo mantenedor, ou a conta de
-  robô do projeto aprovar pelo GitHub. Com isso, saem o merge por cima da regra e a passagem do
-  administrador na regra do ramo. As duas são decisão do dono.
+Until a second maintainer or a GitHub review account can approve PRs:
 
-## Avisos de segurança
+- The maintainer account uses `--admin` to merge after the `ready` check passes on the PR head.
+- An agent session separate from the author reviews the change. It starts without the author's
+  working context, receives the author's description, checks the code, and gives a verdict.
+  Since November 12, 2026, the verdict has been posted on the PR with the reviewed head. The
+  historical heading is "Parecer de revisão (sessão distinta da que escreveu)". Use
+  "Review verdict (separate authoring session)" for new comments. GitHub does not count the
+  comment as an approval because the same account opens the PR.
+- Before November 12, 2026, reviews ran in separate sessions and their records remained in the
+  session conversation. The project did not repost them. Comments posted after merging would
+  not prove a pre-merge review.
+- Keep open security findings off the PR. Post only the summary and verdict, and share details
+  privately until the fix lands.
+- Once a second maintainer or a project bot can approve PRs in GitHub, remove the administrator
+  bypass and resume the standard merge queue. Either account requires the owner's decision.
 
-- Vulnerabilidade se relata em privado, como descrito em [`SECURITY.md`](SECURITY.md).
-- Os mantenedores respondem, corrigem em ramo privado e publicam o aviso junto com a versão
-  corrigida.
-- Correção de segurança é a única mudança que pode entrar sem o prazo normal de revisão
-  pública. Ela passa pelos mesmos testes.
-- Quem relatou é creditado no aviso, se quiser.
+<a name="avisos-de-segurança"></a>
 
-## Conduta
+## Security advisories
 
-Vale o [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md), para todos os papéis.
+- Report vulnerabilities privately. See [the security policy](SECURITY.md).
+- Maintainers respond, prepare a fix on a private branch, and publish the advisory with the fixed version.
+- A security fix may skip the normal public review window. It still runs the same tests.
+- The advisory credits the reporter if they wish.
 
-## Como mudar este documento
+<a name="conduta"></a>
 
-Por PR, como qualquer outro arquivo. Mudança nas regras de produto ou nos papéis precisa da
-aprovação do dono do projeto. O histórico do arquivo é o registro das mudanças.
+## Conduct
+
+The [Code of Conduct](CODE_OF_CONDUCT.md) applies to all roles.
+
+<a name="como-mudar-este-documento"></a>
+
+## Changing this document
+
+Open a PR. Changes to product rules or roles require the project owner's approval. The file's
+history records the decisions.

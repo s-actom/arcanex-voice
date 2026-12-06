@@ -17,9 +17,9 @@ const ok = (answers: Record<string, DecisionAnswer>, latencyMs = 200): DecideRes
 const choice = (c: string, confidence: number): DecisionAnswer => ({ kind: "choice", choice: c, probabilities: {}, confidence });
 const noul = (value: number): DecisionAnswer => ({ kind: "noul", value });
 
-/** Um decisor falso que erra de propósito: deixa de trocar o l2 (certo abaixo do corte), escolhe termo no l3 abaixo do corte, marca a pessoa como fundo. */
+/** The fake picks terms below the threshold and misclassifies one caller utterance as background speech. */
 const falso: Decidir = async (input: DecideInput) => {
-  const trecho = input.state.split("Pessoa: ")[1] ?? "";
+  const trecho = input.state.split("Caller: ")[1] ?? "";
   if (trecho === "moro em meu gasto") return ok({ background: noul(1), finished: noul(1), reading: choice("Melgaço", 0.9) });
   if (trecho === "moro em bet in") return ok({ background: noul(1), finished: noul(1), reading: choice("Betim", 0.7999) });
   if (trecho === "moro em belo horizonte") return ok({ background: noul(1), finished: noul(1), reading: choice("Betim", 0.5) });
@@ -28,21 +28,21 @@ const falso: Decidir = async (input: DecideInput) => {
   return ok({ background: noul(1), finished: noul(0.9), reading: choice("nenhum", 1) });
 };
 
-describe("a medida do filtro do produto", () => {
-  it("conta a leitura por tipo de item, o fundo como marca, a latência e o que chegou a tempo", async () => {
+describe("production speech filter benchmark", () => {
+  it("counts vocabulary corrections, background speech, latency, and on-time responses", async () => {
     const { registros } = await rodar(itens, vocabulario, falso, 3, { microcents: 1e9, gasto: 0 });
     const saida = tabela(registros, vocabulario);
-    expect(saida).toContain("| Leitura, itens com termo: sugeriu o termo certo (≥ 0,8) | 1/2 (50 %) |");
-    expect(saida).toContain("| Leitura, itens com termo: deixou de trocar (sem sugestão) | 1/2 (50 %) |");
-    expect(saida).toContain("| Leitura, itens com termo: deixou de trocar, mas escolheu o certo abaixo do corte | 1/2 (50 %) |");
-    expect(saida).toContain("| Leitura, \"nenhuma troca\": escolheu um termo abaixo do corte (sem efeito) | 1/1 (100 %) |");
-    expect(saida).toContain("| Fundo: fala de quem liga marcada como fundo (≥ 0,8) | 1/1 (100 %) |");
-    expect(saida).toContain("| Chegaram a tempo (resposta em até 1000 ms) | 5/6 (83 %) |");
-    expect(saida).toContain("| Falhas | 1× late |");
+    expect(saida).toContain("| Reading, items with a term: suggested the correct term (≥ 0.8) | 1/2 (50 %) |");
+    expect(saida).toContain("| Reading, items with a term: made no suggestion | 1/2 (50 %) |");
+    expect(saida).toContain("| Reading, items with a term: picked the correct term below the threshold | 1/2 (50 %) |");
+    expect(saida).toContain("| Reading, \"no replacement\": picked a term below the threshold (no effect) | 1/1 (100 %) |");
+    expect(saida).toContain("| Background: caller speech flagged as background (≥ 0.8) | 1/1 (100 %) |");
+    expect(saida).toContain("| On time (response within 1000 ms) | 5/6 (83 %) |");
+    expect(saida).toContain("| Failures | 1× late |");
   });
 
-  it("para antes de passar do teto", async () => {
-    const um = piorCaso({ state: "Agente: Cidade?\nPessoa: moro em meu gasto", questions: {} });
+  it("stops before exceeding the budget", async () => {
+    const um = piorCaso({ state: "Agent: Cidade?\nCaller: moro em meu gasto", questions: {} });
     expect(um).toBeGreaterThan(0);
     const { registros, parou } = await rodar(itens, vocabulario, falso, 1, { microcents: 1, gasto: 0 });
     expect(registros).toEqual([]);

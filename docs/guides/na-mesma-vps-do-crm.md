@@ -1,163 +1,152 @@
-# Instalar o DeskVoice na mesma VPS do DeskcommCRM
+<a name="instalar-o-deskvoice-na-mesma-vps-do-deskcommcrm"></a>
 
-Se o DeskcommCRM já roda nesta VPS, as portas 80 e 443 são do Caddy dele. O DeskVoice não
-disputa essas portas em nenhum momento: o Caddy dele fica só com HTTP numa porta local
-(`127.0.0.1:3080`), e o Caddy do CRM publica o domínio do painel para fora. É o mesmo arranjo de
-qualquer VPS que já tem um proxy — a diferença é que aqui o proxy é de contêiner, e o
-`127.0.0.1` do host não é o mesmo endereço para ele.
+# Install Arcanex Voice on the DeskcommCRM VPS
 
-O caminho completo é: instalar, ligar o Caddy do DeskVoice na rede do ponto de extensão do CRM
-(pelo próprio instalador, para a ligação sobreviver às atualizações), soltar um arquivo `.caddy` e
-recarregar o Caddy do CRM.
+If DeskcommCRM's Caddy already listens on ports 80 and 443, Arcanex Voice binds its dashboard
+locally at `127.0.0.1:3080`. The CRM's Caddy handles public HTTPS. The proxy runs in a container,
+so its loopback interface is separate from the host's.
 
-## Como fica o desenho
+Install Arcanex Voice, attach its Caddy to the CRM's extension network through the installer,
+add a `.caddy` file, and reload the CRM's Caddy. The declared network survives updates.
 
+<a name="como-fica-o-desenho"></a>
+
+## Network layout
+
+```text
+Browser ── https://voz.exemplo.com.br ──▶ CRM Caddy (80/443, HTTPS)
+                                          │ reads caddy-sites/*.caddy
+                                          ▼
+                                        <project>_caddy-sites network
+                                          │ deskvoice alias
+                                          ▼
+                                        Arcanex Voice Caddy (HTTP :80 in the container)
+                                          │
+                                          └─▶ Dashboard and /voice-ws
 ```
-navegador ── https://voz.exemplo.com.br ──▶ Caddy do CRM (80/443, HTTPS)
-                                            │  lê caddy-sites/*.caddy
-                                            ▼
-                                          rede <projeto>_caddy-sites
-                                            │  alias `deskvoice`
-                                            ▼
-                                          Caddy do DeskVoice (HTTP :80, dentro do contêiner)
-                                            │
-                                            └─▶ painel e /voice-ws
-```
 
-Nada do DeskVoice publica 80 ou 443. A única porta que ele abre no host é a `127.0.0.1:3080`, e
-ela serve para conferir de dentro da VPS.
+Arcanex Voice publishes its dashboard on `127.0.0.1:3080` for local checks. The CRM owns public
+ports 80 and 443.
 
-## Antes de começar
+<a name="antes-de-começar"></a>
 
-1. **O CRM instalado, com o ponto de extensão.** Na pasta do clone do CRM:
+## Prerequisites
+
+1. **DeskcommCRM with the Caddy extension point.** In the CRM checkout, run:
 
    ```bash
    ls caddy-sites/
    docker compose -f docker-compose.prod.yml exec caddy tail -3 /etc/caddy/Caddyfile
    ```
 
-   A primeira linha precisa listar a pasta (pelo menos o `README.caddy`); a segunda precisa
-   terminar em `import /etc/caddy/sites/*.caddy`. É esse `import` que faz o seu arquivo valer.
+   Look for `README.caddy` in the directory and `import /etc/caddy/sites/*.caddy` at the end
+   of the Caddy configuration. That import loads your file.
 
-2. **Um domínio só para o painel do DeskVoice**, com registro A apontando para o IP desta VPS.
-   Quem emite o certificado é o Caddy do CRM, com o mesmo `ACME_EMAIL` que ele já usa. Não use o
-   domínio do CRM.
-
-3. **As portas de telefonia livres.** O DeskVoice usa `5060/udp` e uma faixa de áudio
-   (`10000-10200/udp` por padrão). Confira antes:
+2. **A separate dashboard domain.** Point its A record at the VPS IP address. CRM Caddy issues
+   the certificate with its existing `ACME_EMAIL`. Use a different domain from the CRM dashboard.
+3. **Free telephony ports.** Arcanex Voice uses `5060/udp` and an audio range of
+   `10000-10200/udp` by default. Check SIP first:
 
    ```bash
    sudo ss -lunp | grep ':5060'
    ```
 
-   Vazio, siga. Se aparecer o Asterisk do CRM, leia [Se a telefonia do CRM estiver
-   ligada](#se-a-telefonia-do-crm-estiver-ligada) antes de instalar: o instalador recusa nesse
-   caso, de propósito.
+   If this returns CRM's Asterisk, read [when CRM telephony is enabled](#when-crm-telephony-is-enabled).
+   The installer refuses to start while another process owns the port.
 
-## Passo 1 — instalar o DeskVoice com o domínio, publicando só em 127.0.0.1
+## Step 1: Install the dashboard on the loopback address
 
-Na pasta do clone do DeskVoice:
+In the Arcanex Voice checkout:
 
 ```bash
 DESKVOICE_DOMAIN=voz.exemplo.com.br bash install/install.sh
 ```
 
-Informe o domínio mesmo que quem responda ao HTTPS seja o Caddy do CRM: é ele que o instalador
-grava como endereço público do painel e que faz o painel confiar no proxy da frente.
+Enter the domain even though CRM Caddy provides HTTPS. The installer records it as the public
+dashboard address and configures trust for the front proxy.
 
-O instalador encontra as portas 80 e 443 ocupadas, não briga por elas e grava
-`deploy/docker-compose.override.yml` com `CADDY_SITE: ":80"` e uma única publicação,
-`127.0.0.1:3080:80`. Confira:
+The installer detects that the proxy owns ports 80 and 443. It creates
+`deploy/docker-compose.override.yml` with `CADDY_SITE: ":80"` and the loopback binding
+`127.0.0.1:3080:80`. Check the result:
 
 ```bash
-docker port deskvoice-caddy-1                          # 80/tcp -> 127.0.0.1:3080
-curl -sS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:3080/    # 200 ou 307
+docker port deskvoice-caddy-1
+curl -sS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:3080/
 ```
 
-- A porta 3080 é o padrão; se estiver ocupada, o instalador pega a seguinte livre (ou use
-  `DESKVOICE_PANEL_PORT=`). Quem diz a porta certa é o `docker port` acima, e o instalador repete
-  a linha exata no fim. Nos comandos deste guia, troque 3080 pela sua.
-- No fim ele avisa que falta um passo no proxy que já existe, e imprime instruções para Nginx e
-  Caddy **instalados na máquina**. Não é o seu caso: o Caddy do CRM é de contêiner, e é o que os
-  passos 2 a 6 resolvem.
+Look for `80/tcp -> 127.0.0.1:3080` and HTTP 200 or 307. The installer selects the next free port
+if 3080 is occupied. `DESKVOICE_PANEL_PORT` lets you choose explicitly. Use the actual port from
+`docker port` in this guide. Installer output for a proxy installed directly on the host does not
+apply to the CRM's container. Follow the remaining steps for that proxy.
 
-## Passo 2 — achar o nome da rede do ponto de extensão
+## Step 2: Find the CRM extension network name
 
-Na pasta do clone do CRM:
+In the CRM checkout, list matching network names and inspect the one you choose:
 
 ```bash
 docker network ls --format '{{.Name}}' | grep '_caddy-sites$'
-docker network inspect <rede> --format '{{range .Containers}}{{.Name}} {{end}}'
+docker network inspect NETWORK --format '{{range .Containers}}{{.Name}} {{end}}'
 ```
 
-O primeiro comando imprime algo como `deskcommcrm_caddy-sites`. O prefixo é o nome do projeto do
-Compose, que vem do nome da pasta do clone — por isso se mede aqui em vez de decorar. O segundo
-mostra quem está na rede: o Caddy do CRM precisa estar na lista.
+Replace `NETWORK` with the printed name, for example `deskcommcrm_caddy-sites`. The prefix is
+the Compose project name and depends on the checkout directory. Verify that CRM Caddy is in the
+network. Use the `caddy-sites` network for this extension and leave the CRM's `_internal`
+network for its internal services.
 
-Não use a rede `_internal` do CRM: é a dos serviços internos dele, e o próprio `caddy-sites`
-pede para não misturar.
+## Step 3: Attach Arcanex Voice Caddy to the extension network
 
-## Passo 3 — ligar o Caddy do DeskVoice na rede, com um nome
-
-Na pasta do DeskVoice, rode o instalador de novo informando a rede do passo 2:
+In the Arcanex Voice checkout, use the actual network name:
 
 ```bash
-DESKVOICE_PROXY_NETWORK=<rede> bash install/install.sh
+DESKVOICE_PROXY_NETWORK=NETWORK bash install/install.sh
 ```
 
-- O instalador grava a rede no arquivo de publicação que ele gera
-  (`deploy/docker-compose.override.yml`), e o Caddy do DeskVoice entra nela com o nome
-  `deskvoice`, que é o que vai no arquivo `.caddy` do passo 4.
-- Reinstalar não troca segredo nem dado, e mantém o domínio e a porta que já estavam.
-- Como a rede está declarada, a ligação sobrevive a toda atualização e restauração, sem passo
-  repetido.
-- Se a rede não existe, o instalador para antes de mudar qualquer coisa e diz o nome que recebeu.
-- Para deixar de usar a rede: `DESKVOICE_PROXY_NETWORK=off bash install/install.sh`.
+The installer writes `deploy/docker-compose.override.yml` and gives Arcanex Voice Caddy the
+`deskvoice` alias. Use that alias in the CRM's `.caddy` file. Re-running the installer preserves
+the existing data, secrets, domain, and port. The declared network survives updates and
+restores. If the network does not exist, the installer stops before making changes and names
+the missing network. To remove the mapping, run `DESKVOICE_PROXY_NETWORK=off bash install/install.sh`.
 
-**Por que não `127.0.0.1:3080` nem `host.docker.internal:3080`.** Medido no
-`docker-compose.prod.yml` do CRM: o serviço `caddy` está nas redes `internal` e `caddy-sites` e
-**não** declara `extra_hosts: host.docker.internal:host-gateway`. Então, de dentro dele,
-`127.0.0.1` é o próprio contêiner e `host.docker.internal` não resolve. Se quiser confirmar na
-sua VPS antes de usar a segunda possibilidade:
+In the CRM's `docker-compose.prod.yml`, Caddy belongs to `internal` and `caddy-sites` and does
+not declare `extra_hosts: host.docker.internal:host-gateway`. For that configuration,
+`127.0.0.1` is the Caddy container's own address and `host.docker.internal` does not resolve.
+To check a customized installation:
 
 ```bash
 docker compose -f docker-compose.prod.yml exec caddy \
   wget -q -O- --timeout=3 http://host.docker.internal:3080/ ; echo "rc=$?"
 ```
 
-`rc=0` com a tela do painel: a sua instalação do CRM tem esse atalho, e você pode usar
-`host.docker.internal:3080` no `.caddy` em vez do alias. Erro de endereço: não tem — vá de alias,
-que é o que este guia usa. Acrescentar `extra_hosts` no compose do CRM não é opção: é arquivo
-versionado, e a alteração trava o `update.sh` dele.
+If it prints `rc=0` and returns the dashboard, you can use `host.docker.internal:3080` in the
+`.caddy` file. Otherwise, use the `deskvoice` alias. Editing CRM's version-controlled Compose file
+to add `extra_hosts` interferes with its updater.
 
-Prove o caminho antes de mexer no Caddy:
+Check that CRM Caddy can reach Arcanex Voice before changing its proxy configuration:
 
 ```bash
 docker compose -f docker-compose.prod.yml exec caddy \
   wget -q -O- http://deskvoice:80/api/v1/system/health
 ```
 
-Tem de sair um JSON começando com `{"panel":{"status":"ok"…`. Sem isso, recarregar o Caddy só
-troca um 404 por um 502 — resolva o passo 3 primeiro.
+Expect JSON beginning with `{"panel":{"status":"ok"`. If it fails, fix the network before
+reloading the proxy, which would otherwise return HTTP 502.
 
-**A variante que o instalador imprime.** No fim, o instalador do DeskVoice sugere
-`docker network connect deskvoice_internal <contêiner do proxy>` e apontar o domínio para
-`http://deskvoice-caddy-1:80`. Também funciona, com duas diferenças: o Caddy do CRM passa a
-alcançar a rede interna do DeskVoice (onde ficam o Postgres e o processo de voz), e a ligação tem
-de ser refeita toda vez que o CRM recria o contêiner dele. A rede `caddy-sites` do CRM existe para
-o contrário disso — só o proxy e os serviços publicados por ele. Escolha uma das duas e siga com
-ela; misturar as duas não deixa nada mais rápido e dobra o que refazer depois de atualizar.
+Installer output also describes attaching the proxy container to `deskvoice_internal` and
+routing to `http://deskvoice-caddy-1:80`. That gives CRM Caddy access to the Arcanex Voice internal
+network, including Postgres and the voice process, and requires reattaching it whenever CRM
+recreates Caddy. The `caddy-sites` design connects only the proxy and its published services.
+Pick one approach so you have one configuration to maintain.
 
-## Passo 4 — o arquivo `.caddy`
+## Step 4: Add the `.caddy` file
 
-Copie o exemplo versionado para a pasta do ponto de extensão, com um nome novo e a extensão
-`.caddy`:
+From the Arcanex Voice checkout, copy the example to the CRM extension directory. Replace
+`CRM_DIRECTORY` with your CRM checkout path:
 
 ```bash
-cp docs/guides/exemplos/deskvoice.caddy <pasta-do-CRM>/caddy-sites/deskvoice.caddy
+cp docs/guides/exemplos/deskvoice.caddy CRM_DIRECTORY/caddy-sites/deskvoice.caddy
 ```
 
-O conteúdo, depois de trocar o domínio:
+Change the domain in the copy:
 
 ```caddyfile
 voz.exemplo.com.br {
@@ -165,112 +154,101 @@ voz.exemplo.com.br {
 }
 ```
 
-Duas linhas bastam, e é de propósito:
+CRM Caddy already owns the HTTPS ports and has `ACME_EMAIL`. It forwards `X-Forwarded-For`,
+and Arcanex Voice Caddy counts two trusted proxy hops from its private network neighbor. Arcanex
+Voice Caddy handles `/voice-ws` for **Talk to the agent**. WebSocket traffic crosses the first
+proxy without extra routing. Arcanex Voice also compresses responses with `zstd` and `gzip`, so
+leave compression to that proxy.
 
-- HTTPS e certificado: o Caddy que lê este arquivo já tem as portas 80 e 443 e o `ACME_EMAIL`;
-- `X-Forwarded-For`: ele repassa sozinho, e o Caddy do DeskVoice já está configurado para confiar
-  no vizinho de rede privada e contar dois saltos;
-- `/voice-ws` (o áudio de "Falar com o agente"): quem separa esse caminho é o Caddy do DeskVoice,
-  e o WebSocket atravessa o proxy da frente sem regra extra;
-- compressão: o Caddy do DeskVoice já comprime (`zstd` e `gzip`), então `encode gzip` aqui seria
-  trabalho repetido.
+Use a new `.caddy` file alongside `caddy-sites/README.caddy`. Editing tracked files such as
+`README.caddy` can stop the CRM updater. The new extension file is ignored by Git.
 
-Não edite o `caddy-sites/README.caddy` para publicar: ele é versionado, e arquivo versionado
-alterado trava a atualização do CRM. Um arquivo novo ao lado dele não aparece em `git status` e
-não atrapalha o `update.sh`.
+## Step 5: Validate and reload CRM Caddy
 
-## Passo 5 — conferir e recarregar o Caddy do CRM
-
-Na pasta do clone do CRM:
+In the CRM checkout:
 
 ```bash
 docker compose -f docker-compose.prod.yml exec caddy caddy validate --config /etc/caddy/Caddyfile
-docker compose -f docker-compose.prod.yml exec caddy caddy reload  --config /etc/caddy/Caddyfile
+docker compose -f docker-compose.prod.yml exec caddy caddy reload --config /etc/caddy/Caddyfile
 ```
 
-No modo single-server, troque o `-f` por `docker-compose.single-server.yml` — na mesma ordem em
-que a instalação do CRM usa.
+For a single-server CRM install, use `docker-compose.single-server.yml` in the same position
+that file normally appears in your installation's Compose command. Reload keeps the existing
+service running if the new configuration is invalid and tells you which line failed.
 
-`reload`, nunca `restart`: com um arquivo errado, o `reload` recusa, diz a linha e mantém no ar o
-que já estava; o `restart` derruba o CRM junto.
+## Step 6: Check the public path
 
-## Passo 6 — conferir de fora
-
-1. O domínio responde:
+1. Check that the domain returns HTTP 200 or 307:
 
    ```bash
    curl -sS -o /dev/null -w '%{http_code}\n' https://voz.exemplo.com.br/
    ```
 
-   200 ou 307. O primeiro pedido pode demorar: é o certificado saindo. Se não sair, o motivo está
-   no log — `docker compose -f docker-compose.prod.yml logs --tail 50 caddy`.
+   The first request may wait for a certificate. On failure, check
+   `docker compose -f docker-compose.prod.yml logs --tail 50 caddy`.
 
-2. O painel responde pelo domínio, e não só pela porta local:
+2. Check HTTPS reaches the actual dashboard service:
 
    ```bash
    curl -sS https://voz.exemplo.com.br/api/v1/system/health
    ```
 
-3. No navegador: entre com o e-mail e a senha do dono e clique em **"Falar com o agente"**. É a
-   única prova do WebSocket — se o painel abre e o botão não conecta, o problema está no caminho
-   do proxy.
+3. Sign in as the owner in a browser and open **Talk to the agent**. A working dashboard alone
+   does not verify the WebSocket. If voice cannot connect, check the proxy path.
+4. From the Arcanex Voice checkout, run `bash install/healthcheck.sh`. **Single entry point**
+   covers the dashboard and `/voice-ws` up to Arcanex Voice Caddy. The public checks in steps 1
+   through 3 cover CRM Caddy as well.
 
-4. Na pasta do DeskVoice, `bash install/healthcheck.sh` confere a linha "Entrada única" (painel e
-   `/voice-ws`) até a porta do DeskVoice. Ele **não** enxerga o Caddy do CRM: a prova de fora são
-   os itens 1 a 3.
+## After an Arcanex Voice update
 
-## Depois de atualizar o DeskVoice
-
-Não há nada a refazer. `install/update.sh` recria o contêiner do Caddy quando a imagem ou a
-configuração muda, e o contêiner novo já nasce na rede, porque ela está declarada no arquivo de
-publicação. Para conferir:
+`install/update.sh` recreates Caddy when its image or configuration changes. The replacement
+joins the declared extension network automatically. Inspect the network and check that
+`deskvoice-caddy-1` is present:
 
 ```bash
-docker network inspect <rede> --format '{{range .Containers}}{{.Name}} {{end}}'
+docker network inspect NETWORK --format '{{range .Containers}}{{.Name}} {{end}}'
 ```
 
-A lista precisa ter `deskvoice-caddy-1`.
+If you attached the network manually with `docker network connect`, as this guide taught
+before upstream 0.11.0, run step 3 once to persist it. If the CRM was stopped and removed the
+extension network, Arcanex Voice Compose cannot start its services until it returns. The updater
+checks before backing up and leaves the installation unchanged when the network is missing.
+Start CRM to recreate the network, then retry.
 
-Se a ligação foi feita à mão, com `docker network connect`, como este guia ensinava até a 0.11.0,
-rode o passo 3 uma vez: a partir daí, ela fica declarada.
+<a name="se-não-funcionar"></a>
 
-Se a rede do CRM deixar de existir, porque o CRM foi derrubado com o DeskVoice parado, o Compose
-do DeskVoice não sobe serviço nenhum até ela voltar. A atualização confere isso antes do backup e
-para sem mexer em nada. Suba o CRM, que recria a rede com o mesmo nome, e rode de novo.
+## Troubleshooting
 
-## Se não funcionar
-
-| O que aparece | O que conferir |
+| Symptom | Check |
 |---|---|
-| 502 no domínio | O passo 3 foi feito? `docker network inspect <rede>` lista o `deskvoice-caddy-1`? Ele está de pé (`docker ps`)? |
-| O Caddy do CRM responde 404 na raiz | O domínio no `.caddy` está igual ao do DNS, e o arquivo tem a extensão `.caddy` |
-| Certificado não sai | O registro A aponta para este IP? As portas 80 e 443 chegam de fora? Log do `caddy` do CRM |
-| Painel abre, "Falar com o agente" não conecta | O `/voice-ws` não chegou ao DeskVoice: confira se o `.caddy` aponta para o alias e a porta `80`, e o log do Caddy do DeskVoice (`docker logs --tail 50 deskvoice-caddy-1`) |
-| O DeskVoice foi instalado **sem** domínio e o limite de login trata todo mundo como um visitante só | Reinstale com `DESKVOICE_DOMAIN=`: só o modo "atrás do proxy **com** domínio" grava `TRUSTED_PROXY_HOPS=2` e faz o Caddy do DeskVoice confiar no proxy da frente; sem domínio ele descarta o `X-Forwarded-For` que chega, como proteção |
-| O instalador ou a atualização dizem que a rede não existe | O CRM está no ar? Se o nome mudou, refaça o passo 2 e rode o passo 3 com o nome medido agora |
+| The domain returns 502 | Run step 3 and make sure `docker network inspect NETWORK` lists `deskvoice-caddy-1`, and that `docker ps` shows it running |
+| CRM Caddy returns 404 at the root | Match the configured domain to DNS and check the `.caddy` extension |
+| No certificate | Confirm the A record and reachability on ports 80 and 443. Check CRM Caddy logs |
+| The dashboard opens but Talk to the agent fails | Check that the `.caddy` file points to the alias on port `80` and read `docker logs --tail 50 deskvoice-caddy-1` |
+| The dashboard was installed without a domain and the sign-in limiter sees users as one visitor | Re-run with `DESKVOICE_DOMAIN`. Proxy mode with a domain sets `TRUSTED_PROXY_HOPS=2`; without it, Caddy discards `X-Forwarded-For` |
+| The installer or updater reports a missing network | Start the CRM. If the name changed, repeat step 2 and supply the current name in step 3 |
 
-## Se a telefonia do CRM estiver ligada
+<a name="se-a-telefonia-do-crm-estiver-ligada"></a>
 
-Medido nos dois repositórios, em 14/11/2026:
+## When CRM telephony is enabled
 
-- o DeskVoice escuta SIP em `5060/udp` e áudio em `10000-10200/udp`, e **não** tem variável para
-  a porta SIP (`bind=0.0.0.0:5060` em `deploy/asterisk/pjsip.conf.base`);
-- o DeskcommCRM publica exatamente `5060:5060/udp` e `10000-10200:10000-10200/udp` quando a
-  telefonia dele está ativa — o serviço `asterisk` dele está no profile `telefonia`
-  (`COMPOSE_PROFILES=telefonia` no `.env`). Sem esse profile, o contêiner nem existe e as portas
-  ficam livres.
+The original comparison on November 14, 2026 found:
 
-Com a telefonia do CRM ligada, o instalador do DeskVoice para em "A porta 5060/udp já está em uso
-por outro programa" — de propósito, porque dois PABX na mesma máquina brigariam pela sinalização.
-A faixa de áudio dá para mover (`DESKVOICE_RTP_START=20000 DESKVOICE_RTP_END=20200`); a
-sinalização, hoje, não. Enquanto não houver porta SIP configurável, esta combinação fica só com o
-painel: publicar o DeskVoice na mesma VPS de um CRM **com** telefonia ligada não tem caminho, e
-este guia não promete o que não existe.
+- Arcanex Voice listens on `5060/udp` for SIP and `10000-10200/udp` for audio. SIP has no port
+  variable. See `bind=0.0.0.0:5060` in `deploy/asterisk/pjsip.conf.base`.
+- DeskcommCRM publishes `5060:5060/udp` and `10000-10200:10000-10200/udp` when its `asterisk`
+  service is enabled with `COMPOSE_PROFILES=telefonia`. Without that profile, the container is
+  absent and leaves the ports free.
 
-## O que este guia não cobre
+With CRM telephony active, the installer refuses to proceed because `5060/udp` is taken.
+`DESKVOICE_RTP_START=20000 DESKVOICE_RTP_END=20200` moves the audio range. You still need a separate
+host for the second Asterisk until SIP can use a different port.
 
-- mudar a porta SIP do DeskVoice para conviver com o Asterisk do CRM ligado (é código, não
-  documento, e não existe hoje);
-- o conector DeskVoice ↔ CRM (é outro assunto);
-- WAHA: o DeskVoice não sobe WAHA próprio — não há serviço `waha` em `deploy/` —, então nesta
-  combinação não há um segundo serviço de WhatsApp disputando o mesmo número.
+<a name="o-que-este-guia-não-cobre"></a>
+
+## Related deployment topics
+
+This guide covers the dashboard proxy. For the integration itself, see the
+[DeskcommCRM connector decision](../decisions/0022-conector-com-o-deskcomm-pelo-mcp.md).
+WhatsApp messaging uses an optional service. See the [WhatsApp setup guide](whatsapp-por-qr-code.md)
+before pairing a number used by another service.

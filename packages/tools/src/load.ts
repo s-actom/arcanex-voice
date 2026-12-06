@@ -30,8 +30,8 @@ export async function loadTools(dir: string = DEFAULT_DIR): Promise<Map<string, 
     const module: { default?: unknown } = await import(pathToFileURL(join(dir, file)).href);
     const tool = module.default;
     // Falha alta: ferramenta que some em silêncio só seria notada com o agente sem saber agir numa ligação.
-    if (!isTool(tool)) throw new Error(`${file}: o export default não é um Tool`);
-    if (tools.has(tool.name)) throw new Error(`${file}: nome de ferramenta repetido: ${tool.name}`);
+    if (!isTool(tool)) throw new Error(`${file}: the default export is not a Tool`);
+    if (tools.has(tool.name)) throw new Error(`${file}: duplicate tool name: ${tool.name}`);
     tools.set(tool.name, tool);
   }
   return tools;

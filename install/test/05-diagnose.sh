@@ -37,13 +37,13 @@ equal "deixa intacto o nome do pacote na saída do pnpm" "> @deskvoice/routines@
 contains "lista os três arquivos de ambiente" "$report" "--- migrate.env"
 contains "mostra valor que não é segredo" "$report" "PANEL_DOMAIN=voz.exemplo.com.br"
 contains "mostra o nome da variável secreta sem o valor" "$report" "POSTGRES_PASSWORD=***"
-contains "inclui a saúde, peça por peça" "$report" "Linha telefônica"
-contains "inclui o teste de portas" "$report" "UDP em escuta"
+contains "inclui a saúde, peça por peça" "$report" "Phone line"
+contains "inclui o teste de portas" "$report" "UDP listeners"
 equal "arquivo do diagnóstico só o dono lê" 600 "$(mode_of "$SANDBOX/diag.txt")"
 
 # Instalação pela metade: ainda assim gera o arquivo, dizendo o que faltou.
 rm -f "$D/.env" "$D/app.env" "$D/migrate.env"
 bash "$KIT/diagnose.sh" --out "$SANDBOX/diag2.txt" >/dev/null 2>&1
 equal "sem instalação ainda gera diagnóstico" 0 "$?"
-contains "diz que a instalação não subiu" "$(cat "$SANDBOX/diag2.txt")" "a instalação não chegou a subir"
+contains "diz que a instalação não subiu" "$(cat "$SANDBOX/diag2.txt")" "the installation did not start"
 finish

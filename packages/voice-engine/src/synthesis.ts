@@ -133,7 +133,7 @@ async function synthesizeWhole(
         if (settled) return;
         settled = true;
         speech.cancel();
-        reject(new SynthesizerOpenError("unreachable", `${synthesizer.id}: a fala fixa não ficou pronta em ${timeoutMs / 1000} s`));
+        reject(new SynthesizerOpenError("unreachable", `${synthesizer.id}: the fixed speech was not ready within ${timeoutMs / 1000} s`));
       },
       timeoutMs,
     );
@@ -147,7 +147,7 @@ async function synthesizeWhole(
       settled = true;
       cancelTimer();
       speech.cancel();
-      reject(error instanceof SynthesizerOpenError ? error : new SynthesizerOpenError("unreachable", `${synthesizer.id}: a fala fixa falhou (${error.message})`));
+      reject(error instanceof SynthesizerOpenError ? error : new SynthesizerOpenError("unreachable", `${synthesizer.id}: fixed speech synthesis failed (${error.message})`));
     });
     speech.on("done", () => {
       if (settled) return;
@@ -155,7 +155,7 @@ async function synthesizeWhole(
       cancelTimer();
       const audio = Buffer.concat(chunks);
       // Uma fala de falha muda não serve: é o mesmo que não ter fala nenhuma.
-      if (audio.length === 0) reject(new SynthesizerOpenError("unexpected_response", `${synthesizer.id}: a fala fixa voltou sem áudio`));
+      if (audio.length === 0) reject(new SynthesizerOpenError("unexpected_response", `${synthesizer.id}: fixed speech returned no audio`));
       else resolve({ audio, usage: costMicrocents === undefined ? { characters, estimated: true } : { characters, costMicrocents, estimated: true } });
     });
     speech.push(text, { flush: true });
@@ -177,7 +177,7 @@ async function confirmKey(synthesizer: SpeechSynthesizer, apiKey: string, model:
   }
   if (result === "accepted" || result === "not_needed") return;
   const reason = result as SynthesizerOpenError["reason"];
-  throw new SynthesizerOpenError(reason, `${synthesizer.id}: a chave não passou na conferência da abertura (${reason})`);
+  throw new SynthesizerOpenError(reason, `${synthesizer.id}: the key failed the opening check (${reason})`);
 }
 
 /**
@@ -201,7 +201,7 @@ export async function prepareFixedSpeech(
   apiKey: string,
   options: FixedSpeechOptions = {},
 ): Promise<FixedSpeech> {
-  if (organizationId === "") throw new TypeError("prepareFixedSpeech: a organização é obrigatória");
+  if (organizationId === "") throw new TypeError("prepareFixedSpeech: the organization is required");
   const cache = options.cache ?? defaultCache;
   const model = voice.model ?? synthesizer.defaultModel;
   const unique = [...new Set(texts)];
@@ -231,7 +231,7 @@ export async function prepareFixedSpeech(
   const failed = settled.find((result) => result.status === "rejected");
   if (failed !== undefined) {
     const reason: unknown = failed.reason;
-    throw reason instanceof SynthesizerOpenError ? reason : new SynthesizerOpenError("unreachable", `${synthesizer.id}: a fala fixa falhou`);
+    throw reason instanceof SynthesizerOpenError ? reason : new SynthesizerOpenError("unreachable", `${synthesizer.id}: fixed speech synthesis failed`);
   }
   const audio = new Map<string, Buffer>();
   let characters = 0;

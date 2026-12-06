@@ -1,4 +1,4 @@
-import type { ApprovalsDictionary } from "../pt-BR/approvals";
+import type { ApprovalsDictionary } from "../en/approvals";
 
 const approvals: ApprovalsDictionary = {
   title: "Aprobaciones",

@@ -149,7 +149,7 @@ describe("organização suspensa: a ligação pela operadora", { timeout: 120_00
     expect(await callOf(app, refused.callId)).toMatchObject({ status: "refused", end_reason: "organization_suspended", agent_id: null });
     expect(await withSystem(app, (q) => q.one("select voicemail from calls where id = $1", [refused.callId]))).toEqual({ voicemail: false });
     await waitFor(() => refused.asterisk.closed, "the AudioSocket to close after the notice");
-    const notice = await unavailableNotice("pt-BR");
+    const notice = await unavailableNotice("en");
     expect(heard(refused.asterisk).subarray(0, notice.length).equals(notice)).toBe(true);
     expect(opened()).toBe(0);
     expect(await notificationsOf(app, suspended.organizationId)).toEqual([]);

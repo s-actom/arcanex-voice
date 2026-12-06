@@ -359,7 +359,7 @@ describe("URA: toda falha tem uma fala e um evento (T6)", { timeout: 60_000 }, (
     expect(h.transport.transferredTo).toBe(PERSON);
     expect(await callOf(app, h.callId)).toMatchObject({ status: "transferred", end_reason: "ivr_failed" });
     expect((await eventsOf(app, h.callId)).find((event) => event.kind === "ivr_failed")?.payload).toEqual({ reason: "prompt_unreadable" });
-    expect(await notificationsOf(app, h.organizationId)).toMatchObject([{ call_id: h.callId, body: expect.stringContaining("o anúncio não pôde ser tocado") }]);
+    expect(await notificationsOf(app, h.organizationId)).toMatchObject([{ call_id: h.callId, body: expect.stringContaining("could not play its announcement") }]);
   });
 
   it("anúncio ilegível (bytes ímpares): o mesmo caminho", async () => {
@@ -377,7 +377,7 @@ describe("URA: toda falha tem uma fala e um evento (T6)", { timeout: 60_000 }, (
     expect(h.handedOff).toEqual([]);
     expect(await callOf(app, h.callId)).toMatchObject({ status: "failed", end_reason: "ivr_failed" });
     expect((await eventsOf(app, h.callId)).find((event) => event.kind === "ivr_failed")?.payload).toEqual({ reason: "no_person_exit" });
-    expect(await notificationsOf(app, h.organizationId)).toMatchObject([{ body: expect.stringContaining("não tem nenhuma opção que leve a uma pessoa") }]);
+    expect(await notificationsOf(app, h.organizationId)).toMatchObject([{ body: expect.stringContaining("there was no option to reach a person") }]);
   });
 
   it("U8: agente da opção desligado na hora da escolha: a fala `failed`, a pessoa e `ivr_failed { agent_disabled }`", async () => {

@@ -201,12 +201,12 @@ describe("as falas do \"ainda está aí?\" no idioma do agente (DESA-517)", () =
     return log;
   };
 
-  it("en-US e es-MX falam as três no idioma; pt-BR e um idioma que as falas não têm (fr) falam o texto de sempre", () => {
+  it("uses the agent language and falls back to English for unsupported or blank tags", () => {
     expect(silentToTheEnd("en-US")).toEqual(["say:Are you still there?", "say:If you're still on the line, just say something.", "end:Since I can't hear you, I'm going to end the call. Feel free to call back anytime."]);
     expect(silentToTheEnd("es-MX")).toEqual([`say:${IDLE_ASK.es}`, `say:${IDLE_ASK_AGAIN.es}`, `end:${IDLE_FAREWELL.es}`]);
     const today = ["say:Você ainda está aí?", "say:Se ainda estiver na linha, é só falar.", "end:Como não estou ouvindo você, vou encerrar. Pode ligar de novo quando quiser."];
     expect(silentToTheEnd("pt-BR")).toEqual(today);
-    expect(silentToTheEnd("fr")).toEqual(today);
-    expect(silentToTheEnd("")).toEqual(today);
+    expect(silentToTheEnd("fr")).toEqual(silentToTheEnd("en"));
+    expect(silentToTheEnd("")).toEqual(silentToTheEnd("en"));
   });
 });

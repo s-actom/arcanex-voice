@@ -5,13 +5,13 @@ import { rememberedBlock, type RememberedItem } from "./remembered-text";
 const CALLER = "+5531922221111";
 
 describe("maskPhoneNumbers", () => {
-  it("o número da própria ligação vira `este número`", () => {
-    expect(maskPhoneNumbers(`Retornar para ${CALLER}: não conseguiu marcar`, CALLER)).toBe("Retornar para este número: não conseguiu marcar");
+  it("o número da própria ligação vira `this number`", () => {
+    expect(maskPhoneNumbers(`Retornar para ${CALLER}: não conseguiu marcar`, CALLER)).toBe("Retornar para this number: não conseguiu marcar");
   });
 
-  it("outro número E.164 vira `[número]`, e um número que só começa como o da ligação não é o da ligação", () => {
-    expect(maskPhoneNumbers("Ligar para +5531900000000 ou +442071838750", CALLER)).toBe("Ligar para [número] ou [número]");
-    expect(maskPhoneNumbers(`Retornar para ${CALLER}9`, CALLER)).toBe("Retornar para [número]");
+  it("outro número E.164 vira `[number]`, e um número que só começa como o da ligação não é o da ligação", () => {
+    expect(maskPhoneNumbers("Ligar para +5531900000000 ou +442071838750", CALLER)).toBe("Ligar para [number] ou [number]");
+    expect(maskPhoneNumbers(`Retornar para ${CALLER}9`, CALLER)).toBe("Retornar para [number]");
   });
 
   it("o texto sem número sai igual", () => {
@@ -22,7 +22,7 @@ describe("maskPhoneNumbers", () => {
 
 describe("fitCallerMemory com o motivo e o resumo da passagem na frente", () => {
   const notes = Array.from({ length: 10 }, (_, i) => ({ id: `n${i}`, text: `${i}`.padEnd(100, "x") }));
-  const followUps = [{ id: "p0", title: "Retornar para este número: confirmar o horário" }];
+  const followUps = [{ id: "p0", title: "Retornar para this number: confirmar o horário" }];
   const lead: RememberedItem[] = [
     { label: "motivo", text: "m".repeat(300) },
     // O resumo vai até 1 000, mas com 300 de motivo e 1 000 de resumo o bloco sozinho já passa de

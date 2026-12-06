@@ -1,6 +1,4 @@
-import type { AgentTestsDictionary } from "../pt-BR/agent-tests";
-
-const agentTests: AgentTestsDictionary = {
+const agentTests = {
   tabTitle: "Agent tests",
   lead: "Each test is a written conversation: what the caller says and what the agent has to do. A test runs only when you click.",
   costNotice: "Each run uses this agent's engine with your key and counts toward this month's cost. No tool actually runs.",
@@ -137,3 +135,4 @@ const agentTests: AgentTestsDictionary = {
 };
 
 export default agentTests;
+export type AgentTestsDictionary = typeof agentTests;

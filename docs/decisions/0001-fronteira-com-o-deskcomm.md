@@ -1,56 +1,52 @@
-# 0001: Fronteira com o DeskcommCRM
+<a name="0001-fronteira-com-o-deskcommcrm"></a>
 
-- **Estado:** aceita
-- **Data:** 2026-11-10
-- **Quem decidiu:** dono do projeto
-- **Atualizada por:** [`0022`](0022-conector-com-o-deskcomm-pelo-mcp.md), que fixa por onde o
-  conector com o DeskcommCRM fala
+# 0001: Boundary with DeskcommCRM
 
-## Contexto
+- **Status:** Accepted
+- **Date:** November 10, 2026
+- **Decision maker:** Original project owner
+- **Updated by:** [0022](0022-conector-com-o-deskcomm-pelo-mcp.md), which defines the DeskcommCRM connector boundary.
 
-O DeskcommCRM já tem telefonia com IA, como módulo. A meta pública das 500 estrelas foi
-cumprida lá. O módulo funciona, e três limites dele foram medidos:
+<a name="contexto"></a>
 
-- o agente de voz não devolve o resultado da ligação ao resto do sistema;
-- conectar o tronco exige editar arquivo por SSH;
-- a ligação não entra no limite de gasto.
+## Context
 
-O público do Deskcomm pede exatamente o que falta. A pergunta era onde construir: dentro do
-Deskcomm, ou fora.
+DeskcommCRM already had an AI telephony module. The project observed three limits:
 
-## Decisão
+- The voice agent did not return the call outcome to the rest of the system.
+- Connecting a trunk required editing a file over SSH.
+- Calls did not count toward the spending cap.
 
-O DeskVoice é um **sistema independente**, com repositório, instalação e banco próprios, em que
-a telefonia é o centro.
+Users wanted those capabilities. The choice was where to build them.
 
-O módulo de ligações do DeskcommCRM **continua como está**. Mais adiante, ele vira um **conector
-fino** para o DeskVoice.
+<a name="decisão"></a>
 
-Nenhum dos dois projetos depende do outro para funcionar.
+## Decision
 
-## Alternativas descartadas
+Create a standalone phone system with its own repository, installation, and database. Keep
+DeskcommCRM's existing call module. A later change may turn it into a thin connector. Each
+project must work independently.
 
-| Alternativa | Por que não |
+<a name="alternativas-descartadas"></a>
+
+## Alternatives considered
+
+| Alternative | Reason for declining |
 |---|---|
-| Evoluir o módulo dentro do DeskcommCRM | A telefonia tem borda própria (Asterisk, portas de áudio, NAT), ciclo de vida em tempo real e risco regulatório próprio. Dentro de um CRM, ela continuaria sendo uma função de outro produto, e cada limite acima exigiria mexer no núcleo do CRM. Quem só quer telefonia teria de instalar um CRM inteiro |
-| Extrair o módulo e remover a telefonia do Deskcomm | Quebra quem já usa o módulo. Quem instalou não pode perder capacidade por decisão de arquitetura |
-| Um fork do DeskcommCRM voltado a voz | Herdaria os erros medidos lá junto com o código: baseline separado, dependência de banco na nuvem, arquivos-índice. A fundação existe para não herdá-los |
+| Extend DeskcommCRM's module | Telephony has its own Asterisk edge, audio ports, NAT, real-time lifecycle, and regulatory risks. Fixing those limits in the CRM would change its core and require telephony-only users to install a full CRM |
+| Remove telephony from DeskcommCRM and move it | Existing installations would lose a feature they already rely on |
+| Build a voice-focused DeskcommCRM fork | It would inherit the separate database baseline, hosted database dependency, and shared indexes that the foundation sought to avoid |
 
-## Consequências
+<a name="consequências"></a>
 
-**Boas:**
+## Consequences
 
-- A telefonia pode ter as próprias regras de forma desde o primeiro dia.
-- Quem não usa o Deskcomm pode usar o DeskVoice, e o contrário.
-- O risco de ligações de saída fica contido num sistema desenhado para ele.
+Telephony can have its own implementation rules from the start. Either project can run without
+the other. Outbound risks live in a system designed to handle them.
 
-**Custos:**
+Two projects need maintenance. At the time of this decision, WhatsApp connectors and webhooks
+were the only available integration paths. The current design for direct integration is in
+[decision 0022](0022-conector-com-o-deskcomm-pelo-mcp.md) and the [roadmap](../../ROADMAP.md).
 
-- Dois projetos para manter, com fábricas parecidas.
-- Quem usa os dois, por enquanto, não tem a ligação e o CRM integrados. O caminho disponível
-  hoje é a ferramenta de WhatsApp por conector e o webhook.
-- O conector com o DeskcommCRM é trabalho futuro, sem data. Está no [`ROADMAP.md`](../../ROADMAP.md).
-  A porta e a fronteira dele estão na [`0022`](0022-conector-com-o-deskcomm-pelo-mcp.md).
-
-**O que foi trazido de lá:** a ponte AudioSocket e as lições de NAT e RTP, com crédito em
-[`CREDITS.md`](../../CREDITS.md).
+The AudioSocket bridge and lessons on NAT and RTP came from DeskcommCRM. See the
+[third-party notices and provenance](../../CREDITS.md).

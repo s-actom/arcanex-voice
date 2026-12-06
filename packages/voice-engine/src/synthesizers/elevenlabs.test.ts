@@ -107,7 +107,7 @@ describe("elevenlabs (contrato com servidor falso)", () => {
     speech.push("Oi");
     server.refuse(1000, "");
     await until(() => seen.errors.length === 1);
-    expect(seen.errors[0]?.message).toMatch(/caiu antes do fim \(código 1000/);
+    expect(seen.errors[0]?.message).toMatch(/dropped before completion \(code 1000/);
     expect(seen.done).toBe(0);
   });
 
@@ -157,7 +157,7 @@ describe("elevenlabs (contrato com servidor falso)", () => {
     speech.push("Oi");
     server.drop();
     await until(() => seen.errors.length === 1);
-    expect(seen.errors[0]?.message).toMatch(/caiu antes do fim/);
+    expect(seen.errors[0]?.message).toMatch(/dropped before completion/);
     expect(seen.done).toBe(0);
   });
 
@@ -177,7 +177,7 @@ describe("elevenlabs (contrato com servidor falso)", () => {
   it("prazo de abertura: sem aperto de mão no prazo, recusa como unreachable", async () => {
     fake = await startFakeProvider();
     const opening = synthesizer.speak({ voiceId: "v", language: "pt-BR" }, "xi-teste", { baseUrl: fake.url, readyTimeoutMs: 1, schedule: expireAtOnce });
-    await expect(opening).rejects.toMatchObject({ reason: "unreachable", message: expect.stringMatching(/não abriu a fala/) });
+    await expect(opening).rejects.toMatchObject({ reason: "unreachable", message: expect.stringMatching(/did not open the speech stream/) });
   });
 
   it("sem servidor nenhum, recusa como unreachable", async () => {

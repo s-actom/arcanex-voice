@@ -1,184 +1,215 @@
-# Contribuindo com o DeskVoice
+<a name="contribuindo-com-o-deskvoice"></a>
 
-Português · [English](CONTRIBUTING.en.md)
+# Contributing to Arcanex Voice
 
-Este guia existe para que o seu primeiro PR dê certo. Se algo aqui estiver errado ou faltando,
-isso é um bug do projeto: abra uma issue.
+English · [Português (Brasil)](CONTRIBUTING.pt-BR.md)
 
-## Antes de começar
+This guide exists so that your first PR goes well. If something here is wrong or missing, that
+is a bug in the project: open an issue.
 
-1. **Abra o repositório no seu assistente de código** (Claude Code, Codex, Cursor, Antigravity).
-   A skill `deskvoice-contribuir`, em `.agents/skills/`, mede antes do PR o que a revisão mede
-   depois, e arma os hooks de git.
-2. Leia o [`AGENTS.md`](AGENTS.md). São as convenções, para pessoa e para assistente.
-3. Leia o [`ARCHITECTURE.md`](ARCHITECTURE.md). É uma página.
-4. Veja o sistema funcionando: `pnpm install && pnpm demo` roda uma chamada inteira sem chave
-   de IA e sem operadora.
+English is the project’s official language. Write new issues, pull requests, commits, and
+repository documentation in English. Maintain Brazilian Portuguese and Spanish translations
+for user-facing interface text.
 
-Procurando por onde começar? O [`ROADMAP.md`](ROADMAP.md) lista as frentes abertas, cada uma com
-tamanho e ponto de entrada no código.
+<a name="antes-de-começar"></a>
 
-## Ramos
+## Before you start
 
-- A `main` é protegida. Ninguém envia direto para ela, nem mantenedor.
-- Todo trabalho chega por PR, a partir de um fork ou de um ramo `feat/<assunto>` ou
-  `fix/<assunto>`.
-- **Nunca abra PR a partir da `main` do seu fork.** Crie um ramo com nome, a partir da `main`
-  deste repositório, só com a sua mudança dentro.
-- Existe um único caminho de merge: a fila de merge. Detalhes em
-  [`GOVERNANCE.md`](GOVERNANCE.md).
+1. **Open the repository in your coding assistant** (Claude Code, Codex, Cursor, Antigravity).
+   The `deskvoice-contribuir` skill, in `.agents/skills/`, measures before the PR what review
+   measures after it, and sets up the git hooks.
+2. Read [`AGENTS.md`](AGENTS.md). These are the conventions, for people and for assistants.
+3. Read [`ARCHITECTURE.md`](ARCHITECTURE.md). It is one page.
+4. See the system working: `pnpm install && pnpm demo` runs a whole call with no AI key and no
+   carrier.
+
+Looking for where to start? [`ROADMAP.md`](ROADMAP.md) lists the open fronts, each with a size
+and an entry point in the code.
+
+<a name="ramos"></a>
+
+## Branches
+
+- `main` is protected. Nobody pushes to it directly, maintainers included.
+- All work arrives through a PR, from a fork or from a `feat/<topic>` or `fix/<topic>` branch.
+- **Never open a PR from your fork's `main`.** Create a named branch from this repository's
+  `main`, with only your change in it.
+- There is a single merge path: the merge queue. Details in [`GOVERNANCE.md`](GOVERNANCE.md).
 
 ## Commits
 
-Conventional Commits, em português do Brasil. Assunto no imperativo, com até 72 caracteres.
+Use Conventional Commits with an imperative subject in English, up to 72 characters.
 
 ```
-feat(tools): adiciona ferramenta de consulta de agenda
-fix(voice): encerra a chamada quando o motor fecha a sessão
-docs(guides): corrige o passo do tronco na primeira ligação
+feat(tools): add a scheduling lookup tool
+fix(voice): end the call when the engine closes the session
+docs(guides): fix the trunk step in the first-call guide
 ```
 
-## O que o CI reprova, e o que ele não vê
+<a name="o-que-o-ci-reprova-e-o-que-ele-não-vê"></a>
 
-A lista está dividida em duas de propósito. Uma parte a máquina cobra. A outra só uma pessoa
-percebe.
+## What CI rejects, and what it cannot see
 
-### O que o CI reprova
+The list is split in two on purpose. One part is enforced by a machine. The other only a person
+notices.
 
-Rode antes de abrir o PR e não terá surpresa:
+<a name="o-que-o-ci-reprova"></a>
+
+### What CI rejects
+
+Run this before opening the PR and there will be no surprise:
 
 ```bash
-pnpm verify      # lint, tipos, cercas e testes de unidade
-pnpm test:db     # só se tocou em banco; pede Docker
+pnpm verify      # lint, types, fences and unit tests
+pnpm test:db     # only if you touched the database; needs Docker
 ```
 
-As cercas (`pnpm fences`) são o que mais reprova PR, e rodam em segundos. O que cada uma guarda
-está em [`docs/doctrine/cercas.md`](docs/doctrine/cercas.md).
+The fences (`pnpm fences`) are what rejects PRs most often, and they run in seconds. What each
+one guards is in [`docs/doctrine/cercas.md`](docs/doctrine/cercas.md).
 
-**O check do seu PR só mede o seu diff.** Se o CI ficar vermelho por algo que você não tocou, a
-falha é do projeto, e a mensagem do job diz isso. Você não precisa consertar a `main` para
-entregar a sua mudança.
+**The check on your PR only measures your diff.** If CI goes red over something you did not
+touch, the failure belongs to the project, and the job message says so. You do not have to fix
+`main` to deliver your change.
 
-### O que o CI não vê
+<a name="o-que-o-ci-não-vê"></a>
 
-- A peça nova tem quem a chame e alimenta alguma coisa. Capacidade solta não entra.
-- O que acontece numa chamada aparece na linha do tempo, na tela.
-- Todo caminho de erro tem uma fala para quem ligou e um evento para o painel. Nada termina em
-  silêncio.
-- O operador liga e configura pela tela. Se precisa de SSH, não está pronto.
-- O que gasta com provedor é medido e respeita o teto.
-- Ação que apaga trabalho pede confirmação e diz o que vai embora.
-- Não há regra de um ramo de negócio dentro do núcleo.
-- O texto de tela está no tom: profissional, calmo, sem exclamação.
-- Código trazido de outro projeto está creditado em [`CREDITS.md`](CREDITS.md).
+### What CI cannot see
 
-A lista completa é a Definition of Done do [`AGENTS.md`](AGENTS.md).
+- The new piece has a caller and feeds something. A capability nobody calls does not get in.
+- What happens in a call shows up in the timeline, on screen.
+- Every error path has a spoken line for the caller and an event for the panel. Nothing ends in
+  silence.
+- The operator turns things on and configures them on screen. If it needs SSH, it is not done.
+- Anything that spends money with a provider is measured and respects the ceiling.
+- An action that deletes work asks for confirmation and says what will be lost.
+- No rule from a single line of business inside the core.
+- Screen text follows the tone: professional, calm, no exclamation marks.
+- Code brought from another project is credited in [`CREDITS.md`](CREDITS.md).
 
-## Pegando uma issue: o protocolo "pego esta"
+The full list is the Definition of Done in [`AGENTS.md`](AGENTS.md).
 
-Existe para que duas pessoas não façam o mesmo trabalho sem saber uma da outra.
+<a name="pegando-uma-issue-o-protocolo-pego-esta"></a>
 
-1. **Comente "pego esta" antes de escrever código.** Uma linha basta. Um mantenedor atribui a
-   issue a você. A partir daí ela é sua.
-2. **Issue com pessoa atribuída não se duplica.** Quer ajudar? Ofereça no comentário. Não abra
-   PR concorrente.
-3. **Mantenedor não implementa issue aberta para a comunidade** sem antes se atribuir a ela em
-   público.
-4. **Sem atribuição depois de 3 dias úteis?** Comece assim mesmo e diga no PR. A demora é
-   nossa, e o custo não pode ser seu.
-5. **Desistiu ou travou?** Diga na issue. Ninguém fica devendo. Ela volta para a fila com o que
-   você descobriu.
+## Taking an issue: the "pego esta" protocol
 
-## Contribuindo de um fork
+It exists so that two people do not do the same work without knowing about each other.
 
-**Você está no lugar certo.** Fork é o caminho normal de contribuição, não um caminho de segunda
-classe. Algumas coisas vão parecer erro seu e não são:
+1. **Comment "pego esta" ("I'll take this") before writing code.** One line is enough. A
+   maintainer assigns the issue to you. From then on it is yours.
+2. **An assigned issue is not duplicated.** Want to help? Offer in a comment. Do not open a
+   competing PR.
+3. **A maintainer does not implement an issue opened for the community** without first
+   assigning it to themselves in public.
+4. **No assignment after 3 business days?** Start anyway and say so in the PR. The delay is
+   ours, and the cost cannot be yours.
+5. **Gave up or got stuck?** Say so in the issue. Nobody owes anything. It goes back to the
+   queue with what you found.
 
-- **No seu primeiro PR, os workflows ficam parados esperando aprovação.** É política do GitHub
-  para quem nunca contribuiu com o repositório. Um mantenedor libera.
-- **Você recebe uma mensagem automática em minutos.** É a acolhida. Ela diz o que acontece em
-  seguida.
+<a name="contribuindo-de-um-fork"></a>
 
-Três tarefas são dos mantenedores, e não suas. Não segure o PR por causa delas:
+## Contributing from a fork
 
-| Tarefa | Por que é nossa |
+**You are in the right place.** A fork is the normal way to contribute, not a second-class one.
+A few things will look like your mistake and are not:
+
+- **On your first PR, workflows wait for approval.** That is GitHub's policy for first-time
+  contributors to a repository. A maintainer releases them.
+- **You get an automatic message within minutes.** That is the welcome. It tells you what
+  happens next.
+
+Three tasks belong to the maintainers, not to you. Do not hold your PR because of them:
+
+| Task | Why it is ours |
 |---|---|
-| Fragmento de notas de versão em `.changes/` | Quem escreve a nota precisa saber o que o dono de uma VPS terá de fazer. Se você souber escrever, ótimo. Se não, mande sem |
-| Conflito com a `main` | A `main` anda rápido. Trazer o seu ramo até ela é trabalho de quem faz o merge |
-| Carimbo de tempo da migration | Se outra migration entrou antes da sua, o carimbo é ajustado na fila. Não renomeie por conta própria depois de aberto o PR. Ao criar, use a hora real, nunca uma futura: a regra está no [`AGENTS.md`](AGENTS.md), em "Convenções críticas" |
+| The release-notes fragment in `.changes/` | Whoever writes the note must know what the owner of a VPS will have to do. If you can write it, great. If not, send the PR without it |
+| Conflicts with `main` | `main` moves fast. Bringing your branch up to it is the job of whoever merges |
+| The migration timestamp | If another migration landed before yours, the timestamp is adjusted in the queue. Do not rename it yourself once the PR is open |
 
-Se a revisão acha algo a ajustar, quem ajusta somos nós. Você não recebe pedido de correção.
-Abrimos um PR nosso com os seus commits como estão, você como autor de cada um, e o ajuste num
-commit à parte, por cima. O seu PR recebe a etiqueta "corrigindo" com o link para o nosso e fecha
-quando ele entra, dizendo o que entrou e com que crédito.
+If review finds something to adjust, we adjust it. You do not get asked for fixes. We open a PR of
+ours with your commits as they are, you as the author of each one, and the adjustment in a
+separate commit on top. Your PR gets the "corrigindo" label with a link to ours, and closes when
+ours lands, saying what went in and with what credit.
 
-Não fala inglês ou espanhol e precisou criar uma frase de tela? Mande em português e diga no PR.
-A tradução é trabalho de minutos para quem revisa.
+Added a screen sentence and do not write Portuguese or Spanish? Send what you have and say so in
+the PR. Translation is a few minutes of work for the reviewer.
 
-## Prazo de resposta
+<a name="prazo-de-resposta"></a>
 
-| O quê | Prazo |
+## Response time
+
+| What | When |
 |---|---|
-| Acolhida automática no PR | Minutos |
-| Primeira resposta de uma pessoa, em PR ou issue | Até 3 dias úteis |
+| Automatic welcome on the PR | Minutes |
+| First reply from a person, on a PR or an issue | Up to 3 business days |
 
-Passou do prazo? Comente no PR ou na issue. Cobrar é legítimo, e o silêncio é falha nossa.
+Past the deadline? Comment on the PR or the issue. Asking is legitimate, and silence is our
+failure.
 
-## Crédito é lei
+<a name="crédito-é-lei"></a>
 
-- **A autoria é preservada.** O que você escreveu entra com você como autor. Quando um
-  mantenedor termina ou ajusta o seu trabalho, você continua como autor ou coautor do commit.
-- **O seu nome vai nas notas da versão** em que a mudança sai.
-- **O seu trabalho não muda de nome.** Quando o ajuste vem num PR nosso, ele leva os seus commits
-  com você como autor, e o seu PR só fecha depois que o nosso entra, apontando para ele.
-- **Ideia também tem autor.** Se o seu relato ou a sua sugestão originou a mudança, a nota diz.
+## Credit is law
 
-Se o crédito sair errado, avise. Corrigir tem prioridade.
+- **Authorship is preserved.** What you wrote goes in with you as the author. When a maintainer
+  finishes or adjusts your work, you remain author or co-author of the commit.
+- **Your name goes in the release notes** of the version that ships the change.
+- **Your work keeps your name.** When the adjustment comes in a PR of ours, it carries your
+  commits with you as the author, and your PR only closes after ours lands, pointing to it.
+- **Ideas have authors too.** If your report or suggestion led to the change, the note says so.
 
-## Como rodar local
+If credit comes out wrong, tell us. Fixing it has priority.
 
-Você precisa de Node 22, pnpm e, para os testes de banco, Docker.
+<a name="como-rodar-local"></a>
+
+## Running locally
+
+You need Node 22, pnpm and, for the database tests, Docker.
 
 ```bash
-git clone https://github.com/DeskLabs-OpenSource/DeskVoice.git && cd DeskVoice
+git clone https://github.com/s-actom/arcanex-voice.git && cd arcanex-voice
 pnpm install
-pnpm demo          # uma chamada inteira com o motor simulado (precisa de Docker)
-pnpm verify        # o que o CI roda primeiro
-pnpm test:db       # sobe sozinho um Postgres descartável (precisa de Docker) e o remove ao fim
+pnpm demo          # a whole call with the simulated engine
+pnpm verify        # what CI runs first
+pnpm test:db
 ```
 
-Você não precisa de tronco SIP nem de chave de IA para contribuir. O motor simulado executa um
-roteiro e exercita o caminho inteiro de uma chamada.
+You do not need a SIP trunk or an AI key to contribute. The simulated engine runs a script and
+exercises the whole path of a call.
 
-Guias para as duas contribuições mais comuns:
+Guides for the two most common contributions:
 
-- [Adicionar uma ferramenta](docs/guides/adicionar-uma-ferramenta.md)
-- [Adicionar um motor de voz](docs/guides/adicionar-um-motor-de-voz.md)
+- [Adding a tool](docs/guides/adicionar-uma-ferramenta.md)
+- [Adding a voice engine](docs/guides/adicionar-um-motor-de-voz.md)
 
-## O que não entra
+<a name="o-que-não-entra"></a>
 
-Para você não gastar tempo num PR que será recusado. As regras de produto completas estão em
+## What does not get in
+
+So you do not spend time on a PR that will be declined. The full product rules are in
 [`GOVERNANCE.md`](GOVERNANCE.md).
 
-- Código de nicho no núcleo.
-- Qualquer coisa que facilite disparo em massa.
-- Recurso que exija SSH para ser ligado.
-- Telemetria.
-- Recurso pago ou travado.
+- Niche code in the core.
+- Anything that makes mass dialing easier.
+- A feature that requires SSH to be turned on.
+- Telemetry.
+- A paid or locked feature.
 
-### Versão maior de dependência
+<a name="versão-maior-de-dependência"></a>
 
-O robô de dependências só propõe versões menores e correções. Versão maior (do Node, do Postgres,
-de um pacote) é decisão do mantenedor, num PR próprio que diz o que muda para quem já tem uma
-instalação e como o kit faz a passagem. A do Postgres, por exemplo, exige converter os arquivos do
-banco antes de a imagem nova subir.
+### Major version of a dependency
 
-Versão maior por segurança: o alerta de vulnerabilidade continua aparecendo na aba Security do
-repositório, que é outro mecanismo, e o PR é do mantenedor.
+The dependency bot only proposes minor versions and patches. A major version (of Node, of Postgres,
+of a package) is the maintainer's decision, in its own PR that says what changes for those who
+already have an installation and how the kit makes the move. Postgres, for example, needs the
+database files converted before the new image starts.
 
-## Onde pedir ajuda
+Major version for security: the vulnerability alert still shows up in the repository's Security
+tab, which is a separate mechanism, and the PR is the maintainer's.
 
-- **Dúvida sobre como contribuir:** [GitHub Discussions](https://github.com/DeskLabs-OpenSource/DeskVoice/discussions). A resposta fica registrada para quem vier depois.
-- **Bug:** [abra uma issue](https://github.com/DeskLabs-OpenSource/DeskVoice/issues).
-- **Vulnerabilidade:** nunca em público. Veja [`SECURITY.md`](SECURITY.md).
-- **Conduta:** veja [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md).
+<a name="onde-pedir-ajuda"></a>
+
+## Where to ask for help
+
+- **Questions about contributing:** [GitHub Discussions](https://github.com/s-actom/arcanex-voice/discussions). The answer stays on record for whoever comes next.
+- **Bugs:** [open an issue](https://github.com/s-actom/arcanex-voice/issues).
+- **Vulnerabilities:** never in public. See [`SECURITY.md`](SECURITY.md).
+- **Conduct:** see [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md).

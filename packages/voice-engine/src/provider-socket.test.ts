@@ -54,7 +54,7 @@ describe("prazo na abertura da sessão com o provedor", { timeout: 60_000 }, () 
       timers.pending[0]?.fn();
       const error = await outcome;
       expect(error).toBeInstanceOf(EngineTimeoutError);
-      expect((error as Error).message).toMatch(/não respondeu em 10 s ao abrir a conexão/);
+      expect((error as Error).message).toMatch(/did not respond within 10 s when opening the connection/);
     });
 
     it(`${engine.id}: provedor que aceita a conexão e nunca confirma a sessão rejeita o connect no prazo e fecha o socket`, async () => {
@@ -73,7 +73,7 @@ describe("prazo na abertura da sessão com o provedor", { timeout: 60_000 }, () 
       timers.pending[1]?.fn();
       const error = await outcome;
       expect(error).toBeInstanceOf(EngineTimeoutError);
-      expect((error as Error).message).toMatch(/não confirmou a sessão em 4 s/);
+      expect((error as Error).message).toMatch(/did not confirm the session within 4 s/);
     });
 
     it(`${engine.id}: sessão confirmada a tempo cancela o prazo`, async () => {

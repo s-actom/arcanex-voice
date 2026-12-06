@@ -1,4 +1,4 @@
-import type { CommonDictionary } from "../pt-BR/common";
+import type { CommonDictionary } from "../en/common";
 
 const common: CommonDictionary = {
   nav: {
@@ -171,13 +171,13 @@ const common: CommonDictionary = {
     update_target_changed: "El servidor pasó a apuntar a otra versión después de abrir esta pantalla. Revisa las notas y confirma de nuevo.",
     update_notes_missing: "Las notas de esta versión todavía no están disponibles. Intenta de nuevo en unos minutos.",
     mcp_http_error: "El servidor MCP respondió con un error. Revisa la dirección y el secreto.",
-    mcp_protocol_error: "El servidor respondió fuera del protocolo MCP que DeskVoice entiende.",
+    mcp_protocol_error: "El servidor respondió fuera del protocolo MCP que Arcanex Voice entiende.",
     mcp_timeout: "El servidor MCP no respondió dentro del plazo.",
     mcp_destination_blocked: "Esa dirección no es una dirección pública de internet.",
     mcp_unreachable: "No pudimos comunicarnos con el servidor MCP.",
     mcp_redirect: "El servidor pidió otra dirección; registra la dirección final.",
     mcp_snapshot_changed: "Las herramientas cambiaron en el servidor desde la búsqueda. Busca de nuevo antes de guardar.",
-    mcp_tool_unsupported: "Una herramienta marcada está fuera de lo que DeskVoice entiende y no se puede habilitar.",
+    mcp_tool_unsupported: "Una herramienta marcada está fuera de lo que Arcanex Voice entiende y no se puede habilitar.",
     mcp_tools_in_use: "Hay agentes que usan herramientas que dejarían de valer. Confirma escribiendo el identificador del servidor.",
     mcp_server_exists: "Ya existe un servidor con este identificador. Elige otro, o edita el servidor registrado.",
     mcp_server_changed: "El servidor cambió mientras guardabas. Recarga la página.",

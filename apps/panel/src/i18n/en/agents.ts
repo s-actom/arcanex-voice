@@ -1,6 +1,4 @@
-import type { AgentsDictionary } from "../pt-BR/agents";
-
-const agents: AgentsDictionary = {
+const agents = {
   title: "Agents",
   lead: "Each agent is a voice with a role: what it says, what it can do and when it calls a person.",
   create: "New agent",
@@ -66,7 +64,7 @@ const agents: AgentsDictionary = {
   pipelineReadOnly: "Only people who configure the organization see the Pipeline pieces.",
   pipelineTranscriber: "Transcription",
   pipelineTranscriberChoice: "Transcription used",
-  /** A transcrição de hoje é provisória (decisão B da DESA-398): junto da escolha e no campo Motor. */
+  /** The provisional transcription notice appears next to the choice and the engine field. */
   pipelineTranscriberProvisional: "Provisional transcription: the final one comes with the transcription measurement.",
   pipelineTranscriberNone: "No real-time transcription on this server.",
   pipelineTranscriberNotice: "The caller's audio on the call goes to {provider}.",
@@ -94,10 +92,10 @@ const agents: AgentsDictionary = {
   pipelineVoiceUse: "Use {voice} in the Pipeline",
   pipelineVoiceOffPipeline: "The {provider} voice {voice} only speaks on a call with the Pipeline in the Engine field. This agent's engine is {engine}: saving does not store this choice.",
   pipelineVoiceUsePipeline: "Use the Pipeline on this agent",
-  /** A peça que falta escolher, dita ao salvar com o Motor no Pipeline (fatia 6b). */
+  /** Shown when saving a Pipeline agent without a required component. */
   pipelineMissingPiece: { transcriber: "Choose the Pipeline transcription before saving.", brain: "Choose the Pipeline brain before saving.", model: "Choose a model with a price for the Pipeline brain before saving.", voice: "Mark the Pipeline voice before saving." },
   pipelineVoiceSampleFailed: "The sample did not play: the browser refused it or the provider did not answer.",
-  /** A latência medida do pipeline neste agente (fatia 5c): a mediana do `pipeline_turn_latency`. */
+  /** The median pipeline_turn_latency reported for this agent. */
   pipelineLatency: "Response time",
   pipelineLatencyHint: "From the end of the caller's speech to the agent's first audio, measured on every turn.",
   pipelineLatencyValue: "Answers in {value} s: the median of {turns} turns without tools, over the last {calls} calls of this agent through the Pipeline.",
@@ -122,7 +120,7 @@ const agents: AgentsDictionary = {
   voiceSampleFailed: "The sample did not play. Try the voice on a call.",
   voiceElevenLabs: "The voices in your ElevenLabs account show up in the Pipeline block, but they only speak on a call once the Pipeline is on.",
   voiceElevenLabsLink: "See the voices in the Pipeline block",
-  voiceProviders: { google: "Google", openai: "OpenAI", none: "No external provider" },
+  voiceProviders: { google: "Google", openai: "OpenAI", none: "No external provider" } as Record<string, string>,
   language: "Conversation language",
   listeningEnvironment: "Environment",
   listeningEnvironmentNormal: "Normal",
@@ -208,3 +206,4 @@ const agents: AgentsDictionary = {
 };
 
 export default agents;
+export type AgentsDictionary = typeof agents;

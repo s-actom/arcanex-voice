@@ -1,6 +1,7 @@
 "use client";
 
-import { DownloadSimple, Waveform } from "@phosphor-icons/react";
+import { BRAND_NAME, BrandMark } from "../../../ui/brand";
+import { DownloadSimple } from "@phosphor-icons/react";
 import en from "../../../i18n/en/share";
 import es from "../../../i18n/es/share";
 import ptBR from "../../../i18n/pt-BR/share";
@@ -29,8 +30,8 @@ export function ShareView({ share }: { share: PublicShare | null }) {
       <div className="rise grid gap-8">
         <div className="flex items-center justify-between">
           <span className="flex items-center gap-2 text-[1.2rem] font-bold tracking-[-0.01em]">
-            <Waveform size={28} weight="duotone" className="text-accent" aria-hidden />
-            DeskVoice
+            <BrandMark size={28} />
+            {BRAND_NAME}
           </span>
           <LocaleSelect />
         </div>

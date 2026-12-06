@@ -30,8 +30,8 @@ export async function loadBrains(dir: string = DEFAULT_DIR): Promise<Map<string,
     const module: { default?: unknown } = await import(pathToFileURL(join(dir, file)).href);
     const brain = module.default;
     // Falha alta: um provedor que some da lista em silêncio só seria notado na tela de cérebros vazia.
-    if (!isBrain(brain)) throw new Error(`${file}: o export default não é um Brain`);
-    if (brains.has(brain.id)) throw new Error(`${file}: id de cérebro repetido: ${brain.id}`);
+    if (!isBrain(brain)) throw new Error(`${file}: the default export is not a Brain`);
+    if (brains.has(brain.id)) throw new Error(`${file}: duplicate language model ID: ${brain.id}`);
     brains.set(brain.id, brain);
   }
   return brains;

@@ -69,12 +69,12 @@ describe("transferência que não completa", () => {
     expect(avisos).toHaveLength(1);
     expect(avisos[0]?.channel).toBe("panel");
     const corpo = avisos[0]?.body ?? "";
-    expect(corpo).toContain("Ninguém atendeu a transferência");
+    expect(corpo).toContain("No one answered the transfer");
     expect(corpo).toContain("7777");
     expect(corpo).toContain("8888");
     expect(corpo).toContain("quer falar com o financeiro");
     expect(corpo).toContain("segunda via do boleto");
-    expect(corpo).toContain("retorne a ligação");
+    expect(corpo).toContain("Call them back");
     expect(ari.log.filter((line) => line.startsWith("hangup"))).toHaveLength(1);
     expect(await eventsOf(app, callId)).toEqual(
       expect.arrayContaining([
@@ -101,6 +101,6 @@ describe("transferência que não completa", () => {
     // O motivo do desligamento é de quem ligou, não da equipe: não é sobrescrito.
     expect(await callOf(app, callId)).toMatchObject({ end_reason: "transferred" });
     expect(avisos).toHaveLength(1);
-    expect(avisos[0]?.body).toContain("desligou antes de a transferência");
+    expect(avisos[0]?.body).toContain("hung up before the transfer");
   });
 });

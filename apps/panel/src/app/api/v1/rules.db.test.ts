@@ -85,11 +85,11 @@ describe("agents", () => {
     expect(created.data).toMatchObject({ vocabulary: [] });
     const id = (created.data as { id: string }).id;
 
-    const saved = await call(patchAgent, { method: "PATCH", cookie: owner, params: { id }, body: { vocabulary: [" Melgaço ", "DeskVoice"] } });
-    expect(saved.data).toMatchObject({ vocabulary: ["Melgaço", "DeskVoice"] });
-    expect(await stored("select vocabulary from agents where id = $1", [id])).toEqual({ vocabulary: ["Melgaço", "DeskVoice"] });
+    const saved = await call(patchAgent, { method: "PATCH", cookie: owner, params: { id }, body: { vocabulary: [" Melgaço ", "Arcanex Voice"] } });
+    expect(saved.data).toMatchObject({ vocabulary: ["Melgaço", "Arcanex Voice"] });
+    expect(await stored("select vocabulary from agents where id = $1", [id])).toEqual({ vocabulary: ["Melgaço", "Arcanex Voice"] });
     // Mudar outro campo não mexe nos termos.
-    expect((await call(patchAgent, { method: "PATCH", cookie: owner, params: { id }, body: { enabled: false } })).data).toMatchObject({ vocabulary: ["Melgaço", "DeskVoice"] });
+    expect((await call(patchAgent, { method: "PATCH", cookie: owner, params: { id }, body: { enabled: false } })).data).toMatchObject({ vocabulary: ["Melgaço", "Arcanex Voice"] });
 
     const refusals: [unknown, string][] = [
       [["Melgaço", "melgaço"], 'vocabulary: term 2 repeats "melgaço"'],
@@ -105,7 +105,7 @@ describe("agents", () => {
     }
     const refusedOnCreate = await call(createAgent, { method: "POST", cookie: owner, body: { name: "Y", engine: "simulated", vocabulary: ["a>b"] } });
     expect([refusedOnCreate.status, refusedOnCreate.code]).toEqual([400, "validation_error"]);
-    expect(await stored("select vocabulary from agents where id = $1", [id])).toEqual({ vocabulary: ["Melgaço", "DeskVoice"] });
+    expect(await stored("select vocabulary from agents where id = $1", [id])).toEqual({ vocabulary: ["Melgaço", "Arcanex Voice"] });
 
     const emptied = await call(patchAgent, { method: "PATCH", cookie: owner, params: { id }, body: { vocabulary: [] } });
     expect([emptied.status, emptied.data]).toMatchObject([200, { vocabulary: [] }]);
@@ -1079,7 +1079,7 @@ describe("voice process", () => {
       database: { status: "ok" },
       voice: { status: "ok" },
       telephony: { status: "ok" },
-      trunk: { status: "warn", detail: "nenhuma linha cadastrada" },
+      trunk: { status: "warn", detail: "no line registered" },
     });
     expect(result.text).not.toContain("10.0.0.5");
 

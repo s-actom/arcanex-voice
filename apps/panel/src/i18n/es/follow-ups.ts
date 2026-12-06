@@ -1,4 +1,4 @@
-import type { FollowUpsDictionary } from "../pt-BR/follow-ups";
+import type { FollowUpsDictionary } from "../en/follow-ups";
 
 const followUps: FollowUpsDictionary = {
   title: "Pendientes",

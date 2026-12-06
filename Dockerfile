@@ -1,5 +1,5 @@
-# Um Dockerfile, três alvos: panel, voice, routines.
-# Os workers rodam TypeScript direto com tsx; o painel é compilado pelo Next.
+# One Dockerfile builds the panel, voice, and routines images.
+# The workers run TypeScript through tsx. Next.js builds the dashboard.
 
 FROM node:22.23.5-alpine@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a AS base
 WORKDIR /app
@@ -18,7 +18,7 @@ COPY db ./db
 
 FROM base AS routines
 COPY apps/routines ./apps/routines
-# A versão por último: declarada antes, invalidaria o cache da instalação a cada release.
+# Declare the version after installing dependencies to preserve the cache across releases.
 ARG APP_VERSION=dev
 ENV APP_VERSION=$APP_VERSION NODE_ENV=production
 CMD ["pnpm", "--filter", "@deskvoice/routines", "start"]

@@ -94,7 +94,7 @@ function upsample(input: Int16Array, fromHz: number, toHz: number, length: numbe
  * de origem.
  */
 export function resample(pcm16: Buffer, fromHz: number, toHz: number): Buffer {
-  if (!(fromHz > 0) || !(toHz > 0)) throw new RangeError(`taxa de amostragem inválida: ${fromHz} -> ${toHz}`);
+  if (!(fromHz > 0) || !(toHz > 0)) throw new RangeError(`invalid sample rate: ${fromHz} -> ${toHz}`);
   const input = toSamples(pcm16);
   if (fromHz === toHz || input.length === 0) return toBuffer(input);
   const length = Math.round((input.length * toHz) / fromHz);

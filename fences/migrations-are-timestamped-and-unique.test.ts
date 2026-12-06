@@ -1,4 +1,4 @@
-// dono: @DeskLabs-OpenSource/maintainers
+// dono: @s-actom
 // motivo: no Deskcomm a migration era numerada em sequência e PRs paralelos disputavam o mesmo número
 //   (renumeradas 11 vezes em dois meses). Carimbo de tempo não colide, desde que seja único e bem formado.
 // revisar em: 2027-05-10

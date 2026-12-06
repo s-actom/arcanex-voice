@@ -1,4 +1,6 @@
-const timeline = {
+import type { TimelineDictionary } from "../en/timeline";
+
+const timeline: TimelineDictionary = {
   back: "Chamadas",
   live: "Ao vivo",
   liveHint: "A linha do tempo atualiza sozinha enquanto a chamada acontece.",
@@ -513,8 +515,8 @@ const timeline = {
     cost_ceiling: "A chamada atingiu o teto de custo definido no agente.",
     engine_failed: "O motor de voz falhou.",
     script_finished: "O roteiro da simulação terminou.",
-    shutdown: "O DeskVoice foi desligado ou atualizado no meio da chamada.",
-    internal_error: "O DeskVoice teve um erro interno e encerrou a chamada.",
+    shutdown: "O Arcanex Voice foi desligado ou atualizado no meio da chamada.",
+    internal_error: "O Arcanex Voice teve um erro interno e encerrou a chamada.",
     no_answer: "A ligação tocou e ninguém atendeu, ou quem ligou desistiu antes de conectar.",
     web_never_connected: "A ligação pelo navegador não chegou a conectar.",
     whatsapp_answer_failed: "O agente não conseguiu atender a ligação pelo WhatsApp, que continuou tocando no celular. Confira a linha Ligação pelo WhatsApp em Saúde.",
@@ -537,4 +539,3 @@ const timeline = {
 };
 
 export default timeline;
-export type TimelineDictionary = typeof timeline;

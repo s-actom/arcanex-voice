@@ -1,5 +1,5 @@
 import { readFile, stat } from "node:fs/promises";
-import { SPEND_CAP_REACHED, TRANSCRIPT_RETENTION_SETTING, decryptSecret, enqueueTask, lockCall, recordEvent, recordingPath, spendCapReached, transcriptRetentionOf, type OrgQuery } from "@deskvoice/core";
+import { DEFAULT_SPOKEN_LANGUAGE, SPEND_CAP_REACHED, TRANSCRIPT_RETENTION_SETTING, decryptSecret, enqueueTask, lockCall, recordEvent, recordingPath, spendCapReached, transcriptRetentionOf, type OrgQuery } from "@deskvoice/core";
 // Pelo caminho do arquivo: o índice do pacote carrega a descoberta por pasta, que não existe no Next.
 import { MICROCENTS_PER_CENT } from "@deskvoice/voice-engine/pricing";
 import { recordingSideEstimate, splitRecording } from "@deskvoice/voice-engine/transcription";
@@ -201,6 +201,6 @@ export const POST = handle(
     ].flatMap((side) => (side.audio ? [{ speaker: side.speaker, audio: side.audio }] : []));
     if (audio.length === 0) throw new ApiError(422, "transcription_no_speech", "The recording is silent.");
 
-    return { engineId: engine.id, transcriber, stored: stored.value, sides: audio, seconds: sides.seconds, language: agent?.language ?? "pt-BR", at: call.ended_at ?? call.started_at };
+    return { engineId: engine.id, transcriber, stored: stored.value, sides: audio, seconds: sides.seconds, language: agent?.language ?? DEFAULT_SPOKEN_LANGUAGE, at: call.ended_at ?? call.started_at };
   },
 );

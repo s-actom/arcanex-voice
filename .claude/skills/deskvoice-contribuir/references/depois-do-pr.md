@@ -1,17 +1,17 @@
-# Depois de abrir o PR
+# After opening the pull request
 
-## O que vai parecer erro e não é
+## What to expect
 
-- **Nenhum check aparece.** No primeiro PR de quem nunca contribuiu aqui, o GitHub segura os
-  workflows até um mantenedor liberar. Não é erro seu e não há o que fazer além de esperar.
-- **Um robô comentou.** A mensagem de boas-vindas é automática e fala do processo, não do seu PR.
-- **Prazo.** Uma pessoa responde em até 3 dias úteis.
+- On your first PR, GitHub may hold workflows until a maintainer approves them. Wait for that
+  approval if checks have yet to appear.
+- The welcome bot explains the contribution process. The message is automatic.
+- A person responds within three business days.
 
-## O único check que importa
+## Required check
 
-A proteção da `main` exige um check só: **`ready`**. Ele passa quando todos os jobs que o seu diff
-precisava rodar passaram. Job "skipped" não é problema: o job `changes` decide por caminho
-alterado o que roda (um PR só de documentação não sobe banco nem constrói imagem).
+Protection for `main` requires `ready`. It passes when the applicable jobs pass. The `changes`
+job decides what to run based on changed paths, so a documentation-only PR can skip the database
+and image builds.
 
 ```bash
 gh pr checks <número>            # todos
@@ -19,47 +19,45 @@ gh pr checks <número> --watch    # acompanha até terminar
 gh run view <id-do-run> --log-failed
 ```
 
-## Como ler um CI vermelho
+## Diagnose failed CI
 
-1. Abra o job vermelho (não o `ready`: ele só agrega).
-2. Leia o **resumo do job** (aba Summary). Todo job termina com uma frase dizendo se a causa
-   provável é **esta mudança** ou **da casa**, e o que fazer.
-3. Leia o log do **passo** que falhou, não só a última linha.
+1. Open the failing job. `ready` only aggregates other results.
+2. On the Summary tab, read the likely cause and recommended action. The job says whether the
+   failure points to the PR or to project infrastructure.
+3. Read the log for the failed step.
 
-| Job | Roda | Reproduzir na sua máquina |
+| Job | When it runs | Local command |
 |---|---|---|
-| `verify` | sempre | `pnpm verify` |
-| `secrets` | sempre | `gitleaks git --redact --log-opts="$(git merge-base origin/main HEAD)..HEAD" .` |
-| `db` | diff toca código | `pnpm test:db` (sobe e remove sozinho um Postgres descartável; pede Docker) |
-| `simulated-call` | diff toca código | `pnpm vitest run --project unit apps/voice` |
-| `build` | diff toca código | `pnpm --filter ./apps/panel build` |
-| `images` | diff toca código de imagem | `docker build --target panel .` (e `voice`, `routines`) |
-| `install` | diff toca instalador, deploy ou migrations | `bash install/test/run.sh` |
+| `verify` | Always | `pnpm verify` |
+| `secrets` | Always | `gitleaks git --redact --log-opts="$(git merge-base origin/main HEAD)..HEAD" .` |
+| `db` | Code changes | `pnpm test:db` starts and removes a disposable Postgres container. Requires Docker |
+| `simulated-call` | Code changes | `pnpm vitest run --project unit apps/voice` |
+| `build` | Code changes | `pnpm --filter ./apps/panel build` |
+| `images` | Image code changes | `docker build --target panel .`, then repeat for `voice` and `routines` |
+| `install` | Installer, deployment, or migration changes | `bash install/test/run.sh` |
 
-**Causa da casa** (você não conserta nada): falha ao instalar dependências, ao baixar imagem base
-ou ao subir o Postgres do job; job cancelado porque você empurrou de novo (um run por PR: o novo
-cancela o anterior). Comente no PR pedindo a reexecução.
+If dependency installation, a base-image pull, or the job's Postgres startup fails, ask the
+maintainers in the PR to rerun CI. There is one run per PR, and a new push cancels the previous run.
 
-**Causa da mudança**: lint, tipos, cerca ou teste vermelho. A mensagem da cerca diz o conserto.
+Fix lint, type, repository check, or test failures caused by the change. A repository check's
+message describes the fix. Expired reviews reported by `fences-have-owner-and-review-date` are
+warnings on PRs and are handled on `main`.
 
-**O `secrets` ficou vermelho**: se a chave é real, **revogue-a no provedor antes de qualquer outra
-coisa**. Ela já está pública, e apagar o commit não a recolhe. Depois avise no PR; os mantenedores
-ajudam a limpar o histórico do ramo.
+If `secrets` finds a real key, revoke it at the provider before doing anything else. Removing
+the commit cannot make a public key private again. Tell the maintainers in the PR so they can
+help clean up the branch history.
 
-**Cerca vencida** (`fences-have-owner-and-review-date`): em PR ela só avisa. Vencimento é
-problema da `main`, não seu.
+## Maintainer responsibilities
 
-## O que é trabalho dos mantenedores
-
-| | |
+| Task | What maintainers do |
 |---|---|
-| **Fragmento em `.changes/`** | Se faltar, nós escrevemos, com o seu crédito |
-| **Conflito com a `main`** | Nós resolvemos, preservando os seus commits. Pode chegar um merge da `main` no seu ramo: `git pull --no-rebase` antes do próximo push |
-| **Carimbo de migration** | Se colidir com outro PR aberto, nós renomeamos |
-| **Fila de merge** | Depois de aprovado, o PR entra numa fila que o testa sobre a `main` do momento. Se cair da fila por conflito com outro PR, nós recolocamos |
-| **Liberar workflows do primeiro PR** | Um mantenedor libera |
+| Missing `.changes/` fragment | Write it with your credit |
+| Conflict with `main` | Resolve it and preserve your commits. If maintainers merge `main` into your branch, run `git pull --no-rebase` before your next push |
+| Migration timestamp collision | Rename a migration that collides with another open PR |
+| Merge queue | Queue approved PRs for testing against the current `main`. Requeue PRs removed because of a conflict with another PR |
+| First-PR workflows | Approve the workflow runs |
 
-## Pediram mudança
+## Respond to requested changes
 
-Empurre commits novos no mesmo ramo. Não feche e reabra, não force o push: a revisão perde o fio.
-Responda cada comentário dizendo o que fez ou por que não fez.
+Push new commits to the same branch. Leave the PR open and avoid force-pushing so reviewers can
+follow the changes. Reply to each review comment with the change or the reason you left it as is.

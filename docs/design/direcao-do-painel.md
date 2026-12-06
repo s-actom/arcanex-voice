@@ -1,104 +1,132 @@
-# Direção visual do painel
+<a name="direção-visual-do-painel"></a>
 
-> O que o painel já faz, escrito para quem vai criar ou mudar uma tela. Cada regra saiu do código
-> que existe hoje; nada aqui é desejo. Se o código e este documento discordarem, um dos dois tem
-> um defeito: abra uma issue.
+# Panel visual design
 
-A marca (nome, símbolo, logo) tem o seu próprio documento, [`brand/README.md`](../../brand/README.md).
-Este trata das telas.
+Use this guide when adding or changing a panel screen. Open an issue if the guide and the
+implementation disagree. See the [Arcanex Voice brand guide](../../brand/README.md) for the name,
+symbol, and logo.
 
-## A direção em uma frase
+<a name="a-direção-em-uma-frase"></a>
 
-Calma, da mesma família do DeskcommCRM, com um acento próprio: o cobre, que marca o que está vivo.
-A família foi decidida na fundação, como decisão do construtor
-([desenho da fundação](../specs/2026-11-10-fundacao-design.md), "Decisões do construtor").
+## Visual direction
 
-## Do que ela é feita
+The panel uses a neutral base and reserves copper for activity and primary actions. The original
+foundation records the relationship to DeskcommCRM in its [design decisions](../specs/2026-11-10-fundacao-design.md).
 
-| Peça | Onde mora | O que faz |
+<a name="do-que-ela-é-feita"></a>
+
+## Design elements
+
+| Element | Implementation | Use |
 |---|---|---|
-| Cores | [`apps/panel/src/design/tokens.css`](../../apps/panel/src/design/tokens.css) | A fonte única. Cada cor é um token `--dv-*` com `light-dark()`: o tema segue o sistema, e `data-theme` no `<html>` força claro ou escuro. Superfícies (`bg`, `surface`, `sunken`, `line`), texto (`text`, `muted`), acento (`accent` e variações) e estados (`ok`, `warn`, `fail`, cada um com a versão `-soft` para fundo) |
-| Ponte para o Tailwind | [`apps/panel/src/app/globals.css`](../../apps/panel/src/app/globals.css) | `--color-*: initial` apaga a paleta padrão do Tailwind, e cada token vira uma classe: `bg-surface`, `text-ink`, `text-muted`, `border-line`, `bg-accent` |
-| Texto | [`apps/panel/src/app/fonts/`](../../apps/panel/src/app/fonts/) | Atkinson Hyperlegible (400 e 700, com itálico) em tudo |
-| Dado | A mesma pasta, e a classe `.data` em `globals.css` | IBM Plex Mono com dígitos de largura igual, para duração, custo, telefone e horário: números em coluna se alinham |
-| Espaço, raio, sombra, movimento | `tokens.css` | Espaço em base de 4 px. Raio sobe com a hierarquia: `xs` em botão e campo, `sm` em aviso, `md` em painel. Sombra só no que flutua: o menu, o botão da chave e o cartão de chamada ao vivo quando o ponteiro passa por cima. Três durações (120, 200, 320 ms) |
-| Ícones | `@phosphor-icons/react` | `duotone` na navegação, nos avisos e nos estados; `bold` dentro de botão e em seta |
-| Componentes | [`apps/panel/src/ui/kit.tsx`](../../apps/panel/src/ui/kit.tsx) | `Button` (principal, secundário, discreto, perigo), `Field`, `TextInput`, `TextArea`, `Select`, `Switch`, `Badge`, `Panel`, `PageHeader`, `Notice`, `EmptyState`, `Skeleton` |
-| Linha do tempo | [`apps/panel/src/ui/timeline.tsx`](../../apps/panel/src/ui/timeline.tsx) e `.thread` em `globals.css` | Um fio com os eventos presos nele. Em tela larga quem ligou fala de um lado e o agente do outro; no celular o fio encosta na margem |
+| Color | [`apps/panel/src/design/tokens.css`](../../apps/panel/src/design/tokens.css) | Use `--dv-*` tokens with `light-dark()`. The theme follows the system unless `data-theme` on `<html>` overrides it. Token sets cover surfaces (`bg`, `surface`, `sunken`, `line`), text (`text`, `muted`), accents, and states (`ok`, `warn`, `fail`, with `-soft` backgrounds) |
+| Tailwind mapping | [`apps/panel/src/app/globals.css`](../../apps/panel/src/app/globals.css) | `--color-*: initial` removes the default palette. Use token-based classes such as `bg-surface`, `text-ink`, `text-muted`, `border-line`, and `bg-accent` |
+| Interface text | [`apps/panel/src/app/fonts/`](../../apps/panel/src/app/fonts/) | Atkinson Hyperlegible at 400 and 700, with italic variants |
+| Data | The font directory and `.data` in `globals.css` | IBM Plex Mono with fixed-width digits for durations, costs, phone numbers, and times |
+| Spacing, radii, shadow, motion | `tokens.css` | Space on a 4 px grid. Use `xs` radii for inputs and buttons, `sm` for notices, and `md` for panels. Use shadows for floating elements such as the menu, switch handle, and hovered live-call card. Motion lasts 120, 200, or 320 ms |
+| Icons | `@phosphor-icons/react` | `duotone` for navigation, notices, and states. `bold` for icons inside buttons and arrows |
+| Components | [`apps/panel/src/ui/kit.tsx`](../../apps/panel/src/ui/kit.tsx) | `Button` (primary, secondary, discreet, destructive), `Field`, `TextInput`, `TextArea`, `Select`, `Switch`, `Badge`, `Panel`, `PageHeader`, `Notice`, `EmptyState`, `Skeleton` |
+| Timeline | [`apps/panel/src/ui/timeline.tsx`](../../apps/panel/src/ui/timeline.tsx) and `.thread` in `globals.css` | Events follow a line. On wide screens, caller and agent speech appear on opposite sides. On mobile the line sits at the edge |
 
-### Onde o cobre aparece
+<a name="onde-o-cobre-aparece"></a>
 
-- **O que está vivo:** a chamada em andamento (a borda do cartão, a duração correndo, o ponto que
-  pulsa, a ponta do fio na linha do tempo, as barras de voz enquanto o agente fala).
-- **O que espera alguém:** o pedido de aprovação (o cartão, a faixa no topo, o contador no menu),
-  as notificações não lidas e o link de convite recém-criado, que ainda precisa ser entregue.
-- **A ação principal:** o botão principal, a chave ligada, o campo em foco e o contorno de foco.
-- **A marca:** o ícone ao lado do nome do produto, no cabeçalho e nas telas de entrada e de convite.
+### Where to use copper
 
-Fora disso, a tela é neutra.
+- **Live calls:** card border, elapsed time, pulsing dot, end of the timeline, and agent speech bars.
+- **Items waiting for action:** pending approval cards, the top banner, menu counts, unread
+  notifications, and a newly created invitation link.
+- **Primary actions:** primary button, active switch, focused field, and focus outline.
+- **Brand symbol:** beside the product name in the header and on sign-in and invitation screens.
 
-### Contraste
+Use a neutral palette elsewhere.
 
-Conferido nesta escrita, em 12/11/2026, pela fórmula de contraste da WCAG sobre os valores de
-`tokens.css`: texto e texto secundário sobre as três superfícies, texto sobre o acento, e cada
-estado sobre o próprio fundo ficam entre 4,6:1 e 16,9:1 nos dois temas, todos acima de 4,5:1.
-Nenhuma cerca refaz essa conta: um token novo precisa ser conferido por quem o cria.
+<a name="contraste"></a>
 
-## O que é proibido, e por quê
+### Contrast
 
-| Não faça | Por quê | Quem guarda |
+On November 12, 2026, the project calculated WCAG contrast from `tokens.css`. Primary and
+secondary text on the three surfaces, text on the accent, and each state on its background
+ranged from 4.6:1 to 16.9:1 in both themes. All tested pairs exceeded 4.5:1. Check any new token
+manually. The repository checks do not recalculate these ratios.
+
+<a name="o-que-é-proibido-e-por-quê"></a>
+
+## Rules for new screens
+
+| Rule | Reason | Enforcement |
 |---|---|---|
-| Escrever cor como valor (`#fff`, `rgb(`, `hsl(`, `oklch(`) num `.ts` ou `.tsx` do painel | A cor fica fora dos dois temas e da fonte única, e quem muda um token não a encontra. Cor nova vira token em `tokens.css`, com a ponte em `globals.css` | Cerca [`panel-colors-come-from-tokens`](../../fences/panel-colors-come-from-tokens.test.ts) |
-| Usar a paleta padrão do Tailwind (`bg-white`, `text-gray-500`) | Ela não acompanha o tema nem a família. Não é preciso lembrar: a classe não gera estilo nenhum | Configuração: `--color-*: initial` em `globals.css` |
-| Baixar fonte de fora (`next/font/google`, o serviço de fontes num CSS ou numa tela) | Sem acesso ao serviço, a imagem do painel não constrói; e o download passaria para o navegador de quem usa | Cerca [`fonts-are-vendored`](../../fences/fonts-are-vendored.test.ts) |
-| Trazer outra família de fonte | Duas famílias, uma para texto e uma para dado, já cobrem o painel; uma terceira quebra a voz da família do Deskcomm | Revisão |
-| Usar o cobre fora do que está vivo ou da ação principal | Se tudo é cobre, nada está vivo: quem opera perde o sinal de que há uma chamada ou um pedido esperando | Revisão |
-| Pôr sombra no que não flutua, ou sombra em preto puro | A sombra diz "isto está por cima". As sombras do painel usam a cor do texto neutro | Revisão |
-| Criar animação sem o caminho de movimento reduzido, ou estado que só existe em movimento | Com `prefers-reduced-motion`, as animações param, e o que estava vivo continua visível parado (barras em cobre, anel aberto). Estado novo precisa do mesmo | Revisão |
-| Escrever texto de tela fora do dicionário | Toda frase existe em pt-BR, inglês e espanhol | Cerca [`ui-text-lives-in-dictionaries`](../../fences/ui-text-lives-in-dictionaries.test.ts) |
-| Redesenhar o símbolo ou recompor o nome | A marca tem arquivo pronto | [`brand/README.md`](../../brand/README.md), "O que não fazer" |
+| Use tokens in `tokens.css` and map them in `globals.css` for new colors | Literals such as `#fff`, `rgb(`, `hsl(`, and `oklch(` in panel `.ts` and `.tsx` files bypass theme support | [`panel-colors-come-from-tokens`](../../fences/panel-colors-come-from-tokens.test.ts) |
+| Use the panel's palette | Tailwind's default palette has no theme support and its classes produce no style | `--color-*: initial` in `globals.css` |
+| Vendor fonts in the repository | External services can be unreachable during panel builds and expose client font requests | [`fonts-are-vendored`](../../fences/fonts-are-vendored.test.ts) |
+| Keep the two existing font families | The interface and data fonts already cover the panel | Review |
+| Use copper for the roles listed above | Copper should identify a live call, pending action, or focused control | Review |
+| Give shadows to elements that float | Shadows indicate layer order. The panel derives them from neutral text color | Review |
+| Support reduced motion and keep status visible when animation stops | `prefers-reduced-motion` stops animation. Copper bars and an open ring still identify live states | Review |
+| Put interface text in dictionaries | Every string needs English, Brazilian Portuguese, and Spanish | [`ui-text-lives-in-dictionaries`](../../fences/ui-text-lives-in-dictionaries.test.ts) |
+| Use approved brand files | Use the supplied wordmark and symbol | [Brand guide](../../brand/README.md) |
 
-A única cor fixa do painel é a moldura do QR Code do WhatsApp (`--dv-qr-surface` e `--dv-qr-ink`):
-o mesmo valor nos dois temas, porque a câmera precisa do contraste do código também no tema escuro.
-Ela é um token como os outros, e só serve para isso.
+The WhatsApp QR code is the sole fixed-color exception. Its `--dv-qr-surface` and `--dv-qr-ink`
+tokens use the same values in both themes so the camera gets a scannable contrast.
 
-## O que ainda não segue a direção
+<a name="o-que-ainda-não-segue-a-direção"></a>
 
-- O cabeçalho do painel desenha um ícone de biblioteca (`Waveform`) em vez do símbolo da marca, e o
-  painel não tem ícone de navegador (medição de 12/11, item 4.9).
-- Os tamanhos de texto não são tokens: as telas escrevem o valor (`text-[0.87rem]`,
-  `text-[1.07rem]`, `text-[1.75rem]`). A escala existe na prática, mas não tem nome.
+## Foundation observations
 
-## Validação do dono
+- On November 12, 2026, check 4.9 recorded that the header used a `Waveform` icon and the browser
+  had no panel favicon. The brand files and deployment may have changed since that check.
+- The font scale still appears as explicit values such as `text-[0.87rem]`, `text-[1.07rem]`, and
+  `text-[1.75rem]` in the historical record rather than named tokens.
 
-A direção acima foi escrita pelo construtor e validada pelo dono do projeto em 12/11/2026 (a
-resposta está no fim desta seção). Pedido de decisão, no formato do [`GOVERNANCE.md`](../../GOVERNANCE.md):
+<a name="validação-do-dono"></a>
 
-### Decisão: a direção visual do painel, como está escrita neste documento, vale como a direção do projeto?
+## Original design decision
 
-**Quem decide:** dono do projeto
-**O que está parado esperando:** nada. A resposta fecha o item 4.7 da medição de conformidade de
-12/11 e diz a quem chega se pode propor outra direção.
+The original project owner validated the panel direction on November 12, 2026. The section below
+preserves the decision request. See [Governance](../../GOVERNANCE.md) for the current process.
 
-#### Opções
-- **A.** Validar a direção como está. Custo: nenhum trabalho novo; as proibições de revisão passam
-  a valer com o peso do dono.
-- **B.** Validar com mudanças. Custo: retrabalho nos tokens e nas telas afetadas, e nova conferência
-  de contraste.
-- **C.** Não validar. Custo: a direção pode ser trocada por quem chegar, sem saber que não foi
-  validada, e cada PR de tela reabre a discussão.
+<a name="decisão-a-direção-visual-do-painel-como-está-escrita-neste-documento-vale-como-a-direção-do-projeto"></a>
 
-#### Recomendação
-A, porque a direção já está em todas as telas, cumpre contraste nos dois temas e mantém a família
-do Deskcomm decidida na fundação: trocá-la agora custaria retrabalho sem um problema medido que o
-justifique.
+### Decision: approve the panel direction in this document?
 
-#### Se ninguém responder em 14 dias, vale: A
-A direção escrita vale. Mudança de direção pede um novo pedido de decisão. A opção é reversível:
-trocar a direção depois é trocar tokens e telas, sem tocar em dado.
+**Decision maker:** original project owner
 
-#### Não medido
-A direção não foi testada com quem opera o painel. O contraste foi calculado, não medido em tela.
+**Work waiting:** nothing. This closes item 4.7 of the November 12 compliance check and tells
+contributors how to propose a change.
 
-#### Resposta do dono
-**[dono] Validado em 2026-11-12: opção A.** Resposta literal, no chat do maestro de PRs, às 15h15: "Pode seguir sua recomendação nas decisoes em aberto". A recomendação deste pedido era A. A direção escrita acima é a direção do projeto, e mudar de direção pede um pedido de decisão novo.
+<a name="opções"></a>
+
+#### Options
+
+- **A.** Approve the direction as written. No implementation work. The owner endorses the review rules.
+- **B.** Approve with changes. Rework tokens and affected screens, then check contrast again.
+- **C.** Decline. Screen PRs can reopen the question without a shared design decision.
+
+<a name="recomendação"></a>
+
+#### Recommendation
+
+A. The design already appeared across the panel, met calculated contrast in both themes, and
+followed the design chosen at the foundation stage. Changing it would require rework without a
+measured problem to address.
+
+<a name="se-ninguém-responder-em-14-dias-vale-a"></a>
+
+#### Default after 14 days: A
+
+Use the documented direction. Open a new decision request to change it. Token and interface
+changes are reversible and require no data changes.
+
+<a name="não-medido"></a>
+
+#### Unverified
+
+Operators had not tried this design as part of the decision. The contrast figures were calculated
+from tokens, without a measurement on screen.
+
+<a name="resposta-do-dono"></a>
+
+#### Original owner's decision
+
+The owner approved option A on November 12, 2026. The original message in the PR coordination
+chat at 15:15 was "Pode seguir sua recomendação nas decisoes em aberto". The recommendation
+in this request was A. Use a new decision request to change the direction.

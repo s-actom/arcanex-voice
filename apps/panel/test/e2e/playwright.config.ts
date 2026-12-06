@@ -28,8 +28,8 @@ export default defineConfig({
   reporter: process.env.CI ? [["list"], ["html", { outputFolder: "playwright-report", open: "never" }]] : [["list"]],
   use: {
     baseURL: process.env.DESKVOICE_E2E_URL ?? "http://127.0.0.1:3080",
-    // O painel escolhe o idioma pelo navegador; os textos esperados vêm do dicionário pt-BR.
-    locale: "pt-BR",
+    // Specs use English unless they select a different dashboard language explicitly.
+    locale: "en-US",
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
   },

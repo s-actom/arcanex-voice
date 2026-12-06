@@ -1,101 +1,92 @@
-# Doutrina da ação destrutiva
+<a name="doutrina-da-ação-destrutiva"></a>
 
-> Lei sobre **o clique que apaga**: toda ação que destrói trabalho pede confirmação, e a
-> confirmação diz o que vai embora. Vale para a tela, para os scripts de operação e para o que o
-> agente faz durante uma chamada.
+# Confirmation for destructive actions
 
-## O princípio-raiz
+Actions that destroy work require confirmation that states what will be lost. This applies to
+the panel, operations scripts, and tools used during a call.
 
-A pergunta não é "esta ação é perigosa?". Quem escreveu o botão responde "não" para o próprio
-botão. A pergunta é:
+<a name="o-princípio-raiz"></a>
 
-> **"Se este clique estiver errado, o que o operador perde?"**
+## Design question
 
-Se a resposta inclui algo que ele não refaz de memória, o clique não pode ser o primeiro e
-único. O custo é assimétrico: confirmar custa um segundo, e perder o trabalho custa a tarde.
+What does the operator lose if this click was a mistake? Ask for confirmation whenever it
+would cost them work they cannot reproduce from memory.
 
-## De onde vem a regra
+<a name="de-onde-vem-a-regra"></a>
 
-A doutrina nasceu no DeskcommCRM. Lá, dois botões de lixeira idênticos dividiam o mesmo canto de
-uma tela: um apagava o item selecionado, o outro apagava o fluxo inteiro. Só um deles pedia
-confirmação. Quem aprendeu a confiar naquele canto confiava com metade da proteção.
+## Why this rule exists
 
-A lição: o defeito não era o botão. Era a assimetria. Duas ações destrutivas vizinhas não podem
-ter contratos diferentes.
+DeskcommCRM put two identical trash buttons in the same part of a screen. One deleted the
+selected item and one deleted the whole flow. Only one asked for confirmation. Consistent
+confirmation is especially important when destructive controls look alike.
 
-## A régua
+<a name="a-régua"></a>
 
-| A ação | Confirmação |
+## When to ask for confirmation
+
+| Action | Confirmation |
 |---|---|
-| Não apaga trabalho: salvar, ativar, desativar, testar o tronco | Nenhuma. Atrito que não protege ninguém é só atrito |
-| Apaga trabalho: excluir agente, tronco, número, entrada da lista de não ligar | Obrigatória, com o **alvo nomeado** |
-| Apaga em cascata ou tira algo do ar: excluir um agente que atende um número, restaurar um backup por cima do banco atual | Obrigatória, dizendo **o que vai junto** e que **não há como desfazer** |
+| Saves, enables, disables, or tests a trunk without deleting work | None |
+| Deletes work, such as an agent, trunk, number, or do-not-call entry | Required. Name the target |
+| Cascades to other records or takes something offline, such as deleting an agent tied to a number or restoring over the current database | Required. Name everything affected and identify irreversible effects |
 
-O alvo nomeado é metade da regra. "Tem certeza?" não informa nada: quem clicou por engano
-confirma de novo pelo mesmo motivo que errou. "Excluir o agente Recepção?" é uma pergunta que só
-faz sentido se era isso mesmo que a pessoa queria.
+A specific title, such as **Delete the Reception agent?**, helps an operator catch a mistaken click.
 
-## O que conta como destrutivo no DeskVoice
+<a name="o-que-conta-como-destrutivo-no-deskvoice"></a>
 
-Além do óbvio, três casos próprios de uma central telefônica:
+## Destructive actions specific to Arcanex Voice
 
-1. **Tirar uma linha do ar.** Excluir ou desvincular o agente de um número faz o telefone parar
-   de ser atendido. A confirmação diz isso: "As ligações para este número deixarão de ser
-   atendidas."
-2. **Remover alguém da lista de não ligar.** Não apaga trabalho, mas desfaz uma proteção pedida
-   por uma pessoa. Pede confirmação, com o número nomeado.
-3. **Restaurar um backup.** Substitui tudo o que entrou depois dele. Quem restaura precisa ver
-   qual backup é e o que será substituído antes de confirmar.
+1. **Take a line offline.** If removing or unlinking an agent leaves a number without an agent,
+   tell the operator that Arcanex Voice will no longer answer calls to that number.
+2. **Remove a do-not-call entry.** This removes a protection someone requested. Name the number in the confirmation.
+3. **Restore a backup.** A restore replaces data added after the backup. Identify the backup and
+   what it will replace before asking the operator to confirm.
 
-Desativar, quando existe, é preferível a excluir. Um agente desativado para de atender e
-continua com o histórico. Se a tela oferece os dois, o texto da exclusão lembra que desativar
-existe.
+Offer deactivation where available. A deactivated agent stops answering but keeps its call
+history. If the panel offers both actions, mention deactivation in the deletion prompt.
 
-## Como aplicar na tela
+<a name="como-aplicar-na-tela"></a>
 
-1. O botão destrutivo **só abre o diálogo**. Ele nunca executa.
-2. O título nomeia o alvo no vocabulário da tela.
-3. A descrição diz a consequência em uma frase: o que vai junto, o que para de funcionar e se há
-   como desfazer.
-4. As ações são "Cancelar" e o verbo do que vai acontecer ("Excluir"). Nunca "Sim", "OK" ou
-   "Confirmar".
-5. Tom calmo. Sem maiúsculas, sem exclamação. O fato basta.
+## Panel behavior
 
-Exemplo:
+1. The destructive button opens a dialog. The action runs only after confirmation.
+2. The title names the target in the panel's own vocabulary.
+3. The description says what else will go away or stop working, and whether the action can be undone.
+4. Label the buttons **Cancel** and the action verb, such as **Delete**.
+5. Keep the text calm and factual.
 
-> **Excluir o agente Recepção?**
-> O número +55 31 5555-0100 ficará sem agente e as ligações para ele deixarão de ser atendidas.
-> O histórico de chamadas continua. Esta ação não pode ser desfeita.
-> [Cancelar] [Excluir]
+> **Delete the Reception agent?**
+>
+> Calls to +55 31 5555-0100 will go unanswered. Call history will remain. This action cannot be undone.
+>
+> [Cancel] [Delete]
 
-## Como aplicar nos scripts
+<a name="como-aplicar-nos-scripts"></a>
 
-- Script que apaga ou sobrescreve dado mostra o alvo com **caminho absoluto** e pede
-  confirmação antes de agir.
-- Nenhum script de operação diz "pronto" antes de conferir o resultado. A restauração compara
-  contagens antes de dizer "restaurado".
-- Pular a confirmação, quando for possível, é sempre uma escolha explícita de quem roda o
-  comando, e nunca o padrão.
+## Script behavior
 
-Para agentes de código, a regra é mais estrita e está na
-[doutrina de operação de agentes](operacao-de-agentes.md).
+- Before deleting or overwriting data, show its absolute path and ask for confirmation.
+- Verify the result before reporting success. For restores, compare counts first.
+- If a script accepts an explicit flag to skip confirmation, leave confirmation on by default.
 
-## Como aplicar ao agente de voz
+Coding assistants also follow the stricter [agent operations rule](operacao-de-agentes.md).
 
-Uma ferramenta que cancela, apaga ou cobra em nome de quem ligou é uma ação destrutiva feita
-por um agente. A confirmação, nesse caso, tem duas formas:
+<a name="como-aplicar-ao-agente-de-voz"></a>
 
-- **Confirmação de quem ligou**, em voz, nomeando o alvo: "Vou cancelar a consulta de quinta às
-  14h. Confirma?"
-- **Aprovação de um humano da equipe**, com `request_approval`, quando o dono do negócio não
-  quer que o agente decida sozinho.
+## Voice agent tools
 
-A descrição da ferramenta diz ao modelo qual das duas é exigida.
+A tool that cancels, deletes, or takes a payment on the caller's behalf needs confirmation. Use
+one of two forms:
 
-## Verificação
+- **Caller confirmation:** ask aloud and name the target, such as the appointment on Thursday at 2 p.m.
+- **Team approval:** use `request_approval` when the business owner wants a person to decide.
 
-Não há cerca para esta regra, porque decidir o que é destrutivo pede julgamento. Ela é cobrada:
+State the required form of confirmation in the tool description.
 
-- no teste da tela: nada é apagado antes da confirmação, cancelar não apaga, confirmar apaga uma
-  vez, e o diálogo nomeia o alvo;
-- na revisão de quem acrescenta o próximo botão destrutivo.
+<a name="verificação"></a>
+
+## Verification
+
+Human judgment determines which actions are destructive. Interface tests verify that opening or
+canceling the dialog retains the target, confirming deletes it once, and the dialog names it.
+Review each new destructive action against the same rule.

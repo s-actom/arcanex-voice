@@ -1,4 +1,4 @@
-// dono: @DeskLabs-OpenSource/maintainers
+// dono: @s-actom
 // motivo: a regra 13 do AGENTS.md diz que telefone é comparado em E.164. A normalização acontece
 //   em `toE164` antes de gravar, e é o sufixo `_e164` que denuncia, no schema, a coluna que pulou
 //   essa etapa — a mesma regra que mantém a lista de não ligar comparável.

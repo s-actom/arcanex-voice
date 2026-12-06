@@ -1,186 +1,185 @@
-# Do zero à primeira ligação
+<a name="do-zero-à-primeira-ligação"></a>
 
-Este guia leva você de nenhuma instalação até um agente atendendo o seu número. São duas
-etapas, e a primeira não custa nada:
+# Make your first call with Arcanex Voice
 
-1. **Ver uma chamada simulada**, no seu computador, sem chave de IA e sem operadora.
-2. **Instalar na VPS e atender uma ligação de verdade.**
+First, run a simulated call on your computer without an AI key or carrier. Then install
+Arcanex Voice on a VPS and let an agent answer a real call to your number.
 
-> As telas mudam a cada versão. Se um passo daqui não corresponder ao que você vê na tela, o guia
-> está errado: abra uma issue.
+If a step does not match the panel in your release, open an issue so we can correct the guide.
 
-## Etapa 1: a chamada simulada
+<a name="etapa-1-a-chamada-simulada"></a>
 
-O DeskVoice traz um motor de voz simulado. No lugar de um modelo de IA, ele executa um roteiro:
-o agente cumprimenta, a pessoa fala, o agente pede uma aprovação, alguém aprova, a ligação é
-transferida e termina. Tudo o que o sistema faria numa chamada real acontece, menos a operadora
-e a conta do provedor.
+## Step 1: Run a simulated call
 
-Você precisa de Node 22, pnpm e Docker (a demonstração sobe um Postgres descartável e o remove ao sair).
+The simulated engine follows a script. The agent greets the caller, listens, requests approval,
+receives a decision, transfers the call, and ends it. This exercises the call workflow without
+contacting a carrier or charging a provider account.
+
+You need Node 22, pnpm, and Docker. The demo starts a temporary Postgres instance and removes
+it when it exits.
 
 ```bash
-git clone https://github.com/DeskLabs-OpenSource/DeskVoice.git && cd DeskVoice
-pnpm install && pnpm demo   # precisa de Docker
+git clone https://github.com/s-actom/arcanex-voice.git && cd arcanex-voice
+pnpm install && pnpm demo
 ```
 
-O que observar:
+Check the timeline for call start, answer, recording notice, speech, tool use, an approval
+request and decision, transfer, and hang-up. The call waits for approval and resumes after the
+decision. At hang-up, Arcanex Voice records the cost and queues a summary task.
 
-- **A linha do tempo.** Cada passo da chamada vira um evento: início, atendimento, aviso de
-  gravação, falas, ferramenta chamada, pedido de aprovação, decisão, transferência, fim.
-- **O humano no meio.** A chamada espera a aprovação e segue depois dela.
-- **O custo.** A chamada termina com um custo registrado.
-- **O depois.** Uma tarefa de resumo entra na fila quando a ligação acaba.
+<a name="etapa-2-instalar-na-vps"></a>
 
-Se isso faz sentido para o seu caso, vale seguir para a instalação.
+## Step 2: Install on a VPS
 
-## Etapa 2: instalar na VPS
+<a name="o-que-ter-em-mãos"></a>
 
-### O que ter em mãos
+### Prerequisites
 
-| Item | Observação |
+| Item | Details |
 |---|---|
-| Uma VPS com Ubuntu 22.04 ou mais novo (Debian 12+, AlmaLinux 9+ e Rocky Linux 9+ também são aceitos: o AlmaLinux 9 foi instalado em 12/11/2026 com o serviço do Docker ligado à mão, que o instalador agora liga sozinho, ainda sem prova numa máquina real; o Rocky Linux 9 não foi provado) | Recomendamos a [HostGator](https://www.hostgator.com.br/52708-141-3-52.html), parceira do projeto (link de parceria). Qualquer VPS com Docker funciona pelo mesmo caminho. Tenha 10 GB de disco livre. Sobre memória, só o que foi medido: a instalação foi provada numa VPS de 8 GB e 4 vCPU, e o DeskVoice parado usa cerca de 380 MiB de memória e ocupa cerca de 2,7 GB de disco (medidos na 0.3.0, sem o WhatsApp). O menor tamanho em que a instalação cabe ainda não foi medido. As imagens publicadas são para processador x86_64 (amd64) e, a partir da primeira versão publicada com imagem ARM, também para ARM de 64 bits (arm64). Em ARM, o instalador confere se a versão tem a imagem: se não tem, para e diz, e a instalação constrói na própria máquina, com `--build`. Se faltar o Docker, o instalador pergunta e instala |
-| Um domínio apontado para o IP da VPS | Opcional para testar. Sem domínio não há HTTPS: o painel fica só dentro da VPS, e você entra por um túnel SSH que o instalador ensina. Para uso de verdade, tenha o domínio |
-| Acesso SSH à VPS | O endereço, a porta e a senha que a hospedagem enviou |
-| Um tronco SIP com um número | Contratado com uma operadora de telefonia. Você vai precisar do endereço do servidor, do usuário, da senha e de saber se a autenticação é por registro ou por IP |
-| Uma chave de IA de voz | Do Gemini (Google) ou da OpenAI |
+| A VPS running Ubuntu 22.04 or newer | Debian 12+, AlmaLinux 9+, and Rocky Linux 9+ are also supported. On November 12, 2026, an AlmaLinux 9 install succeeded after Docker was started manually. The installer now starts Docker; that step has yet to be verified on a real AlmaLinux host. The project has not tested a Rocky Linux 9 install. See the [operating system test results](../../install/README.md#supported-operating-systems) |
+| Disk and memory | Keep 10 GB of free disk space. Installation was tested on a VPS with 8 GB RAM and 4 vCPUs. Idle Arcanex Voice used about 380 MiB RAM and 2.7 GB disk in 0.3.0 without WhatsApp. The minimum size has yet to be measured |
+| A compatible architecture | Releases publish x86_64 (`amd64`) images and, from the first ARM release, 64-bit ARM (`arm64`) images. The installer checks for an ARM image. If no image exists for that release, use `--build` to build on the VPS. The installer offers to install Docker if it is missing |
+| A domain pointing to the VPS IP address | Optional for testing. Without a domain, the panel runs inside the VPS without HTTPS, and you connect through an SSH tunnel. Use a domain for a live installation |
+| SSH access | Get the server address, port, and credentials from your hosting provider |
+| A SIP trunk and phone number | Get the server address, username, password, and authentication method (registration or IP) from your carrier |
+| A voice AI key | Get a Gemini key from Google or an OpenAI key |
 
-Sobre a rede: a VPS precisa aceitar conexões nas portas 80 e 443 (painel), na porta 5060 em UDP
-(sinalização SIP) e na faixa de portas de áudio, que por padrão vai de 10000 a 10200 em UDP. Se
-a hospedagem tiver um firewall no painel dela, libere ali também: isso o instalador não
-consegue fazer por você.
+Use these steps on any supported VPS with Docker.
 
-### 1. Entre na VPS
+Allow incoming traffic on ports 80 and 443 for the panel, UDP 5060 for SIP signaling, and the
+RTP audio range (UDP 10000 through 10200 by default). Open the ports in the hosting provider's
+firewall too if it has one. The installer cannot change that firewall for you.
 
-No terminal do seu computador:
+<a name="1-entre-na-vps"></a>
 
-```bash
-ssh -p PORTA root@SEU_IP
-```
+### 1. Connect to the VPS
 
-Troque `PORTA` e `SEU_IP` pelos seus. Ao digitar a senha, nada aparece na tela. É o terminal
-escondendo o que você digita, e não um travamento.
-
-### 2. Rode o instalador
+In a terminal on your computer, replace `PORT` and `VPS_IP` with the server's details:
 
 ```bash
-git clone https://github.com/DeskLabs-OpenSource/DeskVoice.git && cd DeskVoice && bash install/install.sh
+ssh -p PORT root@VPS_IP
 ```
 
-O instalador trabalha em cinco etapas e diz em qual está:
+The terminal hides your keystrokes while you enter the password.
 
-1. **Confere a máquina:** sistema, memória, disco e Docker.
-2. **Confere a rede.** É aqui que ligação fica muda. Ele compara o IP público com o IP da placa
-   de rede, confere as portas de telefonia e avisa o que você precisa liberar no painel da
-   hospedagem. Se as portas 80 e 443 já estiverem ocupadas por outro proxy, ele não disputa:
-   publica o painel numa porta local e mostra, no fim, o que configurar no proxy que já existe.
-3. **Faz algumas perguntas:** o domínio do painel, o nome da empresa, o seu nome, o seu e-mail
-   (que vira o login) e uma senha de dez caracteres ou mais.
-4. **Instala:** gera os segredos, gera a configuração do Asterisk, baixa as imagens da versão
-   publicada mais recente e grava o número dela, sobe o banco, aplica a estrutura, cria a
-   empresa e o usuário dono e sobe o resto. Nada é construído na VPS: as imagens vêm prontas.
-5. **Prova que você entra, e só então mostra o endereço do painel** e os próximos passos. Ele
-   confere que a porta publicada responde e entra de verdade na tela de login com o e-mail e a
-   senha que você acabou de definir. Se o login falhar, ele para e diz o que fazer, em vez de
-   dizer que está pronto. Se você informou um domínio que ainda não aponta para a VPS, ele não
-   falha: termina com "Instalado; o endereço ainda não abre" e diz o que falta. Não é preciso
-   instalar de novo; quando o registro do domínio propagar, o endereço abre.
+<a name="2-rode-o-instalador"></a>
 
-Você não inventa segredo técnico nenhum e não edita arquivo de configuração. Rodar o instalador
-de novo não quebra nada: ele retoma de onde parou e não troca um segredo que já existe.
+### 2. Run the installer
 
-Quer ver o que ele faria antes de deixar que faça? `bash install/install.sh --dry-run` mostra o
-plano sem alterar nada.
+```bash
+git clone https://github.com/s-actom/arcanex-voice.git && cd arcanex-voice && bash install/install.sh
+```
 
-### 3. Entre no painel
+The installer reports progress through five steps:
 
-Abra o endereço que o instalador mostrou e entre com o e-mail e a senha que você definiu.
+1. **Check the host.** It checks the operating system, memory, disk, and Docker.
+2. **Check the network.** It compares the public and interface IP addresses, checks telephony
+   ports, and names any ports to open at the hosting provider. If another proxy owns ports 80
+   and 443, the installer binds the panel to a local port and prints instructions for that proxy.
+3. **Collect the settings.** Enter the panel domain, company name, your name and email address,
+   and a password of at least 10 characters. Your email address is the sign-in name.
+4. **Install.** Arcanex Voice generates secrets and Asterisk configuration, pulls the images from
+   the latest published release, records the version, starts the database, applies migrations,
+   creates the organization and owner account, and starts the remaining services. Published
+   images arrive prebuilt.
+5. **Verify sign-in.** The installer checks that the published port responds and signs in with
+   the email and password you supplied. It prints the panel address and next steps if it can
+   sign in, or tells you how to resolve a failure. If the domain does not point to the VPS yet,
+   the install still succeeds. The panel address opens once the DNS record propagates.
 
-Sem domínio, o endereço é `http://localhost:3080` e só abre por um túnel SSH: no **seu
-computador**, rode o comando `ssh -L ...` que o instalador mostrou no fim e deixe esse terminal
-aberto enquanto usa o painel. É assim de propósito: sem domínio não há HTTPS, e a tela de login
-não fica na internet com a senha trafegando sem criptografia. Quando tiver um domínio apontado
-para a VPS, rode `bash install/install.sh` de novo e informe o domínio: o painel passa a abrir
-por HTTPS, de qualquer lugar.
+The installer generates the secrets and writes the configuration. You can run it again to resume
+without changing an existing secret. To preview the steps without applying them, run
+`bash install/install.sh --dry-run`.
 
-### 4. Informe a chave de IA
+<a name="3-entre-no-painel"></a>
 
-Em Configurações → Inteligência artificial, no motor de voz, cole a chave do Gemini ou da OpenAI. Ela é guardada cifrada.
+### 3. Sign in to the panel
 
-Teste a chave antes de ligar. Ao salvar, o painel já testa e diz o resultado; depois, o botão
-**Testar a chave**, ao lado dela, testa de novo. O teste não abre sessão de voz e não gasta: ele só
-lê, no provedor, os dados do modelo que o motor usa. A resposta diz o que falta do lado de lá: chave
-recusada (copiada pela metade, revogada ou de outra conta), chave sem acesso ao modelo, falta de
-crédito ou teto de gasto atingido, limite de pedidos, ou provedor sem resposta. Uma chave aceita
-não garante crédito: o provedor só confere isso quando a ligação começa. O resultado fica guardado,
-e a tela de saúde e o `install/healthcheck.sh` mostram a chave recusada como falha.
+Open the address the installer printed. Use the email address and password you entered.
 
-### 5. Cadastre a linha
+Without a domain, open `http://localhost:3080` through the SSH tunnel. Run the installer’s
+`ssh -L ...` command on your own computer and leave that terminal open while you use the panel.
+The tunnel keeps the panel's HTTP sign-in off the public internet. When your domain points to the
+VPS, run `bash install/install.sh` again and enter the domain to make the panel available over HTTPS.
 
-Na tela Linha, informe os dados do tronco e o número que a operadora passou. O painel gera a
-configuração do Asterisk a partir do formulário. Não há passo por SSH.
+<a name="4-informe-a-chave-de-ia"></a>
 
-Use a verificação do tronco, na mesma tela. Ela diz se a central conseguiu falar com a
-operadora e, se não conseguiu, qual foi o erro.
+### 4. Add and test the AI key
 
-### 6. Crie o agente
+In **Settings → Artificial intelligence**, paste your Gemini or OpenAI key in the voice engine
+settings. The panel stores it encrypted.
 
-Na tela de agentes, defina:
+Saving runs a test. Click **Test the key** to repeat it. The test fetches model metadata, so it
+opens no voice session and incurs no voice charge. It can identify a rejected key, a key without
+model access, exhausted credit or budget, a request limit, or an unreachable provider. Acceptance
+alone does not confirm available credit. The provider checks that when the call starts. Arcanex Voice
+saves the test result, and the health panel and `install/healthcheck.sh` report a rejected key as a failure.
 
-- **o nome e o papel** do agente;
-- **as instruções:** quem ele é, o que resolve, o que não resolve e quando chama um humano;
-- **a saudação:** a primeira frase que quem liga ouve;
-- **o motor de voz;**
-- **as ferramentas** que ele pode usar;
-- **os limites:** duração máxima da chamada e teto de custo por chamada;
-- **o número de transferência:** para onde a ligação vai quando precisa de uma pessoa.
+<a name="5-cadastre-a-linha"></a>
 
-Comece pequeno. Um agente que faz uma coisa bem e transfere o resto vale mais do que um agente
-que tenta tudo.
+### 5. Register the phone line
 
-### 7. Ligue o número ao agente
+In **Phone line**, enter your carrier's trunk details and phone number. The panel generates the
+Asterisk configuration from the form. Run the trunk check on the same screen to see whether
+Asterisk can reach the carrier and what it reports if the check fails.
 
-Na tela Linha, aponte o número para o agente.
+<a name="6-crie-o-agente"></a>
 
-**Ou atenda por um menu por teclas.** Na mesma tela, em Menus por teclas, crie um menu: o nome, o
-idioma das falas, o anúncio (um WAV, MP3 ou M4A de até 60 segundos, que o navegador converte) e o
-que cada tecla faz: ir para um agente de IA, ir para uma pessoa (transferir para um número) ou
-desligar. Todo menu precisa de ao menos uma tecla que leve a uma pessoa: o painel não salva o menu
-sem ela, e é para lá que a ligação vai quando quem liga não escolhe nada ou quando algo falha. No
-número, troque "Atende: IA" por "Menu por teclas" e escolha o menu; ele só aceita um menu que já
-tenha anúncio. Sem nenhuma tecla para um agente, o menu funciona sem chave de IA. A linha do tempo
-mostra a opção escolhida e o tempo até a escolha; a sequência que a pessoa digitou nunca é gravada,
-só a tecla de uma opção que existe. Ficam de fora, por enquanto: submenu, ramal, horário comercial,
-o menu na ligação pelo WhatsApp e o anúncio gerado a partir de texto.
+### 6. Create an agent
 
-### 8. Ligue
+In **Agents**, set the agent's name and role, instructions, greeting, voice engine, available
+tools, maximum call length, per-call cost limit, and transfer number. The instructions should
+say what the agent handles and when to transfer to a person. Start with one job and transfer
+calls that need something else.
 
-Do seu celular, ligue para o número. Enquanto fala, deixe aberta a tela Chamadas: a ligação
-aparece ao vivo. Ao desligar, abra a linha do tempo e confira as falas, as ferramentas, o custo
-e o resumo.
+<a name="7-ligue-o-número-ao-agente"></a>
 
-## Se a primeira ligação não der certo
+### 7. Route the number to the agent
 
-A checagem de saúde separa os problemas. Ela nunca resume tudo em um "ok": responde, uma a uma,
-se o painel está no ar, se o banco está no ar, se o Asterisk está no ar, se o tronco está
-registrado e se o motor de voz está configurado.
+In **Phone line**, select the agent for the number.
 
-| O que acontece | Onde olhar primeiro |
+For a **keypad menu**, create a menu on the same screen. Set the name and spoken language,
+upload a WAV, MP3, or M4A announcement up to 60 seconds long, and assign keys. The browser
+converts the recording. A key can route to an AI agent, transfer to a person at a phone number,
+or hang up. The panel requires at least one key that transfers to a person, which serves as the
+fallback if the caller makes no selection or an error occurs.
+
+Set the number to use a keypad menu and select a menu with an announcement. A menu with no AI
+agent route works without an AI key. The timeline records the selected option and elapsed time,
+and only records a key when it matches an option. Submenus, extensions, business hours, WhatsApp
+call menus, and announcements generated from text are outside this guide's supported flow.
+
+<a name="8-ligue"></a>
+
+### 8. Place a call
+
+Call the number from your phone. Keep **Calls** open in the panel to see it live. After hanging
+up, open the timeline and check speech, tool use, cost, and the summary.
+
+<a name="se-a-primeira-ligação-não-der-certo"></a>
+
+## Troubleshoot your first call
+
+The health check reports the panel, database, Asterisk, trunk registration, and voice engine
+configuration individually.
+
+| Symptom | First check |
 |---|---|
-| A ligação não completa, ou dá ocupado | O tronco. Use a verificação na tela de linha telefônica. Confira usuário, senha e modo de autenticação com a operadora |
-| A ligação completa e fica muda | Rede. Quase sempre é o áudio (RTP) que não chega: firewall da hospedagem ou diferença entre endereço público e endereço da interface |
-| A ligação é recusada logo no início | O motor de voz. A linha do tempo mostra a recusa com o motivo. Em geral, é chave ausente ou inválida |
-| O agente atende e para de falar no meio | A linha do tempo mostra a falha do motor. Confira a conta e o limite de uso no provedor de IA |
-| O agente fala e não executa o que deveria | As instruções e a lista de ferramentas do agente. A linha do tempo mostra o que ele tentou chamar |
+| The call fails to connect or gets a busy signal | Run the trunk check in **Phone line**. Confirm the username, password, and authentication method with the carrier |
+| The call connects without audio | Check RTP through the hosting firewall and confirm the public and interface addresses |
+| The call is refused immediately | Read the refusal reason in the timeline. Check whether the voice engine key is missing or invalid |
+| The agent stops talking mid-call | Check the engine error in the timeline and the AI provider's account and usage limit |
+| The agent talks but does not take the expected action | Check the agent's instructions and tool list, then see which tools it tried to call in the timeline |
 
-Para instalar ou diagnosticar com ajuda de um assistente de código, abra o repositório nele e
-peça pelo assunto. As skills `deskvoice-instalar` e `deskvoice-operar` carregam o roteiro.
+For help from a coding assistant, open the repository in it and ask about installation or
+troubleshooting. Use `deskvoice-instalar` for installation and `deskvoice-operar` for operations.
 
-## Depois da primeira ligação
+<a name="depois-da-primeira-ligação"></a>
 
-- Entenda a sua conta: [custos](custos.md).
-- **Não ligue o recurso de ligações de saída** antes de ler
-  [conformidade no Brasil](conformidade-brasil.md).
-- Faça um backup e guarde uma cópia fora da VPS.
-- Quer que o agente consulte um sistema seu? Veja
-  [adicionar uma ferramenta](adicionar-uma-ferramenta.md).
+## After your first call
+
+- Estimate ongoing [costs](custos.md).
+- Read the [Brazil compliance guide](conformidade-brasil.md) before enabling outbound calls.
+- Back up the installation and store a copy outside the VPS.
+- To connect an agent to your own system, follow [Adding a tool](adicionar-uma-ferramenta.md).

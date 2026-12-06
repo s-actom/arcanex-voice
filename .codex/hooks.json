@@ -1,5 +1,5 @@
 {
-  "$comment": "O Codex só roda hooks do repositório depois que a pessoa os aprova em /hooks. Este imprime um lembrete de início de sessão, uma vez por dia e só em clone de contribuidor (ver .agents/skills/deskvoice-contribuir/scripts/hooks/session.sh).",
+  "$comment": "Codex runs repository hooks after approval in /hooks. This hook prints a session reminder once a day in contributor checkouts. See .agents/skills/deskvoice-contribuir/scripts/hooks/session.sh.",
   "hooks": {
     "SessionStart": [
       {

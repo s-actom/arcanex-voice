@@ -56,7 +56,7 @@ describe("resetPassword", () => {
   it("recusa senha curta sem tocar na senha atual", async () => {
     const user = await newOwner();
     const before = await passwordHashOf(user.userId);
-    await expect(resetPassword(app, { email: user.email, password: "curta" })).rejects.toThrow(/pelo menos 10 caracteres/);
+    await expect(resetPassword(app, { email: user.email, password: "curta" })).rejects.toThrow(/at least 10 characters/);
     expect(await passwordHashOf(user.userId)).toBe(before);
   });
 

@@ -1,4 +1,4 @@
-// dono: @DeskLabs-OpenSource/maintainers
+// dono: @s-actom
 // motivo: quando um bloco do painel muda de tela, o lugar antigo mostra "mudou para…" por uma versão
 //   só (central de configuração, parte 7, #520). Sem trava, o aviso fica para sempre: ninguém
 //   lembra de tirá-lo, e a revisora pediu que a versão de saída ficasse presa num teste.
@@ -15,7 +15,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, it, expect } from "vitest";
-import { REPO_ROOT, exists, expectClean, fixture, isSource, isTest, listFiles, read } from "./_lib";
+import { REPO_ROOT, expectClean, fixture, isSource, isTest, listFiles, read, readReleaseHistory } from "./_lib";
 
 /** Cada "mudou para…": o título do fragmento que o publicou e as chaves de dicionário que o mostram. */
 const MOVED_NOTICES = [
@@ -45,8 +45,7 @@ function releases(changelog: string): { versions: string[]; titleVersion: Map<st
 }
 
 function check(root: string): string[] {
-  if (!exists(root, "CHANGELOG.md")) return [];
-  const { versions, titleVersion } = releases(read(root, "CHANGELOG.md"));
+  const { versions, titleVersion } = releases(readReleaseHistory(root));
   const newest = versions[0];
   const sources = listFiles(root, "apps/panel/src", (f) => isSource(f) && !isTest(f));
   const violations: string[] = [];

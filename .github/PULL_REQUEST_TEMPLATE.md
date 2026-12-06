@@ -1,42 +1,42 @@
 <!--
-  Abrindo de um FORK? Você está no lugar certo. PR de fork para cá é exatamente como se contribui.
-  Não feche o seu por achar que errou o repositório: nós respondemos em até 3 dias úteis.
+  A pull request from a fork is the expected way to contribute.
+  A maintainer will respond within three business days.
 -->
 
-## O que este PR faz
+## What this PR changes
 
-<!-- 1 a 3 frases, do ponto de vista de quem USA o DeskVoice. Se resolve uma issue: Closes #123 -->
+<!-- Describe the change in one to three sentences from an Arcanex Voice user's perspective. If it resolves an issue, add Closes #123. -->
 
-## Como foi provado
+## Verification
 
-<!-- Comandos que você rodou e o que viu. Ex.: rodapé do `pnpm verify`; "tirei a linha do conserto
-     e o teste X ficou vermelho"; captura da tela. Diga também o que NÃO conseguiu medir. -->
+<!-- Include the commands and what you observed, such as a passing `pnpm verify`, a test that
+     fails without the fix, or a screenshot. Mention anything you could not verify. -->
 
 ---
 
-### Isto é trabalho nosso
+### What maintainers handle
 
-Se algum destes faltar, não é pendência sua. Faça o que der e diga o que ficou.
+Leave any unfinished items below to the maintainers and mention what is pending.
 
-| | |
+| Item | Maintainer action |
 |---|---|
-| **Fragmento em `.changes/`** | É a nota que o dono de uma instalação lê antes de atualizar. Se faltar, nós escrevemos, com o seu crédito. |
-| **Conflito com a `main`** | Nós resolvemos, preservando os seus commits. Deixe "Allow edits by maintainers" ligado. |
-| **Carimbo de migration** | Se colidir com outro PR aberto que você não tinha como ver, quem renomeia somos nós. |
-| **Workflows parados no primeiro PR** | O GitHub segura até um mantenedor liberar. Não é erro seu. |
+| **Release fragment in `.changes/`** | If it is missing, we write the note for installation owners and credit you. |
+| **Conflicts with `main`** | We resolve them and preserve your commits. Keep "Allow edits by maintainers" enabled. |
+| **Migration timestamp** | If it conflicts with another PR you could not see, we rename it. |
+| **Workflows awaiting approval on a first PR** | GitHub holds these workflows until a maintainer approves them. |
 
-### O CI confere
+### CI checks
 
-`pnpm verify` roda o mesmo na sua máquina. O único check exigido é o `ready`.
+Run `pnpm verify` locally. The required check is `ready`.
 
-- [ ] `pnpm verify` verde (lint, tipos, cercas, testes)
-- [ ] `pnpm test:db` verde, se mexi em banco
+- [ ] `pnpm verify` passes (lint, types, fences, and tests)
+- [ ] `pnpm test:db` passes if this changes the database
 
-### O CI não vê
+### Manual checks
 
-- [ ] A mudança tem teste que fica vermelho sem ela
-- [ ] O que acontece aparece na linha do tempo da chamada, e nenhuma falha termina em silêncio ao telefone
-- [ ] Não exige SSH nem variável de ambiente nova para funcionar numa instalação existente
-- [ ] Se quem já instalou precisa fazer algo, está dito acima
+- [ ] A test fails without this change
+- [ ] The call timeline shows what happened, and callers hear a response when something fails
+- [ ] Existing installations can use the change without SSH or a new environment variable
+- [ ] Any action required for existing installations is described above
 
-<sub>Contrato completo: [`AGENTS.md`](../AGENTS.md). Com assistente de código, peça a skill `deskvoice-contribuir`.</sub>
+<sub>See [AGENTS.md](../AGENTS.md) for the full contribution rules. If you use a coding assistant, ask it for the `deskvoice-contribuir` skill.</sub>

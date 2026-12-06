@@ -1,4 +1,6 @@
-const health = {
+import type { HealthDictionary } from "../en/health";
+
+const health: HealthDictionary = {
   title: "Saúde do sistema",
   lead: "Cada peça da instalação e cada ligação entre elas, na ordem de quem procura um defeito: de fora para dentro. Nenhuma linha resume as outras.",
   recheck: "Conferir de novo",
@@ -79,12 +81,12 @@ const health = {
   actions: {
     database_down: "Confira no servidor se o Postgres está de pé e se há disco livre. A checagem de saúde mostra as duas coisas:",
     voice_down: "Confira no servidor o processo de voz. A checagem de saúde diz se o contêiner está parado; os registros dele dizem por quê:",
-    telephony_down: "A causa mais comum é o Asterisk não ter lido a configuração. Rode o instalador de novo no servidor, na pasta do DeskVoice; ele mantém o que já existe:",
-    routines_not_listening: "O processo de rotinas parou ou perdeu a conexão com o banco. Reinicie-o no servidor, na pasta do DeskVoice; se ele cair de novo, os registros dizem por quê:",
+    telephony_down: "A causa mais comum é o Asterisk não ter lido a configuração. Rode o instalador de novo no servidor, na pasta da instalação; ele mantém o que já existe:",
+    routines_not_listening: "O processo de rotinas parou ou perdeu a conexão com o banco. Reinicie-o no servidor, na pasta da instalação; se ele cair de novo, os registros dizem por quê:",
     routines_late: "Costuma se resolver sozinho em instantes, quando muitas tarefas chegam juntas. Se a data acima não mudar, confira os registros das rotinas no servidor:",
     routines_stuck: "O processo está preso numa tarefa. Reinicie as rotinas no servidor; o que estava na fila é retomado:",
     agent_silent: "Sem ele a atualização pela tela espera, e pelo terminal continua funcionando. O motivo fica no servidor, em deploy/agent/agent.log.",
-    agent_never: "É ele que faz a atualização pedida pela tela. Para instalar, rode uma vez no servidor, na pasta do DeskVoice:",
+    agent_never: "É ele que faz a atualização pedida pela tela. Para instalar, rode uma vez no servidor, na pasta da instalação:",
     trunk_none: "Cadastre a linha da operadora em Linha telefônica.",
     trunk_down: "Abra Linha telefônica: cada linha mostra o próprio estado e o motivo.",
     engine_none: "Cadastre a chave de um motor de voz em Configurações → Inteligência artificial. Sem ela só o motor simulado atende.",
@@ -92,7 +94,7 @@ const health = {
     engine_model_unavailable: "Confira no site do provedor se a conta tem acesso a esse modelo (alguns pedem plano pago ou verificação) e teste a chave de novo em Configurações → Inteligência artificial.",
     engine_no_credit: "Adicione crédito, ou aumente o teto de gasto, no site do provedor. Depois teste a chave de novo em Configurações → Inteligência artificial.",
     engine_check_inconclusive: "Teste a chave de novo em Configurações → Inteligência artificial. O resultado do teste diz o que faltou.",
-    engine_region_unavailable: "O provedor não atende o país deste servidor, e trocar a chave não resolve. Use outro motor de voz nos agentes, ou instale o DeskVoice num servidor em país atendido.",
+    engine_region_unavailable: "O provedor não atende o país deste servidor, e trocar a chave não resolve. Use outro motor de voz nos agentes, ou instale o Arcanex Voice num servidor em país atendido.",
     engine_key_problem: "Entre no painel e veja o resultado em Configurações → Inteligência artificial.",
     whatsapp_no_number: "Conecte um número em Configurações → WhatsApp.",
     whatsapp_dropped: "Conecte o número de novo em Configurações → WhatsApp.",
@@ -101,7 +103,7 @@ const health = {
     whatsapp_unavailable: "Rode o atualizador no servidor: ele gera a chave que falta.",
     whatsapp_calls_no_number: "Conecte um número em Linha telefônica, ou remova o serviço se não for usar.",
     whatsapp_calls_no_agent: "Escolha o agente que atende em Linha telefônica.",
-    whatsapp_calls_unconfirmed: "Ligue de outro número para o número conectado. Se tocar só no celular, o WhatsApp não entregou a ligação ao DeskVoice: confira no celular, em Dispositivos conectados, quantos aparelhos estão vinculados ao número.",
+    whatsapp_calls_unconfirmed: "Ligue de outro número para o número conectado. Se tocar só no celular, o WhatsApp não entregou a ligação ao Arcanex Voice: confira no celular, em Dispositivos conectados, quantos aparelhos estão vinculados ao número.",
     whatsapp_calls_dropped: "Conecte o número de novo em Linha telefônica. O WhatsApp desconecta os aparelhos vinculados quando o celular principal fica mais de 14 dias sem uso.",
     whatsapp_calls_service_failed: "O servidor tenta de novo em alguns minutos. O motivo está em Linha telefônica.",
     whatsapp_calls_service_down: "Veja os registros do serviço no servidor:",
@@ -112,6 +114,3 @@ const health = {
 };
 
 export default health;
-export type HealthDictionary = typeof health;
-export type HealthReason = keyof HealthDictionary["reasons"];
-export type HealthAction = keyof HealthDictionary["actions"];

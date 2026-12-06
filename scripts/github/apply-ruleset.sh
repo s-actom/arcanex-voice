@@ -1,44 +1,64 @@
 #!/usr/bin/env bash
-# apply-ruleset.sh: cria (ou atualiza) a proteção da `main` no GitHub.
+# Create or update the default branch ruleset. Run after publishing the repository.
+# The GitHub CLI must be authenticated as a repository administrator.
 #
-# O dono roda UMA vez, depois de publicar o repositório. Precisa do `gh` logado como
-# administrador do repositório.
+#   bash scripts/github/apply-ruleset.sh --dry-run   print the personal-owner JSON without calling GitHub
+#   bash scripts/github/apply-ruleset.sh             apply to s-actom/arcanex-voice
+#   bash scripts/github/apply-ruleset.sh --repo owner/repo
+#   bash scripts/github/apply-ruleset.sh --repo org/repo --organization --dry-run
 #
-#   bash scripts/github/apply-ruleset.sh --dry-run             só imprime o JSON; não fala com o GitHub
-#   bash scripts/github/apply-ruleset.sh                       aplica em DeskLabs-OpenSource/DeskVoice
-#   bash scripts/github/apply-ruleset.sh --repo dono/repo      aplica em outro repositório (um fork de teste)
-#
-# O que a regra impõe na `main`:
-#   - mudança só por PR, com 1 aprovação;
-#   - o check `ready` (agregador do ci.yml) é o ÚNICO exigido: job novo entra no `needs` dele,
-#     e esta regra não muda;
-#   - fila de merge ligada: cada PR é testado sobre a main do momento, um de cada vez. É o que
-#     acaba com "verde no ramo atrasado, vermelho na main";
-#   - sem force-push e sem apagar o ramo.
-#
-# Quem administra a organização pode dar merge no próprio PR sem a aprovação de outra pessoa
-# (`bypass_mode: pull_request`): continua obrigado a abrir PR, e o projeto não para enquanto
-# houver um mantenedor só. Com dois ou mais mantenedores, apague o bloco `bypass_actors`.
+# Both variants require pull requests, an approving review, CODEOWNER review on managed
+# paths, and the ready check. They prohibit force pushes and branch deletion.
+# The personal-owner variant requires branches to be up to date before merging.
+# The organization variant retains the merge queue and the organization administrator's
+# pull-request-only bypass. Select it only for an explicitly named organization-owned repo.
 set -euo pipefail
 
-repo="DeskLabs-OpenSource/DeskVoice"
+repo="s-actom/arcanex-voice"
 dry_run=false
+organization=false
+explicit_repo=false
 name="main"
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --dry-run) dry_run=true ;;
+    --organization) organization=true ;;
     --repo)
-      repo="${2:?--repo pede dono/repositório}"
+      repo="${2:?--repo requires owner/repository}"
+      explicit_repo=true
       shift
       ;;
     *)
-      echo "uso: $0 [--dry-run] [--repo dono/repositório]" >&2
+      echo "Usage: $0 [--dry-run] [--repo owner/repository [--organization]]" >&2
       exit 2
       ;;
   esac
   shift
 done
+
+strict=true
+bypass=""
+merge_queue=""
+if [ "$organization" = true ]; then
+  [ "$explicit_repo" = true ] || { echo "--organization requires an explicit --repo." >&2; exit 2; }
+  strict=false
+  bypass='"bypass_actors": [
+    { "actor_id": 1, "actor_type": "OrganizationAdmin", "bypass_mode": "pull_request" }
+  ],'
+  merge_queue=',{
+      "type": "merge_queue",
+      "parameters": {
+        "merge_method": "SQUASH",
+        "grouping_strategy": "ALLGREEN",
+        "max_entries_to_build": 5,
+        "min_entries_to_merge": 1,
+        "max_entries_to_merge": 5,
+        "min_entries_to_merge_wait_minutes": 1,
+        "check_response_timeout_minutes": 60
+      }
+    }'
+fi
 
 payload="$(cat <<JSON
 {
@@ -46,9 +66,7 @@ payload="$(cat <<JSON
   "target": "branch",
   "enforcement": "active",
   "conditions": { "ref_name": { "include": ["~DEFAULT_BRANCH"], "exclude": [] } },
-  "bypass_actors": [
-    { "actor_id": 1, "actor_type": "OrganizationAdmin", "bypass_mode": "pull_request" }
-  ],
+  ${bypass}
   "rules": [
     { "type": "deletion" },
     { "type": "non_fast_forward" },
@@ -65,22 +83,10 @@ payload="$(cat <<JSON
     {
       "type": "required_status_checks",
       "parameters": {
-        "strict_required_status_checks_policy": false,
+        "strict_required_status_checks_policy": ${strict},
         "required_status_checks": [{ "context": "ready" }]
       }
-    },
-    {
-      "type": "merge_queue",
-      "parameters": {
-        "merge_method": "SQUASH",
-        "grouping_strategy": "ALLGREEN",
-        "max_entries_to_build": 5,
-        "min_entries_to_merge": 1,
-        "max_entries_to_merge": 5,
-        "min_entries_to_merge_wait_minutes": 1,
-        "check_response_timeout_minutes": 60
-      }
-    }
+    }${merge_queue}
   ]
 }
 JSON
@@ -91,13 +97,13 @@ if [ "${dry_run}" = true ]; then
   exit 0
 fi
 
-command -v gh >/dev/null 2>&1 || { echo "este script precisa do gh (https://cli.github.com)" >&2; exit 1; }
+command -v gh >/dev/null 2>&1 || { echo "This script requires the GitHub CLI (https://cli.github.com)." >&2; exit 1; }
 
-# Idempotente: se a regra já existe, atualiza em vez de criar uma segunda.
+# Update the existing ruleset if present.
 existing="$(gh api "repos/${repo}/rulesets" --jq ".[] | select(.name == \"${name}\") | .id" | head -n 1)"
 if [ -n "${existing}" ]; then
-  printf '%s' "${payload}" | gh api --method PUT "repos/${repo}/rulesets/${existing}" --input - --jq '"regra atualizada: \(.name) (id \(.id), \(.enforcement))"'
+  printf '%s' "${payload}" | gh api --method PUT "repos/${repo}/rulesets/${existing}" --input - --jq '"Ruleset updated: \(.name) (id \(.id), \(.enforcement))"'
 else
-  printf '%s' "${payload}" | gh api --method POST "repos/${repo}/rulesets" --input - --jq '"regra criada: \(.name) (id \(.id), \(.enforcement))"'
+  printf '%s' "${payload}" | gh api --method POST "repos/${repo}/rulesets" --input - --jq '"Ruleset created: \(.name) (id \(.id), \(.enforcement))"'
 fi
-echo "Confira em https://github.com/${repo}/settings/rules"
+echo "Review at https://github.com/${repo}/settings/rules"

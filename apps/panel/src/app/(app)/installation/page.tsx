@@ -5,8 +5,9 @@ import { useRouter } from "next/navigation";
 import { useState, type FormEvent, type ReactNode } from "react";
 import en from "../../../i18n/en/installation";
 import es from "../../../i18n/es/installation";
-import { fill } from "../../../i18n/locales";
-import ptBR, { type InstallationDictionary } from "../../../i18n/pt-BR/installation";
+import { LOCALES, fill } from "../../../i18n/locales";
+import ptBR from "../../../i18n/pt-BR/installation";
+import type { InstallationDictionary } from "../../../i18n/en/installation";
 import { useDict, useLocale } from "../../../i18n/provider";
 import { api, useApi } from "../../../ui/api";
 import { ActionStatus } from "../../../ui/errors";
@@ -455,11 +456,10 @@ function DefaultLimitsPanel({
 interface OrganizationDefaults {
   /** `null`: sem padrão, a nova nasce em America/Sao_Paulo, como sempre. */
   timezone: string | null;
-  /** `null`: sem padrão, a nova nasce sem idioma, e o agente novo e o menu novo dela propõem pt-BR. */
+  /** Without an installation override, new organizations start with English. */
   language: OrganizationLanguage | null;
 }
 
-const ORGANIZATION_LANGUAGES: readonly OrganizationLanguage[] = ["pt-BR", "en", "es"];
 
 /**
  * O fuso e o idioma com que uma organização nova nasce (seção 3.5 do desenho do R8, fatia 8a): o fuso
@@ -488,7 +488,7 @@ function DefaultOrganizationForm({ defaults, t, onSaved }: { defaults: Organizat
       <Field label={t.defaultsLanguage} hint={t.defaultsLanguageHint}>
         <Select className="max-w-md" value={language} onChange={(event) => setLanguage(event.target.value as OrganizationLanguage | "")}>
           <option value="">{t.defaultsLanguageNone}</option>
-          {ORGANIZATION_LANGUAGES.map((each) => (
+          {LOCALES.map((each) => (
             <option key={each} value={each}>
               {t.defaultsLanguages[each]}
             </option>

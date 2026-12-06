@@ -1,4 +1,4 @@
-import type { CostsDictionary } from "../pt-BR/costs";
+import type { CostsDictionary } from "../en/costs";
 
 const costs: CostsDictionary = {
   title: "Costos",

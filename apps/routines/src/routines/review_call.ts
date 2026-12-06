@@ -34,23 +34,23 @@ export type ReviewCase = (typeof REVIEW_CASES)[number];
 
 /** A frase de cada caso, no título e nos detalhes. Texto fixo do sistema. */
 export const CASE_PHRASE: Record<ReviewCase, string> = {
-  engine_failed: "o motor de voz caiu ou não estava pronto",
-  transfer_failed: "a transferência para uma pessoa falhou",
-  caller_hung_up_waiting: "a pessoa desligou esperando uma aprovação",
-  whatsapp_not_sent: "a mensagem de WhatsApp não saiu",
-  call_dropped: "a ligação caiu no meio da conversa",
+  engine_failed: "the voice engine dropped or was not ready",
+  transfer_failed: "the transfer to a person failed",
+  caller_hung_up_waiting: "the caller hung up while waiting for approval",
+  whatsapp_not_sent: "the WhatsApp message was not sent",
+  call_dropped: "the call dropped mid-conversation",
 };
 
 /** Os casos que são queda (seção 2 do desenho): só eles seguem o modo do agente. */
 const DROP_CASES: ReadonlySet<ReviewCase> = new Set<ReviewCase>(["engine_failed", "call_dropped"]);
 
-export const reviewTitle = (caller: string, found: ReviewCase): string => `Retornar para ${caller}: ${CASE_PHRASE[found]}`;
+export const reviewTitle = (caller: string, found: ReviewCase): string => `Call back ${caller}: ${CASE_PHRASE[found]}`;
 
 /** A reserva do modo `whatsapp` quando a mensagem para quem ligou falhou na entrega (seção 3.4 do desenho). Texto fixo. */
-export const CALLER_MESSAGE_FAILED_PHRASE = "a mensagem para quem ligou não saiu";
-export const callerMessageFailedTitle = (caller: string): string => `Retornar para ${caller}: ${CALLER_MESSAGE_FAILED_PHRASE}`;
+export const CALLER_MESSAGE_FAILED_PHRASE = "the message to the caller was not sent";
+export const callerMessageFailedTitle = (caller: string): string => `Call back ${caller}: ${CALLER_MESSAGE_FAILED_PHRASE}`;
 export const CALLER_MESSAGE_FAILED_DETAILS =
-  "Aberta pelo supervisor de regras fixas: a ligação caiu, e a mensagem no WhatsApp para quem ligou não saiu. Veja a linha do tempo da ligação.";
+  "Automatically opened because the call dropped and the WhatsApp message to the caller was not sent. Check the call timeline.";
 
 /** Uma mensagem para quem ligou por número a cada 24 horas, na organização (seção 3.3 do desenho). */
 export const CALLER_MESSAGE_EVERY_MS = 24 * 60 * 60 * 1000;
@@ -58,20 +58,20 @@ export const CALLER_MESSAGE_EVERY_MS = 24 * 60 * 60 * 1000;
 const HOUR_MS = 60 * 60 * 1000;
 
 /** A reserva quando a mensagem passou do teto da organização. Texto fixo. */
-export const ORG_LIMIT_PHRASE = "a mensagem para quem ligou passou do teto da organização";
-export const orgLimitTitle = (caller: string): string => `Retornar para ${caller}: ${ORG_LIMIT_PHRASE}`;
+export const ORG_LIMIT_PHRASE = "the message to the caller exceeded the organization’s limit";
+export const orgLimitTitle = (caller: string): string => `Call back ${caller}: ${ORG_LIMIT_PHRASE}`;
 export const ORG_LIMIT_DETAILS =
-  "Aberta pelo supervisor de regras fixas: a ligação caiu, e a mensagem no WhatsApp para quem ligou não saiu porque a organização chegou ao teto de mensagens. Veja a linha do tempo da ligação.";
+  "Automatically opened because the call dropped and the organization’s message limit prevented sending a WhatsApp message. Check the call timeline.";
 /**
  * Os detalhes, também texto fixo. O caso 1 numa ligação que já tinha sido transferida tem frase
  * própria: ali alguém pode ter atendido, mas o sistema não tem como confirmar.
  */
 export const TRANSFERRED_DETAILS =
-  "Aberta pelo supervisor de regras fixas, depois da ligação: o motor de voz caiu ou não estava pronto. A ligação foi transferida, mas não há confirmação de que alguém atendeu. Veja a linha do tempo da ligação.";
+  "Automatically opened because the voice engine dropped or was not ready. The call was transferred, but there is no confirmation that someone answered. Check the call timeline.";
 export const reviewDetails = (found: ReviewCase, transferred = false): string =>
   found === "engine_failed" && transferred
     ? TRANSFERRED_DETAILS
-    : `Aberta pelo supervisor de regras fixas, depois da ligação: ${CASE_PHRASE[found]}, e ninguém ficou com o próximo passo. Veja a linha do tempo da ligação.`;
+    : `Automatically opened because ${CASE_PHRASE[found]} and no one took the next step. Check the call timeline.`;
 
 /** Os motivos de `call_refused` que são falta de motor (o caminho de `connectEngine` em `call-session.ts`). Política não conta. */
 const ENGINE_REFUSALS: ReadonlySet<string> = new Set(["engine_not_configured", "engine_not_responding", "engine_refused"]);

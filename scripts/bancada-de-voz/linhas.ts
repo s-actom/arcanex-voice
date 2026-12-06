@@ -24,7 +24,7 @@ export const TAXA_DA_PONTE = 8000;
 /** `pcm16_16k` é a frase em banda larga. Devolve o áudio que o serviço recebe, na taxa da entrega. */
 export function passarPelaLinha(pcm16_16k: Buffer, linha: Linha, entrega: Entrega): Buffer {
   if (linha === "larga") {
-    if (entrega.taxaHz !== TAXA_LARGA) throw new Error("linha larga pede um serviço que aceite 16 kHz");
+    if (entrega.taxaHz !== TAXA_LARGA) throw new Error("wideband audio requires a service that accepts 16 kHz");
     return pcm16_16k;
   }
   let ponte = resample(pcm16_16k, TAXA_LARGA, TAXA_DA_PONTE);

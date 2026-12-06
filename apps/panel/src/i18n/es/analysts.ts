@@ -1,4 +1,4 @@
-import type { AnalystsDictionary } from "../pt-BR/analysts";
+import type { AnalystsDictionary } from "../en/analysts";
 
 const analysts: AnalystsDictionary = {
   menu: "Analistas",

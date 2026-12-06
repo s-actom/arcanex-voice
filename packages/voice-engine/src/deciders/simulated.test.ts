@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { speechFilterQuestions } from "../speech-filter";
 import simulated, { createSimulatedDecider } from "./simulated";
 
-const input = { state: "Pessoa: alô", questions: speechFilterQuestions("alô", ["Melgaço"]) };
+const input = { state: "Caller: alô", questions: speechFilterQuestions("alô", ["Melgaço"]) };
 
 describe("modelo de decisão simulado", () => {
   it("o padrão responde o neutro, sem custo: fala de quem liga, leitura nenhum", async () => {

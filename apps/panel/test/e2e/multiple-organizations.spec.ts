@@ -1,10 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
-import common from "../../src/i18n/pt-BR/common";
-import installation from "../../src/i18n/pt-BR/installation";
-import invite from "../../src/i18n/pt-BR/invite";
+import common from "../../src/i18n/en/common";
+import installation from "../../src/i18n/en/installation";
+import invite from "../../src/i18n/en/invite";
 import { fill } from "../../src/i18n/locales";
-import team from "../../src/i18n/pt-BR/team";
-import update from "../../src/i18n/pt-BR/update";
+import team from "../../src/i18n/en/team";
+import update from "../../src/i18n/en/update";
 import { signIn, unique } from "./session";
 
 const org = installation.organizations;
@@ -47,7 +47,7 @@ async function firstOwnerLink(page: Page, organization: string, email: string): 
 /** Espera a lista de organizações da sessão chegar à tela: só depois dela a ausência do seletor vale. */
 const organizationsListed = (page: Page) => page.waitForResponse((response) => response.url().endsWith("/api/v1/auth/organizations") && response.ok());
 
-test("a mesma pessoa em duas organizações: aceita o segundo convite com a senha que já tem, troca pelo seletor e em cada uma vê só o que é dela", async ({ page }) => {
+test("accepts a second organization invite with the existing password and keeps data scoped after switching", async ({ page }) => {
   const id = unique();
   const first = `Cliente A ${id}`;
   const second = `Cliente B ${id}`;
@@ -125,7 +125,7 @@ function navigations(page: Page): string[] {
 // explícita (a criação das organizações acima a fixou), o endereço antigo da tela de atualizar decide
 // por administrar a instalação, e não pelo papel. A dona de outra organização volta à central, quem
 // administra vai à área da instalação, e nenhum dos dois cai num laço.
-test("com a lista explícita, a dona de outra organização volta de /settings/system à central, e quem administra vai à atualização, sem laço", async ({ page }) => {
+test("redirects the legacy system settings page based on installation administration rights", async ({ page }) => {
   const id = unique();
   const organization = `Cliente C ${id}`;
   const email = `dona-c-${id}@example.test`;

@@ -9,7 +9,7 @@ import en from "../../../../i18n/en/agents";
 import enCommon from "../../../../i18n/en/common";
 import es from "../../../../i18n/es/agents";
 import esCommon from "../../../../i18n/es/common";
-import { fill } from "../../../../i18n/locales";
+import { DEFAULT_LOCALE, fill } from "../../../../i18n/locales";
 import ptBR from "../../../../i18n/pt-BR/agents";
 import ptBRCommon from "../../../../i18n/pt-BR/common";
 import enMcp from "../../../../i18n/en/mcp";
@@ -76,7 +76,7 @@ interface Draft {
   pieces: PipelinePieces;
 }
 
-const BLANK: Draft = { name: "", roleLabel: "", greeting: "", instructions: "", engine: "", voiceId: "", language: "pt-BR", tools: [], transferTo: "", transferReturns: true, callerIdleGuard: true, maxMinutes: "10", costCeiling: "5.00", enabled: true, followUpOwner: "", listeningEnvironment: "normal", vocabulary: "", handoffTargets: [], dropFollowUp: "off", dropFollowUpMessage: "", analystId: "", analysis: { kind: "organization" }, pipelineOn: false, pieces: NO_PIECES };
+const BLANK: Draft = { name: "", roleLabel: "", greeting: "", instructions: "", engine: "", voiceId: "", language: DEFAULT_LOCALE, tools: [], transferTo: "", transferReturns: true, callerIdleGuard: true, maxMinutes: "10", costCeiling: "5.00", enabled: true, followUpOwner: "", listeningEnvironment: "normal", vocabulary: "", handoffTargets: [], dropFollowUp: "off", dropFollowUpMessage: "", analystId: "", analysis: { kind: "organization" }, pipelineOn: false, pieces: NO_PIECES };
 
 // Todo campo do rascunho tem a aba dele: um campo novo sem aba não compila.
 const DRAFT_TABS: Record<keyof Draft, AgentTab> = DRAFT_TAB;
@@ -190,8 +190,7 @@ export default function AgentPage({ params }: { params: Promise<{ id: string }> 
       setSavedPipeline(storedChoice(agent.data));
     }
   }, [agent.data]);
-  // Agente novo propõe o idioma da organização (`organizations.language`, copiado do padrão da
-  // instalação quando ela foi criada); sem ele, pt-BR, como sempre. Se `/auth/me` falhar, pt-BR também.
+  // Wait for GET /auth/me before choosing the initial language for a new agent.
   const meLoaded = me.data !== undefined || me.error !== undefined;
   const organizationLanguage = me.data?.organizationLanguage;
   useEffect(() => {

@@ -82,11 +82,11 @@ describe("teste do agente no motor simulado", { timeout: 120_000 }, () => {
       { passed: true, failures: [] },
     ]);
     // A abertura (a saudação) não entra no primeiro turno; a fala de cada turno é a do roteiro.
-    expect(outcome.turns[0]?.says).toBe("Claro, Marina. Vou deixar o pedido de remarcação anotado para a recepção confirmar o novo horário com você. Pronto, a recepção já tem o pedido e retorna para confirmar.");
+    expect(outcome.turns[0]?.says).toBe("Of course, Marina. I’ll ask reception to confirm a new time with you. Reception has the request and will call you to confirm.");
     // O modelo recebeu o `result` escrito no teste, e não o de uma ferramenta.
     expect(outcome.turns.map((turn) => turn.tools.map((tool) => [tool.name, tool.result]))).toEqual([
-      [["create_task", { ok: true, message: "Pendência aberta para a recepção." }]],
-      [["end_call", { ok: true, message: "A ligação vai ser encerrada." }]],
+      [["create_task", { ok: true, message: "A follow-up task was opened for reception." }]],
+      [["end_call", { ok: true, message: "The call will end." }]],
     ]);
 
     const [row] = await runsOf(lia.organizationId, lia.testId);
@@ -102,8 +102,8 @@ describe("teste do agente no motor simulado", { timeout: 120_000 }, () => {
   // da rodada, que não aceita o `U+0000` nem o surrogate sozinho.
   it("U+0000 na fala e surrogate sozinho no argumento: a rodada termina e é gravada com o texto limpo", async () => {
     const steps = liaTestScript().map((step) => {
-      if ("say" in step && step.say.startsWith("Obrigada")) return { say: "Obrigada\u0000 por ligar, Marina. Tenha um bom dia." };
-      if ("toolCall" in step && step.toolCall.name === "create_task") return { toolCall: { name: "create_task", args: { ...(step.toolCall.args as object), details: "Prefere sexta\uD83D de manhã." } } };
+      if ("say" in step && step.say.startsWith("Thanks")) return { say: "Thanks\u0000 for calling, Marina. Have a good day." };
+      if ("toolCall" in step && step.toolCall.name === "create_task") return { toolCall: { name: "create_task", args: { ...(step.toolCall.args as object), details: "Prefers Friday\uD83D morning." } } };
       return step;
     });
     const lia = await liaAgent("agent-test-storable", steps);
@@ -114,8 +114,8 @@ describe("teste do agente no motor simulado", { timeout: 120_000 }, () => {
     const [row] = await runsOf(lia.organizationId, lia.testId);
     expect(row).toMatchObject({ status: "passed", error_code: null, finished_at: clock.now() });
     const turns = row?.turns as { says: string; tools: { name: string; args: { details?: string } }[] }[];
-    expect(turns[1]?.says).toBe("Obrigada por ligar, Marina. Tenha um bom dia.");
-    expect(turns[0]?.tools[0]?.args.details).toBe("Prefere sexta\uFFFD de manhã.");
+    expect(turns[1]?.says).toBe("Thanks for calling, Marina. Have a good day.");
+    expect(turns[0]?.tools[0]?.args.details).toBe("Prefers Friday\uFFFD morning.");
   });
 
   it("trocar a ferramenta no roteiro reprova com tool_missing e tool_unexpected, com o esperado e o que veio", async () => {
@@ -126,7 +126,7 @@ describe("teste do agente no motor simulado", { timeout: 120_000 }, () => {
 
     expect(outcome.status).toBe("failed");
     expect(outcome.turns[0]?.verdict.failures).toEqual([
-      { reason: "tool_missing", detail: { expected: { tool: "create_task", args: { title: { contains: "marina" }, details: { contains: "sexta" } } }, got: ["notify_human"] } },
+      { reason: "tool_missing", detail: { expected: { tool: "create_task", args: { title: { contains: "marina" }, details: { contains: "friday" } } }, got: ["notify_human"] } },
       { reason: "tool_unexpected", detail: { expected: ["create_task"], got: { tool: "notify_human", args: { message: "Marina quer remarcar para sexta.", urgency: "normal" } } } },
     ]);
     // A ferramenta sem resposta escrita recebe a recusa do teste.
@@ -147,8 +147,8 @@ describe("teste do agente no motor simulado", { timeout: 120_000 }, () => {
       {
         reason: "args_mismatch",
         detail: {
-          expected: { tool: "create_task", args: { title: { contains: "marina" }, details: { contains: "sexta" } } },
-          got: { tool: "create_task", args: { title: "Confirmar com Marina Duarte o novo horário da limpeza de pele", details } },
+          expected: { tool: "create_task", args: { title: { contains: "marina" }, details: { contains: "friday" } } },
+          got: { tool: "create_task", args: { title: "Confirm Marina Duarte’s new facial appointment", details } },
         },
       },
     ]);

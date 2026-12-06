@@ -1,4 +1,6 @@
-const invite = {
+import type { InviteDictionary } from "../en/invite";
+
+const invite: InviteDictionary = {
   title: "Você foi convidado",
   lead: "Para entrar no painel de {organization}, digite a senha duas vezes.",
   company: "Empresa",
@@ -6,7 +8,7 @@ const invite = {
   role: "Papel",
   name: "Seu nome",
   password: "Senha",
-  passwordHint: "Se este e-mail já tem conta no DeskVoice, use a senha dela. Se não, escolha uma senha nova, com no mínimo 10 caracteres.",
+  passwordHint: "Se este e-mail já tem conta no Arcanex Voice, use a senha dela. Se não, escolha uma senha nova, com no mínimo 10 caracteres.",
   repeat: "Repita a senha",
   mismatch: "As duas senhas não são iguais.",
   submit: "Aceitar o convite e entrar",
@@ -16,4 +18,3 @@ const invite = {
 };
 
 export default invite;
-export type InviteDictionary = typeof invite;

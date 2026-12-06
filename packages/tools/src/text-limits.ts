@@ -31,5 +31,5 @@ export const TOOL_CALLED_ARGS_MAX = 16000;
 
 /** A recusa que o modelo ouve (dentro de "Argumentos inválidos para …" do `runTool`). */
 export function tooLong(max: number): string {
-  return `texto longo demais, o máximo é ${max} caracteres. Nada foi feito nem cortado: resuma e chame de novo`;
+  return `text is too long. The maximum is ${max} characters. Nothing was done or truncated. Summarize and try again`;
 }

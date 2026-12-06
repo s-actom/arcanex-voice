@@ -1,6 +1,4 @@
-import type { SettingsDictionary } from "../pt-BR/settings";
-
-const settings: SettingsDictionary = {
+const settings = {
   title: "Settings",
   lead: "Keys and connections the agents use. What is secret stays encrypted on your server and is never shown on screen again.",
   /** The Settings hub at `/settings` (part 3 of the settings hub design). */
@@ -75,7 +73,7 @@ const settings: SettingsDictionary = {
     rate_limited: "the provider asked to wait (the account's request limit). Test again in a few minutes.",
     unreachable: "the provider did not answer within 10 seconds, or is down. Check that the server can reach the internet and test again.",
     provider_error: "the provider answered with an error on its side. It usually clears up on its own: try again in a few minutes.",
-    unexpected_response: "the provider answered something DeskVoice does not recognize. Test again; if it keeps happening, open an issue in the repository.",
+    unexpected_response: "the provider answered something Arcanex Voice does not recognize. Test again; if it keeps happening, open an issue in the repository.",
     not_needed: "this engine needs no key.",
   },
   defaultEngine: "Default engine",
@@ -149,7 +147,7 @@ const settings: SettingsDictionary = {
   crmChannelGone: "{name} (no longer in the CRM)",
   crmChannelSave: "Save channel",
   crmNoteTitle: "Call summary in the CRM",
-  crmNoteLead: "After each call with a summary, DeskVoice saves the summary as an internal note in the CRM conversation with the person on the other end of the line: whoever called or, on a call the agent made, whoever received it. A number the CRM does not know yet becomes a new contact there. It sends the direction, the time, the duration and the summary. The transcript and the recording do not leave. The note goes to the conversation of the channel chosen above: with no channel in the CRM, it has nowhere to go, and the call timeline says so.",
+  crmNoteLead: "After each call with a summary, Arcanex Voice saves the summary as an internal note in the CRM conversation with the person on the other end of the line: whoever called or, on a call the agent made, whoever received it. A number the CRM does not know yet becomes a new contact there. It sends the direction, the time, the duration and the summary. The transcript and the recording do not leave. The note goes to the conversation of the channel chosen above: with no channel in the CRM, it has nowhere to go, and the call timeline says so.",
   crmNoteSwitch: "Send the call summary to the CRM",
   crmNotePrivacy: "The summary may include what the person said, such as name, address and phone number. It stays in the CRM and is not erased there when someone asks to erase their data here.",
   trustCallerTitle: "Send straight to the caller",
@@ -174,9 +172,9 @@ const settings: SettingsDictionary = {
   saveHooks: "Save webhooks",
   hooksEmpty: "No webhook registered.",
   recordingTitle: "Recording notice",
-  recordingLead: "The agent says this notice at the start of every call. When blank, the default text is used: \"Esta ligação é atendida por uma assistente virtual e a conversa fica registrada.\"",
+  recordingLead: "The agent says this notice at the start of each call. If you leave it blank, Arcanex Voice uses the default notice in the agent's language.",
   recordingText: "Notice text",
-  recordingExample: "Esta ligação é atendida por uma assistente virtual e a conversa fica registrada.",
+  recordingExample: "A virtual assistant is handling this call, and a record of the conversation is kept.",
   saveRecording: "Save notice",
   contactTitle: "My contact",
   contactLead: "Where notices and approval requests go when you do not have the panel open. Each person on the team registers their own.",
@@ -219,3 +217,4 @@ const settings: SettingsDictionary = {
 };
 
 export default settings;
+export type SettingsDictionary = typeof settings;

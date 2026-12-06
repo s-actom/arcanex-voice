@@ -1,4 +1,4 @@
-import type { WhatsAppDictionary } from "../pt-BR/whatsapp";
+import type { WhatsAppDictionary } from "../en/whatsapp";
 
 const whatsapp: WhatsAppDictionary = {
   title: "WhatsApp",
@@ -6,7 +6,7 @@ const whatsapp: WhatsAppDictionary = {
   unavailable: "Este servidor todavía no tiene la clave del servicio de WhatsApp. Esto ocurre cuando la actualización la hizo un actualizador antiguo. Ejecuta en el servidor, una vez:",
   serviceAbsent: "El servicio de WhatsApp no está instalado en este servidor.",
   serviceCost:
-    "Es una pieza aparte, que solo se descarga y se enciende si lo pides. Cuesta cerca de 323 MiB de memoria sin ningún número conectado y 3,2 GB en disco, medidos en la versión 0.3.0 el 12/11/2026, en una VPS de 8 GB. Con un número conectado el uso de memoria aún no se midió; el techo es de 1280 MB. DeskVoice entero, sin él y en reposo, usa cerca de 380 MiB en la misma medición.",
+    "Es una pieza aparte, que solo se descarga y se enciende si lo pides. Cuesta cerca de 323 MiB de memoria sin ningún número conectado y 3,2 GB en disco, medidos en la versión 0.3.0 el 12/11/2026, en una VPS de 8 GB. Con un número conectado el uso de memoria aún no se midió; el techo es de 1280 MB. Arcanex Voice entero, sin él y en reposo, usa cerca de 380 MiB en la misma medición.",
   installService: "Instalar el servicio de WhatsApp",
   servicePreparing: "Preparando el servicio: el servidor está descargando WhatsApp. Tarda unos minutos, y esta pantalla lo acompaña.",
   serviceFailed: {
@@ -17,7 +17,7 @@ const whatsapp: WhatsAppDictionary = {
     unknown: "El servidor no pudo instalar el servicio de WhatsApp.",
   },
   noDisk: "El servidor no tiene espacio en disco para el servicio de WhatsApp: hay {free} GB libres y pide {needed} GB. Faltan cerca de {missing} GB. No se descargó nada. Libera espacio (copias antiguas en backups/, por ejemplo) o amplía el disco.",
-  lowMemory: "Cuando se instaló el servicio, el servidor tenía menos memoria disponible que su techo (1280 MB). Está en marcha, pero con un número conectado puede faltar memoria para el resto de DeskVoice. Vigila el servidor, o quita el servicio.",
+  lowMemory: "Cuando se instaló el servicio, el servidor tenía menos memoria disponible que su techo (1280 MB). Está en marcha, pero con un número conectado puede faltar memoria para el resto de Arcanex Voice. Vigila el servidor, o quita el servicio.",
   imageKept: "El servicio se quitó y la memoria se liberó, pero sus archivos (cerca de 3,2 GB) no salieron del disco, porque otra cosa en este servidor los usa. El servidor lo intenta de nuevo solo cada minuto. Para intentarlo ahora, ejecuta en el servidor:",
   serviceRetry: "El servidor lo intenta de nuevo solo en unos 10 minutos. El registro de lo que pasó queda en el servidor, en deploy/agent/agent.log.",
   serviceRemoving: "Quitando el servicio de WhatsApp del servidor. Tarda hasta un minuto.",
@@ -28,7 +28,7 @@ const whatsapp: WhatsAppDictionary = {
   agentNever: "El agente de este servidor, que es quien instala y quita el servicio, todavía no habló con el panel. Sin él, el pedido queda esperando. Para ejecutarlo ahora, ejecuta en el servidor:",
   agentSilent: "El agente de este servidor, que es quien instala y quita el servicio, no está respondiendo. El pedido queda esperando hasta que vuelva. Para ejecutarlo ahora, ejecuta en el servidor:",
   testUnverified: "Mensaje de prueba enviado a {to}, pero el servicio de WhatsApp no confirmó la dirección de este número antes del envío. Revisa en el celular si llegó.",
-  testMessage: "Mensaje de prueba de DeskVoice. El WhatsApp de esta central está conectado, y los avisos llegan por aquí.",
+  testMessage: "Mensaje de prueba de Arcanex Voice. El WhatsApp de esta central está conectado, y los avisos llegan por aquí.",
   riskTitle: "Antes de conectar",
   risk: "Esta conexión usa un cliente no oficial de WhatsApp, y no la API oficial de Meta. WhatsApp puede restringir o bloquear el número, sin aviso. Usa un número dedicado a esto, nunca el personal ni el principal de la empresa.",
   riskStrangers:

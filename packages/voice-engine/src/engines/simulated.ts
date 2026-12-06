@@ -1,3 +1,4 @@
+import { spokenLanguageOf, type SpokenLanguage } from "@deskvoice/core";
 import { z } from "zod";
 import { SessionEmitter } from "../emitter";
 import { UNKNOWN_OUTCOME } from "../outcome";
@@ -61,14 +62,21 @@ export function setSimulatedScript(script: SimulatedScript | undefined): void {
   globalScript = script === undefined ? undefined : scriptSchema.parse(script);
 }
 
+const DEMO_SPEECH: Record<SpokenLanguage, { caller: string; agent: string }> = {
+  "pt-BR": { caller: "(fala de quem ligou)", agent: "Este é o motor simulado do Arcanex Voice. Cadastre uma chave de IA para falar com um agente de verdade." },
+  en: { caller: "(caller speech)", agent: "This is the Arcanex Voice simulator. Add an AI provider key to speak with a live agent." },
+  es: { caller: "(habla de la persona que llama)", agent: "Este es el simulador de Arcanex Voice. Añada una clave de un proveedor de IA para hablar con un agente activo." },
+};
+
 function resolveScript(config: VoiceSessionConfig): SimulatedScript {
   let script: SimulatedScript;
   if (config.instructions.startsWith(SIMULATED_PREFIX)) {
     script = scriptSchema.parse(JSON.parse(config.instructions.slice(SIMULATED_PREFIX.length)));
   } else {
+    const speech = DEMO_SPEECH[spokenLanguageOf(config.language)];
     script = globalScript ?? [
-      { expectUserAudio: 1000, text: "(fala de quem ligou)" },
-      { say: "Este é o motor simulado do DeskVoice. Cadastre uma chave de IA para falar com um agente de verdade." },
+      { expectUserAudio: 1000, text: speech.caller },
+      { say: speech.agent },
       { end: true },
     ];
   }
@@ -145,7 +153,7 @@ export class SimulatedSession implements VoiceSession {
   sendToolResult(id: string, _result: unknown): void {
     if (this.finished) return;
     if (this.waiting?.kind !== "tool" || this.waiting.id !== id) {
-      this.emitter.emit("error", new Error(`simulated: resultado para uma chamada de ferramenta que não está pendente: ${id}`));
+      this.emitter.emit("error", new Error(`simulated: result for a tool call that is not pending: ${id}`));
       return;
     }
     this.resume(() => undefined);
@@ -247,14 +255,14 @@ export function createSimulatedEngine(options: { schedule?: Schedule } = {}): Vo
   const schedule = options.schedule ?? ((task) => void setImmediate(task));
   return {
     id: "simulated",
-    label: "Simulado (sem chave)",
+    label: "Simulated (no key required)",
     provider: "none",
     // Roda neste processo: não chama provedor, então o áudio não sai da instalação.
     processingLocation: { kind: "this-server" },
     keyless: true,
     // Roda o teste do agente: a fala de quem liga chega em texto, e o roteiro responde.
     textMode: true,
-    pricing: { centsPerMinute: 0, checkedOn: "2026-11-10", source: "motor simulado: não chama provedor, não tem custo" },
+    pricing: { centsPerMinute: 0, checkedOn: "2026-11-10", source: "simulated engine: no provider calls or charges" },
     async connect(config) {
       return new SimulatedSession(resolveScript(config), schedule, config.mode === "text");
     },

@@ -31,7 +31,7 @@ describe("send_dtmf", () => {
     const result = await runTool(sendDtmf, { digits: "2" }, ctx);
 
     expect(result).toMatchObject({ ok: false });
-    expect((result as { message?: string }).message).toContain("não tem como apertar teclas");
+    expect((result as { message?: string }).message).toContain("has no telephone connection that can send keypad tones");
     expect((await eventsOf(app, ctx.callId)).filter((event) => event.kind === "dtmf_sent")).toEqual([]);
   });
 

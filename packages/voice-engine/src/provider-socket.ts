@@ -47,7 +47,7 @@ export function openProviderSocket(options: ProviderSocketOptions): Promise<Prov
       if (opened) return;
       timedOut = true;
       ws.terminate();
-      reject(new EngineTimeoutError(`${label}: o provedor não respondeu em ${timeoutMs / 1000} s ao abrir a conexão`));
+      reject(new EngineTimeoutError(`${label}: the provider did not respond within ${timeoutMs / 1000} s when opening the connection`));
     }, timeoutMs);
     let lastError: Error | undefined;
     let markClosed: () => void = () => undefined;
@@ -88,9 +88,9 @@ export function openProviderSocket(options: ProviderSocketOptions): Promise<Prov
       markClosed();
       cancelTimeout();
       if (timedOut) return;
-      const detail = [lastError?.message, `código ${code}`, reason.toString()].filter(Boolean).join("; ");
+      const detail = [lastError?.message, `code ${code}`, reason.toString()].filter(Boolean).join("; ");
       if (!opened) {
-        reject(new Error(`${label}: não foi possível conectar (${detail})`));
+        reject(new Error(`${label}: could not connect (${detail})`));
         return;
       }
       options.onClosed?.(detail);
@@ -98,7 +98,7 @@ export function openProviderSocket(options: ProviderSocketOptions): Promise<Prov
         emitter.emit("closed", "client");
         return;
       }
-      emitter.emit("error", new Error(`${label}: a conexão caiu (${detail})`));
+      emitter.emit("error", new Error(`${label}: the connection dropped (${detail})`));
       emitter.emit("closed", "socket_closed");
     });
   });
@@ -116,7 +116,7 @@ export async function awaitSessionReady(
   const timeoutMs = options.timeout.readyTimeoutMs ?? READY_TIMEOUT_MS;
   let cancel: () => void = () => undefined;
   const expired = new Promise<never>((_, reject) => {
-    cancel = timer(options.timeout, () => reject(new EngineTimeoutError(`${options.label}: o provedor não confirmou a sessão em ${timeoutMs / 1000} s`)), timeoutMs);
+    cancel = timer(options.timeout, () => reject(new EngineTimeoutError(`${options.label}: the provider did not confirm the session within ${timeoutMs / 1000} s`)), timeoutMs);
   });
   try {
     await Promise.race([ready, expired]);

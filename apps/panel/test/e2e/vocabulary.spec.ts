@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
-import agents from "../../src/i18n/pt-BR/agents";
-import common from "../../src/i18n/pt-BR/common";
+import agents from "../../src/i18n/en/agents";
+import common from "../../src/i18n/en/common";
+import { fill } from "../../src/i18n/locales";
 import { signIn, unique } from "./session";
 
 const createAgent = async (page: Page): Promise<string> => {
@@ -12,7 +13,7 @@ const createAgent = async (page: Page): Promise<string> => {
 const stored = async (page: Page, agentId: string): Promise<string[]> =>
   ((await (await page.request.get(`/api/v1/agents/${agentId}`)).json()) as { data: { vocabulary: string[] } }).data.vocabulary;
 
-test("vocabulário: o termo escrito na tela é salvo e volta depois de recarregar", async ({ page }) => {
+test("saves vocabulary terms and restores them on reload", async ({ page }) => {
   await signIn(page);
   const agentId = await createAgent(page);
   await page.goto(`/agents/${agentId}`);
@@ -21,18 +22,18 @@ test("vocabulário: o termo escrito na tela é salvo e volta depois de recarrega
   await expect(page.getByText(agents.vocabularyLead)).toBeVisible();
   const field = page.getByLabel(agents.vocabularyField);
   await expect(field).toHaveValue("");
-  await expect(page.getByText("0 de 50")).toBeVisible();
+  await expect(page.getByText("0 of 50")).toBeVisible();
 
-  await field.fill("Melgaço\n  DeskVoice \n");
-  await expect(page.getByText("2 de 50")).toBeVisible();
+  await field.fill("Melgaço\n  Arcanex Voice \n");
+  await expect(page.getByText("2 of 50")).toBeVisible();
   const patch = page.waitForRequest((request) => request.method() === "PATCH" && /\/api\/v1\/agents\/[^/]+$/.test(request.url()));
   await page.getByRole("button", { name: common.actions.save, exact: true }).click();
   await expect(page.getByRole("status").filter({ hasText: common.actions.saved })).toHaveText(common.actions.saved);
-  expect(((await patch).postDataJSON() as { vocabulary: string[] }).vocabulary).toEqual(["Melgaço", "DeskVoice"]);
+  expect(((await patch).postDataJSON() as { vocabulary: string[] }).vocabulary).toEqual(["Melgaço", "Arcanex Voice"]);
 
   await page.reload();
-  await expect(page.getByLabel(agents.vocabularyField)).toHaveValue("Melgaço\nDeskVoice");
-  expect(await stored(page, agentId)).toEqual(["Melgaço", "DeskVoice"]);
+  await expect(page.getByLabel(agents.vocabularyField)).toHaveValue("Melgaço\nArcanex Voice");
+  expect(await stored(page, agentId)).toEqual(["Melgaço", "Arcanex Voice"]);
 
   // Apagar tudo volta para a lista vazia, igual a quem nunca preencheu.
   await page.getByLabel(agents.vocabularyField).fill("");
@@ -41,7 +42,7 @@ test("vocabulário: o termo escrito na tela é salvo e volta depois de recarrega
   expect(await stored(page, agentId)).toEqual([]);
 });
 
-test("vocabulário: termo inválido mostra o erro ao lado do campo e não salva", async ({ page }) => {
+test("shows errors for invalid vocabulary and does not save it", async ({ page }) => {
   await signIn(page);
   const agentId = await createAgent(page);
   await page.goto(`/agents/${agentId}`);
@@ -54,13 +55,13 @@ test("vocabulário: termo inválido mostra o erro ao lado do campo e não salva"
   });
 
   await field.fill("Melgaço\nmelgaço");
-  const repeated = 'A linha 2 repete "melgaço". Maiúscula e minúscula contam como o mesmo termo.';
+  const repeated = fill(agents.vocabularyRepeated, { line: 2, term: "melgaço" });
   await expect(page.getByRole("alert").filter({ hasText: repeated })).toBeVisible();
   await page.getByRole("button", { name: common.actions.save, exact: true }).click();
   await expect(field).toBeFocused();
 
   await field.fill("<b>Melgaço</b>");
-  await expect(page.getByRole("alert").filter({ hasText: "A linha 1 tem < ou >" })).toBeVisible();
+  await expect(page.getByRole("alert").filter({ hasText: fill(agents.vocabularyForbidden, { line: 1 }) })).toBeVisible();
   await page.getByRole("button", { name: common.actions.save, exact: true }).click();
   await expect(field).toBeFocused();
 

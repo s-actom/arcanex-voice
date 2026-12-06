@@ -1,4 +1,6 @@
-const installation = {
+import type { InstallationDictionary } from "../en/installation";
+
+const installation: InstallationDictionary = {
   /** O link no bloco da conta, só para quem administra a instalação. */
   menu: "Administrar a instalação",
   title: "Administração da instalação",
@@ -73,8 +75,8 @@ const installation = {
     defaultsTimezone: "Fuso",
     defaultsTimezoneHint: "Nome IANA, como America/Sao_Paulo. É o fuso da janela de ligações e do mês de custo da organização nova, e ela pode trocar depois. Vazio: America/Sao_Paulo, como sempre.",
     defaultsLanguage: "Idioma",
-    defaultsLanguageHint: "O idioma que o agente novo e o menu novo da organização propõem. Não muda a língua da tela, que é de cada navegador. Sem padrão: português, como sempre.",
-    defaultsLanguageNone: "Sem padrão (português)",
+    defaultsLanguageHint: "Novos agentes e menus telefônicos usam o idioma da organização. O idioma do painel é uma preferência do navegador. Sem um padrão da instalação, as organizações começam em inglês.",
+    defaultsLanguageNone: "Sem padrão (inglês)",
     defaultsLanguages: { "pt-BR": "Português (Brasil)", en: "Inglês", es: "Espanhol" },
     defaultsSaved: "Padrões para organizações novas salvos. A mudança está na Auditoria.",
     bornWith: "Ela nasce com: {limits}.",
@@ -200,4 +202,3 @@ const installation = {
 };
 
 export default installation;
-export type InstallationDictionary = typeof installation;

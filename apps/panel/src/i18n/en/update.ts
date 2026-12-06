@@ -1,6 +1,4 @@
-import type { UpdateDictionary } from "../pt-BR/update";
-
-const update: UpdateDictionary = {
+const update = {
   title: "Version and update",
   lead: "The version this server is running and what changes in the next one. The update makes a backup first and goes back to the previous version by itself if the new one does not respond.",
   running: "Running on this server",
@@ -16,12 +14,12 @@ const update: UpdateDictionary = {
   attention: "Requires attention",
   agentOk: "The update agent on the server last responded on {when}.",
   agentSilent: "The update agent has not responded since {when}. A request made now waits for it and expires in 15 minutes. On the server, the reason is recorded in deploy/agent/agent.log.",
-  agentNever: "The update agent has not talked to the panel yet: it is not installed on this server, or it was just installed. It is the agent that runs the update requested here. To install it, run once on the server, in the DeskVoice folder:",
+  agentNever: "The update agent has not talked to the panel yet: it is not installed on this server, or it was just installed. It is the agent that runs the update requested here. To install it, run once on the server, in the installation folder:",
   agentFailure: "Last communication failure the agent recorded, on {when}: {detail}",
   agentMismatch: "The agent announced version {agent}, and the panel is running {running}. If an update has just finished, this settles in a minute.",
-  unsupported: "This server runs version \"{version}\", which is not a published version: the images were built on it, or it is a test version. Updating from the panel only replaces one published version with another. To update, run on the server, in the DeskVoice folder:",
+  unsupported: "This server runs version \"{version}\", which is not a published version: the images were built on it, or it is a test version. Updating from the panel only replaces one published version with another. To update, run on the server, in the installation folder:",
   start: "Update to {to}",
-  confirm: "Update DeskVoice from version {from} to {to}? The server backs up the database before touching anything. The system is offline for a few minutes, and calls in progress drop. If the new version does not respond, the server goes back to {from} by itself.",
+  confirm: "Update Arcanex Voice from version {from} to {to}? The server backs up the database before touching anything. The system is offline for a few minutes, and calls in progress drop. If the new version does not respond, the server goes back to {from} by itself.",
   password: "Your password",
   passwordHint: "We ask for the password again because this action takes the system offline.",
   confirmYes: "Update from {from} to {to}",
@@ -37,7 +35,8 @@ const update: UpdateDictionary = {
     superseded: "The request was not carried out ({when}): a newer version came out after it was made, and the confirmation was only for {to}. Nothing was changed. Read the notes of the new version and ask again.",
   },
   detail: "Updater output",
-  outputKept: "The full output of this update was kept on the server, in this file of the DeskVoice folder:",
+  outputKept: "The full output of this update was kept on the server, in this file of the installation folder:",
 };
 
 export default update;
+export type UpdateDictionary = typeof update;

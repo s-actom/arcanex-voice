@@ -1,6 +1,6 @@
-// dono: @DeskLabs-OpenSource/maintainers
-// motivo: o texto do fragmento vira a nota que o dono da VPS lê antes de atualizar. No Deskcomm
-//   fragmento malformado só era descoberto na hora de cortar a versão, com o autor já longe.
+// dono: @s-actom
+// motivo: Validate operator-facing release notes before the release is cut, while contributors
+//   still have the context to fix malformed fragments.
 // revisar em: 2027-05-10
 import { describe, it, expect } from "vitest";
 import { parseFragment } from "../scripts/release/fragment";
@@ -10,7 +10,7 @@ function check(root: string): string[] {
   const violations: string[] = [];
   for (const file of listFiles(root, ".changes", (f) => f !== ".changes/README.md")) {
     try {
-      if (!file.endsWith(".md")) throw new Error("só fragmentos `.md` moram em .changes/");
+      if (!file.endsWith(".md")) throw new Error(".changes/ accepts Markdown fragments");
       parseFragment(file, read(root, file));
     } catch (error) {
       violations.push(`${file}: ${error instanceof Error ? error.message : String(error)}`);
@@ -20,14 +20,14 @@ function check(root: string): string[] {
 }
 
 describe("release-fragments-are-valid", () => {
-  it("todo fragmento em .changes/ é válido", () => {
-    expectClean(check(REPO_ROOT), "O formato está em `.changes/README.md`; `pnpm release:check` mostra o mesmo erro e a versão que sairia.");
+  it("validates every fragment in .changes/", () => {
+    expectClean(check(REPO_ROOT), "See `.changes/README.md` for the format. Run `pnpm release:check` to validate fragments and preview the next version.");
   });
 
-  it("reprova impacto desconhecido e ação do operador sem instrução", () => {
+  it("rejects unknown impacts and operator actions without instructions", () => {
     expect(check(fixture("release-fragments-are-valid"))).toEqual([
-      ".changes/action-without-block.md: `impact: operator_action` sem bloco `## Requer atenção`: o operador precisa saber o que fazer",
-      ".changes/unknown-impact.md: `impact` é `minor`; use nothing_changes, new_capability ou operator_action",
+      ".changes/action-without-block.md: `impact: operator_action` requires an `## Action required` section with instructions for the operator",
+      ".changes/unknown-impact.md: `impact` is `minor`. Use nothing_changes, new_capability or operator_action.",
     ]);
   });
 });

@@ -15,7 +15,7 @@ const offline = (): Response => {
 const release = (version: string, body = "### Adicionado\n\n- **Novidade** Texto.") => ({ tag_name: `v${version}`, draft: false, prerelease: false, body, published_at: "2026-02-01T00:00:00Z", html_url: `https://example.test/${version}` });
 const publish = (...list: unknown[]): void => {
   clearReleaseCache();
-  panel.voice.respond = (url) => (url.startsWith("https://api.github.com/repos/DeskLabs-OpenSource/DeskVoice/releases") ? Response.json(list) : offline());
+  panel.voice.respond = (url) => (url.startsWith("https://api.github.com/repos/s-actom/arcanex-voice/releases") ? Response.json(list) : offline());
 };
 beforeEach(async () => {
   loginLimiter.clear();
@@ -210,8 +210,8 @@ describe("one request at a time, and every request ends", () => {
     expect((await state(owner.cookie)).request).toMatchObject({ status: "succeeded", toVersion: "0.2.0", detail: "Atualizado para 0.2.0", outputKept: true, finishedAt: panel.clock.at.toISOString() });
     const bodies = (await notices(org)).map((notice) => notice.body);
     expect(bodies).toHaveLength(2);
-    expect(bodies[0]).toContain("começou");
-    expect(bodies[1]).toContain("versão 0.2.0");
+    expect(bodies[0]).toContain("has started");
+    expect(bodies[1]).toContain("version 0.2.0");
 
     await speak({ version: "0.2.0", target: "0.3.0" });
     publish(release("0.3.0"), release("0.2.0"));
@@ -229,7 +229,7 @@ describe("one request at a time, and every request ends", () => {
     expect((await state(owner.cookie)).request?.status).toBe("requested");
     later(2);
     expect((await state(owner.cookie)).request).toMatchObject({ status: "expired", acceptedAt: null, finishedAt: panel.clock.at.toISOString() });
-    expect((await notices(org)).map((notice) => notice.body)).toEqual([expect.stringContaining("venceu")]);
+    expect((await notices(org)).map((notice) => notice.body)).toEqual([expect.stringContaining("expired")]);
     // O agente que voltar depois não executa um pedido vencido.
     expect((await speak()).data).toEqual({ update: false, whatsapp: false, whatsappCalls: false });
     expect((await ask(owner.cookie)).status).toBe(200);
@@ -281,10 +281,10 @@ describe("the update notice says who can follow it", () => {
     await speak({ version: "0.2.0", target: "0.4.0" });
     const rows = await subjects(org);
     expect(rows.map((row) => row.body)).toEqual([
-      expect.stringContaining("começou"),
-      expect.stringContaining("não foi aplicada"),
-      expect.stringContaining("venceu"),
-      expect.stringContaining("versão mais nova"),
+      expect.stringContaining("has started"),
+      expect.stringContaining("did not go through"),
+      expect.stringContaining("expired"),
+      expect.stringContaining("newer release"),
     ]);
     expect(rows.map((row) => row.subject)).toEqual(Array(4).fill("installation_update"));
     const shown = (await call(listNotifications, { cookie: owner.cookie })).data as Array<{ body: string; subject: string | null }>;
@@ -302,13 +302,13 @@ describe("the update notice says who can follow it", () => {
     expect(rows.every((row) => row.body.includes("WhatsApp") && row.subject === null)).toBe(true);
   });
 
-  it("never sends the reader to Administrar a instalação without saying who goes there, in any update text", () => {
+  it("never sends the reader to Administer the installation without saying who goes there, in any update text", () => {
     const bodies = [STARTED, ...Object.values(FINISHED).map((text) => text("0.2.0"))];
     // STARTED e os seis desfechos de FINISHED; um texto novo entra na conta sozinho.
     expect(bodies.length).toBeGreaterThanOrEqual(7);
-    const pointing = bodies.flatMap((body) => body.split(/(?<=\.)\s+/)).filter((sentence) => sentence.includes("Administrar a instalação"));
+    const pointing = bodies.flatMap((body) => body.split(/(?<=\.)\s+/)).filter((sentence) => sentence.includes("Administer the installation"));
     expect(pointing.length).toBeGreaterThanOrEqual(5);
-    for (const sentence of pointing) expect(sentence).toContain("Quem administra a instalação");
+    for (const sentence of pointing) expect(sentence).toContain("Installation administrators");
   });
 });
 
@@ -358,7 +358,7 @@ describe("nobody is updated to a version they did not confirm", () => {
     const answer = await speak({ version: "0.1.0", target: "0.3.0" });
     expect(answer.data).toEqual({ update: false, whatsapp: false, whatsappCalls: false });
     expect((await state(owner.cookie)).request).toMatchObject({ status: "superseded", targetVersion: "0.2.0", acceptedAt: null, finishedAt: panel.clock.at.toISOString() });
-    expect((await notices(org)).map((notice) => notice.body)).toEqual([expect.stringContaining("versão mais nova")]);
+    expect((await notices(org)).map((notice) => notice.body)).toEqual([expect.stringContaining("newer release")]);
     // Nada ficou aberto: o agente segue ouvindo "não", e outro pedido pode ser feito para a versão nova.
     expect((await speak({ version: "0.1.0", target: "0.3.0" })).data).toEqual({ update: false, whatsapp: false, whatsappCalls: false });
     publish(release("0.3.0"), release("0.2.0"));
@@ -432,7 +432,7 @@ describe("the version screen", () => {
     });
     // A consulta não leva nada desta instalação: nem versão, nem endereço, nem credencial.
     const sent = panel.voice.requests.filter((request) => request.url.includes("api.github.com"));
-    expect(sent.map((request) => request.url)).toEqual(["https://api.github.com/repos/DeskLabs-OpenSource/DeskVoice/releases?per_page=30"]);
+    expect(sent.map((request) => request.url)).toEqual(["https://api.github.com/repos/s-actom/arcanex-voice/releases?per_page=30"]);
 
     // A versão em execução é a do processo: trocou o processo, trocou a resposta, sem nada gravado.
     panel.deps.appVersion = "0.2.0";

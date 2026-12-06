@@ -87,7 +87,7 @@ async function expectOpened(s: Scene, found: ReviewCase, details = reviewDetails
   expect(rows).toEqual([
     expect.objectContaining({ call_id: s.callId, caller_e164: CALLER, title: reviewTitle(CALLER, found), details, owner_user_id: s.person, due_at: t0, source: "review_call", status: "open" }),
   ]);
-  expect(rows[0]?.title).toBe(`Retornar para ${CALLER}: ${CASE_PHRASE[found]}`);
+  expect(rows[0]?.title).toBe(`Call back ${CALLER}: ${CASE_PHRASE[found]}`);
   const created = await createdEvents(s.org, s.callId);
   expect(created).toHaveLength(1);
   expect(created[0]?.payload).toMatchObject({ followUpId: rows[0]?.id, ownerUserId: s.person, source: "review_call", case: found });
@@ -790,7 +790,7 @@ describe("review_call: o modo whatsapp (fatia 2)", () => {
   });
 
   it("o texto padrão vem na língua do agente que atendeu", async () => {
-    for (const [language, expected] of [["en-US", DROP_FOLLOW_UP_DEFAULT_MESSAGE.en], ["es", DROP_FOLLOW_UP_DEFAULT_MESSAGE.es], ["fr", DROP_FOLLOW_UP_DEFAULT_MESSAGE["pt-BR"]]] as const) {
+    for (const [language, expected] of [["en-US", DROP_FOLLOW_UP_DEFAULT_MESSAGE.en], ["es", DROP_FOLLOW_UP_DEFAULT_MESSAGE.es], ["fr", DROP_FOLLOW_UP_DEFAULT_MESSAGE.en]] as const) {
       const s = await whatsappScene(`wa language ${language}`, { language });
       await review(s.org, s.callId);
       expect((await callerNotices(s.org)).map((notice) => notice.body)).toEqual([expected(`wa language ${language}`)]);
@@ -1079,7 +1079,7 @@ describe("review_call: o modo whatsapp (fatia 2)", () => {
       expect(await followUpsOf(s.org)).toEqual([
         expect.objectContaining({ call_id: s.callId, caller_e164: CALLER, title: callerMessageFailedTitle(CALLER), details: CALLER_MESSAGE_FAILED_DETAILS, owner_user_id: s.person, source: "review_call", status: "open" }),
       ]);
-      expect(callerMessageFailedTitle(CALLER)).toBe(`Retornar para ${CALLER}: a mensagem para quem ligou não saiu`);
+      expect(callerMessageFailedTitle(CALLER)).toBe(`Call back ${CALLER}: the message to the caller was not sent`);
       // A última tentativa repetida (a fila devolve a tarefa presa) não abre a segunda nem grava de novo.
       await expect(deliver(s.org, s.notice, down, MAX_TASK_ATTEMPTS)).rejects.toThrow("HTTP 502");
       expect(await results(s.callId)).toHaveLength(1);

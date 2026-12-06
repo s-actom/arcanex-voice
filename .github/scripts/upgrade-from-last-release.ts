@@ -1,19 +1,15 @@
 /**
- * Teste de atualização do CI: prova que quem está na última versão publicada chega ao schema deste
- * commit sem perder dado. Aplica as migrations da última tag num banco vazio, grava dados de
- * exemplo e aplica as migrations do commit por cima, com o executor de verdade (o mesmo que o
- * `update.sh` usa, inclusive a recusa de migration editada depois de publicada).
+ * Verify that the current migrations preserve data from the most recent release.
+ * The test migrates an empty database to that release, inserts a sample organization,
+ * and runs the current migrations through the same executor used by the updater.
  *
- *   tsx .github/scripts/upgrade-from-last-release.ts <url-do-banco> <migrations-da-tag> <migrations-atuais>
- *
- * Origem: no Deskcomm o schema de instalação nova e o de quem atualizava divergiram, e o
- * atualizador nunca era testado.
+ *   tsx .github/scripts/upgrade-from-last-release.ts <database-url> <released-migrations> <current-migrations>
  */
 import { createDb, runMigrations } from "../../packages/core/src/index";
 
 const [url, previousDir, currentDir] = process.argv.slice(2);
 if (!url || !previousDir || !currentDir) {
-  process.stderr.write("uso: upgrade-from-last-release.ts <url> <migrations-da-tag> <migrations-atuais>\n");
+  process.stderr.write("Usage: upgrade-from-last-release.ts <url> <released-migrations> <current-migrations>\n");
   process.exit(2);
 }
 
@@ -21,13 +17,12 @@ const SAMPLE_ORG = "Upgrade Test Org";
 const db = createDb(url);
 try {
   const fromRelease = await runMigrations(db, previousDir);
-  // Dado mínimo que existe desde a primeira migration. Quando uma versão publicada tiver mais
-  // tabelas com dado que importa preservar, o exemplo cresce aqui.
+  // An organization row has existed since the first migration.
   await db.pool.query("insert into organizations (name) values ($1)", [SAMPLE_ORG]);
   const fromThisCommit = await runMigrations(db, currentDir);
   const { rows } = await db.pool.query("select count(*)::int as total from organizations where name = $1", [SAMPLE_ORG]);
-  if (rows[0]?.total !== 1) throw new Error(`o dado de exemplo não sobreviveu à atualização (achei ${String(rows[0]?.total)})`);
-  process.stdout.write(`última versão: ${fromRelease.length} migration(s); este commit aplicou mais ${fromThisCommit.length}; o dado de exemplo sobreviveu\n`);
+  if (rows[0]?.total !== 1) throw new Error(`The sample organization did not survive the upgrade. Expected one row, found ${String(rows[0]?.total)}.`);
+  process.stdout.write(`Previous release applied ${fromRelease.length} migration(s). The current commit applied ${fromThisCommit.length} more. The sample organization remained.\n`);
 } finally {
   await db.close();
 }

@@ -64,7 +64,7 @@ export async function montarPlano(opcoes: OpcoesDoPlano): Promise<Plano> {
     const ref = referencia;
     const falaRef = regiaoDaFala(ref, TAXA_LARGA);
     const amostrasDaJanela = JANELA_S * TAXA_LARGA;
-    if (ref.length < amostrasDaJanela) throw new Error("a frase de referência não cobre a janela da interrupção");
+    if (ref.length < amostrasDaJanela) throw new Error("the reference utterance is shorter than the interruption window");
     for (const tipo of TIPOS_DE_RUIDO)
       for (const snrDb of opcoes.niveis) {
         // A referência tem a cauda de ruído (`CAUDA_S`), então cobre a janela inteira.
@@ -89,7 +89,7 @@ export async function montarPlano(opcoes: OpcoesDoPlano): Promise<Plano> {
       pedacos.push(s);
       amostrasDaFala += (pedacos.length > 1 ? pausa.length : 0) + s.length;
     }
-    if (amostrasDaFala < FRASE_LONGA_S * TAXA_LARGA) throw new Error(`o conjunto não chega a ${FRASE_LONGA_S} s de fala para a frase longa`);
+    if (amostrasDaFala < FRASE_LONGA_S * TAXA_LARGA) throw new Error(`the dataset needs at least ${FRASE_LONGA_S} s of speech for a long utterance`);
     const fala = new Float64Array(amostrasDaFala);
     let o = 0;
     for (const p of pedacos) {

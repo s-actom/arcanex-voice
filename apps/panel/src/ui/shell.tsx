@@ -1,6 +1,7 @@
 "use client";
 
-import { Bell, Buildings, ChartBar, CircleHalf, GearSix, Headset, ListChecks, Moon, PhoneCall, PhoneOutgoing, PlugsConnected, SealQuestion, SignOut, Sun, UserCircle, UsersThree, Waveform } from "@phosphor-icons/react";
+import { BRAND_NAME, BrandMark } from "./brand";
+import { Bell, Buildings, ChartBar, CircleHalf, GearSix, Headset, ListChecks, Moon, PhoneCall, PhoneOutgoing, PlugsConnected, SealQuestion, SignOut, Sun, UserCircle, UsersThree } from "@phosphor-icons/react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -251,8 +252,8 @@ function OrganizationSwitch({ choices }: { choices: Membership[] }) {
 function Brand() {
   return (
     <Link href="/calls" className="flex items-center gap-2 rounded-xs text-[1.13rem] font-bold tracking-[-0.01em]">
-      <Waveform size={24} weight="duotone" className="text-accent" aria-hidden />
-      DeskVoice
+      <BrandMark size={24} />
+      {BRAND_NAME}
     </Link>
   );
 }

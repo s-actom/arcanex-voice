@@ -5,7 +5,8 @@ import { useCallback, useEffect, useState } from "react";
 import en from "../../../i18n/en/health";
 import es from "../../../i18n/es/health";
 import { fill, type Locale } from "../../../i18n/locales";
-import ptBR, { type HealthAction, type HealthDictionary } from "../../../i18n/pt-BR/health";
+import ptBR from "../../../i18n/pt-BR/health";
+import type { HealthAction, HealthDictionary } from "../../../i18n/en/health";
 import { useDict, useLocale } from "../../../i18n/provider";
 import { api } from "../../../ui/api";
 import { formatDateTime } from "../../../ui/format";
@@ -13,7 +14,7 @@ import { Badge, Button, Notice, PageHeader, Panel, Skeleton } from "../../../ui/
 import { useCanConfigure } from "../../../ui/me";
 import type { HealthLine, HealthReport } from "../../../ui/types";
 
-// Iguais em todo idioma: são comandos, rodados no servidor, na pasta do DeskVoice.
+// Commands are the same in every locale. Run them from the installation directory.
 const compose = (args: string): string => `docker compose -f deploy/docker-compose.yml ${args}`;
 const COMMANDS: Partial<Record<HealthAction, string[]>> = {
   database_down: ["bash install/healthcheck.sh"],

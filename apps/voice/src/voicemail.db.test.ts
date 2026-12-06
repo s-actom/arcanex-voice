@@ -151,7 +151,7 @@ describe("recado quando ninguém pode atender", { timeout: 120_000 }, () => {
     expect(await callOf(vm.callId)).toMatchObject({ status: "completed", end_reason: "voicemail", answered_at: expect.any(Date), ended_at: expect.any(Date) });
     const notices = await notificationsOf(app, vm.organizationId);
     expect(notices).toMatchObject([{ channel: "panel", call_id: vm.callId }]);
-    expect(notices[0]?.body).toBe("Recado novo de +5531999998888 para +553133334444, com 2 s. Ouça em Chamadas.");
+    expect(notices[0]?.body).toBe("New voicemail from +5531999998888 to +553133334444 (2 s). Listen in Calls.");
     const summary = (await tasksOf(app, vm.organizationId)).filter((task) => task.kind === "summarize_call");
     expect(summary).toMatchObject([{ call_id: vm.callId }]);
 
@@ -202,7 +202,7 @@ describe("recado quando ninguém pode atender", { timeout: 120_000 }, () => {
     expect(outcome).toMatchObject({ status: "completed", cause: "caller_hangup", left: false, recordedSeconds: 0, file: null });
     expect(vm.transport.closes).toBe(1);
     await expect(readFile(recordingPath(vm.dir, vm.organizationId, vm.callId))).rejects.toThrow();
-    expect((await notificationsOf(app, vm.organizationId))[0]?.body).toMatch(/não deixou recado/);
+    expect((await notificationsOf(app, vm.organizationId))[0]?.body).toMatch(/left no message/);
     await vm.cleanup();
   });
 
@@ -221,7 +221,7 @@ describe("recado quando ninguém pode atender", { timeout: 120_000 }, () => {
     const events = await eventsOf(app, vm.callId);
     expect(events.map((event) => event.kind)).toEqual(["call_started", "voicemail_failed", "call_ended", "task_queued", "task_queued"]);
     expect(events[1]?.payload).toMatchObject({ reason: "unavailable" });
-    expect((await notificationsOf(app, vm.organizationId))[0]?.body).toMatch(/não pôde ser gravado/);
+    expect((await notificationsOf(app, vm.organizationId))[0]?.body).toMatch(/could not record the message/);
     await rm(dir, { recursive: true, force: true });
   });
 

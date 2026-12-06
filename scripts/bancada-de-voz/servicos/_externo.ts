@@ -26,7 +26,7 @@ export function leitorDaChave(variavel: string, opcoes: OpcoesDoExterno): () => 
 }
 
 export function motivoSemChave(variavel: string): string {
-  return `chave não entregue (${variavel})`;
+  return `API key missing (${variavel})`;
 }
 
 /** Troca o valor da chave por "***" em qualquer texto que possa ir para a tela ou o resultado. */
@@ -45,7 +45,7 @@ export function abrirSocket(servico: string, url: string, cabecalhos: Record<str
     const socket = new ws.WebSocket(url, { headers: cabecalhos });
     const prazo = setTimeout(() => {
       socket.terminate();
-      reject(erroDoServico(servico, `não abriu em ${PRAZO_DE_ABERTURA_MS} ms`, chave));
+      reject(erroDoServico(servico, `connection timed out after ${PRAZO_DE_ABERTURA_MS} ms`, chave));
     }, PRAZO_DE_ABERTURA_MS);
     socket.once("open", () => {
       clearTimeout(prazo);
@@ -54,11 +54,11 @@ export function abrirSocket(servico: string, url: string, cabecalhos: Record<str
     socket.once("unexpected-response", (_pedido, resposta) => {
       clearTimeout(prazo);
       socket.terminate();
-      reject(erroDoServico(servico, `recusou a conexão (HTTP ${resposta.statusCode ?? "?"})`, chave));
+      reject(erroDoServico(servico, `refused the connection (HTTP ${resposta.statusCode ?? "?"})`, chave));
     });
     socket.once("error", (erro) => {
       clearTimeout(prazo);
-      reject(erroDoServico(servico, `erro ao abrir (${erro.message})`, chave));
+      reject(erroDoServico(servico, `connection failed (${erro.message})`, chave));
     });
   });
 }
@@ -83,15 +83,15 @@ export function esperarFechamento(socket: WebSocket, prazoMs = PRAZO_DE_FECHAMEN
  * com o conteúdo (que pode trazer o texto transcrito).
  */
 export function lerMensagem<T>(servico: string, esquema: z.ZodType<T>, dado: RawData, binario: boolean): T {
-  if (binario) throw new Error(`${servico}: mandou uma mensagem binária, que nenhum esquema prevê`);
+  if (binario) throw new Error(`${servico}: sent an unexpected binary message`);
   let json: unknown;
   try {
     json = JSON.parse(dado.toString());
   } catch {
-    throw new Error(`${servico}: mandou uma mensagem que não é JSON`);
+    throw new Error(`${servico}: sent a message that is not JSON`);
   }
   const lido = esquema.safeParse(json);
-  if (!lido.success) throw new Error(`${servico}: resposta fora do esquema (${camposComProblema(lido.error.issues)})`);
+  if (!lido.success) throw new Error(`${servico}: response does not match the schema (${camposComProblema(lido.error.issues)})`);
   return lido.data;
 }
 
@@ -113,7 +113,7 @@ export function camposComProblema(problemas: readonly Problema[], prefixo: Prope
         const perto = p.errors.reduce((melhor, opcao) => (opcao.length < melhor.length ? opcao : melhor));
         return camposComProblema(perto, caminho);
       }
-      return caminho.map(String).join(".") || "(raiz)";
+      return caminho.map(String).join(".") || "(root)";
     })
     .join(", ");
 }

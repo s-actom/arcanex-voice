@@ -58,44 +58,44 @@ export function distancia(a: string, b: string): number {
 /** Confere o manifesto contra o vocabulário do conjunto principal. Lança na primeira coisa errada. */
 export function conferirFiltro(dado: unknown, vocabulario: readonly string[]): ConjuntoDoFiltro {
   const c = dado as Partial<ConjuntoDoFiltro> | null;
-  if (!c || typeof c.idioma !== "string" || typeof c.versao !== "number" || !Array.isArray(c.itens)) throw new Error("manifesto do filtro sem idioma, versão ou itens");
+  if (!c || typeof c.idioma !== "string" || typeof c.versao !== "number" || !Array.isArray(c.itens)) throw new Error("the filter manifest requires idioma, versao and itens");
   const ids = new Set<string>();
   const termosCompactos = vocabulario.map((t) => [t, compactar(t)] as const);
   const respostas: Record<Tipo, string[]> = { leitura: [], fundo: [], terminou: [] };
   for (const item of c.itens) {
     const i = item as Partial<ItemDoFiltro> & { errado?: unknown };
-    if (typeof i.id !== "string" || typeof i.agente !== "string" || typeof i.trecho !== "string" || i.agente.trim() === "" || i.trecho.trim() === "") throw new Error(`item sem id, agente ou trecho: ${JSON.stringify(item)}`);
-    if (ids.has(i.id)) throw new Error(`id repetido: ${i.id}`);
+    if (typeof i.id !== "string" || typeof i.agente !== "string" || typeof i.trecho !== "string" || i.agente.trim() === "" || i.trecho.trim() === "") throw new Error(`item needs an id, agente and trecho: ${JSON.stringify(item)}`);
+    if (ids.has(i.id)) throw new Error(`duplicate ID: ${i.id}`);
     ids.add(i.id);
-    if (!(TIPOS as readonly unknown[]).includes(i.tipo)) throw new Error(`${i.id}: tipo inválido`);
+    if (!(TIPOS as readonly unknown[]).includes(i.tipo)) throw new Error(`${i.id}: invalid item type`);
     const tipo = i.tipo as Tipo;
-    if (typeof i.esperado !== "string") throw new Error(`${i.id}: sem resposta esperada`);
+    if (typeof i.esperado !== "string") throw new Error(`${i.id}: missing expected answer`);
     respostas[tipo].push(i.esperado);
     const trecho = compactar(i.trecho);
     if (tipo === "leitura") {
       // Nenhum termo do vocabulário escrito certo no trecho: a única leitura certa é a esperada.
-      for (const [t, tc] of termosCompactos) if (trecho.includes(tc)) throw new Error(`${i.id}: o termo "${t}" já está escrito no trecho`);
+      for (const [t, tc] of termosCompactos) if (trecho.includes(tc)) throw new Error(`${i.id}: the term "${t}" is already in the excerpt`);
       if (i.esperado === "nenhum") {
-        if (i.errado !== undefined) throw new Error(`${i.id}: "nenhum" não tem trecho errado`);
+        if (i.errado !== undefined) throw new Error(`${i.id}: "nenhum" items must omit errado`);
         continue;
       }
-      if (!vocabulario.includes(i.esperado)) throw new Error(`${i.id}: "${i.esperado}" não é termo do vocabulário`);
-      if (typeof i.errado !== "string" || !i.trecho.includes(i.errado)) throw new Error(`${i.id}: o pedaço errado não está escrito no trecho`);
+      if (!vocabulario.includes(i.esperado)) throw new Error(`${i.id}: "${i.esperado}" is absent from the vocabulary`);
+      if (typeof i.errado !== "string" || !i.trecho.includes(i.errado)) throw new Error(`${i.id}: the excerpt must contain the misspelling`);
       // A troca de uma letra (ou só de acento e espaço) não é o erro que acontece.
       const d = distancia(compactar(i.errado), compactar(i.esperado));
-      if (d < 2) throw new Error(`${i.id}: "${i.errado}" está a ${d} letra de "${i.esperado}"; a leitura errada precisa errar de verdade`);
+      if (d < 2) throw new Error(`${i.id}: "${i.errado}" has edit distance ${d} from "${i.esperado}". Use an edit distance of at least 2.`);
     } else if (tipo === "fundo") {
-      if (i.esperado !== "pessoa" && i.esperado !== "fundo") throw new Error(`${i.id}: "fundo" espera "pessoa" ou "fundo"`);
+      if (i.esperado !== "pessoa" && i.esperado !== "fundo") throw new Error(`${i.id}: "fundo" requires "pessoa" or "fundo"`);
     } else {
-      if (i.esperado !== "terminou" && i.esperado !== "pausa") throw new Error(`${i.id}: "terminou" espera "terminou" ou "pausa"`);
-      if (/[.?!…,;:]\s*$/.test(i.trecho)) throw new Error(`${i.id}: o trecho de "terminou" não tem pontuação no fim`);
+      if (i.esperado !== "terminou" && i.esperado !== "pausa") throw new Error(`${i.id}: "terminou" requires "terminou" or "pausa"`);
+      if (/[.?!…,;:]\s*$/.test(i.trecho)) throw new Error(`${i.id}: the "terminou" excerpt must end without punctuation`);
     }
   }
-  for (const t of vocabulario) if (!respostas.leitura.includes(t)) throw new Error(`o termo "${t}" não tem leitura errada no conjunto`);
+  for (const t of vocabulario) if (!respostas.leitura.includes(t)) throw new Error(`the dataset has no misspelling of "${t}"`);
   const parte = (tipo: Tipo, resposta: string): number => respostas[tipo].filter((r) => r === resposta).length / Math.max(1, respostas[tipo].length);
-  if (parte("leitura", "nenhum") < MENOR_PARTE_SEM_TROCA) throw new Error(`a leitura precisa de ao menos ${MENOR_PARTE_SEM_TROCA * 100}% de "nenhum"`);
+  if (parte("leitura", "nenhum") < MENOR_PARTE_SEM_TROCA) throw new Error(`reading items need at least ${MENOR_PARTE_SEM_TROCA * 100}% "nenhum"`);
   for (const [tipo, a, b] of [["fundo", "pessoa", "fundo"], ["terminou", "terminou", "pausa"]] as const) {
-    if (parte(tipo, a) < MENOR_PARTE || parte(tipo, b) < MENOR_PARTE) throw new Error(`"${tipo}" precisa de ao menos ${MENOR_PARTE * 100}% de "${a}" e de "${b}"`);
+    if (parte(tipo, a) < MENOR_PARTE || parte(tipo, b) < MENOR_PARTE) throw new Error(`"${tipo}" needs at least ${MENOR_PARTE * 100}% "${a}" and "${b}"`);
   }
   return c as ConjuntoDoFiltro;
 }
@@ -255,7 +255,7 @@ function contar(registros: readonly Registro[]): Conta {
     }
     const a = avaliar(r.pedido.item, r.respostas[r.pedido.item.tipo]);
     if (!a) {
-      falhou(`sem resposta do tipo pedido para ${r.pedido.item.tipo}`);
+      falhou(`missing answer of the requested type for ${r.pedido.item.tipo}`);
       continue;
     }
     c.avaliados++;
@@ -274,7 +274,7 @@ function contar(registros: readonly Registro[]): Conta {
  */
 export function tabelaDoFiltro(porConcorrencia: ReadonlyMap<number, readonly Registro[]>, semChave: (texto: string) => string = (t) => t): string {
   const linhas = [
-    "| Chamadas simultâneas | Pergunta | Itens | Acerto (passada de 3) | Acerto (sozinha) | Passada p50/p95 (ms) | Sozinha p50/p95 (ms) | Falhas |",
+    "| Concurrent calls | Question | Items | Accuracy (batch of 3) | Accuracy (single) | Batch p50/p95 (ms) | Single p50/p95 (ms) | Failures |",
     "|---:|---|---:|---:|---:|---:|---:|---|",
   ];
   const fracassos: string[] = [];
@@ -291,8 +291,8 @@ export function tabelaDoFiltro(porConcorrencia: ReadonlyMap<number, readonly Reg
       linhas.push(
         `| ${n} | ${tipo} | ${itens} | ${fracao(passada.acertos, passada.avaliados)} | ${fracao(sozinha.acertos, sozinha.avaliados)} | ${ms(percentil(passada.latencias, 50))} / ${ms(percentil(passada.latencias, 95))} | ${ms(percentil(sozinha.latencias, 50))} / ${ms(percentil(sozinha.latencias, 95))} | ${falhasTexto} |`,
       );
-      if (tipo === "fundo") fracassos.push(`- ${n} chamada(s), fala de quem liga marcada como fundo com confiança ≥ ${CORTE}: ${passada.pessoaComoFundo} de ${passada.pessoas} (passada), ${sozinha.pessoaComoFundo} de ${sozinha.pessoas} (sozinha).`);
-      if (tipo === "leitura") fracassos.push(`- ${n} chamada(s), leitura que trocaria por um termo errado com confiança ≥ ${CORTE}: ${passada.trocasErradas} de ${passada.avaliados} (passada), ${sozinha.trocasErradas} de ${sozinha.avaliados} (sozinha).`);
+      if (tipo === "fundo") fracassos.push(`- ${n} concurrent call(s), caller speech flagged as background with confidence ≥ ${CORTE}: ${passada.pessoaComoFundo} of ${passada.pessoas} (batch), ${sozinha.pessoaComoFundo} of ${sozinha.pessoas} (single).`);
+      if (tipo === "leitura") fracassos.push(`- ${n} concurrent call(s), reading would replace text with a wrong term with confidence ≥ ${CORTE}: ${passada.trocasErradas} of ${passada.avaliados} (batch), ${sozinha.trocasErradas} of ${sozinha.avaliados} (single).`);
     }
   }
   return [...linhas, "", ...fracassos].join("\n");

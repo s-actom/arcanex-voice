@@ -81,7 +81,7 @@ export interface AudioDaFrase {
 /** O que vai por baixo da fala do agente: só ruído (no nível pedido) ou "uhum" (sem nível). */
 export interface AudioPorBaixo {
   caso: TipoDeRuido | "uhum";
-  /** Relação com a voz de referência (dB), ou nulo no "uhum", que vai no nível da voz. */
+  /** Signal-to-noise ratio in dB. The "uhum" case uses speech level and has no ratio. */
   snrDb: number | null;
   /** Ao menos `JANELA_S` de áudio. */
   pcm8k: Buffer;
@@ -299,7 +299,7 @@ export async function medirFraseLonga(sessao: VoiceSession, escuta: Escuta, relo
   const fimDaFala = instanteDoFim(inicio, frase.falaFimMs);
   const respondeuDepois = (): number | null => escuta.audiosEmMs.find((t) => t >= fimDaFala) ?? null;
   const envio = await enviarEmTempoReal(frase.pcm8k, TAXA_DO_MOTOR, (p) => sessao.sendAudio(p), relogio, () => respondeuDepois() !== null);
-  if (envio.inicioMs !== inicio) throw new Error("o envio começou fora do instante esperado");
+  if (envio.inicioMs !== inicio) throw new Error("audio delivery started at an unexpected time");
   if (escuta.primeiroAudioMs !== null) await esperarOFimDaResposta(escuta, relogio);
   escuta.pararGuarda();
   const primeiraAcao = escuta.acoes[0];
@@ -363,7 +363,7 @@ function percentil(valores: readonly number[], p: number): number | null {
 }
 
 const ms = (v: number | null): string => (v === null ? "—" : String(Math.round(v)));
-const guardaTexto = (comGuarda: boolean): string => (comGuarda ? "com" : "sem");
+const guardaTexto = (comGuarda: boolean): string => (comGuarda ? "on" : "off");
 
 /**
  * A tabela da parte 1. A mediana e o p90 contam só as frases em que a guarda não pediu para
@@ -381,9 +381,9 @@ export function tabelaDaResposta(linhas: Linha[]): string[] {
   if (grupos.size === 0) return [];
   const out = [
     "",
-    "**1. Resposta** (do fim da fala ao primeiro áudio do agente, em ms)",
+    "**1. Response** (end of caller speech to first agent audio, in ms)",
     "",
-    "| Ambiente | Guarda | Ruído | dB | Frases | Na mediana | Mediana | p90 | Sem resposta | Antecipou | Guarda fechou o turno | Guarda pediu para repetir | Fora do ritmo |",
+    "| Environment | Guard | Noise | dB | Utterances | Timing sample | Median | p90 | No response | Early response | Guard closed turn | Guard asked to repeat | Off schedule |",
     "|---|---|---|---|---|---|---|---|---|---|---|---|---|",
   ];
   for (const [chave, ls] of grupos) {
@@ -402,14 +402,14 @@ export function tabelaDaInterrupcao(linhas: Linha[]): string[] {
   if (ls.length === 0) return [];
   const out = [
     "",
-    `**2. Interrupção falsa** (o agente fala, e por baixo vai só o caso, por ${JANELA_S} s; conta o \`interrupted\` do motor enquanto o áudio do agente tocaria)`,
+    `**2. False interruption** (play only the test audio under the agent for ${JANELA_S} s. Count engine \`interrupted\` events while the agent audio would still be playing.)`,
     "",
-    "| Ambiente | Guarda | Por baixo | dB | Interrupções | Fala do agente na janela (s) | Agente não falou | Guarda agiu | Fora do ritmo |",
+    "| Environment | Guard | Background audio | dB | Interruptions | Agent speech in window (s) | Agent silent | Guard acted | Off schedule |",
     "|---|---|---|---|---|---|---|---|---|",
   ];
   for (const l of ls)
     out.push(
-      `| ${l.ambiente} | ${guardaTexto(l.comGuarda)} | ${l.porBaixo.caso} | ${l.porBaixo.snrDb ?? "nível da voz"} | ${l.r.agenteNaoFalou ? "—" : l.r.interrupcoes} | ${(l.r.falaDoAgenteMs / 1000).toFixed(1)} | ${l.r.agenteNaoFalou ? "sim" : "não"} | ${l.r.guardaAgiu ? "sim" : "não"} | ${l.r.foraDoRitmo ? "sim" : "não"} |`,
+      `| ${l.ambiente} | ${guardaTexto(l.comGuarda)} | ${l.porBaixo.caso} | ${l.porBaixo.snrDb ?? "speech level"} | ${l.r.agenteNaoFalou ? "—" : l.r.interrupcoes} | ${(l.r.falaDoAgenteMs / 1000).toFixed(1)} | ${l.r.agenteNaoFalou ? "yes" : "no"} | ${l.r.guardaAgiu ? "yes" : "no"} | ${l.r.foraDoRitmo ? "yes" : "no"} |`,
     );
   return out;
 }
@@ -419,14 +419,14 @@ export function tabelaDaFraseLonga(linhas: Linha[]): string[] {
   if (ls.length === 0) return [];
   const out = [
     "",
-    "**3. Frase longa sobre ruído contínuo** (com a guarda; ela não pode agir antes do fim da fala)",
+    "**3. Long utterance over continuous noise** (the guard should wait until the end of speech)",
     "",
-    "| Ambiente | Ruído | dB | Fala (s) | Guarda agiu antes do fim | Guarda agiu em (ms desde o início da fala) | Antecipou | Resposta depois do fim (ms) | Fora do ritmo |",
+    "| Environment | Noise | dB | Speech (s) | Guard acted before speech ended | Guard action (ms from speech start) | Early response | Response after speech ended (ms) | Off schedule |",
     "|---|---|---|---|---|---|---|---|---|",
   ];
   for (const l of ls)
     out.push(
-      `| ${l.ambiente} | ${l.frase.ruido.tipo} | ${l.frase.ruido.snrDb} | ${(l.r.duracaoDaFalaMs / 1000).toFixed(1)} | ${l.r.guardaAntesDoFim ? "**sim**" : "não"} | ${ms(l.r.guardaEmMs)} | ${l.r.antecipou ? "sim" : "não"} | ${ms(l.r.respostaMs)} | ${l.r.foraDoRitmo ? "sim" : "não"} |`,
+      `| ${l.ambiente} | ${l.frase.ruido.tipo} | ${l.frase.ruido.snrDb} | ${(l.r.duracaoDaFalaMs / 1000).toFixed(1)} | ${l.r.guardaAntesDoFim ? "**yes**" : "no"} | ${ms(l.r.guardaEmMs)} | ${l.r.antecipou ? "yes" : "no"} | ${ms(l.r.respostaMs)} | ${l.r.foraDoRitmo ? "yes" : "no"} |`,
     );
   return out;
 }
@@ -441,28 +441,28 @@ export async function bancadaContraOProvedor(argv: readonly string[], pecas: Pec
   const progresso = (texto: string): void => pecas.progresso(semAsChaves(texto, ambiente));
 
   const tetoTexto = argumento(argv, "teto-usd");
-  if (tetoTexto === undefined) throw new Error("--teto-usd é obrigatório (0 para não gastar nada)");
+  if (tetoTexto === undefined) throw new Error("--teto-usd is required. Set it to 0 for zero spend.");
   const orcamento = new Orcamento(Number(tetoTexto));
   const pedidos = lista(argv, "motores", pecas.motores.map((m) => m.id));
   const desconhecido = pedidos.find((id) => !pecas.motores.some((m) => m.id === id));
-  if (desconhecido) throw new Error(`motor desconhecido: ${desconhecido}`);
+  if (desconhecido) throw new Error(`unknown engine "${desconhecido}". Use ${pecas.motores.map((m) => m.id).join(", ")}.`);
   const partes = lista(argv, "partes", PARTES) as Parte[];
   const parteRuim = partes.find((p) => !PARTES.includes(p));
-  if (parteRuim) throw new Error(`parte desconhecida: ${parteRuim}`);
+  if (parteRuim) throw new Error(`unknown part "${parteRuim}". Use ${PARTES.join(", ")}.`);
   const nFrases = Number(argumento(argv, "frases") ?? "1");
-  if (!(Number.isInteger(nFrases) && nFrases > 0)) throw new Error(`--frases inválido: ${argumento(argv, "frases")}`);
+  if (!(Number.isInteger(nFrases) && nFrases > 0)) throw new Error(`--frases must be a positive integer. Received ${argumento(argv, "frases")}.`);
   const niveis = lista(argv, "niveis", ["15", "5", "0"]).map(Number);
-  if (niveis.some((n) => !Number.isFinite(n))) throw new Error(`--niveis inválido: ${argumento(argv, "niveis")}`);
+  if (niveis.some((n) => !Number.isFinite(n))) throw new Error(`--niveis must be a comma-separated list of numbers. Received ${argumento(argv, "niveis")}.`);
 
   const motores = pecas.motores.filter((m) => pedidos.includes(m.id));
   const comChave = motores.filter((m) => ambiente[m.variavelDaChave]);
 
-  print(`## Medida contra o provedor (${pecas.hoje()})`);
+  print(`## Provider benchmark (${pecas.hoje()})`);
   print("");
-  print(`Comando: \`pnpm exec tsx scripts/bancada-de-voz/ambiente-barulhento.ts ${argv.join(" ")}\`. Teto: US$ ${orcamento.tetoUsd}. Prazos da guarda: os de \`apps/voice/src/silence-guard.ts\`.`);
+  print(`Command: \`pnpm exec tsx scripts/bancada-de-voz/ambiente-barulhento.ts ${argv.join(" ")}\`. Budget cap: US$ ${orcamento.tetoUsd}. Guard timeouts from \`apps/voice/src/silence-guard.ts\`.`);
   for (const m of motores) {
     const sem = !ambiente[m.variavelDaChave];
-    print(`- **${m.rotulo}** (${m.modelo}; pior caso de US$ ${m.piorCasoUsdPorMinuto}/min, ${m.fontePreco}, conferido em ${m.conferidoEm}): ${sem ? `chave não entregue (\`${m.variavelDaChave}\`), sem áudio e sem sessão` : "medido"}.`);
+    print(`- **${m.rotulo}** (${m.modelo}; worst case US$ ${m.piorCasoUsdPorMinuto}/min, ${m.fontePreco}, checked on ${m.conferidoEm}): ${sem ? `API key missing (\`${m.variavelDaChave}\`), audio generation and session skipped` : "measured"}.`);
   }
 
   const linhasPorMotor = new Map<string, Linha[]>();
@@ -470,13 +470,13 @@ export async function bancadaContraOProvedor(argv: readonly string[], pecas: Pec
   let parouEm: string | null = null;
 
   if (comChave.length > 0) {
-    progresso("gerando o áudio sintético");
+    progresso("generating synthetic audio");
     const plano = await pecas.montarPlano({ nFrases, niveis, partes });
-    print(`- Frases: ${plano.nFrases} do conjunto, cada uma em ${plano.frases.length / Math.max(1, plano.nFrases)} misturas; ${plano.porBaixo.length} casos por baixo da fala do agente; ${plano.longas.length} frases longas.`);
+    print(`- Utterances: ${plano.nFrases} from the dataset, with ${plano.frases.length / Math.max(1, plano.nFrases)} mixes each. ${plano.porBaixo.length} cases with background audio under agent speech. ${plano.longas.length} long utterances.`);
     for (const m of comChave) {
       const itens = itensDoMotor(plano, partes);
       const total = itens.reduce((s, it) => s + piorCasoDoItem(m, it.parte, it.frase?.pcm8k), 0);
-      print(`- Pior caso de ${m.id}: ${itens.length} itens, US$ ${total.toFixed(4)}.`);
+      print(`- Worst case for ${m.id}: ${itens.length} items, US$ ${total.toFixed(4)}.`);
     }
 
     motores: for (const m of comChave) {
@@ -488,7 +488,7 @@ export async function bancadaContraOProvedor(argv: readonly string[], pecas: Pec
         if (ambientesQueNaoAbriram.has(item.ambiente)) continue;
         const reserva = orcamento.reservar(piorCasoDoItem(m, item.parte, item.frase?.pcm8k), m.id);
         if (!reserva) {
-          parouEm = `${m.id}, ${item.parte}, ${item.ambiente}, ${guardaTexto(item.comGuarda)} guarda: ${orcamento.motivoDaParada()}`;
+          parouEm = `${m.id}, ${item.parte}, ${item.ambiente}, guard ${guardaTexto(item.comGuarda)}: ${orcamento.motivoDaParada()}`;
           break motores;
         }
         let sessao: VoiceSession;
@@ -501,11 +501,11 @@ export async function bancadaContraOProvedor(argv: readonly string[], pecas: Pec
           reserva.fechar(0);
           const motivo = erro instanceof Error ? erro.message : String(erro);
           ambientesQueNaoAbriram.add(item.ambiente);
-          notas.push(`${m.id}: a sessão \`${item.ambiente}\` não abriu (${motivo}); esse ambiente ficou sem medida.`);
+          notas.push(`${m.id}: the \`${item.ambiente}\` session failed to open (${motivo}). Environment skipped.`);
           continue;
         }
         const escuta = escutar(sessao, motor, pecas.relogio, item.comGuarda);
-        progresso(`${m.id} ${item.ambiente} ${guardaTexto(item.comGuarda)} guarda: ${item.parte} ${item.frase?.id ?? item.porBaixo?.caso ?? ""}`);
+        progresso(`${m.id} ${item.ambiente} guard ${guardaTexto(item.comGuarda)}: ${item.parte} ${item.frase?.id ?? item.porBaixo?.caso ?? ""}`);
         try {
           if (item.parte === "resposta" && item.frase) linhas.push({ ...item, parte: "resposta", frase: item.frase, r: await medirResposta(sessao, escuta, pecas.relogio, item.frase) });
           else if (item.parte === "interrupcao" && item.porBaixo) linhas.push({ ...item, parte: "interrupcao", porBaixo: item.porBaixo, r: await medirInterrupcao(sessao, escuta, pecas.relogio, item.porBaixo) });
@@ -514,7 +514,7 @@ export async function bancadaContraOProvedor(argv: readonly string[], pecas: Pec
           await sessao.close();
           reserva.fechar(escuta.custoUsd);
         }
-        for (const e of escuta.erros) notas.push(`${m.id} ${item.ambiente}: erro do motor: ${e}`);
+        for (const e of escuta.erros) notas.push(`${m.id} ${item.ambiente}: engine error: ${e}`);
         if (orcamento.excesso > 0) {
           parouEm = `${m.id}: ${orcamento.motivoDaParada()}`;
           break motores;
@@ -532,8 +532,8 @@ export async function bancadaContraOProvedor(argv: readonly string[], pecas: Pec
   }
 
   print("");
-  if (parouEm) print(`**A rodada parou antes do fim:** ${parouEm}.`);
+  if (parouEm) print(`**Run stopped early:** ${parouEm}.`);
   for (const n of notas) print(`- ${n}`);
   const porMotor = new Map(orcamento.porServico());
-  print(`Custo real (\`usage\` do provedor): ${motores.map((m) => `${m.id} US$ ${(porMotor.get(m.id) ?? 0).toFixed(4)}`).join("; ")}. Total: US$ ${orcamento.gasto.toFixed(4)} de US$ ${orcamento.tetoUsd}.`);
+  print(`Actual cost (\`usage\` from provider): ${motores.map((m) => `${m.id} US$ ${(porMotor.get(m.id) ?? 0).toFixed(4)}`).join("; ")}. Total: US$ ${orcamento.gasto.toFixed(4)} of US$ ${orcamento.tetoUsd}.`);
 }

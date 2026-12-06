@@ -105,6 +105,8 @@ case "$args" in
   # Baixar a imagem de um serviço opcional: passa a existir no disco ($FAKE_DIR/<serviço>_image).
   # Com <serviço>_pull_hang, o download não termina; com <serviço>_pull_fail, falha.
   *" pull -q waha "*|*" pull -q wacalls "*) if [ -f "$FAKE_DIR/${last}_pull_hang" ]; then exec sleep 60; fi; if [ -f "$FAKE_DIR/${last}_pull_fail" ]; then echo "Error response from daemon: toomanyrequests" >&2; exit 1; fi; echo "$last" > "$FAKE_DIR/${last}_image"; exit 0 ;;
+  # The locally built optional image exists after a successful build.
+  *" build -q wacalls "*) if [ -f "$FAKE_DIR/wacalls_build_fail" ]; then echo "WaCalls build failed" >&2; exit 1; fi; echo wacalls > "$FAKE_DIR/wacalls_image"; exit 0 ;;
   # A imagem no disco: existe se foi baixada; sai com `image rm`, salvo <serviço>_image_busy. O
   # serviço sai da referência (`.../wacalls@sha256:...` é o WaCalls; o resto, o WAHA).
   " image inspect "*|" image rm "*) case "$last" in *wacalls*) svc=wacalls ;; *) svc=waha ;; esac

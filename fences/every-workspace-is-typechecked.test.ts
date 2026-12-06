@@ -1,4 +1,4 @@
-// dono: @DeskLabs-OpenSource/maintainers
+// dono: @s-actom
 // motivo: o `tsconfig.json` da raiz exclui `apps/panel`, e o CI só roda o `pnpm typecheck` da raiz.
 //   O `next build` confere os tipos pelo `tsconfig.build.json`, que deixa os testes de fora. Assim a
 //   main ficou verde com um erro de tipo em `apps/panel/src/ui/timeline-webhook.test.ts` (DESA-389).

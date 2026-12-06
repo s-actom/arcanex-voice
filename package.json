@@ -1,9 +1,10 @@
 {
-  "name": "deskvoice",
+  "name": "arcanex-voice",
   "private": true,
   "version": "0.0.0",
+  "description": "Self-hosted AI voice agents for SIP call handling and follow-up workflows.",
   "license": "MIT",
-  "repository": "github:DeskLabs-OpenSource/DeskVoice",
+  "repository": "github:s-actom/arcanex-voice",
   "packageManager": "pnpm@9.15.9",
   "engines": {
     "node": ">=22"

@@ -7,7 +7,7 @@ import { fill } from "../../../../i18n/locales";
 import en from "../../../../i18n/en/mcp";
 import es from "../../../../i18n/es/mcp";
 import ptBR from "../../../../i18n/pt-BR/mcp";
-import { useDict } from "../../../../i18n/provider";
+import { useDict, useLocale } from "../../../../i18n/provider";
 import { ApiFailure, api, useApi } from "../../../../ui/api";
 import { ActionStatus, useAction, useErrorText } from "../../../../ui/errors";
 import { Badge, Button, Field, Notice, Panel, TextInput } from "../../../../ui/kit";
@@ -75,6 +75,7 @@ const marked = (lookup: McpLookup): McpTool[] =>
 /** Servidores de ferramentas (MCP), abaixo dos webhooks. Só quem administra a organização vê. */
 export function McpServers() {
   const t = useDict(ptBR, en, es);
+  const locale = useLocale();
   const errorText = useErrorText();
   const servers = useApi<McpServer[]>("/mcp-servers");
   const look = useAction();
@@ -206,7 +207,7 @@ export function McpServers() {
                 <p className="text-[0.87rem] text-muted">
                   {fill(t.marked, { count, total: server.tools.length })} ·{" "}
                   {fill(t.fetchedAt, {
-                    when: new Date(server.fetchedAt).toLocaleString(),
+                    when: new Date(server.fetchedAt).toLocaleString(locale),
                   })}
                 </p>
                 <p className="text-[0.87rem] text-muted">

@@ -100,7 +100,7 @@ describe("transferência com volta, do lado do Asterisk", () => {
     const events = await eventsOf(app, callId);
     expect(events.at(-1)).toEqual(expect.objectContaining({ kind: "transfer_completed", payload: expect.objectContaining({ status: "NOANSWER", answered: false }) }));
     expect(events.map((event) => event.kind)).not.toContain("transfer_returned");
-    // O aviso "retorne a ligação" fica para o fim do trecho de volta, e o motivo do fim não muda aqui.
+    // O aviso "Call them back" fica para o fim do trecho de volta, e o motivo do fim não muda aqui.
     expect(await avisos()).toEqual([]);
     expect((await callOf(app, callId)).end_reason).not.toBe("transfer_unanswered");
 
@@ -171,7 +171,7 @@ describe("transferência com volta, do lado do Asterisk", () => {
     await calls.channelDestroyed(channelId, "Normal Clearing");
     expect(await outcome).toEqual({ returned: false, status: "CALLER_HANGUP" });
     expect(ari.log.filter((line) => line.includes("AUDIOSOCKET_UUID"))).toEqual([]);
-    expect((await avisos())[0]?.body).toContain("desligou antes de a transferência");
+    expect((await avisos())[0]?.body).toContain("hung up before the transfer");
     expect((await eventsOf(app, callId)).map((event) => event.kind)).not.toContain("transfer_returned");
   });
 
@@ -220,7 +220,7 @@ describe("transferência com volta, do lado do Asterisk", () => {
     await calls.transferEnded(channelId, "NOANSWER");
     expect(hangups(ari.log)).toEqual([`hangup ${channelId}`]);
     expect(ari.log.filter((line) => line.includes("AUDIOSOCKET_UUID"))).toEqual([]);
-    expect((await avisos())[0]?.body).toContain("retorne a ligação");
+    expect((await avisos())[0]?.body).toContain("Call them back");
     expect(await callOf(app, callId)).toMatchObject({ end_reason: "transfer_unanswered" });
   });
 
@@ -243,7 +243,7 @@ describe("transferência com volta, do lado do Asterisk", () => {
     expect(timers.fire(5000)).toBe(1);
     expect(await outcome).toEqual({ returned: false, status: "NOANSWER" });
     // Ninguém atendeu, e a ligação não voltou: o aviso sai aqui, uma vez (ajuste 2).
-    expect((await avisos()).filter((aviso) => aviso.body.includes("retorne a ligação"))).toHaveLength(1);
+    expect((await avisos()).filter((aviso) => aviso.body.includes("Call them back"))).toHaveLength(1);
     expect(await callOf(app, callId)).toMatchObject({ end_reason: "transfer_unanswered" });
     expect((await eventsOf(app, callId)).map((event) => event.kind)).not.toContain("transfer_returned");
     await new Promise((resolve) => setImmediate(resolve));
@@ -259,6 +259,6 @@ describe("transferência com volta, do lado do Asterisk", () => {
     ari.failing = true;
     await calls.transferEnded(channelId, "NOANSWER").catch(() => undefined);
     expect(await outcome).toEqual({ returned: false, status: "NOANSWER" });
-    expect((await avisos())[0]?.body).toContain("retorne a ligação");
+    expect((await avisos())[0]?.body).toContain("Call them back");
   });
 });

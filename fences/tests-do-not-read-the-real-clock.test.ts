@@ -1,4 +1,4 @@
-// dono: @DeskLabs-OpenSource/maintainers
+// dono: @s-actom
 // motivo: a regra 10 do AGENTS.md pede que o teste receba um `Clock` em vez de ler a hora, mas
 //   nenhuma cerca a cobrava. Quatro linhas de teste já liam o relógio da máquina — inclusive a que
 //   compara `run_at` com `Date.now()`, que fica mais frágil a cada dia que o CI roda.

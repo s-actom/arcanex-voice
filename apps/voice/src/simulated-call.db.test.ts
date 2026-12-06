@@ -11,7 +11,7 @@ import { openTestDbs } from "../../../packages/core/test/helpers";
 import { notificationsOf, putSetting, tasksOf } from "../../../packages/tools/test/helpers";
 import { createPipelineEngine } from "../../../packages/voice-engine/src/engines/pipeline";
 import { FixedSpeechCache } from "../../../packages/voice-engine/src/synthesis";
-import { brainKeySetting, brainModelsSetting, DEFAULT_RECORDING_NOTICE } from "./call-session";
+import { brainKeySetting, brainModelsSetting } from "./call-session";
 import { startVoiceServer, type VoiceServer } from "./server";
 import {
   approvalsOf,
@@ -35,6 +35,9 @@ import {
 } from "./testing/db";
 import { startFakeBrain, text, tool, usage, type FakeBrain } from "./testing/fake-brain";
 import { fakeAsterisk, waitFor, type FakeAsterisk } from "./testing/helpers";
+import { recordingNoticeOf } from "./session-config";
+
+const PORTUGUESE_RECORDING_NOTICE = recordingNoticeOf(undefined, "pt-BR");
 
 const { app, owner } = openTestDbs();
 let scratch: string;
@@ -250,7 +253,7 @@ describe("chamada de ponta a ponta", { timeout: 120_000 }, () => {
   };
   const transferCompleted = (callId: string) =>
     waitFor(async () => (await eventsOf(app, callId)).find((event) => event.kind === "transfer_completed"), "the transfer outcome");
-  const returnCallNotices = async (organizationId: string) => (await notificationsOf(app, organizationId)).filter((notification) => notification.body.includes("retorne a ligação"));
+  const returnCallNotices = async (organizationId: string) => (await notificationsOf(app, organizationId)).filter((notification) => notification.body.includes("Call them back."));
 
   it("transferência atendida que termina: o canal só morre, e a chamada conta como atendida, sem aviso de retorno", async () => {
     const { ari, organizationId, callId, channelId } = await transferringCall("e2e-transfer-answered");
@@ -311,7 +314,7 @@ describe("chamada de ponta a ponta", { timeout: 120_000 }, () => {
     expect(events.filter((event) => event.kind === "tool_result").map((event) => event.payload.ok)).toEqual([true, false]);
     expect((await tasksOf(app, organizationId)).filter((task) => task.kind === "summarize_call")).toHaveLength(1);
     // Sem recado nem pendência no trecho de volta, o aviso para retornar sai uma vez.
-    expect((await notificationsOf(app, organizationId)).filter((notice) => notice.body.includes("retorne a ligação"))).toHaveLength(1);
+    expect((await notificationsOf(app, organizationId)).filter((notice) => notice.body.includes("Call them back."))).toHaveLength(1);
   });
 
   it("aprovação negada: o agente é informado e a chamada segue até o agente encerrar", async () => {
@@ -328,9 +331,9 @@ describe("chamada de ponta a ponta", { timeout: 120_000 }, () => {
       "approval_decided", "tool_result", "transcript_agent", "tool_called", "tool_result", "call_ended", "task_queued", "task_queued",
     ]);
     // Sem texto do operador, o aviso é o padrão, e vem na frente da saudação.
-    expect([events[2]?.payload, events[3]?.payload]).toEqual([{ text: DEFAULT_RECORDING_NOTICE }, { text: `${DEFAULT_RECORDING_NOTICE} ${GREETING}` }]);
+    expect([events[2]?.payload, events[3]?.payload]).toEqual([{ text: PORTUGUESE_RECORDING_NOTICE }, { text: `${PORTUGUESE_RECORDING_NOTICE} ${GREETING}` }]);
     expect(events[7]?.payload).toEqual({ approvalId: approval.id, outcome: "denied", decision: "denied" });
-    expect(events[8]?.payload.message).toMatch(/NEGOU/);
+    expect(events[8]?.payload.message).toMatch(/approver declined/);
     expect(await callOf(app, callId)).toMatchObject({ status: "completed", end_reason: "end_call" });
 
     // Sem transferência pedida, o canal que volta do AudioSocket é desligado.
@@ -353,7 +356,7 @@ describe("chamada de ponta a ponta", { timeout: 120_000 }, () => {
 
     const events = await eventsOf(app, callId);
     expect(events.find((event) => event.kind === "approval_decided")?.payload).toEqual({ approvalId: approval.id, outcome: "expired", decision: "approved" });
-    expect(events.find((event) => event.kind === "tool_result")?.payload.message).toMatch(/Ninguém respondeu no prazo.*APROVADO/);
+    expect(events.find((event) => event.kind === "tool_result")?.payload.message).toMatch(/No one responded in time.*configured default is approval/);
     expect((await approvalsOf(app, callId))[0]?.status).toBe("expired");
     expect(await callOf(app, callId)).toMatchObject({ status: "completed", end_reason: "end_call" });
   });

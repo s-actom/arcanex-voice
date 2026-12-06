@@ -226,7 +226,7 @@ class DeepfilternetFluxo:
 
         caminho = os.environ.get("BANCADA_DF_LADSPA", "")
         if not caminho or not os.path.isfile(caminho):
-            raise RuntimeError("BANCADA_DF_LADSPA não aponta para o plugin (veja o README da bancada)")
+            raise RuntimeError("BANCADA_DF_LADSPA must point to the plugin. See the benchmark README.")
         self.ctypes = ctypes
         c = ctypes
 
@@ -257,7 +257,7 @@ class DeepfilternetFluxo:
         lib.ladspa_descriptor.argtypes = [c.c_ulong]
         d = lib.ladspa_descriptor(0).contents
         if d.Label != b"deep_filter_mono":
-            raise RuntimeError(f"plugin inesperado: {d.Label!r}")
+            raise RuntimeError(f"unexpected plugin: {d.Label!r}")
         self.lib, self.d = lib, d
         with open(caminho, "rb") as f:
             sha = hashlib.sha256(f.read()).hexdigest()[:12]
@@ -269,7 +269,7 @@ class DeepfilternetFluxo:
         c, d = self.ctypes, self.d
         h = d.instantiate(c.byref(d), self.taxa)
         if not h:
-            raise RuntimeError("o plugin não abriu em 48 kHz")
+            raise RuntimeError("the plugin failed to open at 48 kHz")
         controles = {
             b"Attenuation Limit (dB)": 100.0,
             b"Min processing threshold (dB)": -10.0,
@@ -286,7 +286,7 @@ class DeepfilternetFluxo:
                 valores.append(v)
                 d.connect_port(h, k, c.pointer(v))
         if controles:
-            raise RuntimeError(f"controles que o plugin não tem: {list(controles)}")
+            raise RuntimeError(f"controls missing from the plugin: {list(controles)}")
         ent = np.zeros(pedaco, np.float32)
         sai = np.zeros(pedaco, np.float32)
         d.connect_port(h, 0, ent.ctypes.data_as(c.POINTER(c.c_float)))
@@ -332,7 +332,7 @@ class DeepfilternetFluxo:
         if erros:
             sys.stderr.write(erros.decode(errors="replace"))
         if status != 0 or not dados:
-            raise RuntimeError(f"o filho do plugin saiu com {status}: {erros.decode(errors='replace')[-300:]}")
+            raise RuntimeError(f"the plugin subprocess exited with status {status}: {erros.decode(errors='replace')[-300:]}")
         y, tempos = pickle.loads(dados)
         return y, tempos, erros.count(b"Underrun detected")
 
@@ -360,7 +360,7 @@ CANDIDATOS = {"speexdsp": Speexdsp, "rnnoise": Rnnoise, "deepfilternet": Deepfil
 def main():
     nome = sys.argv[1] if len(sys.argv) > 1 else ""
     if nome not in CANDIDATOS:
-        falar({"tipo": "nao_instalou", "motivo": f"candidato desconhecido: {nome}"})
+        falar({"tipo": "nao_instalou", "motivo": f"unknown candidate: {nome}"})
         return
     try:
         candidato = CANDIDATOS[nome]()
@@ -376,7 +376,7 @@ def main():
         x = np.frombuffer(base64.b64decode(pedido["b64"]), dtype="<i2").copy()
         pedaco = pedido.get("pedaco")
         if pedaco is not None and not fluxo:
-            falar({"id": pedido["id"], "erro": f"{nome} não roda em fluxo"})
+            falar({"id": pedido["id"], "erro": f"{nome} does not support streaming"})
             continue
         inicio = time.process_time()
         tempos = None

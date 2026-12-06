@@ -1,4 +1,4 @@
-// dono: @DeskLabs-OpenSource/maintainers
+// dono: @s-actom
 // motivo: a migration `20261123T120059_testes_do_agente_extrato.sql` (#552) entrou na `main` depois
 //   que a 0.47.0 já tinha publicado a `20261123T120517_…`: quem atualizava da 0.47.0 recebia uma
 //   migration com carimbo menor que o da última que já tinha aplicado. O job `db` do CI pega a ordem

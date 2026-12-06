@@ -1,4 +1,4 @@
-// dono: @DeskLabs-OpenSource/maintainers
+// dono: @s-actom
 // motivo: o botão "Ouvir" da tela do agente toca o arquivo que a voz do motor cita em `sample`
 //   (DESA-397, fatia 1a). Um caminho errado ou um arquivo apagado vira clique que só diz "não
 //   tocou", e ninguém percebe até alguém apertar. Aqui todo `sample` dos motores aponta para um

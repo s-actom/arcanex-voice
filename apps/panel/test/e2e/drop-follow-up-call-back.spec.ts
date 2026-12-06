@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
-import agents from "../../src/i18n/pt-BR/agents";
-import common from "../../src/i18n/pt-BR/common";
+import agents from "../../src/i18n/en/agents";
+import common from "../../src/i18n/en/common";
 import { signIn, unique, unlockOutbound } from "./session";
 
 // "Quando a ligação cai", a opção "Ligar de volta" (desenho 2026-11-16-follow-up-da-ligacao-que-caiu,
@@ -18,7 +18,7 @@ const save = async (page: Page) => {
   return (await patch).postDataJSON() as { dropFollowUp?: string };
 };
 
-test("Ligar de volta: desabilitada com o motivo e o link sem as ligações de saída, e escolhida e gravada com elas", async ({ page }) => {
+test("explains why callback is unavailable and saves it when outbound calls are enabled", async ({ page }) => {
   await signIn(page);
   const before = await readPolicy(page);
   await putPolicy(page, { enabled: false });

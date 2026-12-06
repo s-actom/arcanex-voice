@@ -1,4 +1,4 @@
-import type { PrivacyDictionary } from "../pt-BR/privacy";
+import type { PrivacyDictionary } from "../en/privacy";
 
 const privacy: PrivacyDictionary = {
   recordingTitle: "Grabación de las llamadas",

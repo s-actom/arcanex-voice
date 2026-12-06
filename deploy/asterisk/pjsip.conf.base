@@ -1,8 +1,6 @@
-; Base do pjsip.conf. Os troncos NÃO são escritos aqui: o worker de voz gera
-; `pjsip_trunks.conf` a partir do que foi cadastrado no painel e recarrega o
-; módulo. Ninguém edita arquivo por SSH para ligar uma linha.
-; A conta registrada (`line=yes` no registro de cada tronco) é conferida antes do endereço de
-; origem: duas contas na mesma operadora chegam do mesmo IP, e só o `line` diz de quem é a chamada.
+; The voice worker generates pjsip_trunks.conf from dashboard settings and reloads PJSIP.
+; Match the registered SIP account (line=yes) before source IP. Different accounts
+; on the same carrier can share an IP address.
 [global]
 type=global
 endpoint_identifier_order=line,ip,username,anonymous
@@ -11,14 +9,12 @@ endpoint_identifier_order=line,ip,username,anonymous
 type=transport
 protocol=udp
 bind=0.0.0.0:5060
-; Sem o IP público aqui o Asterisk anuncia o IP privado do contêiner no SDP:
-; a sinalização funciona e nenhum pacote de áudio volta.
+; The public address goes in SDP. Advertising the private container IP allows signaling but breaks return audio.
 external_media_address=${PUBLIC_IP}
 external_signaling_address=${PUBLIC_IP}
 local_net=172.16.0.0/12
 local_net=10.0.0.0/8
 local_net=192.168.0.0/16
 
-; `#tryinclude`, e não `#include`: na primeira subida o worker ainda não escreveu o
-; arquivo de troncos, e um `#include` de arquivo ausente derruba a carga do pjsip inteiro.
+; #tryinclude allows startup before the voice worker creates the trunk file.
 #tryinclude generated/pjsip_trunks.conf

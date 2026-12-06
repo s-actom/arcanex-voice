@@ -42,7 +42,7 @@ describe("remember_caller_note", () => {
     await withPhone(ctx.callId, null);
     const result = await runTool(rememberCallerNote, { text: NOTE }, ctx);
     expect(result).toMatchObject({ ok: false, noEffect: true });
-    expect(result.message).toMatch(/nada foi anotado/);
+    expect(result.message).toMatch(/nothing was saved/);
     expect(result.message).not.toMatch(/manhã|PED-4471-Q/);
     expect(await notesOf(ctx.organizationId)).toEqual([]);
     expect(await tasksOf(app, ctx.organizationId)).toEqual([]);

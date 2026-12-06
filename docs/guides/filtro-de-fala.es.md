@@ -77,7 +77,7 @@ que los datos ya no sean razonablemente necesarios para TypeSafe y que ninguna l
 guardarlos por más tiempo. No promete plazo para atender el pedido.
 
 Apagar el filtro no borra lo que ya se envió: solo detiene los envíos nuevos. El borrado de
-DeskVoice (plazo de guarda y pedido de quien llama) tampoco alcanza a TypeSafe.
+Arcanex Voice (plazo de guarda y pedido de quien llama) tampoco alcanza a TypeSafe.
 
 ## En la línea de tiempo
 

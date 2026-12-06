@@ -1,129 +1,121 @@
-# O pré-voo, item a item
+# Read the preflight report
 
-O `scripts/preflight.sh` mede; esta página diz por que cada item existe e o que fazer quando ele
-acusa. Os itens e os números são os do script, na ordem em que ele imprime. Se o script e esta
-página divergirem, vale o script: ele é o que roda.
+`scripts/preflight.sh` reports what each item measures. Follow its current output if this
+reference and the script disagree. Items below are in script order.
 
 ```bash
 git fetch origin            # num fork: git fetch upstream
 bash .agents/skills/deskvoice-contribuir/scripts/preflight.sh
 ```
 
-O pré-voo **só mede**: não altera nada e sai sempre com 0. Cada linha começa com `ok`, `ATENÇÃO`
-ou `-` (informação), e a linha `$ …` logo abaixo é o comando para você conferir sem confiar nele.
+The script does not change anything and always exits with 0. Output lines begin with `ok`,
+`ATENÇÃO` (attention), or `-` (information). Run the command on the following `$ …` line to
+verify a result yourself.
 
-## Antes dos itens: contra o quê ele mede
+## Baseline
 
-O script compara o seu ramo com `upstream/main`, se ela existe no clone, e com `origin/main`, se
-não. Num fork, `origin` é o seu fork e a `main` dele costuma estar parada; a régua é a `main` do
-repositório principal.
+The script compares the branch with `upstream/main` if present or `origin/main` otherwise.
+On a fork, use the project repository's baseline. The fork's `main` may be behind.
 
-| Saída | O que quer dizer | O que fazer |
+| Output | Meaning | Action |
 |---|---|---|
-| `NÃO MEDIDO: rode de dentro de um clone do DeskVoice.` | o diretório atual não é um repositório git | `cd` para o clone |
-| `NÃO MEDIDO: não existe origin/main neste clone.` (ou `upstream/main`) | o remoto nunca foi baixado | `git fetch origin` (ou `upstream`) |
-| `NÃO MEDIDO: este ramo não tem ancestral comum com …` | o ramo nasceu de outro histórico | recomece de `git switch -c <ramo> origin/main` e traga o trabalho |
+| `NÃO MEDIDO: rode de dentro de um clone do DeskVoice.` | The current directory is outside a Git repository | Change to the clone |
+| `NÃO MEDIDO: não existe origin/main neste clone.` (or `upstream/main`) | The remote branch has never been fetched | Run `git fetch origin` or `git fetch upstream` |
+| `NÃO MEDIDO: este ramo não tem ancestral comum com …` | The branch started from unrelated history | Start with `git switch -c <branch> origin/main` and move the work |
 
-Nenhum desses casos mede nada. Não trate como "passou".
+These cases report that the baseline could not be measured.
 
-## 1. Ramo
+## 1. Branch
 
-- **`você está em 'main'`.** PR sai de um ramo com nome. A `main` do fork carrega o que é da sua
-  instalação, e um PR aberto dali propõe tudo isso ao projeto. `git switch -c fix/o-que-conserta`.
-- **`N commit(s) atrás de origin/main`.** O CI mede a prévia do merge com a `main` do momento do seu
-  último push, e não mede de novo quando a `main` anda: um verde antigo não prova o que vai entrar,
-  e com conflito ele nem roda. `git merge origin/main`; nunca `reset --hard` nem
-  `push --force`.
-- **`arquivos que a main também mudou`.** É onde o conflito vai nascer. Mescle agora. Num conflito,
-  leia os dois lados: a resposta certa costuma ser a combinação, não um lado só. Depois do merge,
-  `pnpm verify` de novo e commite a resolução.
+- `você está em 'main'` means the branch needs a name before opening a PR. A fork's `main`
+  can contain private installation changes. Use `git switch -c fix/describe-the-fix`.
+- `N commit(s) atrás de origin/main` means CI tested the preview at the time of the last push.
+  It does not rerun as `main` advances, and it cannot run a conflicting preview. Use
+  `git merge origin/main` and avoid `reset --hard` and `push --force`.
+- `arquivos que a main também mudou` identifies overlapping changes. Merge now and read both
+  sides of any conflict. Rerun `pnpm verify` and commit the resolution.
 
-## 2. Segredo no diff
+## 2. Secrets in the diff
 
-O pré-voo olha **tudo o que o PR proporia**: os commits do ramo e o que ainda não foi commitado
-(fixtures de cerca ficam de fora, porque são exemplos ruins de propósito).
+Preflight checks the branch commits and uncommitted changes. It excludes repository-check
+fixtures because they include deliberate examples of invalid input.
 
-- **`linha(s) nova(s) com formato de segredo`.** Chave privada, chave de nuvem, chave de IA, token
-  do GitHub ou do Slack. Se é chave de verdade, **revogue-a no provedor antes de qualquer outra
-  coisa**: histórico de git não esquece, e apagar no commit seguinte não adianta. Se é exemplo,
-  troque por um valor sem formato de chave (`"chave-de-exemplo"`). Chave de operador mora no
-  banco, cifrada, e entra pela tela.
-- **`o gitleaks achou algo nos commits do ramo`.** É o que o job `secrets` do CI roda; ele vai
-  reprovar. Rode o comando impresso para ver onde. Sem `gitleaks` instalado, a linha diz isso e o
-  CI faz a varredura completa.
-- **`arquivo de ambiente no diff`.** O `.env` guarda segredo gerado pelo instalador e nunca entra
-  no repositório; `.env.example` pode. `git rm --cached <arquivo>`.
+- `linha(s) nova(s) com formato de segredo` means a new line looks like a private key, cloud
+  key, AI key, or GitHub or Slack token. Revoke a real secret at the provider first. A later
+  deletion does not remove it from Git history. Replace an example with a value that does
+  not resemble a key, such as `"example-value"`. Operators enter keys in the panel and the
+  database stores them encrypted.
+- `o gitleaks achou algo nos commits do ramo` is a finding the CI `secrets` job will reject.
+  Run the printed command to locate it. If Gitleaks is unavailable locally, CI performs the
+  full scan.
+- `arquivo de ambiente no diff` means an environment file was added. Keep installer-generated
+  secrets in `.env` out of Git. `.env.example` can be committed. Unstage an environment file
+  from tracking with `git rm --cached <file>`.
 
-O hook `pre-commit` recusa os mesmos formatos e o `.env` no momento do commit
-([Passo 2](../SKILL.md#passo-2-arme-os-hooks-uma-vez-por-clone)). O pré-voo existe para quem não
-armou os hooks, ou commitou antes de armar.
+The `pre-commit` hook catches the same secret formats and `.env` when committing. See
+[Install the hooks](../SKILL.md#step-2-install-the-hooks-once-per-clone). Preflight also covers
+work committed before installing the hooks.
 
-## 3. `console.log`
+## 3. Console calls
 
-**`linha(s) nova(s) com console.*`.** O `pnpm lint` reprova. O que acontece numa chamada vira
-evento na linha do tempo (`recordEvent`), que é o que quem opera vê; script de linha de comando
-escreve com `process.stdout.write`.
+`linha(s) nova(s) com console.*` flags output that `pnpm lint` rejects. Record call activity
+on the timeline using `recordEvent`. Command-line scripts use `process.stdout.write`.
 
-## 4. Variável de ambiente nova
+## 4. New environment variables
 
-**`variável(is) fora de fences/env-allowlist.ts`.** Recurso não se liga por `.env`: quem opera não
-tem SSH, e configuração de operador mora em `settings`, com tela. Variável de ambiente é só para o
-que a instalação precisa para subir (endereço do banco, porta, segredo gerado pelo instalador), e
-tem padrão. Se é esse o caso, ela entra em `fences/env-allowlist.ts` com a marca `generated` (o
-instalador gera) ou `default` (a instalação sobe sem ela), e a cerca `env-vars-have-defaults`
-reprova qualquer outra. Se é configuração de operador, o caminho é a tela; a
-regra e o porquê estão na skill `deskvoice-doutrina`.
+`variável(is) fora de fences/env-allowlist.ts` means a new environment read is not on the list.
+Put operator configuration in `settings` and expose it in the panel. Environment variables are
+for installation startup, such as database addresses, ports, and installer-generated secrets.
+Add them to `fences/env-allowlist.ts` as `generated` if the installer generates the value or
+`default` if the installation can start without it. See `deskvoice-doutrina` for the rule.
 
-O pré-voo só procura `env.NOME`, `env?.NOME` e `env["NOME"]` em linhas novas de `apps/` e
-`packages/`. Outra forma de ler o ambiente passa por ele sem aviso; a cerca pega no `pnpm fences`.
+Preflight scans new lines under `apps/` and `packages/` for `env.NOME`, `env?.NOME`, and
+`env["NOME"]`. Other forms are covered by `env-vars-have-defaults` in `pnpm fences`.
 
-## 5. Migration
+## 5. Migrations
 
-Migration fica em `db/migrations/AAAAMMDDTHHMMSS_slug.sql`, com carimbo de tempo e sem baseline.
+Put migrations in `db/migrations/YYYYMMDDTHHMMSS_slug.sql`. The timestamp determines the order.
 
-- **`já está publicada na main`.** Migration publicada nunca é editada, renomeada ou apagada: quem
-  já instalou rodou a versão antiga e não roda de novo. Desfaça e corrija com uma migration nova,
-  só para frente.
-- **`fora do padrão AAAAMMDDTHHMMSS_slug.sql`.** Slug em minúsculas, números e `_`.
-  `git mv <arquivo> "db/migrations/$(date -u +%Y%m%dT%H%M%S)_o_que_muda.sql"`.
-- **`usa um carimbo que já existe na main`.** Duas migrations com o mesmo carimbo têm ordem
-  indefinida. Gere outro com `date -u +%Y%m%dT%H%M%S`.
-- **`ok … (nome e carimbo livres na main …)`.** O pré-voo só compara com a `main`. Colisão com
-  outro PR aberto é trabalho dos mantenedores na hora do merge.
+- `já está publicada na main` means operators may already have run that version. Restore the
+  published file and add a forward migration.
+- `fora do padrão AAAAMMDDTHHMMSS_slug.sql` means the name is invalid. The slug uses lowercase
+  letters, numbers, and underscores. Use
+  `git mv <file> "db/migrations/$(date -u +%Y%m%dT%H%M%S)_o_que_muda.sql"`.
+- `usa um carimbo que já existe na main` means migration order would be ambiguous. Generate
+  a fresh UTC timestamp with `date -u +%Y%m%dT%H%M%S`.
+- `ok … (nome e carimbo livres na main …)` confirms the name and timestamp against `main`.
+  Maintainers handle any collision between open PRs at merge time.
 
-Migration nova também pede `organization_id` em tabela nova (cerca
-`every-table-has-organization-id`) e `pnpm test:db` verde. Como rodar o banco de teste:
-[`receita-e2e-local.md`](receita-e2e-local.md).
+New tables need `organization_id` per `every-table-has-organization-id`. Run `pnpm test:db`
+using the [test database instructions](receita-e2e-local.md).
 
-## 6. Notas de versão
+## 6. Release notes
 
-- **`CHANGELOG.md editado à mão`.** Ele é montado dos fragmentos na hora da versão. Desfaça a
-  edição e escreva `.changes/<slug>.md`
-  ([Passo 7](../SKILL.md#passo-7-o-fragmento-de-versão-não-o-changelog)).
-- **`o diff toca o produto e não traz fragmento`.** O diff mexe em `packages/`, `apps/`, `db/`,
-  `install/` ou `deploy/`. Se quem opera uma instalação percebe a mudança, escreva o fragmento. Se
-  não souber, mande sem: o fragmento que falta é trabalho dos mantenedores.
-- **`fragmento presente`.** Confira o formato com `pnpm release:check`.
+- `CHANGELOG.md editado à mão` means the generated changelog was edited directly. Undo the
+  edit and write a [release fragment](../SKILL.md#step-7-write-a-release-fragment).
+- `o diff toca o produto e não traz fragmento` means the diff touches `packages/`, `apps/`,
+  `db/`, `install/`, or `deploy/` without a fragment. Write one if operators will notice the
+  change. If you omit it, the maintainers write it.
+- `fragmento presente` confirms it exists. Run `pnpm release:check` to confirm the format.
 
 ## 7. Skills
 
-- **`.claude/skills é espelho gerado`.** O diff mexe em `.claude/skills` e não na fonte. Edite
-  `.agents/skills` e rode `pnpm skills:sync`; a cerca `skills-mirror-is-in-sync` reprova o espelho
-  que diverge.
-- **`skill alterada: rode pnpm skills:sync antes de commitar`.** Lembrete: o espelho vai no mesmo
-  commit. Skill nova também precisa de `agents/openai.yaml` (cerca `skills-have-codex-manifest`)
-  e de uma linha nas tabelas de skills do `AGENTS.md`, de `.cursor/rules/deskvoice-guias.mdc` e de
+- `.claude/skills é espelho gerado` means the change touches the generated mirror alone.
+  Change `.agents/skills` and run `pnpm skills:sync`. `skills-mirror-is-in-sync` checks this.
+- `skill alterada: rode pnpm skills:sync antes de commitar` is a reminder to include the generated
+  mirror. New skills need `agents/openai.yaml` for `skills-have-codex-manifest` and an entry in
+  the skill tables in `AGENTS.md`, `.cursor/rules/deskvoice-guias.mdc`, and
   `.agents/rules/deskvoice-guias.md`.
 
-## Depois do pré-voo
+## After preflight
 
-O pré-voo não roda teste nenhum. A última linha manda rodar o que o CI roda:
+Preflight runs no tests. The last line names the CI checks to run.
 
 ```bash
 pnpm verify      # lint, tipos, cercas, testes de unidade
 pnpm test:db     # se tocou em banco (pede Docker)
 ```
 
-O que cada um precisa e o que fazer quando não dá para rodar: [`receita-e2e-local.md`](receita-e2e-local.md).
-O que o pré-voo não vê, e só a revisão vê: o teste que fica vermelho sem a mudança (Passo 5), a
-prova em tela (Passo 6) e as regras de produto do [`GOVERNANCE.md`](../../../../GOVERNANCE.md).
+See the [local test recipe](receita-e2e-local.md) for requirements and unavailable checks.
+The reviewer verifies the failing control from Step 5, screen evidence from Step 6, and the
+[product rules](../../../../GOVERNANCE.md).

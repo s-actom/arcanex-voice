@@ -1,4 +1,4 @@
-// dono: @DeskLabs-OpenSource/maintainers
+// dono: @s-actom
 // motivo: no Deskcomm guias e skills seguiam apontando para arquivos renomeados ou apagados, e o
 //   assistente do contribuidor obedecia a um documento que não existia mais.
 // revisar em: 2027-05-10

@@ -52,7 +52,7 @@ export function servicoDoMotor(opcoes: MotorDeHoje): ServicoMedido {
     modelo: opcoes.modelo,
     preco: { usdPorMinuto: opcoes.piorCasoUsdPorMinuto, fonte: opcoes.fontePreco, conferidoEm: opcoes.conferidoEm },
     entrega: (linha: Linha) => (linha === "estreita" ? { taxaHz: 8000, mulaw: false } : null),
-    indisponivel: () => (process.env[opcoes.variavelDaChave] ? null : `sem chave (${opcoes.variavelDaChave}): a chave da DESA-10 não chegou`),
+    indisponivel: () => (process.env[opcoes.variavelDaChave] ? null : `API key missing (${opcoes.variavelDaChave} for DESA-10)`),
     async abrir(config, _linha, eventos, relogio) {
       const motor = await opcoes.carregar();
       const sessao = await motor.connect(

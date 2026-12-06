@@ -1,4 +1,4 @@
-import type { TalkDictionary } from "../pt-BR/talk";
+import type { TalkDictionary } from "../en/talk";
 
 const talk: TalkDictionary = {
   back: "Llamadas",
@@ -55,7 +55,7 @@ const talk: TalkDictionary = {
     spend_cap_reached: "Esta organización alcanzó el tope de gasto del mes. Quien administra la instalación puede cambiar el tope.",
     voice_unavailable: "El servicio de voz no respondió. Mira en el indicador de salud, en el menú, qué está detenido, y llama de nuevo.",
     voice_unreachable:
-      "El panel abrió, pero no alcanzó el servicio de voz en esta misma dirección. Si usas un proxy propio delante de DeskVoice, tiene que reenviar las conexiones continuas (WebSocket) a DeskVoice. En el servidor, ejecuta bash install/healthcheck.sh y mira la línea \"Entrada única\".",
+      "El panel abrió, pero no alcanzó el servicio de voz en esta misma dirección. Si usas un proxy propio delante de Arcanex Voice, tiene que reenviar las conexiones continuas (WebSocket) a Arcanex Voice. En el servidor, ejecuta bash install/healthcheck.sh y mira la línea \"Web entry point\".",
     connection_lost: "La conexión con el servicio de voz se cayó. Revisa tu internet y llama de nuevo.",
     session_expired: "El tiempo para empezar la llamada terminó. Llama de nuevo.",
   },

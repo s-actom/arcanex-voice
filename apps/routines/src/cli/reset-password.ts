@@ -7,8 +7,8 @@ import { cliArgs } from "./args";
 import { MIN_PASSWORD_LENGTH } from "./create-owner";
 
 const inputSchema = z.object({
-  email: z.email("e-mail inválido"),
-  password: z.string().min(MIN_PASSWORD_LENGTH, `a senha precisa ter pelo menos ${MIN_PASSWORD_LENGTH} caracteres`),
+  email: z.email("Invalid email address"),
+  password: z.string().min(MIN_PASSWORD_LENGTH, `The password must be at least ${MIN_PASSWORD_LENGTH} characters long`),
 });
 
 export type ResetPasswordInput = z.input<typeof inputSchema>;
@@ -39,7 +39,7 @@ export async function resetPassword(db: Db, input: ResetPasswordInput): Promise<
 async function main(): Promise<void> {
   const { values } = parseArgs({ args: cliArgs(), options: { email: { type: "string" }, "password-stdin": { type: "boolean" } } });
   if (!values.email || !values["password-stdin"]) {
-    throw new Error("uso: reset-password --email <e-mail> --password-stdin  (a senha vem pela entrada padrão, nunca por argumento)");
+    throw new Error("Usage: reset-password --email <email> --password-stdin (the password is read from standard input)");
   }
   const password = (await text(process.stdin)).replace(/\r?\n$/, "");
 
@@ -48,11 +48,11 @@ async function main(): Promise<void> {
   try {
     const result = await resetPassword(db, { email: values.email, password });
     if (!result.changed) {
-      process.stderr.write(`reset-password: não existe usuário com o e-mail ${values.email}. Nada foi alterado.\n`);
+      process.stderr.write(`reset-password: No user has the email address ${values.email}. No changes were made.\n`);
       process.exitCode = 2;
       return;
     }
-    process.stdout.write(`Senha de ${values.email} trocada. Sessões encerradas: ${result.sessionsClosed}.\n`);
+    process.stdout.write(`Reset the password for ${values.email} and closed ${result.sessionsClosed} sessions.\n`);
   } finally {
     await db.close();
   }

@@ -1,4 +1,4 @@
-// dono: @DeskLabs-OpenSource/maintainers
+// dono: @s-actom
 // motivo: `postgres:17-alpine` e `caddy:2-alpine` eram etiquetas móveis no Compose de produção: a
 //   instalação de amanhã baixava outra versão sem nada ter mudado no repositório, e duas
 //   instalações "iguais" rodavam bancos diferentes. A base do `Dockerfile` (`node:22-alpine`) e o

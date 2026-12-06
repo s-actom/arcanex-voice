@@ -92,9 +92,9 @@ describe("ferramenta MCP com aprovação ligada", () => {
     const result = await runTool(get("erp__abrir_chamado"), { pedido: "1234" }, ctx);
 
     expect(result).toMatchObject({ ok: false, noEffect: true, data: { outcome: "denied", decision: "denied" } });
-    expect(result.message).toMatch(/O responsável NEGOU/);
-    expect(result.message).toMatch(/NÃO foi chamado/);
-    expect(result.message).toMatch(/Diga à pessoa/);
+    expect(result.message).toMatch(/The approver declined/);
+    expect(result.message).toMatch(/was not called/);
+    expect(result.message).toMatch(/Tell the caller/);
     expect(calls(fake)).toBe(0);
     expect(fake.requests).toHaveLength(0);
     expect(await lastResult(ctx)).toMatchObject({ name: "erp__abrir_chamado", ok: false, budget: "mcp:erp" });
@@ -132,8 +132,8 @@ describe("ferramenta MCP com aprovação ligada", () => {
     const result = await runTool(get("erp__abrir_chamado"), { pedido: "1234" }, ctx);
 
     expect(result).toMatchObject({ ok: false, noEffect: true, data: { outcome: "expired", decision: "denied" } });
-    expect(result.message).toMatch(/Ninguém respondeu a tempo/);
-    expect(result.message).toMatch(/NÃO foi chamado/);
+    expect(result.message).toMatch(/No one responded in time/);
+    expect(result.message).toMatch(/was not called/);
     expect(calls(fake)).toBe(0);
     expect(await lastResult(ctx)).not.toHaveProperty("spent");
     expect(await approvalRow(ctx.waits[0]?.approvalId ?? "")).toMatchObject({ status: "expired", default_on_timeout: "denied" });
@@ -220,7 +220,7 @@ describe("o teto de pedidos de aprovação das MCP (decisão B de 29/11)", () =>
     expect(extra).toMatchObject({ ok: false, noEffect: true });
     expect(extra).not.toHaveProperty("data");
     expect(extra.message).toContain(MCP_APPROVAL_CAP_LINES["pt-BR"]);
-    expect(extra.message).toMatch(/NÃO foi chamado/);
+    expect(extra.message).toMatch(/was not called/);
     expect(ctx.waits).toHaveLength(MAX_MCP_APPROVALS_PER_CALL);
     expect(await notificationsOf(app, ctx.organizationId)).toHaveLength(notices);
     expect(calls(fake)).toBe(0);

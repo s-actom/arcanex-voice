@@ -14,8 +14,8 @@
  *   fora e sai à parte, porque o pipeline pode abrir a fala antes do texto chegar.
  * - **Caracteres contra a conta:** lê `character_count` de `GET /v1/user/subscription` antes e
  *   depois (fonte: https://elevenlabs.io/docs/api-reference/user/subscription/get, 17/11/2026) e
- *   compara a diferença com o que a peça contou no `usage`. Se a chave não tiver permissão de ler a
- *   assinatura, a bancada diz "não exposto" e não inventa número.
+ *   compares the difference with the reported `usage`. The report says "unavailable" if the
+ *   key cannot read the subscription.
  * - **Forma do áudio:** confere que `pcm_8000` chegou em número par de bytes e com duração
  *   plausível (bytes ÷ 16 000 = segundos). Não ouve o áudio: isso é de quem roda.
  *
@@ -134,7 +134,7 @@ async function medirUma(frase: string, voiceId: string, model: string, apiKey: s
     let inicio = 0;
     const prazo = setTimeout(() => {
       speech.cancel();
-      resolve({ frase, caracteres, aberturaMs, primeiroAudioMs, bytes, erro: "prazo de 30 s" });
+      resolve({ frase, caracteres, aberturaMs, primeiroAudioMs, bytes, erro: "30 s timeout" });
     }, 30_000);
     speech.on("audio", (pcm) => {
       if (primeiroAudioMs === null) primeiroAudioMs = performance.now() - inicio;
@@ -157,13 +157,13 @@ async function medirUma(frase: string, voiceId: string, model: string, apiKey: s
 async function principal(): Promise<void> {
   const { values } = parseArgs({ options: { voz: { type: "string" }, "teto-usd": { type: "string" }, modelo: { type: "string" } } });
   const apiKey = process.env.BANCADA_ELEVENLABS_API_KEY;
-  if (!apiKey) throw new Error("BANCADA_ELEVENLABS_API_KEY não definido: sem a chave do pedido de decisão, o PR diz \"não medido\"");
-  if (!values.voz) throw new Error("--voz <voice_id> é obrigatório");
+  if (!apiKey) throw new Error('BANCADA_ELEVENLABS_API_KEY is unset. Report "not measured" in the PR until the approved key is available.');
+  if (!values.voz) throw new Error("--voz <voice_id> is required");
   const tetoUsd = Number(values["teto-usd"]);
-  if (!Number.isFinite(tetoUsd) || tetoUsd < 0) throw new Error("--teto-usd é obrigatório");
+  if (!Number.isFinite(tetoUsd) || tetoUsd < 0) throw new Error("--teto-usd is required");
   const model = values.modelo ?? synthesizer.defaultModel;
   const preco = synthesizer.pricingOf(model);
-  if (preco === undefined) throw new Error(`${model}: sem preço conhecido, o custo não seria medido`);
+  if (preco === undefined) throw new Error(`${model}: no pricing is available. Choose a model with known pricing.`);
   const orcamento = new Orcamento(tetoUsd);
   const usdDe = (caracteres: number): number => (speechCostMicrocents(preco, caracteres) ?? 0) / MICROCENTS_PER_CENT / 100;
 
@@ -172,7 +172,7 @@ async function principal(): Promise<void> {
   for (const frase of FRASES) {
     const reserva = orcamento.reservar(usdDe(countCharacters(frase)), "elevenlabs");
     if (reserva === null) {
-      process.stdout.write(`Teto de US$ ${tetoUsd} atingido: parei antes de "${frase}".\n`);
+      process.stdout.write(`Reached the US$ ${tetoUsd} budget cap before "${frase}".\n`);
       break;
     }
     const medida = await medirUma(frase, values.voz, model, apiKey).catch((erro: unknown) => ({
@@ -197,7 +197,7 @@ async function principal(): Promise<void> {
     depois,
   );
   // A chave nunca sai na saída, nem dentro de uma mensagem de erro.
-  const saida = JSON.stringify({ modelo: model, resumo, conta: conta ?? "não exposto", gastoUsd: orcamento.gasto, erros: medidas.filter((m) => m.erro) }, null, 2);
+  const saida = JSON.stringify({ modelo: model, resumo, conta: conta ?? "unavailable", gastoUsd: orcamento.gasto, erros: medidas.filter((m) => m.erro) }, null, 2);
   process.stdout.write(`${saida.split(apiKey).join("***")}\n`);
 }
 

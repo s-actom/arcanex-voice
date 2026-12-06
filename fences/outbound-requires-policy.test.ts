@@ -1,4 +1,4 @@
-// dono: @DeskLabs-OpenSource/maintainers
+// dono: @s-actom
 // motivo: originar chamada é a única ação que gasta dinheiro de quem opera e incomoda quem não
 //   pediu para ser ligado. Teto, janela de horário e lista de não ligar moram todos em
 //   `checkOutboundAllowed`; um caminho novo que chame `.originate(` direto passa pelo review sem

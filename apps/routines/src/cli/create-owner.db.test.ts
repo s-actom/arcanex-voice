@@ -15,7 +15,7 @@ const input = () => ({ email: `dono-${randomUUID()}@example.com`, name: "Rafa", 
 const countUsers = async (email: string): Promise<number> => (await withSystem(app, (q) => q.many("select 1 from users where email = $1", [email]))).length;
 
 describe("createOwner", () => {
-  it("cria organização, dono, política de saída desligada e o agente de exemplo com as ferramentas da fundação", async () => {
+  it("creates an organization, owner and English example agent with outbound calls disabled", async () => {
     const data = input();
     const result = await createOwner(app, data);
     if (!result.created) throw new Error("expected the owner to be created");
@@ -44,21 +44,21 @@ describe("createOwner", () => {
       installation_admin_at: null,
       outbound_enabled: false,
       agent_id: result.agentId,
-      agent: "Recepção",
+      agent: "Reception",
       engine: "simulated",
-      language: "pt-BR",
+      language: "en",
       agent_enabled: true,
       tools: ["call_webhook", "create_task", "end_call", "notify_human", "request_approval", "send_dtmf", "send_whatsapp", "stop_recording", "transfer_to_human"],
     });
-    expect(row?.greeting).toMatch(/Olá/);
-    expect(row?.instructions).toMatch(/português do Brasil/);
+    expect(row?.greeting).toMatch(/Hello, this is reception/);
+    expect(row?.instructions).toMatch(/Answer calls in English/);
     expect(row?.password_hash).not.toContain(data.password);
     expect(await verifyPassword(data.password, String(row?.password_hash))).toBe(true);
     // Organização nova não nasce com tarefa nenhuma: não existe mais rotina recorrente.
     expect(await tasksOf(app, result.organizationId)).toEqual([]);
   });
 
-  it("é idempotente: e-mail já cadastrado não cria nada, nem com outra caixa de letras", async () => {
+  it("reuses existing accounts case-insensitively without creating a new organization", async () => {
     const data = input();
     await createOwner(app, data);
     const organizationsBefore = (await withSystem(app, (q) => q.many("select 1 from organizations"))).length;
@@ -68,14 +68,14 @@ describe("createOwner", () => {
     expect((await withSystem(app, (q) => q.many("select 1 from organizations"))).length).toBe(organizationsBefore);
   });
 
-  it("recusa senha com menos de 10 caracteres, sem criar nada", async () => {
+  it("rejects passwords shorter than 10 characters before creating anything", async () => {
     const data = { ...input(), password: "123456789" };
-    await expect(createOwner(app, data)).rejects.toThrow(/pelo menos 10 caracteres/);
+    await expect(createOwner(app, data)).rejects.toThrow(/at least 10 characters/);
     expect(await countUsers(data.email)).toBe(0);
     expect((await createOwner(app, { ...data, password: "1234567890" })).created).toBe(true);
   });
 
-  it("garante que a instalação tem fundadora, e uma organização criada depois não muda quem administra", async () => {
+  it("records the founding organization and preserves its administrator on later setups", async () => {
     const founding = (): Promise<unknown> => withSystem(app, async (q) => (await q.one<{ value: unknown }>("select value from installation_settings where key = $1", [FOUNDING_ORGANIZATION_KEY]))?.value);
     const first = input();
     const created = await createOwner(app, first);
@@ -93,8 +93,8 @@ describe("createOwner", () => {
     expect(await administers(second.email)).toBe(false);
   });
 
-  it("recusa e-mail inválido", async () => {
-    await expect(createOwner(app, { ...input(), email: "sem-arroba" })).rejects.toThrow(/e-mail inválido/);
+  it("rejects invalid email addresses", async () => {
+    await expect(createOwner(app, { ...input(), email: "sem-arroba" })).rejects.toThrow(/Invalid email address/);
   });
 });
 
@@ -102,7 +102,7 @@ describe("createOwner", () => {
 // administração, venha da tela (`addOrganization`) ou do instalador. Antes, a do instalador nascia sem
 // linha de limites, e organização sem linha é organização que pode ligar para fora (revisão fria da
 // 0.50.0, item 8).
-describe("createOwner: a organização nasce pelo mesmo caminho da tela", () => {
+describe("createOwner: the installer and panel use the same organization setup", () => {
   type Born = { maxTrunks: number | null; maxAgents: number | null; monthlySpendCapCents: number | null; outboundAllowed: boolean; policyEnabled: boolean; timezone: string; language: string | null };
   const born = async (organizationId: string): Promise<Born | null> =>
     withSystem(app, (q) =>
@@ -121,7 +121,7 @@ describe("createOwner: a organização nasce pelo mesmo caminho da tela", () => 
       await q.exec("insert into installation_settings (key, value) values ($1, $2) on conflict (key) do update set value = excluded.value", [key, JSON.stringify(value)]);
     });
 
-  it("numa instalação nova, sem padrão gravado, nasce sem limite e com a saída travada", async () => {
+  it("uses English and disables outbound calls on a fresh installation", async () => {
     await clearInstallationState(owner);
     const created = await createOwner(app, input());
     if (!created.created) throw new Error("expected the owner to be created");
@@ -133,13 +133,13 @@ describe("createOwner: a organização nasce pelo mesmo caminho da tela", () => 
       outboundAllowed: false,
       policyEnabled: false,
       timezone: "America/Sao_Paulo",
-      language: null,
+      language: "en",
     });
     // A mesma leitura de `checkOutboundAllowed` e da rota da política: a trava vale pela organização.
     expect((await withOrg(app, created.organizationId, (q) => organizationLimits(q))).outboundAllowed).toBe(false);
   });
 
-  it("com padrões gravados, copia os limites, o fuso e o idioma, e liberar a saída não a liga", async () => {
+  it("copies explicit defaults and keeps outbound calls disabled even when allowed", async () => {
     await clearInstallationState(owner);
     await setting("defaults.limits", { maxTrunks: 2, maxAgents: 5, monthlySpendCapCents: 12_345, outboundAllowed: true });
     await setting("defaults.timezone", "America/Manaus");

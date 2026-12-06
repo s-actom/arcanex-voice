@@ -214,7 +214,7 @@ describe("o desligar depois do \"pode repetir?\" (condição 2(c))", { timeout: 
       expect(r.ended).toHaveProperty("openTurn", null);
       expect(r.ended).toHaveProperty("callerSpokeAfterAsk", false);
       expect(r.result).toBe("opened");
-      expect(r.followUps).toEqual([{ title: "Retornar para +5511988887777: a ligação caiu no meio da conversa" }]);
+      expect(r.followUps).toEqual([{ title: "Call back +5511988887777: the call dropped mid-conversation" }]);
       expect(r.drops).toEqual([{ case: "call_dropped", mode: "task", action: "task_opened", simulated: false, openTurn: "caller_waiting" }]);
       await harness?.approvals.close();
       harness = undefined;

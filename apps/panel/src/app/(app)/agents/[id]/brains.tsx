@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { fill } from "../../../../i18n/locales";
-import type { AgentsDictionary } from "../../../../i18n/pt-BR/agents";
+import type { AgentsDictionary } from "../../../../i18n/en/agents";
 import { useApi } from "../../../../ui/api";
 import { Field, Notice, Panel, Select, TextInput } from "../../../../ui/kit";
 import type { Setting } from "../../../../ui/types";

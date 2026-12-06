@@ -81,7 +81,7 @@ export async function rodada(argv: readonly string[], pecas: PecasDaRodada): Pro
   const progresso = (texto: string): void => pecas.progresso(semAsChaves(texto, ambiente));
 
   const tetoTexto = argumento(argv, "teto-usd");
-  if (tetoTexto === undefined) throw new Error("--teto-usd é obrigatório (0 para medir só o que não custa)");
+  if (tetoTexto === undefined) throw new Error("--teto-usd is required. Set it to 0 to measure only free services.");
   const orcamento = new Orcamento(Number(tetoTexto));
   const conjunto = carregarConjunto();
   const limite = Number(argumento(argv, "limite") ?? Infinity);
@@ -93,9 +93,9 @@ export async function rodada(argv: readonly string[], pecas: PecasDaRodada): Pro
   const pasta = await pecas.pastaTemporaria();
   const naoMedido: string[] = [];
 
-  print(`# Bancada de voz — ${new Date().toISOString()}`);
-  print(`Máquina: ${cpus().length} vCPU (${cpus()[0]?.model ?? "?"}). Regra de normalização: ${REGRA_DE_NORMALIZACAO}. Teto: US$ ${orcamento.tetoUsd}.`);
-  print(`Pasta temporária (áudio e resultado bruto, fora do repositório): ${pasta}`);
+  print(`# Voice benchmark, ${new Date().toISOString()}`);
+  print(`Machine: ${cpus().length} vCPU (${cpus()[0]?.model ?? "?"}). Normalization rule: ${REGRA_DE_NORMALIZACAO}. Budget cap: US$ ${orcamento.tetoUsd}.`);
+  print(`Temporary directory (audio and raw results, outside the repository): ${pasta}`);
 
   const resultados: ResultadoBruto[] = [];
   const pedidos = lista(argv, "servicos", []);
@@ -108,14 +108,14 @@ export async function rodada(argv: readonly string[], pecas: PecasDaRodada): Pro
   });
   if (servicos.length > 0) {
     const itens = await pecas.montarItens(frases, pasta);
-    print(`Frases: ${frases.length}; casos gerados (frase × voz × ruído): ${itens.length}; vocabulário: ${vocabulario.length} termos.`);
+    print(`Utterances: ${frases.length}. Generated cases (utterance × voice × noise): ${itens.length}. Vocabulary: ${vocabulario.length} terms.`);
     let parou = false;
     for (const servico of servicos) {
       await servico.preparar?.();
-      print(`\n${servico.rotulo} — ${servico.modelo}`);
+      print(`\n${servico.rotulo} (${servico.modelo})`);
       for (const linha of linhas) {
         if (!servico.entrega(linha)) {
-          naoMedido.push(`${servico.id}, linha ${linha}: o serviço, como está escrito, não recebe esta linha`);
+          naoMedido.push(`${servico.id}, line ${linha}: service does not support this line type`);
           continue;
         }
         for (const comVocabulario of modos) {
@@ -123,7 +123,7 @@ export async function rodada(argv: readonly string[], pecas: PecasDaRodada): Pro
             // Reserva o pior caso antes de abrir a sessão; o custo real a substitui no fim.
             const reserva = orcamento.reservar(estimativaDoItem(servico, item), servico.id);
             if (!reserva) {
-              naoMedido.push(`${servico.id}, linha ${linha}, vocabulário ${comVocabulario ? "com" : "sem"}: ${orcamento.motivoDaParada()} antes do caso ${n + 1} de ${itens.length}`);
+              naoMedido.push(`${servico.id}, line ${linha}, ${comVocabulario ? "with" : "without"} vocabulary: ${orcamento.motivoDaParada()} before case ${n + 1} of ${itens.length}`);
               parou = true;
               break;
             }
@@ -137,7 +137,7 @@ export async function rodada(argv: readonly string[], pecas: PecasDaRodada): Pro
             }
             reserva.fechar(resultado.custoUsd);
             resultados.push(resultado);
-            progresso(`\r  ${servico.id} ${linha} ${comVocabulario ? "com" : "sem"} vocabulário: ${n + 1}/${itens.length}   `);
+            progresso(`\r  ${servico.id} ${linha} ${comVocabulario ? "with" : "without"} vocabulary: ${n + 1}/${itens.length}   `);
           }
           progresso("\n");
           if (parou) break;
@@ -148,21 +148,21 @@ export async function rodada(argv: readonly string[], pecas: PecasDaRodada): Pro
       if (parou) break;
     }
     await pecas.escrever(join(pasta, "resultados.json"), JSON.stringify(resultados, null, 2));
-    print("\n## Transcrição\n");
+    print("\n## Transcription\n");
     print(tabelaEmMarkdown(tabelar(resultados)));
     const fora = resultados.filter((r) => r.foraDoRitmo);
     const pior = (f: (r: ResultadoBruto) => number): number => Math.round(Math.max(0, ...resultados.map(f)));
     print(
-      `\nRitmo do envio (limite ${LIMITE_FORA_DO_RITMO_MS} ms): ${fora.length} de ${resultados.length} itens fora do ritmo, tirados das latências. ` +
-        `Pior atraso: envio inteiro ${pior((r) => r.envio.atrasoMs)} ms, um pedaço ${pior((r) => r.envio.atrasoMaxPedacoMs)} ms, espera do final ${pior((r) => r.envio.atrasoMaxEsperaMs)} ms.`,
+      `\nDelivery pacing (limit ${LIMITE_FORA_DO_RITMO_MS} ms): ${fora.length} of ${resultados.length} items fell behind schedule and were excluded from latency measurements. ` +
+        `Worst delay: full delivery ${pior((r) => r.envio.atrasoMs)} ms, single chunk ${pior((r) => r.envio.atrasoMaxPedacoMs)} ms, wait for final result ${pior((r) => r.envio.atrasoMaxEsperaMs)} ms.`,
     );
-    for (const r of fora) print(`- ${r.servico} ${r.linha} ${r.vocabulario ? "com" : "sem"} vocabulário, ${r.fraseId}, voz ${r.voz}${r.ruido ? `, ${r.ruido.tipo} ${r.ruido.snrDb} dB` : ""}: envio ${Math.round(r.envio.atrasoMs)} ms, pedaço ${Math.round(r.envio.atrasoMaxPedacoMs)} ms, espera ${Math.round(r.envio.atrasoMaxEsperaMs)} ms (áudio entregue ${Math.round(r.envio.duracaoMs)} ms).`);
+    for (const r of fora) print(`- ${r.servico} ${r.linha} ${r.vocabulario ? "with" : "without"} vocabulary, ${r.fraseId}, voice ${r.voz}${r.ruido ? `, ${r.ruido.tipo} ${r.ruido.snrDb} dB` : ""}: delivery ${Math.round(r.envio.atrasoMs)} ms, chunk ${Math.round(r.envio.atrasoMaxPedacoMs)} ms, wait ${Math.round(r.envio.atrasoMaxEsperaMs)} ms (delivered audio ${Math.round(r.envio.duracaoMs)} ms).`);
     const snr = new Map<string, number[]>();
     for (const i of itens) if (i.ruido) snr.set(`${i.ruido.tipo} ${i.ruido.snrDb} dB`, [...(snr.get(`${i.ruido.tipo} ${i.ruido.snrDb} dB`) ?? []), i.ruido.snrMedidoDb]);
     if (snr.size > 0) {
-      print("\nRelação voz/ruído medida sobre o RMS do trecho da fala (pedido: mínimo a máximo medido):");
+      print("\nSignal-to-noise ratio using speech segment RMS (target: observed range):");
       const dB = (x: number): string => (Math.abs(x) < 0.005 ? 0 : x).toFixed(2);
-      for (const [k, v] of snr) print(`- ${k}: ${dB(Math.min(...v))} a ${dB(Math.max(...v))} dB`);
+      for (const [k, v] of snr) print(`- ${k}: ${dB(Math.min(...v))} to ${dB(Math.max(...v))} dB`);
     }
   }
 
@@ -172,25 +172,25 @@ export async function rodada(argv: readonly string[], pecas: PecasDaRodada): Pro
     const filtro = carregarFiltro(vocabulario).itens;
     const cobertura = coberturaDasOpcoes(filtro, vocabulario);
     const conta = (tipo: ItemDoFiltro["tipo"]): number => filtro.filter((i) => i.tipo === tipo).length;
-    print(`\n## Filtro (R12, fatia 1c)\n`);
+    print(`\n## Speech filter (R12, slice 1c)\n`);
     print(
-      `Conjunto do filtro: ${filtro.length} itens (leitura ${conta("leitura")}, dos quais ${filtro.filter((i) => i.tipo === "leitura" && i.esperado === "nenhum").length} "nenhum"; fundo ${conta("fundo")}; terminou ${conta("terminou")}). ` +
-        `Termo esperado entre as opções da leitura: ${cobertura.cobertos} de ${cobertura.total}${cobertura.fora.length > 0 ? ` (fora: ${cobertura.fora.join(", ")})` : ""}. Corte de confiança: ${CORTE}. Acerto com 0,5 como fronteira de "sim".`,
+      `Filter dataset: ${filtro.length} items (reading ${conta("leitura")}, including ${filtro.filter((i) => i.tipo === "leitura" && i.esperado === "nenhum").length} "nenhum". Background ${conta("fundo")}. End of turn ${conta("terminou")}). ` +
+        `Expected term among reading choices: ${cobertura.cobertos} of ${cobertura.total}${cobertura.fora.length > 0 ? ` (missing: ${cobertura.fora.join(", ")})` : ""}. Confidence threshold: ${CORTE}. Accuracy uses 0.5 as the threshold for "yes".`,
     );
     if (decisores.includes("laya")) {
-      print("\n### Laya (CPU, na VPS)\n");
+      print("\n### Laya (CPU on VPS)\n");
       print(await pecas.medirLaya(filtro, vocabulario));
     }
     if (decisores.includes("jev")) {
-      print("\n### Jev (API, EUA)\n");
+      print("\n### Jev (US API)\n");
       print(await pecas.medirJev(filtro, vocabulario, orcamento));
     }
   }
 
-  print(`\nGasto: US$ ${orcamento.gasto.toFixed(4)} de US$ ${orcamento.tetoUsd}.`);
+  print(`\nSpend: US$ ${orcamento.gasto.toFixed(4)} of US$ ${orcamento.tetoUsd}.`);
   for (const [servico, gasto] of orcamento.porServico()) print(`- ${servico}: US$ ${gasto.toFixed(4)}`);
   if (naoMedido.length > 0) {
-    print("\n## Não medido\n");
+    print("\n## Not measured\n");
     for (const linha of naoMedido) print(`- ${linha}`);
   }
   return orcamento;

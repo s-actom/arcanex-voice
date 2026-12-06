@@ -1,6 +1,4 @@
-import type { WhatsAppCallsDictionary } from "../pt-BR/whatsapp-calls";
-
-const whatsappCalls: WhatsAppCallsDictionary = {
+const whatsappCalls = {
   title: "WhatsApp calls",
   lead: "Connect the company number by reading a QR code, as one more WhatsApp device. The chosen agent answers right away whoever calls that number on WhatsApp.",
   howItWorks:
@@ -11,18 +9,18 @@ const whatsappCalls: WhatsAppCallsDictionary = {
   unavailable: "The voice process of this server does not have the key of the WhatsApp calls service yet. This happens when the update was made by an old updater. Run on the server, once:",
   serviceAbsent: "The WhatsApp calls service is not installed on this server.",
   serviceCost:
-    "It is a separate piece, downloaded and started only if you ask. The image is about 19 MB to download (checked in the image registry on 2026-11-12). The memory and disk space it uses have not been measured yet; the memory ceiling is 256 MB.",
+    "The server builds and starts this optional service when you request it. The build downloads base images and dependencies. The running service has a 256 MB memory limit.",
   installService: "Install the WhatsApp calls service",
-  servicePreparing: "Preparing the service: the server is downloading WhatsApp calls. It takes a few minutes, and this screen follows along.",
+  servicePreparing: "The server is building the WhatsApp calls service. This can take a few minutes.",
   serviceFailed: {
-    no_disk: "The server does not have disk space for the WhatsApp calls service. Nothing was downloaded.",
-    pull_failed: "The server could not download the WhatsApp calls service. It is usually the server's internet, the image registry being down, or lack of disk space.",
-    start_failed: "The server downloaded the WhatsApp calls service, but it did not start. It is usually lack of memory or disk space.",
+    no_disk: "The server needs more free disk space to build the WhatsApp calls service.",
+    pull_failed: "The server could not build the WhatsApp calls service. Check the build log, network connection, and available disk space.",
+    start_failed: "The WhatsApp calls service was built but failed to start. Check the logs, available memory, and disk space.",
     remove_failed: "The server could not remove the WhatsApp calls service.",
     unknown: "The server could not install the WhatsApp calls service.",
   },
-  noDisk: "The server does not have disk space for the WhatsApp calls service: there are {free} GB free and it needs {needed} GB. About {missing} GB are missing. Nothing was downloaded. Free some space (old backups in backups/, for example) or enlarge the disk.",
-  lowMemory: "When the service was installed, the server had less available memory than its ceiling (256 MB). It is running, but the rest of DeskVoice may run short of memory. Keep an eye on the server, or remove the service.",
+  noDisk: "The server has {free} GB free and needs {needed} GB to build the WhatsApp calls service. Free about {missing} GB or increase the disk size.",
+  lowMemory: "When the service was installed, the server had less available memory than its ceiling (256 MB). It is running, but the rest of Arcanex Voice may run short of memory. Keep an eye on the server, or remove the service.",
   imageKept: "The service was removed and the memory was freed, but its files did not leave the disk, because something else on this server uses them. The server tries again by itself every minute. To try now, run on the server:",
   serviceRetry: "The server tries again by itself in about 10 minutes. The record of what happened stays on the server, in deploy/agent/agent.log.",
   serviceRemoving: "Removing the WhatsApp calls service from the server. It takes up to a minute.",
@@ -65,7 +63,7 @@ const whatsappCalls: WhatsAppCallsDictionary = {
     logged_out:
       "The number disconnected: the device was removed in Linked devices, on the phone, or WhatsApp ended the connection. WhatsApp disconnects linked devices when the main phone goes unused for more than 14 days.",
     qr_expired: "The QR code was not read in time, and the attempt was ended.",
-    pairing_failed: "WhatsApp ended the attempt before showing the QR code. Try again. If it happens again, update DeskVoice.",
+    pairing_failed: "WhatsApp ended the attempt before showing the QR code. Try again. If it happens again, update Arcanex Voice.",
     missing:
       "The WhatsApp calls service no longer has this connection. This happens when it restarts with an attempt that never paired, and also after restoring a backup, moving servers or reinstalling the service, because the pairing is not in the backup.",
   },
@@ -74,3 +72,4 @@ const whatsappCalls: WhatsAppCallsDictionary = {
 };
 
 export default whatsappCalls;
+export type WhatsAppCallsDictionary = typeof whatsappCalls;

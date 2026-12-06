@@ -36,7 +36,7 @@ line in the Log. Testing the same key again asks for no confirmation and adds no
 
 With the key accepted, the section shows the voices the account already has, with the languages
 ElevenLabs declares verified for each. Brazilian Portuguese voices come first. The play button plays
-the sample ElevenLabs itself hosts (`preview_url`): **it spends no credit**. DeskVoice stores no
+the sample ElevenLabs itself hosts (`preview_url`): **it spends no credit**. Arcanex Voice stores no
 audio and no list: it is read from the account each time the section asks for it.
 
 ## What leaves the server
@@ -76,7 +76,7 @@ In short, outside Enterprise:
 - **After deletion:** it stays up to 30 days in backups.
 - **Debugging and moderation logs:** may keep data from the generation, with no stated period.
 - **Storage:** in the United States (privacy policy, updated 9/10/2026).
-- **Processing:** ElevenLabs does not state where it processes. DeskVoice says "not stated"
+- **Processing:** ElevenLabs does not state where it processes. Arcanex Voice says "not stated"
   (`processingLocation: undeclared`) and assumes no country.
 
 The project has not read the ElevenLabs Terms of Service, DPA or security page.
@@ -86,7 +86,7 @@ the notice saying what the pages say (DESA-103, option A).
 
 ## Deleting what was sent
 
-DeskVoice deletion (retention period, caller request) **does not reach ElevenLabs**. To delete the
+Arcanex Voice deletion (retention period, caller request) **does not reach ElevenLabs**. To delete the
 text there, delete the generations in the ElevenLabs account history (in its app or through the
 API). The backup of up to 30 days and the debugging and moderation logs remain. Removing the key in
-DeskVoice only stops new sends.
+Arcanex Voice only stops new sends.

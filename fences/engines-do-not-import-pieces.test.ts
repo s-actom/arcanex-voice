@@ -1,4 +1,4 @@
-// dono: @DeskLabs-OpenSource/maintainers
+// dono: @s-actom
 // motivo: o motor em pipeline (R5) costura transcritor, cérebro e voz, e a tentação é importar a
 //   peça concreta. Motor que importa uma peça amarra a escolha do agente ao código: trocar de voz ou
 //   de cérebro viraria PR no motor. Na revisão do #566 (DESA-417), uma sabotagem que fazia um motor

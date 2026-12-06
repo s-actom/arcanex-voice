@@ -1,12 +1,6 @@
 /**
- * `pnpm skills:sync`: regrava `.claude/skills/<nome>/` a partir de `.agents/skills/<nome>/`.
- *
- * A fonte é sempre `.agents/skills` (o caminho que Codex, Cursor e Antigravity leem). O Claude Code
- * lê `.claude/skills`, e cópia em vez de link simbólico porque link não sobrevive a clone no Windows
- * nem a download em zip. A cerca `fences/skills-mirror-is-in-sync.test.ts` reprova espelho velho.
- *
- *   pnpm skills:sync            regrava os espelhos
- *   pnpm skills:sync --check    só lista as diferenças; sai com 1 se houver
+ * Synchronize Claude Code skill copies from the source in `.agents/skills/`.
+ * Copies support Windows checkouts and ZIP downloads. Pass --check to list differences.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -33,7 +27,7 @@ export function listSkills(root: string): string[] {
   return directories(path.join(root, SOURCE));
 }
 
-/** Cada diferença entre a fonte e o espelho, numa frase. Lista vazia quer dizer espelho fiel. */
+/** Return the differences between the source and mirror. */
 export function mirrorDifferences(root: string): string[] {
   const differences: string[] = [];
   const skills = listSkills(root);
@@ -42,16 +36,16 @@ export function mirrorDifferences(root: string): string[] {
     const mirror = path.join(root, MIRROR, skill);
     const sourceFiles = filesUnder(source);
     for (const file of sourceFiles) {
-      if (!fs.existsSync(path.join(mirror, file))) differences.push(`${MIRROR}/${skill}/${file}: faltando no espelho`);
-      else if (!fs.readFileSync(path.join(source, file)).equals(fs.readFileSync(path.join(mirror, file)))) differences.push(`${MIRROR}/${skill}/${file}: difere da fonte`);
+      if (!fs.existsSync(path.join(mirror, file))) differences.push(`${MIRROR}/${skill}/${file}: missing from the mirror`);
+      else if (!fs.readFileSync(path.join(source, file)).equals(fs.readFileSync(path.join(mirror, file)))) differences.push(`${MIRROR}/${skill}/${file}: differs from the source`);
     }
     for (const file of filesUnder(mirror).filter((name) => !sourceFiles.includes(name))) {
-      differences.push(`${MIRROR}/${skill}/${file}: sobra no espelho (não existe na fonte)`);
+      differences.push(`${MIRROR}/${skill}/${file}: mirror contains a file absent from the source`);
     }
   }
-  // Só o que é do projeto: skill pessoal de quem clonou pode morar em `.claude/skills` sem fonte.
+  // Only check project-owned names because users may install their own skills in the mirror.
   for (const skill of directories(path.join(root, MIRROR)).filter((name) => name.startsWith("deskvoice-") && !skills.includes(name))) {
-    differences.push(`${MIRROR}/${skill}: skill no espelho sem fonte em ${SOURCE}`);
+    differences.push(`${MIRROR}/${skill}: mirror contains a skill with no source in ${SOURCE}`);
   }
   return differences;
 }
@@ -71,16 +65,16 @@ export function syncSkills(root: string): void {
 function main(): number {
   const root = path.resolve(import.meta.dirname, "..");
   if (listSkills(root).length === 0) {
-    process.stderr.write(`nenhuma skill em ${SOURCE}\n`);
+    process.stderr.write(`No skills found in ${SOURCE}.\n`);
     return 2;
   }
   const before = mirrorDifferences(root);
   if (process.argv.includes("--check")) {
-    process.stdout.write(before.length === 0 ? "espelho fiel\n" : `${before.join("\n")}\nRode: pnpm skills:sync\n`);
+    process.stdout.write(before.length === 0 ? "Skill mirrors match their sources.\n" : `${before.join("\n")}\nRun pnpm skills:sync.\n`);
     return before.length === 0 ? 0 : 1;
   }
   syncSkills(root);
-  process.stdout.write(`${listSkills(root).length} skill(s) espelhadas em ${MIRROR} (${before.length} diferença(s) corrigida(s))\n`);
+  process.stdout.write(`Synchronized ${listSkills(root).length} skills in ${MIRROR} (${before.length} differences resolved).\n`);
   return 0;
 }
 

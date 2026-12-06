@@ -1,5 +1,5 @@
 import { fill } from "../../../../../i18n/locales";
-import type { AgentTestsDictionary } from "../../../../../i18n/pt-BR/agent-tests";
+import type { AgentTestsDictionary } from "../../../../../i18n/en/agent-tests";
 import { ApiFailure } from "../../../../../ui/api";
 
 /** A frase de uma recusa: as do processo de voz e o teto de testes vêm deste dicionário; o resto, do comum. */

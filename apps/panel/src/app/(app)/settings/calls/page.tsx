@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import en from "../../../../i18n/en/settings";
 import es from "../../../../i18n/es/settings";
 import ptBR from "../../../../i18n/pt-BR/settings";
+import { DEFAULT_LOCALE, LOCALES, type Locale } from "../../../../i18n/locales";
 import { useDict } from "../../../../i18n/provider";
 import { useApi } from "../../../../ui/api";
 import { ActionStatus, useAction } from "../../../../ui/errors";
@@ -19,7 +20,7 @@ export default function CallsSettings() {
   const onTimeout = useApi<Setting<"denied" | "approved">>("/settings/approvals.default_on_timeout");
   const voicemail = useApi<Setting<boolean>>("/settings/voicemail.enabled");
   const voicemailSeconds = useApi<Setting<number>>("/settings/voicemail.max_seconds");
-  const voicemailLanguage = useApi<Setting<"pt-BR" | "en" | "es">>("/settings/voicemail.language");
+  const voicemailLanguage = useApi<Setting<Locale>>("/settings/voicemail.language");
   // A caixa postal só atende com a gravação ligada (decisão 0018): a tela diz quando ela está desligada.
   const privacy = useApi<{ recording: boolean }>(canConfigure ? "/privacy" : null);
   const saveInboundLimit = useAction();
@@ -79,12 +80,10 @@ export default function CallsSettings() {
           <Field label={t.voicemailLanguage} hint={t.voicemailLanguageHint}>
             <Select
               disabled={!canConfigure}
-              value={voicemailLanguage.data?.value ?? "pt-BR"}
+              value={voicemailLanguage.data?.value ?? DEFAULT_LOCALE}
               onChange={(event) => void saveVoicemailLanguage.run(() => put("voicemail.language", event.target.value)).then(voicemailLanguage.reload)}
             >
-              <option value="pt-BR">{t.voicemailLanguages["pt-BR"]}</option>
-              <option value="en">{t.voicemailLanguages.en}</option>
-              <option value="es">{t.voicemailLanguages.es}</option>
+              {LOCALES.map((locale) => <option key={locale} value={locale}>{t.voicemailLanguages[locale]}</option>)}
             </Select>
           </Field>
           <ActionStatus action={saveVoicemailLanguage} />

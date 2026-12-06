@@ -1,4 +1,4 @@
-// dono: @DeskLabs-OpenSource/maintainers
+// dono: @s-actom
 // motivo: com `next/font/google`, a construção da imagem do painel baixa as fontes na hora, e sem
 //   acesso ao serviço de fontes ela para (medição de 12/11, item 4.5). As fontes moram em
 //   `apps/panel/src/app/fonts/` e entram por `next/font/local`. Um `@import` ou `<link>` para o

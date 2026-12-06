@@ -30,7 +30,7 @@ afterAll(async () => {
 });
 
 type Person = Awaited<ReturnType<typeof createUser>>;
-/** O agente do servidor fala com o painel, contando (ou não) o estado do serviço de WhatsApp. */
+/** Simulate an agent check-in with an optional WhatsApp service status. */
 const agentSays = (whatsapp?: unknown) => call(agent, { method: "POST", body: { version: "0.3.0", ...(whatsapp !== undefined && { whatsapp }) }, headers: { authorization: `Bearer ${AGENT_TOKEN}` } });
 const wantService = (cookie: string, wanted: boolean) => call(service, { method: "POST", cookie, body: { wanted } });
 /** Organização com dono, sem o serviço pedido; o agente já contou que o serviço não existe no servidor. */
@@ -52,7 +52,7 @@ const start = (cookie: string, body: unknown = {}) => call(connect, { method: "P
 const allNotices = async (org: string): Promise<string[]> =>
   (await withOrg(panel.app, org, (q) => q.many<{ body: string }>("select body from notifications where channel = 'panel' order by created_at, id"))).map((row) => row.body);
 /** Os avisos da conexão do número. Os do serviço (instalar, remover) têm teste próprio. */
-const notices = async (org: string): Promise<string[]> => (await allNotices(org)).filter((body) => !body.includes("serviço de WhatsApp"));
+const notices = async (org: string): Promise<string[]> => (await allNotices(org)).filter((body) => !body.includes("WhatsApp service"));
 const connector = (org: string) => withOrg(panel.app, org, (q) => q.one<{ value: unknown; secret: boolean }>("select value, secret from settings where key = 'whatsapp.connector'"));
 const setWhatsapp = (org: string, userId: string, e164: string) => withOrg(panel.app, org, (q) => q.exec("update users set whatsapp_e164 = $2 where id = $1", [userId, e164]));
 const refusal = (result: { status: number; code: string | undefined }) => [result.status, result.code];
@@ -172,7 +172,7 @@ describe("connecting by QR code", () => {
     expect(first).toMatchObject({ status: "connected", phone: "+5531988887777", qr: null });
     expect(second).toMatchObject({ status: "connected", phone: "+5531988887777" });
     expect((await state(owner.cookie)).connectedAt).toBe(panel.clock.at.toISOString());
-    expect(await notices(org)).toEqual(["WhatsApp conectado: +5531988887777. Os avisos e as mensagens do agente passam a sair por este número."]);
+    expect(await notices(org)).toEqual(["WhatsApp connected: +5531988887777. Notifications and agent messages will now be sent from this number."]);
   });
 
   it("warns before replacing a connector that was already configured, and replaces only with the confirmation", async () => {
@@ -222,7 +222,7 @@ describe("test message", () => {
     await setWhatsapp(org, owner.id, "+5531999998888");
     waha.contacts.set("5531999998888", "553199998888@c.us");
     expect((await call(sendTest, { method: "POST", cookie: owner.cookie, body: {} })).data).toEqual({ to: "+5531999998888", addressVerified: true });
-    expect(waha.sent).toEqual([{ session, chatId: "553199998888@c.us", text: expect.stringContaining("Mensagem de teste do DeskVoice") as string }]);
+    expect(waha.sent).toEqual([{ session, chatId: "553199998888@c.us", text: expect.stringContaining("Arcanex Voice test message") as string }]);
   });
 
   it("is written in the language of the screen of whoever clicked, and only in one of the three fixed texts", async () => {
@@ -231,7 +231,7 @@ describe("test message", () => {
     waha.contacts.set("5531999998888", "553199998888@c.us");
     await call(sendTest, { method: "POST", cookie: owner.cookie, body: { locale: "en" } });
     await call(sendTest, { method: "POST", cookie: owner.cookie, body: { locale: "es" } });
-    expect(waha.sent.map((message) => message.text)).toEqual([expect.stringMatching(/^DeskVoice test message\./) as string, expect.stringMatching(/^Mensaje de prueba de DeskVoice\./) as string]);
+    expect(waha.sent.map((message) => message.text)).toEqual([expect.stringMatching(/^Arcanex Voice test message\./) as string, expect.stringMatching(/^Mensaje de prueba de Arcanex Voice\./) as string]);
     expect(refusal(await call(sendTest, { method: "POST", cookie: owner.cookie, body: { locale: "fr", text: "anything" } }))).toEqual([400, "validation_error"]);
     expect(waha.sent).toHaveLength(2);
   });
@@ -278,7 +278,7 @@ describe("test message", () => {
     expect(sent).toHaveLength(1);
     expect(sent[0]?.url).toBe("https://wa.example.com/send");
     expect(sent[0]?.body).toMatchObject({ to: phone, callId: null });
-    expect(String(sent[0]?.body.text)).toContain("Mensagem de teste do DeskVoice");
+    expect(String(sent[0]?.body.text)).toContain("Arcanex Voice test message");
     expect(sent[0]?.headers.authorization).toBe("Bearer hook-token");
     // Com conector de endereço, o número conectado por QR Code não é usado.
     expect(waha.sent).toEqual([]);
@@ -309,7 +309,7 @@ describe("disconnecting and failing", () => {
     expect(wahaCalls()).toEqual([`POST /api/sessions/${session}/logout`, `POST /api/sessions/${session}/stop`]);
     expect(waha.sessions.get(session)).toMatchObject({ status: "STOPPED", me: null });
     expect(await connector(org)).toBeNull();
-    expect((await notices(org)).at(-1)).toBe("WhatsApp +553133330000 desconectado por Test owner. Os avisos e as mensagens por WhatsApp não saem até um número ser conectado de novo.");
+    expect((await notices(org)).at(-1)).toBe("Test owner disconnected WhatsApp +553133330000. WhatsApp notifications and messages will resume when a number is connected.");
     // Desconectado, o painel só confere que a sessão segue parada.
     waha.requests.length = 0;
     expect((await state(owner.cookie)).status).toBe("disconnected");
@@ -322,7 +322,7 @@ describe("disconnecting and failing", () => {
     if (live) live.status = "FAILED";
     expect(await state(owner.cookie)).toMatchObject({ status: "failed", failure: "FAILED", phone: "+553133330000" });
     await state(owner.cookie);
-    expect((await notices(org)).slice(1)).toEqual(["O WhatsApp +553133330000 desconectou. Os avisos e as mensagens por WhatsApp não saem até alguém conectar de novo, em Configurações → WhatsApp."]);
+    expect((await notices(org)).slice(1)).toEqual(["WhatsApp +553133330000 disconnected. To resume sending notifications and messages, reconnect a number in Settings → WhatsApp."]);
 
     waha.requests.length = 0;
     expect((await start(owner.cookie)).data).toMatchObject({ status: "qr", failure: null, qr: expect.any(String) as string });
@@ -352,7 +352,7 @@ describe("disconnecting and failing", () => {
     const live = waha.sessions.get(session);
     if (live) live.status = "FAILED";
     expect(await state(owner.cookie)).toMatchObject({ status: "failed", failure: "qr_expired", qr: null });
-    expect(await notices(org)).toEqual(["A conexão do WhatsApp não foi concluída: o QR Code não foi lido a tempo ou a conexão falhou. Tente de novo em Configurações → WhatsApp."]);
+    expect(await notices(org)).toEqual(["WhatsApp could not connect. The QR code expired or the connection failed. Try again in Settings → WhatsApp."]);
 
     const gone = await connectedOrg("wa missing");
     waha.sessions.delete(gone.session);
@@ -413,9 +413,9 @@ describe("the WhatsApp service exists only on the server of whoever asked for it
     await answer({ state: "running" });
     expect(await state(owner.cookie)).toMatchObject({ service: "running", serviceReason: null, status: "disconnected" });
     expect(await allNotices(org)).toEqual([
-      "Test owner pediu a instalação do serviço de WhatsApp neste servidor. O servidor baixa e sobe o serviço em alguns minutos.",
-      "O servidor não conseguiu instalar ou remover o serviço de WhatsApp. Ele tenta de novo em alguns minutos; o motivo está em Configurações → WhatsApp.",
-      "O serviço de WhatsApp está instalado neste servidor. Conecte um número em Configurações → WhatsApp.",
+      "Test owner requested the WhatsApp service. The server will download and start it in a few minutes.",
+      "The server could not install or remove the WhatsApp service. It will try again in a few minutes. Check the reason in Settings → WhatsApp.",
+      "The WhatsApp service is installed on this server. Connect a number in Settings → WhatsApp.",
     ]);
     // Enquanto o serviço não estava de pé nada foi perguntado ao WAHA; de pé, o painel só olha.
     expect(waha.requests.map((request) => request.method)).toEqual(["GET"]);
@@ -474,8 +474,8 @@ describe("the WhatsApp service exists only on the server of whoever asked for it
     expect(await answer({ state: "absent" })).toEqual({ update: false, whatsapp: false, whatsappCalls: false });
     expect(await state(owner.cookie)).toMatchObject({ service: "absent", status: "disconnected" });
     expect((await allNotices(org)).slice(-2)).toEqual([
-      "Test owner pediu a remoção do serviço de WhatsApp deste servidor. O número fica desconectado, e a memória e o disco são liberados em instantes.",
-      "O serviço de WhatsApp foi removido deste servidor.",
+      "Test owner requested removal of the WhatsApp service. This disconnects the number and frees memory and disk space shortly.",
+      "The WhatsApp service was removed from this server.",
     ]);
   });
 
