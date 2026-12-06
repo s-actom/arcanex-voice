@@ -37,6 +37,10 @@ ENV HF_HUB_OFFLINE=1 \
 COPY server.py ./
 RUN useradd --system --uid 10001 --home-dir /opt/laya --shell /usr/sbin/nologin laya \
  && python -I -m py_compile server.py
+COPY LICENSE /usr/share/licenses/arcanex-voice/LICENSE
+# Convai Innovations licenses the pinned model weights under Apache 2.0 in the model card.
+# This copy of the Apache license comes from the publisher's laya 0.4.31 wheel.
+COPY LICENSE-LAYA-APACHE-2.0 /usr/share/licenses/laya/LICENSE
 USER laya
 
 EXPOSE 8000

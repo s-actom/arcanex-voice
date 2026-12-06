@@ -15,6 +15,7 @@ RUN pnpm install --frozen-lockfile
 COPY tsconfig.json ./
 COPY packages ./packages
 COPY db ./db
+COPY LICENSE /usr/share/licenses/arcanex-voice/LICENSE
 
 FROM base AS routines
 COPY apps/routines ./apps/routines
@@ -41,6 +42,10 @@ ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3000 HOSTNAME=0.0.0.0
 COPY --from=panel-build /app/apps/panel/.next/standalone ./
 COPY --from=panel-build /app/apps/panel/.next/static ./apps/panel/.next/static
 COPY --from=panel-build /app/apps/panel/public ./apps/panel/public
+COPY LICENSE \
+     apps/panel/src/app/fonts/OFL-atkinson-hyperlegible.txt \
+     apps/panel/src/app/fonts/OFL-ibm-plex-mono.txt \
+     /usr/share/licenses/arcanex-voice/
 ARG APP_VERSION=dev
 ENV APP_VERSION=$APP_VERSION
 EXPOSE 3000
