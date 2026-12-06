@@ -290,7 +290,7 @@ export async function gerarAmostras(argv: readonly string[], pecas: Pecas): Prom
         }
         const reserva: Reserva | null = orcamento.reservar(piorCaso, m.id);
         if (!reserva) {
-          print(`${item}: ${orcamento.motivoDaParada()}, antes de pedir`);
+          print(`${item}: ${orcamento.motivoDaParada()} before sending the request`);
           foraDoTeto.push(item);
           continue;
         }

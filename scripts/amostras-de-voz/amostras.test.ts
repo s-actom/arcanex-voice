@@ -145,7 +145,7 @@ describe("o teto", () => {
     const { codigo, registro, texto } = await rodar(["--teto-usd", "0.15"], { Ana: "fala", Bia: "fala" });
     expect(codigo).toBe(0);
     expect(registro.conexoes).toEqual(["Ana/pt-BR", "Ana/en-US"]);
-    expect(texto).toContain("falso/Ana.es: parou no teto (US$ 0.0800 gastos), antes de pedir");
+    expect(texto).toContain("falso/Ana.es: stopped at the budget cap (US$ 0.0800 spent) before sending the request");
     expect(texto).toContain("Fora do teto (4, não pedidos): falso/Ana.es, falso/Bia.pt-BR, falso/Bia.en, falso/Bia.es");
     expect(texto).toContain("Gasto total: US$ 0.0800 de US$ 0.15");
     expect(texto).toContain("  falso: US$ 0.0800");
