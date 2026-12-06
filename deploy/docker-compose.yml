@@ -115,7 +115,7 @@ services:
   # VPS with no paired session on November 11, 2026.
   waha:
     profiles: ["whatsapp"]
-    image: ${WAHA_IMAGE:-devlikeapro/waha:noweb-2026.10.1@sha256:0d64cce14a922f61bb9a620474086d1f5695f2522e7e1088704e6eca3a085d0c}
+    image: ${WAHA_IMAGE:-devlikeapro/waha:noweb-2026.11.1@sha256:64aa714ae0c25441e2e94f2bcc91ad2174656c5598d7861be4052c9fe5b53022}
     restart: unless-stopped
     # The cap contains runaway memory use. Memory with an active session has yet to be
     # measured in this installation. The same cap was selected for a prior deployment.
