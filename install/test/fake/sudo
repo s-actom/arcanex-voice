@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# sudo stub: record and run the command without acquiring privileges. $FAKE_DIR/sudo_fail simulates
+# sudo requiring a password without a terminal. Set FAKE_AS_ROOT=1 for the iptables stub. Prepend
+# $FAKE_DIR/sudo_path as secure_path adds /usr/sbin on Debian.
+echo "sudo $*" >> "$FAKE_DIR/calls.log"
+if [ "${1:-}" = "-n" ]; then shift; fi
+if [ -f "$FAKE_DIR/sudo_fail" ]; then exit 1; fi
+export FAKE_AS_ROOT=1
+if [ -f "$FAKE_DIR/sudo_path" ]; then PATH="$(cat "$FAKE_DIR/sudo_path"):$PATH"; export PATH; fi
+exec "$@"

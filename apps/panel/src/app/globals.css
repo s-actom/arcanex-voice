@@ -1,0 +1,299 @@
+@import "tailwindcss";
+@import "../design/tokens.css";
+
+/* Map tokens to utilities. Remove the default Tailwind palette so colors come only from design tokens. */
+@theme inline {
+  --color-*: initial;
+  --color-bg: var(--dv-bg);
+  --color-surface: var(--dv-surface);
+  --color-sunken: var(--dv-sunken);
+  --color-line: var(--dv-line);
+  --color-line-strong: var(--dv-line-strong);
+  --color-ink: var(--dv-text);
+  --color-muted: var(--dv-muted);
+  --color-accent: var(--dv-accent);
+  --color-accent-strong: var(--dv-accent-strong);
+  --color-accent-soft: var(--dv-accent-soft);
+  --color-on-accent: var(--dv-on-accent);
+  --color-ok: var(--dv-ok);
+  --color-ok-soft: var(--dv-ok-soft);
+  --color-warn: var(--dv-warn);
+  --color-warn-soft: var(--dv-warn-soft);
+  --color-fail: var(--dv-fail);
+  --color-fail-soft: var(--dv-fail-soft);
+  --color-qr-surface: var(--dv-qr-surface);
+  --color-qr-ink: var(--dv-qr-ink);
+
+  --font-sans: var(--font-atkinson), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-plex-mono), ui-monospace, monospace;
+
+  --radius-xs: var(--dv-radius-xs);
+  --radius-sm: var(--dv-radius-sm);
+  --radius-md: var(--dv-radius-md);
+  --shadow-sm: var(--dv-shadow-sm);
+  --shadow-md: var(--dv-shadow-md);
+  --ease-out: var(--dv-ease-out);
+}
+
+html {
+  background: var(--dv-bg);
+  color: var(--dv-text);
+  font-family: var(--font-sans);
+  font-size: 15px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+body {
+  min-height: 100dvh;
+}
+:focus-visible {
+  outline: 2px solid var(--dv-accent);
+  outline-offset: 2px;
+  border-radius: var(--dv-radius-xs);
+}
+::selection {
+  background: var(--dv-accent-soft);
+}
+
+/*
+ * Use monospaced text and tabular digits for durations, costs, phone numbers, and times. Put this in the
+ * component layer so a size utility on the element can override it.
+ */
+@layer components {
+  .data {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 0.92em;
+    letter-spacing: -0.01em;
+  }
+}
+
+/* On entry, fade in and move the page up 8 px once. */
+.rise {
+  animation: dv-rise var(--dv-slow) var(--dv-ease-enter) both;
+}
+@keyframes dv-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+/* O pulso do que está vivo: um anel de cobre que se abre e some. */
+.live-dot {
+  position: relative;
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: var(--dv-radius-full);
+  background: var(--dv-accent);
+}
+.live-dot::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  border: 2px solid var(--dv-accent);
+  animation: dv-pulse var(--dv-pulse) var(--dv-ease-out) infinite;
+}
+@keyframes dv-pulse {
+  from {
+    transform: scale(1);
+    opacity: 0.7;
+  }
+  70%,
+  to {
+    transform: scale(2.6);
+    opacity: 0;
+  }
+}
+
+/*
+ * The timeline uses a continuous line with events on it. On wide screens the line is centered, with caller
+ * on the left and agent on the right. On mobile it moves to the margin.
+ */
+.thread {
+  --node: 28px;
+  position: relative;
+  display: grid;
+  row-gap: var(--dv-space-5);
+}
+.thread::before {
+  content: "";
+  position: absolute;
+  top: 6px;
+  bottom: 6px;
+  left: calc(var(--node) / 2 - 1px);
+  width: 2px;
+  border-radius: 1px;
+  background: var(--dv-line-strong);
+}
+.thread[data-live="true"]::before {
+  background: linear-gradient(to bottom, var(--dv-line-strong) calc(100% - 96px), var(--dv-accent));
+}
+.thread-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--node) minmax(0, 1fr);
+  column-gap: var(--dv-space-3);
+  align-items: start;
+}
+.thread-node {
+  grid-column: 1;
+  grid-row: 1;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: var(--node);
+  height: var(--node);
+  border-radius: var(--dv-radius-full);
+  background: var(--dv-bg);
+  border: 2px solid var(--dv-line-strong);
+  color: var(--dv-muted);
+}
+.thread-node[data-tone="accent"] {
+  border-color: var(--dv-accent);
+  color: var(--dv-accent);
+  background: var(--dv-accent-soft);
+}
+.thread-node[data-tone="ok"] {
+  border-color: var(--dv-ok);
+  color: var(--dv-ok);
+}
+.thread-node[data-tone="fail"] {
+  border-color: var(--dv-fail);
+  color: var(--dv-fail);
+  background: var(--dv-fail-soft);
+}
+/* Give utterances a small dot on the line so they do not compete with event icons. */
+.thread-node[data-tone="speech"] {
+  width: 10px;
+  height: 10px;
+  margin: calc((var(--node) - 10px) / 2);
+  border-width: 2px;
+}
+.thread-node[data-tone="speech-agent"] {
+  width: 10px;
+  height: 10px;
+  margin: calc((var(--node) - 10px) / 2);
+  border-color: var(--dv-text);
+  background: var(--dv-text);
+}
+.thread-body {
+  grid-column: 2;
+  grid-row: 1;
+  min-width: 0;
+}
+.thread-time {
+  grid-column: 2;
+  grid-row: 2;
+  margin-top: var(--dv-space-1);
+  color: var(--dv-muted);
+}
+
+@media (min-width: 900px) {
+  .thread {
+    --node: 32px;
+  }
+  .thread::before {
+    left: calc(50% - 1px);
+  }
+  .thread-row {
+    grid-template-columns: minmax(0, 1fr) var(--node) minmax(0, 1fr);
+    column-gap: var(--dv-space-5);
+  }
+  .thread-node {
+    grid-column: 2;
+  }
+  .thread-body {
+    grid-column: 3;
+  }
+  .thread-time {
+    grid-column: 1;
+    grid-row: 1;
+    margin-top: 6px;
+    text-align: right;
+  }
+  /* Place the caller on the other side of the line. */
+  .thread-row[data-side="left"] .thread-body {
+    grid-column: 1;
+    justify-self: end;
+  }
+  .thread-row[data-side="left"] .thread-time {
+    grid-column: 3;
+    text-align: left;
+  }
+}
+
+/*
+ * For browser calls, copper bars pulse while the agent speaks and stay low and neutral while the agent
+ * listens.
+ */
+.voice-bars {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 24px;
+}
+.voice-bars span {
+  width: 4px;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--dv-line-strong);
+  transform: scaleY(0.2);
+  transition: transform var(--dv-base) var(--dv-ease-out), background-color var(--dv-base) var(--dv-ease-out);
+}
+.voice-bars[data-active="true"] span {
+  background: var(--dv-accent);
+  animation: dv-voice 1.1s ease-in-out infinite;
+}
+.voice-bars span:nth-child(2) {
+  animation-delay: -0.35s;
+}
+.voice-bars span:nth-child(3) {
+  animation-delay: -0.7s;
+}
+.voice-bars span:nth-child(4) {
+  animation-delay: -0.2s;
+}
+.voice-bars span:nth-child(5) {
+  animation-delay: -0.55s;
+}
+@keyframes dv-voice {
+  0%,
+  100% {
+    transform: scaleY(0.3);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+/* In the sign-in view, keep the same line aligned to the left. */
+.thread[data-layout="left"]::before {
+  left: calc(var(--node) / 2 - 1px);
+}
+.thread[data-layout="left"] .thread-node {
+  grid-column: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+  /* With reduced motion, show speech using static copper bars so the state remains visible. */
+  .voice-bars[data-active="true"] span {
+    animation: none;
+    transform: scaleY(0.65);
+  }
+  .live-dot::after {
+    animation: none;
+    opacity: 0.45;
+    transform: scale(1.9);
+  }
+}

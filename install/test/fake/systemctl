@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# systemctl stub: record calls without touching host systemd. `enable` marks the timer in $FAKE_DIR
+# and `is-enabled` reads the marker. $FAKE_DIR/systemctl_fail makes `enable` fail for the timer and
+# Docker.
+echo "systemctl $*" >> "$FAKE_DIR/calls.log"
+case " $* " in
+  # Starting the Docker service makes its daemon respond unless $FAKE_DIR/systemctl_fail exists.
+  *" enable --now docker "*) [ ! -f "$FAKE_DIR/systemctl_fail" ] && rm -f "$FAKE_DIR/docker_down" ;;
+  # The firewall restoration unit has its own marker. Otherwise `is-enabled` would use the update
+  # agent timer’s status and the firewall health check would read the wrong unit.
+  *" is-enabled deskvoice-docker-user.service "*)
+    [ -f "$FAKE_DIR/docker_user_unit" ] ;;
+  *" is-enabled "*) [ -f "$FAKE_DIR/timer_enabled" ] ;;
+  *" enable "*) [ ! -f "$FAKE_DIR/systemctl_fail" ] && touch "$FAKE_DIR/timer_enabled" ;;
+esac

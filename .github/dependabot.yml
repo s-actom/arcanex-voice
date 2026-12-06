@@ -1,0 +1,54 @@
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: chore(deps)
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]
+    # Major updates get a dedicated PR. Check whether they would raise the supported Node version.
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+
+  # Actions pin both the commit SHA and human-readable version.
+  - package-ecosystem: github-actions
+    directories:
+      - /
+      - /.github/actions/*
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: chore(ci)
+
+  # Dependabot updates Dockerfile tags and digests together. Update CI image pins manually.
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: chore(deps)
+    # Update .nvmrc and engines together when changing the supported Node major version.
+    ignore:
+      - dependency-name: node
+        update-types: ["version-update:semver-major"]
+
+  # Dependabot reads image references in Compose interpolation. Asterisk uses a digest without
+  # a tag, so Dependabot can propose a different major release without triggering the semver-major
+  # filter. Update Asterisk manually through a dedicated PR with verification.
+  - package-ecosystem: docker-compose
+    directory: /deploy
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: chore(deps)
+    # A Postgres major release requires a database conversion plan in the installer. Caddy and WAHA
+    # major releases also need a dedicated review.
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "andrius/asterisk"

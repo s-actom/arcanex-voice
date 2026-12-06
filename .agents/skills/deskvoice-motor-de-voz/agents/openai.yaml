@@ -1,0 +1,6 @@
+interface:
+  display_name: "Add a voice engine"
+  short_description: "Integrate a voice AI provider, PCM16 at 8 kHz, contract tests, and pricing."
+  default_prompt: "Use deskvoice-motor-de-voz to help me add this provider's voice engine."
+policy:
+  allow_implicit_invocation: true

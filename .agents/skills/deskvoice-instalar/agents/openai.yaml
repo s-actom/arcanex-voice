@@ -1,0 +1,6 @@
+interface:
+  display_name: "Install Arcanex Voice on a VPS"
+  short_description: "Set up the server, ports, and trunk, check system health, and troubleshoot silent calls."
+  default_prompt: "Use deskvoice-instalar to guide me through installing Arcanex Voice on my VPS."
+policy:
+  allow_implicit_invocation: true

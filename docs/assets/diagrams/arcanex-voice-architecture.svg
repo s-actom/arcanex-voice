@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1320" height="680" viewBox="0 0 1320 680" role="img" aria-labelledby="title description">
+<title id="title">Arcanex Voice architecture</title><desc id="description">Asterisk receives SIP calls, the voice worker exchanges media with a voice provider, and the dashboard and routines use shared PostgreSQL events within a self-hosted boundary.</desc>
+<defs><marker id="arrow" markerWidth="7" markerHeight="7" viewBox="0 0 10 10" refX="8" refY="5" orient="auto-start-reverse"><path d="M0 0L10 5 0 10z" fill="#d5aa76"/></marker></defs>
+<rect width="1320" height="680" rx="24" fill="#17131a"/>
+<text x="48" y="68" fill="#f9f0e9" font-size="34" font-weight="bold" font-family="DejaVu Sans,sans-serif">Arcanex Voice architecture</text>
+<text x="48" y="104" fill="#d4c3c6" font-size="17" font-family="DejaVu Sans,sans-serif">Call control, operator decisions and post-call work on one self-hosted installation.</text>
+<rect x="266" y="135" width="785" height="468" rx="19" fill="#201821" stroke="#967384" stroke-width="2" stroke-dasharray="6 6"/>
+<text x="287" y="167" fill="#e1bd89" font-size="16" font-family="DejaVu Sans Mono,monospace">SELF-HOSTED VPS</text>
+<g fill="#30222d" stroke="#765568" stroke-width="1.5">
+<rect x="312" y="219" width="180" height="95" rx="12"/><rect x="614" y="219" width="288" height="95" rx="12"/>
+<rect x="312" y="431" width="180" height="113" rx="12"/><rect x="584" y="431" width="218" height="113" rx="12"/>
+<rect x="877" y="431" width="161" height="113" rx="12"/>
+</g>
+<g fill="#24202a" stroke="#65505f" stroke-width="1.5"><rect x="48" y="219" width="126" height="95" rx="12"/><rect x="48" y="431" width="126" height="113" rx="12"/><rect x="1112" y="219" width="163" height="95" rx="12"/></g>
+<g fill="none" stroke="#d5aa76" stroke-width="2" marker-end="url(#arrow)">
+<path d="M174 268H312"/><path d="M492 268H614" marker-start="url(#arrow)"/><path d="M902 268H1112" marker-start="url(#arrow)"/>
+<path d="M174 488H312"/><path d="M492 488H584" marker-start="url(#arrow)"/><path d="M802 488H877" marker-start="url(#arrow)"/>
+<path d="M691 314V431"/>
+</g>
+<g fill="#f9f0e9" font-family="DejaVu Sans,sans-serif" font-size="18" font-weight="bold">
+<text x="63" y="253">Caller</text><text x="330" y="253">Asterisk</text><text x="631" y="253">Voice worker</text>
+<text x="1127" y="253">Voice engines</text><text x="63" y="470">Operator</text><text x="330" y="470">Caddy / Panel</text>
+<text x="602" y="470">PostgreSQL</text><text x="893" y="470">Routines</text>
+</g>
+<g fill="#d7c6ca" font-family="DejaVu Sans,sans-serif" font-size="14">
+<text x="63" y="279">SIP carrier</text><text x="330" y="280">Telephony edge</text><text x="631" y="280">Agent sessions · tools · transfer</text>
+<text x="1127" y="280">Gemini / OpenAI</text><text x="63" y="497">Web browser</text><text x="330" y="498">Next.js · approvals</text>
+<text x="330" y="521">Live call timeline</text><text x="602" y="498">Tenant-scoped records</text><text x="602" y="521">Events and task queue</text>
+<text x="893" y="498">Post-call tasks</text><text x="893" y="521">Retries / follow-up</text>
+<text x="710" y="343">Simulator also runs locally.</text>
+</g>
+<g fill="#e2bb8b" font-family="DejaVu Sans Mono,monospace" font-size="13">
+<text x="198" y="249">SIP + RTP</text><text x="507" y="245">ARI + PCM</text><text x="961" y="249">Streaming</text>
+<text x="206" y="471">HTTPS</text><text x="511" y="471">SQL</text><text x="814" y="471">Queue</text><text x="707" y="385">Events / tasks</text>
+</g>
+<text x="288" y="578" fill="#c6a9b5" font-size="14" font-family="DejaVu Sans,sans-serif">ARI, AudioSocket and PostgreSQL stay inside the installation.</text>
+</svg>

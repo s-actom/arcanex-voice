@@ -1,0 +1,7 @@
+*
+!Dockerfile
+!source.tar.gz
+!source.sha256
+!go.mod
+!go.sum
+!package-lock.json

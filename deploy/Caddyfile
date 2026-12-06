@@ -1,0 +1,35 @@
+# The dashboard and browser audio share one public address.
+# The installer writes bindings and trusted proxies in deploy/docker-compose.override.yml.
+# CADDY_SITE is a domain for automatic HTTPS or :80 for HTTP.
+# CADDY_TRUSTED_PROXIES identifies trusted senders of X-Forwarded-For.
+{
+	servers {
+		# Untrusted connections get their actual source address for sign-in rate limiting.
+		# Behind an operator-managed proxy, Caddy trusts the private gateway and appends
+		# its address. TRUSTED_PROXY_HOPS=2 makes the dashboard read the previous address.
+		trusted_proxies static {$CADDY_TRUSTED_PROXIES:127.0.0.1/32}
+	}
+}
+
+{$CADDY_SITE::80} {
+	encode zstd gzip
+
+	# Browser audio uses WebSocket on the dashboard origin. An operator-managed proxy
+	# in front of Caddy must forward Upgrade and Connection.
+	handle /voice-ws* {
+		reverse_proxy voice:8091
+	}
+
+	# The agent contacts the dashboard from inside its container. Caddy blocks this route.
+	# The dashboard also rejects requests that have passed through a proxy.
+	handle /api/v1/system/agent* {
+		respond 404
+	}
+
+	handle {
+		reverse_proxy panel:3000 {
+			# Flush immediately for server-sent events on the live dashboard.
+			flush_interval -1
+		}
+	}
+}

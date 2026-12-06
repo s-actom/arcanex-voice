@@ -1,0 +1,138 @@
+#!/usr/bin/env bash
+# Docker stub. Write each call to $FAKE_DIR/calls.log and respond from fixture files in $FAKE_DIR.
+# Never contact Docker.
+echo "$*" >> "$FAKE_DIR/calls.log"
+args=" $* "
+last="${*: -1}"
+answer() { if [ -f "$FAKE_DIR/$1" ]; then cat "$FAKE_DIR/$1"; fi; }
+drain() { if [ ! -t 0 ]; then cat >/dev/null 2>&1 || true; fi; }
+case "$args" in
+  # The daemon stops responding with $FAKE_DIR/docker_down. Read security options from
+  # $FAKE_DIR/docker_security. `name=selinux` means Docker has SELinux support enabled.
+  " info "*) if [ -f "$FAKE_DIR/docker_down" ]; then exit 1; fi; case "$args" in *SecurityOptions*) answer docker_security ;; *) echo fake ;; esac; exit 0 ;;
+  " compose version "*|" --version "*) echo "fake"; exit 0 ;;
+  # The running list also represents containers that exist but are stopped.
+  *" ps -aq "*) if grep -qx "$last" "$FAKE_DIR/running" 2>/dev/null; then echo "cid-$last"; fi; exit 0 ;;
+  # Removing an optional container (waha or wacalls) removes it from the list unless
+  # $FAKE_DIR/<service>_rm_fail exists.
+  *" rm -sf waha "*|*" rm -sf wacalls "*) if [ -f "$FAKE_DIR/${last}_rm_fail" ]; then exit 1; fi; grep -vx "$last" "$FAKE_DIR/running" > "$FAKE_DIR/running.next" 2>/dev/null; mv "$FAKE_DIR/running.next" "$FAKE_DIR/running"; exit 0 ;;
+  # Starting an optional service adds it to the running list unless $FAKE_DIR/<service>_up_fail
+  # exists.
+  *" up -d waha "*|*" up -d wacalls "*) if [ -f "$FAKE_DIR/${last}_up_fail" ]; then exit 1; fi; grep -qx "$last" "$FAKE_DIR/running" 2>/dev/null || echo "$last" >> "$FAKE_DIR/running"; exit 0 ;;
+  # Set the container working_dir label from $FAKE_DIR/project_dir if present. Otherwise use the
+  # test directory when the running list has containers. An empty list means no installation.
+  *" ps -a --filter label=com.docker.compose.project=deskvoice "*)
+    if [ -f "$FAKE_DIR/project_dir" ]; then cat "$FAKE_DIR/project_dir"
+    elif [ -s "$FAKE_DIR/running" ]; then echo "$DESKVOICE_DEPLOY_DIR"; fi; exit 0 ;;
+  # After removing project containers, the next `up` labels replacements with the test directory.
+  *" down "*) rm -f "$FAKE_DIR/project_dir"; exit 0 ;;
+  *" ps -q "*) if grep -qx "$last" "$FAKE_DIR/running" 2>/dev/null; then echo "cid-$last"; fi; exit 0 ;;
+  *" ps "*) answer ps_output; exit 0 ;;
+  *" pg_isready "*) exit "$(cat "$FAKE_DIR/pg_isready_exit" 2>/dev/null || echo 0)" ;;
+  *"core show uptime"*) echo "System uptime: 3 minutes"; exit 0 ;;
+  # List PJSIP modules as Asterisk 20 does. Default to “Running”. Module names without .so in
+  # $FAKE_DIR/asterisk_pjsip_down appear as “Not Running”. Leave out names in
+  # $FAKE_DIR/asterisk_pjsip_absent, as with noload or a missing module.
+  *"module show like pjsip"*)
+    printf '%-40s %-40s %-10s %-11s %s\n' Module Description 'Use Count' Status 'Support Level'
+    n=0
+    for m in chan_pjsip res_pjsip res_pjsip_session res_pjsip_pubsub res_pjsip_sdp_rtp res_pjsip_nat \
+      res_pjsip_outbound_registration res_pjsip_authenticator_digest res_pjsip_outbound_authenticator_digest \
+      res_pjsip_endpoint_identifier_ip res_pjsip_endpoint_identifier_user res_pjsip_endpoint_identifier_anonymous \
+      res_pjsip_registrar res_pjsip_refer res_pjsip_caller_id res_pjsip_logger res_pjsip_dlg_options; do
+      if grep -qx "$m" "$FAKE_DIR/asterisk_pjsip_absent" 2>/dev/null; then continue; fi
+      if grep -qx "$m" "$FAKE_DIR/asterisk_pjsip_down" 2>/dev/null; then st='Not Running'; else st=Running; fi
+      printf '%-40s %-40s %-10s %-11s %s\n' "$m.so" 'PJSIP Module' 0 "$st" core; n=$((n + 1))
+    done
+    echo "$n modules loaded"; exit 0 ;;
+  # Get the Asterisk container start time from $FAKE_DIR/asterisk_started or use the fixed
+  # timestamp.
+  " inspect -f {{.State.StartedAt}} "*) if [ -f "$FAKE_DIR/asterisk_started" ]; then cat "$FAKE_DIR/asterisk_started"; else echo 2026-11-21T12:00:00.123456789Z; fi; exit 0 ;;
+  # Get logs since the container started from $FAKE_DIR/asterisk_logs or return empty output.
+  " logs --since "*) answer asterisk_logs; exit 0 ;;
+  # Get Docker timestamped logs from $FAKE_DIR/asterisk_logs_t or return empty output.
+  " logs -t "*) answer asterisk_logs_t; exit 0 ;;
+  # Probe the shared Caddy entry point for panel, voice, and agent access. Match this before agent
+  # communication because it also references the agent route.
+  *" exec -T panel node "*"voice-ws"*) if [ -f "$FAKE_DIR/entry_probe" ]; then cat "$FAKE_DIR/entry_probe"; else printf 'panel|200\nvoice|426\nagent|404|0\n'; fi; exit 0 ;;
+  # The health sign-in probe goes directly to the panel without Caddy and reads no credentials.
+  # Respond with $FAKE_DIR/login_health, or 401 for a nonexistent credential when the file is
+  # absent. Match it before installer sign-in, which reads a password on stdin.
+  *" exec -T panel node "*"127.0.0.1:3000/api/v1/auth/login"*) cat >/dev/null; if [ -f "$FAKE_DIR/login_health" ]; then cat "$FAKE_DIR/login_health"; else echo 'login|401'; fi; exit 0 ;;
+  # For installer sign-in, save the email and password from stdin and respond with
+  # $FAKE_DIR/login_probe, or success if the file is absent.
+  *" exec -T panel node "*"auth/login"*) cat > "$FAKE_DIR/login_stdin"; if [ -f "$FAKE_DIR/login_probe" ]; then cat "$FAKE_DIR/login_probe"; else echo 'ok|200'; fi; exit 0 ;;
+  # The Caddy container’s mounted Caddyfile matches the on-disk file by default.
+  *" exec -T caddy cat "*) if [ -f "$FAKE_DIR/caddy_mounted" ]; then cat "$FAKE_DIR/caddy_mounted"; else cat "$DESKVOICE_DEPLOY_DIR/Caddyfile" 2>/dev/null; fi; exit 0 ;;
+  # Asterisk log directory size in MB, as from `du -sm`, is $FAKE_DIR/asterisk_log_mb or 3.
+  *" exec -T asterisk du -sm "*) printf '%s\t%s\n' "$(cat "$FAKE_DIR/asterisk_log_mb" 2>/dev/null || echo 3)" "$last"; exit 0 ;;
+  # Asterisk uses mounted files from $FAKE_DIR/asterisk_mounted/ or the on-disk files if absent.
+  # Restarting Asterisk refreshes the mounts from disk.
+  *" exec -T asterisk cat "*) f="$(basename "$last")"; if [ -f "$FAKE_DIR/asterisk_mounted/$f" ]; then cat "$FAKE_DIR/asterisk_mounted/$f"; else cat "$DESKVOICE_DEPLOY_DIR/asterisk/generated/$f" 2>/dev/null; fi; exit 0 ;;
+  # Reload each Asterisk module successfully unless $FAKE_DIR/asterisk_reload_fail exists.
+  *" exec -T asterisk asterisk -rx module reload "*)
+    all="$*"; for m in ${all##*module reload }; do
+      if [ -f "$FAKE_DIR/asterisk_reload_fail" ]; then echo "The module '$m' reported a reload failure"; else echo "Module '$m' reloaded successfully."; fi
+    done; exit 0 ;;
+  *" restart asterisk "*) if [ -d "$FAKE_DIR/asterisk_mounted" ]; then cp "$DESKVOICE_DEPLOY_DIR/asterisk/generated/"*.conf "$FAKE_DIR/asterisk_mounted/"; fi; exit 0 ;;
+  # Stub update agent calls to the panel. Save each request received on stdin to agent_call.<n>.
+  # Consume the first line of $FAKE_DIR/agent_replies for each call. A leading `!` fails the call.
+  # If no file exists, report no request. With $FAKE_DIR/agent_hang, the call hangs.
+  *" exec -T panel node "*"system/agent"*)
+    n=1; while [ -e "$FAKE_DIR/agent_call.$n" ]; do n=$((n + 1)); done; cat > "$FAKE_DIR/agent_call.$n"
+    if [ -f "$FAKE_DIR/agent_hang" ]; then exec sleep 60; fi   # Panel accepts the connection and never responds.
+    reply="update=false"
+    if [ -s "$FAKE_DIR/agent_replies" ]; then
+      reply="$(head -n 1 "$FAKE_DIR/agent_replies")"; sed 1d "$FAKE_DIR/agent_replies" > "$FAKE_DIR/agent_replies.next"; mv "$FAKE_DIR/agent_replies.next" "$FAKE_DIR/agent_replies"
+    fi
+    case "$reply" in "!"*) echo "${reply#!}"; exit 1 ;; *) echo "$reply"; exit 0 ;; esac ;;
+  # The panel’s WhatsApp service probe responds unless $FAKE_DIR/waha_down exists.
+  *" exec -T panel node "*"waha:3000/ping"*) if [ -f "$FAKE_DIR/waha_down" ]; then exit 1; fi; exit 0 ;;
+  # The voice worker’s WhatsApp calls probe responds unless $FAKE_DIR/wacalls_down exists.
+  *" exec -T voice node "*"wacalls:8080/healthz"*) if [ -f "$FAKE_DIR/wacalls_down" ]; then exit 1; fi; exit 0 ;;
+  *" exec -T panel node "*) answer panel_health; exit 0 ;;
+  *" exec -T voice node "*) answer voice_health; exit "$(cat "$FAKE_DIR/voice_exit" 2>/dev/null || echo 0)" ;;
+  *" pg_dump "*) if [ -f "$FAKE_DIR/pg_dump_fail" ]; then exit 1; fi; printf 'FAKE-DUMP-%s' "$(answer dump_seed)"; exit 0 ;;
+  *" pg_restore "*) drain; exit "$(cat "$FAKE_DIR/pg_restore_exit" 2>/dev/null || echo 0)" ;;
+  *"count(*) as c"*)
+    case "$args" in
+      *" -d deskvoice_verify_"*) answer counts_backup ;;
+      *" -d deskvoice_restore "*) answer counts_restore ;;
+      *) if [ -f "$FAKE_DIR/counts_live" ]; then cat "$FAKE_DIR/counts_live"; else answer counts_restore; fi ;;
+    esac; exit 0 ;;
+  *"select count(*) from users"*) answer users_count; exit 0 ;;
+  *" pull -q panel "*) if [ -f "$FAKE_DIR/pull_fail" ]; then echo "Error response from daemon: manifest unknown" >&2; cat "$FAKE_DIR/pull_fail" >&2; exit 1; fi; exit 0 ;;
+  # Pulling an optional service image creates $FAKE_DIR/<service>_image. With <service>_pull_hang,
+  # the pull never finishes. With <service>_pull_fail, it fails.
+  *" pull -q waha "*|*" pull -q wacalls "*) if [ -f "$FAKE_DIR/${last}_pull_hang" ]; then exec sleep 60; fi; if [ -f "$FAKE_DIR/${last}_pull_fail" ]; then echo "Error response from daemon: toomanyrequests" >&2; exit 1; fi; echo "$last" > "$FAKE_DIR/${last}_image"; exit 0 ;;
+  # The locally built optional image exists after a successful build.
+  *" build -q wacalls "*) if [ -f "$FAKE_DIR/wacalls_build_fail" ]; then echo "WaCalls build failed" >&2; exit 1; fi; echo wacalls > "$FAKE_DIR/wacalls_image"; exit 0 ;;
+  # A pulled image exists on disk. `image rm` removes it unless <service>_image_busy exists. Select
+  # WaCalls for `.../wacalls@sha256:...` and WAHA otherwise.
+  " image inspect "*|" image rm "*) case "$last" in *wacalls*) svc=wacalls ;; *) svc=waha ;; esac
+    case "$args" in
+      " image inspect "*) [ -f "$FAKE_DIR/${svc}_image" ]; exit $? ;;
+      *) if [ -f "$FAKE_DIR/${svc}_image_busy" ]; then echo "conflict: image is being used" >&2; exit 1; fi; rm -f "$FAKE_DIR/${svc}_image"; exit 0 ;;
+    esac ;;
+  # Store one complete image reference (name:tag) per line in $FAKE_DIR/images. Listing by name
+  # returns its tags. `rmi` removes the line except for references in $FAKE_DIR/rmi_busy, which
+  # simulates an image used by a container.
+  " image ls "*) grep "^$last:" "$FAKE_DIR/images" 2>/dev/null | sed "s|^$last:||"; exit 0 ;;
+  # For a digest reference (`name@sha256:...`), reject an image absent from disk as Docker does.
+  " rmi "*@sha256:*) if ! grep -qx "$last" "$FAKE_DIR/images" 2>/dev/null; then echo "Error response from daemon: No such image: $last" >&2; exit 1; fi
+    if grep -qx "$last" "$FAKE_DIR/rmi_busy" 2>/dev/null; then echo "Error response from daemon: conflict: unable to delete $last (must be forced) - image is being used by stopped container cid" >&2; exit 1; fi
+    grep -vx "$last" "$FAKE_DIR/images" > "$FAKE_DIR/images.next"; mv "$FAKE_DIR/images.next" "$FAKE_DIR/images"; exit 0 ;;
+  " rmi "*) if grep -qx "$last" "$FAKE_DIR/rmi_busy" 2>/dev/null; then echo "Error response from daemon: conflict: unable to remove repository reference \"$last\" (must force) - container cid is using its referenced image" >&2; exit 1; fi
+    grep -vx "$last" "$FAKE_DIR/images" > "$FAKE_DIR/images.next" 2>/dev/null; mv "$FAKE_DIR/images.next" "$FAKE_DIR/images"; exit 0 ;;
+  # Existing networks, one per line in $FAKE_DIR/networks.
+  " network ls"*) answer networks; exit 0 ;;
+  " network inspect "*) grep -qx "$last" "$FAKE_DIR/networks" 2>/dev/null; exit $? ;;
+  *" logs "*) answer logs; exit 0 ;;
+  # To create the owner, save the password read from stdin and record that the user exists.
+  *"run create-owner"*) cat > "$FAKE_DIR/create_owner_stdin"; if [ -f "$FAKE_DIR/create_owner_fail" ]; then exit 1; fi; echo 1 > "$FAKE_DIR/users_count"; exit 0 ;;
+  *" run --rm migrate"*) drain; exit "$(cat "$FAKE_DIR/migrate_exit" 2>/dev/null || echo 0)" ;;
+  *"run reset-password"*) cat > "$FAKE_DIR/reset_stdin" 2>/dev/null || true; exit "$(cat "$FAKE_DIR/reset_exit" 2>/dev/null || echo 0)" ;;
+  # With $FAKE_DIR/running_after_up, `up` starts containers from the stopped installation.
+  *" up -d"*) if [ -f "$FAKE_DIR/running_after_up" ]; then cp "$FAKE_DIR/running_after_up" "$FAKE_DIR/running"; fi; if [ -f "$FAKE_DIR/entry_probe_after_up" ]; then cp "$FAKE_DIR/entry_probe_after_up" "$FAKE_DIR/entry_probe"; fi; drain; exit 0 ;;
+  *) drain; exit 0 ;;
+esac

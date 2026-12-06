@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# open stub: record what would open without starting a browser.
+echo "abrir $*" >> "$FAKE_DIR/calls.log"

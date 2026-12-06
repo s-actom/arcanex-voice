@@ -1,0 +1,65 @@
+import { text } from "node:stream/consumers";
+import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
+import { accountExists, createDb, hashPassword, loadConfig, resetAccountPassword, type Db } from "@deskvoice/core";
+import { z } from "zod";
+import { cliArgs } from "./args";
+import { MIN_PASSWORD_LENGTH } from "./create-owner";
+
+const inputSchema = z.object({
+  email: z.email("Invalid email address"),
+  password: z.string().min(MIN_PASSWORD_LENGTH, `The password must be at least ${MIN_PASSWORD_LENGTH} characters long`),
+});
+
+export type ResetPasswordInput = z.input<typeof inputSchema>;
+export type ResetPasswordResult = { changed: true; sessionsClosed: number } | { changed: false; reason: "email_not_found" };
+
+/**
+ * Resets the account password by email and closes the account's existing sessions.
+ *
+ * Runs only from the command line on the VPS, where server access already grants control of the
+ * installation. The dashboard has no reset endpoint because the foundation does not send
+ * confirmation emails for password resets.
+ */
+export async function resetPassword(db: Db, input: ResetPasswordInput): Promise<ResetPasswordResult> {
+  const parsed = inputSchema.safeParse(input);
+  if (!parsed.success) throw new Error(parsed.error.issues.map((issue) => issue.message).join("; "));
+  const { email, password } = parsed.data;
+
+  // Confirm the account exists before performing the expensive password hash.
+  if (!(await accountExists(db, email))) return { changed: false, reason: "email_not_found" };
+
+  // An old password may be compromised. Close sessions across all memberships of the account.
+  const sessionsClosed = await resetAccountPassword(db, email, await hashPassword(password));
+  if (sessionsClosed === null) return { changed: false, reason: "email_not_found" };
+  return { changed: true, sessionsClosed };
+}
+
+async function main(): Promise<void> {
+  const { values } = parseArgs({ args: cliArgs(), options: { email: { type: "string" }, "password-stdin": { type: "boolean" } } });
+  if (!values.email || !values["password-stdin"]) {
+    throw new Error("Usage: reset-password --email <email> --password-stdin (the password is read from standard input)");
+  }
+  const password = (await text(process.stdin)).replace(/\r?\n$/, "");
+
+  const config = loadConfig(process.env);
+  const db = createDb(config.databaseUrl, config.systemDatabaseUrl);
+  try {
+    const result = await resetPassword(db, { email: values.email, password });
+    if (!result.changed) {
+      process.stderr.write(`reset-password: No user has the email address ${values.email}. No changes were made.\n`);
+      process.exitCode = 2;
+      return;
+    }
+    process.stdout.write(`Reset the password for ${values.email} and closed ${result.sessionsClosed} sessions.\n`);
+  } finally {
+    await db.close();
+  }
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  main().catch((error: unknown) => {
+    process.stderr.write(`reset-password: ${error instanceof Error ? error.message : String(error)}\n`);
+    process.exit(1);
+  });
+}

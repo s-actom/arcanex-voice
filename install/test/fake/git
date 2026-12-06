@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Git stub: use no real Git. By default report that the directory is not a repository. With
+# $FAKE_DIR/git_tags, emulate a clean main branch with tags from that file, highest first. An empty
+# file has no releases. Simulate an unavailable network with $FAKE_DIR/git_fetch_fail.
+echo "git $*" >> "$FAKE_DIR/calls.log"
+[ -f "$FAKE_DIR/git_tags" ] || exit 1
+case " $* " in
+  *" rev-parse --git-dir "*) echo .git ;;
+  # Default to the commit requested by the installer, as after get.sh or update.sh. With
+  # $FAKE_DIR/git_head, simulate another commit, such as a manual clone at main HEAD.
+  *" rev-parse HEAD "*) if [ -f "$FAKE_DIR/git_head" ]; then cat "$FAKE_DIR/git_head"; else echo commit-da-versao; fi ;;
+  *" rev-parse refs/tags/"*) echo commit-da-versao ;;
+  *" rev-parse --verify "*) ref="${*: -1}"; grep -qx "${ref#refs/tags/}" "$FAKE_DIR/git_tags" ;;
+  # With $FAKE_DIR/git_tags_after_fetch, fetch returns new tags that appeared during the run.
+  *" fetch "*) [ ! -f "$FAKE_DIR/git_fetch_fail" ] || exit 1; if [ -f "$FAKE_DIR/git_tags_after_fetch" ]; then mv "$FAKE_DIR/git_tags_after_fetch" "$FAKE_DIR/git_tags"; fi ;;
+  *" tag --list "*) cat "$FAKE_DIR/git_tags" ;;
+  *" status --porcelain "*) ;;
+  *" symbolic-ref "*) echo main ;;
+  # Read `show <ref>:<path>` from $FAKE_DIR/git_checkout/<ref>/<path>.
+  *" show "*) spec="${*: -1}"; cat "$FAKE_DIR/git_checkout/${spec%%:*}/${spec#*:}" 2>/dev/null ;;
+  # For checkout, overlay files from $FAKE_DIR/git_checkout/<ref> on $FAKE_GIT_WORKTREE when both
+  # are supplied. As with real Git, remove files tracked by the prior revision and absent from the
+  # target. Each directory in git_checkout/<ref> lists tracked files. Read the prior revision from
+  # $FAKE_DIR/git_at or start on main.
+  *" checkout "*)
+    ref="${*: -1}"; ref="${ref##*/}"
+    if [ -n "${FAKE_GIT_WORKTREE:-}" ] && [ -d "$FAKE_DIR/git_checkout/$ref" ]; then
+      at="$(cat "$FAKE_DIR/git_at" 2>/dev/null || echo main)"
+      if [ "$at" != "$ref" ] && [ -d "$FAKE_DIR/git_checkout/$at" ]; then
+        ( cd "$FAKE_DIR/git_checkout/$at" && find . -type f ) | while read -r f; do
+          [ -e "$FAKE_DIR/git_checkout/$ref/$f" ] || rm -f "$FAKE_GIT_WORKTREE/$f"
+        done
+      fi
+      cp -R "$FAKE_DIR/git_checkout/$ref/." "$FAKE_GIT_WORKTREE/"
+      echo "$ref" > "$FAKE_DIR/git_at"
+    fi ;;
+  *) exit 1 ;;
+esac

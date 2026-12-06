@@ -1,0 +1,44 @@
+name: Explain failure
+description: Write the likely cause and next step in the job summary.
+
+# Use at the end of a job with if: failure(). A failed setup step points to infrastructure.
+# A failure after successful setup points to the change under test.
+
+inputs:
+  setup-outcome:
+    description: "`steps.<id>.outcome` for the setup step (leave empty if the job has no setup step)."
+    required: false
+    default: success
+  when-pr:
+    description: What to do when the pull request likely caused the failure.
+    required: true
+  when-house:
+    description: What to do when CI infrastructure caused the failure.
+    required: false
+    default: >-
+      A maintainer will rerun the job and open an issue if the failure persists.
+      You can request a rerun in a PR comment.
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        SETUP_OUTCOME: ${{ inputs.setup-outcome }}
+        WHEN_PR: ${{ inputs.when-pr }}
+        WHEN_HOUSE: ${{ inputs.when-house }}
+      run: |
+        {
+          if [ "${SETUP_OUTCOME}" = "success" ]; then
+            echo "### Likely cause: this change"
+            echo
+            echo "${WHEN_PR}"
+          else
+            echo "### Likely cause: CI infrastructure"
+            echo
+            echo "Environment setup failed before any code checks ran."
+            echo "${WHEN_HOUSE}"
+          fi
+          echo
+          echo "How to read a CI failure: \`.agents/skills/deskvoice-contribuir/references/depois-do-pr.md\`."
+        } >> "${GITHUB_STEP_SUMMARY}"

@@ -1,0 +1,6 @@
+interface:
+  display_name: "Create an agent tool"
+  short_description: "Build a call-time tool in packages/tools with Zod validation, events, tests, and approval where needed."
+  default_prompt: "Use deskvoice-ferramenta to help me create a tool the agent can use during a call."
+policy:
+  allow_implicit_invocation: true

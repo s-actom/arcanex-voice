@@ -1,0 +1,6 @@
+interface:
+  display_name: "Operate Arcanex Voice"
+  short_description: "Manage agents, calling, timelines, costs, WhatsApp, updates, backups, and diagnostics."
+  default_prompt: "Use deskvoice-operar to help me configure and understand my installation."
+policy:
+  allow_implicit_invocation: true

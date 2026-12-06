@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# curl stub: never use the network. Return the public IP from $FAKE_DIR/public_ip. Log published
+# health probes in calls.log and return $FAKE_DIR/host_probe or 200. For the domain HTTPS probe use
+# $FAKE_DIR/outside_probe or 200. For ghcr.io return an anonymous token and the requested index. Use
+# $FAKE_DIR/registry_index or an amd64-only index matching versions before 0017. Override status
+# with $FAKE_DIR/registry_status (404 means missing tag), and fail the request with
+# $FAKE_DIR/registry_down.
+case "$*" in
+  *"https://ghcr.io/token?"*|*"https://ghcr.io/v2/"*) echo "curl $*" >> "$FAKE_DIR/calls.log"; [ ! -f "$FAKE_DIR/registry_down" ] || exit 7
+    case "$*" in *"/token?"*) echo '{"token":"token-de-teste"}'; exit 0 ;; esac
+    if [ -f "$FAKE_DIR/registry_index" ]; then cat "$FAKE_DIR/registry_index"
+    else printf '{"manifests":[{"platform":{"architecture":"amd64","os":"linux"}},{"platform":{"architecture":"unknown","os":"unknown"}}]}'; fi
+    printf '\n%s' "$(cat "$FAKE_DIR/registry_status" 2>/dev/null || echo 200)"; exit 0 ;;
+  *"https://"*"/api/v1/system/health"*) echo "curl $*" >> "$FAKE_DIR/calls.log"; cat "$FAKE_DIR/outside_probe" 2>/dev/null || printf 200; exit 0 ;;
+  *"/api/v1/system/health"*) echo "curl $*" >> "$FAKE_DIR/calls.log"; cat "$FAKE_DIR/host_probe" 2>/dev/null || printf 200; exit 0 ;;
+esac
+cat "$FAKE_DIR/public_ip" 2>/dev/null

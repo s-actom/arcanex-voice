@@ -1,0 +1,18 @@
+{
+  "name": "@deskvoice/voice",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "start": "tsx src/main.ts"
+  },
+  "dependencies": {
+    "@deskvoice/core": "workspace:^",
+    "@deskvoice/tools": "workspace:^",
+    "@deskvoice/voice-engine": "workspace:^",
+    "werift": "0.29.3",
+    "ws": "^8.23.1",
+    "zod": "^4.6.7"
+  }
+}

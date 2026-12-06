@@ -1,0 +1,8 @@
+# Require a maintainer review for these paths.
+# Other paths can be reviewed by repository collaborators with write access.
+
+/.github/                         @s-actom
+/db/migrations/                   @s-actom
+/install/                         @s-actom
+/packages/core/src/with-org.ts    @s-actom
+/SECURITY.md                      @s-actom

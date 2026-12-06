@@ -1,0 +1,6 @@
+interface:
+  display_name: "Set up Arcanex Voice"
+  short_description: "Prepare a VPS, install Arcanex Voice, and check the first call."
+  default_prompt: "Use arcanex-voice-install to guide me through installing Arcanex Voice."
+policy:
+  allow_implicit_invocation: true

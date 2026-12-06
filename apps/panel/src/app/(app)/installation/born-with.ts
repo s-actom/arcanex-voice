@@ -1,0 +1,22 @@
+import { fill } from "../../../i18n/locales";
+import type { InstallationDictionary } from "../../../i18n/en/installation";
+
+/** Limits that apply to new organizations (`GET /installation/defaults/limits`, slice 7d). */
+export interface DefaultLimits {
+  maxTrunks: number | null;
+  maxAgents: number | null;
+  monthlySpendCapCents: number | null;
+  /** `false` means new organizations start with outbound calls blocked, the default. */
+  outboundAllowed: boolean;
+}
+
+/** Short explanation in the new organization form. "Ela nasce com: ..., saída travada." 1 has a singular form. */
+export function bornWithText(limits: DefaultLimits, t: InstallationDictionary["organizations"], money: (cents: number) => string): string {
+  const parts = [
+    limits.maxTrunks === null ? t.bornTrunksNone : limits.maxTrunks === 1 ? t.bornTrunksOne : fill(t.bornTrunks, { n: limits.maxTrunks }),
+    limits.maxAgents === null ? t.bornAgentsNone : limits.maxAgents === 1 ? t.bornAgentsOne : fill(t.bornAgents, { n: limits.maxAgents }),
+    limits.monthlySpendCapCents === null ? t.bornSpendCapNone : fill(t.bornSpendCap, { cap: money(limits.monthlySpendCapCents) }),
+    limits.outboundAllowed ? t.bornOutboundDecide : t.bornOutboundBlocked,
+  ];
+  return fill(t.bornWith, { limits: parts.join(", ") });
+}

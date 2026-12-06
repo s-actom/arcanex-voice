@@ -1,0 +1,43 @@
+import type { OutboundDictionary } from "../en/outbound";
+
+const outbound: OutboundDictionary = {
+  title: "Ligações de saída",
+  lead: "As regras das ligações que o agente faz, em vez de receber.",
+  offTitle: "As ligações de saída estão desligadas.",
+  onTitle: "As ligações de saída estão ligadas.",
+  /** Installation admin lock (section 3.4 of R8, slice 7b). */
+  lockedTitle: "As ligações de saída estão bloqueadas.",
+  locked: "A administração da instalação bloqueou as ligações de saída desta organização.",
+  lockedKept: "A sua escolha fica guardada como está e volta a valer quando a administração desbloquear.",
+  why: "Elas nascem desligadas de propósito. Uma central que disca sozinha pode incomodar quem não pediu contato, fazer o provedor bloquear a sua linha e trazer responsabilidade legal para você. Por isso, antes de ligar, o Arcanex Voice pede que você declare para que vai usar as ligações e com que base.",
+  noMass: "O Arcanex Voice não importa lista para discagem em massa. Cada ligação de saída nasce de uma conversa ou de uma tarefa.",
+  purpose: "Finalidade",
+  purposeHint: "Para que o agente vai ligar. Exemplo: confirmar consultas marcadas pelos próprios pacientes.",
+  legalBasis: "Base legal",
+  legalBasisHint: "Por que você pode ligar para essas pessoas. Exemplo: consentimento dado no cadastro, contrato em vigor.",
+  turnOn: "Ligar as ligações de saída",
+  turnOff: "Desligar",
+  saveDeclaration: "Salvar declaração",
+  limitsTitle: "Limites",
+  limitsLead: "Valem para todos os agentes. Uma ligação fora destes limites é recusada, e o motivo aparece na linha do tempo.",
+  dailyCap: "Teto diário por linha",
+  windowStart: "Ligar a partir de",
+  windowEnd: "Ligar até",
+  timezone: "Fuso horário",
+  attempts: "Tentativas por pessoa",
+  saveLimits: "Salvar limites",
+  dncTitle: "Lista de não ligar",
+  dncLead: "Números que o agente nunca disca. Quem pede para não receber ligações entra aqui.",
+  dncNumbers: "Números",
+  dncNumbersHint: "Cole um por linha ou separados por vírgula, em qualquer formato.",
+  dncReason: "Motivo (opcional)",
+  dncAdd: "Adicionar à lista",
+  dncEmpty: "Nenhum número na lista.",
+  dncEmptyNext: "Quando alguém pedir para não receber ligações, cole o número no campo acima e adicione.",
+  dncRemove: "Remover {number} da lista",
+  dncRemoveConfirm: "Remover {number} da lista de não ligar? Essa pessoa pediu para não receber ligações. Fora da lista, o agente volta a poder ligar para ela.",
+  dncRemoveYes: "Remover {number}",
+  dncCount: "Na lista: {n}",
+};
+
+export default outbound;

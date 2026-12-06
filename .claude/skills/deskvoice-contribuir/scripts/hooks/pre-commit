@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# The contributor pre-commit hook blocks secrets and migration conflicts before they reach Git history.
+# CI handles the remaining checks.
+set -uo pipefail
+
+# In a fork, the contributor's `origin/main` may be behind. Use `upstream/main` when available. A
+# direct clone uses `origin/main`.
+if git rev-parse -q --verify upstream/main >/dev/null 2>&1; then main_ref=upstream/main; else main_ref=origin/main; fi
+
+fail=0
+MIGRATION_NAME='^db/migrations/[0-9]{8}T[0-9]{6}_[a-z0-9]+(_[a-z0-9]+)*\.sql$'
+
+# Secrets
+# This hook recognizes common formats to catch keys before they leave the machine. CI runs the more
+# comprehensive Gitleaks scan.
+env_files="$(git diff --cached --name-only --diff-filter=AM | grep -E '(^|/)\.env(\.|$)' | grep -v '\.env\.example$' || true)"
+if [ -n "$env_files" ]; then
+  echo "pre-commit BLOCKED: environment file in the commit:" >&2
+  for file in $env_files; do echo "  $file" >&2; done
+  echo "  The installer stores secrets in .env. Keep it out of Git with git restore --staged <file>" >&2
+  fail=1
+fi
+
+SECRET='-----BEGIN [A-Z ]*PRIVATE KEY-----|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{35}|sk-[A-Za-z0-9_-]{32,}|gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{40,}|xox[baprs]-[A-Za-z0-9-]{20,}'
+# Scan added lines only. The repository-check fixtures intentionally contain bad examples.
+hits="$(git diff --cached -U0 --diff-filter=AM -- . ':(exclude)fences/__fixtures__' | grep -E '^\+[^+]' | grep -Ec -e "$SECRET" || true)"
+if [ "${hits:-0}" -gt 0 ]; then
+  echo "pre-commit BLOCKED: $hits added line(s) match a secret format (private key, AI key, or token)." >&2
+  echo "  To locate the match (this displays the value): git diff --cached | grep -nE -e '<pattern>' (patterns are at the top of this hook)" >&2
+  echo "  Revoke any real key at the provider and replace it with an invented value. Enter operator keys in the panel so the database stores them encrypted." >&2
+  echo "  For examples, use a value that does not resemble a key (\"example-value\")." >&2
+  fail=1
+fi
+
+# ── Migration ────────────────────────────────────────────────────────────────
+added="$(git diff --cached --name-only --diff-filter=A -- db/migrations/ || true)"
+edited="$(git diff --cached --name-only --diff-filter=MDR -- db/migrations/ || true)"
+
+for file in $added; do
+  if ! echo "$file" | grep -Eq "$MIGRATION_NAME"; then
+    echo "pre-commit BLOCKED: $file does not match YYYYMMDDTHHMMSS_slug.sql." >&2
+    echo "  git mv \"$file\" \"db/migrations/\$(date -u +%Y%m%dT%H%M%S)_describe_the_change.sql\"" >&2
+    fail=1
+    continue
+  fi
+  stamp="$(basename "$file" | cut -d_ -f1)"
+  # A different file may already use this timestamp in the index or on the project repository's main
+  # branch.
+  others="$( { git ls-files -- db/migrations/; git ls-tree -r --name-only "$main_ref" -- db/migrations/ 2>/dev/null; } | sort -u | grep "/${stamp}_" | grep -vxF "$file" || true)"
+  if [ -n "$others" ]; then
+    echo "pre-commit BLOCKED: timestamp $stamp in $file is already used by $(echo "$others" | head -n 1)." >&2
+    echo "  Generate a fresh timestamp: git mv \"$file\" \"db/migrations/\$(date -u +%Y%m%dT%H%M%S)_${file#*_}\"" >&2
+    fail=1
+  fi
+done
+
+if git rev-parse -q --verify "$main_ref" >/dev/null 2>&1; then
+  for file in $edited; do
+    if git cat-file -e "$main_ref:$file" 2>/dev/null; then
+      echo "pre-commit BLOCKED: $file is already published on main. Published migrations cannot be edited, renamed, or deleted." >&2
+      echo "  Restore the file (git restore --staged --worktree \"$file\") and add a forward migration." >&2
+      fail=1
+    fi
+  done
+fi
+
+# Author identity
+# A machine identity such as root@vps-… cannot credit a contributor. Warn and allow the commit.
+bash "$(dirname "$0")/warn-identity.sh" || true
+
+exit "$fail"

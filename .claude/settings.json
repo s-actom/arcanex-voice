@@ -1,0 +1,16 @@
+{
+  "$comment": "The Claude Code session hook prints a short reminder once a day in contributor checkouts. See .agents/skills/deskvoice-contribuir/scripts/hooks/session.sh.",
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"$CLAUDE_PROJECT_DIR/.agents/skills/deskvoice-contribuir/scripts/hooks/session.sh\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

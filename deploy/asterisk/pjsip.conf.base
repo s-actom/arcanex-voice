@@ -1,0 +1,20 @@
+; The voice worker generates pjsip_trunks.conf from dashboard settings and reloads PJSIP.
+; Match the registered SIP account (line=yes) before source IP. Different accounts
+; on the same carrier can share an IP address.
+[global]
+type=global
+endpoint_identifier_order=line,ip,username,anonymous
+
+[transport-udp]
+type=transport
+protocol=udp
+bind=0.0.0.0:5060
+; The public address goes in SDP. Advertising the private container IP allows signaling but breaks return audio.
+external_media_address=${PUBLIC_IP}
+external_signaling_address=${PUBLIC_IP}
+local_net=172.16.0.0/12
+local_net=10.0.0.0/8
+local_net=192.168.0.0/16
+
+; #tryinclude allows startup before the voice worker creates the trunk file.
+#tryinclude generated/pjsip_trunks.conf

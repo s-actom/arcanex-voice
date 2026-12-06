@@ -1,0 +1,43 @@
+import type { UpdateDictionary } from "../en/update";
+
+const update: UpdateDictionary = {
+  title: "Versão e atualização",
+  lead: "A versão que este servidor está rodando e o que muda na próxima. A atualização faz um backup antes e volta sozinha para a versão anterior se a nova não responder.",
+  running: "Em execução neste servidor",
+  published: "Mais recente publicada",
+  publishedNone: "Nenhuma versão publicada ainda",
+  publishedUnknown: "Não foi possível consultar as versões publicadas agora. A versão em execução, acima, foi lida deste servidor e continua valendo. A consulta é refeita em um minuto.",
+  upToDate: "Este servidor não encontrou versão publicada mais nova que a instalada.",
+  atLatest: "Este servidor está na versão publicada mais recente.",
+  unseen: "A {version} já foi publicada, mas este servidor ainda não a viu. Ele confere as versões publicadas a cada 10 minutos; quando a vir, a atualização para ela aparece aqui.",
+  notesMissing: "A versão {to} já existe, e é para ela que este servidor atualizaria, mas as notas dela ainda não estão disponíveis aqui (a página da versão ainda não foi publicada, ou a consulta falhou agora). O botão de atualizar aparece assim que as notas puderem ser lidas: ninguém confirma sem ver o que muda.",
+  notesTitle: "O que muda da {from} para a {to}",
+  releaseOf: "Versão {version}",
+  attention: "Requer atenção",
+  agentOk: "O agente de atualização do servidor respondeu pela última vez em {when}.",
+  agentSilent: "O agente de atualização não está respondendo desde {when}. Um pedido feito agora fica esperando por ele e vence em 15 minutos. No servidor, o motivo fica registrado em deploy/agent/agent.log.",
+  agentNever: "O agente de atualização ainda não falou com o painel: ele não está instalado neste servidor, ou acabou de ser. É ele que executa a atualização pedida aqui. Para instalar, rode uma vez no servidor, na pasta da instalação:",
+  agentFailure: "Última falha de comunicação que o agente registrou, em {when}: {detail}",
+  agentMismatch: "O agente anunciou a versão {agent}, e o painel está rodando a {running}. Se uma atualização acabou de terminar, isso se acerta em um minuto.",
+  unsupported: "Este servidor roda a versão \"{version}\", que não é uma versão publicada: as imagens foram construídas nele, ou é uma versão de teste. A atualização pela tela só troca uma versão publicada por outra. Para atualizar, rode no servidor, na pasta da instalação:",
+  start: "Atualizar para a {to}",
+  confirm: "Atualizar o Arcanex Voice da versão {from} para a {to}? O servidor faz um backup do banco antes de mexer em qualquer coisa. O sistema fica fora do ar por alguns minutos, e as chamadas em andamento caem. Se a versão nova não responder, o servidor volta sozinho para a {from}.",
+  password: "Sua senha",
+  passwordHint: "Pedimos a senha de novo porque esta ação tira o sistema do ar.",
+  confirmYes: "Atualizar da {from} para a {to}",
+  status: {
+    requested: "Pedido registrado em {when}. O agente do servidor começa a atualização em até um minuto.",
+    running: "Atualização em andamento desde {when}. O painel fica fora do ar por alguns minutos; esta tela volta sozinha quando ele responder.",
+    succeeded: "A atualização terminou em {when}: o servidor está na versão {to}.",
+    nothing_to_do: "O pedido terminou em {when} sem mudança: o servidor já estava na versão publicada mais recente.",
+    rolled_back: "A atualização pedida não foi aplicada ({when}). O servidor segue na versão {from}, respondendo. O motivo está na saída do atualizador, abaixo.",
+    failed: "A atualização falhou em {when}, e o servidor pode não ter voltado inteiro. Veja a saída do atualizador, abaixo, e confira no servidor com bash install/healthcheck.sh.",
+    expiredPickup: "O pedido venceu em {when}: o agente de atualização não o pegou em 15 minutos. Nada foi alterado. Veja acima a situação do agente; outro pedido já pode ser feito.",
+    expiredRun: "O pedido venceu em {when}: o agente começou a atualização e não devolveu resultado em 30 minutos. Confira no servidor com bash install/healthcheck.sh. Outro pedido já pode ser feito.",
+    superseded: "O pedido não foi executado ({when}): saiu uma versão mais nova depois que ele foi feito, e a confirmação valia só para a {to}. Nada foi alterado. Leia as notas da versão nova e peça de novo.",
+  },
+  detail: "Saída do atualizador",
+  outputKept: "A saída inteira desta atualização ficou guardada no servidor, neste arquivo da pasta da instalação:",
+};
+
+export default update;

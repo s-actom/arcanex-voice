@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# ss stub: return the listening ports the test stored in $FAKE_DIR.
+case "$1" in *u*) cat "$FAKE_DIR/ss_udp" 2>/dev/null ;; *) cat "$FAKE_DIR/ss_tcp" 2>/dev/null ;; esac
+exit 0

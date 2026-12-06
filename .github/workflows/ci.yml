@@ -1,0 +1,540 @@
+name: ci
+
+# A newer push cancels older PR runs. PR checks inspect the changed paths. Repository-wide
+# checks also run on main. Branch protection requires only ready, which aggregates job results.
+# CI verifies forks and internal branches using the same workflow without repository secrets.
+# The release workflow dispatches CI on the release branch when its GITHUB_TOKEN opens the PR.
+
+on:
+  pull_request:
+  merge_group:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  changes:
+    name: changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.paths.outputs.code }}
+      images: ${{ steps.paths.outputs.images }}
+      install: ${{ steps.paths.outputs.install }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Select checks for changed paths
+        id: paths
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          QUEUE_BASE: ${{ github.event.merge_group.base_sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          case "${EVENT}" in
+            pull_request) base="${PR_BASE}" ;;
+            merge_group)  base="${QUEUE_BASE}" ;;
+            push)         base="${PUSH_BEFORE}" ;;
+            *)            base="" ;;
+          esac
+          # Run every check when there is no reliable comparison base, including first pushes and manual runs.
+          if [ -z "${base}" ] || ! files="$(git diff --name-only "${base}...HEAD" 2>/dev/null)"; then
+            echo "No comparison base. Running all checks." | tee -a "${GITHUB_STEP_SUMMARY}"
+            { echo "code=true"; echo "images=true"; echo "install=true"; } >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+          docs='^(docs/|\.changes/|\.agents/|\.claude/skills/|\.cursor/|\.codex/|[^/]+\.md$|LICENSE$|\.github/ISSUE_TEMPLATE/|\.github/PULL_REQUEST_TEMPLATE\.md$|\.github/CODEOWNERS$)'
+          # Use a here-string. With pipefail, a pipe can fail when grep -q exits early after finding a match.
+          matches() { if grep -Eq "$1" <<< "${files}"; then echo true; else echo false; fi; }
+          if [ -n "${files}" ] && grep -Evq "${docs}" <<< "${files}"; then code=true; else code=false; fi
+          images=false; install=false
+          if [ "${code}" = true ]; then
+            images="$(matches '^(Dockerfile|\.dockerignore|deploy/|packages/|apps/|package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|\.github/workflows/)')"
+            # Run the installer on application changes as well. This job starts the built images and checks the agent route.
+            install="$(matches '^(install/|deploy/|Dockerfile|\.dockerignore|db/migrations/|packages/|apps/|package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|\.github/workflows/)')"
+          fi
+          { echo "code=${code}"; echo "images=${images}"; echo "install=${install}"; } >> "${GITHUB_OUTPUT}"
+          {
+            echo "| Check | Runs |"; echo "|---|---|"
+            echo "| Lint, types, fences, tests, and secrets | always |"
+            echo "| Database, simulated call, dashboard build | ${code} |"
+            echo "| Images | ${images} |"
+            echo "| Installer | ${install} |"
+          } >> "${GITHUB_STEP_SUMMARY}"
+
+  verify:
+    name: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # The migration order check needs all independent release tags.
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        id: setup
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm fences
+      - run: pnpm test
+      # actionlint checks workflow expressions and shell. A separate fence detects Bash substitutions
+      # that accidentally use GitHub expression contexts.
+      - name: actionlint
+        run: docker run --rm -v "${PWD}:/repo" --workdir /repo rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 -no-color
+      - uses: ./.github/actions/explain-failure
+        if: failure()
+        with:
+          setup-outcome: ${{ steps.setup.outcome }}
+          when-pr: >-
+            Run `pnpm verify` locally to reproduce lint, types, fences, and tests. The failing fence message explains how to fix the issue.
+
+  db:
+    name: db
+    needs: [changes]
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17.12-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: deskvoice_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres -d deskvoice_test"
+          --health-interval 2s --health-timeout 5s --health-retries 30
+    env:
+      # This password is for the disposable database scoped to this job.
+      TEST_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/deskvoice_test
+      PGPASSWORD: postgres
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # The upgrade test needs all independent release tags.
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        id: setup
+      - name: Fresh install (all migrations on an empty database)
+        run: pnpm test:db
+      - name: Upgrade from the latest release or verified DeskVoice migrations
+        run: |
+          set -euo pipefail
+          previous="${RUNNER_TEMP}/previous"
+          last="$(pnpm exec tsx .github/scripts/migration-baseline.ts "${previous}")"
+          createdb -h 127.0.0.1 -U postgres deskvoice_upgrade
+          pnpm exec tsx .github/scripts/upgrade-from-last-release.ts \
+            "postgres://postgres:postgres@127.0.0.1:5432/deskvoice_upgrade" \
+            "${previous}" db/migrations
+          echo "Upgrade from ${last}: passed." >> "${GITHUB_STEP_SUMMARY}"
+      - uses: ./.github/actions/explain-failure
+        if: failure()
+        with:
+          setup-outcome: ${{ steps.setup.outcome }}
+          when-pr: >-
+            Run `pnpm db:test:up` (requires Docker) and `pnpm test:db`. If the upgrade failed, add a new migration to fix it. Published migrations are immutable, and new migrations must work on databases with existing data.
+          when-house: >-
+            Postgres or dependency installation failed before the checks ran. A maintainer will rerun the job.
+
+  simulated-call:
+    name: simulated-call
+    needs: [changes]
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # The call creates events, an approval, and tasks, so it needs Postgres.
+    services:
+      postgres:
+        image: postgres:17.12-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: deskvoice_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres -d deskvoice_test"
+          --health-interval 2s --health-timeout 5s --health-retries 30
+    env:
+      # This password is for the disposable database scoped to this job.
+      TEST_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/deskvoice_test
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        id: setup
+      - name: End-to-end simulated call
+        run: pnpm vitest run --project db apps/voice/src/simulated-call.db.test.ts
+      - uses: ./.github/actions/explain-failure
+        if: failure()
+        with:
+          setup-outcome: ${{ steps.setup.outcome }}
+          when-pr: >-
+            Run `pnpm vitest run --project db apps/voice/src/simulated-call.db.test.ts` (requires Docker). It checks the full call with the simulated engine, including event order, tools, approvals, transfer, and cost.
+
+  build:
+    name: build
+    needs: [changes]
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check whether the dashboard exists
+        if: hashFiles('apps/panel/package.json') == ''
+        run: echo "Build skipped because apps/panel does not exist in this commit." >> "${GITHUB_STEP_SUMMARY}"
+      - uses: ./.github/actions/setup
+        id: setup
+        if: hashFiles('apps/panel/package.json') != ''
+      - name: Build the dashboard
+        if: hashFiles('apps/panel/package.json') != ''
+        run: pnpm --filter ./apps/panel build
+      - uses: ./.github/actions/explain-failure
+        if: failure()
+        with:
+          setup-outcome: ${{ steps.setup.outcome }}
+          when-pr: >-
+            Run `pnpm --filter ./apps/panel build`. It catches issues such as server imports in client components, pages without default exports, and missing build-time variables.
+
+  images:
+    name: images
+    needs: [changes]
+    if: needs.changes.outputs.images == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the three images without publishing
+        id: docker
+        run: |
+          set -euo pipefail
+          if [ ! -f Dockerfile ]; then
+            echo "Image build skipped because this commit has no Dockerfile." | tee -a "${GITHUB_STEP_SUMMARY}"
+            exit 0
+          fi
+          for target in panel voice routines; do
+            docker build --target "${target}" --build-arg APP_VERSION=ci -t "deskvoice-${target}:ci" .
+          done
+      - uses: ./.github/actions/explain-failure
+        if: failure()
+        with:
+          when-pr: >-
+            Run `docker build --target panel .` and repeat for `voice` and `routines`. Check for new files missing from the Dockerfile, dependencies missing from `pnpm-lock.yaml`, or renamed targets. If the base image failed to download, ask a maintainer to rerun the job.
+
+  install:
+    name: install
+    needs: [changes]
+    if: needs.changes.outputs.install == 'true'
+    runs-on: ubuntu-latest
+    # Run the mock installer suite, then exercise the dashboard on a real install in the runner.
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run installer tests
+        run: |
+          set -euo pipefail
+          if [ ! -f install/test/run.sh ]; then
+            echo "Installer tests skipped because install/test/run.sh does not exist in this commit." | tee -a "${GITHUB_STEP_SUMMARY}"
+            exit 0
+          fi
+          bash install/test/run.sh
+      # Real Docker verifies behaviors the mocks cannot, including the agent poll and public entry routing.
+      - name: Install on the runner using local images
+        if: hashFiles('install/agent.sh') != ''
+        env:
+          DESKVOICE_DOMAIN: ""
+          DESKVOICE_ORG_NAME: Empresa do CI
+          DESKVOICE_OWNER_NAME: Pessoa do CI
+          DESKVOICE_OWNER_EMAIL: ci@example.test
+          # Use a documentation IP so the installer does not need external IP discovery.
+          DESKVOICE_PUBLIC_IP: 203.0.113.10
+          DESKVOICE_HEALTH_TIMEOUT: "420"
+        run: |
+          set -euo pipefail
+          # Generate and mask a fresh password for this runner.
+          DESKVOICE_OWNER_PASSWORD="ci-$(openssl rand -hex 16)"
+          echo "::add-mask::${DESKVOICE_OWNER_PASSWORD}"
+          export DESKVOICE_OWNER_PASSWORD
+          # The browser test reads the password from this file. Keep it out of other steps and actions.
+          install -m 600 /dev/null "${RUNNER_TEMP}/owner-password"
+          printf '%s' "${DESKVOICE_OWNER_PASSWORD}" > "${RUNNER_TEMP}/owner-password"
+          # Save installer output so the next check can confirm the new owner was able to sign in.
+          bash install/install.sh --yes --build 2>&1 | tee "${RUNNER_TEMP}/install.log"
+          if ! grep -q 'Sign-in verified' "${RUNNER_TEMP}/install.log"; then
+            echo "::error::The installer finished without confirming sign-in for the new owner account."
+            exit 1
+          fi
+          # Without a domain the default is a single localhost-only web port.
+          published="$(sed -n 's/^ *- "\(.*\)"$/\1/p' deploy/docker-compose.override.yml | tr '\n' ' ')"
+          echo "Published: ${published}"
+          case "${published}" in
+            "127.0.0.1:"*":80 ") ;;
+            *) echo "::error::Expected one port published on 127.0.0.1 without a domain. Found: ${published}"; exit 1 ;;
+          esac
+          # This report is for the log. The installer has already verified essential health checks.
+          NO_COLOR=1 bash install/healthcheck.sh || echo "A non-essential health check failed (see above)"
+      # Validate the optional profile and image pin without pulling the 3 GB WAHA image.
+      - name: Validate Compose with the WhatsApp profile
+        if: hashFiles('install/agent.sh') != ''
+        run: |
+          set -euo pipefail
+          compose=(docker compose --env-file deploy/images.env --env-file deploy/.env --profile whatsapp -f deploy/docker-compose.yml -f deploy/docker-compose.override.yml)
+          "${compose[@]}" config -q
+          image="$("${compose[@]}" config --format json | jq -r '.services.waha.image')"
+          echo "WhatsApp service image: ${image}"
+          case "${image}" in
+            devlikeapro/waha:*@sha256:????????????????????????????????????????????????????????????????) ;;
+            *) echo "::error::The WhatsApp service image is not pinned by tag and digest: ${image}"; exit 1 ;;
+          esac
+          # The service must be absent without its profile.
+          if docker compose --env-file deploy/images.env --env-file deploy/.env -f deploy/docker-compose.yml -f deploy/docker-compose.override.yml config --services | grep -qx waha; then
+            echo "::error::The WhatsApp service appears without its profile and would start in every installation."; exit 1
+          fi
+      # Validate the optional WaCalls profile, pinned image, and lack of a published port.
+      - name: Validate Compose with the WhatsApp calls profile
+        if: hashFiles('install/agent.sh') != ''
+        run: |
+          set -euo pipefail
+          compose=(docker compose --env-file deploy/images.env --env-file deploy/.env --profile whatsapp-calls -f deploy/docker-compose.yml -f deploy/docker-compose.override.yml)
+          "${compose[@]}" config -q
+          config="$("${compose[@]}" config --format json)"
+          if ! jq -e '.services.wacalls | (.image | test("^localhost/deskvoice-wacalls:[0-9a-f]{12}-[0-9a-f]{12}$")) and .pull_policy == "never" and (.build.context | endswith("/deploy/wacalls")) and (.ports // [] | length == 0) and (.networks | keys == ["internal"])' <<< "${config}" >/dev/null; then
+            echo "::error::The WhatsApp calls service must use its vendored local build on the internal network without publishing a port."
+            exit 1
+          fi
+          if docker compose --env-file deploy/images.env --env-file deploy/.env -f deploy/docker-compose.yml -f deploy/docker-compose.override.yml config --services | grep -qx wacalls; then
+            echo "::error::The WhatsApp calls service appears without its profile and would start in every installation."; exit 1
+          fi
+      - name: Verify dashboard contact from the update agent
+        if: hashFiles('install/agent.sh') != ''
+        run: |
+          set -euo pipefail
+          # Retry because a scheduled run may already hold the agent lock.
+          for attempt in 1 2 3 4 5 6; do
+            bash install/agent.sh || echo "Agent run ${attempt} failed"
+            if [ -s deploy/agent/last-ok ]; then break; fi
+            sleep 5
+          done
+          if [ ! -s deploy/agent/last-ok ]; then
+            echo "::error::The update agent could not reach the dashboard (deploy/agent/last-ok is missing)."
+            exit 1
+          fi
+          echo "The update agent reached the dashboard at $(cat deploy/agent/last-ok)." | tee -a "${GITHUB_STEP_SUMMARY}"
+          { NO_COLOR=1 bash install/healthcheck.sh || true; } | grep 'Update agent' || true
+      - name: Verify the update agent route is blocked externally
+        if: hashFiles('install/agent.sh') != ''
+        run: |
+          set -euo pipefail
+          token="$(sed -n 's/^UPDATE_AGENT_TOKEN=//p' deploy/.env)"
+          if [ -z "${token}" ]; then echo "::error::deploy/.env is missing the update agent token."; exit 1; fi
+          echo "::add-mask::${token}"
+          # Read the loopback port that Caddy published without a domain.
+          entry="$(sed -n 's/^ *- "\(.*\):80"$/\1/p' deploy/docker-compose.override.yml | head -n 1)"
+          port="${entry##*:}"
+          # curl reports HTTP 000 on connection failure. The comparison below explains the failure.
+          status() { curl -s -o /dev/null -w '%{http_code}' --max-time 20 "$@" || true; }
+          health="$(status "http://127.0.0.1:${port}/api/v1/system/health")"
+          outside="$(status -X POST -H 'content-type: application/json' -H "authorization: Bearer ${token}" -d '{"version":"local"}' "http://127.0.0.1:${port}/api/v1/system/agent")"
+          echo "Through the web entry point (port ${port}): health=${health}, agent route=${outside}"
+          # Health must return 200 to establish that the agent's 404 came from a live entry point.
+          if [ "${health}" != 200 ] || [ "${outside}" != 404 ]; then
+            echo "::error::Through the web entry point, expected health=200 and agent route=404 even with a valid token."
+            exit 1
+          fi
+          # From the dashboard container, direct access works but proxy-marked requests are rejected.
+          # Pass the token over stdin.
+          # shellcheck source=/dev/null
+          source install/_common.sh
+          inside="$(printf '%s' "${token}" | dc exec -T panel node -e '
+            let t = ""; process.stdin.on("data", (d) => (t += d)).on("end", async () => {
+              const call = async (extra) => (await fetch("http://127.0.0.1:3000/api/v1/system/agent", { method: "POST", headers: { "content-type": "application/json", authorization: "Bearer " + t, ...extra }, body: JSON.stringify({ version: "local" }) })).status;
+              console.log("direct=" + (await call({})) + " through-proxy=" + (await call({ "x-forwarded-for": "203.0.113.9" })));
+            });')"
+          echo "From inside the dashboard container: ${inside}"
+          if [ "${inside}" != "direct=200 through-proxy=404" ]; then
+            echo "::error::From inside the dashboard container, expected direct=200 and through the proxy=404."
+            exit 1
+          fi
+      # Use five changed templates to exercise an actual configuration reload. Check the Asterisk
+      # container identity and the voice worker's ARI connection across the reload.
+      - name: Verify Asterisk configuration reload without restart
+        if: hashFiles('install/agent.sh') != ''
+        run: |
+          set -euo pipefail
+          # shellcheck source=/dev/null
+          source install/_common.sh
+          state() { docker inspect -f '{{.Id}} {{.RestartCount}} {{.State.StartedAt}}' "$(dc ps -q asterisk)"; }
+          before="$(state)"; since="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          for f in extensions.conf http.conf ari.conf.tmpl rtp.conf.tmpl pjsip.conf.base; do
+            printf '; ci %s: comment from a new version\n' "${GITHUB_RUN_ID}" >> "deploy/asterisk/${f}"
+          done
+          render_asterisk_config
+          git checkout -- deploy/asterisk
+          echo "Marked for reload: $(sort -u "${ASTERISK_PENDING}" | tr '\n' ' ')"
+          out="$(converge_asterisk 2>&1)"
+          printf '%s\n' "${out}" | tee "${RUNNER_TEMP}/asterisk-reload.log"
+          # An ARI disconnect is logged quickly. Reconnection may take a few seconds.
+          sleep 15
+          after="$(state)"
+          telephony="$(NO_COLOR=1 bash install/healthcheck.sh --json 2>/dev/null | jq -r '.checks[] | select(.id == "telephony") | .status + " " + .detail' || true)"
+          # Collect the log before counting so a failed log request cannot count as zero disconnects.
+          voice_log="$(dc logs --no-color --since "${since}" voice)"
+          dropped="$(printf '%s\n' "${voice_log}" | grep -c 'ari events disconnected' || true)"
+          echo "Before: ${before}"; echo "After:  ${after}"; echo "Telephony control: ${telephony}"; echo "ARI disconnects in the voice log: ${dropped}"
+          problems=""
+          # The result appears only after all five modules report a successful reload.
+          case "${out}" in
+            *"Reloaded Asterisk configuration (ari.conf extensions.conf http.conf pjsip.conf rtp.conf) without dropping calls"*) ;;
+            *) problems="${problems} converge_asterisk did not report reloading all five files;" ;;
+          esac
+          [ "${before}" = "${after}" ] || problems="${problems} the Asterisk container restarted or was recreated;"
+          case "${telephony}" in ok\ *) ;; *) problems="${problems} the Telephony control health check failed;" ;; esac
+          [ "${dropped}" = 0 ] || problems="${problems} the voice worker lost its ARI connection during the reload;"
+          if [ -n "${problems}" ]; then
+            echo "::error::Asterisk configuration reload:${problems}"
+            echo "--- Asterisk"; dc logs --no-color --tail 60 asterisk 2>&1 | mask_secrets
+            echo "--- Voice logs since reload"; printf '%s\n' "${voice_log}" | mask_secrets
+            exit 1
+          fi
+          echo "Asterisk reloaded all five modules without restarting, and the voice worker stayed connected to ARI." | tee -a "${GITHUB_STEP_SUMMARY}"
+      # Chromium signs in via the runner's published Caddy port using the account the installer made.
+      # The dashboard tests cover configuration, a simulated call, invites, and destructive action prompts.
+      - uses: ./.github/actions/setup
+        if: hashFiles('install/agent.sh') != ''
+      - name: Playwright version
+        id: playwright
+        if: hashFiles('install/agent.sh') != ''
+        run: echo "version=$(node -p "require('./apps/panel/package.json').devDependencies['@playwright/test']")" >> "${GITHUB_OUTPUT}"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: hashFiles('install/agent.sh') != ''
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright.outputs.version }}
+      - name: Run dashboard tests through the web entry point
+        if: hashFiles('install/agent.sh') != ''
+        env:
+          # Use the owner email from the installation step.
+          DESKVOICE_E2E_EMAIL: ci@example.test
+        run: |
+          set -euo pipefail
+          # With the browser cached, install only its system dependencies.
+          pnpm --filter ./apps/panel exec playwright install --with-deps --only-shell chromium
+          entry="$(sed -n 's/^ *- "\(.*\):80"$/\1/p' deploy/docker-compose.override.yml | head -n 1)"
+          export DESKVOICE_E2E_URL="http://127.0.0.1:${entry##*:}"
+          DESKVOICE_E2E_PASSWORD="$(cat "${RUNNER_TEMP}/owner-password")"
+          export DESKVOICE_E2E_PASSWORD
+          echo "Dashboard at ${DESKVOICE_E2E_URL}"
+          pnpm test:e2e
+      # The trace includes browser and API activity, including this disposable installation's credentials.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure() && hashFiles('apps/panel/test/e2e/test-results/**') != ''
+        with:
+          name: testes-de-tela
+          path: |
+            apps/panel/test/e2e/test-results/
+            apps/panel/test/e2e/playwright-report/
+          retention-days: 7
+      - name: Collect health and logs on failure
+        if: failure() && hashFiles('deploy/.env') != ''
+        run: |
+          # shellcheck source=/dev/null
+          source install/_common.sh; set +e; trap - ERR
+          NO_COLOR=1 bash install/healthcheck.sh
+          echo "--- deploy/agent/agent.log"; tail -n 30 deploy/agent/agent.log 2>/dev/null | mask_secrets
+          echo "--- Dashboard and Caddy"; dc logs --no-color --tail 40 panel caddy 2>&1 | mask_secrets
+          echo "--- Asterisk configuration reload"; cat "${RUNNER_TEMP}/asterisk-reload.log" 2>/dev/null
+          echo "--- Asterisk and voice"; dc logs --no-color --tail 40 asterisk voice 2>&1 | mask_secrets
+      - uses: ./.github/actions/explain-failure
+        if: failure()
+        with:
+          when-pr: >-
+            Run `bash install/test/run.sh` to check validation, upgrades, and backup and restore with row counts. If a later installation step failed, see "Collect health and logs on failure" for service details. If the dashboard tests failed, download the `testes-de-tela` artifact for the report and browser traces, then run `pnpm test:e2e` against a running dashboard. See the `deskvoice-contribuir` skill for the steps.
+
+  secrets:
+    name: secrets
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install pinned gitleaks
+        id: tool
+        env:
+          GITLEAKS_VERSION: 8.30.1
+          GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+        run: |
+          set -euo pipefail
+          # Use the binary. The official action requires a paid license for organizations.
+          curl -fsSL -o gitleaks.tar.gz "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  gitleaks.tar.gz" | sha256sum --check --strict
+          mkdir -p "${RUNNER_TEMP}/bin"
+          tar -xzf gitleaks.tar.gz -C "${RUNNER_TEMP}/bin" gitleaks
+          rm gitleaks.tar.gz
+      - name: Scan commits in this change for secrets
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          QUEUE_BASE: ${{ github.event.merge_group.base_sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          case "${EVENT}" in
+            pull_request) base="${PR_BASE}" ;;
+            merge_group)  base="${QUEUE_BASE}" ;;
+            push)         base="${PUSH_BEFORE}" ;;
+            *)            base="$(git merge-base origin/main HEAD 2>/dev/null || true)" ;;
+          esac
+          if [ -n "${base}" ] && git cat-file -e "${base}^{commit}" 2>/dev/null; then range="${base}..HEAD"; else range="-1 HEAD"; fi
+          echo "Scanning: ${range}"
+          "${RUNNER_TEMP}/bin/gitleaks" git --no-banner --redact --log-opts="${range}" .
+      - uses: ./.github/actions/explain-failure
+        if: failure()
+        with:
+          setup-outcome: ${{ steps.tool.outcome }}
+          when-pr: >-
+            A commit contains a possible secret. The log shows its file and line with the value redacted. If it is real, revoke it immediately because it is already public. Then replace it with a dummy value and rewrite the commit. For examples, use a value that does not resemble a real key.
+
+  ready:
+    name: ready
+    if: always()
+    needs: [changes, verify, db, simulated-call, build, images, install, secrets]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check that required jobs passed or were skipped by path
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          set -euo pipefail
+          echo "${NEEDS}" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          # Only path-selected jobs may be skipped. Always-run jobs must succeed, including path selection itself.
+          failed="$(echo "${NEEDS}" | jq -r '
+            [ to_entries[]
+              | select(.value.result != "success"
+                       and (.value.result != "skipped" or (.key | IN("changes", "verify", "secrets"))))
+              | "\(.key) (\(.value.result))" ] | join(", ")')"
+          if [ -n "${failed}" ]; then
+            echo "Required checks failed: ${failed}. Open the failing job for the likely cause and next step." | tee -a "${GITHUB_STEP_SUMMARY}"
+            exit 1
+          fi
+          echo "All checks required for this change passed." >> "${GITHUB_STEP_SUMMARY}"

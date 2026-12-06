@@ -1,0 +1,20 @@
+{
+  "name": "@deskvoice/voice-engine",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./types": "./src/types.ts",
+    "./pricing": "./src/pricing.ts",
+    "./transcription": "./src/transcription.ts",
+    "./brain": "./src/brain.ts",
+    "./pipeline-choice": "./src/pipeline-choice.ts"
+  },
+  "dependencies": {
+    "@deskvoice/core": "workspace:^",
+    "ws": "^8.23.1",
+    "zod": "^4.6.7"
+  }
+}

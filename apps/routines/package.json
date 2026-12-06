@@ -1,0 +1,20 @@
+{
+  "name": "@deskvoice/routines",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "start": "tsx src/main.ts",
+    "migrate": "tsx src/cli/migrate.ts",
+    "create-owner": "tsx src/cli/create-owner.ts",
+    "reset-password": "tsx src/cli/reset-password.ts",
+    "grant-installation-admin": "tsx src/cli/grant-installation-admin.ts"
+  },
+  "dependencies": {
+    "@deskvoice/core": "workspace:^",
+    "@deskvoice/tools": "workspace:^",
+    "@deskvoice/voice-engine": "workspace:^",
+    "zod": "^4.6.7"
+  }
+}

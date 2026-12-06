@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# The contributor pre-push hook blocks direct pushes to main and warns when a branch is behind the
+# project repository's main branch.
+set -uo pipefail
+
+# In a fork, the contributor's `origin/main` may be behind. Use `upstream/main` when available. A
+# direct clone uses `origin/main`.
+if git rev-parse -q --verify upstream/main >/dev/null 2>&1; then main_ref=upstream/main; else main_ref=origin/main; fi
+# Pushing main to a contributor's own fork can synchronize that copy. The restriction applies to the
+# project repository.
+remote_url="${2:-}"
+is_fork_remote=0
+if git rev-parse -q --verify upstream/main >/dev/null 2>&1 && [ "${1:-}" != "upstream" ]; then
+  upstream_url="$(git remote get-url upstream 2>/dev/null || true)"
+  [ -n "$upstream_url" ] && [ "$remote_url" != "$upstream_url" ] && is_fork_remote=1
+fi
+
+blocked=""
+while read -r _local_ref local_sha remote_ref _remote_sha; do
+  case "$remote_ref" in
+    refs/heads/main | refs/heads/master) [ "$is_fork_remote" = 1 ] || blocked="$blocked $remote_ref" ;;
+  esac
+  # An all-zero SHA indicates a branch deletion. Skip the check.
+  case "${local_sha:-}" in "" | 0000000000000000000000000000000000000000) continue ;; esac
+  if git rev-parse -q --verify "$main_ref" >/dev/null 2>&1; then
+    base="$(git merge-base "$main_ref" "$local_sha" 2>/dev/null || true)"
+    if [ -n "$base" ]; then
+      behind="$(git rev-list --count "$base..$main_ref" 2>/dev/null || echo 0)"
+      if [ "$behind" -gt 0 ]; then
+        echo "warning: this branch is $behind commit(s) behind $main_ref. Update it before merging." >&2
+        echo "       Check for conflicts before merging: git fetch ${main_ref%%/*} && git merge $main_ref (avoid reset --hard)" >&2
+      fi
+    fi
+  fi
+done
+
+if [ -n "$blocked" ]; then
+  echo "pre-push BLOCKED:$blocked. Direct pushes to main are blocked." >&2
+  echo "Create a branch (git switch -c fix/describe-the-fix) and open a PR. Merge requires review and the ready check." >&2
+  exit 1
+fi
+exit 0

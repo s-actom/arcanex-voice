@@ -1,0 +1,48 @@
+name: welcome
+
+# Post a welcome comment on pull requests from forks. pull_request_target uses this repository's
+# token, so the workflow never checks out PR code or runs third-party actions. The script
+# reads PR fields from environment variables.
+
+on:
+  pull_request_target:
+    types: [opened]
+
+permissions: {}
+
+jobs:
+  welcome:
+    name: welcome
+    if: github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write
+    steps:
+      - name: Post the welcome comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          body="$(mktemp)"
+          cat > "${body}" <<'MD'
+          <!-- deskvoice-welcome:v1 -->
+          Thanks for contributing. This automated message explains what to expect after opening a pull request.
+
+          **What happens now**
+
+          - On a first-time contributor's PR, GitHub holds the workflows until a maintainer approves them. Until then the PR looks like it has no checks. A maintainer will approve the run.
+          - Once they run, the only check that blocks merging is `ready`. If a job fails, its summary gives the likely cause and the next step.
+          - A person replies here within **3 business days**.
+
+          **What maintainers handle**
+
+          - **Changelog fragment** (`.changes/`): if it is missing, we write it and credit you.
+          - **Conflicts with `main`**: we resolve them and keep your commits.
+          - **Migration timestamp**: if it collides with another open PR, we rename it.
+
+          Ask for help in a comment on this PR. A PR from a fork is the expected way to contribute. If you use a coding assistant, ask it for the `deskvoice-contribuir` skill.
+          MD
+          gh api --method POST "repos/${REPO}/issues/${PR}/comments" -F "body=@${body}" --jq '.html_url'

@@ -1,0 +1,142 @@
+name: release
+
+# The manual workflow reads .changes/ fragments, calculates the version, and opens
+# release/X.Y.Z. Select major only when the project owner explicitly requests a major release.
+# Merging that same-repository PR tags the commit on main that introduced the version and
+# dispatches image builds. The publication workflow creates the GitHub release after the
+# images are publicly accessible.
+# A repository-scoped RELEASE_BOT_TOKEN can open the release PR and trigger its normal PR event.
+# Other steps use GITHUB_TOKEN with job-specific permissions. With GITHUB_TOKEN alone, the
+# workflow dispatches CI on the release branch and image publication on the tag explicitly.
+# Allow GitHub Actions to create pull requests in the repository configuration for this path.
+
+on:
+  workflow_dispatch:
+    inputs:
+      major:
+        description: "Cut a major release, only at the project owner's explicit request"
+        type: boolean
+        default: false
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# Group by commit. Otherwise the next push could replace the pending release-tagging run.
+concurrency:
+  group: release-${{ github.event_name }}-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  open-release-pr:
+    name: open-release-pr
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # Push the release/X.Y.Z branch.
+      pull-requests: write # Open the pull request.
+      actions: write # Dispatch CI on the branch.
+    steps:
+      - name: Verify the release starts from main
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::Run this workflow from main (received ${GITHUB_REF})."
+          exit 1
+      # GitHub App alternative: create its token here and pass it to checkout.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup
+      - name: Calculate the version and assemble the changelog section
+        id: cut
+        env:
+          MAJOR: ${{ inputs.major }}
+        run: |
+          set -euo pipefail
+          flags=()
+          if [ "${MAJOR}" = "true" ]; then flags=(--major); fi
+          pnpm exec tsx scripts/release.ts cut "${flags[@]}" | tee "${RUNNER_TEMP}/cut.txt"
+          echo "version=$(pnpm exec tsx scripts/release.ts current)" >> "${GITHUB_OUTPUT}"
+      - name: Open the release pull request
+        env:
+          GH_TOKEN: ${{ github.token }} # GITHUB APP: App token
+          # The optional bot token only opens the PR. GITHUB_TOKEN uses the explicit CI dispatch below.
+          BOT_TOKEN: ${{ secrets.RELEASE_BOT_TOKEN }}
+          VERSION: ${{ steps.cut.outputs.version }}
+        run: |
+          set -euo pipefail
+          branch="release/${VERSION}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "${branch}"
+          git add CHANGELOG.md .changes
+          git commit -m "chore(release): ${VERSION}"
+          git push origin "${branch}"
+          {
+            echo "This release is **${VERSION}**. The workflow calculated the version from the impact declared in \`.changes/\`."
+            echo
+            echo '```'
+            cat "${RUNNER_TEMP}/cut.txt"
+            echo '```'
+            echo
+            echo "Merging this PR creates tag \`v${VERSION}\` and publishes the release and its images."
+            echo "If the version is incorrect, **close this PR**, fix the fragment on main, and rerun the workflow."
+          } > "${RUNNER_TEMP}/body.md"
+          if [ -n "${BOT_TOKEN}" ]; then
+            GH_TOKEN="${BOT_TOKEN}" gh pr create --base main --head "${branch}" --title "Release ${VERSION}" --body-file "${RUNNER_TEMP}/body.md"
+          else
+            gh pr create --base main --head "${branch}" --title "Release ${VERSION}" --body-file "${RUNNER_TEMP}/body.md"
+            # PRs opened with GITHUB_TOKEN need an explicit CI dispatch.
+            gh workflow run ci.yml --ref "${branch}"
+          fi
+
+  tag-release:
+    name: tag-release
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # Create the tag.
+      pull-requests: read # Read the commit's associated pull request.
+      actions: write # Dispatch image publication for the tag.
+    steps:
+      # GitHub App alternative: create its token here and pass it to checkout.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/setup
+      # Tag the first-parent main commit that introduced the version via a same-repo release PR
+      # and removed fragments. This selects the same commit on retries and subsequent pushes.
+      # The publication workflow builds that exact tag. See scripts/release/tag-target.ts.
+      - name: Find the commit that introduced the version and verify its release PR
+        id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          pnpm exec tsx scripts/release.ts tag-target "${GITHUB_SHA}" | tee "${RUNNER_TEMP}/gate.txt"
+          grep -E '^(version|commit)=' "${RUNNER_TEMP}/gate.txt" >> "${GITHUB_OUTPUT}" || true
+      - name: Create the tag and start image publication
+        if: steps.gate.outputs.version != ''
+        env:
+          GH_TOKEN: ${{ github.token }} # GITHUB APP: App token
+          VERSION: ${{ steps.gate.outputs.version }}
+          COMMIT: ${{ steps.gate.outputs.commit }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "v${VERSION}" -m "v${VERSION}" "${COMMIT}"
+          if ! git push origin "v${VERSION}"; then
+            # Concurrent runs can choose the same release commit. Only the successful new push dispatches publication.
+            remote="$(git ls-remote origin "refs/tags/v${VERSION}^{}" | cut -f1)"
+            if [ "${remote}" = "${COMMIT}" ]; then
+              echo "Another run already created v${VERSION} for the same commit."
+              exit 0
+            fi
+            echo "::error::Could not push v${VERSION} for ${COMMIT}. Remote tag points to ${remote:-nothing}."
+            exit 1
+          fi
+          # Publish the GitHub release after images pass the downstream workflow. GITHUB_TOKEN tag
+          # pushes do not fire another workflow automatically.
+          gh workflow run publish-image.yml --ref "v${VERSION}"

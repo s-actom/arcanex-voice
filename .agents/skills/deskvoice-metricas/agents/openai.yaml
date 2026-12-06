@@ -1,0 +1,6 @@
+interface:
+  display_name: "Arcanex Voice metrics"
+  short_description: "Measure call outcomes, scores, costs, failures, and queues without collecting personal call data."
+  default_prompt: "Use deskvoice-metricas to report on the past 30 days of operation."
+policy:
+  allow_implicit_invocation: true

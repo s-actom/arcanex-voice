@@ -1,0 +1,74 @@
+name: Bug
+description: Something broke or does not work as documented
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Report **security vulnerabilities** through the [private report form](https://github.com/s-actom/arcanex-voice/security/advisories/new).
+        Remove real phone numbers, SIP trunk passwords, and AI provider keys before sharing.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened and what did you expect?
+      placeholder: I called the number and heard the agent greet me. I expected it to answer my question, but I heard silence.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Enable tool Y for agent X
+        2. Call the phone number
+        3. Say "..."
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Arcanex Voice version
+      description: Check the dashboard footer. If you installed from source, use the output of `git rev-parse --short HEAD`.
+      placeholder: 0.1.0
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How did you install Arcanex Voice?
+      options:
+        - install.sh on a VPS
+        - Docker Compose manually
+        - From source for development
+        - Other (describe below)
+    validations:
+      required: true
+  - type: dropdown
+    id: engine
+    attributes:
+      label: Voice engine
+      options:
+        - Gemini Live
+        - OpenAI Realtime
+        - Simulated
+        - Other (describe below)
+        - Not applicable
+    validations:
+      required: true
+  - type: input
+    id: trunk
+    attributes:
+      label: SIP trunk
+      description: Carrier or SIP provider and authentication mode (registration or IP). Omit the username and password.
+      placeholder: Carrier X, registration
+  - type: textarea
+    id: healthcheck
+    attributes:
+      label: Output from install/healthcheck.sh
+      description: Run `bash install/healthcheck.sh` on the VPS and paste the full output. It checks the dashboard, database, Asterisk, SIP trunk, and voice engine separately.
+      render: shell
+  - type: textarea
+    id: extra
+    attributes:
+      label: Additional context
+      description: Call timeline (Calls page), screenshots, or the VPS operating system.

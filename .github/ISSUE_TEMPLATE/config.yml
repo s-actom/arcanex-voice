@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Questions and ideas
+    url: https://github.com/s-actom/arcanex-voice/discussions
+    about: Use Discussions for installation questions, early ideas, and usage reports.
+  - name: Security vulnerability
+    url: https://github.com/s-actom/arcanex-voice/security/advisories/new
+    about: Report vulnerabilities privately through this form.

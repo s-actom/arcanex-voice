@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# getenforce stub: report SELinux mode from $FAKE_DIR/selinux_mode or Disabled when absent.
+if [ -f "$FAKE_DIR/selinux_mode" ]; then cat "$FAKE_DIR/selinux_mode"; else echo Disabled; fi

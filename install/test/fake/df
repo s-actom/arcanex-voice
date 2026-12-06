@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# df stub: read free MB from $FAKE_DIR/df_free_mb and report it in `df -Pm` format. This makes
+# disk-space tests independent of the host. Call real df if the file is absent.
+if [ -f "${FAKE_DIR:-/nonexistent}/df_free_mb" ]; then
+  printf 'Filesystem 1048576-blocks Used Available Capacity Mounted on\n/dev/fake 100000 1 %s 1%% /\n' "$(cat "$FAKE_DIR/df_free_mb")"
+  exit 0
+fi
+for real in /bin/df /usr/bin/df; do if [ -x "$real" ]; then exec "$real" "$@"; fi; done
+exit 1

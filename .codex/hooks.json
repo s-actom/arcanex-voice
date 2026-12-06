@@ -1,0 +1,16 @@
+{
+  "$comment": "Codex runs repository hooks after approval in /hooks. This hook prints a session reminder once a day in contributor checkouts. See .agents/skills/deskvoice-contribuir/scripts/hooks/session.sh.",
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash .agents/skills/deskvoice-contribuir/scripts/hooks/session.sh",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

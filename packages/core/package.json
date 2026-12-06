@@ -1,0 +1,21 @@
+{
+  "name": "@deskvoice/core",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./phone": "./src/phone.ts",
+    "./drop-follow-up": "./src/drop-follow-up.ts",
+    "./analysts": "./src/analysts.ts",
+    "./inbound-filter": "./src/inbound-filter.ts",
+    "./inbound-seen": "./src/inbound-seen.ts",
+    "./ivr": "./src/ivr.ts",
+    "./vocabulary": "./src/vocabulary.ts"
+  },
+  "dependencies": {
+    "pg": "^8.23.1",
+    "zod": "^4.6.7"
+  }
+}

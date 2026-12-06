@@ -1,0 +1,23 @@
+# Example: expose the Arcanex Voice dashboard through DeskcommCRM's Caddy.
+# Copy this file to a new .caddy file in the CRM checkout's caddy-sites/ directory.
+# Leave the tracked caddy-sites/README.caddy untouched so the CRM updater can run.
+# See docs/guides/na-mesma-vps-do-crm.md for the full setup.
+#
+# Replace the example domain with a domain that points to this VPS. The installer adds
+# the deskvoice alias to its Caddy container on the CRM extension network (step 3).
+# The container listens on HTTP port 80. The host's port 3080 is for local checks.
+#
+# The CRM Caddy handles certificates, HTTPS, and X-Forwarded-For. Arcanex Voice Caddy
+# handles compression and routes /voice-ws to the voice process.
+#
+# From the CRM checkout, validate the configuration and reload:
+#   docker compose -f docker-compose.prod.yml exec caddy \
+#     caddy validate --config /etc/caddy/Caddyfile
+#   docker compose -f docker-compose.prod.yml exec caddy \
+#     caddy reload --config /etc/caddy/Caddyfile
+#
+# Reload keeps the current configuration active if the replacement is invalid.
+
+voz.exemplo.com.br {
+	reverse_proxy deskvoice:80
+}

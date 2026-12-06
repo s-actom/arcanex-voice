@@ -1,0 +1,12 @@
+const timeline = {
+  events: {
+    no_answer_label: "This text is outside the reasons dictionary.",
+  },
+  reasons: {
+    caller_hangup: "The caller hung up.",
+    no_answer: "Nobody answered.",
+    do_not_call: "The number is on the do-not-call list.",
+  },
+};
+
+export default timeline;

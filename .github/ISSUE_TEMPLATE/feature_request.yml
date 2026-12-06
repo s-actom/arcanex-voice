@@ -1,0 +1,40 @@
+name: Feature request
+description: Suggest a Arcanex Voice improvement
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem would this solve and for whom?
+      description: Describe a real situation. For example, "My clinic misses calls after hours."
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: How would it work?
+      description: Describe what happens in the dashboard or on the call. Implementation details are optional.
+    validations:
+      required: true
+  - type: textarea
+    id: today
+    attributes:
+      label: How do you solve this today?
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Which part of Arcanex Voice would this affect?
+      description: This helps maintainers find the relevant code. Leave it blank if you are unsure.
+      options:
+        - Tool the agent uses on a call
+        - Voice engine
+        - Post-call routine
+        - Dashboard screen
+        - Installation and operations
+        - Not sure
+  - type: checkboxes
+    id: contribute
+    attributes:
+      label: Would you like to implement it?
+      options:
+        - label: I can open a pull request (see the `deskvoice-contribuir` skill)
