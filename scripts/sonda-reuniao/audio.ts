@@ -1,14 +1,14 @@
-// O áudio da sonda: ler e escrever WAV PCM16, descer de 48 kHz para os 8 kHz que a voz recebe e
-// medir o que chegou. É só aritmética, sem navegador, para o teste provar sem rede.
+// Read and write PCM16 WAV files, downsample from 48 kHz to the 8 kHz the voice app receives, and
+// measure the result. These calculations can be tested without a browser or network.
 import { resample } from "../../packages/voice-engine/src/resample";
 
 export interface Pcm {
   sampleRate: number;
-  /** Mono. Um WAV estéreo é misturado ao ler. */
+  /** Mono audio. Downmix stereo WAV files when reading. */
   samples: Int16Array;
 }
 
-/** Lê um WAV PCM de 16 bits (mono ou estéreo). Qualquer outro formato é recusado com o motivo. */
+/** Read a 16-bit PCM WAV file in mono or stereo. Reject other formats with the reason. */
 export function readWav(buffer: Buffer): Pcm {
   if (buffer.toString("ascii", 0, 4) !== "RIFF" || buffer.toString("ascii", 8, 12) !== "WAVE") throw new Error("Invalid WAV file: missing the RIFF or WAVE header.");
   let offset = 12;
@@ -20,7 +20,7 @@ export function readWav(buffer: Buffer): Pcm {
     if (id === "fmt ") {
       format = { code: buffer.readUInt16LE(body), channels: buffer.readUInt16LE(body + 2), sampleRate: buffer.readUInt32LE(body + 4), bits: buffer.readUInt16LE(body + 14) };
     } else if (id === "data") {
-      if (!format) throw new Error("WAV sem bloco fmt antes do data");
+      if (!format) throw new Error("WAV input requires a format chunk before its data chunk.");
       if (format.code !== 1 || format.bits !== 16) throw new Error(`WAV audio must use 16-bit PCM (received format code ${format.code}, ${format.bits} bits).`);
       const frames = Math.floor(Math.min(size, buffer.length - body) / (2 * format.channels));
       const samples = new Int16Array(frames);
@@ -33,7 +33,7 @@ export function readWav(buffer: Buffer): Pcm {
     }
     offset = body + size + (size % 2);
   }
-  throw new Error("WAV sem bloco data");
+  throw new Error("WAV input is missing a data chunk.");
 }
 
 export function writeWav({ sampleRate, samples }: Pcm): Buffer {
@@ -55,9 +55,10 @@ export function writeWav({ sampleRate, samples }: Pcm): Buffer {
 }
 
 /**
- * Desce a taxa com o mesmo passa-baixa que a voz usa (`resample`, `packages/voice-engine`), para o
- * ouvido da sonda ser o ouvido que a voz teria. Uma média simples por janela deixava um tom de
- * 6 kHz voltar como 2 kHz, só 10 dB abaixo (o teste "some na descida" pegou).
+ * Downsample with the same low-pass filter as the voice app (`resample` from
+ * `packages/voice-engine`) so the probe measures what the app would hear. Simple window averaging
+ * aliased a 6 kHz tone to 2 kHz at only 10 dB below the original. The downsampling regression test
+ * caught it.
  */
 export function downsample({ sampleRate, samples }: Pcm, to: number): Pcm {
   if (to >= sampleRate) return { sampleRate, samples: samples.slice() };
@@ -65,7 +66,7 @@ export function downsample({ sampleRate, samples }: Pcm, to: number): Pcm {
   return { sampleRate: to, samples: new Int16Array(out.buffer, out.byteOffset, out.byteLength / 2).slice() };
 }
 
-/** Corta ou completa com silêncio até `seconds`. */
+/** Trim or pad the audio with silence to `seconds`. */
 export function fitTo({ sampleRate, samples }: Pcm, seconds: number): Pcm {
   const out = new Int16Array(Math.round(sampleRate * seconds));
   out.set(samples.subarray(0, out.length));
@@ -74,7 +75,7 @@ export function fitTo({ sampleRate, samples }: Pcm, seconds: number): Pcm {
 
 export function concat(parts: Pcm[]): Pcm {
   const rate = parts[0]?.sampleRate ?? 8000;
-  if (parts.some((p) => p.sampleRate !== rate)) throw new Error("os WAVs da fala precisam ter a mesma taxa");
+  if (parts.some((p) => p.sampleRate !== rate)) throw new Error("All speech WAV files must use the same sample rate.");
   const out = new Int16Array(parts.reduce((n, p) => n + p.samples.length, 0));
   let at = 0;
   for (const part of parts) {
@@ -86,19 +87,19 @@ export function concat(parts: Pcm[]): Pcm {
 
 export interface AudioStats {
   seconds: number;
-  /** Nível médio do arquivo inteiro, em dBFS (−∞ vira null: silêncio digital). */
+  /** Average level of the full file in dBFS. Represent digital silence (−∞) as null. */
   rmsDbfs: number | null;
   peakDbfs: number | null;
-  /** Fração dos quadros de 20 ms acima de −45 dBFS: quanto do tempo havia som. */
+  /** The fraction of 20 ms frames above −45 dBFS, or the portion of the file with audible sound. */
   activeFraction: number;
-  /** Fração das amostras no limite (±32 767): som estourado. */
+  /** The fraction of samples at the ±32 767 limit, indicating clipping. */
   clippedFraction: number;
 }
 
 const ACTIVE_DBFS = -45;
 const dbfs = (value: number): number | null => (value > 0 ? Math.round(20 * Math.log10(value / 32768) * 10) / 10 : null);
 
-/** O que dá para medir sem ouvido humano. Não diz se a fala é inteligível: isso é o ouvido de quem escuta o WAV. */
+/** These measurements describe the signal. Listen to the WAV to judge speech intelligibility. */
 export function audioStats({ sampleRate, samples }: Pcm): AudioStats {
   const frame = Math.max(1, Math.round(sampleRate * 0.02));
   let squares = 0;

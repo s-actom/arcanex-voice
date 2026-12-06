@@ -4,12 +4,12 @@
 reference and the script disagree. Items below are in script order.
 
 ```bash
-git fetch origin            # num fork: git fetch upstream
+git fetch origin            # on a fork: git fetch upstream
 bash .agents/skills/deskvoice-contribuir/scripts/preflight.sh
 ```
 
 The script does not change anything and always exits with 0. Output lines begin with `ok`,
-`ATENÇÃO` (attention), or `-` (information). Run the command on the following `$ …` line to
+`WARNING`, or `-` (information). Run the command on the following `$ …` line to
 verify a result yourself.
 
 ## Baseline
@@ -19,20 +19,20 @@ On a fork, use the project repository's baseline. The fork's `main` may be behin
 
 | Output | Meaning | Action |
 |---|---|---|
-| `NÃO MEDIDO: rode de dentro de um clone do DeskVoice.` | The current directory is outside a Git repository | Change to the clone |
-| `NÃO MEDIDO: não existe origin/main neste clone.` (or `upstream/main`) | The remote branch has never been fetched | Run `git fetch origin` or `git fetch upstream` |
-| `NÃO MEDIDO: este ramo não tem ancestral comum com …` | The branch started from unrelated history | Start with `git switch -c <branch> origin/main` and move the work |
+| `NOT MEASURED: run this command from an Arcanex Voice checkout.` | The current directory is outside a Git repository | Change to the clone |
+| `NOT MEASURED: missing origin/main in this checkout.` (or `upstream/main`) | The remote branch has never been fetched | Run `git fetch origin` or `git fetch upstream` |
+| `NOT MEASURED: this branch has no common ancestor with …` | The branch started from unrelated history | Start with `git switch -c <branch> origin/main` and move the work |
 
 These cases report that the baseline could not be measured.
 
 ## 1. Branch
 
-- `você está em 'main'` means the branch needs a name before opening a PR. A fork's `main`
+- `current branch is 'main'` means the branch needs a name before opening a PR. A fork's `main`
   can contain private installation changes. Use `git switch -c fix/describe-the-fix`.
-- `N commit(s) atrás de origin/main` means CI tested the preview at the time of the last push.
+- `N commit(s) behind origin/main` means CI tested the preview at the time of the last push.
   It does not rerun as `main` advances, and it cannot run a conflicting preview. Use
   `git merge origin/main` and avoid `reset --hard` and `push --force`.
-- `arquivos que a main também mudou` identifies overlapping changes. Merge now and read both
+- `files also changed on main may conflict` identifies overlapping changes. Merge now and read both
   sides of any conflict. Rerun `pnpm verify` and commit the resolution.
 
 ## 2. Secrets in the diff
@@ -40,15 +40,15 @@ These cases report that the baseline could not be measured.
 Preflight checks the branch commits and uncommitted changes. It excludes repository-check
 fixtures because they include deliberate examples of invalid input.
 
-- `linha(s) nova(s) com formato de segredo` means a new line looks like a private key, cloud
+- `new line(s) match a secret format` means a new line looks like a private key, cloud
   key, AI key, or GitHub or Slack token. Revoke a real secret at the provider first. A later
   deletion does not remove it from Git history. Replace an example with a value that does
   not resemble a key, such as `"example-value"`. Operators enter keys in the panel and the
   database stores them encrypted.
-- `o gitleaks achou algo nos commits do ramo` is a finding the CI `secrets` job will reject.
+- `Gitleaks found a match in branch commits` is a finding the CI `secrets` job will reject.
   Run the printed command to locate it. If Gitleaks is unavailable locally, CI performs the
   full scan.
-- `arquivo de ambiente no diff` means an environment file was added. Keep installer-generated
+- `environment file in the diff` means an environment file was added. Keep installer-generated
   secrets in `.env` out of Git. `.env.example` can be committed. Unstage an environment file
   from tracking with `git rm --cached <file>`.
 
@@ -58,32 +58,32 @@ work committed before installing the hooks.
 
 ## 3. Console calls
 
-`linha(s) nova(s) com console.*` flags output that `pnpm lint` rejects. Record call activity
+`new line(s) use console.*` flags output that `pnpm lint` rejects. Record call activity
 on the timeline using `recordEvent`. Command-line scripts use `process.stdout.write`.
 
 ## 4. New environment variables
 
-`variável(is) fora de fences/env-allowlist.ts` means a new environment read is not on the list.
+`variable(s) missing from fences/env-allowlist.ts` means a new environment read is not on the list.
 Put operator configuration in `settings` and expose it in the panel. Environment variables are
 for installation startup, such as database addresses, ports, and installer-generated secrets.
 Add them to `fences/env-allowlist.ts` as `generated` if the installer generates the value or
 `default` if the installation can start without it. See `deskvoice-doutrina` for the rule.
 
-Preflight scans new lines under `apps/` and `packages/` for `env.NOME`, `env?.NOME`, and
-`env["NOME"]`. Other forms are covered by `env-vars-have-defaults` in `pnpm fences`.
+Preflight scans new lines under `apps/` and `packages/` for `env.NAME`, `env?.NAME`, and
+`env["NAME"]`. Other forms are covered by `env-vars-have-defaults` in `pnpm fences`.
 
 ## 5. Migrations
 
 Put migrations in `db/migrations/YYYYMMDDTHHMMSS_slug.sql`. The timestamp determines the order.
 
-- `já está publicada na main` means operators may already have run that version. Restore the
+- `is already published on main` means operators may already have run that version. Restore the
   published file and add a forward migration.
-- `fora do padrão AAAAMMDDTHHMMSS_slug.sql` means the name is invalid. The slug uses lowercase
+- `does not match YYYYMMDDTHHMMSS_slug.sql` means the name is invalid. The slug uses lowercase
   letters, numbers, and underscores. Use
-  `git mv <file> "db/migrations/$(date -u +%Y%m%dT%H%M%S)_o_que_muda.sql"`.
-- `usa um carimbo que já existe na main` means migration order would be ambiguous. Generate
+  `git mv <file> "db/migrations/$(date -u +%Y%m%dT%H%M%S)_describe_the_change.sql"`.
+- `uses a timestamp already on main` means migration order would be ambiguous. Generate
   a fresh UTC timestamp with `date -u +%Y%m%dT%H%M%S`.
-- `ok … (nome e carimbo livres na main …)` confirms the name and timestamp against `main`.
+- `ok … (name and timestamp are available on main …)` confirms the name and timestamp against `main`.
   Maintainers handle any collision between open PRs at merge time.
 
 New tables need `organization_id` per `every-table-has-organization-id`. Run `pnpm test:db`
@@ -91,18 +91,18 @@ using the [test database instructions](receita-e2e-local.md).
 
 ## 6. Release notes
 
-- `CHANGELOG.md editado à mão` means the generated changelog was edited directly. Undo the
+- `CHANGELOG.md is generated from release fragments` means the generated changelog was edited directly. Undo the
   edit and write a [release fragment](../SKILL.md#step-7-write-a-release-fragment).
-- `o diff toca o produto e não traz fragmento` means the diff touches `packages/`, `apps/`,
+- `the diff changes the product and has no fragment` means the diff touches `packages/`, `apps/`,
   `db/`, `install/`, or `deploy/` without a fragment. Write one if operators will notice the
   change. If you omit it, the maintainers write it.
-- `fragmento presente` confirms it exists. Run `pnpm release:check` to confirm the format.
+- `fragment found` confirms it exists. Run `pnpm release:check` to confirm the format.
 
 ## 7. Skills
 
-- `.claude/skills é espelho gerado` means the change touches the generated mirror alone.
+- `.claude/skills is generated` means the change touches the generated mirror alone.
   Change `.agents/skills` and run `pnpm skills:sync`. `skills-mirror-is-in-sync` checks this.
-- `skill alterada: rode pnpm skills:sync antes de commitar` is a reminder to include the generated
+- `skill changed. Run pnpm skills:sync before committing` is a reminder to include the generated
   mirror. New skills need `agents/openai.yaml` for `skills-have-codex-manifest` and an entry in
   the skill tables in `AGENTS.md`, `.cursor/rules/deskvoice-guias.mdc`, and
   `.agents/rules/deskvoice-guias.md`.
@@ -112,8 +112,8 @@ using the [test database instructions](receita-e2e-local.md).
 Preflight runs no tests. The last line names the CI checks to run.
 
 ```bash
-pnpm verify      # lint, tipos, cercas, testes de unidade
-pnpm test:db     # se tocou em banco (pede Docker)
+pnpm verify      # lint, type checks, repository checks, and unit tests
+pnpm test:db     # for database changes (requires Docker)
 ```
 
 See the [local test recipe](receita-e2e-local.md) for requirements and unavailable checks.

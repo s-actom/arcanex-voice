@@ -30,31 +30,40 @@ export interface VoiceServerDeps {
   clock: Clock;
   engines: Map<string, VoiceEngine>;
   tools: Map<string, Tool>;
-  /** Os modelos de decisão do filtro da fala (R12, fatia 6). Sem eles, o filtro não liga. */
+  /** Decision models for the speech filter (R12, slice 6). It cannot open without them. */
   decisionModels?: Map<string, DecisionModel>;
   ari: AriClient;
   secretKey: Buffer;
   audioSocketPort: number;
   internalPort: number;
-  /** Porta do WebSocket público da chamada pelo navegador. */
+  /** Public WebSocket port serving browser calls. */
   webPort: number;
   internalToken: string | undefined;
   trunksFile: string;
-  /** Pasta das gravações. Sem ela, nenhuma chamada é gravada. */
+  /** Recording directory. If absent, the process does not record calls. */
   recordingsDir?: string;
   publicIp: string | null;
-  /** Usuário do Asterisk, que precisa ler o arquivo de troncos. Sem ele, o dono do arquivo não é trocado. */
+  /** Asterisk user that needs access to the trunk file. Without it, ownership is left unchanged. */
   trunksOwner?: { uid: number; gid: number };
   host?: string;
   schedule?: Schedule;
-  /** Resolve o nome no `host` da linha por registro. Sem ele, vai ao DNS de verdade (`resolveSipName`). */
+  /**
+   * Resolves the registration `host`. Allows injection, with real DNS via `resolveSipName` by
+   * default.
+   */
   resolveName?: ResolveName;
-  /** Acesso ao WaCalls da instalação (ligação pelo WhatsApp). Sem token, o recurso não existe aqui. */
+  /**
+   * Installation WaCalls connection for WhatsApp calling. Without a token this service is
+   * unavailable.
+   */
   wacalls?: WacallsOptions;
-  /** Relógio monotônico da cadência de áudio, em ms. */
+  /** Monotonic clock in milliseconds for audio pacing. */
   now?: () => number;
   log?: Logger;
-  /** A transcrição e a voz simuladas do pipeline abrem (só os testes ligam: `CallSessionDeps.simulatedPieces`). */
+  /**
+   * Enables simulated pipeline transcription and voice only for tests
+   * (`CallSessionDeps.simulatedPieces`).
+   */
   simulatedPieces?: boolean;
 }
 
@@ -68,15 +77,18 @@ export interface VoiceServer {
   close(): Promise<void>;
 }
 
-/** Sobe o processo de voz: AudioSocket, eventos da ARI e a API interna, costurados às conversas. */
+/**
+ * Starts the voice process and connects AudioSocket, ARI events, and the internal API to
+ * conversations.
+ */
 export async function startVoiceServer(deps: VoiceServerDeps): Promise<VoiceServer> {
   const { db, clock, ari } = deps;
   const log = deps.log ?? silentLogger;
-  // Antes de atender qualquer coisa: o que o processo anterior deixou aberto não é de ninguém.
+  // Clear state orphaned by the prior process before answering calls.
   await closeOrphanCalls(db, clock, log);
-  // A rodada de teste do agente que o processo anterior conduzia também não termina mais.
+  // Test runs left in progress by the previous voice process cannot finish.
   await closeOrphanTestRuns(db, clock, log);
-  // A gravação que um processo caído deixou pela metade (`.part`) não fecha mais: sai daqui.
+  // Remove unfinished recording files (`.part`) from a process that crashed.
   if (deps.recordingsDir) {
     const removed = await removePartialRecordings(deps.recordingsDir).catch((error: unknown) => {
       log("error", "could not remove partial recordings", { error: messageOf(error) });
@@ -89,10 +101,10 @@ export async function startVoiceServer(deps: VoiceServerDeps): Promise<VoiceServ
   const trunksDeps: TrunksDeps = { db, ari, clock, secretKey: deps.secretKey, file: deps.trunksFile, publicIp: deps.publicIp, owner: deps.trunksOwner, schedule: deps.schedule, resolve: deps.resolveName ?? resolveSipName, log };
   const calls = new AsteriskCalls({ ari, db, clock, log, schedule: deps.schedule });
   const sessions = new Set<CallSession>();
-  // Recados em curso, com o ciclo de vida próprio: não são conversas, e não atendem a pedido de
-  // parar gravação (`stopRecordingOfLiveCall`).
+  // Active voicemails use their own lifecycle. They cannot receive requests through
+  // `stopRecordingOfLiveCall`.
   const voicemails = new Set<VoicemailSession>();
-  // Menus por teclas em curso. Depois da passagem à conversa, a chamada é dela (`sessions`).
+  // Active keypad menus. Once handed off, the conversation is tracked through `sessions`.
   const ivrs = new Set<IvrSession>();
 
   const track = (session: CallSession): void => {
@@ -126,12 +138,12 @@ export async function startVoiceServer(deps: VoiceServerDeps): Promise<VoiceServ
     now: deps.now,
     log,
     onConnection(connection) {
-      // A volta de uma transferência que ninguém atendeu: o áudio é da conversa que já existe.
+      // An unanswered transfer's returned audio belongs to its existing conversation.
       if (calls.resume(connection)) return;
       const attached = calls.attach(connection);
       if (!attached) {
-        // Ninguém esperava esta chamada (o processo reiniciou no meio, ou não é o Asterisk).
-        // Fechar devolve o canal à Stasis, que o desliga.
+        // No call is waiting for this connection, such as after a restart or if it is not Asterisk.
+        // Closing returns the channel to Stasis, which hangs up.
         log("error", "audiosocket connection for a call nobody expects; closing", { callId: connection.id });
         connection.close();
         return;
@@ -151,7 +163,8 @@ export async function startVoiceServer(deps: VoiceServerDeps): Promise<VoiceServ
               schedule: deps.schedule,
               now: deps.now,
               log,
-              // A opção `agent`: a conversa abre no mesmo transporte, e passa a ser acompanhada como toda conversa.
+              // The `agent` option starts the conversation on the same transport and tracks it as a
+              // regular conversation.
               startAgent: (agentId, keypad) => track(startCallSession(sessionDeps, { organizationId, callId, agentId, transport: keypad })),
             },
             { organizationId, callId, ...call.ivr, transport },
@@ -169,7 +182,8 @@ export async function startVoiceServer(deps: VoiceServerDeps): Promise<VoiceServ
         return;
       }
       if (!call.agentId) {
-        // Sem agente e sem recado: não deveria existir. Fechar devolve o canal à Stasis, que desliga.
+        // With neither agent nor voicemail, the call entry is invalid. Closing returns the channel
+        // to Stasis, which disconnects it.
         log("error", "audiosocket connection for a call with neither agent nor voicemail; closing", { callId: call.callId });
         connection.close();
         return;
@@ -188,13 +202,14 @@ export async function startVoiceServer(deps: VoiceServerDeps): Promise<VoiceServ
     if (kind === "inbound") return handleInbound({ db, ari, clock, calls, log }, channel);
     if (kind === "after-audio") return calls.afterAudio(channel.id);
     if (kind === "transfer-ended") return calls.transferEnded(channel.id, detail ?? "");
-    // Canal na Stasis sem motivo conhecido ficaria pendurado para sempre.
+    // A channel in Stasis without a recognized reason would stay open indefinitely.
     log("error", "channel entered the app with an unknown argument; hanging up", { channelId: channel.id, args: event.args });
     await ari.hangup(channel.id);
   };
   ari.onEvent((event) => void onEvent(event).catch((error: unknown) => log("error", "could not handle a telephony event", { type: event.type, error: messageOf(error) })));
 
-  // Na partida e a cada reconexão: o Asterisk pode ter reiniciado sem os troncos carregados.
+  // At startup and after reconnect, reapply because Asterisk could have restarted without loading
+  // any trunks.
   const reapply = (): void =>
     void applyTrunks(trunksDeps).then(
       (result) => log(result.applied ? "info" : "error", "trunks applied", result),
@@ -202,8 +217,8 @@ export async function startVoiceServer(deps: VoiceServerDeps): Promise<VoiceServ
     );
   ari.onConnected(reapply);
   reapply();
-  // O nome da linha por registro pode passar a resolver para outro endereço sem ninguém mexer na
-  // tela: de 5 em 5 minutos o conjunto liberado é recalculado, e aplicado de novo se mudou.
+  // DNS for a registration hostname can change without a dashboard edit. Recompute the allowed set
+  // every 5 minutes and reapply if it changes.
   const schedule = deps.schedule ?? realSchedule;
   let stopRefresh = (): void => undefined;
   let closed = false;
@@ -217,19 +232,19 @@ export async function startVoiceServer(deps: VoiceServerDeps): Promise<VoiceServ
   };
   refreshLater();
 
-  // Não depende do Asterisk: nem a chamada pelo navegador nem a ligação pelo WhatsApp passam por ele.
+  // Browser calls and WhatsApp calls bypass Asterisk.
   const whatsappCalls = createWhatsAppCalls(deps.wacalls ?? { token: "" }, {
     schedule: deps.schedule ?? realSchedule,
     log,
     answer: { db, clock, now: deps.now ?? (() => performance.now()), session: sessionDeps, onSession: track },
   });
-  // As ligações chegam pelo SSE do WaCalls: onde alguma organização pediu o serviço, ele abre já na
-  // partida, e não só quando alguém abre a tela. Se o WaCalls ainda está subindo, a escuta tenta de novo.
+  // When any organization enabled WhatsApp calls, listen to WaCalls SSE from startup rather than
+  // waiting for the dashboard. If WaCalls is still starting, retry.
   if (await whatsappCallsWanted(db)) whatsappCalls.listen();
 
-  // A organização com lápide que ainda tem sessão no WaCalls: este processo é o único com o token,
-  // e a rotina da exclusão espera a linha ficar limpa (fatia 9b2). Na partida e de minuto em minuto,
-  // sem abrir o SSE e sem depender do Asterisk.
+  // Only this process holds the WaCalls token needed to clear a deleted organization's session.
+  // Deletion waits for confirmation on the row (slice 9b2). Check at startup and once per minute
+  // without opening SSE or relying on Asterisk.
   let stopUnpair = (): void => undefined;
   const unpairLater = (): void => {
     if (closed) return;
@@ -251,7 +266,8 @@ export async function startVoiceServer(deps: VoiceServerDeps): Promise<VoiceServ
         const status = ari.status();
         return { asterisk: { status: status.connected ? "ok" : "fail", detail: status.detail }, web: webCalls.health(), trunks: await checkTrunks(trunksDeps) };
       },
-      // O arquivo é um só para a instalação: aplicar a linha de uma organização regrava todas.
+      // One trunk file serves the installation. Applying one organization's line rewrites all
+      // lines.
       applyTrunks: () => applyTrunks(trunksDeps),
       outbound: (input) => startOutboundCall({ db, ari, clock, calls, log }, input),
       web: (input) => webCalls.request(input),
@@ -260,7 +276,8 @@ export async function startVoiceServer(deps: VoiceServerDeps): Promise<VoiceServ
       async runAgentTest(input) {
         const started = await startAgentTest({ db, clock, engines: deps.engines, tools: deps.tools, secretKey: deps.secretKey, schedule: deps.schedule, log }, input);
         if (!("runId" in started)) return started;
-        // A rodada segue sozinha e grava o fim dela; se o processo cair antes, a partida a fecha.
+        // The test runs asynchronously and records its own outcome. On crash, the next startup
+        // closes it.
         started.done.catch((error: unknown) => log("error", "could not finish an agent test run", { runId: started.runId, error: messageOf(error) }));
         return { runId: started.runId };
       },
@@ -274,8 +291,8 @@ export async function startVoiceServer(deps: VoiceServerDeps): Promise<VoiceServ
     },
   });
 
-  // A religação da ligação que caiu: escuta o canal `call_backs` e varre o que ficou `due`. Disca só
-  // por `startOutboundCall`, com a política conferida na hora de discar (`call-backs.ts`).
+  // Dropped-call callbacks listen on `call_backs` and scan `due` rows. Dial only through
+  // `startOutboundCall`, enforcing policy at dial time (`call-backs.ts`).
   const callBacks = await startCallBacks({ db, ari, clock, calls, log, schedule: deps.schedule });
 
   return {

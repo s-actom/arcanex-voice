@@ -1,11 +1,10 @@
-/** Onde o navegador conecta o áudio: um caminho no mesmo endereço do painel. */
+/** The browser connects its audio through a path on the panel's origin. */
 export type VoiceSocketTarget = { path: string };
 
 /**
- * Monta o endereço do áudio a partir do endereço em que a pessoa abriu o painel. Nada fixo: o
- * painel não sabe por qual domínio, porta ou túnel foi publicado, e a voz sai sempre pela mesma
- * origem. Página em `https` usa conexão cifrada, que é também a única que o navegador aceita a
- * partir de uma página segura.
+ * Build the audio URL from the address the visitor used to load the panel. The panel need not know the
+ * deployed domain, port, or tunnel because voice uses the same origin. On a `https` page, use an encrypted
+ * connection because the browser requires it.
  */
 export function voiceSocketUrl(location: { protocol: string; host: string }, target: VoiceSocketTarget, token: string): string {
   const scheme = location.protocol === "https:" ? "wss" : "ws";

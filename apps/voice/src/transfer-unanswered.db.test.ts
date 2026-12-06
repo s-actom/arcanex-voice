@@ -1,4 +1,4 @@
-// Transferência que não completa: a chamada para de dizer "transferida" e a equipe recebe o briefing.
+// If transfer fails, clear the call's "transferida" status and send the briefing to the team.
 import { withSystem } from "@deskvoice/core";
 import { afterAll, describe, expect, it } from "vitest";
 import { openTestDbs } from "../../../packages/core/test/helpers";
@@ -15,7 +15,7 @@ afterAll(async () => {
 
 const DESTINO = "+5511988887777";
 
-/** Só o que o transporte usa: o áudio não interessa aqui, o que se prova é o fim da transferência. */
+/** Provide only what transport uses. This check covers transfer completion without audio. */
 const conexao = (id: string): AudioSocketConnection => ({
   id,
   onAudio: () => undefined,
@@ -29,7 +29,7 @@ const conexao = (id: string): AudioSocketConnection => ({
   close: () => undefined,
 });
 
-/** Chamada com o briefing que a ferramenta gravou antes de pedir a transferência. */
+/** Call with the briefing written by the tool before requesting transfer. */
 const cenario = async (label: string, dialStatus: string) => {
   const org = await createOrganization(app, label);
   const agentId = await createAgent(app, org);
@@ -50,8 +50,8 @@ const cenario = async (label: string, dialStatus: string) => {
   const calls = new AsteriskCalls({ ari, db: app, clock: fakeClock(), log: () => undefined });
   const channelId = `channel-${label}`;
   calls.expect({ callId, channelId, organizationId: org, agentId, trunkId });
-  // `attach` com o id da chamada, como o AudioSocket entrega; é o que deixa o transporte pedir a
-  // transferência (`transferTo`) antes de o dialplan devolver o `DIALSTATUS`.
+  // `attach` carries the call ID as AudioSocket provides it. This lets transport request transfer
+  // (`transferTo`) before the dialplan returns `DIALSTATUS`.
   await calls.attach(conexao(callId))?.transport.transfer(DESTINO);
   await calls.transferEnded(channelId, dialStatus);
 
@@ -61,8 +61,8 @@ const cenario = async (label: string, dialStatus: string) => {
   return { callId, ari, avisos };
 };
 
-describe("transferência que não completa", () => {
-  it("ninguém atendeu: o motivo muda e quem opera recebe o briefing para retornar", async () => {
+describe("transfer that does not complete", () => {
+  it("when unanswered, changes the end reason and sends the operator the callback briefing", async () => {
     const { callId, ari, avisos } = await cenario("transfer-noanswer", "NOANSWER");
 
     expect(await callOf(app, callId)).toMatchObject({ status: "transferred", end_reason: "transfer_unanswered" });
@@ -83,7 +83,7 @@ describe("transferência que não completa", () => {
     );
   });
 
-  it("atendida: nada de aviso e o motivo continua sendo transferência comum", async () => {
+  it("when answered, keeps the normal transfer reason and sends no notice", async () => {
     const { callId, avisos } = await cenario("transfer-answer", "ANSWER");
 
     expect(await callOf(app, callId)).toMatchObject({ end_reason: "transferred" });
@@ -95,10 +95,10 @@ describe("transferência que não completa", () => {
     );
   });
 
-  it("quem ligou desistiu: avisa, mas não inventa falha da equipe", async () => {
+  it("when the caller gives up, sends a notice without claiming the team failed to answer", async () => {
     const { callId, avisos } = await cenario("transfer-hangup", "CALLER_HANGUP");
 
-    // O motivo do desligamento é de quem ligou, não da equipe: não é sobrescrito.
+    // Retain the caller's hang-up reason; it must not be overwritten by the team member's.
     expect(await callOf(app, callId)).toMatchObject({ end_reason: "transferred" });
     expect(avisos).toHaveLength(1);
     expect(avisos[0]?.body).toContain("hung up before the transfer");

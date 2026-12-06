@@ -1,28 +1,27 @@
 """
-Ajudante da medida de redução de ruído da bancada de voz (scripts/bancada-de-voz/reducao-de-ruido.ts).
+Noise-reduction benchmark worker (scripts/bancada-de-voz/reducao-de-ruido.ts).
 
-Roda **um** candidato por processo, em CPU, num venv à parte, fora do repositório e do produto.
-Conversa por linhas JSON:
-  argumento  o candidato: speexdsp | rnnoise | deepfilternet | deepfilternet-fluxo
-  saída 1    {"tipo":"pronto","taxa":8000|48000,"quadro":<amostras>,"lookahead":<amostras>,"versao":"...","fluxo":true|false}
-             ou {"tipo":"nao_instalou","motivo":"..."} (e sai)
-  entrada    {"id":"...","b64":"<PCM16 mono na taxa do candidato>","pedaco":<amostras, opcional>}
-  saída      {"id":"...","b64":"<PCM16 mono, mesma taxa>","cpu_s":<segundos de CPU do processo>,
-              "pedacos":[[<relógio s>,<CPU s>], ...] (só com "pedaco"),
-              "lentidoes":n,"refeitos":n,"sem_aviso":bool (só no deepfilternet-fluxo)}
+Run one candidate per CPU process in a separate virtual environment outside the repository and
+product. Exchange newline-delimited JSON:
+  argument  candidate: speexdsp | rnnoise | deepfilternet | deepfilternet-fluxo
+  startup   {"tipo":"pronto","taxa":8000|48000,"quadro":<samples>,"lookahead":<samples>,"versao":"...","fluxo":true|false}
+            or {"tipo":"nao_instalou","motivo":"..."} followed by exit
+  input     {"id":"...","b64":"<mono PCM16 at candidate sample rate>","pedaco":<samples, optional>}
+  output    {"id":"...","b64":"<mono PCM16 at the same sample rate>","cpu_s":<process CPU seconds>,
+             "pedacos":[[<wall seconds>,<CPU seconds>], ...] (only with "pedaco"),
+             "lentidoes":n,"refeitos":n,"sem_aviso":bool (only for deepfilternet-fluxo)}
 
-Cada áudio começa com o estado zerado, como uma ligação nova. A CPU é a do processo inteiro (`time.process_time`, todas as linhas de execução), só no
-processamento: carregar o modelo fica de fora. Uma linha só de cálculo (`torch.set_num_threads(1)`),
-para a CPU ser a de um núcleo.
+Reset state for each audio clip to simulate a new call. Measure process CPU across all threads
+with `time.process_time` during processing only. Exclude model load time. Use one compute thread
+(`torch.set_num_threads(1)`) to report single-core CPU usage.
 
-**Em fluxo** (fatia 4b): com `pedaco`, o candidato recebe o áudio em pedaços desse tamanho (20 ms,
-como a ponte manda), um de cada vez, com o estado guardado entre eles, e cada pedaço é cronometrado
-sozinho. Só quem tem `"fluxo": true` aceita `pedaco`; o `deepfilternet` em torch processa o áudio
-inteiro de uma vez e não tem medida em fluxo.
+Streaming (slice 4b): with `pedaco`, pass chunks one at a time (the bridge uses 20 ms), preserve
+state between chunks, and time each chunk separately. Only candidates with `"fluxo": true` accept
+`pedaco`. The torch `deepfilternet` processes the whole clip and has no streaming measurement.
 
-`lookahead` é o que o candidato espera do futuro além do quadro e que não aparece na saída quando o
-áudio inteiro é processado de uma vez (o DeepFilterNet alinha a saída por dentro). A bancada o soma
-ao atraso medido na correlação.
+`lookahead` is the audio beyond the current frame a candidate needs before producing output. It
+may be absent from the whole-clip measurement because DeepFilterNet aligns output internally.
+Add lookahead to the delay measured by correlation.
 """
 import base64
 import json
@@ -51,7 +50,7 @@ def versao(pacote):
 
 
 class Speexdsp:
-    """Pré-processador do SpeexDSP, só a supressão de ruído, em 8 kHz nativo. Nível padrão da biblioteca."""
+    """SpeexDSP noise suppression at its native 8 kHz rate and default library level."""
 
     taxa = 8000
     quadro = 80  # 10 ms
@@ -76,9 +75,9 @@ class Speexdsp:
 
 def em_pedacos(x, pedaco, abrir, passo, fechar):
     """
-    Passa `x` em pedaços de `pedaco` amostras, um de cada vez, pelo estado que `abrir()` cria.
-    `passo(estado, pedaco)` devolve a saída do pedaço (do mesmo tamanho). Cada pedaço é
-    cronometrado sozinho, em relógio e em CPU do processo.
+    Process `x` in chunks of `pedaco` samples using state from `abrir()`.
+    `passo(estado, pedaco)` returns a chunk of the same size. Time each chunk separately using
+    wall-clock and process CPU time.
     """
     n = len(x)
     x = np.concatenate([x, np.zeros((-n) % pedaco, dtype=np.int16)])
@@ -95,7 +94,7 @@ def em_pedacos(x, pedaco, abrir, passo, fechar):
 
 
 class Rnnoise:
-    """RNNoise (biblioteca em C, pelo `pyrnnoise`), chamado quadro a quadro em 48 kHz."""
+    """RNNoise C library through `pyrnnoise`, called one frame at a time at 48 kHz."""
 
     taxa = 48000
     lookahead = 0
@@ -130,15 +129,15 @@ class Rnnoise:
             self.lib.rnnoise_destroy(estado)
 
     def processar_em_fluxo(self, x, pedaco):
-        """Pedaços de `pedaco` amostras; o RNNoise anda de 10 ms em 10 ms, e o que sobra espera o próximo pedaço."""
+        """Process `pedaco`-sample chunks in 10 ms frames and carry remaining samples to the next chunk."""
         ctypes = self.ctypes
         q = self.quadro
         buf = np.empty(q, dtype=np.float32)
         ptr = buf.ctypes.data_as(ctypes.POINTER(ctypes.c_float))
 
         def abrir():
-            # entrada que espera completar um quadro; saída pronta que ainda não saiu (começa com
-            # um quadro de silêncio quando o pedaço não é múltiplo do quadro)
+            # Buffer input until a full frame and hold completed output until sent. Start with one
+            # silent frame if the chunk is not a multiple of the frame size.
             return {"st": self.lib.rnnoise_create(None), "ent": np.zeros(0, np.float32), "sai": np.zeros(0 if pedaco % q == 0 else q, np.float32)}
 
         def passo(e, p):
@@ -157,7 +156,7 @@ class Rnnoise:
 
 
 class Deepfilternet:
-    """DeepFilterNet3, pesos padrão do pacote, em 48 kHz, o áudio inteiro de uma vez (sem fluxo)."""
+    """DeepFilterNet3 with default package weights at 48 kHz. Process the entire clip in one batch."""
 
     taxa = 48000
     fluxo = False
@@ -183,7 +182,7 @@ class Deepfilternet:
         torch = self.torch
         audio = torch.from_numpy(x.astype(np.float32) / 32768.0).unsqueeze(0)
         with torch.no_grad():
-            # pad=False: a saída sai atrasada pelo STFT, e a bancada mede esse atraso na correlação.
+            # With pad=False, STFT delays output. The benchmark measures the delay by correlation.
             y = self.enhance(self.modelo, self.df, audio, pad=False)[0].numpy()
         y = np.concatenate([y, np.zeros(max(0, len(x) - len(y)), dtype=y.dtype)])[: len(x)]
         return np.clip(np.round(y * 32768.0), -32768, 32767).astype(np.int16)
@@ -191,26 +190,24 @@ class Deepfilternet:
 
 class DeepfilternetFluxo:
     """
-    DeepFilterNet em tempo real, pelo plugin LADSPA que o próprio projeto publica em cada versão
-    (`libdeep_filter_ladspa-<versão>-x86_64-unknown-linux-gnu.so`, em BANCADA_DF_LADSPA). É o
-    caminho em fluxo do projeto: o `deep_filter` em Rust (tract), um quadro de 10 ms por vez, numa
-    linha de execução própria. O plugin publicado traz o modelo **DeepFilterNet3 de baixa latência**
-    (`default-model-ll` no Cargo.toml do plugin), e não o DeepFilterNet3 do pacote em torch.
+    Run realtime DeepFilterNet through the upstream LADSPA plugin for that release
+    (`libdeep_filter_ladspa-<version>-x86_64-unknown-linux-gnu.so`, set in BANCADA_DF_LADSPA). The
+    Rust `deep_filter` implementation (tract) processes one 10 ms frame at a time on its own
+    thread. The published plugin uses the low-latency DeepFilterNet3 model (`default-model-ll`
+    in the plugin’s Cargo.toml). The torch package uses a different DeepFilterNet3 model.
 
-    Os controles ficam no padrão da biblioteca (`RuntimeParams::default_with_ch`: limite de
-    atenuação 100 dB, que é sem limite; −10, 30 e 20 dB nos limiares; sem pós-filtro). O
-    "Min Processing Buffer" fica em 1 quadro: com 0, o plugin tira um quadro do atraso depois de
-    1000 chamadas.
+    Keep library control defaults (`RuntimeParams::default_with_ch`): 100 dB for unlimited
+    attenuation, thresholds of −10, 30, and 20 dB, and no post-filter. Set “Min Processing Buffer”
+    to one frame because zero lets the plugin trim one frame of delay after 1000 calls.
 
-    **Um processo filho por áudio**, com uma instância nova (uma ligação nova, como nos outros
-    candidatos). O plugin não para a linha de execução dele ao ser descartado; no filho, ela morre
-    junto. O filho carrega o modelo de novo (fora da conta).
+    Start a child process with a fresh instance for each clip, as for a new call. Discarding an
+    instance leaves the plugin thread running, so stop it by exiting its child process. Exclude
+    the child’s model load time from the measurements.
 
-    **Lentidão:** quando uma chamada leva mais que o áudio dela, o plugin avisa ("Underrun") e
-    aumenta o próprio atraso em um quadro, no meio do áudio, e o alinhamento da régua deixa de
-    valer depois disso. Por isso, o áudio com aviso é refeito (até `TENTATIVAS` vezes) e só o que
-    passou sem aviso volta para a régua. Todos os avisos, e os pedaços de todas as tentativas, vão
-    na resposta: a tabela de CPU os mostra.
+    When processing a chunk takes longer than its audio, the plugin warns “Underrun” and adds
+    one frame of delay mid-clip. The existing timing alignment then becomes invalid. Retry the
+    clip up to `TENTATIVAS` times and use an attempt without warnings for the benchmark. Report
+    the warnings and chunk timings from all attempts in the CPU table.
     """
 
     taxa = 48000
@@ -250,8 +247,8 @@ class DeepfilternetFluxo:
             ("deactivate", c.CFUNCTYPE(None, c.c_void_p)),
             ("cleanup", c.CFUNCTYPE(None, c.c_void_p)),
         ]
-        # Só carrega a biblioteca aqui: nenhuma instância (e nenhuma linha de execução) no processo
-        # principal, para o fork de cada áudio ser seguro.
+        # Load only the library in the parent and create no instances or threads there, so each audio
+        # job can safely fork.
         lib = c.CDLL(caminho)
         lib.ladspa_descriptor.restype = c.POINTER(Descritor)
         lib.ladspa_descriptor.argtypes = [c.c_ulong]
@@ -262,10 +259,10 @@ class DeepfilternetFluxo:
         with open(caminho, "rb") as f:
             sha = hashlib.sha256(f.read()).hexdigest()[:12]
         m = re.search(r"ladspa-(\d+\.\d+\.\d+)", os.path.basename(caminho))
-        self.versao = f"plugin LADSPA {m.group(1) if m else '?'} (sha256 {sha}), DeepFilterNet3 de baixa latência"
+        self.versao = f"plugin LADSPA {m.group(1) if m else '?'} (sha256 {sha}), low-latency DeepFilterNet3"
 
     def _no_filho(self, x, pedaco):
-        """Roda no processo filho: uma instância nova, o áudio em pedaços, e devolve saída e tempos."""
+        """Run chunks through a fresh instance in the child process and return output and timings."""
         c, d = self.ctypes, self.d
         h = d.instantiate(c.byref(d), self.taxa)
         if not h:
@@ -301,7 +298,7 @@ class DeepfilternetFluxo:
         return em_pedacos(x, pedaco, lambda: None, passo, lambda _: None)
 
     def _uma_vez(self, x, pedaco):
-        """Um filho, um áudio. Devolve a saída, os tempos e quantos avisos de lentidão o plugin deu."""
+        """Process one clip per child and return output, timings, and the plugin underrun count."""
         import pickle
 
         r, w = os.pipe()
@@ -319,7 +316,7 @@ class DeepfilternetFluxo:
                 with os.fdopen(w, "wb") as f:
                     f.write(dados)
             except BaseException as erro:  # noqa: BLE001
-                os.write(2, f"filho: {type(erro).__name__}: {erro}\n".encode())
+                os.write(2, f"child process: {type(erro).__name__}: {erro}\n".encode())
                 codigo = 1
             os._exit(codigo)
         os.close(w)
@@ -344,8 +341,8 @@ class DeepfilternetFluxo:
             lentidoes += avisos
             if avisos == 0:
                 break
-        # Os pedaços de todas as tentativas entram na conta de CPU; a saída é a da última (sem aviso,
-        # se alguma passou). `refeitos` diz quantas tentativas sobraram.
+        # Include all attempts in CPU timing and use the last output. Omit warnings when an attempt
+        # succeeded. `refeitos` counts retry attempts.
         self.ultimo = {"lentidoes": lentidoes, "refeitos": tentativa, "sem_aviso": avisos == 0}
         return y, todos
 

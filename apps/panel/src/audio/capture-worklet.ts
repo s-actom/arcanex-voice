@@ -1,7 +1,7 @@
 /**
- * O código que roda na linha de áudio do navegador e entrega cada bloco do microfone à página.
- * Fica como texto e é carregado por Blob: assim ele viaja dentro do próprio pacote do painel e
- * não depende de um arquivo estático estar publicado no caminho certo em cada instalação.
+ * This code runs on the browser's audio rendering thread and sends each microphone block to the page. Store
+ * it as text and load it with a Blob so it travels in the panel bundle without requiring a static file at a
+ * deployment-specific path.
  */
 export const CAPTURE_PROCESSOR = "deskvoice-capture";
 

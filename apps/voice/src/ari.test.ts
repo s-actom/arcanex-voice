@@ -21,7 +21,7 @@ afterEach(async () => {
   await new Promise((resolve) => http?.close(resolve) ?? resolve(undefined));
 });
 
-/** Um Asterisk falso: REST e WebSocket de eventos na mesma porta, como a ARI de verdade. */
+/** Fake Asterisk with REST and an event WebSocket on the same port, like real ARI. */
 async function fakeAsterisk(respond: (request: Recorded) => { status: number; body?: unknown } = () => ({ status: 204 })) {
   const requests: Recorded[] = [];
   const sockets: WebSocket[] = [];
@@ -44,7 +44,7 @@ async function fakeAsterisk(respond: (request: Recorded) => { status: number; bo
   });
   await new Promise<void>((resolve) => http?.listen(0, "127.0.0.1", resolve));
   const port = (http.address() as AddressInfo).port;
-  // Reconexão sem esperar tempo real: o recuo pedido fica registrado e o timer roda na hora.
+  // Reconnect without a real-time delay. Record the requested backoff and fire the timer immediately.
   const delays: number[] = [];
   client = createAriClient({
     url: `http://127.0.0.1:${port}`,
@@ -61,7 +61,7 @@ async function fakeAsterisk(respond: (request: Recorded) => { status: number; bo
 }
 
 describe("dialString", () => {
-  it("tira o + por padrão e mantém o E.164 inteiro na linha que pede (#675)", () => {
+  it("removes the + by default and retains the complete E.164 number on lines configured to keep it (#675)", () => {
     expect(dialString("+5531999998888", "t1")).toBe("PJSIP/5531999998888@trunk-t1");
     expect(dialString("+5531999998888", "t1", { keepPlus: false })).toBe("PJSIP/5531999998888@trunk-t1");
     expect(dialString("+5531999998888", "t1", { keepPlus: true })).toBe("PJSIP/+5531999998888@trunk-t1");
@@ -69,7 +69,7 @@ describe("dialString", () => {
 });
 
 describe("cliente ARI", { timeout: 60_000 }, () => {
-  it("fala REST com autenticação básica e a forma que a ARI espera", async () => {
+  it("sends REST requests with basic authentication in the format ARI expects", async () => {
     const { requests, client } = await fakeAsterisk((request) => (request.method === "GET" ? { status: 200, body: [{ resource: "trunk-a", state: "online", technology: "PJSIP" }] } : { status: 204 }));
     await client.setVariable("chan 1", "AUDIOSOCKET_UUID", "abc");
     await client.continueDialplan("chan-1", "deskvoice-audio", "s");
@@ -102,7 +102,7 @@ describe("cliente ARI", { timeout: 60_000 }, () => {
     });
   });
 
-  it("lê uma função do canal pela ARI (GET /channels/{id}/variable), e o erro dela vira exceção", async () => {
+  it("reads a channel variable through ARI (GET /channels/{id}/variable) and throws on an error", async () => {
     const { requests, client } = await fakeAsterisk((request) =>
       request.url?.startsWith("/ari/channels/gone/") ? { status: 404, body: { message: "Channel not found" } } : { status: 200, body: { value: request.url?.includes("chan-2") ? "" : "[2001:db8::1]:5060" } },
     );
@@ -116,13 +116,13 @@ describe("cliente ARI", { timeout: 60_000 }, () => {
     ]);
   });
 
-  it("erro da ARI vira exceção com o status; desligar canal que já sumiu não é erro", async () => {
+  it("includes status in ARI exceptions and tolerates a hang-up for a missing channel", async () => {
     const { client } = await fakeAsterisk((request) => (request.method === "DELETE" ? { status: 404, body: { message: "Channel not found" } } : { status: 500, body: { message: "boom" } }));
     await expect(client.hangup("gone")).resolves.toBeUndefined();
     await expect(client.reloadModule("res_pjsip.so")).rejects.toThrow(/answered 500.*boom/);
   });
 
-  it("entrega os eventos, ignora o que não é evento e reconecta quando a escuta cai", async () => {
+  it("delivers events, ignores other messages, and reconnects when the event stream drops", async () => {
     const { sockets, upgrades, delays, client } = await fakeAsterisk();
     const events: AriEvent[] = [];
     let connections = 0;
@@ -139,7 +139,8 @@ describe("cliente ARI", { timeout: 60_000 }, () => {
     first.send(JSON.stringify({ type: "StasisStart", args: ["inbound"], channel: { id: "c1", name: "PJSIP/trunk-x-0001", dialplan: { exten: "s" }, caller: { number: "31999998888" }, extra: 1 } }));
     await waitFor(() => events.length === 1, "the event");
     expect(events[0]).toEqual({ type: "StasisStart", args: ["inbound"], channel: { id: "c1", name: "PJSIP/trunk-x-0001", dialplan: { exten: "s" }, caller: { number: "31999998888" } } });
-    // O `Dial` traz o canal que disca em `caller`: é ele que diz que a transferência foi atendida.
+    // `Dial` carries the channel dialing through `caller`, which indicates whether someone answered the
+    // transfer.
     first.send(JSON.stringify({ type: "Dial", caller: { id: "c1", name: "PJSIP/trunk-x-0001", state: "Up" }, peer: { id: "c2", name: "PJSIP/trunk-x-0002" }, dialstring: "5531988887777@trunk-x", dialstatus: "ANSWER" }));
     await waitFor(() => events.length === 2, "the dial event");
     expect(events[1]).toEqual({ type: "Dial", caller: { id: "c1" }, dialstatus: "ANSWER" });
@@ -150,7 +151,7 @@ describe("cliente ARI", { timeout: 60_000 }, () => {
     expect(delays).toEqual([1000]);
   });
 
-  it("sem Asterisk no ar não lança: fica tentando, com recuo crescente, e a situação diz o motivo", async () => {
+  it("retries with increasing backoff when Asterisk is down and records the reason without throwing", async () => {
     const delays: number[] = [];
     const pending: Array<() => void> = [];
     client = createAriClient({ url: "http://127.0.0.1:1", app: "deskvoice", username: "u", password: "p", schedule: (fn, delayMs) => (delays.push(delayMs), pending.push(fn), () => undefined) });

@@ -1,7 +1,7 @@
 import type { InstallationDictionary } from "../en/installation";
 
 const installation: InstallationDictionary = {
-  /** O link no bloco da conta, só para quem administra a instalação. */
+  /** Link in the account section for installation admins only. */
   menu: "Administrar a instalação",
   title: "Administração da instalação",
   lead: "O que vale para o servidor inteiro: as organizações, quem administra e o registro do que foi feito aqui. Cada organização continua vendo só o que é dela.",
@@ -153,7 +153,7 @@ const installation: InstallationDictionary = {
     more: "Ver mais antigos",
     system: "a instalação",
     gone: "organização excluída",
-    /** `{who}` é o e-mail de quem fez; `{org}`, a organização; `{subject}`, a conta que recebeu ou perdeu a marca; `{orgId}`, o começo do id da organização que já foi apagada. */
+    /** `{who}` is the actor's email, `{org}` the organization, `{subject}` the account that gained or lost the flag, and `{orgId}` the deleted organization's ID prefix. */
     kinds: {
       installation_admin_granted: "{who} pôs {subject} na administração da instalação.",
       installation_admin_revoked: "{who} tirou {subject} da administração da instalação.",

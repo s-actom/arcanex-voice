@@ -8,7 +8,7 @@ import ptBR from "../i18n/pt-BR/timeline";
 import type { CallEvent } from "./types";
 import { Timeline } from "./timeline";
 
-/** A transferência que ninguém atendeu e a volta para o agente, como `asterisk-transport.ts` as grava. */
+/** Unanswered transfer and return to the agent, as recorded by `asterisk-transport.ts`. */
 const unanswered = { id: "1", kind: "transfer_completed", at: "2026-11-21T12:00:00.000Z", payload: { to: "+5531988887777", status: "NOANSWER", answered: false } } as CallEvent;
 const back = { id: "2", kind: "transfer_returned", at: "2026-11-21T12:00:00.100Z", payload: { status: "NOANSWER" } } as CallEvent;
 
@@ -21,8 +21,8 @@ const visible = (locale: "pt-BR" | "en" | "es", events: CallEvent[]): string =>
     .replace(/&quot;/g, '"')
     .replace(/&amp;/g, "&");
 
-describe("linha do tempo: a transferência não atendida que voltou para o agente", () => {
-  it("o fim da transferência vem seguido da volta, com o estado, nos três idiomas", () => {
+describe("Timeline: unanswered transfer returned to the agent", () => {
+  it("Shows the end of the transfer followed by its return and status in all three languages", () => {
     for (const [locale, dict] of [["pt-BR", ptBR], ["en", en], ["es", es]] as const) {
       const html = visible(locale, [unanswered, back]);
       expect(html).toContain(dict.events.transfer_unanswered);

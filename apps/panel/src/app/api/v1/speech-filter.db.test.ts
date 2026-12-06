@@ -1,6 +1,6 @@
-// O filtro da fala na tela (desenho R12, fatia 7b): ligar o Jev pede a chave salva e a confirmação
-// nomeando o fornecedor; quem confirmou e quando ficam gravados e voltam na leitura; só dono e
-// administrador mudam; e a escolha fica em `calls.decision_model`, a chave que a voz já lê.
+// Speech filter in the panel (design R12, slice 7b). Enabling Jev needs a saved key and confirmation naming
+// the provider. Save and return who confirmed and when. Only owners and admins can change it. Store the
+// choice in `calls.decision_model`, which voice already reads.
 import { decryptSecret, withOrg } from "@deskvoice/core";
 import { DECISION_MODEL_SETTING, decisionModelKeySetting, decisionModelOf } from "@deskvoice/voice-engine/types";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -49,12 +49,12 @@ const setting = (organizationId: string, key: string) =>
   withOrg(panel.app, organizationId, async (q) => (await q.one<{ value: unknown; secret: boolean }>("select value, secret from settings where key = $1", [key])) ?? null);
 
 describe("o filtro da fala na tela", () => {
-  it("nasce desligado, oferece o Jev e não oferece o simulado nem o Laya", async () => {
+  it("Defaults to off and offers Jev while omitting simulated and Laya options", async () => {
     const view = await read(owner);
     expect(view.model).toBeNull();
     expect(view.confirmation).toBeNull();
     expect(view.models.map((model) => model.id)).toEqual(["jev"]);
-    // O país só com fonte: a página da TypeSafe e o dia da leitura.
+    // Show the country only with a source: the TypeSafe page and the date it was read.
     expect(view.models[0]).toMatchObject({
       provider: "typesafe",
       processingLocation: { kind: "country", country: "US", source: { url: "https://typesafe.ai/legal/privacy-policy", checkedOn: "2026-11-16" } },
@@ -63,8 +63,8 @@ describe("o filtro da fala na tela", () => {
     });
     const simulated = await call(putFilter, { method: "PUT", cookie: owner, body: { model: "simulated" } });
     expect([simulated.status, simulated.code]).toEqual([400, "unknown_decision_model"]);
-    // O Laya está instalado como peça (fatia 8a), mas a tela só o oferece na fatia 9: nem lista,
-    // nem liga, nem salva chave.
+    // Laya is installed as a component in slice 8a, but the panel offers it only in slice 9, so do not list,
+    // enable, or save a key yet.
     const laya = await call(putFilter, { method: "PUT", cookie: owner, body: { model: "laya" } });
     expect([laya.status, laya.code]).toEqual([400, "unknown_decision_model"]);
     const layaKey = await call(putKey, { method: "PUT", cookie: owner, params: { model: "laya" }, body: { apiKey: "x" } });
@@ -72,7 +72,7 @@ describe("o filtro da fala na tela", () => {
     expect(await setting(org, DECISION_MODEL_SETTING)).toBeNull();
   });
 
-  it("só dono e administrador mudam: o operador lê, e não liga, nem salva ou remove chave", async () => {
+  it("Owners and administrators can change it. Operators can read it but cannot enable it or save or remove the key", async () => {
     expect((await read(operator)).model).toBeNull();
     const turnOn = await call(putFilter, { method: "PUT", cookie: operator, body: { model: "jev", confirmedProvider: "typesafe" } });
     expect([turnOn.status, turnOn.code]).toEqual([403, "forbidden"]);
@@ -87,13 +87,13 @@ describe("o filtro da fala na tela", () => {
     expect(panel.voice.requests.some((request) => request.url.includes("typesafe"))).toBe(false);
   });
 
-  it("sem a chave salva, o Jev não liga", async () => {
+  it("Jev cannot be enabled without a saved key", async () => {
     const turnOn = await call(putFilter, { method: "PUT", cookie: owner, body: { model: "jev", confirmedProvider: "typesafe" } });
     expect([turnOn.status, turnOn.code]).toEqual([400, "decision_model_key_missing"]);
     expect(await setting(org, DECISION_MODEL_SETTING)).toBeNull();
   });
 
-  it("a chave é cifrada, testada pelo checkKey, e nunca volta na resposta", async () => {
+  it("The key is encrypted, tested by checkKey, and omitted from responses", async () => {
     const saved = await call(putKey, { method: "PUT", cookie: owner, params: { model: "jev" }, body: { apiKey: JEV_KEY } });
     expect([saved.status, saved.data]).toEqual([200, { configured: true, check: { result: "accepted", model: "jev-latest", checkedAt: NOW.toISOString() } }]);
     expect(JSON.stringify(saved.data)).not.toContain(JEV_KEY);
@@ -106,18 +106,18 @@ describe("o filtro da fala na tela", () => {
     expect(view.models[0]).toMatchObject({ key: { configured: true }, keyCheck: { result: "accepted", checkedAt: NOW.toISOString() } });
   });
 
-  it("a chave recusada diz o motivo pelo vocabulário fechado, sem o texto do fornecedor", async () => {
+  it("Reports a rejected key using the fixed reason vocabulary and omits the provider's raw text", async () => {
     typesafe = { status: 401, body: { error: { message: "invalid key ts-secret, contact support" } } };
     const saved = await call(putKey, { method: "PUT", cookie: admin.cookie, params: { model: "jev" }, body: { apiKey: `${JEV_KEY}-wrong` } });
     expect([saved.status, saved.data]).toEqual([200, { configured: true, check: { result: "rejected", model: "jev-latest", checkedAt: NOW.toISOString() } }]);
     expect(JSON.stringify(saved.data)).not.toContain("contact support");
-    // Volta a chave boa para os casos seguintes.
+    // Restore the working key for subsequent cases.
     typesafe = { status: 200, body: { models: [{ name: "jev-latest" }] } };
     const good = await call(putKey, { method: "PUT", cookie: owner, params: { model: "jev" }, body: { apiKey: JEV_KEY } });
     expect((good.data as { check: { result: string } }).check.result).toBe("accepted");
   });
 
-  it("sem a confirmação nomeando a TypeSafe, o Jev não salva", async () => {
+  it("Jev cannot be saved without a confirmation naming TypeSafe", async () => {
     const without = await call(putFilter, { method: "PUT", cookie: owner, body: { model: "jev" } });
     expect([without.status, without.code]).toEqual([400, "provider_confirmation_required"]);
     const wrong = await call(putFilter, { method: "PUT", cookie: owner, body: { model: "jev", confirmedProvider: "openai" } });
@@ -126,22 +126,22 @@ describe("o filtro da fala na tela", () => {
     expect((await read(owner)).confirmation).toBeNull();
   });
 
-  it("escolhe o Jev, confirma, salva, recarrega e vê a escolha, com quem confirmou e quando", async () => {
+  it("Selects, confirms, saves, and reloads Jev with the confirmer and time", async () => {
     panel.clock.at = new Date("2026-03-01T16:30:00.000Z");
     const saved = await call(putFilter, { method: "PUT", cookie: admin.cookie, body: { model: "jev", confirmedProvider: "typesafe" } });
     expect([saved.status, saved.message]).toEqual([200, undefined]);
-    // Recarregar é ler de novo, com outra sessão.
+    // Simulate reload by reading again from another session.
     const view = await read(operator);
     expect(view.model).toBe("jev");
     expect(view.confirmation).toEqual({ provider: "typesafe", name: "Test admin", at: "2026-03-01T16:30:00.000Z" });
     const confirmation = await setting(org, "calls.decision_model_confirmation");
     expect(confirmation?.value).toMatchObject({ model: "jev", provider: "typesafe", userId: admin.id, at: "2026-03-01T16:30:00.000Z" });
     expect(view.confirmation?.name).toBe((confirmation?.value as { name: string }).name);
-    // A voz lê a mesma chave, no mesmo formato da fatia 6: o id do modelo, em texto.
+    // Voice reads the same key and the same shape as slice 6, the model ID as text.
     expect(decisionModelOf((await setting(org, DECISION_MODEL_SETTING))?.value)).toBe("jev");
   });
 
-  it("salvar de novo o mesmo modelo mantém a confirmação; desligar a apaga, e religar pede outra", async () => {
+  it("Resaving the same model keeps confirmation. Disabling clears it and re-enabling requires a new confirmation", async () => {
     panel.clock.at = new Date("2026-03-02T09:00:00.000Z");
     const again = await call(putFilter, { method: "PUT", cookie: owner, body: { model: "jev" } });
     expect([again.status, again.message]).toEqual([200, undefined]);
@@ -164,7 +164,7 @@ describe("o filtro da fala na tela", () => {
     expect((await read(owner)).models[0]).toMatchObject({ key: { configured: false }, keyCheck: null });
   });
 
-  it("outra organização não vê a escolha, a confirmação nem a chave desta", async () => {
+  it("Other organizations cannot see this organization's choice, confirmation, or key", async () => {
     await call(putKey, { method: "PUT", cookie: owner, params: { model: "jev" }, body: { apiKey: JEV_KEY } });
     await call(putFilter, { method: "PUT", cookie: owner, body: { model: "jev", confirmedProvider: "typesafe" } });
     const otherOrg = await createOrganization(panel.app, "speech-filter-other");
@@ -177,7 +177,7 @@ describe("o filtro da fala na tela", () => {
     expect([turnOn.status, turnOn.code]).toEqual([400, "decision_model_key_missing"]);
   });
 
-  it("a rota genérica de configuração não grava a escolha nem a chave por fora da confirmação", async () => {
+  it("The generic settings route cannot save the choice or key outside the confirmation flow", async () => {
     const { PUT: putSetting } = await import("./settings/[key]/route");
     for (const key of [DECISION_MODEL_SETTING, decisionModelKeySetting("jev"), "calls.decision_model_confirmation"]) {
       const saved = await call(putSetting, { method: "PUT", cookie: owner, params: { key }, body: { value: "jev" } });

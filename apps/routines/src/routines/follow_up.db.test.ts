@@ -14,7 +14,10 @@ const TITLE = "Retornar para Maria sobre o orçamento";
 const DETAILS = "Quer o orçamento por e-mail.";
 const at = (ms: number): Date => new Date(t0.getTime() + ms);
 
-/** Organização, pessoa (com ou sem WhatsApp) dona das pendências do agente, e uma pendência para daqui a 1 h. */
+/**
+ * An organization, an agent's follow-up owner with optional WhatsApp, and a follow-up due in 1
+ * hour.
+ */
 async function scene(label: string, whatsapp: string | null = null) {
   const org = await createOrganization(app, label);
   const callId = await createCall(app, org, t0);
@@ -26,7 +29,7 @@ async function scene(label: string, whatsapp: string | null = null) {
   return { org, callId, person, ...created };
 }
 
-/** A tarefa `follow_up` enfileirada mais recente, como o consumidor a reivindicaria. */
+/** The latest queued `follow_up` task in the form claimed by the consumer. */
 async function queued(org: string): Promise<ClaimedTask & { runAt: Date }> {
   const row = (await tasksOf(app, org)).filter((candidate) => candidate.kind === "follow_up" && candidate.status === "queued").at(-1);
   if (!row) throw new Error("no follow_up task queued");
@@ -36,10 +39,10 @@ const runAt = (when: Date, claimed: ClaimedTask) => followUp.run(claimed, depsFo
 const markDone = (org: string, id: string) => withSystem(app, (q) => q.exec("update tasks set status = 'done' where id = $1 and organization_id = $2", [id, org]));
 
 describe("follow_up", () => {
-  it("na hora marcada avisa o dono pelo painel sem o título, e o aviso de vencida sai uma vez, um dia depois do prazo", async () => {
+  it("notifies the owner on time in the dashboard without the title, then sends one overdue notification a day after the deadline", async () => {
     const { org, callId, id } = await scene("follow up reminder");
 
-    // O lembrete está na fila para o prazo, e não antes.
+    // The reminder is queued for the due time.
     const due = await queued(org);
     expect(due.runAt).toEqual(at(3600_000));
     expect(due.payload).toEqual({ followUpId: id, stage: "due" });
@@ -56,13 +59,13 @@ describe("follow_up", () => {
     const bodies = (await notificationsOf(app, org)).map((notification) => notification.body);
     expect(bodies.sort()).toEqual([PANEL_BODY.due, PANEL_BODY.overdue].sort());
     expect(bodies.join("\n")).not.toContain("Maria");
-    // Depois do aviso de vencida, nada mais na fila: ele sai uma vez só.
+    // After the overdue reminder, the queue is empty because it is sent only once.
     expect((await tasksOf(app, org)).filter((candidate) => candidate.status === "queued")).toEqual([]);
     const linked = await withSystem(app, (q) => q.many<{ follow_up_id: string }>("select follow_up_id from notifications where organization_id = $1", [org]));
     expect(linked.map((row) => row.follow_up_id)).toEqual([id, id]);
   });
 
-  it("pendência já fechada não avisa nem marca o aviso de vencida", async () => {
+  it("skips notifications for closed follow-ups without marking them as notified of overdue status", async () => {
     const { org, person, id } = await scene("follow up closed");
     await withOrg(app, org, (q) => closeFollowUp(q, id, { status: "done", note: "Retornei.", closedBy: person }, t0));
     const due = await queued(org);
@@ -72,7 +75,7 @@ describe("follow_up", () => {
     expect((await tasksOf(app, org)).filter((candidate) => candidate.status === "queued")).toEqual([]);
   });
 
-  it("com WhatsApp do dono e conector, manda pelo WhatsApp só a contagem, nunca o título", async () => {
+  it("sends only the count over WhatsApp when the owner has a number and a connector", async () => {
     const { org, id } = await scene("follow up whatsapp", "+5531988880042");
     await putWhatsAppConnector(app, org);
     const due = await queued(org);
@@ -87,7 +90,7 @@ describe("follow_up", () => {
     expect((await withSystem(app, (q) => q.one<{ follow_up_id: string }>("select follow_up_id from notifications where id = $1", [whatsapp[0]?.id])))?.follow_up_id).toBe(id);
   });
 
-  it("tarefa enfileirada antes da atualização (só título e detalhes) ainda cria o aviso de antes", async () => {
+  it("still handles a task queued before the upgrade with only title and details", async () => {
     const org = await createOrganization(app, "follow up legacy");
     const callId = await createCall(app, org, t0);
     await followUp.run(task(org, "follow_up", { title: "Retornar para Maria", details: "Quer o orçamento por e-mail." }, callId), depsFor(app));
@@ -96,7 +99,7 @@ describe("follow_up", () => {
     ]);
   });
 
-  it("tarefa de antes da atualização, de chamada apagada a pedido do titular, avisa sem o título nem os detalhes", async () => {
+  it("notifies for a legacy task from an erased call without including its title or details", async () => {
     const org = await createOrganization(app, "follow up legacy erased");
     const callId = await createCall(app, org, t0);
     await withSystem(app, (q) => q.exec("update calls set erased_at = $2 where id = $1", [callId, t0]));
@@ -104,7 +107,7 @@ describe("follow_up", () => {
     expect((await notificationsOf(app, org)).map((notification) => notification.body)).toEqual(["Follow-up: [apagado a pedido do titular]"]);
   });
 
-  it("recusa tarefa sem pendência nem título", async () => {
+  it("rejects a task missing both the follow-up and title", async () => {
     const org = await createOrganization(app, "follow up invalid");
     await expect(followUp.run(task(org, "follow_up", { details: "x" }), depsFor(app))).rejects.toThrow();
     expect(await notificationsOf(app, org)).toEqual([]);

@@ -8,9 +8,9 @@ import { z } from "zod";
 import { ApiError, type ServerDeps, type Session } from "./context";
 
 /**
- * Os servidores MCP da organização pela tela (fatia 8b do item 8, spec 2026-11-22 seção 5.6). A
- * lista mora em `settings` (`mcp.servers`), fora do mapa genérico: só estas funções a gravam. Toda
- * busca no servidor sai pelo `listTools` da 8a, sem seguir redirecionamento, e fora da transação.
+ * Organization MCP servers in the panel (slice 8b of item 8, spec 2026-11-22 section 5.6). Store the list in
+ * `settings` (`mcp.servers`) outside generic settings, and write it only through these functions. Run all
+ * discovery through the 8a `listTools` without following redirects and outside the transaction.
  */
 
 export const MCP_SLUG = /^[a-z0-9]{1,16}$/;
@@ -25,7 +25,7 @@ const timeoutSeconds = z.number().int().min(WEBHOOK_MIN_TIMEOUT_SECONDS).max(WEB
 const secret = z.string().trim().min(1).max(500);
 const url = z.url({ protocol: /^https?$/ }).max(500);
 
-/** O que a descoberta recebe. `slug` é opcional: sem ele, o nome mais longo possível decide se cabe. */
+/** Discovery input. `slug` is optional. If missing, use the longest possible name to check whether it fits. */
 export const discoverBody = z.object({
   url,
   headerName: headerName.optional(),
@@ -35,10 +35,10 @@ export const discoverBody = z.object({
 });
 
 /**
- * O que a tela grava. Das ferramentas, só o nome, a impressão digital e as marcas: a descrição e o
- * esquema vêm da busca feita aqui, nunca da tela. `confirm` igual ao `slug` autoriza desmarcar
- * ferramenta que algum agente usa. `create` marca o pedido de criação: com um `slug` que já existe na
- * organização, ele é recusado com 409 e o servidor gravado não muda.
+ * What the panel saves. For tools, accept only names, fingerprints, and selections. Descriptions and schemas
+ * come from discovery here. `confirm` matching `slug` allows deselecting a tool used by an agent. `create`
+ * identifies a create request. If `slug` already exists in the organization, reject with 409 and keep the
+ * saved server.
  */
 export const saveBody = z.object({
   label: z.string().trim().min(1).max(60),
@@ -53,7 +53,8 @@ export const saveBody = z.object({
         fingerprint: z.string().regex(/^[0-9a-f]{64}$/),
         allowed: z.boolean(),
         writes: z.boolean().default(true),
-        // Ausente guarda a marca da ferramenta que não mudou; a ferramenta nova ou que mudou começa sem.
+        // An absent selection keeps an unchanged tool's existing selection. New or changed tools start
+        // unchecked.
         needsApproval: z.boolean().optional(),
       }),
     )
@@ -65,7 +66,7 @@ export const saveBody = z.object({
 
 export const deleteBody = z.object({ confirm: z.string().optional() });
 
-/** Um agente que usa ferramenta do servidor, pelo nome, e quais. */
+/** An agent identified by name and the server tools it uses. */
 export interface McpAgentUse {
   id: string;
   name: string;
@@ -81,7 +82,7 @@ export interface McpServerView {
   timeoutSeconds: number;
   fetchedAt: string;
   tools: McpToolSnapshot[];
-  /** Os agentes da organização que usam alguma ferramenta deste servidor. */
+  /** Organization agents that use any tools on this server. */
   agents: McpAgentUse[];
 }
 
@@ -90,7 +91,7 @@ const netOf = (deps: ServerDeps) => ({
   lookup: deps.lookup,
 });
 
-/** A falha da busca como resposta da API. O redirecionamento leva o `Location`, para a tela mostrar. */
+/** Discovery failure mapped to a API response. Include `Location` for a redirect so the panel can display it. */
 function lookupFailure(error: unknown): never {
   if (error instanceof McpProtocolError && error.location !== undefined)
     throw new ApiError(502, "mcp_redirect", "The server asked for another address; register the final address.", { location: error.location.slice(0, 500) });
@@ -101,7 +102,7 @@ function lookupFailure(error: unknown): never {
   throw new ApiError(502, "mcp_unreachable", "The MCP server could not be reached.");
 }
 
-/** Busca as ferramentas no servidor, pela mesma via da ligação. */
+/** Discover server tools using the same path as calls. */
 export async function lookTools(deps: ServerDeps, endpoint: McpEndpoint): Promise<McpToolList> {
   try {
     return await listTools(endpoint, netOf(deps));
@@ -110,7 +111,7 @@ export async function lookTools(deps: ServerDeps, endpoint: McpEndpoint): Promis
   }
 }
 
-/** Os agentes da organização que usam algum nome `<slug>__*`. */
+/** Organization agents using any `<slug>__*` name. */
 async function agentsUsing(q: OrgQuery, slug: string): Promise<McpAgentUse[]> {
   const prefix = `${slug}__`;
   const rows = await q.many<{ id: string; name: string; tools: string[] }>(
@@ -139,7 +140,7 @@ export async function listServers(q: OrgQuery, deps: ServerDeps): Promise<McpSer
   return Promise.all(servers.map(async (server) => serverView(server, await agentsUsing(q, server.slug))));
 }
 
-/** Grava a lista inteira e a relê pela mesma conferência da ligação: forma errada desfaz a transação. */
+/** Save the whole list and read it back with the same validation as calls. Roll back malformed data. */
 async function writeServers(q: OrgQuery, deps: ServerDeps, servers: RegisteredMcpServer[]): Promise<void> {
   if (servers.length === 0) {
     await q.exec("delete from settings where key = $1", [MCP_SERVERS_KEY]);
@@ -159,7 +160,7 @@ async function writeServers(q: OrgQuery, deps: ServerDeps, servers: RegisteredMc
   await loadMcpServers(q, deps.secretKey);
 }
 
-/** Tira de todo agente da organização os nomes dados. Devolve os agentes que mudaram, pelo nome. */
+/** Remove the specified names from every agent in the organization. Return the affected agents by name. */
 async function dropAgentTools(q: OrgQuery, deps: ServerDeps, names: string[]): Promise<string[]> {
   if (names.length === 0) return [];
   const rows = await q.many<{ name: string }>("update agents set tools = array(select t from unnest(tools) t where t <> all($1::text[])), updated_at = $2 where tools && $1::text[] returning name", [
@@ -169,7 +170,7 @@ async function dropAgentTools(q: OrgQuery, deps: ServerDeps, names: string[]): P
   return rows.map((row) => row.name).sort();
 }
 
-/** O segredo que vale para o endereço: o novo, ou o gravado só se o endereço for o mesmo. */
+/** Use the new secret, or keep the saved secret only if the endpoint is unchanged. */
 const secretFor = (previous: RegisteredMcpServer | undefined, input: { url: string; secret?: string }): string | undefined =>
   input.secret ?? (previous?.url === input.url ? previous.secret : undefined);
 
@@ -179,46 +180,46 @@ const loadOne = async (q: OrgQuery, deps: ServerDeps, slug: string) => {
 };
 
 /**
- * Serializa as gravações dos servidores MCP de uma organização até o fim da transação. Um `FOR UPDATE`
- * na leitura não bastaria: antes do primeiro servidor a linha de `settings` não existe, e duas
- * criações leriam a lista vazia e a segunda sobrescreveria a primeira. A trava vale também sem linha.
+ * Serialize organization MCP server writes through the end of the transaction. A `FOR UPDATE` on the read
+ * would not suffice because there is no `settings` row before the first server. Two requests could both read
+ * an empty list and the second could overwrite the first. The lock also works before the row exists.
  */
 const lockServers = (q: OrgQuery): Promise<number> =>
   q.exec("select pg_advisory_xact_lock(hashtextextended($1, 0))", [`deskvoice:${MCP_SERVERS_KEY}:${q.organizationId}`]);
 
-/** A lista e o servidor, lidos depois da trava: quem grava a partir dela não perde a gravação de outro pedido. */
+/** Read the list and server after acquiring the lock so writes based on it preserve changes from other requests. */
 const loadLocked = async (q: OrgQuery, deps: ServerDeps, slug: string) => {
   await lockServers(q);
   return loadOne(q, deps, slug);
 };
 
-/** Lê o servidor gravado fora da transação da rota: é para montar a busca que vem antes dela. */
+/** Read the saved server outside the route transaction to prepare the discovery that runs first. */
 export const storedServer = (deps: ServerDeps, session: Session, slug: string): Promise<RegisteredMcpServer | undefined> =>
   withOrg(deps.db, session.organizationId, async (q) => (await loadOne(q, deps, slug)).server);
 
-/** O pedido de criação não cai em cima de um servidor gravado: o `slug` é único na organização. */
+/** Create requests never overwrite saved servers because `slug` must be unique in the organization. */
 export const refuseTaken = (create: boolean | undefined, previous: RegisteredMcpServer | undefined): void => {
   if (create === true && previous !== undefined)
     throw new ApiError(409, "mcp_server_exists", "A server with this slug already exists. Choose another slug, or edit the existing server.");
 };
 
-/** O que a busca antes da transação usou e trouxe. */
+/** Data used and returned by pre-transaction discovery. */
 export interface Looked {
   secret: string | undefined;
   list: McpToolList;
 }
 
 /**
- * Grava o servidor com o retrato da busca e as marcas da tela. Cada ferramenta da tela tem de
- * existir na busca com a mesma impressão digital; o que não bate é recusado, e nada muda.
+ * Save the server with the discovery snapshot and panel selections. Reject any panel tool that is missing
+ * from discovery or has a different fingerprint, leaving the saved state intact.
  */
 export async function saveServer(q: OrgQuery, deps: ServerDeps, slug: string, body: z.output<typeof saveBody>, looked: Looked): Promise<McpServerView & { droppedFrom: string[] }> {
   const { servers, server: previous } = await loadLocked(q, deps, slug);
-  // De novo dentro da transação, depois da trava: outro pedido pode ter criado o mesmo `slug` depois
-  // da busca, e o simultâneo espera este terminar e recebe o 409.
+  // Recheck after taking the transaction lock. Another request may have created `slug` after discovery. A
+  // concurrent request waits for this one and receives 409.
   refuseTaken(body.create, previous);
   const keptSecret = secretFor(previous, body);
-  // O gravado mudou entre a busca e a transação: a busca foi feita com outra credencial.
+  // Saved settings changed between discovery and the transaction, so discovery used a different credential.
   if (keptSecret !== looked.secret) throw new ApiError(409, "mcp_server_changed", "The server changed while it was being saved. Load the page again.");
 
   const live = new Map(looked.list.tools.map((tool) => [tool.name, tool]));
@@ -248,7 +249,7 @@ export async function saveServer(q: OrgQuery, deps: ServerDeps, slug: string, bo
     };
   });
 
-  // Ferramenta que algum agente usa e deixa de valer pede o `slug` digitado, como o descadastro.
+  // Removing access to a tool that an agent uses requires typing its `slug`, as when unregistering a server.
   const enabled = new Set(tools.filter((tool) => tool.allowed).map((tool) => mcpToolName(slug, tool.name)));
   const users = await agentsUsing(q, slug);
   const leaving = [...new Set(users.flatMap((agent) => agent.tools))].filter((name) => !enabled.has(name)).sort();
@@ -283,8 +284,8 @@ export async function saveServer(q: OrgQuery, deps: ServerDeps, slug: string, bo
 export type ToolChange = "new" | "changed" | "gone" | "same";
 
 /**
- * Compara a busca nova com o retrato gravado, sem gravar. A ferramenta que mudou e a nova voltam
- * desmarcadas; a igual guarda as marcas. Quem grava é o `PUT`, com a confirmação dele.
+ * Compare fresh discovery with the saved snapshot without writing. New and changed tools are unchecked, and
+ * unchanged tools keep their selections. `PUT` saves them with its confirmation.
  */
 export function refreshView(server: RegisteredMcpServer, list: McpToolList) {
   const before = new Map(server.tools.map((tool) => [tool.name, tool]));
@@ -312,7 +313,7 @@ export function refreshView(server: RegisteredMcpServer, list: McpToolList) {
   };
 }
 
-/** Descadastra: some o servidor, e os nomes `<slug>__*` saem de todo agente da organização, na mesma transação. */
+/** Unregister the server and remove `<slug>__*` names from every agent in the organization in the same transaction. */
 export async function removeServer(q: OrgQuery, deps: ServerDeps, slug: string): Promise<{ slug: string; droppedFrom: string[] }> {
   const { servers, server } = await loadLocked(q, deps, slug);
   if (!server) throw new ApiError(404, "not_found", "Not found.");

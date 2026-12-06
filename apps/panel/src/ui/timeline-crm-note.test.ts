@@ -8,7 +8,7 @@ import ptBR from "../i18n/pt-BR/timeline";
 import type { CallEvent } from "./types";
 import { Timeline } from "./timeline";
 
-/** Os desfechos da nota no CRM, como `deliver_crm_note` os grava. */
+/** CRM note delivery outcomes as recorded by `deliver_crm_note`. */
 const sent = { id: "1", kind: "crm_note_sent", at: "2026-11-30T12:00:00.000Z", payload: { status: 201, attempt: 1 } } as CallEvent;
 const event = (id: string, payload: Record<string, unknown>): CallEvent => ({ id, kind: "crm_note_failed", at: "2026-11-30T12:00:01.000Z", payload }) as CallEvent;
 
@@ -28,8 +28,8 @@ const reason = (dict: typeof ptBR, code: string): string => {
   return text;
 };
 
-describe("linha do tempo: o resumo da ligação como nota no CRM (issue 330, fatia 3)", () => {
-  it("a nota gravada aparece com a frase própria e o HTTP, nos três idiomas", () => {
+describe("Timeline: call summary as a note in CRM (issue 330, slice 3)", () => {
+  it("Shows a saved note with its own message and HTTP in all three languages", () => {
     for (const [locale, dict] of DICTS) {
       const html = visible(locale, [sent]);
       expect(html).toContain(fill(dict.events.crm_note_sent, { status: "201" }));
@@ -38,7 +38,7 @@ describe("linha do tempo: o resumo da ligação como nota no CRM (issue 330, fat
     }
   });
 
-  it("cada motivo de falha tem frase nos três idiomas, e só a falha que repete fala de tentativa", () => {
+  it("Each failure reason has copy in all three languages, and only retryable failures mention an attempt", () => {
     const codes = ["no_conversation", "no_whatsapp", "channel_unavailable", "rate_limited", "http", "timeout", "unreachable", "uncertain", "off", "erased", "no_number"];
     for (const [locale, dict] of DICTS) {
       for (const code of codes) {
@@ -55,7 +55,7 @@ describe("linha do tempo: o resumo da ligação como nota no CRM (issue 330, fat
     }
   });
 
-  it("o conector que deixou de ser o do CRM: frase própria, sem o título de falha", () => {
+  it("A connector no longer pointing to CRM has distinct wording and no failure title", () => {
     const skipped = { id: "s", kind: "crm_note_skipped", at: "2026-11-30T12:00:02.000Z", payload: { reason: "no_crm" } } as CallEvent;
     for (const [locale, dict] of DICTS) {
       const html = visible(locale, [skipped]);

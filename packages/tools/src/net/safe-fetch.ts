@@ -3,7 +3,7 @@ import { isIP, type LookupFunction } from "node:net";
 import { isPublicAddress } from "@deskvoice/core";
 import { Agent, fetch as undiciFetch } from "undici";
 
-/** Resolve um nome para todos os IPs dele. Injetável: teste não consulta DNS de verdade. */
+/** Resolves a name to all of its IP addresses. Tests inject this to avoid real DNS lookups. */
 export type HostLookup = (host: string) => Promise<string[]>;
 
 export interface SafeFetchOptions {
@@ -12,21 +12,21 @@ export interface SafeFetchOptions {
   timeoutMs?: number;
   maxBytes?: number;
   /**
-   * `"follow"` (o padrão): segue até três saltos, cada um conferido pela guarda. `"error"`: toda
-   * resposta 3xx com `Location`, da mesma origem ou de outra, encerra com `SafeFetchRedirectError`, e
-   * nenhum segundo pedido sai. O endereço chamado tem de ser o final.
+   * `"follow"` (default) follows up to three redirects and checks each hop. `"error"` ends any 3xx
+   * response with `Location`, whether same-origin or cross-origin, with `SafeFetchRedirectError`.
+   * It sends no second request. The caller must supply the final URL.
    */
   redirect?: "follow" | "error";
   /**
-   * Conferida a cada pedaço lido, com o corpo lido até ali. `true` encerra a leitura sem esperar o
-   * destino fechar a resposta, e o que foi lido volta como corpo, sem corte. O teto de bytes e o
-   * prazo valem antes dela: o pedaço que passa do teto vira corte, mesmo que ela dissesse `true`.
-   * Ausente: lê até o fim, como sempre.
+   * Checked after every chunk with the body read so far. `true` ends the read without waiting for
+   * the destination to close the response and returns the body read so far without marking it
+   * truncated. The byte limit and deadline take precedence. A chunk over the limit truncates the
+   * body even if the check would return `true`. If omitted, read through the end as usual.
    */
   stopWhen?: (bodySoFar: string) => boolean;
   /**
-   * Os cabeçalhos da resposta que voltam em `SafeResponse.headers` (nomes em minúsculas). Ausente:
-   * a resposta não traz `headers`, como sempre.
+   * Response headers to include in `SafeResponse.headers`, with lowercase names. If omitted, the
+   * response has no `headers` field, as before.
    */
   responseHeaders?: readonly string[];
 }
@@ -43,19 +43,22 @@ export interface SafeResponse {
   body: string;
   /** A resposta passou do limite e foi cortada. */
   truncated: boolean;
-  /** Só os pedidos em `SafeFetchOptions.responseHeaders`, pelo nome em minúsculas; o ausente não entra. */
+  /**
+   * Include only headers listed in `SafeFetchOptions.responseHeaders`, using lowercase names. Skip
+   * absent ones.
+   */
   headers?: Record<string, string>;
 }
 
-/** O destino não é um endereço público da internet. */
+/** The destination is outside the public internet address range. */
 export class UnsafeDestinationError extends Error {
   override name = "UnsafeDestinationError";
 }
 
 /**
- * O destino não respondeu dentro do prazo. Não é erro do destino nem da rede: o pedido pode ter
- * chegado e sido registrado do outro lado, e quem chama não sabe. Por isso é uma classe à parte,
- * para quem chama não tratar o "não sei" como "falhou".
+ * The destination did not respond before the deadline. The request might already have arrived and
+ * been recorded. A separate error class lets the caller distinguish an unknown outcome from a
+ * confirmed failure.
  */
 export class SafeFetchTimeoutError extends Error {
   override name = "SafeFetchTimeoutError";
@@ -77,8 +80,8 @@ const TIMEOUT_MS = 10_000;
 const MAX_BYTES = 16 * 1024;
 const MAX_REDIRECTS = 3;
 
-// A lista do que não é internet pública mora em `@deskvoice/core`: a classificação do desfecho
-// confere o endereço gravado com ela, e o pacote dos motores não alcança este.
+// The public internet address rules live in `@deskvoice/core`. Outcome classification uses them to
+// check the stored address, and the voice engines package cannot import this package.
 export { isPublicAddress };
 
 const systemLookup: HostLookup = async (host) => (await dnsLookup(host, { all: true })).map((entry) => entry.address);
@@ -87,11 +90,12 @@ async function assertPublicDestination(target: string, lookup: HostLookup): Prom
   if (!URL.canParse(target)) throw new UnsafeDestinationError("Destination is not a valid URL");
   const url = new URL(target);
   if (url.protocol !== "http:" && url.protocol !== "https:") throw new UnsafeDestinationError(`Protocol ${url.protocol} is not allowed: only http and https`);
-  // O parser de URL já normaliza as formas exóticas de IPv4 ("127.1", "0x7f000001", "2130706433").
+  // The URL parser already normalizes unusual IPv4 forms ("127.1", "0x7f000001", "2130706433").
   const host = url.hostname.replace(/^\[|\]$/g, "");
   const addresses = isIP(host) !== 0 ? [host] : await lookup(host);
   if (addresses.length === 0) throw new UnsafeDestinationError(`Host ${host} does not resolve to any address`);
-  // Basta um IP interno entre os resolvidos: quem conecta escolhe qualquer um deles.
+  // Reject if any resolved IP address is internal, because the connector could choose any of the
+  // results.
   const internal = addresses.find((address) => !isPublicAddress(address));
   if (internal !== undefined) throw new UnsafeDestinationError(`Host ${host} points to a non-public address (${internal})`);
 }
@@ -131,9 +135,9 @@ function pickHeaders(response: Response, names: readonly string[] | undefined): 
 }
 
 /**
- * `lookup` do socket: resolve o nome e só entrega à conexão endereços públicos. É aqui que a
- * guarda vale de fato, porque este é o endereço em que a conexão é aberta; conferir antes e
- * deixar o cliente resolver de novo abriria espaço para um DNS que troca a resposta (rebinding).
+ * Socket `lookup` resolves the name and supplies the connection only with public addresses. The
+ * guard checks the address the connection opens. A preflight check followed by a second, unchecked
+ * lookup would leave room for DNS rebinding.
  */
 function guardedLookup(lookup: HostLookup): LookupFunction {
   return (hostname, options, callback) => {
@@ -157,23 +161,21 @@ function guardedLookup(lookup: HostLookup): LookupFunction {
 type Fetch = (url: string, init: { method: string; headers: Record<string, string>; body?: string; redirect: "manual"; signal: AbortSignal }) => Promise<Response>;
 
 /**
- * `fetch` para destino que veio de configuração: só http/https, só endereço público, com tempo
- * limite e resposta limitada. Redirecionamento é seguido à mão, e cada salto passa pela guarda.
- *
- * A conexão é presa ao endereço conferido: o agente do `undici` resolve o nome pelo
- * `guardedLookup`, então não existe segunda resolução fora da guarda. A conferência anterior à
- * conexão continua porque IP literal não passa por `lookup` nenhum.
- * Com um `fetch` injetado (teste) não há agente: vale só a conferência anterior.
+ * `fetch` for destinations from configuration. Allows http/https to public addresses only, with a
+ * deadline and response cap. Follow redirects manually and check every hop. Bind the connection to
+ * the checked address: the `undici` agent resolves the name via `guardedLookup`, so it never
+ * performs a second unchecked lookup. Keep the preflight check because literal IP addresses bypass
+ * `lookup`. Tests with an injected `fetch` have no agent and use only the preflight check.
  */
 export async function safeFetch(target: string, request: SafeRequest = {}, options: SafeFetchOptions = {}): Promise<SafeResponse> {
   const lookup = options.lookup ?? systemLookup;
   const agent = options.fetch ? undefined : new Agent({ connect: { lookup: guardedLookup(lookup) } });
-  // O `Response` do undici tem a mesma forma do global nas partes usadas aqui.
+  // The undici `Response` matches the global type for the fields used here.
   const doFetch: Fetch = options.fetch ?? ((url, init) => undiciFetch(url, { ...init, dispatcher: agent }) as unknown as Promise<Response>);
   try {
     return await follow(target, request, doFetch, lookup, options);
   } catch (error) {
-    // O undici embrulha a falha de conexão em "fetch failed"; quem chama precisa do motivo real.
+    // undici wraps the connection failure as "fetch failed". The caller needs the actual cause.
     if (error instanceof Error && error.cause instanceof UnsafeDestinationError) throw error.cause;
     throw error;
   } finally {
@@ -182,13 +184,13 @@ export async function safeFetch(target: string, request: SafeRequest = {}, optio
 }
 
 async function follow(target: string, request: SafeRequest, doFetch: Fetch, lookup: HostLookup, options: SafeFetchOptions): Promise<SafeResponse> {
-  // Um prazo só para a operação inteira, saltos e leitura do corpo incluídos.
+  // One deadline for the whole operation, including redirects and reading the body.
   const timeoutMs = options.timeoutMs ?? TIMEOUT_MS;
   const signal = AbortSignal.timeout(timeoutMs);
   try {
     return await followWithin(target, request, doFetch, lookup, options, signal);
   } catch (error) {
-    // Destino recusado pela guarda continua recusado, mesmo que o prazo tenha passado no meio.
+    // Keep the guard's destination rejection even if the deadline elapsed while checking it.
     const unsafe = error instanceof UnsafeDestinationError || (error instanceof Error && error.cause instanceof UnsafeDestinationError);
     if (signal.aborted && !unsafe) throw new SafeFetchTimeoutError(`Destination did not answer within the timeout (${timeoutMs} ms)`, { cause: error });
     throw error;
@@ -210,11 +212,11 @@ async function followWithin(target: string, request: SafeRequest, doFetch: Fetch
     if (options.redirect === "error") throw new SafeFetchRedirectError(response.status, location);
     if (hop === MAX_REDIRECTS) throw new Error(`Too many redirects (more than ${MAX_REDIRECTS})`);
     const next = new URL(location, url);
-    // Credencial não acompanha o redirecionamento para outra origem.
+    // Do not forward credentials on cross-origin redirects.
     if (next.origin !== new URL(url).origin) {
       headers = Object.fromEntries(Object.entries(headers).filter(([name]) => name.toLowerCase() !== "authorization"));
     }
-    // Como no fetch padrão: só 307 e 308 repetem método e corpo.
+    // Like standard fetch, only 307 and 308 repeat the method and body.
     if (response.status !== 307 && response.status !== 308) {
       method = "GET";
       body = undefined;

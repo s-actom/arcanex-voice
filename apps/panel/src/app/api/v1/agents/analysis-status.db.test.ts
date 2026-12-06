@@ -1,6 +1,6 @@
-// O que qualquer papel vê de quem lê as ligações do agente (R4, ajuste da fatia 5b): a escolha, o
-// rótulo do cérebro e os avisos, pela mesma regra da tela de quem configura, sem a chave, o teste cru
-// nem a lista de modelos.
+// What any organization role can see about this agent's call analysis (R4, slice 5b adjustment): selection,
+// brain label, and notices using the same rule as the settings page, without the key, raw test result, or
+// model list.
 import { encryptSecret, startSupportAccess, withOrg, withSystem } from "@deskvoice/core";
 import { afterAll, describe, expect, it } from "vitest";
 import { NOW, SECRET_KEY, call, createOrganization, createUser, insert, startPanel } from "../../../../../test/kit";
@@ -11,7 +11,7 @@ const panel = startPanel();
 afterAll(() => panel.close());
 
 const PRICE = { centsPerMillionInputTokens: 5, centsPerMillionOutputTokens: 40, source: "https://exemplo.invalid/precos", checkedOn: "2026-03-01" };
-// A chave gravada, que nenhuma resposta pode trazer, nem cifrada.
+// No response may include the saved key, even encrypted.
 const KEY = "sk-ant-chave-que-nao-pode-sair-0123456789";
 
 async function setup(label: string) {
@@ -21,7 +21,7 @@ async function setup(label: string) {
   return { org, owner, operator };
 }
 
-/** A chave do cérebro, o teste dela e a lista guardada, como a tela de Cérebros grava. */
+/** Brain key, its test, and cached list as saved by the Brains page. */
 async function withBrain(org: string, brain: string, options: { key?: boolean; check?: string; models?: boolean } = {}): Promise<string> {
   const cipher = encryptSecret(KEY, SECRET_KEY);
   await withOrg(panel.app, org, async (q) => {
@@ -49,7 +49,7 @@ const status = (cookie: string, id: string) => call(analysisStatus, { cookie, pa
 const brain = (id: string, model: string) => ({ kind: "brain", brain: id, model });
 
 describe("GET /agents/{id}/analysis-status", () => {
-  it("a escolha de cada tipo, e o rótulo só com o cérebro", async () => {
+  it("Returns each choice type and provides a label only for brain choices", async () => {
     const { org, operator } = await setup("status escolha");
     await withBrain(org, "anthropic");
     const cases: Array<[unknown, object]> = [
@@ -65,7 +65,7 @@ describe("GET /agents/{id}/analysis-status", () => {
     }
   });
 
-  it("um caso por aviso: chave recusada, chave apagada, modelo fora da lista, modelo sem preço", async () => {
+  it("Reports each warning: rejected key, deleted key, model outside the list, and model without a price", async () => {
     const { org, operator } = await setup("status avisos");
     await withBrain(org, "anthropic", { check: "invalid_key" });
     await withBrain(org, "openai", { key: false });
@@ -76,24 +76,25 @@ describe("GET /agents/{id}/analysis-status", () => {
     expect(await problems(brain("openai", "com-preco"))).toEqual(["key_gone"]);
     expect(await problems(brain("gemini", "claude-velho"))).toEqual(["model_gone"]);
     expect(await problems(brain("gemini", "claude-sem-preco"))).toEqual(["unmeasured"]);
-    // O cérebro que não é mais descoberto: sem chave aceita, com o id no lugar do rótulo.
+    // A brain that is no longer discovered has no accepted key and shows its ID as the label.
     const gone = (await status(operator.cookie, await newAgent(org, brain("sumiu", "m")))).data;
     expect(gone).toEqual({ choice: "brain", brainLabel: "sumiu", model: "m", problems: ["key_gone"] });
   });
 
-  it("chave recusada e modelo fora da lista: só a chave, como a tela de quem configura mostra", async () => {
+  it("A rejected key takes precedence over a model outside the list, as in the settings UI", async () => {
     const { org, operator } = await setup("status combinado");
     await withBrain(org, "anthropic", { check: "invalid_key" });
     const result = await status(operator.cookie, await newAgent(org, brain("anthropic", "claude-velho")));
     expect(result.data).toEqual({ choice: "brain", brainLabel: "Anthropic", model: "claude-velho", problems: ["key_gone"] });
   });
 
-  it("o operador, o dono e a sessão de suporte leem; nada da chave, do teste cru nem da lista sai", async () => {
+  it("Operators, owners, and support sessions can read the status without seeing the key, raw test, or list", async () => {
     const { org, owner, operator } = await setup("status papeis");
     const cipher = await withBrain(org, "anthropic", { check: "invalid_key" });
     const agent = await newAgent(org, brain("anthropic", "claude-sem-preco"));
 
-    // A sessão de suporte da instalação entra como em produção: a conta que administra, de outra organização.
+    // Open installation support as production does using the installation admin account from another
+    // organization.
     const home = await createOrganization(panel.app, "status casa");
     const supporter = await createUser(panel.app, home, "owner");
     const account = (await withSystem(panel.app, (q) => q.one<{ id: string }>("select account_id as id from users where id = $1", [supporter.id])))?.id ?? "";
@@ -114,7 +115,7 @@ describe("GET /agents/{id}/analysis-status", () => {
     }
   });
 
-  it("agente de outra organização ou inexistente é 404", async () => {
+  it("An agent outside the organization or unknown returns 404", async () => {
     const { org, operator } = await setup("status isolamento");
     const other = await createOrganization(panel.app, "status outra");
     await withBrain(other, "anthropic");
@@ -127,10 +128,11 @@ describe("GET /agents/{id}/analysis-status", () => {
     }
   });
 
-  it("os avisos só leem as configurações da própria organização", async () => {
+  it("Warnings use only the current organization's settings", async () => {
     const { org, operator } = await setup("status settings meus");
     const other = await createOrganization(panel.app, "status settings outra");
-    // A outra tem a chave aceita e a lista; a minha não tem chave do anthropic e tem a do openai sem lista.
+    // The other organization has an accepted key and list. This one has no Anthropic key and an OpenAI key
+    // without a list.
     await withBrain(other, "anthropic");
     await withBrain(other, "openai");
     await withBrain(org, "openai", { models: false });
@@ -140,7 +142,7 @@ describe("GET /agents/{id}/analysis-status", () => {
     expect(await problems(brain("openai", "com-preco"))).toEqual(["model_gone"]);
   });
 
-  it("organização suspensa: 409, como a leitura do próprio agente (só as rotas da conta passam)", async () => {
+  it("A suspended organization gets 409, as when reading the agent itself. Only account routes remain accessible", async () => {
     const { org, operator } = await setup("status suspensa");
     const agent = await newAgent(org, { kind: "engine" });
     await withSystem(panel.app, (q) => q.exec("update organizations set suspended_at = $2 where id = $1", [org, NOW]));

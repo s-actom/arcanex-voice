@@ -2,7 +2,7 @@ import { revokeInstallationAdmin } from "@deskvoice/core";
 import { ApiError, notFound } from "../../../../../../server/context";
 import { handleInstallation } from "../../handle";
 
-/** Tira uma conta da lista. A última pessoa nunca sai. */
+/** Remove an account from the list. The last person cannot be removed. */
 export const DELETE = handleInstallation({ support: false }, async ({ params, accountId, deps }) => {
   const result = await revokeInstallationAdmin(deps.db, accountId, params.id ?? "", deps.clock.now());
   if (result.ok) return null;

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { echoesTranscriptionPrompt, transcriptionPromptOf, transcriptWords } from "./vocabulary";
 
-/** Um vocabulário longo, de 40 termos, com os do agente da ligação do relato (multipalavra, acento, "Dra."). */
+/** A 40-term vocabulary from the reported call’s agent, including multiword terms, accents, and "Dra.". */
 const VOCABULARY = [
   "Helena",
   "Clínica Aurélia",
@@ -45,17 +45,17 @@ const VOCABULARY = [
   "Aurélia Club",
 ];
 
-describe("o prompt da transcrição da OpenAI", () => {
-  it("é o texto de antes, byte a byte", () => {
+describe("OpenAI transcription prompt", () => {
+  it("keeps the existing text byte for byte", () => {
     expect(transcriptionPromptOf(["Dra. Lívia", "Clínica Sorriso"])).toBe("Names and terms that may appear: Dra. Lívia, Clínica Sorriso.");
   });
 
-  it.each([["ausente", undefined], ["vazio", []]])("vocabulário %s: sem prompt", (_, vocabulary) => {
+  it.each([["ausente", undefined], ["vazio", []]])("vocabulary %s omits the prompt", (_, vocabulary) => {
     expect(transcriptionPromptOf(vocabulary)).toBeUndefined();
   });
 });
 
-describe("o eco do prompt na transcrição (DESA-588)", () => {
+describe("prompt echo in transcription (DESA-588)", () => {
   const list = (terms: readonly string[]) => terms.join(", ");
 
   it.each([
@@ -70,7 +70,7 @@ describe("o eco do prompt na transcrição (DESA-588)", () => {
     ["vocabulário de 1 termo, ecoado com o começo do prompt", "Names and terms that may appear: Botox.", ["Botox"]],
     ["um eco curto, sem o começo do prompt, com 3 termos na ordem e 1 palavra de sobra (a sobra mínima é 1)", "Helena, Clínica Aurélia, botox, né", VOCABULARY],
     ["um termo que é começo de outro: casa o mais longo", "Helena, Aurélia Club, botox, Clínica Jardins", ["Helena", "Aurélia", "Aurélia Club", "botox", "Clínica", "Clínica Jardins"]],
-  ])("é eco: %s", (_, text, vocabulary) => {
+  ])("detects echo: %s", (_, text, vocabulary) => {
     expect(echoesTranscriptionPrompt(text, vocabulary)).toBe(true);
   });
 
@@ -88,11 +88,11 @@ describe("o eco do prompt na transcrição (DESA-588)", () => {
     ["texto sem palavras", " ... ?! ", VOCABULARY],
     ["só o começo do prompt", "Names and terms that may appear.", VOCABULARY],
     ["termo dentro de outra palavra (\"botoxina\" não casa \"botox\")", "Names and terms that may appear: botoxina.", ["botox"]],
-  ])("não é eco: %s", (_, text, vocabulary) => {
+  ])("is not an echo: %s", (_, text, vocabulary) => {
     expect(echoesTranscriptionPrompt(text, vocabulary)).toBe(false);
   });
 
-  it("as palavras: sem acento, minúsculas, e o que não é letra nem dígito separa", () => {
+  it("lowercases words, removes accents, and splits on anything other than a letter or digit", () => {
     expect(transcriptWords("  Dra. Lívia, laser CO2 — Ácido!  ")).toEqual(["dra", "livia", "laser", "co2", "acido"]);
     expect(transcriptWords(" ... ")).toEqual([]);
   });

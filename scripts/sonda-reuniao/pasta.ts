@@ -1,12 +1,11 @@
-// A pasta de saída guarda a voz e a imagem de quem estava na reunião. Ela é só de quem roda a
-// sonda: criada agora (nunca uma que já existia, que outra conta poderia ter preparado), com 0700,
-// e cada arquivo com 0600, criado do zero. A máscara do processo não afrouxa nada disso, porque o
-// modo é conferido e acertado depois de criar.
+// The output directory holds participants’ audio and video. Create it from scratch with mode 0700,
+// then create each file with mode 0600. Recheck and set the modes after creation so the process
+// umask cannot relax them. An existing directory could have been prepared by another account.
 import { chmodSync, lstatSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-/** Cria a pasta da rodada. Sem caminho, uma pasta nova e de nome aleatório no TMPDIR. */
+/** Create the run directory. Without a path, create a randomly named directory under TMPDIR. */
 export function createOutDir(requested?: string): string {
   let dir: string;
   if (requested) {
@@ -28,7 +27,7 @@ export function createOutDir(requested?: string): string {
   return dir;
 }
 
-/** Grava um arquivo novo (falha se já existir), legível só por quem roda. */
+/** Create a file readable only by the current user. Fail if it already exists. */
 export function writePrivate(file: string, data: string | Uint8Array): void {
   writeFileSync(file, data, { mode: 0o600, flag: "wx" });
   chmodSync(file, 0o600);

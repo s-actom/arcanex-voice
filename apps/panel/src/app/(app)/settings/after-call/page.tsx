@@ -16,7 +16,7 @@ import type { Setting } from "../../../../ui/types";
 import { matchModels } from "../brains/search";
 import { put } from "../setting-api";
 
-/** Classificar o desfecho de cada ligação: desligado de fábrica, porque cada uma é uma chamada paga ao provedor. */
+/** Call outcome classification defaults to off because it makes a paid provider request per call. */
 function OutcomeSetting({ t }: { t: SettingsDictionary }) {
   const canConfigure = useCanConfigure();
   const setting = useApi<Setting<boolean>>("/settings/calls.outcome_enabled");
@@ -46,7 +46,7 @@ interface BrainChoice {
   model: string;
 }
 
-/** O que a tela de Cérebros sabe de cada um: aqui só valem os que têm chave aceita. */
+/** The Brains page supplies key status. Only brains with accepted keys qualify here. */
 interface BrainOption {
   id: string;
   label: string;
@@ -61,8 +61,8 @@ interface BrainModelOption {
 }
 
 /**
- * Os agentes com escolha própria de quem lê a ligação (`analysisBrain` não nulo): para eles, o padrão
- * da organização não vale. Nenhum, nada aparece.
+ * Agents with their own call analysis choice (non-null `analysisBrain`) bypass the organization default.
+ * Hide the list when there are none.
  */
 function OwnChoices({ t }: { t: SettingsDictionary }) {
   const locale = useLocale();
@@ -88,18 +88,17 @@ function OwnChoices({ t }: { t: SettingsDictionary }) {
 }
 
 /**
- * Quem lê a ligação (desfecho e análise): o motor do agente, que é o de antes, ou um cérebro e um
- * modelo da lista guardada dele. Só cérebros com chave aceita aparecem. Modelo sem preço mostra o
- * aviso fixo antes de salvar, e o aviso continua depois de salvo; a tela só manda
- * `acceptUnmeasured` para o modelo cujo aviso está na tela.
+ * Call outcome and analysis can use the agent's own engine or a brain and model from its cached list. Show
+ * only brains with accepted keys. An unpriced model shows a persistent warning before and after saving. Send
+ * `acceptUnmeasured` only for the model whose warning is visible.
  */
 function AnalysisBrain({ t }: { t: SettingsDictionary }) {
   const canConfigure = useCanConfigure();
   const setting = useApi<Setting<BrainChoice>>("/settings/calls.analysis_brain");
-  // A lista de cérebros é de quem configura (dono e admin); quem só lê vê a escolha em texto.
+  // Owners and administrators can open the brain list. Read-only users see the selected choice as text.
   const brains = useApi<BrainOption[]>(canConfigure ? "/brains" : null);
   const saved = setting.data?.value ?? null;
-  // `undefined`: ainda o que está salvo. A troca de cérebro limpa o modelo e a busca.
+  // `undefined` refers to the current saved choice. Changing the brain clears the model and search query.
   const [picked, setPicked] = useState<{ brain: string; model: string } | undefined>(undefined);
   const [query, setQuery] = useState("");
   const brain = picked?.brain ?? saved?.brain ?? "";
@@ -114,8 +113,8 @@ function AnalysisBrain({ t }: { t: SettingsDictionary }) {
   const model = list.find((item) => item.id === modelId);
   const unmeasured = model !== undefined && model.price === undefined;
   const shown = matchModels(list, query);
-  // O cérebro salvo sem chave aceita, ou o modelo salvo que sumiu da lista: a rotina não lê a
-  // ligação (nem cai no motor), e a tela diz isso a quem pode trocar.
+  // If the saved brain loses its accepted key or model, the routine skips call analysis without falling back
+  // to the engine. Explain this to users who can change the choice.
   const keyGone = saved !== null && brains.data !== undefined && !accepted.some((option) => option.id === saved.brain);
   const modelGone = saved !== null && !keyGone && models.data !== undefined && brain === saved.brain && !list.some((item) => item.id === saved.model);
   const dirty = picked !== undefined && (picked.brain !== (saved?.brain ?? "") || picked.model !== (saved?.model ?? ""));
@@ -159,7 +158,7 @@ function AnalysisBrain({ t }: { t: SettingsDictionary }) {
               {option.label}
             </option>
           ))}
-          {/* O salvo que perdeu a chave continua visível como escolhido, para o aviso abaixo fazer sentido. */}
+          {/* Keep the saved brain selected after it loses its key so the warning has context. */}
           {keyGone && saved ? <option value={saved.brain}>{labelOf(saved.brain)}</option> : null}
         </Select>
       </Field>
@@ -174,7 +173,7 @@ function AnalysisBrain({ t }: { t: SettingsDictionary }) {
             {models.data && shown.length === 0 ? <p className="text-sm text-muted">{t.brainSearchEmpty}</p> : null}
             <Select required aria-label={t.brainModel} value={model ? modelId : ""} onChange={(event) => setPicked({ brain, model: event.target.value })} disabled={!models.data}>
               <option value="" />
-              {/* O escolhido fica na lista mesmo fora da busca, para o campo não mudar sozinho. */}
+              {/* Keep the selection in the list even when the search filters it out, so the field stays stable. */}
               {(model && !shown.includes(model) ? [model, ...shown] : shown).map((item) => (
                 <option key={item.id} value={item.id}>
                   {item.label === item.id ? item.id : `${item.label} (${item.id})`}
@@ -186,7 +185,7 @@ function AnalysisBrain({ t }: { t: SettingsDictionary }) {
         </div>
       ) : null}
       {modelGone && saved ? <Notice tone="fail">{fill(t.brainModelGone, { model: saved.model })}</Notice> : null}
-      {/* Aviso fixo: aparece ao escolher o modelo sem preço, antes de salvar, e continua depois de salvo. */}
+      {/* Show the warning when an unpriced model is selected, before and after saving. */}
       {brain && unmeasured ? <Notice tone="warn">{t.brainUnmeasured}</Notice> : null}
       <div className="flex flex-wrap items-center gap-2">
         <Button type="submit" variant="secondary" busy={save.busy} disabled={!dirty || (brain !== "" && !model)}>
@@ -199,8 +198,8 @@ function AnalysisBrain({ t }: { t: SettingsDictionary }) {
 }
 
 /**
- * Analisar cada ligação no fim: desligado de fábrica. A análise inclui o desfecho e sai na mesma
- * chamada paga ao provedor; quem pode ligar é o dono ou um admin (`useCanConfigure`).
+ * Post-call analysis defaults to off. It includes the outcome in the same paid provider request. Owners and
+ * administrators can enable it (`useCanConfigure`).
  */
 function AnalysisSetting({ t }: { t: SettingsDictionary }) {
   const canConfigure = useCanConfigure();
@@ -227,13 +226,14 @@ function AnalysisSetting({ t }: { t: SettingsDictionary }) {
   );
 }
 
-/** Transcrever a gravação de uma chamada sem texto: desligado de fábrica, porque o áudio vai ao provedor e é pago. */
+/** Recording transcription for calls without text defaults to off because it sends audio to a provider and incurs a charge. */
 function TranscriptionSetting({ t }: { t: SettingsDictionary }) {
   const canConfigure = useCanConfigure();
   const setting = useApi<Setting<boolean>>("/settings/calls.transcription_enabled");
   const save = useAction();
   const enabled = setting.data?.value === true;
-  // A automática só age com a transcrição ligada, que é a licença do áudio sair para o provedor.
+  // Automatic transcription requires the transcription option. That option is the operator's permission to
+  // send audio to the provider.
   const auto = useApi<Setting<boolean>>("/settings/calls.auto_transcription_enabled");
   const saveAuto = useAction();
   const autoEnabled = enabled && auto.data?.value === true;
@@ -268,8 +268,8 @@ function TranscriptionSetting({ t }: { t: SettingsDictionary }) {
 }
 
 /**
- * Durante e depois da ligação (parte 5 do desenho da central): os opcionais com custo, que saíram da
- * tela de IA. Os componentes vieram de lá sem mudar: as mesmas chaves e as mesmas rotas de API.
+ * During and after the call (settings hub design, part 5) contains the optional paid features moved from IA.
+ * The components keep the same keys and API routes.
  */
 export default function AfterCallSettings() {
   const t = useDict(ptBR, en, es);

@@ -4,7 +4,7 @@ import anthropic from "../../packages/voice-engine/src/brains/anthropic";
 import gemini from "../../packages/voice-engine/src/brains/gemini";
 import openai from "../../packages/voice-engine/src/brains/openai";
 
-// Inventada: o teste procura por ela onde não pode aparecer.
+// Invented value used to verify it never appears in output.
 const CHAVE = "openai-chave-falsa-7777gggg";
 
 const medida = (primeiroTextoMs: number | null, estimado = true): MedidaDoCerebro => ({
@@ -13,13 +13,13 @@ const medida = (primeiroTextoMs: number | null, estimado = true): MedidaDoCerebr
   estimado,
 });
 
-/** Relógio que anda só quando o teste manda. */
+/** The clock moves only when the test advances it. */
 const relogioFalso = () => {
   let t = 1_000;
   return { agora: () => t, andar: (ms: number) => (t += ms) };
 };
 
-/** `fetch` falso: um pedaço de texto no SSE e o servidor fica aberto, como o provedor antes do cancel. */
+/** The stub `fetch` sends one SSE text chunk and keeps the connection open until cancellation. */
 function fetchQueFala(antes: () => void) {
   const pedidos: string[] = [];
   const fetch = (async (url: string, init: RequestInit) => {
@@ -36,18 +36,18 @@ function fetchQueFala(antes: () => void) {
   return { fetch, pedidos };
 }
 
-describe("bancada do cérebro: request to first text", () => {
-  it("tem 30 pedidos curtos e sintéticos", () => {
+describe("brain benchmark: request to first text", () => {
+  it("uses 30 short synthetic requests", () => {
     expect(PEDIDOS).toHaveLength(30);
     for (const pedido of PEDIDOS) expect(pedido.length).toBeLessThanOrEqual(60);
   });
 
-  it("resume p50/p95 só com os pedidos que tiveram texto, e soma o consumo", () => {
+  it("calculates p50 and p95 from requests with text and sums usage", () => {
     const r = resumir([medida(100), medida(200), medida(300), medida(null), { ...medida(400, false), erro: "x" }]);
     expect(r).toMatchObject({ pedidos: 5, comTexto: 4, primeiroTextoP50Ms: 200, primeiroTextoP95Ms: 400, tokensDeEntrada: 400, tokensDeSaida: 20, consumosEstimados: 3, erros: ["x"] });
   });
 
-  it("mede do chat ao primeiro texto, cancela e fica com o consumo estimado", async () => {
+  it("times chat to first text, cancels, and retains estimated usage", async () => {
     const relogio = relogioFalso();
     const { fetch, pedidos } = fetchQueFala(() => relogio.andar(420));
     const m = await medirUm(openai, CHAVE, "gpt-4.1-mini", "Oi", { relogio, fetch });
@@ -57,7 +57,7 @@ describe("bancada do cérebro: request to first text", () => {
     expect(m.usage?.inputTokens).toBeGreaterThan(0);
   });
 
-  it("mede a Anthropic no formato dela: o primeiro text_delta para o relógio", async () => {
+  it("uses Anthropic’s native format and stops timing on the first text_delta", async () => {
     const relogio = relogioFalso();
     const pedidos: string[] = [];
     const fetch = (async (url: string, init: RequestInit) => {
@@ -83,7 +83,7 @@ describe("bancada do cérebro: request to first text", () => {
     expect(m.usage?.inputTokens).toBeGreaterThan(0);
   });
 
-  it("mede o Gemini no formato dele: o primeiro pedaço com texto para o relógio, e a chave fica no cabeçalho", async () => {
+  it("uses Gemini’s native format, times the first text chunk, and keeps the key in the header", async () => {
     const relogio = relogioFalso();
     const pedidos: string[] = [];
     const cabecalhos: Record<string, string>[] = [];
@@ -112,12 +112,12 @@ describe("bancada do cérebro: request to first text", () => {
     expect(m.usage?.inputTokens).toBeGreaterThan(0);
   });
 
-  it("sem a chave do Gemini, a linha dele diz não medido", async () => {
+  it("reports Gemini as unmeasured when its key is missing", async () => {
     const texto = await rodar({});
     expect(texto).toContain("- gemini (gemini-2.5-flash-lite): not measured (API key missing: BANCADA_GEMINI_API_KEY)");
   });
 
-  it("sem chave nenhuma, diz não medido em cada cérebro e não chama nada", async () => {
+  it("without keys, reports every brain as unmeasured and makes no requests", async () => {
     const texto = await rodar({});
     expect(texto).toContain("- openai (gpt-4.1-mini): not measured (API key missing: BANCADA_OPENAI_API_KEY)");
     expect(texto).toContain("not measured (API key missing: BANCADA_OPENROUTER_API_KEY)");

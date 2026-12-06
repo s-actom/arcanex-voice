@@ -86,8 +86,8 @@ from `fences/env-allowlist.ts`, invalid or published migrations, manual changes 
 Run the checks CI runs and read the summary.
 
 ```bash
-pnpm verify                        # lint, tipos, cercas, testes de unidade
-pnpm test:db    # se tocou em banco (pede Docker; sobe e remove sozinho um Postgres descartável)
+pnpm verify                        # lint, type checks, repository checks, and unit tests
+pnpm test:db    # for database changes (requires Docker and starts and removes a disposable Postgres instance)
 ```
 
 Without Docker, or to rerun against an existing test database, see the

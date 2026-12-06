@@ -10,17 +10,15 @@ import openrouter from "./brains/openrouter";
 import { PIPELINE_BRAIN_MAX_TOKENS } from "./engines/pipeline";
 
 /**
- * O teto de saída do pedido ao cérebro (desenho do pipeline, seção 3.3, fatia 3b-2): cada cérebro manda
- * `BrainChatRequest.maxTokens` no campo do provedor, só no `chat`. O `completeJson` (a análise e o
- * desfecho) manda o mesmo corpo de antes. O cérebro fala com um servidor falso local: o `fetch` troca
- * só a origem do endereço, e o servidor guarda o corpo que chegou.
- *
- * **Não medido:** os nomes dos campos num provedor real (sem chave e sem custo).
+ * Verify the brain output limit from pipeline design section 3.3, slice 3b-2. Each brain maps
+ * `BrainChatRequest.maxTokens` to its provider field only in `chat`; `completeJson` retains the earlier
+ * body. The local stub captures requests after `fetch` replaces only the origin. There are no live provider
+ * field checks, keys, or charges in this test.
  */
 
-// Inventada: não tem a forma de uma chave real.
+// Invented value that does not resemble a real key.
 const KEY = "chave-inventada-do-teste-teto";
-/** Um número que nenhum cérebro tem fixo: prova que o valor vem do pedido. */
+/** Use a value no brain hardcodes to prove the cap comes from the request. */
 const MAX = 321;
 
 interface Seen {
@@ -33,7 +31,7 @@ afterEach(async () => {
   await Promise.all(stops.splice(0).map((stop) => stop()));
 });
 
-/** O servidor falso: responde 500 a tudo (o corpo do pedido é o que importa aqui) e guarda o que chegou. */
+/** The stub returns 500 for every request and records the relevant request body. */
 async function fakeProvider(): Promise<{ fetch: typeof fetch; seen: Seen[] }> {
   const seen: Seen[] = [];
   const server = createServer((req, res) => {
@@ -64,7 +62,7 @@ const chatRequest = (model: string): BrainChatRequest => ({
   maxTokens: MAX,
 });
 
-/** Um pedido de `chat` até o fim (o servidor falso recusa), e o corpo que chegou. */
+/** Run `chat` to completion against a rejecting stub and return the captured request body. */
 async function chatBody(brain: Brain, model: string): Promise<Record<string, unknown>> {
   const { fetch, seen } = await fakeProvider();
   const chat = brain.chat?.(KEY, chatRequest(model), { fetch });
@@ -91,12 +89,12 @@ async function completeJsonBody(brain: Brain, model: string): Promise<Seen> {
   return seen[0] ?? { path: "", body: {} };
 }
 
-describe("o teto de saída no `chat` de cada cérebro (3b-2)", () => {
-  it("o motor pipeline pede 4 096 tokens de saída", () => {
+describe("each brain’s `chat` output token cap (3b-2)", () => {
+  it("pipeline requests 4,096 output tokens", () => {
     expect(PIPELINE_BRAIN_MAX_TOKENS).toBe(4096);
   });
 
-  it("OpenAI: `max_completion_tokens`, e não o `max_tokens` obsoleto", async () => {
+  it("OpenAI uses `max_completion_tokens` instead of obsolete `max_tokens`", async () => {
     const body = await chatBody(openai, "gpt-5-nano");
     expect(body.max_completion_tokens).toBe(MAX);
     expect(body).not.toHaveProperty("max_tokens");
@@ -114,7 +112,7 @@ describe("o teto de saída no `chat` de cada cérebro (3b-2)", () => {
     expect(body).not.toHaveProperty("max_completion_tokens");
   });
 
-  it("Anthropic: `max_tokens` do pedido, no lugar dos 16 000 fixos", async () => {
+  it("Anthropic uses request `max_tokens` instead of a fixed 16,000", async () => {
     const body = await chatBody(anthropic, "claude-haiku-4-5-20251001");
     expect(body.max_tokens).toBe(MAX);
   });
@@ -125,7 +123,7 @@ describe("o teto de saída no `chat` de cada cérebro (3b-2)", () => {
   });
 });
 
-describe("o `completeJson` (análise e desfecho) manda o mesmo corpo de antes, sem o teto do `chat`", () => {
+describe("`completeJson` for analysis and outcome still sends the original body without the `chat` cap", () => {
   const openaiShape = (model: string) => ({
     model,
     messages: [{ role: "user", content: "Leia a ligação." }],
@@ -148,7 +146,7 @@ describe("o `completeJson` (análise e desfecho) manda o mesmo corpo de antes, s
     });
   });
 
-  it("Anthropic: continua com os 16 000", async () => {
+  it("Anthropic retains 16,000", async () => {
     expect((await completeJsonBody(anthropic, "claude-opus-5-5")).body).toEqual({
       model: "claude-opus-5-5",
       max_tokens: 16_000,
@@ -157,7 +155,7 @@ describe("o `completeJson` (análise e desfecho) manda o mesmo corpo de antes, s
     });
   });
 
-  it("Gemini: sem `maxOutputTokens`", async () => {
+  it("Gemini omits `maxOutputTokens`", async () => {
     const seen = await completeJsonBody(gemini, "gemini-3.5-flash-lite");
     expect(seen.path).toContain("gemini-3.5-flash-lite:generateContent");
     expect(seen.body).toEqual({

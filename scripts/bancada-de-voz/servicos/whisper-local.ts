@@ -1,17 +1,19 @@
 /**
- * Candidato aberto, na VPS: família Whisper em CPU, pelo faster-whisper (CTranslate2), sem chave e
- * sem mandar áudio para fora. Fluxo montado sobre um modelo que não é de fluxo: ver
- * `whisper_local.py`, que roda num venv à parte, fora do repositório e do produto.
+ * Run an open Whisper model on the VPS CPU via faster-whisper (CTranslate2), without a key or any
+ * audio leaving the VPS. `whisper_local.py` implements streaming buffering and runs in a separate
+ * virtual environment outside the repository and product.
  *
- * Fontes, conferidas em 14/11/2026:
- *   - https://github.com/SYSTRAN/faster-whisper  (licença MIT; `WhisperModel`, `initial_prompt`, VAD Silero embutido)
- *   - https://huggingface.co/Systran/faster-whisper-small  (pesos convertidos do openai/whisper-small, licença MIT)
- * Ambiente:
- *   BANCADA_PYTHON            python do venv com `faster-whisper`
- *   BANCADA_WHISPER_MODELO    tamanho do modelo (padrão `small`; `medium` mede o mais lento)
- *   BANCADA_WHISPER_FEIXE     feixe do texto final (padrão 5; o parcial usa 1)
- * Vocabulário: vai no `initial_prompt` ("Nomes e termos: ...").
- * Custo: sem preço por minuto. O custo é CPU da VPS, e a bancada não o converte em dinheiro.
+ * Sources checked November 14, 2026:
+ * - https://github.com/SYSTRAN/faster-whisper (MIT, `WhisperModel`, `initial_prompt`, built-in Silero VAD)
+ * - https://huggingface.co/Systran/faster-whisper-small (MIT, converted openai/whisper-small weights)
+ *
+ * Configure the local worker with:
+ *   BANCADA_PYTHON            Python from a virtual environment with `faster-whisper`
+ *   BANCADA_WHISPER_MODELO    model size (`small` by default, `medium` to test the slower model)
+ *   BANCADA_WHISPER_FEIXE     beam size for final text (default 5, partial beam size is 1)
+ *
+ * Vocabulary goes in `initial_prompt` as "Nomes e termos: ...". The benchmark reports VPS CPU use
+ * without converting it to a monetary rate.
  */
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { createInterface } from "node:readline";
@@ -35,7 +37,8 @@ const servico: ServicoMedido = {
     return `faster-whisper ${process.env.BANCADA_WHISPER_MODELO ?? "small"} int8, final beam size ${process.env.BANCADA_WHISPER_FEIXE ?? "5"}`;
   },
   preco: { usdPorMinuto: 0, fonte: "VPS CPU only", conferidoEm: "2026-11-14" },
-  // Whisper só ouve 16 kHz: a linha estreita chega subida de 8 para 16 kHz, com a banda do telefone.
+  // Whisper accepts 16 kHz only. Upsample the 8 kHz narrowband signal to 16 kHz while preserving
+  // the original telephone bandwidth.
   entrega: () => ({ taxaHz: 16000, mulaw: false }),
   indisponivel: () => (process.env.BANCADA_PYTHON ? null : "BANCADA_PYTHON is unset. Set it to the Python interpreter with faster-whisper."),
 

@@ -9,23 +9,23 @@ import { signIn, unique } from "./session";
 
 const org = installation.organizations;
 
-// Critério 1 da seção 4 do desenho do R8 (fatia 3): quem administra a instalação cria duas
-// organizações e convida a mesma pessoa para as duas. Ela aceita o segundo convite com a senha que
-// já tem, troca entre as duas pelo seletor, sem sair, e em cada uma vê só o que é dela.
-//
-// ATENÇÃO À ORDEM: criar organização fixa a lista de quem administra a instalação para sempre, e
-// `installation-area.spec.ts` conta com a lista implícita. Os testes de tela rodam em série, na ordem
-// dos nomes dos arquivos, e este nome vem depois de todos os outros. Um arquivo novo que dependa da
-// lista implícita precisa vir antes deste na ordem alfabética.
+// Criterion 1 in section 4 of the R8 design (slice 3). The installation admin creates two organizations and
+// invites the same person to both. The person accepts the second invitation with their existing password,
+// switches between the organizations without signing out, and sees only each organization's records while in
+// it.
+// Pay attention to file order. Creating an organization permanently makes the installation admin list
+// explicit. `installation-area.spec.ts` requires an implicit list. Browser tests run serially by file name
+// and this file comes after all the others. Any new file requiring the implicit list must sort before it.
 
-/** O caminho do link do convite: a página abre pelo endereço do teste, qualquer que seja o do link. */
+/** Use the invitation link's path on the test base URL regardless of the address in the link. */
 const pathOf = (link: string): string => new URL(link).pathname;
 
 async function createOrganization(page: Page, name: string): Promise<void> {
   const form = page.locator("form").filter({ has: page.getByRole("button", { name: org.create, exact: true }) });
   await form.getByLabel(org.nameLabel, { exact: true }).fill(name);
   await form.getByRole("button", { name: org.create, exact: true }).click();
-  // Se a lista de quem administra ainda é implícita, a tela mostra quem muda e pede a confirmação.
+  // When the admin list is still implicit, the panel explains who will be affected and asks for
+  // confirmation.
   const confirm = page.getByRole("button", { name: org.confirm, exact: true });
   const created = page.getByText(fill(org.createdTitle, { name }), { exact: true });
   await expect(confirm.or(created)).toBeVisible();
@@ -44,7 +44,7 @@ async function firstOwnerLink(page: Page, organization: string, email: string): 
   return link;
 }
 
-/** Espera a lista de organizações da sessão chegar à tela: só depois dela a ausência do seletor vale. */
+/** Wait for the session organization list before asserting the selector is absent. */
 const organizationsListed = (page: Page) => page.waitForResponse((response) => response.url().endsWith("/api/v1/auth/organizations") && response.ok());
 
 test("accepts a second organization invite with the existing password and keeps data scoped after switching", async ({ page }) => {
@@ -55,7 +55,7 @@ test("accepts a second organization invite with the existing password and keeps 
   const password = `senha de teste ${id}`;
   const onlyInSecond = `so-em-b-${id}@example.test`;
 
-  // Quem administra a instalação cria as duas e gera os dois convites para o mesmo e-mail.
+  // The installation admin creates two organizations and invites the same email to both.
   await signIn(page);
   await page.goto("/installation");
   await createOrganization(page, first);
@@ -64,10 +64,11 @@ test("accepts a second organization invite with the existing password and keeps 
   const secondLink = await firstOwnerLink(page, second, email);
   await page.context().clearCookies();
 
-  // O primeiro convite cria a conta, com a senha nova. Com um vínculo só, não há seletor.
+  // The first invitation creates the account with a new password. With only one membership there is no
+  // selector.
   await page.goto(pathOf(firstLink));
   await expect(page.getByRole("heading", { level: 1, name: invite.title })).toBeVisible();
-  // O nome acessível do campo com dica inclui a dica, por isso o nome inteiro.
+  // The field's accessible name includes the hint, so match the full name.
   await page.getByRole("textbox", { name: `${invite.password} ${invite.passwordHint}`, exact: true }).fill(password);
   await page.getByLabel(invite.repeat, { exact: true }).fill(password);
   let listed = organizationsListed(page);
@@ -76,7 +77,7 @@ test("accepts a second organization invite with the existing password and keeps 
   await listed;
   await expect(page.getByRole("combobox", { name: common.shell.organization })).toHaveCount(0);
 
-  // O segundo convite mostra a mesma página: a pessoa digita duas vezes a senha que a conta já tem.
+  // The second invitation uses the same page. Enter the account's existing password twice.
   await page.goto(pathOf(secondLink));
   await expect(page.getByText(fill(invite.lead, { organization: second }), { exact: true })).toBeVisible();
   await page.getByRole("textbox", { name: `${invite.password} ${invite.passwordHint}`, exact: true }).fill(password);
@@ -86,7 +87,8 @@ test("accepts a second organization invite with the existing password and keeps 
   await expect(page).toHaveURL(/\/calls$/);
   await listed;
 
-  // A sessão nasceu na segunda. Lá, a pessoa deixa uma marca que só a segunda tem: um convite pendente.
+  // The session starts in the second organization. Create a pending invitation visible only there as a
+  // marker.
   const selector = page.getByRole("combobox", { name: common.shell.organization });
   await expect(selector.locator("option:checked")).toHaveText(second);
   await expect(selector.locator("option")).toHaveText([first, second]);
@@ -98,7 +100,8 @@ test("accepts a second organization invite with the existing password and keeps 
   await page.getByRole("button", { name: team.done, exact: true }).click();
   await expect(page.getByText(onlyInSecond, { exact: true })).toBeVisible();
 
-  // Troca para a primeira pelo seletor, sem sair: a página recarrega na mesma seção, e a marca da segunda não aparece.
+  // Switch to the first through the selector without signing out. The same section loads without the second
+  // organization's marker.
   await selector.selectOption({ label: first });
   await expect(selector.locator("option:checked")).toHaveText(first);
   await expect(page).toHaveURL(/\/team$/);
@@ -106,13 +109,13 @@ test("accepts a second organization invite with the existing password and keeps 
   await expect(page.getByText(email, { exact: true })).toBeVisible();
   await expect(page.getByText(onlyInSecond, { exact: true })).toHaveCount(0);
 
-  // E volta: a marca da segunda continua lá.
+  // Switch back and confirm the second organization's marker remains.
   await selector.selectOption({ label: second });
   await expect(selector.locator("option:checked")).toHaveText(second);
   await expect(page.getByText(onlyInSecond, { exact: true })).toBeVisible();
 });
 
-/** Os endereços que o navegador pediu como página, na ordem: um laço de redirecionamento aparece aqui. */
+/** Record document navigation URLs in order. A redirect loop would appear here. */
 function navigations(page: Page): string[] {
   const paths: string[] = [];
   page.on("request", (request) => {
@@ -121,10 +124,10 @@ function navigations(page: Page): string[] {
   return paths;
 }
 
-// Central de configuração, parte 8 (R1 do #518): com a lista de quem administra a instalação já
-// explícita (a criação das organizações acima a fixou), o endereço antigo da tela de atualizar decide
-// por administrar a instalação, e não pelo papel. A dona de outra organização volta à central, quem
-// administra vai à área da instalação, e nenhum dos dois cai num laço.
+// Settings hub, part 8 (R1 of #518). With the installation admin list now explicit after creating the
+// organizations, the old update URL checks installation admin rights independently of organization role. The
+// other organization's owner returns to the hub and the installation admin reaches the installation area,
+// without redirect loops.
 test("redirects the legacy system settings page based on installation administration rights", async ({ page }) => {
   const id = unique();
   const organization = `Cliente C ${id}`;
@@ -136,14 +139,14 @@ test("redirects the legacy system settings page based on installation administra
   await createOrganization(page, organization);
   const link = await firstOwnerLink(page, organization, email);
 
-  // Quem administra a instalação: vai à tela de atualizar na área da instalação, num pulo só.
+  // Installation admin reaches the update page in the installation area in one redirect.
   const paths = navigations(page);
   await page.goto("/settings/system");
   await expect(page).toHaveURL(/\/installation\/update$/);
   await expect(page.getByRole("heading", { name: update.title, exact: true })).toBeVisible();
   expect(paths).toEqual(["/settings/system", "/installation/update"]);
 
-  // A dona da organização nova, que não administra a instalação: volta à central, num pulo só.
+  // The new organization's owner is not an installation admin and returns to the hub in one redirect.
   await page.context().clearCookies();
   const accepted = await page.request.post(`/api/v1/invites/${pathOf(link).split("/invite/")[1] ?? ""}/accept`, { data: { name: `Dona C ${id}`, password } });
   expect(accepted.status(), "the new owner could not accept the invite").toBe(200);

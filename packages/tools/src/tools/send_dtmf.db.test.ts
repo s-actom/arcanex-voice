@@ -11,7 +11,7 @@ afterAll(async () => {
 });
 
 describe("send_dtmf", () => {
-  it("aperta as teclas e deixa o rastro na chamada", async () => {
+  it("presses the requested keys and records them on the call", async () => {
     const ctx = await createFixture(app, "dtmf envia");
     const enviados: string[] = [];
     ctx.telephony = { ...ctx.telephony, sendDtmf: async (digits) => void enviados.push(digits) };
@@ -25,7 +25,7 @@ describe("send_dtmf", () => {
     ]);
   });
 
-  it("sem telefonia que aceite tecla, recusa e diz o que fazer em vez de fingir que apertou", async () => {
+  it("without telephony that supports key presses, refuses and gives the next step without claiming success", async () => {
     const ctx = await createFixture(app, "dtmf sem telefonia");
 
     const result = await runTool(sendDtmf, { digits: "2" }, ctx);
@@ -35,7 +35,7 @@ describe("send_dtmf", () => {
     expect((await eventsOf(app, ctx.callId)).filter((event) => event.kind === "dtmf_sent")).toEqual([]);
   });
 
-  it("recusa tecla que não existe no telefone", () => {
+  it("rejects a key that does not exist on a phone", () => {
     expect(sendDtmf.inputSchema.safeParse({ digits: "12x" }).success).toBe(false);
     expect(sendDtmf.inputSchema.safeParse({ digits: "" }).success).toBe(false);
     expect(sendDtmf.inputSchema.safeParse({ digits: "012345678" }).success).toBe(false);

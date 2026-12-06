@@ -7,31 +7,30 @@ import { voiceRequest } from "./voice";
 import { notice, type ConnectionStatus, type Org } from "./whatsapp";
 
 /**
- * Ligação pelo WhatsApp (WaCalls): instalar o serviço, conectar o número por QR Code, escolher o
- * agente que atende, desconectar e remover. Quem atende as ligações é o processo de voz.
+ * Calling over WhatsApp (WaCalls): install the service, pair a number with a QR code, choose the answering
+ * agent, disconnect, and remove. The voice process answers calls.
  *
- * O painel nunca fala com o WaCalls: pede ao processo de voz, que é o único com o token dele
- * (`apps/voice/src/whatsapp-calls.ts`). O navegador recebe só o estado e a imagem do QR Code.
+ * The panel asks the voice process, which alone has the token (`apps/voice/src/whatsapp-calls.ts`), to speak
+ * to WaCalls. The browser receives only status and a QR code image.
  *
- * O resto é o molde do WhatsApp por QR Code (`server/whatsapp.ts`): o painel grava que a
- * organização quer o serviço, o agente do kit o sobe ou remove, e a cada consulta da tela o painel
- * compara o que o WaCalls diz com o último estado gravado; é nessa comparação que "conectou" e
- * "caiu" viram aviso.
+ * The rest follows WhatsApp via QR code (`server/whatsapp.ts`). The panel saves the organization's request
+ * and the kit agent starts or removes the service. On each poll, the panel compares the current WaCalls
+ * status with the saved status to turn "conectou" and "caiu" into notifications.
  */
 export type CallsFailure = "logged_out" | "qr_expired" | "pairing_failed" | "missing";
 
 export interface WhatsAppCallsView extends ServiceView {
-  /** `false`: o processo de voz não tem o token do WaCalls (atualizado por um atualizador antigo, ou desenvolvimento). */
+  /** `false` means voice has no token for WaCalls, for example after an old updater ran or in development. */
   available: boolean;
   status: ConnectionStatus;
   failure: CallsFailure | null;
   phone: string | null;
   connectedAt: Date | null;
-  /** O agente que atende as ligações. Nulo: ninguém atende, e elas seguem tocando no celular. */
+  /** The answering agent. With null, no one answers and the phone keeps ringing. */
   agentId: string | null;
-  /** A imagem do QR Code, pronta para um `<img>`. Só em `qr`. */
+  /** QR code image ready for a `<img>`. Only in `qr`. */
   qr: string | null;
-  /** O número conectado para mensagens (WhatsApp por QR Code), para a tela dizer quando é o mesmo aparelho. */
+  /** Connected messaging number (WhatsApp via QR code), so the panel can identify the same device. */
   messagesPhone: string | null;
 }
 
@@ -49,7 +48,7 @@ export interface CallsStored extends ServiceView {
 
 const ROW = `status, failure, phone_e164 as phone, connected_at as "connectedAt", agent_id as "agentId"`;
 
-/** O nome da sessão no WaCalls; o processo de voz usa o mesmo (`wacallsSessionName`). */
+/** Session name in WaCalls, which the voice process also uses (`wacallsSessionName`). */
 const sessionName = (organizationId: string): string => `deskvoice_${organizationId}`;
 
 const voiceState = z.object({
@@ -86,7 +85,7 @@ const view = (stored: CallsStored, available: boolean, qr: string | null = null)
   messagesPhone: stored.messagesPhone,
 });
 
-/** Pede ao processo de voz. A recusa dele vira a frase que a tela sabe dizer; o detalhe fica na mensagem. */
+/** Ask the voice process. The panel maps its refusal to known wording and the message retains the technical detail. */
 async function ask(deps: ServerDeps, action: "state" | "connect" | "disconnect", organizationId: string): Promise<VoiceState> {
   try {
     return await voiceRequest(deps, "POST", `/whatsapp-calls/${action}`, voiceState, { organizationId });
@@ -98,8 +97,8 @@ async function ask(deps: ServerDeps, action: "state" | "connect" | "disconnect",
 }
 
 /**
- * O QR Code em SVG, como imagem `data:`. Sem cor escrita: os módulos saem na cor padrão do SVG, e o
- * fundo é o do quadro da tela (`bg-qr-surface`), claro nos dois temas.
+ * Render the QR code from SVG as a `data:` image. Use the default SVG module color and the panel frame's
+ * background (`bg-qr-surface`), which is light in both themes.
  */
 export function qrImage(text: string): string {
   const { size, data } = encode(text, { border: 1 });
@@ -114,17 +113,17 @@ function fromVoice(state: VoiceState, before: Row): Pick<Row, "status" | "failur
   if (session.status === "connected") return { status: "connected", failure: null };
   if (session.status === "qr") return { status: "qr", failure: null };
   if (session.status === "starting") return { status: "starting", failure: null };
-  // `logged_out` com o QR na tela é o código que venceu; antes de algum QR, o pareamento que o WhatsApp
-  // encerrou (o cliente recusado, por exemplo); depois de conectar, o aparelho que foi desvinculado.
+  // `logged_out` with QR visible means the code expired. Before any QR, it means WhatsApp ended pairing, for
+  // example when it rejects the client. After connection, it means the device was unlinked.
   if (before.status === "qr") return { status: "failed", failure: "qr_expired" };
   if (before.status === "starting") return { status: "failed", failure: "pairing_failed" };
   return { status: "failed", failure: "logged_out" };
 }
 
-/** Grava o que o WaCalls disse e avisa quando o estado mudou. A linha é travada: duas consultas juntas não geram dois avisos. */
+/** Save the status reported by WaCalls and notify on changes. Lock the row so concurrent polls cannot produce duplicate notices. */
 async function record(q: OrgQuery, now: Date, state: VoiceState): Promise<Row | null> {
   const before = await q.one<Row>(`select ${ROW} from whatsapp_call_sessions for update`);
-  // Desconectado de propósito enquanto esta consulta estava no WaCalls: vale o que a pessoa fez.
+  // If the person disconnected on purpose while polling WaCalls, honor their choice.
   if (!before || before.status === "disconnected") return before;
   const next = fromVoice(state, before);
   if (next.status === before.status) return before;
@@ -158,15 +157,15 @@ async function record(q: OrgQuery, now: Date, state: VoiceState): Promise<Row | 
 }
 
 /**
- * O estado para a tela. Com uma conexão em curso, pergunta ao processo de voz e grava o que mudou.
- * `withQr` é obrigatório: toda chamada decide se a resposta leva o QR Code. `false` é a leitura da
- * saúde, que roda em toda aba aberta a cada minuto, e a da sessão de suporte, que vê o estado do
- * canal mas nunca recebe material de pareamento (`!session.support`).
+ * State for the panel. While connecting, ask the voice process and save changes. `withQr` is required so
+ * each caller decides whether the response includes a QR code. `false` is used by Health on each open tab
+ * every minute and by support sessions, which see status without receiving pairing material
+ * (`!session.support`).
  */
 export async function observeCalls(deps: ServerDeps, org: Org, organizationId: string, options: { withQr: boolean }): Promise<WhatsAppCallsView> {
   const { withQr } = options;
   const stored = await org((q) => readCallsStored(q, deps.clock.now()));
-  // Sem o serviço de pé não há WaCalls, e sem pedido nenhum não existe sessão nele.
+  // If the service is down there is no WaCalls, and if it was never requested it has no session.
   if (stored.service !== "running" || !stored.row) return view(stored, true);
   let state: VoiceState;
   try {
@@ -176,8 +175,8 @@ export async function observeCalls(deps: ServerDeps, org: Org, organizationId: s
     throw error;
   }
   if (stored.row.status === "disconnected") {
-    // O banco diz "desconectado", mas o pareamento mora num volume que sobrevive à remoção do
-    // serviço: reinstalado, o WaCalls pode voltar com o número de antes. Vale o que a pessoa pediu.
+    // The database says "desconectado", but pairing persists in a volume after service removal. Reinstalling
+    // WaCalls may restore the old number. Honor what the person requested.
     if (state.session) await ask(deps, "disconnect", organizationId);
     return view(stored, true);
   }
@@ -186,7 +185,7 @@ export async function observeCalls(deps: ServerDeps, org: Org, organizationId: s
   return view({ ...stored, row }, true, qr);
 }
 
-/** Pede ao WaCalls, pelo processo de voz, uma sessão nova: o QR Code chega em seguida. */
+/** Ask WaCalls for a new session through the voice process. The QR code arrives afterward. */
 export async function connectCalls(deps: ServerDeps, org: Org, session: Session, stored: CallsStored): Promise<WhatsAppCallsView> {
   if (stored.service !== "running") throw new ApiError(409, "whatsapp_calls_service_absent", "The WhatsApp calls service is not running on this server: install it first.");
   const state = await ask(deps, "connect", session.organizationId);
@@ -201,7 +200,7 @@ export async function connectCalls(deps: ServerDeps, org: Org, session: Session,
   return observeCalls(deps, org, session.organizationId, { withQr: !session.support });
 }
 
-/** Desvincula o aparelho (ele some de "Aparelhos conectados") e apaga a sessão no WaCalls. */
+/** Unlink the device so it disappears from "Aparelhos conectados", and delete the session from WaCalls. */
 export async function disconnectCalls(deps: ServerDeps, org: Org, session: Session): Promise<WhatsAppCallsView> {
   await ask(deps, "disconnect", session.organizationId);
   const now = deps.clock.now();
@@ -216,9 +215,9 @@ export async function disconnectCalls(deps: ServerDeps, org: Org, session: Sessi
 }
 
 /**
- * Escolhe o agente que atende as ligações pelo WhatsApp, ou nenhum. Vale da ligação seguinte em
- * diante; a que está em curso segue com quem a atendeu. Agente de outra organização é barrado pela
- * chave estrangeira composta com a organização, que vira 404.
+ * Select the agent for calls over WhatsApp, or select no agent. Apply from the next call onward and keep the
+ * answering agent on active calls. The organization-scoped foreign key rejects agents in other organizations
+ * and maps to 404.
  */
 export async function chooseCallsAgent(q: OrgQuery, session: Session, agentId: string | null, now: Date): Promise<void> {
   await q.exec(
@@ -235,10 +234,10 @@ function assertRemovable(row: Row | null): void {
 }
 
 /**
- * Pede ou dispensa o serviço. Aqui só se grava a vontade: quem baixa, sobe e remove é o agente.
- * Remover só vale sem número conectado. Antes, tenta desfazer a sessão que ainda exista no WaCalls
- * (uma conexão caída deixa o pareamento no volume, que fica): melhor esforço, com o serviço fora do
- * ar a remoção segue.
+ * Record a request for the service or remove the request. The agent downloads, starts, and removes it.
+ * Removal is allowed only with no connected number. First try to clear any session in WaCalls because a
+ * dropped connection can leave pairing in its retained volume. Continue removal if the service is
+ * unavailable.
  */
 export async function changeCallsService(deps: ServerDeps, org: Org, session: Session, wanted: boolean): Promise<WhatsAppCallsView> {
   const now = deps.clock.now();

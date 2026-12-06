@@ -45,7 +45,7 @@ export default function InstallationAdmins() {
                   <span className="data text-muted">{admin.email}</span>
                   {admin.email === me?.email ? <Badge>{t.you}</Badge> : null}
                   <span className="text-[0.87rem] text-muted">{admin.since ? fill(t.since, { when: formatDateTime(admin.since, locale) }) : t.byRole}</span>
-                  {/* Quem administra só pela regra da fundadora não tem marca para tirar. */}
+                  {/* An administrator whose access comes solely from the founding organization rule has no mark to remove. */}
                   {admin.since ? (
                     <span className="ml-auto">
                       <Button variant="ghost" onClick={() => setConfirming(admin)}>

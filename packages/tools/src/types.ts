@@ -6,50 +6,55 @@ export interface ToolContext {
   callId: string;
   agentId: string;
   /**
-   * O idioma do agente do trecho (`agents.language`, o mesmo que vai ao motor). Escolhe o idioma do que
-   * a ferramenta fala por `say` e do texto pronto para ler em voz alta (o horário da agenda).
+   * Language of the agent for the current segment (`agents.language`), also sent to the engine. It
+   * selects the language for `say` and for text ready to read aloud, such as a calendar time.
    */
   language: string;
   q: OrgQuery;
   clock: Clock;
   telephony: {
-    /** `false`: o canal desta chamada não tem para onde transferir (a ligação pelo WhatsApp). */
+    /** `false` means this call channel has no transfer destination, as on a WhatsApp call. */
     canTransfer: boolean;
     transfer(toE164: string): Promise<void>;
-    /** Aperta teclas no menu do outro lado. A ligação pelo WhatsApp não declara: lá a ferramenta recusa. A chamada simulada declara e só registra as teclas. */
+    /**
+     * Presses keys on the remote menu. WhatsApp calls omit this operation so the tool refuses.
+     * Simulated calls expose it and only record the keys.
+     */
     sendDtmf?(digits: string): Promise<void>;
-    /** Com `farewell`, o agente fala a despedida e só então a ligação cai. */
+    /** With `farewell`, the agent says goodbye before hanging up. */
     hangup(farewell?: string): Promise<void>;
     /**
-     * Para de gravar a ligação, mantendo gravado tudo o que já foi dito. Diz o que de fato
-     * aconteceu: sem gravação em curso (desligada, sem espaço, falhou), nada é parado nem registrado.
+     * Stops recording and keeps audio captured so far. Reports what happened. When there is no
+     * active recording, for example when disabled, out of space, or failed, there is nothing to
+     * stop or record.
      */
     pauseRecording(reason: string): Promise<RecordingStop>;
   };
   /**
-   * Passa a ligação para outro agente da mesma organização (`transfer_to_agent`). A sessão abre a do
-   * destino antes de fechar a atual; se não abrir, o agente atual continua na linha e recebe a
-   * recusa. Ausente: quem roda a ferramenta não troca de agente (um teste, uma rotina).
+   * Passes the call to another agent in the same organization (`transfer_to_agent`). Open the
+   * target session before closing the current one. If it cannot open, the current agent stays on
+   * the line and receives the refusal. If omitted, the runner does not switch agents, as in tests
+   * or routines.
    */
   handoff?(target: HandoffTarget, input: { reason: string; summary: string }): Promise<HandoffOutcome>;
   /** Faz o agente dizer algo enquanto a ferramenta trabalha ("um instante, estou conferindo"). */
   say(text: string): void;
   waitForApproval(approvalId: string, timeoutMs: number): Promise<ApprovalOutcome>;
   /**
-   * Abortado quando o provedor cancela esta chamada da ferramenta: o resultado já não vai ao modelo.
-   * A ferramenta que o lê pode parar antes do efeito; o que já saiu não é desfeito. Ausente: quem roda
-   * a ferramenta não cancela (um teste, uma rotina).
+   * Aborts when the provider cancels this tool call. The result no longer goes to the model. A tool
+   * honoring the signal may stop before producing an effect. Effects already sent are not undone.
+   * If omitted, the runner does not support cancellation, as in tests or routines.
    */
   signal?: AbortSignal;
   /**
-   * Os nomes das ferramentas que o motor recebeu neste trecho (as que a sessão de fato ofereceu: a
-   * marcada mas tirada por `available === false` não entra). A ferramenta que manda o modelo usar outra
-   * só a cita se ela estiver aqui. Ausente: quem roda a ferramenta não ofereceu nenhuma (um teste, uma rotina).
+   * Names of tools offered to the engine in this segment. An enabled tool removed by
+   * `available === false` is absent. A tool may direct the model to another tool only if its name
+   * appears here. If omitted, the runner offered no tools, as in tests or routines.
    */
   offeredTools?: ReadonlySet<string>;
 }
 
-/** Um agente para quem a ligação pode passar, como a sessão o leu do banco. */
+/** Agent to whom the call can be handed off, as loaded from the database by the session. */
 export interface HandoffTarget {
   id: string;
   name: string;
@@ -57,32 +62,33 @@ export interface HandoffTarget {
 }
 
 /**
- * O que a sessão fez com um pedido de passagem. `limit`: a ligação já passou o máximo de vezes;
- * `busy`: outra passagem está em curso; `unavailable`: a sessão do destino não abriu (`detail` diz por
- * quê, em inglês, para o log); `closing`: a ligação já está encerrando.
+ * Result of a handoff request. `limit`: the call reached the maximum handoff count. `busy`: a
+ * handoff is already in progress. `unavailable`: the target session could not open (`detail` gives
+ * the reason in English for the log). `closing`: the call is already ending.
  */
 export type HandoffOutcome = { ok: true } | { ok: false; problem: "limit" | "busy" | "closing" } | { ok: false; problem: "unavailable"; detail: string };
 
 /**
- * O que um pedido de parar a gravação produziu: `stopped` parou agora e registrou o pedido;
- * `already_stopped` já tinha parado antes nesta ligação; `not_recording` não havia o que parar.
+ * Result of a recording stop request. `stopped`: stopped and recorded the request.
+ * `already_stopped`: stopped earlier in the same call. `not_recording`: no recording was active.
  */
 export type RecordingStop = "stopped" | "already_stopped" | "not_recording";
 
 export interface ToolResult {
   ok: boolean;
-  /** Texto devolvido ao modelo: o que aconteceu e o que ele deve dizer a quem está na linha. */
+  /** Text for the model describing what happened and what to tell the caller. */
   message: string;
   data?: unknown;
   /**
-   * `true` com `ok: false`: a ferramenta recusou antes de fazer qualquer efeito (nada foi escrito,
-   * enviado nem chamado), e a vaga do teto por ligação volta. Sem ele, a vaga fica gasta, porque o
-   * efeito pode ter saído: o webhook que respondeu erro já recebeu o POST.
+   * `true` with `ok: false` means the tool refused before writing, sending, or calling anything.
+   * Release the per-call slot. Otherwise the slot stays spent because the effect might have
+   * happened. For example, a webhook can return an error after receiving the POST.
    */
   noEffect?: boolean;
   /**
-   * `"unknown"` com `ok: false`: não se sabe se o efeito saiu (o destino não respondeu a tempo). Não
-   * é falha: a `message` manda o modelo não repetir sem confirmar. A linha do tempo grava o desfecho.
+   * `"unknown"` with `ok: false` means the destination did not respond in time and the effect is
+   * unknown. The `message` tells the model to verify before retrying. Record the outcome on the
+   * timeline.
    */
   outcome?: "unknown";
 }
@@ -90,39 +96,41 @@ export interface ToolResult {
 export interface Tool<Input = unknown> {
   name: string;
   description: string;
-  /** JSON Schema entregue ao motor de voz. */
+  /** JSON Schema sent to the voice engine. */
   parameters: Record<string, unknown>;
   inputSchema: ZodType<Input>;
   /**
-   * Os argumentos são texto sobre quem ligou (o título de uma pendência, uma nota). Com `true`,
-   * `tool_called` não os grava: o texto mora só onde o prazo de guarda o alcança (registro 0014).
+   * The arguments contain personal text about the caller, such as a follow-up title or note. With
+   * `true`, `tool_called` omits them. The text stays where retention can reach it (decision 0014).
    */
   personalTextArgs?: boolean;
   /**
-   * `false`: falta a peça de que a ferramenta depende (a agenda sem cliente). A sessão não a oferece
-   * ao motor, mesmo marcada no agente, e o agente de exemplo não nasce com ela. Omitido vale `true`.
+   * `false` means a dependency is missing, for example a calendar with no client. The session does
+   * not offer the tool even if enabled on an agent, and new example agents do not include it.
+   * Defaults to `true`.
    */
   available?: boolean;
   /**
-   * `true`: nenhum agente nasce com ela, nem o de exemplo; só a tem quem a marcar na tela do agente.
-   * Para a ferramenta que guarda dado novo sobre quem liga (a nota), que pede uma escolha (registro 0020, 1A).
+   * `true` means newly created agents, including the example agent, start without the tool. A
+   * person must enable it in the agent settings. This gives the operator a choice for the tool that
+   * stores a caller note (decision 0020, 1A).
    */
   offByDefault?: boolean;
   /**
-   * `true`: o operador não marca a ferramenta. A sessão a oferece sozinha quando a configuração de que
-   * ela depende existe (a passagem entre agentes, com ao menos um destino), e a ignora na lista
-   * `tools` do agente. A tela não a lista como caixa de marcar.
+   * `true` means the session offers the tool automatically when its required configuration exists,
+   * such as an agent handoff with at least one destination. Ignore it in the agent's `tools` list
+   * and omit its checkbox from the panel.
    */
   offeredBySession?: boolean;
   /**
-   * O teto por ligação que a ferramenta divide com outras: `key` nomeia a conta e `max` diz quantas
-   * vagas ela tem. As ferramentas de um servidor MCP dividem o teto do servidor. Ausente: o teto é o
-   * da própria ferramenta, pelo nome, em `MAX_SUCCESSFUL_CALLS_PER_CALL` (ou nenhum).
+   * The tool's shared per-call budget. `key` names the budget and `max` sets the number of slots.
+   * Tools from one MCP server use the server's shared limit. When omitted, look up the tool's name
+   * in `MAX_SUCCESSFUL_CALLS_PER_CALL`, with no limit if absent.
    */
   budget?: { key: string; max: number };
   /**
-   * Quem responde por ela do lado de fora (o `slug` do servidor MCP). Com ele, o `tool_result` grava
-   * `server` e `durationMs`, para a linha do tempo mostrar quem respondeu e quanto demorou.
+   * External responder (the MCP server's `slug`). When present, `tool_result` records `server` and
+   * `durationMs` so the timeline shows who replied and how long it took.
    */
   server?: string;
   run(input: Input, ctx: ToolContext): Promise<ToolResult>;

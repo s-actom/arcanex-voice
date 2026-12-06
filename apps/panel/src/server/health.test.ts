@@ -129,7 +129,7 @@ describe("panel, voice and the lines that ask the voice process", () => {
     // The health check reads only this field, so the detail includes the action.
     expect(healthReport({ engine: rejected }).checks[0]?.detail).toMatch(/^the provider rejected the Gemini Live \(Google\) key .*Register a valid key in Settings/);
     expect(engineLine(keys(1, [tested("region_unavailable")])).action).toBe("engine_region_unavailable");
-    // Duas chaves aceitas: vale a data do teste mais antigo.
+    // When both keys are accepted, use the older test date.
     expect(engineLine(keys(2, [tested("accepted", "2026-03-01T14:00:00.000Z"), tested("accepted", "2026-02-01T10:00:00.000Z")])).params.when).toBe("2026-02-01T10:00:00.000Z");
   });
 });
@@ -141,7 +141,7 @@ describe("the public voice engine line", () => {
     expect(lines.map(brief)).toEqual(["fail engine_key_problem", "fail engine_key_problem", "fail engine_key_problem", "fail engine_key_problem", "warn engine_key_problem", "ok engine_ok"]);
     for (const line of lines) expect(line.params).toEqual({});
     expect(lines[0]?.action).toBe("engine_key_problem");
-    // O que não tem detalhe de organização passa como está.
+    // Rows without organization detail stay unchanged.
     expect([anonymousEngineLine(engineLine(keys(0))), anonymousEngineLine(engineLine(null)), anonymousEngineLine(engineLine(keys(1)))].map(brief)).toEqual(["warn engine_none", "warn needs_database", "ok engine_ok"]);
   });
 });

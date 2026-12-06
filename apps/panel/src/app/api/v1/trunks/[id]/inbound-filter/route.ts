@@ -3,10 +3,10 @@ import { TRUNK_COLUMNS, trunkInboundFilter } from "../../../../../../server/shap
 import { applyTrunks } from "../../store";
 
 /**
- * Liga ou desliga o filtro de entrada de uma linha por registro (R14, contrato 11). Só grava
- * `inbound_filter`: o resto da linha, o estado e o conjunto liberado ficam como estão. A linha por
- * IP filtra sempre e não tem botão; o pedido para ela é recusado. A linha de outra organização não
- * aparece na consulta (a mesma checagem das outras gravações da linha) e dá 404.
+ * Toggle the inbound filter for a registration trunk (R14, contract 11). Write only `inbound_filter` and
+ * preserve the rest of the line, its state, and its allowlist. A IP trunk always filters, has no button, and
+ * rejects this request. Like other trunk writes, the lookup excludes trunks from other organizations and
+ * returns 404.
  */
 export const PATCH = handle(
   {

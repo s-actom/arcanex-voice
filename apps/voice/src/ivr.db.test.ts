@@ -1,8 +1,8 @@
-// O menu por teclas (#223) de ponta a ponta no processo de voz: a chamada que chega pelo tronco num
-// número em `mode = 'ivr'`, o AudioSocket de verdade com o quadro de tecla do Asterisk, a passagem à
-// conversa no mesmo transporte (T2) e a transferência pelo caminho de sempre; o ramo do inbound (a
-// organização suspensa antes do menu, T10; o teto; a caixa postal fora); e o banco, que não deixa um
-// estado ruim nem atravessar organização (T7).
+// End-to-end keypad menu (#223) in the voice process. A trunk call arrives for a number in `mode = 'ivr'`.
+// Real AudioSocket receives Asterisk's digit frame, hands off to the conversation on the same transport
+// (T2), and transfers through the normal path. Inbound policy checks suspension before the menu (T10), the
+// cap, and exclusion of voicemail. The database rejects invalid states and cross-organization references
+// (T7).
 import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -42,7 +42,7 @@ afterAll(async () => {
 const PERSON = "+5531988887777";
 const DTMF = 0x03;
 
-/** Uma organização com um tronco, um número com agente, e o número posto para atender pelo menu. */
+/** An organization with a trunk and an agent assigned to the number configured to answer through a keypad menu. */
 async function line(label: string, number: string, options: { agentOnNumber?: boolean } = {}) {
   const organizationId = await createOrganization(app, label);
   const agentId = await createAgent(app, organizationId, { script: [{ expectUserAudio: 100_000 }] });
@@ -97,13 +97,13 @@ async function ring(ari: FakeAri, trunkId: string, exten: string, channelId: str
 const heard = (asterisk: FakeAsterisk): Buffer => Buffer.concat(asterisk.frames.filter((frame) => frame.type === 0x10).map((frame) => frame.payload));
 const ivrKinds = async (callId: string): Promise<string[]> => (await eventsOf(app, callId)).map((event) => event.kind).filter((kind) => kind.startsWith("ivr_"));
 
-describe("URA de ponta a ponta, pelo AudioSocket", { timeout: 120_000 }, () => {
-  it("T2: o anúncio toca, a tecla 1 passa à conversa no mesmo áudio; a tecla depois não é da URA, e o desligar de quem ligou encerra a conversa uma vez só", async () => {
+describe("end-to-end IVR through AudioSocket", { timeout: 120_000 }, () => {
+  it("T2: plays the announcement, routes key 1 to the conversation on the same transport, lets the conversation take over IVR key handling, and ends it once on caller hang-up", async () => {
     const { organizationId, agentId, trunkId } = await line("ivr-e2e-agent", "+553133331111");
     const ari = await voice();
     const { callId, asterisk } = await ring(ari, trunkId, "553133331111", "canal-ura");
 
-    // Sem agente até a escolha: quem atende é o menu.
+    // Before a choice, the menu answers without an agent.
     await waitFor(async () => (await ivrKinds(callId)).includes("ivr_started"), "ivr_started");
     expect(await callOf(app, callId)).toMatchObject({ status: "in_progress", agent_id: null });
     const prompt = promptTone();
@@ -120,7 +120,7 @@ describe("URA de ponta a ponta, pelo AudioSocket", { timeout: 120_000 }, () => {
       { kind: "call_started", payload: expect.objectContaining({ direction: "inbound", agentId }) },
     ]);
 
-    // Depois da passagem, a tecla não vira evento da URA.
+    // After handoff, the digit never becomes a URA event.
     asterisk.send(DTMF, Buffer.from("2"));
     asterisk.sendAudio(200);
     await new Promise((resolve) => setTimeout(resolve, 200));
@@ -136,7 +136,7 @@ describe("URA de ponta a ponta, pelo AudioSocket", { timeout: 120_000 }, () => {
     expect(await callsOf(app, organizationId)).toMatchObject([{ status: "completed", end_reason: "caller_hangup" }]);
   });
 
-  it("T11 (fatia 1e): a passagem à conversa não regrava `answered_at`; a duração conta desde o atendimento da URA, com o menu", async () => {
+  it("T11 (slice 1e): conversation handoff preserves `answered_at` so duration includes time in the IVR menu", async () => {
     const { trunkId } = await line("ivr-e2e-answered", "+553133331122");
     const clock = fakeClock();
     const ari = await voice(clock);
@@ -146,7 +146,7 @@ describe("URA de ponta a ponta, pelo AudioSocket", { timeout: 120_000 }, () => {
     const byIvr = clock.now();
     expect(await callOf(app, callId)).toMatchObject({ status: "in_progress", answered_at: byIvr });
 
-    // Quem ligou passa 30 s no menu antes de escolher.
+    // The caller spends 30 seconds in the menu before selecting.
     clock.advance(30_000);
     const byAgent = clock.now();
     asterisk.send(DTMF, Buffer.from("1"));
@@ -159,11 +159,12 @@ describe("URA de ponta a ponta, pelo AudioSocket", { timeout: 120_000 }, () => {
     asterisk.hangup();
     await waitFor(async () => (await callOf(app, callId)).ended_at !== null, "the call to end");
     const call = await callOf(app, callId);
-    // 30 s de menu e 5 s de conversa: a duração do painel (`ended_at - answered_at`) é 35 s, e não 5.
+    // 30 seconds in the menu and 5 in conversation makes 35 seconds in the panel (`ended_at - answered_at`),
+    // rather than 5.
     expect((call.ended_at as Date).getTime() - (call.answered_at as Date).getTime()).toBe(35_000);
   });
 
-  it("T3 pelo Asterisk: a tecla 2 transfere pelo caminho de sempre; sem resposta, os eventos e o aviso de hoje", async () => {
+  it("T3 via Asterisk: key 2 uses the usual transfer path and keeps the existing events and notice when unanswered", async () => {
     const { organizationId, trunkId } = await line("ivr-e2e-transfer", "+553133332222");
     const ari = await voice();
     const { callId, asterisk } = await ring(ari, trunkId, "553133332222", "canal-ura-2");
@@ -196,7 +197,7 @@ async function receive(incoming: AriChannel): Promise<{ ari: FakeAri; expected: 
 }
 
 describe("o ramo do inbound", { timeout: 120_000 }, () => {
-  it("o número em `ivr` cria a chamada sem agente, contando como conversa, e leva o menu lido, com as opções e o áudio", async () => {
+  it("a number in `ivr` creates an agentless call counted as a conversation and carries the loaded menu, options, and audio", async () => {
     const { organizationId, trunkId, menuId, agentId } = await line("ivr-inbound", "+553133333333");
     const { ari, expected } = await receive(channel(trunkId, "553133333333"));
     const [call] = await callsOf(app, organizationId);
@@ -229,7 +230,7 @@ describe("o ramo do inbound", { timeout: 120_000 }, () => {
     ]);
   });
 
-  it("o número em `ivr` não precisa de agente, e não cai na caixa postal por falta dele", async () => {
+  it("an `ivr` number requires no agent and does not fall back to voicemail for missing agent", async () => {
     const { organizationId, trunkId } = await line("ivr-no-agent", "+553133334444", { agentOnNumber: false });
     await putSetting(app, organizationId, VOICEMAIL_ENABLED_SETTING, true, false);
     await putSetting(app, organizationId, CALL_RECORDING_SETTING, true, false);
@@ -240,7 +241,7 @@ describe("o ramo do inbound", { timeout: 120_000 }, () => {
     expect(await notificationsOf(app, organizationId)).toEqual([]);
   });
 
-  it("no teto de ligações recebidas, o menu dá ocupado como a conversa", async () => {
+  it("the menu returns busy at the same inbound cap as a conversation", async () => {
     const { organizationId, trunkId } = await line("ivr-limit", "+553133335555");
     await putSetting(app, organizationId, INBOUND_LIMIT_SETTING, 1, false);
     const first = await receive(channel(trunkId, "553133335555"));
@@ -251,7 +252,7 @@ describe("o ramo do inbound", { timeout: 120_000 }, () => {
     expect((await callsOf(app, organizationId)).map((call) => call.end_reason).sort()).toEqual(["inbound_limit_reached", null]);
   });
 
-  it("T10: organização suspensa com o número em `ivr` toca a fala de indisponível, e não o menu", async () => {
+  it("T10: a suspended organization's `ivr` number plays the unavailable prompt instead of opening the menu", async () => {
     const { organizationId, trunkId } = await line("ivr-suspended", "+553133336666");
     await withSystem(app, (q) => q.exec("update organizations set suspended_at = now(), suspended_reason = 'teste da URA' where id = $1", [organizationId]));
     const { expected } = await receive(channel(trunkId, "553133336666"));
@@ -262,8 +263,8 @@ describe("o ramo do inbound", { timeout: 120_000 }, () => {
   });
 });
 
-describe("o banco do menu (T7 e os `check`s)", { timeout: 120_000 }, () => {
-  it("a organização B não lê o menu, as opções nem o áudio da A, e não aponta o número nem a opção dela para o menu da A", async () => {
+describe("IVR menu database constraints (T7 and the `check` constraints)", { timeout: 120_000 }, () => {
+  it("organization B cannot read A's menu, options, or audio or point its number or option to A's menu", async () => {
     const a = await line("ivr-db-a", "+553133337777");
     const b = await line("ivr-db-b", "+553133338888");
     const seen = await withOrg(app, b.organizationId, async (q) => ({
@@ -284,7 +285,7 @@ describe("o banco do menu (T7 e os `check`s)", { timeout: 120_000 }, () => {
     expect(await withSystem(app, (q) => q.one("select name, octet_length(prompt_audio) as bytes from ivr_menus where id = $1", [a.menuId]))).toEqual({ name: "Menu principal", bytes: 16_000 });
   });
 
-  it("não há número em `ivr` sem menu, opção sem destino, menu em uso apagado, agente de uma opção apagado, nem anúncio acima de 60 s", async () => {
+  it("rejects an `ivr` number without a menu, an option without a destination, deletion of a referenced menu or agent, and any prompt over 60 s", async () => {
     const { organizationId, phoneNumberId, menuId, agentId } = await line("ivr-db-checks", "+553133339999");
     const rejects = (sql: string, params: unknown[]) => expect(withOrg(app, organizationId, (q) => q.exec(sql, params))).rejects.toThrow();
     await rejects("update phone_numbers set ivr_menu_id = null where id = $1", [phoneNumberId]);
@@ -296,7 +297,7 @@ describe("o banco do menu (T7 e os `check`s)", { timeout: 120_000 }, () => {
     await rejects("delete from agents where id = $1", [agentId]);
     await rejects("update ivr_menus set prompt_audio = $2, prompt_audio_ms = 60001 where id = $1", [menuId, Buffer.alloc(960_002)]);
     await rejects("update ivr_menus set prompt_audio = null where id = $1", [menuId]);
-    // Um número que já existia segue em `ai`, sem menu.
+    // An existing number remains in `ai` without a menu.
     const fresh = await createPhoneNumber(app, organizationId, (await withSystem(app, (q) => q.one<{ trunk_id: string }>("select trunk_id from phone_numbers where id = $1", [phoneNumberId])))?.trunk_id ?? "", "+553133330001", agentId);
     expect(await withSystem(app, (q) => q.one("select mode, ivr_menu_id from phone_numbers where id = $1", [fresh]))).toEqual({ mode: "ai", ivr_menu_id: null });
   });

@@ -33,14 +33,14 @@ type Person = Awaited<ReturnType<typeof createUser>>;
 /** Simulate an agent check-in with an optional WhatsApp service status. */
 const agentSays = (whatsapp?: unknown) => call(agent, { method: "POST", body: { version: "0.3.0", ...(whatsapp !== undefined && { whatsapp }) }, headers: { authorization: `Bearer ${AGENT_TOKEN}` } });
 const wantService = (cookie: string, wanted: boolean) => call(service, { method: "POST", cookie, body: { wanted } });
-/** Organização com dono, sem o serviço pedido; o agente já contou que o serviço não existe no servidor. */
+/** An organization with an owner that has not requested the service. The agent reports that the service is absent from the server. */
 const bareOrg = async (label: string): Promise<{ org: string; owner: Person; session: string }> => {
   const org = await createOrganization(panel.app, label);
   const owner = await createUser(panel.app, org, "owner");
   await agentSays({ state: "absent" });
   return { org, owner, session: wahaSessionName(org) };
 };
-/** Organização que pediu o serviço, com o agente já tendo subido o WAHA. É o ponto de partida de quem vai conectar. */
+/** An organization requested the service and the agent already started WAHA. This is the starting state for pairing. */
 const newOrg = async (label: string): Promise<{ org: string; owner: Person; session: string }> => {
   const created = await bareOrg(label);
   await wantService(created.owner.cookie, true);
@@ -51,21 +51,21 @@ const state = async (cookie: string): Promise<WhatsAppView> => (await call(read,
 const start = (cookie: string, body: unknown = {}) => call(connect, { method: "POST", cookie, body });
 const allNotices = async (org: string): Promise<string[]> =>
   (await withOrg(panel.app, org, (q) => q.many<{ body: string }>("select body from notifications where channel = 'panel' order by created_at, id"))).map((row) => row.body);
-/** Os avisos da conexão do número. Os do serviço (instalar, remover) têm teste próprio. */
+/** Notices about connecting a number. Service installation and removal have separate tests. */
 const notices = async (org: string): Promise<string[]> => (await allNotices(org)).filter((body) => !body.includes("WhatsApp service"));
 const connector = (org: string) => withOrg(panel.app, org, (q) => q.one<{ value: unknown; secret: boolean }>("select value, secret from settings where key = 'whatsapp.connector'"));
 const setWhatsapp = (org: string, userId: string, e164: string) => withOrg(panel.app, org, (q) => q.exec("update users set whatsapp_e164 = $2 where id = $1", [userId, e164]));
 const refusal = (result: { status: number; code: string | undefined }) => [result.status, result.code];
 const wahaCalls = (): string[] => waha.requests.map((request) => `${request.method} ${request.path}`);
-/** A pessoa lê o QR Code no celular. */
+/** The person scans the QR code with their phone. */
 const scan = (session: string, digits = "553133330000"): void => waha.connect(session, digits);
-/** Organização já conectada, com o aviso de conexão criado. */
+/** An already connected organization whose connection notice was created. */
 const connectedOrg = async (label: string) => {
   const created = await newOrg(label);
   await start(created.owner.cookie);
   scan(created.session);
   await state(created.owner.cookie);
-  // O que vem depois acontece mais tarde: os avisos saem em ordem de data.
+  // Run subsequent events later so notices are sorted by date.
   panel.clock.at = new Date(panel.clock.at.getTime() + 60_000);
   return created;
 };
@@ -117,7 +117,7 @@ describe("connecting by QR code", () => {
 
   it("a session that WAHA resumed while the panel says disconnected is undone, instead of a number sending without the screen saying so", async () => {
     const { org, owner, session } = await newOrg("wa stray");
-    // O pareamento mora num volume que sobrevive à remoção do serviço: reinstalado, o WAHA retoma.
+    // Pairing state lives in a volume that survives service removal, so WAHA resumes it after reinstalling.
     waha.connect(session, "553133330000");
     expect(await state(owner.cookie)).toMatchObject({ status: "disconnected", phone: null });
     expect(wahaCalls()).toEqual([`GET /api/sessions/${session}`, `POST /api/sessions/${session}/logout`, `POST /api/sessions/${session}/stop`]);
@@ -144,7 +144,7 @@ describe("connecting by QR code", () => {
     expect(result.status).toBe(200);
     expect(wahaCalls().some((request) => request.includes(`/sessions/${session}`))).toBe(true);
     expect(wahaCalls().filter((request) => request.includes("/auth/qr"))).toEqual([]);
-    // A tela de Configurações continua trazendo a imagem.
+    // The Settings page continues to include the image.
     expect((await state(owner.cookie)).qr).toBe(`data:image/png;base64,${QR_PNG}`);
   });
 
@@ -154,7 +154,7 @@ describe("connecting by QR code", () => {
     expect(result.data).toMatchObject({ available: true, status: "qr", qr: `data:image/png;base64,${QR_PNG}`, phone: null, replaces: null });
     expect(waha.sessions.get(session)).toMatchObject({ status: "SCAN_QR_CODE", config: { ignore: { status: true, groups: true, channels: true, broadcast: true } } });
     expect(await connector(org)).toEqual({ value: { type: "waha" }, secret: false });
-    // O navegador nunca recebe a chave nem o endereço do WAHA.
+    // The browser never receives the key or address of WAHA.
     for (const text of [result.text, (await call(read, { cookie: owner.cookie })).text, (await call(readSetting, { cookie: owner.cookie, params: { key: "whatsapp.connector" } })).text]) {
       expect(text).not.toContain(WAHA_KEY);
       expect(text).not.toContain(waha.baseUrl);
@@ -194,7 +194,7 @@ describe("connecting by QR code", () => {
     const put = (value: unknown) => call(writeSetting, { method: "PUT", cookie: owner.cookie, params: { key: "whatsapp.connector" }, body: { value } });
     expect(refusal(await put({ type: "webhook", url: "https://wa.example.com/send", token: "t" }))).toEqual([409, "whatsapp_connected"]);
     expect(refusal(await put(null))).toEqual([409, "whatsapp_connected"]);
-    // O tipo `waha` não se grava pela rota de configurações, com ou sem endereço.
+    // The settings route cannot write type `waha`, with or without an address.
     const other = await bareOrg("wa guard b");
     expect(refusal(await call(writeSetting, { method: "PUT", cookie: other.owner.cookie, params: { key: "whatsapp.connector" }, body: { value: { type: "waha", url: "https://evil.example.com", token: "t" } } }))).toEqual([400, "validation_error"]);
     expect((await connector(org))?.value).toEqual({ type: "waha" });
@@ -263,7 +263,7 @@ describe("test message", () => {
 
     const sent: Array<{ url: string; headers: Record<string, string>; body: Record<string, unknown> }> = [];
     const before = panel.deps.fetch;
-    // O `safeFetch` monta o envio com `Headers`: normalizar deixa os nomes em minúsculas, como no fio.
+    // `safeFetch` builds delivery with `Headers`. Normalization lowercases names as sent on the wire.
     const headers = (init: RequestInit): Record<string, string> => Object.fromEntries(new Headers(init.headers).entries());
     panel.deps.fetch = async (input, init = {}) => {
       sent.push({ url: String(input), headers: headers(init), body: JSON.parse(String(init.body)) as Record<string, unknown> });
@@ -280,7 +280,7 @@ describe("test message", () => {
     expect(sent[0]?.body).toMatchObject({ to: phone, callId: null });
     expect(String(sent[0]?.body.text)).toContain("Arcanex Voice test message");
     expect(sent[0]?.headers.authorization).toBe("Bearer hook-token");
-    // Com conector de endereço, o número conectado por QR Code não é usado.
+    // An address-based connector does not use a number paired through a QR code.
     expect(waha.sent).toEqual([]);
   });
 
@@ -310,7 +310,7 @@ describe("disconnecting and failing", () => {
     expect(waha.sessions.get(session)).toMatchObject({ status: "STOPPED", me: null });
     expect(await connector(org)).toBeNull();
     expect((await notices(org)).at(-1)).toBe("Test owner disconnected WhatsApp +553133330000. WhatsApp notifications and messages will resume when a number is connected.");
-    // Desconectado, o painel só confere que a sessão segue parada.
+    // After disconnect, the panel only checks that the session stays stopped.
     waha.requests.length = 0;
     expect((await state(owner.cookie)).status).toBe("disconnected");
     expect(wahaCalls()).toEqual([`GET /api/sessions/${session}`]);
@@ -372,8 +372,8 @@ describe("disconnecting and failing", () => {
 });
 
 describe("the WhatsApp service exists only on the server of whoever asked for it", () => {
-  // As duas tabelas de serviço, como em `update.db.test.ts`: `whatsappCalls` vem de
-  // `whatsapp_call_sessions`, que outro arquivo de teste pode ter deixado ligada.
+  // Both service tables, as in `update.db.test.ts`. `whatsappCalls` comes from `whatsapp_call_sessions`,
+  // which another test file might have left enabled.
   const nobodyWants = () =>
     withSystem(panel.app, async (q) => {
       await q.exec("update whatsapp_sessions set service_wanted = false");
@@ -417,7 +417,7 @@ describe("the WhatsApp service exists only on the server of whoever asked for it
       "The server could not install or remove the WhatsApp service. It will try again in a few minutes. Check the reason in Settings → WhatsApp.",
       "The WhatsApp service is installed on this server. Connect a number in Settings → WhatsApp.",
     ]);
-    // Enquanto o serviço não estava de pé nada foi perguntado ao WAHA; de pé, o painel só olha.
+    // While the service was down, nothing queried WAHA. Once up, the panel only reads status.
     expect(waha.requests.map((request) => request.method)).toEqual(["GET"]);
   });
 
@@ -429,7 +429,7 @@ describe("the WhatsApp service exists only on the server of whoever asked for it
       const result = await agentSays(report);
       expect(JSON.parse(result.text), JSON.stringify(report)).toEqual({ ok: true, data: { update: false, whatsapp: true, whatsappCalls: false } });
     }
-    // Relato que o painel não entende vale como "o agente não contou": nunca vira estado inventado.
+    // Treat an unknown report as "o agente não contou" instead of inventing a state.
     expect(await state(owner.cookie)).toMatchObject({ service: "preparing", serviceReason: null });
     await agentSays({ state: "failed", reason: "rm -rf /" });
     expect(await state(owner.cookie)).toMatchObject({ service: "failed", serviceReason: null });
@@ -456,7 +456,7 @@ describe("the WhatsApp service exists only on the server of whoever asked for it
     expect(refusal(await wantService(owner.cookie, false))).toEqual([409, "whatsapp_connected"]);
     expect(await answer({ state: "running" })).toEqual({ update: false, whatsapp: true, whatsappCalls: false });
 
-    // A conexão caiu: o conector `waha` ficou gravado. Remover o serviço o leva junto.
+    // The connection dropped and left the `waha` connector saved. Removing the service removes it too.
     const live = waha.sessions.get(session);
     if (live) live.status = "FAILED";
     expect((await state(owner.cookie)).status).toBe("failed");
@@ -464,8 +464,8 @@ describe("the WhatsApp service exists only on the server of whoever asked for it
     waha.requests.length = 0;
     expect((await wantService(owner.cookie, false)).data).toMatchObject({ service: "removing", status: "disconnected", phone: null, failure: null });
     expect(await connector(org)).toBeNull();
-    // Antes de remover, o pareamento que sobrou no WAHA é desfeito: o volume fica, e sem isso o
-    // número voltaria conectado numa reinstalação.
+    // Before removal, clear any pairing left in WAHA. The volume survives, and otherwise reinstalling would
+    // restore the connected number.
     expect(wahaCalls()).toEqual([`POST /api/sessions/${session}/logout`, `POST /api/sessions/${session}/stop`]);
     expect(waha.sessions.get(session)).toMatchObject({ status: "STOPPED", me: null });
     expect(await answer({ state: "running" })).toEqual({ update: false, whatsapp: false, whatsappCalls: false });
@@ -491,7 +491,7 @@ describe("the WhatsApp service exists only on the server of whoever asked for it
     await wantService(owner.cookie, true);
     expect(await answer({ state: "failed", reason: "no_disk", freeDiskMb: 4000, neededDiskMb: 5120 })).toEqual({ update: false, whatsapp: true, whatsappCalls: false });
     expect(await state(owner.cookie)).toMatchObject({ service: "failed", serviceReason: "no_disk", disk: { freeMb: 4000, neededMb: 5120 }, serviceWarning: null });
-    // Número que não é número, ou fora de um estado de falta de disco, não chega à tela.
+    // Do not show disk figures that are invalid or arrive outside an out-of-space state.
     await answer({ state: "failed", reason: "no_disk", freeDiskMb: "4000; rm -rf /", neededDiskMb: -1 });
     expect(await state(owner.cookie)).toMatchObject({ service: "failed", serviceReason: "no_disk", disk: null });
     await answer({ state: "failed", reason: "pull_failed", freeDiskMb: 4000, neededDiskMb: 5120 });
@@ -554,7 +554,7 @@ describe("checking the connector CRM (issue 330, slice 2b)", () => {
     }
     expect(rest).toEqual([{ url: `${CRM}/api/v1/channel-sessions`, authorization: "Bearer dsk_token-guardado" }]);
     expect(mcp.requests.find((request) => request.rpc.method === "tools/call")?.headers.authorization).toBe("Bearer dsk_token-guardado");
-    // A conferência só lê: nenhuma mensagem saiu por nenhum dos dois caminhos.
+    // The check only reads. Neither path sends a message.
     expect(waha.sent).toEqual([]);
   });
 

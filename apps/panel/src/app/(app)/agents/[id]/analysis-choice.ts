@@ -1,13 +1,13 @@
 /**
- * A escolha de quem lê a ligação na tela do agente (R4, fatia 5), como o rascunho a guarda. `organization`
- * é a coluna nula (segue `calls.analysis_brain`); `engine` e `brain` são as formas de
- * `AgentAnalysisBrain`; `invalid` é o valor gravado fora da forma, que a tela mostra e nunca regrava.
+ * The agent draft's call analysis choice (R4, slice 5). `organization` means the null column inherits
+ * `calls.analysis_brain`. `engine` and `brain` are the variants of `AgentAnalysisBrain`. `invalid` is a
+ * malformed saved value that the panel shows and leaves untouched.
  */
 export type AnalysisDraft = { kind: "organization" } | { kind: "engine" } | { kind: "brain"; brain: string; model: string } | { kind: "invalid" };
 
 const isText = (value: unknown): value is string => typeof value === "string" && value.trim() !== "";
 
-/** O `analysisBrain` que a API devolve, no rascunho. Ausente ou nulo é a organização. */
+/** Initialize the draft with the `analysisBrain` from the API. Null or absent inherits the organization setting. */
 export function toAnalysisDraft(value: unknown): AnalysisDraft {
   if (value === null || value === undefined) return { kind: "organization" };
   if (typeof value !== "object" || Array.isArray(value)) return { kind: "invalid" };
@@ -22,10 +22,9 @@ const sameChoice = (a: AnalysisDraft, b: AnalysisDraft): boolean =>
   a.kind === b.kind && (a.kind !== "brain" || (b.kind === "brain" && a.brain === b.brain && a.model === b.model));
 
 /**
- * O que o salvar manda de quem lê a ligação: nada quando a escolha não mudou (salvar outro campo não
- * regrava a coluna, nem refaz a conferência de um cérebro que perdeu a chave depois) e nada quando ela
- * está fora da forma. `acceptUnmeasured` vai só com o cérebro escolhido agora cujo aviso de modelo sem
- * preço está na tela.
+ * Omit unchanged or malformed analysis choices from the save request. Saving a different field leaves the
+ * column intact and skips revalidation if the brain's key was later removed. Send `acceptUnmeasured` only
+ * for a newly chosen brain model whose missing-price warning is visible.
  */
 export function analysisPatch(
   draft: AnalysisDraft,
@@ -39,15 +38,15 @@ export function analysisPatch(
 }
 
 /**
- * Se o seletor de Modelo barra o salvar da página: só com o cérebro escolhido sem modelo. O modelo
- * gravado que saiu da lista do cérebro não barra: salvar outro campo grava esse campo e não regrava a
- * coluna (`analysisPatch` não manda nada), e o aviso do modelo que sumiu continua na tela.
+ * The Model picker blocks saving only if a brain is selected without a model. A saved model that drops out
+ * of the list keeps its warning but other fields can still be saved because `analysisPatch` omits that
+ * choice.
  */
 export function modelRequired(draft: AnalysisDraft): boolean {
   return draft.kind === "brain" && draft.model === "";
 }
 
-/** O que a lista de Cérebros diz de cada um: na escolha só valem os que têm chave aceita. */
+/** The Brains list describes each brain. Only those with accepted keys can be selected. */
 export interface BrainOption {
   id: string;
   label: string;
@@ -61,37 +60,37 @@ export interface BrainModelOption {
   price?: unknown;
 }
 
-/** O que a tela mostra de quem lê a ligação, calculado só aqui para o teste alcançar cada regra. */
+/** Calculate the visible call analysis state here so the tests can cover each rule. */
 export interface AnalysisView {
-  /** O cérebro escolhido, ou `""` fora da escolha de cérebro. */
+  /** Selected brain, or `""` when the choice is not a brain. */
   brain: string;
-  /** O modelo escolhido, ou `""`. */
+  /** Selected model, or `""`. */
   modelId: string;
-  /** Os cérebros que o seletor oferece: configurados e com chave aceita. */
+  /** The picker offers configured brains with accepted keys. */
   accepted: BrainOption[];
-  /** Os modelos do cérebro escolhido; vazia enquanto a lista carrega. */
+  /** The selected brain's models, empty while its list loads. */
   models: BrainModelOption[];
-  /** O modelo escolhido, se ele está na lista do cérebro. */
+  /** Selected model if it is in the brain's model list. */
   model: BrainModelOption | undefined;
-  /** O cérebro escolhido está sem chave aceita (só com a lista de cérebros carregada). */
+  /** The selected brain has no accepted key. This applies only once the brains list loads. */
   keyGone: boolean;
-  /** O modelo escolhido saiu da lista do cérebro (só com a lista de modelos carregada e a chave aceita). */
+  /** The selected model left the brain's list. This requires a loaded model list and an accepted key. */
   modelGone: boolean;
-  /** O aviso de modelo sem preço: o escolhido está na lista sem preço, e a chave não sumiu. */
+  /** Show the missing-price warning when the selected model is listed without a price and its key still exists. */
   unmeasured: boolean;
-  /** O seletor de Modelo barra o salvar (ver `modelRequired`). */
+  /** The Model picker prevents saving (see `modelRequired`). */
   required: boolean;
-  /** O rótulo de um cérebro pela lista; o id quando ele não está nela, ou a lista não carregou. */
+  /** Get the brain label from the list. Use the ID if the brain is absent or the list is still loading. */
   labelOf(id: string): string;
-  /** Se escolher este modelo agora mostra o aviso de sem preço (o `acceptUnmeasured` do `onChange`). */
+  /** Whether selecting this model now shows the missing-price warning (the `acceptUnmeasured` of `onChange`). */
   unmeasuredOf(id: string): boolean;
 }
 
 /**
- * As regras dos avisos de quem lê a ligação. `brains` e `models` chegam `undefined` enquanto a lista
- * carrega e para quem só lê: lista que não chegou nunca acende aviso. O cérebro sem chave aceita, ou o
- * modelo que saiu da lista: a rotina não lê a ligação deste agente, nem passa para a escolha da
- * organização ou para o motor.
+ * Call analysis warnings. `brains` and `models` arrive as `undefined` while loading and for read-only users.
+ * An unavailable list cannot trigger a warning. A brain without an accepted key or with a model that left
+ * the list cannot analyze this agent's calls. The routine neither inherits the organization choice nor falls
+ * back to the engine.
  */
 export function analysisView({
   analysis,
@@ -127,21 +126,20 @@ export function analysisView({
   };
 }
 
-/** Os avisos de `analysisView`, pelo nome, para quem só lê a escolha (`GET /agents/{id}/analysis-status`). */
+/** The named `analysisView` warnings for read-only users (`GET /agents/{id}/analysis-status`). */
 export type AnalysisProblem = "key_gone" | "model_gone" | "unmeasured";
 
 export interface AnalysisStatus {
   choice: AnalysisDraft["kind"];
-  /** O rótulo do cérebro escolhido (o id quando ele não está na lista); `null` fora da escolha de cérebro. */
+  /** The selected brain's label or its ID if unlisted. Use `null` for other choice types. */
   brainLabel: string | null;
   model: string | null;
   problems: AnalysisProblem[];
 }
 
 /**
- * O que quem só lê vê da escolha gravada: as regras são as de `analysisView`, aqui só com o nome de
- * cada aviso. No servidor, `brains` e `models` chegam carregados; nunca saem a chave, o teste cru nem
- * a lista de modelos.
+ * Read-only users see the saved choice and named warnings from the `analysisView` rules. `brains` and
+ * `models` are already loaded on the server. Keep the key, raw test result, and model list on the server.
  */
 export function analysisStatus(input: { analysis: AnalysisDraft; brains: BrainOption[] | undefined; models: BrainModelOption[] | undefined }): AnalysisStatus {
   const { analysis } = input;

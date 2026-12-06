@@ -34,10 +34,10 @@ For one file, use `pnpm vitest run --project db <path>.db.test.ts`.
 Keep the container up while repeating the suite to avoid startup time.
 
 ```bash
-pnpm db:test:up                      # imprime a URL do dono, numa porta livre
+pnpm db:test:up                      # prints the owner URL using an available port
 export TEST_DATABASE_URL=<a URL que ele imprimiu>
-pnpm test:db                         # quantas vezes quiser
-pnpm db:test:down                    # no fim
+pnpm test:db                         # rerun as needed
+pnpm db:test:down                    # when finished
 ```
 
 With only `TEST_DATABASE_URL` set, setup treats it as the owner URL. It sets test passwords for
@@ -51,7 +51,7 @@ against it, and tests create and delete data. Start it in a temporary directory 
 of the disposable panel recipe, then create an empty database.
 
 ```bash
-TEST_DATABASE_URL=postgres://postgres@127.0.0.1:<porta>/<banco> pnpm test:db
+TEST_DATABASE_URL=postgres://postgres@127.0.0.1:<port>/<database> pnpm test:db
 ```
 
 Keep the database for a live installation out of this workflow.

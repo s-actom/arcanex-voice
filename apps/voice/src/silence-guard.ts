@@ -2,35 +2,32 @@ import { spokenLanguageOf, type Clock, type SpokenLanguage } from "@deskvoice/co
 import type { Schedule } from "./transport";
 
 /**
- * Guarda contra o silêncio (antipadrão 15, desenho em `docs/specs/2026-11-14-ambiente-barulhento.md`).
- *
- * Com ruído de fundo (obra, música, outras vozes), a detecção de fala do provedor não vê o fim do
- * turno de quem ligou, e o agente fica esperando calado. A guarda percebe que quem ligou falou e
- * ficou sem resposta, e age uma vez por turno: primeiro pede ao provedor que dê a fala por encerrada
- * e responda (`closeCallerTurn`); se o agente continuar calado, pede para repetir (`say`).
- *
- * Pura: não conhece banco nem motor. Quem a liga aos eventos da sessão é `call-session.ts`.
+ * Silence guard (antipattern 15, design in `docs/specs/2026-11-14-ambiente-barulhento.md`).
+ * Background noise can hide the end of the caller's turn from provider VAD and keep the agent
+ * waiting silently. On speech with no answer, act once per turn: ask the provider to close the turn
+ * and respond (`closeCallerTurn`), then ask for repetition with `say` if no response follows. The
+ * guard has no database or engine dependency. `call-session.ts` supplies the session events.
  */
 
-/** Sem texto novo de quem ligou e sem resposta do agente, depois do último texto. */
+/** No new caller text and no agent reply since the last text. */
 export const AFTER_WORDS_MS = 2500;
 /**
- * Houve início de fala, sem texto e sem resposta, e a detecção de fala do provedor já viu o fim dela
- * (o OpenAI só transcreve depois do fim do turno). Contado do primeiro sinal do turno.
+ * Speech started without text or reply, and provider VAD already saw it end. OpenAI may transcribe
+ * only after turn end. Measure from the first speech signal.
  */
 export const WITHOUT_WORDS_MS = 8000;
 /**
- * Houve início de fala, sem texto, e a detecção de fala do provedor ainda não viu o fim dela. É o
- * teto do ruído contínuo, contado do primeiro sinal do turno: o início de fala repetido não o adia.
+ * Speech started without text and provider VAD has not detected end. Use the continuous-noise cap
+ * from the first signal. Repeated speech starts do not extend it.
  */
 export const WHILE_SPEAKING_MS = 20000;
-/** O turno foi fechado à força e o agente continua calado. */
+/** The turn was forced closed and the agent has not answered. */
 export const AFTER_CLOSE_MS = 4000;
-// Os prazos acima são o ponto de partida do desenho, sem medida: a fatia 5 mede e ajusta.
+// Initial design thresholds were unmeasured. Slice 5 measures and adjusts them.
 
 /**
- * O pedido curto para repetir, no idioma do agente do trecho (`language` das dependências, escolhido
- * por `spokenLanguageOf`): o motor pipeline entrega o texto à voz como veio (DESA-517).
+ * Short repeat prompt in the segment agent's language (`language`, selected by `spokenLanguageOf`).
+ * Pipeline sends the text to voice verbatim (DESA-517).
  */
 export const ASK_TO_REPEAT: Readonly<Record<SpokenLanguage, string>> = {
   "pt-BR": "Desculpe, a linha está com bastante barulho. Pode repetir, por favor?",
@@ -42,65 +39,68 @@ export const ASK_TO_REPEAT: Readonly<Record<SpokenLanguage, string>> = {
 export interface CallerUnanswered {
   action: "turn_closed" | "asked_to_repeat";
   /**
-   * Quanto quem ligou esperou: do último texto novo dele, ou, se o turno não teve texto, do primeiro
-   * sinal de fala do turno, até a ação.
+   * Caller wait from the latest transcript text or, if none arrived, first speech signal through
+   * the guard action.
    */
   waitedMs: number;
-  /** O turno teve texto de quem ligou (e não só detecção de início de fala). */
+  /** This turn included caller transcript text rather than only speech detection. */
   words: boolean;
 }
 
 export interface SilenceGuardDeps {
   clock: Clock;
   schedule: Schedule;
-  /** O idioma do agente do trecho, como gravado (`en-US`): o pedido para repetir sai nele. */
+  /** Segment agent's stored language, such as `en-US`, used for the repeat prompt. */
   language: string;
   closeCallerTurn(): void;
   say(text: string): void;
-  /** O provedor já prepara a resposta, que ainda não chegou em áudio (`VoiceSession.answering`). */
+  /** The provider is preparing a reply without emitting audio yet (`VoiceSession.answering`). */
   answering(): boolean;
-  /** Cada ação da guarda, para a linha do tempo. */
+  /** Guard actions for the timeline. */
   acted(report: CallerUnanswered): void;
 }
 
 export interface SilenceGuard {
-  /** Quem ligou dá sinal de fala (`callerActivity` do motor). */
+  /** Caller speech signal from engine `callerActivity`. */
   callerActivity(signal: { words: boolean }): void;
-  /** A detecção de fala do provedor viu o fim da fala de quem ligou (OpenAI: `speech_stopped`). */
+  /** Provider VAD detected caller speech end (OpenAI `speech_stopped`). */
   callerSpeechStopped(): void;
   /**
-   * Chegou áudio do agente: ele respondeu. `durationMs` é quanto o pedaço leva para tocar. Até o
-   * último pedaço terminar de tocar, sinal de quem ligou é ignorado: o modelo gera mais rápido que o
-   * tempo real, e a transcrição da fala anterior pode chegar depois da resposta (a OpenAI diz que ela
-   * corre em paralelo à resposta). Sem isto, a guarda armaria com a fala já respondida e falaria por
-   * cima da resposta que ainda toca.
+   * Agent audio means an answer arrived. `durationMs` is the chunk's playout length. Ignore caller
+   * signals until the last arrived chunk plays because the model can generate faster than realtime
+   * and the prior utterance's transcript can arrive afterward, in parallel with the reply on
+   * OpenAI. Otherwise a late transcript could arm the guard and interrupt audio already answering
+   * it.
    */
   agentAudio(durationMs: number): void;
-  /** Quem ligou falou por cima e o que faltava tocar foi descartado: o agente parou de falar agora. */
+  /** Caller barge-in discarded remaining playback, so the agent has just stopped speaking. */
   agentInterrupted(): void;
-  /** Uma ferramenta começou. Enquanto alguma estiver em curso (aprovação em espera inclusive), a guarda não arma. */
+  /** While any tool runs, including a pending approval, the guard stays disarmed. */
   toolStarted(): void;
   toolFinished(): void;
-  /** Despedida ou encerramento: a guarda não arma mais nesta chamada. */
+  /** A farewell or shutdown stops the guard for the rest of the call. */
   stop(): void;
   /**
-   * A vez aberta neste instante, para o `openTurn` de `call_ended` (desenho do follow-up da ligação
-   * que caiu, seção 3.1): `agent_speaking` enquanto o áudio do agente que já chegou ainda toca;
-   * `caller_waiting` só quando quem ligou esperou além do prazo da guarda, que já fechou o turno à
-   * força (fase `closed`). Enquanto o prazo corre (`listening`), a vez conta como fechada: é o "tchau"
-   * seguido do desligar (decisão de 16/11, depois da 1ª reprovação do #367). Só leitura: não muda nada. Depois de `stop`, a guarda
-   * desarmada não vê mais quem ligou esperando; quem lê precisa ler antes.
+   * Snapshot for `openTurn` in `call_ended` (dropped-call follow-up design, section 3.1).
+   * `agent_speaking` means already received agent audio is playing. `caller_waiting` requires the
+   * caller to outlast the deadline and the guard to force the turn into `closed`. During
+   * `listening`, count a hang-up as a closed turn like an orderly goodbye (16/11 decision after the
+   * first rejection of #367). This is read-only. Read before `stop`, which clears the waiting
+   * state.
    */
   openTurn(): "agent_speaking" | "caller_waiting" | null;
-  /** Quem ligou falou e a guarda espera a resposta do agente (prazo correndo ou turno fechado). Só leitura. */
+  /**
+   * The caller spoke and the guard is waiting for agent response, either before deadline or after
+   * force-close. Read-only.
+   */
   armed(): boolean;
 }
 
 type Phase =
   | { kind: "idle" }
-  /** Quem ligou falou e o agente ainda não respondeu. */
+  /** Caller spoke and the agent has not replied. */
   | { kind: "listening" }
-  /** O turno foi fechado à força; falta o agente responder. */
+  /** Turn was forced closed and is still awaiting the agent's reply. */
   | { kind: "closed" };
 
 export function createSilenceGuard(deps: SilenceGuardDeps): SilenceGuard {
@@ -110,11 +110,11 @@ export function createSilenceGuard(deps: SilenceGuardDeps): SilenceGuard {
   let stopped = false;
   let toolsRunning = 0;
   let turnWords = false;
-  /** Desde quando quem ligou espera (ver `waitedMs`). */
+  /** When the caller started waiting (see `waitedMs`). */
   let since = 0;
-  /** Quando vence o prazo armado em `listening`. */
+  /** When the `listening` timer expires. */
   let deadline = 0;
-  /** Até quando o áudio do agente que já chegou ainda está tocando. */
+  /** End of playback for agent audio already received. */
   let agentSpeakingUntil = 0;
   let cancel: () => void = () => undefined;
 
@@ -139,15 +139,16 @@ export function createSilenceGuard(deps: SilenceGuardDeps): SilenceGuard {
       deps.acted(report("turn_closed"));
       let waitedForAnswer = false;
       const ask = (): void => {
-        // A resposta já vem (o áudio chega uns 700 ms depois do fim da fala): o pedido entraria na
-        // fila atrás dela e soaria logo depois. Espera mais um prazo, uma vez só; o áudio que chegar
-        // desarma. Sem áudio até lá, pede mesmo assim: o motor pode ficar dizendo que responde sem
-        // responder (um `response.create` recusado), e quem ligou não pode ficar no silêncio.
+        // If a response is in progress, an early repeat request would queue behind it and play
+        // afterward. Audio usually starts about 700 ms after speech end. Allow one extra timeout
+        // that incoming audio cancels. Ask for repetition if it expires because a provider can
+        // claim to be answering without ever sending audio (for example after a rejected
+        // `response.create`).
         if (!waitedForAnswer && deps.answering()) {
           waitedForAnswer = true;
           return arm(AFTER_CLOSE_MS, ask);
         }
-        // Depois de pedir para repetir, não insiste: só um sinal novo de quem ligou arma de novo.
+        // After a repeat request, wait for a new caller signal before arming again.
         disarm();
         deps.say(askToRepeat);
         deps.acted(report("asked_to_repeat"));
@@ -156,7 +157,7 @@ export function createSilenceGuard(deps: SilenceGuardDeps): SilenceGuard {
     });
   }
 
-  /** Rearma para o instante `at` (nunca antes de agora), na fase `listening`. */
+  /** Rearms for `at` no earlier than now, in the `listening` phase. */
   const listenUntil = (at: number): void => listen(Math.max(0, at - now()));
   const ignoring = (): boolean => stopped || toolsRunning > 0 || now() < agentSpeakingUntil;
 
@@ -169,24 +170,25 @@ export function createSilenceGuard(deps: SilenceGuardDeps): SilenceGuard {
         listen(words ? AFTER_WORDS_MS : WHILE_SPEAKING_MS);
         return;
       }
-      // Detecção de início de fala sem texto não adia o teto, contado de `since`: com ruído contínuo
-      // ela nunca pararia, e o ruído que oscila (início, fim, início) adiaria o fechamento para
-      // sempre. Ela só desfaz o prazo curto do fim de fala visto, de volta ao teto (DESA-586).
+      // A speech start without text does not extend the hard cap measured from `since`. Otherwise
+      // continuous noise or alternating start/stop would postpone close indefinitely. A speech
+      // start can only replace the short detected-end deadline with the hard cap (DESA-586).
       if (!words) {
         if (phase.kind === "listening" && !turnWords && deadline < since + WHILE_SPEAKING_MS) listenUntil(since + WHILE_SPEAKING_MS);
         return;
       }
-      // Texto novo: quem ligou ainda fala. O prazo recomeça, e a guarda não fala por cima. Depois do
-      // fechamento à força, é a pessoa que seguiu falando: um turno novo começa.
+      // New text shows the caller is still speaking. Reset the deadline and avoid speaking over
+      // them. New text arriving after force-close starts a new turn.
       turnWords = true;
       since = now();
       listen(AFTER_WORDS_MS);
     },
     callerSpeechStopped() {
-      // Com texto no turno, quem governa é o prazo do texto.
+      // Once a turn has transcript text, use the text deadline.
       if (ignoring() || phase.kind !== "listening" || turnWords) return;
-      // A fala acabou e o provedor deve responder sozinho: espera o prazo do texto depois do fim, ao
-      // menos WITHOUT_WORDS_MS do primeiro sinal, e nunca além do teto (DESA-586).
+      // On speech end, let the provider respond on its own. Wait through the text interval after
+      // speech end and at least WITHOUT_WORDS_MS from the first speech signal, without exceeding
+      // the hard cap (DESA-586).
       listenUntil(Math.min(since + WHILE_SPEAKING_MS, Math.max(since + WITHOUT_WORDS_MS, now() + AFTER_WORDS_MS)));
     },
     agentAudio(durationMs) {

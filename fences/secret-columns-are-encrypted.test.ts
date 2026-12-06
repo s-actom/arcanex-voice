@@ -1,22 +1,21 @@
 // dono: @s-actom
-// motivo: a regra 12 do AGENTS.md diz que segredo é cifrado em repouso. Hoje a proteção está no
-//   nome da coluna — `_enc` para o que é cifrado, `_hash` para o que é só conferido —, e é o nome
-//   que lembra quem escreve a migration e quem lê o dump. Uma coluna `trunk_password text` passa
-//   desapercebida e o segredo vai em claro para o backup.
-// teto: só olha o nome da coluna no dia em que ela nasce; `rename column` e o conteúdo gravado
-//   ficam com a revisão.
+// motivo: Rule 12 in AGENTS.md requires encryption at rest for secrets. The `_enc` suffix
+//   identifies encrypted data and `_hash` marks values stored only for comparison. These names
+//   help reviewers catch plaintext columns such as `trunk_password text` before backups include
+//   the secret in cleartext.
+//   Limit: the check sees column names at creation. Review column renames and stored values.
 // revisar em: 2027-05-12
 import { describe, it, expect } from "vitest";
 import { REPO_ROOT, expectClean, fixture, listFiles, read } from "./_lib";
 
 const MIGRATIONS = "db/migrations";
-// A coluna nasce dentro de `create table` (linha recuada) ou por `alter table ... add column`.
+// A column can appear within `create table` on an indented line, or in `alter table ... add column`.
 const COLUMN = /^(?:\s{2,}|.*\badd\s+column\s+(?:if\s+not\s+exists\s+)?)([a-z][a-z0-9_]*)\s+(text|bytea|varchar|jsonb|uuid)\b/i;
 const SECRET = /(^|_)(secret|token|password|senha|api_key|credential|private_key)(_|$)/;
 const PROTECTED = /_(enc|hash)$/;
 const isSql = (file: string): boolean => file.endsWith(".sql");
 
-/** Sem comentários: `-- phone text` num comentário não é coluna. */
+/** Ignore comments such as `-- phone text` because they define no columns. */
 const code = (source: string): string => source.replace(/--[^\n]*/g, "");
 
 function check(root: string): string[] {
@@ -26,7 +25,7 @@ function check(root: string): string[] {
       const column = COLUMN.exec(line)?.[1];
       if (!column) continue;
       if (SECRET.test(column) && !PROTECTED.test(column)) {
-        violations.push(`${file}: coluna \`${column}\` guarda segredo sem \`_enc\` nem \`_hash\``);
+        violations.push(`${file}: column \`${column}\` stores a secret without an \`_enc\` or \`_hash\` suffix`);
       }
     }
   }
@@ -34,17 +33,17 @@ function check(root: string): string[] {
 }
 
 describe("secret-columns-are-encrypted", () => {
-  it("coluna de segredo termina em _enc ou _hash", () => {
+  it("requires secret columns ending in _enc or _hash", () => {
     expectClean(
       check(REPO_ROOT),
-      "Cifre com `encryptSecret`/`decryptSecret` (packages/core/src/secrets.ts) e nomeie a coluna `*_enc`; para senha e token use hash e `*_hash`. O sufixo é o que protege o dump.",
+      "Use `encryptSecret` and `decryptSecret` from packages/core/src/secrets.ts for columns ending in `_enc`. Use a hash and the `_hash` suffix for passwords and tokens. The suffix identifies protected data in dumps.",
     );
   });
 
-  it("reprova segredo em claro e aceita _enc/_hash", () => {
+  it("rejects plaintext secret columns and accepts _enc or _hash", () => {
     expect(check(fixture("secret-columns-are-encrypted"))).toEqual([
-      "db/migrations/20260101T000000_trunk_password.sql: coluna `trunk_password` guarda segredo sem `_enc` nem `_hash`",
-      "db/migrations/20260101T000000_trunk_password.sql: coluna `api_token` guarda segredo sem `_enc` nem `_hash`",
+      "db/migrations/20260101T000000_trunk_password.sql: column `trunk_password` stores a secret without an `_enc` or `_hash` suffix",
+      "db/migrations/20260101T000000_trunk_password.sql: column `api_token` stores a secret without an `_enc` or `_hash` suffix",
     ]);
   });
 });

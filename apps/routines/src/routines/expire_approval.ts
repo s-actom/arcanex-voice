@@ -5,9 +5,9 @@ import type { Routine } from "../types";
 const payloadSchema = z.object({ approvalId: z.uuid() });
 
 /**
- * Vence UM pedido de aprovação, na hora em que o prazo dele acaba: a tarefa é enfileirada junto
- * com o pedido, com `runAt = expires_at`. Cobre a chamada que caiu antes de a ferramenta vencer o
- * pedido ela mesma. Só toca o que ainda está `pending`; rodar de novo não muda nada.
+ * Expires ONE approval at its deadline. Creation queues the task at `runAt = expires_at` . It
+ * covers a call that drops before the tool itself can expire the approval. Only `pending` requests
+ * are affected, and a rerun changes nothing.
  */
 const routine: Routine = {
   kind: "expire_approval",

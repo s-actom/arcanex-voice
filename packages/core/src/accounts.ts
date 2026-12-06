@@ -5,28 +5,27 @@ import { endSupportAccessesIfNotAllowedIn } from "./support-access";
 import { withSystem } from "./with-org";
 
 /**
- * Contas (seção 3.1 do desenho do R8). A conta guarda o e-mail, a senha e a marca de quem
- * administra a instalação; `users` é o VÍNCULO da conta com uma organização, com o papel dela ali.
- *
- * `accounts` não tem `organization_id`, e `deskvoice_app` não tem nenhum direito sobre ela: só o
- * papel de sistema a lê, e só por este arquivo. A senha de todas as contas nunca fica ao alcance de
- * uma rota presa a uma organização.
- *
- * O login, a senha e o papel da instalação filtram `kind = 'member'`. O vínculo `support` (o "entrar
- * como", da fatia 5) não entra no login, não confere senha e não dá papel na instalação. A exceção é
- * `deleteAccountIfOrphan`: ali qualquer vínculo segura a conta.
+ * Accounts (section 3.1 of the R8 design). An account stores the email, password hash, and
+ * installation administrator flag. A row in `users` links that account to an organization and gives
+ * it a role there. `accounts` has no `organization_id`, and `deskvoice_app` has no privileges on
+ * it. Only the system role can read it, through this file. A route scoped to an organization cannot
+ * access password hashes across accounts. Login, password checks, and installation roles require
+ * `kind = 'member'`. A `support` link (the "sign in as" feature from slice 5) cannot sign in, check
+ * a password, or grant an installation role. `deleteAccountIfOrphan` counts every link when
+ * deciding whether to keep the account.
  */
 
 export interface LoginAccount {
   accountId: string;
   passwordHash: string;
-  /** O vínculo ativo com que a conta entra, ou `null` se ela não tem nenhum (desativada). */
+  /** Active link used to sign in, or `null` if there is none (the account is deactivated). */
   member: { id: string; organizationId: string; name: string; role: TeamRole } | null;
 }
 
 /**
- * A conta do e-mail e o vínculo com que ela entra: o da última organização usada, se ainda ativo, ou
- * o mais antigo. Atravessa organizações porque é o e-mail que diz qual é a organização.
+ * Looks up an account by email and selects the link used to sign in. Use the last organization if
+ * its link is still active, otherwise use the oldest. The lookup spans organizations because the
+ * email determines the organization.
  */
 export async function findLoginAccount(db: Db, email: string): Promise<LoginAccount | null> {
   const row = await withSystem(db, (q) =>
@@ -49,12 +48,18 @@ export async function findLoginAccount(db: Db, email: string): Promise<LoginAcco
   return { accountId: row.accountId, passwordHash: row.passwordHash, member };
 }
 
-/** Se o e-mail já tem conta. Para quem quer recusar antes de gastar o hash, que é caro de propósito. */
+/**
+ * Checks whether an account already exists for the email, so callers can reject before computing
+ * the deliberately expensive hash.
+ */
 export async function accountExists(db: Db, email: string): Promise<boolean> {
   return withSystem(db, async (q) => (await q.one("select 1 from accounts where email = $1", [email])) !== null);
 }
 
-/** Cria a conta. Devolve `null` se o e-mail já tem conta. `q` tem de ser de `withSystem`. */
+/**
+ * Creates the account. Returns `null` if one already exists for the email. `q` must come from
+ * `withSystem`.
+ */
 export async function createAccount(q: OrgQuery, account: { email: string; passwordHash: string }): Promise<string | null> {
   const row = await q.one<{ id: string }>("insert into accounts (email, password_hash) values ($1, $2) on conflict (email) do nothing returning id", [
     account.email,
@@ -64,8 +69,9 @@ export async function createAccount(q: OrgQuery, account: { email: string; passw
 }
 
 /**
- * Cria a conta e o vínculo `member` dela com a organização, na transação de quem chama. Devolve
- * `null` se o e-mail já tem conta: nada é gravado. `q` tem de ser de `withSystem`.
+ * Creates the account and its `member` link to the organization in the caller's transaction. If an
+ * account already exists for the email, returns `null` without writing. `q` must come from
+ * `withSystem`.
  */
 export async function createMember(
   q: OrgQuery,
@@ -78,10 +84,10 @@ export async function createMember(
 }
 
 /**
- * Cria o vínculo `member` de uma conta que já existe com uma organização, na transação de quem
- * chama. É a única função que grava `users.email`, e copia o e-mail da própria conta: as duas
- * nunca divergem. A conta que já tem vínculo nesta organização faz o banco recusar
- * (`users_one_membership_idx`); quem chama confere antes. `q` tem de ser de `withSystem`.
+ * Creates a `member` link from an existing account to an organization in the caller's transaction.
+ * This is the only function that writes `users.email`. It copies the email from the account so the
+ * two cannot diverge. The database refuses a second link to the same organization
+ * (`users_one_membership_idx`), and the caller checks first. `q` must come from `withSystem`.
  */
 export async function addMembership(q: OrgQuery, member: { organizationId: string; accountId: string; name: string; role: TeamRole }): Promise<string> {
   const user = await q.one<{ id: string }>(
@@ -92,14 +98,15 @@ export async function addMembership(q: OrgQuery, member: { organizationId: strin
   return user.id;
 }
 
-/** A conta de um vínculo `member`, ou `null`. */
+/** The account for a `member` link, or `null`. */
 export function accountOfMember(db: Db, userId: string): Promise<string | null> {
   return withSystem(db, async (q) => (await q.one<{ id: string }>("select account_id as id from users where id = $1 and kind = 'member'", [userId]))?.id ?? null);
 }
 
 /**
- * Confere a senha da conta de um vínculo `member`, sem que o hash saia daqui. `null` = o vínculo não
- * existe. `verify` vem de quem chama (o painel injeta a sua, para o teste contar as conferências).
+ * Checks the password for the account linked through a `member` row without exposing the hash.
+ * Returns `null` if the link does not exist. The caller supplies `verify`; the panel injects its
+ * own so tests can count checks.
  */
 export async function checkMemberPassword(db: Db, userId: string, password: string, verify: (password: string, stored: string) => Promise<boolean>): Promise<boolean | null> {
   const row = await withSystem(db, (q) =>
@@ -113,9 +120,9 @@ export async function checkMemberPassword(db: Db, userId: string, password: stri
 }
 
 /**
- * Troca a senha da conta de um vínculo `member` e encerra as outras sessões da conta. Quem trocou
- * continua com `keepSessionId`. Devolve quantas sessões foram encerradas, ou `null` se o vínculo
- * não existe.
+ * Changes the password for the account linked through a `member` row and ends its other sessions.
+ * The session that made the change keeps `keepSessionId`. Returns the number of sessions ended, or
+ * `null` if the link does not exist.
  */
 export function changeMemberPassword(db: Db, userId: string, passwordHash: string, keepSessionId: string): Promise<number | null> {
   return withSystem(db, async (q) => {
@@ -129,9 +136,9 @@ export function changeMemberPassword(db: Db, userId: string, passwordHash: strin
 }
 
 /**
- * Troca a senha da conta do e-mail e encerra todas as sessões dela. Só para `reset-password`, que
- * roda de dentro da VPS. Devolve quantas sessões foram encerradas, ou `null` se o e-mail não tem
- * conta.
+ * Changes the password for the account with the given email address and ends all its sessions. Only
+ * for `reset-password`, which runs inside the VPS. Returns the number of sessions ended, or `null`
+ * if no account has that email address.
  */
 export function resetAccountPassword(db: Db, email: string, passwordHash: string): Promise<number | null> {
   return withSystem(db, async (q) => {
@@ -142,29 +149,32 @@ export function resetAccountPassword(db: Db, email: string, passwordHash: string
 }
 
 function closeSessions(q: OrgQuery, accountId: string, keepSessionId: string | null): Promise<number> {
-  // Pelo vínculo, e não por `sessions.account_id`: a sessão de qualquer vínculo da conta cai.
+  // End sessions by membership link so every session belonging to the account is covered regardless
+  // of `sessions.account_id`.
   return q.exec("delete from sessions s using users u where u.id = s.user_id and u.account_id = $1 and s.id is distinct from $2", [accountId, keepSessionId]);
 }
 
 /**
- * Apaga a conta que ficou sem nenhum vínculo (de qualquer `kind`). É o passo seguinte à remoção de
- * um membro: sem ele, o e-mail e o hash ficariam numa conta que não entra em lugar nenhum. A conta
- * que ainda tem outro vínculo continua. Se a conta tinha a marca de quem administra a instalação, a
- * perda fica na auditoria. Devolve se apagou.
+ * Deletes an account with no remaining links of any `kind`. This follows member removal so the
+ * email and hash do not linger in an account that can no longer sign in. Accounts with another link
+ * remain. If the account held the installation administrator flag, record its loss in the audit
+ * log. Returns whether it deleted the account.
  */
 export function deleteAccountIfOrphan(db: Db, accountId: string, now: Date, detail: { actorAccountId?: string | null; organizationId?: string | null } = {}): Promise<boolean> {
   return withSystem(db, (q) => deleteOrphanAccount(q, accountId, now, { ...detail, source: "member_removed" }));
 }
 
-/** De onde veio a remoção da conta órfã, gravado em `installation_admin_revoked` quando ela tinha a marca. */
+/**
+ * Why the orphaned account was removed, recorded in `installation_admin_revoked` if it held the
+ * flag.
+ */
 export type OrphanSource = "member_removed" | "orphan_on_invite";
 
 /**
- * A regra de `deleteAccountIfOrphan`, na transação de quem chama. São as duas pontas da conta
- * órfã: a remoção do membro (que apaga depois de confirmar, fora da transação, e pode falhar) e o
- * aceite de um convite novo para o mesmo e-mail, que apaga a conta que sobrou antes de criar a
- * nova. A marca de quem administra a instalação some com a conta e nunca passa para a nova.
- * `q` tem de ser de `withSystem`.
+ * `deleteAccountIfOrphan` inside the caller's transaction. An account can become orphaned when a
+ * member is removed and the cleanup after commit fails. A new invitation to the same email deletes
+ * any leftover account before creating the new one. The installation administrator flag is removed
+ * with the old account and never carries over. `q` must come from `withSystem`.
  */
 export async function deleteOrphanAccount(
   q: OrgQuery,
@@ -188,16 +198,16 @@ export async function deleteOrphanAccount(
   return true;
 }
 
-/** Uma organização em que a conta tem vínculo `member` ativo: o que o seletor do topo lista. */
+/** An organization where the account has an active `member` link, as listed in the header switcher. */
 export interface Membership {
   organizationId: string;
   organizationName: string;
 }
 
 /**
- * As organizações em que a conta tem vínculo `member` ativo, por nome. O vínculo `support` (o
- * "entrar como", da fatia 5) nunca aparece aqui, nem o desativado. Atravessa organizações porque a
- * conta não tem organização.
+ * Organizations where the account has an active `member` link, by name. `support` links (the "sign
+ * in as" feature from slice 5) and deactivated links are excluded. The query spans organizations
+ * because the account itself has no organization.
  */
 export function listMemberships(db: Db, accountId: string): Promise<Membership[]> {
   return withSystem(db, (q) =>
@@ -212,13 +222,12 @@ export function listMemberships(db: Db, accountId: string): Promise<Membership[]
 }
 
 /**
- * Leva a sessão para outra organização da mesma conta (seção 3.1): confere que a conta tem vínculo
- * `member` ativo no destino e muda `organization_id` e `user_id` na mesma linha de `sessions`. O
- * cookie não muda. Grava `last_organization_id`, para o próximo login voltar para lá.
- *
- * Devolve `false`, sem mudar nada, quando a organização não existe, quando a conta não tem vínculo
- * nela, quando o vínculo está desativado ou não é `member`, e quando a sessão não é desta conta:
- * para quem chama, as quatro são o mesmo "não encontrado".
+ * Moves a session to another organization for the same account (section 3.1). Requires an active
+ * `member` link to the destination and changes `organization_id` and `user_id` in the same
+ * `sessions` row. The cookie stays the same. Saves `last_organization_id` for the next sign-in.
+ * Returns `false` without changes if the organization does not exist, the account lacks an active
+ * `member` link to it, or the session belongs to another account. The caller sees the same "not
+ * found" for all four cases.
  */
 export function switchOrganization(db: Db, sessionId: string, accountId: string, organizationId: string): Promise<boolean> {
   return withSystem(db, async (q) => {
@@ -227,7 +236,8 @@ export function switchOrganization(db: Db, sessionId: string, accountId: string,
       [accountId, organizationId],
     );
     if (!target) return false;
-    // A sessão tem de ser da conta: pelo vínculo em que ela está agora, que é o que `findSession` confere.
+    // The current membership link must associate the session with the account, as `findSession`
+    // checks.
     const moved = await q.exec(
       `update sessions s set organization_id = $3, user_id = $4, account_id = $2
         where s.id = $1 and exists (select from users cur where cur.id = s.user_id and cur.organization_id = s.organization_id and cur.account_id = $2)`,
@@ -240,15 +250,13 @@ export function switchOrganization(db: Db, sessionId: string, accountId: string,
 }
 
 /**
- * A única função que responde quem administra a instalação (seção 3.2). Lê ESTADO GRAVADO, nunca a
- * contagem de organizações, que sobe e desce sem que o papel possa mudar de dono:
- *
- * 1. a conta com a marca (`installation_admin_at`) administra;
- * 2. enquanto `installation.admins_explicit_at` não existe, o vínculo `member` ativo com papel
- *    `owner` ou `admin` na organização fundadora também administra. São as mesmas pessoas que hoje
- *    podem atualizar, então quem tem um cliente só não percebe nada.
- *
- * Uma organização inserida por SQL direto não é a fundadora e não dá papel a ninguém.
+ * The single check for who administers the installation (section 3.2). Reads stored state so
+ * changes in organization count cannot transfer the role. 1. An account with
+ * `installation_admin_at` is an installation administrator. 2. Until
+ * `installation.admins_explicit_at` exists, active `member` links with `owner` or `admin` in the
+ * founding organization also confer the role. These are the people who could already run updates,
+ * so single-customer installations see no change. An organization inserted with direct SQL cannot
+ * be the founder or confer this role.
  */
 export function isInstallationAdmin(db: Db, accountId: string): Promise<boolean> {
   return withSystem(db, async (q) => {
@@ -258,14 +266,15 @@ export function isInstallationAdmin(db: Db, accountId: string): Promise<boolean>
 }
 
 /**
- * A regra de `isInstallationAdmin` escrita em SQL, para quem precisa dela dentro de outra consulta
- * (o convite do primeiro dono, em `invites.ts`). Uma fonte só: as duas nunca divergem. `account` é
- * uma expressão SQL do código (um parâmetro ou uma coluna), nunca texto de fora. Pelo papel de sistema.
+ * The `isInstallationAdmin` rule in SQL for use within another query, such as the first owner's
+ * invite in `invites.ts`. Both use one source so they cannot diverge. `account` is a SQL expression
+ * from code, such as a parameter or column. External text never goes in it. Run under the system
+ * role.
  */
 /**
- * Os acessos de suporte ainda abertos dos vínculos `support` da conta, travados para encerrar
- * (`endSupportAccessesIfNotAllowedIn`, em `support-access.ts`). Na transação de quem chama, pelo
- * papel de sistema.
+ * The account's open support accesses on `support` links, locked for closing by
+ * `endSupportAccessesIfNotAllowedIn` in `support-access.ts`. Uses the caller's transaction under
+ * the system role.
  */
 export async function openSupportAccessesOf(q: OrgQuery, accountId: string): Promise<string[]> {
   const rows = await q.many<{ id: string }>(
@@ -294,9 +303,10 @@ function sqlLiteral(value: string): string {
 export type GrantInstallationAdminResult = { granted: true; accountId: string } | { granted: false; reason: "email_not_found" | "already_granted" };
 
 /**
- * Dá a marca de quem administra a instalação à conta do e-mail. É a saída de emergência
- * (`install/grant-installation-admin.sh`), que roda de dentro da VPS: quem tem acesso ao servidor já
- * é dono da instalação. Grava `installation_admin_granted` na auditoria da instalação.
+ * Grants installation administrator status to the account with the given email. This is the
+ * emergency fallback (`install/grant-installation-admin.sh`) and runs inside the VPS, where anyone
+ * with server access already owns the installation. Records `installation_admin_granted` in the
+ * installation audit log.
  */
 export function grantInstallationAdmin(db: Db, email: string, now: Date): Promise<GrantInstallationAdminResult> {
   return withSystem(db, async (q) => {
@@ -310,15 +320,15 @@ export function grantInstallationAdmin(db: Db, email: string, now: Date): Promis
 }
 
 /**
- * Trava da lista de quem administra a instalação. Pôr, tirar e a criação da segunda organização
- * passam por ela, na transação de quem chama: duas pessoas tirando uma à outra ao mesmo tempo não
- * deixam a lista vazia. `q` tem de ser de `withSystem`.
+ * Lock for the list of installation administrators. Grants, revocations, and creation of the second
+ * organization acquire it inside the caller's transaction. Two administrators revoking one another
+ * concurrently cannot empty the list. `q` must come from `withSystem`.
  */
 export async function lockInstallationAdmins(q: OrgQuery): Promise<void> {
   await q.exec("select pg_advisory_xact_lock(hashtext('deskvoice.installation_admins'))");
 }
 
-/** Uma pessoa, como a área da instalação a mostra: a conta e o nome do vínculo mais antigo. */
+/** A person as displayed in the installation area: the account and the name from its oldest link. */
 export interface InstallationPerson {
   accountId: string;
   email: string;
@@ -326,12 +336,11 @@ export interface InstallationPerson {
 }
 
 /**
- * Para onde vai a lista quando ela ficar explícita (seção 3.2, item 3), lido da fundadora:
- * - `granted`: os donos ativos que ainda não têm a marca, e que vão recebê-la;
- * - `losing`: os administradores ativos sem a marca, que deixam de administrar a instalação.
- *
- * Com a lista já explícita, as duas listas vêm vazias: criar outra organização não muda ninguém.
- * `q` tem de ser de `withSystem`.
+ * How the list will change when it becomes explicit (section 3.2, item 3), based on the founding
+ * organization. `granted` lists the active owners who will receive the flag. `losing` lists the
+ * active admins without the flag who will lose the installation role. Once the list is explicit,
+ * both lists are empty because another organization's creation does not change anyone's role. `q`
+ * must come from `withSystem`.
  */
 export async function explicitAdminsTransition(q: OrgQuery): Promise<{ explicit: boolean; granted: InstallationPerson[]; losing: InstallationPerson[] }> {
   const explicit = (await q.one("select 1 from installation_settings where key = $1", [ADMINS_EXPLICIT_KEY])) !== null;
@@ -350,8 +359,9 @@ export async function explicitAdminsTransition(q: OrgQuery): Promise<{ explicit:
 }
 
 /**
- * Dá a marca a uma conta e grava `installation_admin_granted`. Devolve se deu (a conta que já tinha
- * a marca fica como estava). `q` tem de ser de `withSystem`, com a trava da lista.
+ * Grants the flag to an account and records `installation_admin_granted`. Returns whether it
+ * granted the flag and leaves an account that already has it unchanged. `q` must come from
+ * `withSystem` with the list lock held.
  */
 export async function markInstallationAdmin(q: OrgQuery, accountId: string, now: Date, detail: { actorAccountId: string | null; source: string }): Promise<boolean> {
   const marked = await q.exec("update accounts set installation_admin_at = $2 where id = $1 and installation_admin_at is null", [accountId, now]);
@@ -361,13 +371,16 @@ export async function markInstallationAdmin(q: OrgQuery, accountId: string, now:
 }
 
 export interface InstallationAdmin extends InstallationPerson {
-  /** Quando recebeu a marca, ou `null` se administra só pela regra da fundadora (lista ainda não explícita). */
+  /**
+   * When the account received the flag, or `null` if it qualifies only under the founding
+   * organization's rule while the list is implicit.
+   */
   since: string | null;
 }
 
 /**
- * Quem administra a instalação, com a mesma regra de `isInstallationAdmin`: as contas com a marca e,
- * enquanto a lista não é explícita, o dono e o administrador ativos da fundadora.
+ * Lists installation administrators under the same rule as `isInstallationAdmin`: accounts with the
+ * flag and, while the list is implicit, active owners and admins in the founding organization.
  */
 export function listInstallationAdmins(db: Db): Promise<{ explicit: boolean; admins: InstallationAdmin[] }> {
   return withSystem(db, async (q) => {
@@ -390,7 +403,10 @@ export function listInstallationAdmins(db: Db): Promise<{ explicit: boolean; adm
 
 export type GrantByAdminResult = { ok: true; accountId: string } | { ok: false; reason: "email_not_found" | "already_granted" };
 
-/** Quem administra põe outra conta na lista, pelo e-mail dela (seção 3.2, regras da lista). */
+/**
+ * An installation administrator adds another account to the list by email (section 3.2, list
+ * rules).
+ */
 export function grantInstallationAdminBy(db: Db, actorAccountId: string, email: string, now: Date): Promise<GrantByAdminResult> {
   return withSystem(db, async (q) => {
     await lockInstallationAdmins(q);
@@ -404,11 +420,11 @@ export function grantInstallationAdminBy(db: Db, actorAccountId: string, email: 
 export type RevokeResult = { ok: true } | { ok: false; reason: "not_found" | "last_admin" };
 
 /**
- * Tira a marca de uma conta. Recusa (`last_admin`) quando, sem ela, ninguém mais administraria a
- * instalação: depois de explícita, a lista nunca fica vazia. Enquanto a lista não é explícita, a
- * conta que também é dona ou administradora da fundadora continua administrando pela regra dela.
- * Só conta quem consegue entrar no painel: a marca sem vínculo `member` ativo (a condição de
- * `findLoginAccount`) não administra pela tela, e não impede a recusa.
+ * Removes an account's flag. Returns `last_admin` if no administrator would remain. Once explicit,
+ * the list cannot be empty. While implicit, an account that is also an owner or admin in the
+ * founding organization retains the role under the founding organization's rule. Count only people
+ * who can sign in to the panel. A flag without an active `member` link, as required by
+ * `findLoginAccount`, cannot administer through the panel and does not prevent refusal.
  */
 export function revokeInstallationAdmin(db: Db, actorAccountId: string, accountId: string, now: Date): Promise<RevokeResult> {
   return withSystem(db, async (q) => {
@@ -426,7 +442,8 @@ export function revokeInstallationAdmin(db: Db, actorAccountId: string, accountI
                                 where u.account_id = a.id and u.kind = 'member' and u.disabled_at is null and u.role in ('owner', 'admin'))))`,
       [accountId, ADMINS_EXPLICIT_KEY, FOUNDING_ORGANIZATION_KEY],
     );
-    // Enquanto não é explícita, a própria conta pode continuar pela regra da fundadora: não é a última.
+    // While the list is implicit, the account itself may retain the role under the founding
+    // organization's rule, so it is not the last administrator.
     const keepsByRole = await q.one(
       `select 1 from users u join installation_settings s on s.key = $2 and u.organization_id = (s.value #>> '{}')::uuid
         where u.account_id = $1 and u.kind = 'member' and u.disabled_at is null and u.role in ('owner', 'admin')
@@ -436,7 +453,8 @@ export function revokeInstallationAdmin(db: Db, actorAccountId: string, accountI
     if ((others?.n ?? 0) === 0 && !keepsByRole) return { ok: false, reason: "last_admin" };
     await q.exec("update accounts set installation_admin_at = null where id = $1", [accountId]);
     await recordInstallationEvent(q, now, "installation_admin_revoked", { actorAccountId, payload: { account_id: accountId, source: "panel" } });
-    // Quem deixa de administrar sai do suporte na hora (`revoked`), se não continua pela regra da fundadora.
+    // Ends support access immediately with `revoked` for someone who loses the installation role,
+    // unless the founding organization's rule still grants the role.
     await endSupportAccessesIfNotAllowedIn(q, accountId, now, actorAccountId);
     return { ok: true };
   });

@@ -6,8 +6,8 @@ import type { RoutineDeps } from "../src/types";
 export { clearInstallationState, createCall, createOrganization, openTestDbs } from "../../../packages/core/test/helpers";
 export { createUser, eventsOf, fakeFetch, fakeLookup, notificationsOf, putSetting, putWhatsAppConnector, secretKey, tasksOf } from "../../../packages/tools/test/helpers";
 
-// As rotinas vivem em 2031: o que enfileiram nunca fica elegível para os testes da fila (2001)
-// nem do runner (2003).
+// These routines run in 2031 so their tasks never become eligible for queue tests in 2001 or runner
+// tests in 2003.
 export const t0 = new Date("2031-03-01T09:00:00Z");
 
 export const task = (organizationId: string, kind: string, payload: Record<string, unknown> = {}, callId: string | null = null): ClaimedTask => ({
@@ -37,8 +37,8 @@ export async function createNotification(app: Db, organizationId: string, channe
 }
 
 /**
- * Espera uma condição que depende do banco, sem dormir tempo fixo. O prazo só existe para o teste
- * quebrado não ficar pendurado; é folgado porque o CI e a máquina de quem contribui variam muito.
+ * Waits for a database condition without a fixed sleep. The generous timeout prevents broken tests
+ * from hanging and accommodates variable CI and contributor machine speeds.
  */
 export async function until(condition: () => boolean | Promise<boolean>, what: string, timeoutMs = 30_000): Promise<void> {
   const deadline = performance.now() + timeoutMs;

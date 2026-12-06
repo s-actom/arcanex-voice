@@ -1,9 +1,9 @@
 import type { EnginePricing, Usage } from "./types";
 
-/** Micro-centavos em um centavo: a unidade menor que o centavo, onde a fração é guardada. */
+/** Microcents per cent. The smaller unit stores fractional cents. */
 export const MICROCENTS_PER_CENT = 1_000_000;
 
-/** O custo em centavos, do jeito que a tabela de preço o dá: somando tempo e tokens, sem arredondar. */
+/** Cost in cents from the pricing table, summing time and tokens before rounding. */
 function exactCostCents(pricing: EnginePricing, usage: Usage): number {
   return (
     ((usage.seconds ?? 0) / 60) * (pricing.centsPerMinute ?? 0) +
@@ -16,27 +16,25 @@ function exactCostCents(pricing: EnginePricing, usage: Usage): number {
 }
 
 /**
- * O custo em micro-centavos (1 centavo = 1 000 000 µ¢), inteiro e arredondado na própria unidade.
- *
- * É a unidade de quem gasta menos de um centavo por chamada ao provedor: um token de entrada do
- * gpt-5-nano custa 5 µ¢ e a classificação de uma ligação custa cerca de 0,03 centavo. Guardar isso
- * em centavo inteiro arredonda cada classificação para 1 centavo, trinta vezes o valor de tabela.
- * O arredondamento para micro-centavo não perde token: o menor passo de preço em uso é 0,5 µ¢.
+ * Cost in microcents (1 cent = 1 000 000 µ¢), rounded to an integer in that unit. Use this for
+ * providers that charge less than a cent per request. A gpt-5-nano input token costs 5 µ¢, and
+ * classifying a call costs about 0.03 cents. Rounding each classification up to 1 cent would store
+ * roughly thirty times the listed cost. The smallest rate increment in use is 0.5 µ¢, so microcent
+ * rounding retains individual token usage.
  */
 export function estimateCostMicrocents(pricing: EnginePricing, usage: Usage): number {
-  // Meio micro-centavo é ruído de ponto flutuante, não preço: arredondar para o micro mais próximo
-  // não deixa `0,1 centavo × 1800 s` virar um micro a mais.
+  // A half-microcent excess can come from floating-point noise. Rounding to the nearest microcent
+  // keeps `0.1 cent × 1800 s` from gaining an extra microcent.
   return Math.max(0, Math.round(exactCostCents(pricing, usage) * MICROCENTS_PER_CENT));
 }
 
 /**
- * Centavos de dólar, arredondados para cima, a partir do mesmo micro-centavo.
- *
- * É a vista arredondada de `estimateCostMicrocents`: quem precisa da fração guarda o micro-centavo
- * e arredonda uma vez só, no total. Aqui o teto é por leitura, que é o que o medidor da voz quer
- * (cada incremento é a diferença entre dois totais já arredondados).
+ * US cents rounded up from the same microcent value. This is the rounded view of
+ * `estimateCostMicrocents`. For fractional costs, store microcents and round once at the total. The
+ * voice meter rounds up on each read and bills the difference between two rounded totals.
  */
 export function estimateCostCents(pricing: EnginePricing, usage: Usage): number {
-  // A folga evita que ruído de ponto flutuante (3.0000000000000004) vire um centavo a mais.
+  // The tolerance prevents floating-point noise such as 3.0000000000000004 from costing an extra
+  // cent.
   return Math.max(0, Math.ceil(estimateCostMicrocents(pricing, usage) / MICROCENTS_PER_CENT - 1e-9));
 }

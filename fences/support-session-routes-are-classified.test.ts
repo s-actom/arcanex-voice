@@ -1,7 +1,7 @@
 // dono: @s-actom
-// motivo: a sessão de suporte da instalação (`users.kind = 'support'`, R8 seção 3.6) entra numa
-//   organização como `admin`. Uma rota de escrita nova que ninguém classificou herdaria todos os
-//   poderes de um `admin`, inclusive criar convite, link ou credencial que dura mais que a sessão.
+// motivo: An installation support session (`users.kind = 'support'`, R8 section 3.6) enters
+//   the organization as `admin`. An unclassified write route would inherit admin capability and
+//   could create an invitation, link, or credential that outlives the session.
 // revisar em: 2027-05-17
 import { describe, expect, it } from "vitest";
 import { REPO_ROOT, expectClean, fixture, listFiles, read } from "./_lib";
@@ -13,7 +13,10 @@ const REEXPORT = /^export\s*\{([^}]*)\}/gm;
 const SUPPORT_FALSE = /\bsupport\s*:\s*false\b/;
 const MIN_REASON = 15;
 
-/** O código sem comentários: um `// support: false` não recusa nada. URLs (`https://`) ficam. */
+/**
+ * Remove comments because `// support: false` does not enforce the rule. Preserve URLs such as
+ * `https://`.
+ */
 function withoutComments(source: string): string {
   return source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:\\])\/\/[^\n]*/g, "$1");
 }
@@ -21,11 +24,11 @@ function withoutComments(source: string): string {
 interface WriteMethod {
   route: string;
   method: string;
-  /** O trecho do arquivo desde o `export` do método até o próximo `export`. */
+  /** Read the method’s portion of the file from its `export` to the next `export`. */
   code: string;
 }
 
-/** Cada método de escrita exportado por um `route.ts` do painel, com o trecho que o define. */
+/** Find every exported write method in a panel `route.ts` and the code that defines it. */
 export function writeMethods(root: string): WriteMethod[] {
   const out: WriteMethod[] = [];
   for (const file of listFiles(root, API.slice(0, -1), (f) => f.endsWith("/route.ts"))) {
@@ -36,7 +39,7 @@ export function writeMethods(root: string): WriteMethod[] {
       const end = starts.find((start) => start > match.index) ?? source.length;
       out.push({ route, method: match[1] ?? "", code: source.slice(match.index, end) });
     }
-    // `export { POST } from "..."`: o método existe, mas o trecho que o define está noutro arquivo.
+    // With `export { POST } from "..."`, the method exists but its definition is in another file.
     for (const match of source.matchAll(REEXPORT)) {
       for (const name of (match[1] ?? "").split(",").map((part) => part.trim().split(/\s+as\s+/).pop() ?? "")) {
         if (/^(POST|PUT|PATCH|DELETE)$/.test(name)) out.push({ route, method: name, code: "" });
@@ -52,10 +55,10 @@ export function check(root: string, table: SupportSessionRoute[]): string[] {
   const rows = new Map<string, SupportSessionRoute>();
   for (const row of table) {
     const id = key(row.route, row.method);
-    if (rows.has(id)) violations.push(`${id}: aparece duas vezes na tabela`);
+    if (rows.has(id)) violations.push(`${id}: appears twice in the route table`);
     rows.set(id, row);
-    if (row.reason.trim().length < MIN_REASON) violations.push(`${id}: a linha da tabela não diz o motivo`);
-    if (row.rule === "allow" && /^team(\/|$)/.test(row.route)) violations.push(`${id}: toda rota de team/** é \`forbid\``);
+    if (row.reason.trim().length < MIN_REASON) violations.push(`${id}: the route entry has no sufficient reason`);
+    if (row.rule === "allow" && /^team(\/|$)/.test(row.route)) violations.push(`${id}: every team/** route must use \`forbid\``);
   }
   const seen = new Set<string>();
   for (const { route, method, code } of writeMethods(root)) {
@@ -63,23 +66,23 @@ export function check(root: string, table: SupportSessionRoute[]): string[] {
     seen.add(id);
     const row = rows.get(id);
     const refuses = SUPPORT_FALSE.test(code);
-    if (!row) violations.push(`${id}: rota de escrita fora da tabela fences/support-session-routes.ts`);
-    else if (row.rule === "forbid" && !refuses) violations.push(`${id}: a tabela diz \`forbid\`, mas o método não passa \`support: false\``);
-    else if (row.rule === "allow" && refuses) violations.push(`${id}: a tabela diz \`allow\`, mas o método passa \`support: false\``);
+    if (!row) violations.push(`${id}: write route missing from fences/support-session-routes.ts`);
+    else if (row.rule === "forbid" && !refuses) violations.push(`${id}: the route uses \`forbid\` but the method omits \`support: false\``);
+    else if (row.rule === "allow" && refuses) violations.push(`${id}: the route uses \`allow\` but the method sets \`support: false\``);
   }
-  for (const id of rows.keys()) if (!seen.has(id)) violations.push(`${id}: a linha da tabela aponta para rota que não existe`);
+  for (const id of rows.keys()) if (!seen.has(id)) violations.push(`${id}: route entry references a missing route`);
   return violations.sort();
 }
 
 describe("support-session-routes-are-classified", () => {
-  it("toda rota de escrita do painel está na tabela, e a `forbid` recusa a sessão de suporte", () => {
+  it("classifies each dashboard write route and denies support sessions for forbidden routes", () => {
     expectClean(
       check(REPO_ROOT, SUPPORT_SESSION_ROUTES),
-      "Toda rota do painel com POST, PUT, PATCH ou DELETE tem uma linha em fences/support-session-routes.ts, com `forbid` ou `allow` e o motivo. A pergunta é: esta ação cria credencial, convite ou acesso que sobrevive ao fim da sessão de suporte, ou mexe na equipe ou na conta? Sim, ou na dúvida, é `forbid`, e o método passa `support: false` ao `handle` (ou `handlePublic`, `handleInstallation`, `requireRole`). Diga a classificação no PR.",
+      "Add every panel POST, PUT, PATCH, and DELETE route to fences/support-session-routes.ts with its `forbid` or `allow` rule and a reason. Use `forbid` for credentials, invitations, or access that persist after the support session, for changes to the team or account, or when unsure. Pass `support: false` to `handle`, `handlePublic`, `handleInstallation`, or `requireRole` and note the classification in the PR.",
     );
   });
 
-  it("a tabela tem as recusas que o desenho manda", () => {
+  it("includes the denials required by the design", () => {
     const forbidden = new Set(SUPPORT_SESSION_ROUTES.filter((row) => row.rule === "forbid").map((row) => `${row.method} ${row.route}`));
     for (const id of [
       "POST team/invites",
@@ -96,26 +99,26 @@ describe("support-session-routes-are-classified", () => {
     }
   });
 
-  it("reprova a rota fora da tabela, a `forbid` sem recusa, o `allow` em team/**, a linha sem motivo e a que sobrou", () => {
+  it("rejects unlisted routes, unenforced denials, allow rules under team, empty reasons, and unused entries", () => {
     const root = fixture("support-session-routes-are-classified");
     const table: SupportSessionRoute[] = [
-      { route: "team/invites", method: "POST", rule: "forbid", reason: "o convite sobrevive à sessão de suporte" },
+      { route: "team/invites", method: "POST", rule: "forbid", reason: "the invitation outlasts the support session" },
       { route: "team/members", method: "POST", rule: "allow", reason: "rota da equipe classificada como permitida" },
-      { route: "calls/[id]/share", method: "POST", rule: "forbid", reason: "o link público sobrevive à sessão" },
-      { route: "calls/[id]/share", method: "DELETE", rule: "allow", reason: "revoga o link, não cria acesso" },
+      { route: "calls/[id]/share", method: "POST", rule: "forbid", reason: "the public link outlasts the support session" },
+      { route: "calls/[id]/share", method: "DELETE", rule: "allow", reason: "revokes the link without granting access" },
       { route: "auth/me", method: "PATCH", rule: "allow", reason: "x" },
-      { route: "auth/me", method: "PATCH", rule: "allow", reason: "a mesma linha outra vez na tabela" },
-      { route: "gone", method: "PUT", rule: "allow", reason: "rota que já não existe no disco" },
+      { route: "auth/me", method: "PATCH", rule: "allow", reason: "the same line appears twice in the table" },
+      { route: "gone", method: "PUT", rule: "allow", reason: "route file is missing" },
     ];
     expect(check(root, table)).toEqual([
-      "DELETE reexported: rota de escrita fora da tabela fences/support-session-routes.ts",
-      "PATCH auth/me: a linha da tabela não diz o motivo",
-      "PATCH auth/me: a tabela diz `allow`, mas o método passa `support: false`",
-      "PATCH auth/me: aparece duas vezes na tabela",
-      "POST calls/[id]/share: a tabela diz `forbid`, mas o método não passa `support: false`",
-      "POST team/members: toda rota de team/** é `forbid`",
-      "PUT brand-new: rota de escrita fora da tabela fences/support-session-routes.ts",
-      "PUT gone: a linha da tabela aponta para rota que não existe",
+      "DELETE reexported: write route missing from fences/support-session-routes.ts",
+      "PATCH auth/me: appears twice in the route table",
+      "PATCH auth/me: the route entry has no sufficient reason",
+      "PATCH auth/me: the route uses `allow` but the method sets `support: false`",
+      "POST calls/[id]/share: the route uses `forbid` but the method omits `support: false`",
+      "POST team/members: every team/** route must use `forbid`",
+      "PUT brand-new: write route missing from fences/support-session-routes.ts",
+      "PUT gone: route entry references a missing route",
     ]);
   });
 });

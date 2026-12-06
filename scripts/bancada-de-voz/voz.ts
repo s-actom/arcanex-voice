@@ -1,16 +1,15 @@
 /**
- * A voz sintética da bancada: Piper (TTS aberto, roda na VPS, sem chave), chamado como processo.
- * O Piper e as vozes ficam **fora** do repositório e do produto; o caminho vem do ambiente:
- *   BANCADA_PIPER   binário do Piper 1.5 ou mais novo (o pacote `piper-tts`, num venv à parte)
- *   BANCADA_VOZES   pasta com os `.onnx` e `.onnx.json` das vozes abaixo
+ * Invoke Piper as a subprocess for synthetic speech. It is an open TTS engine that runs on a VPS
+ * without a key. Keep Piper and voice models outside the repository and product. Set paths with:
+ *   BANCADA_PIPER   Piper 1.5 or later (`piper-tts` in a separate virtual environment)
+ *   BANCADA_VOZES   directory with `.onnx` and `.onnx.json` files for the voices below
  *
- * Licença de cada voz, conferida no MODEL_CARD em huggingface.co/rhasspy/piper-voices, 14/11/2026.
- * Nenhuma é voz de pessoa real usada sem consentimento: todas vêm de bases gravadas para TTS.
- * As quatro são vozes diferentes, e **não** sotaques regionais: o caso "sotaque" da tabela mede
- * erro por voz, e diz isso.
+ * Voice licenses were checked in MODEL_CARD at huggingface.co/rhasspy/piper-voices on November 14,
+ * 2026. All voices come from datasets recorded with consent for TTS. The four models represent
+ * distinct voices. The table’s `sotaque` case measures error per voice rather than regional accent.
  *
- * A segunda fonte do desenho (o TTS do provedor já autorizado) pede a chave da DESA-10, que não
- * chegou: não está implementada nesta fatia.
+ * The design’s other voice source, an authorized TTS provider, needs the DESA-10 key. That key had
+ * not arrived for this slice, so the provider path was not implemented.
  */
 import { execFile } from "node:child_process";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
@@ -26,13 +25,13 @@ export interface Voz {
 }
 
 export const VOZES: readonly Voz[] = [
-  { id: "cadu", arquivo: "pt_BR-cadu-medium", licenca: "CC0 (base OHF-Voice/voice-datasets; afinada sobre a voz rdh, CC0)" },
-  { id: "jeff", arquivo: "pt_BR-jeff-medium", licenca: "CC0 (base OHF-Voice/voice-datasets; afinada sobre a voz rdh, CC0)" },
-  { id: "faber", arquivo: "pt_BR-faber-medium", licenca: "CC0 (base OHF-Voice/voice-datasets; afinada sobre hifi_tts_92, Hi-Fi TTS, CC BY 4.0)" },
+  { id: "cadu", arquivo: "pt_BR-cadu-medium", licenca: "CC0 (OHF-Voice/voice-datasets, fine-tuned from rdh, CC0)" },
+  { id: "jeff", arquivo: "pt_BR-jeff-medium", licenca: "CC0 (OHF-Voice/voice-datasets, fine-tuned from rdh, CC0)" },
+  { id: "faber", arquivo: "pt_BR-faber-medium", licenca: "CC0 (OHF-Voice/voice-datasets, fine-tuned from hifi_tts_92, Hi-Fi TTS, CC BY 4.0)" },
   { id: "edresson", arquivo: "pt_BR-edresson-low", licenca: "CC BY 4.0 (Edresson/TTS-Portuguese-Corpus)" },
 ];
 
-/** A voz das frases sem a marca "sotaque". */
+/** Default voice for phrases without a `sotaque` tag. */
 export const VOZ_PADRAO = "cadu";
 
 /** Taxa de trabalho da bancada: a "banda larga" de onde sai a linha estreita. */
@@ -62,7 +61,10 @@ export async function sintetizar(texto: string, voz: Voz, pasta: string): Promis
   return amostras(resample(pcm16, taxaHz, TAXA_LARGA));
 }
 
-/** Frases inventadas da conversa de fundo. Nunca as do manifesto: o fundo não pode "acertar" a frase. */
+/**
+ * Invented background conversation. Keep these phrases distinct from the manifest so the background
+ * cannot match the target.
+ */
 const FALAS_DE_FUNDO = [
   "Você viu onde eu deixei a chave do carro? Acho que ficou na cozinha.",
   "Amanhã cedo eu passo no mercado e compro o pão.",
@@ -73,13 +75,13 @@ const FALAS_DE_FUNDO = [
 ];
 
 /**
- * Conversa de fundo: três ou mais vozes diferentes falando ao mesmo tempo, cada uma começando num
- * ponto, repetidas até cobrir `amostrasTotais`. A relação com a voz principal é aplicada depois.
+ * Build background conversation from three or more voices speaking at offset starting points.
+ * Repeat to cover `amostrasTotais`. Scale the ratio to the main voice afterward.
  */
 export async function conversaDeFundo(amostrasTotais: number, pasta: string): Promise<Float64Array> {
   const out = new Float64Array(amostrasTotais);
   const vozes = VOZES.filter((v) => v.id !== VOZ_PADRAO);
-  if (vozes.length < 3) throw new Error("a conversa de fundo pede três ou mais vozes");
+  if (vozes.length < 3) throw new Error("background conversation requires at least three voices");
   for (const [n, voz] of vozes.entries()) {
     const trechos: Float64Array[] = [];
     for (let k = 0; k < 2; k++) trechos.push(await sintetizar(FALAS_DE_FUNDO[(n * 2 + k) % FALAS_DE_FUNDO.length] ?? "", voz, pasta));

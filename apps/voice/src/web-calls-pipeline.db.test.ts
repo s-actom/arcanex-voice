@@ -1,8 +1,8 @@
-// A chamada pelo navegador com o pipeline (fatia 5b-2, docs/specs/2026-11-17-motor-de-voz-em-pipeline.md, e
-// a decisão 0008): o agente com `agents.pipeline` abre a sessão pelo mesmo caminho do telefone, com a mesma
-// abertura, o mesmo teto, o mesmo extrato por peça e a mesma recusa. Um cliente WebSocket de verdade faz o
-// papel da tela; a transcrição e a voz são as simuladas da pasta, e o cérebro é a OpenAI de verdade com o
-// `fetch` num servidor falso. O motor pipeline entra no mapa de motores do servidor, como o da pasta.
+// Browser call using the pipeline (slice 5b-2, docs/specs/2026-11-17-motor-de-voz-em-pipeline.md, and
+// decision 0008). The agent with `agents.pipeline` starts through the same path as phone calls, sharing
+// opening, cap, per-component ledger, and refusal. A real WebSocket client represents the panel. Use
+// directory-discovered simulated transcription and voice, and a real OpenAI brain with `fetch` on a fake
+// server. Register the pipeline engine as the directory engine is registered.
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -49,29 +49,29 @@ afterAll(async () => {
 });
 
 const MODEL = "gpt-5-nano";
-/** 100 centavos por milhão de tokens de entrada: um milhão de tokens passa de qualquer teto pequeno. */
+/** At 100 cents per million input tokens, one million tokens exceeds any small cap. */
 const BRAIN_PRICE = { centsPerMillionInputTokens: 100, centsPerMillionOutputTokens: 400, source: "teste", checkedOn: "2026-11-24" };
-/** As peças da pasta: a transcrição e a voz simuladas, e o cérebro da OpenAI. */
+/** Directory components: simulated transcription and voice and the OpenAI brain. */
 const PIPELINE = { transcriber: "simulated", brain: "openai", model: MODEL, synthesizer: "simulated", voiceId: "simulated" };
-/** O roteiro de demonstração do transcritor simulado da pasta: o trecho final sai com 1 s de áudio. */
+/** Demo script for the directory's simulated transcriber emits its final transcript after 1 seconds of audio. */
 const CALLER_SAYS = "(fala de quem ligou)";
-/** A despedida do teto de custo, a mesma da ligação pelo telefone. */
+/** The same cap goodbye as an incoming phone call. */
 const FAREWELL_COST_CEILING = "Preciso encerrar esta ligação agora. Se ainda precisar de algo, é só ligar de novo. Obrigado.";
 
 interface Pieces {
   pipeline?: unknown;
   brainKey?: boolean;
   price?: boolean;
-  /** A chave da ElevenLabs salva (sem ela, a voz de fora recusa pela chave, antes da confirmação). */
+  /** Save the ElevenLabs key so the external voice does not refuse for a missing key before reaching the consent check. */
   elevenLabsKey?: boolean;
   /**
-   * O processo de voz com as peças simuladas aceitas, como os testes o montam (padrão). Falso, é o de um
-   * servidor instalado: a coluna escrita à mão com a peça simulada recusa a ligação (fatia 5c).
+   * Voice in test mode accepts simulated components by default. When disabled, as for an installed server, a
+   * manually saved simulated component causes refusal (slice 5c).
    */
   simulatedPieces?: boolean;
 }
 
-/** A organização, o agente com as peças e as configurações delas, como a tela gravaria. */
+/** Organization, agent, component choices, and settings as the panel saves them. */
 async function organizationWith(label: string, agent: AgentOptions, pieces: Pieces): Promise<{ organizationId: string; agentId: string }> {
   const organizationId = await createOrganization(app, label);
   const agentId = await createAgent(app, organizationId, agent);
@@ -82,7 +82,7 @@ async function organizationWith(label: string, agent: AgentOptions, pieces: Piec
   return { organizationId, agentId };
 }
 
-/** O motor pipeline da pasta, com o `fetch` do cérebro no servidor falso, e o simulado de roteiro ao lado. */
+/** Use the directory pipeline engine with brain `fetch` on the fake server, alongside the scripted engine. */
 const enginesWith = (brain: FakeBrain): Map<string, VoiceEngine> =>
   new Map<string, VoiceEngine>([
     ["pipeline", createPipelineEngine({ fetch: brain.fetch, fixedSpeechCache: new FixedSpeechCache() })],
@@ -95,7 +95,7 @@ interface Scene {
   brain: FakeBrain;
   timers: ReturnType<typeof testSchedule>;
   post(): Promise<{ status: number; body: Record<string, string> }>;
-  /** O processo de voz aceita as peças simuladas: a ligação pelo telefone da comparação também. */
+  /** Voice accepts simulated components, including for the comparison phone call. */
   simulatedPieces: boolean;
 }
 
@@ -105,7 +105,7 @@ async function scene(label: string, agent: AgentOptions, pieces: Pieces = {}): P
   const brain = fakeBrain;
   const timers = testSchedule();
   const ari = fakeAri();
-  ari.failing = true; // sem Asterisk: a chamada pelo navegador não depende dele
+  ari.failing = true; // browser calls run without Asterisk
   server = await startVoiceServer({
     db: app,
     clock: fakeClock(),
@@ -185,7 +185,7 @@ const endedMessage = (client: Browser) => waitFor(() => client.messages.find((me
 const piecesLedger = (callId: string) =>
   withSystem(app, (q) => q.many<{ engine: string; model: string | null; input_tokens: number; output_tokens: number }>("select engine, model, input_tokens, output_tokens from usage_ledger where call_id = $1 order by engine", [callId]));
 
-/** A mesma ligação pelo telefone: a sessão com um transporte manual, numa chamada comum da mesma organização. */
+/** Equivalent phone call with manual transport in an ordinary call for the same organization. */
 async function phoneRefusal(made: Scene): Promise<unknown> {
   const harness = await sessionHarness(app, [...enginesWith(made.brain).values()]);
   if (made.simulatedPieces) harness.deps.simulatedPieces = true;
@@ -198,25 +198,27 @@ async function phoneRefusal(made: Scene): Promise<unknown> {
   }
 }
 
-describe("chamada pelo navegador com o pipeline", { timeout: 120_000 }, () => {
-  it("o pipeline atende: a saudação, um turno pelo cérebro, o fim, e uma linha por peça no extrato; o `engine` do agente fica sem uso", async () => {
-    // O `engine` gravado é o simulado, que o navegador recusa sozinho: com a coluna preenchida, ele fica sem uso.
+describe("browser call with the pipeline engine", { timeout: 120_000 }, () => {
+  it("pipeline plays the greeting, runs a brain turn, ends, and reports one ledger entry per component without using the agent's `engine`", async () => {
+    // Saved `engine` is the simulated engine, which a browser call rejects by itself. With the pipeline
+    // column set, it is unused.
     const made = await scene("web-pipeline", { engine: "simulated", greeting: "Bom dia." });
     made.brain.reply([text("Claro, posso ajudar."), usage(120, 12)]);
     const { callId, client } = await call(made);
     expect(await callOf(app, callId)).toMatchObject({ channel: "web", engine: "pipeline" });
 
-    // A saudação chega em áudio, e então a pessoa fala: o transcritor fecha o trecho com 1 s.
+    // The greeting arrives as audio. Then the person speaks and transcription closes the segment after 1
+    // seconds.
     await waitFor(() => client.audioBytes > 0, "the greeting");
     client.speak(1_200);
     await waitFor(() => made.brain.requests.length === 1, "the brain request");
     await waitFor(async () => (await kindsOf(app, callId)).includes("pipeline_turn_latency"), "the turn to be answered");
-    // Quem desliga é a tela: o socket fecha, e a chamada termina como desligamento.
+    // The panel hangs up by closing the socket and the call records hang-up.
     client.hangUp();
     await waitFor(async () => (await kindsOf(app, callId)).includes("call_ended"), "the call to end");
     await waitFor(() => client.closed !== undefined, "the socket to close");
 
-    // Quem falou foi o pipeline: o cérebro recebeu a fala transcrita, e a resposta dele foi a fala do agente.
+    // The pipeline spoke. The brain received caller transcription and its reply became agent speech.
     const lastUser = made.brain.requests[0]?.messages.filter((message) => message.role === "user").at(-1);
     expect(JSON.stringify(lastUser)).toContain(CALLER_SAYS);
     const events = await eventsOf(app, callId);
@@ -226,13 +228,13 @@ describe("chamada pelo navegador com o pipeline", { timeout: 120_000 }, () => {
     expect(events.find((event) => event.kind === "call_started")?.payload).toMatchObject({ channel: "web", userId: USER });
     expect(await callOf(app, callId)).toMatchObject({ status: "completed", end_reason: "caller_hangup", engine: "pipeline", channel: "web" });
 
-    // Uma linha por peça, com o modelo do cérebro e os tokens que ele contou.
+    // One ledger row per component, including the brain model and its measured tokens.
     const ledger = await piecesLedger(callId);
     expect(new Set(ledger.map((row) => row.engine))).toEqual(new Set(["transcriber:simulated", "brain:openai", "synthesizer:simulated"]));
     expect(ledger.filter((row) => row.engine === "brain:openai").map((row) => [row.model, row.input_tokens, row.output_tokens])).toEqual([[MODEL, 120, 12]]);
   });
 
-  it("a mesma recusa do telefone: sem chave, sem preço e sem a confirmação da 9.1, nada abre e nada é pedido ao cérebro", async () => {
+  it("applies the phone-call refusal rules: missing key, missing price, or no 9.1 confirmation prevents component opening and brain requests", async () => {
     const cases: Array<[string, Pieces, Record<string, unknown>]> = [
       ["sem chave do cérebro", { brainKey: false }, { reason: "engine_not_configured", engine: "pipeline", piece: "brain", pieceId: "openai", detail: "rejected" }],
       ["modelo sem preço", { price: false }, { reason: "pipeline_piece_unpriced", engine: "pipeline", piece: "brain", pieceId: "openai", model: MODEL }],
@@ -241,9 +243,9 @@ describe("chamada pelo navegador com o pipeline", { timeout: 120_000 }, () => {
         { pipeline: { ...PIPELINE, synthesizer: "elevenlabs", voiceId: "voz-qualquer" }, elevenLabsKey: true },
         { reason: "pipeline_piece_unconfirmed", engine: "pipeline", piece: "synthesizer", pieceId: "elevenlabs" },
       ],
-      // A coluna escrita à mão no banco com as peças simuladas, num processo de voz montado como o de um
-      // servidor instalado: a mesma recusa do 422 do painel (`pipeline_piece_test_only`), pela primeira
-      // delas, antes de qualquer chave ser lida ou peça abrir (fatia 5c).
+      // On an installed-server voice process, manually save simulated components in the database. Expect the
+      // same refusal as the panel's 422 (`pipeline_piece_test_only`) for the first component before reading
+      // keys or opening anything (slice 5c).
       ["a peça simulada fora da configuração de teste", { simulatedPieces: false }, { reason: "pipeline_piece_test_only", engine: "pipeline", piece: "transcriber", pieceId: "simulated" }],
     ];
     for (const [label, pieces, refusal] of cases) {
@@ -254,7 +256,7 @@ describe("chamada pelo navegador com o pipeline", { timeout: 120_000 }, () => {
       expect(events.find((event) => event.kind === "call_refused")?.payload, label).toEqual(refusal);
       expect(events.map((event) => event.kind), label).not.toContain("call_answered");
       expect(await callOf(app, callId), label).toMatchObject({ status: "refused", end_reason: refusal.reason, engine: "pipeline", channel: "web" });
-      // A mesma recusa, com os mesmos códigos, da mesma agente pelo telefone.
+      // The same agent receives the same refusal codes by phone.
       expect(await phoneRefusal(made), label).toEqual(refusal);
       expect(made.brain.requests, label).toHaveLength(0);
       await server?.close();
@@ -264,15 +266,15 @@ describe("chamada pelo navegador com o pipeline", { timeout: 120_000 }, () => {
     }
   });
 
-  it("o mesmo teto: a resposta que passa do teto toca a despedida pronta e a chamada termina por ele", async () => {
-    // O teto é de 50 centavos: a primeira resposta do cérebro (um milhão de tokens a 100 por milhão) passa dele.
+  it("a response exceeding the cap plays the prepared farewell and ends the call for that reason", async () => {
+    // The first brain reply uses a million tokens at 100 per million and exceeds the 50-cent cap.
     const made = await scene("web-pipeline-ceiling", { engine: "gemini-live", greeting: "Bom dia.", costCeilingCents: 50 });
     made.brain.reply([text("Vou ver isso para você."), usage(1_000_000, 10)]);
     const { callId, client } = await call(made);
     await waitFor(() => client.audioBytes > 0, "the greeting");
     client.speak(1_200);
     await waitFor(async () => (await kindsOf(app, callId)).includes("cost_ceiling_reached"), "the cost ceiling");
-    // A despedida do teto, a pronta da abertura, e o prazo dela (o mesmo da ligação pelo telefone).
+    // Play the cap goodbye that was prepared at startup and use the same deadline as a phone call.
     await waitFor(async () => (await eventsOf(app, callId)).some((event) => event.kind === "transcript_agent" && event.payload.text === FAREWELL_COST_CEILING), "the farewell");
     made.timers.fire(6000);
     expect(await endedMessage(client)).toEqual({ type: "ended", status: "completed", reason: "cost_ceiling" });
@@ -282,9 +284,10 @@ describe("chamada pelo navegador com o pipeline", { timeout: 120_000 }, () => {
     expect(Number(call_.cost_cents)).toBeGreaterThanOrEqual(50);
     expect((await piecesLedger(callId)).filter((row) => row.engine === "brain:openai").map((row) => row.input_tokens)).toEqual([1_000_000]);
   });
-  it("o mesmo teto pelo pior caso: o pedido ao cérebro que passaria do que sobra nem sai, e a despedida pronta toca (3b-2, B2 da DESA-443)", async () => {
-    // O teto é de 1 centavo, e nada foi gasto (as peças simuladas não custam): o pior caso do pedido
-    // (a entrada mais 4 096 tokens de saída a 400 por milhão, 1,6 centavo) passa do que sobra.
+  it("skips a brain request whose worst-case cost exceeds remaining budget and plays the prepared farewell (3b-2, B2 in DESA-443)", async () => {
+    // The cap is 1 cent and current spend is zero because simulated components are free. The worst-case
+    // request (input plus 4 096 output tokens at 400 per million, totaling 1,6 cents) exceeds the remaining
+    // budget.
     const made = await scene("web-pipeline-worst-case", { engine: "gemini-live", greeting: "Bom dia.", costCeilingCents: 1 });
     made.brain.reply([text("Esta resposta não pode sair."), usage(10, 10)]);
     const { callId, client } = await call(made);
@@ -297,7 +300,7 @@ describe("chamada pelo navegador com o pipeline", { timeout: 120_000 }, () => {
     await waitFor(async () => (await eventsOf(app, callId)).some((event) => event.kind === "transcript_agent" && event.payload.text === FAREWELL_COST_CEILING), "the farewell");
     made.timers.fire(6000);
     expect(await endedMessage(client)).toEqual({ type: "ended", status: "completed", reason: "cost_ceiling" });
-    // O pedido nem saiu: nenhum `fetch` ao cérebro, e nenhuma linha dele no extrato.
+    // The request never went out: no `fetch` to the brain and no brain ledger row.
     expect(made.brain.fetched()).toBe(0);
     expect(made.brain.requests).toHaveLength(0);
     expect((await piecesLedger(callId)).filter((row) => row.engine === "brain:openai")).toEqual([]);

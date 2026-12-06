@@ -10,9 +10,9 @@ import type { HubState } from "./hub-state";
 type Hub = SettingsDictionary["hub"];
 type CardKey = keyof Hub["cards"];
 
-/** O que a central desenha, já lido. `null` no estado: o cartão fica sem `Badge`. */
+/** The values already loaded for the settings hub. `null` leaves the card without a `Badge`. */
 export interface HubView {
-  /** Os passos, ou `null` quando o cartão "Primeiros passos" não aparece (tudo feito, ou sem leitura). */
+  /** Setup steps, or `null` when the "Primeiros passos" card is hidden because all steps are done or data is unavailable. */
   steps: FirstStep[] | null;
   engines: HubState | null;
   whatsapp: HubState | null;
@@ -49,9 +49,8 @@ function Group({ title, children }: { title?: string; children: ReactNode }) {
 }
 
 /**
- * A central de Configurações (parte 3 do desenho da central): cada cartão diz o que a área faz,
- * o estado quando há leitura barata dele, e abre a tela que já existe. Só leitura: nada se altera
- * aqui, então o operador vê o mesmo que o dono.
+ * Settings hub (design part 3). Each card describes its area, shows a status when inexpensive to read, and
+ * opens the existing page. The hub is read-only and shows operators and owners the same information.
  */
 export function SettingsHub({ view, t, steps }: { view: HubView; t: Hub; steps: CallsDictionary["empty"] }) {
   return (
@@ -83,7 +82,7 @@ export function SettingsHub({ view, t, steps }: { view: HubView; t: Hub; steps: 
       </Group>
       <Group title={t.groups.during}>
         <Card t={t} card="analysts" href="/settings/analysts" />
-        {/* Desfecho, análise e transcrição: os opcionais com custo, fora da tela das chaves (parte 5). */}
+        {/* Outcome, analysis, and transcription are paid options outside the keys page (part 5). */}
         <Card t={t} card="outcome" href="/settings/after-call" />
       </Group>
       <Group title={t.groups.channels}>

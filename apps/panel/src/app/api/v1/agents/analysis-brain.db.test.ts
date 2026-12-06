@@ -16,7 +16,7 @@ async function setup(label: string) {
   return { org, cookie: owner.cookie };
 }
 
-/** A chave do cérebro e a lista guardada dela, como a tela de Cérebros grava. */
+/** Brain key and its cached list as saved by the Brains page. */
 const withBrain = (org: string, brain: string, options: { key?: boolean } = {}) =>
   withOrg(panel.app, org, async (q) => {
     if (options.key !== false)
@@ -36,8 +36,8 @@ const read = async (cookie: string, id: string) => (await call(readAgent, { cook
 const stored = (org: string, id: string) => withOrg(panel.app, org, async (q) => (await q.one<{ analysis_brain: unknown }>("select analysis_brain from agents where id = $1", [id]))?.analysis_brain);
 const refusal = (result: { status: number; code: string | undefined }) => [result.status, result.code];
 
-describe("agents.analysis_brain: quem lê a ligação, escolhido no agente", () => {
-  it("nasce nulo (segue a organização), e o GET devolve a escolha gravada", async () => {
+describe("agents.analysis_brain: per-agent call analysis choice", () => {
+  it("Defaults to null to inherit the organization setting, and GET returns the saved choice", async () => {
     const { org, cookie } = await setup("agente cerebro nulo");
     await withBrain(org, "openai");
     const agent = await newAgent(cookie);
@@ -55,7 +55,7 @@ describe("agents.analysis_brain: quem lê a ligação, escolhido no agente", () 
     expect(await stored(org, agent.id)).toBeNull();
   });
 
-  it("salvar outro campo não mexe na escolha", async () => {
+  it("Saving another field leaves the choice intact", async () => {
     const { org, cookie } = await setup("agente cerebro outro campo");
     await withBrain(org, "openai");
     const agent = await newAgent(cookie);
@@ -64,14 +64,15 @@ describe("agents.analysis_brain: quem lê a ligação, escolhido no agente", () 
     expect((await patch(cookie, agent.id, { name: "Vendas 2" })).status).toBe(200);
     expect(await stored(org, agent.id)).toEqual({ kind: "brain", brain: "openai", model: "com-preco" });
 
-    // Nem a escolha fora da forma gravada à mão: o `null` do JSON não vira o nulo da coluna.
+    // Preserve even a manually stored malformed choice. The `null` of JSON does not become a null column
+    // value.
     await withOrg(panel.app, org, (q) => q.exec("update agents set analysis_brain = 'null'::jsonb where id = $1", [agent.id]));
     expect((await patch(cookie, agent.id, { name: "Vendas 3" })).status).toBe(200);
     const raw = await withOrg(panel.app, org, (q) => q.one<{ kind: string | null }>("select jsonb_typeof(analysis_brain) as kind from agents where id = $1", [agent.id]));
     expect(raw?.kind).toBe("null");
   });
 
-  it("T7: a mesma conferência da organização, e acceptUnmeasured não é gravado", async () => {
+  it("T7 uses the organization-level check and does not save acceptUnmeasured", async () => {
     const { org, cookie } = await setup("agente cerebro recusas");
     await withBrain(org, "openai");
     await withBrain(org, "anthropic", { key: false });
@@ -88,7 +89,7 @@ describe("agents.analysis_brain: quem lê a ligação, escolhido no agente", () 
     expect(await stored(org, agent.id)).toEqual({ kind: "brain", brain: "openai", model: "sem-preco" });
   });
 
-  it("forma errada é recusada pelo zod, com o caminho do campo", async () => {
+  it("Zod rejects invalid data and reports the field path", async () => {
     const { org, cookie } = await setup("agente cerebro forma");
     await withBrain(org, "openai");
     const agent = await newAgent(cookie);
@@ -99,7 +100,7 @@ describe("agents.analysis_brain: quem lê a ligação, escolhido no agente", () 
     expect(await stored(org, agent.id)).toBeNull();
   });
 
-  it("criar o agente segue a mesma regra", async () => {
+  it("creating an agent follows the same rule", async () => {
     const { org, cookie } = await setup("agente cerebro criar");
     await withBrain(org, "openai");
 
@@ -109,7 +110,7 @@ describe("agents.analysis_brain: quem lê a ligação, escolhido no agente", () 
     expect(await stored(org, (created.data as Agent).id)).toEqual({ kind: "brain", brain: "openai", model: "com-preco" });
   });
 
-  it("T7: agente de outra organização não é visto; a lista de outra organização não vale", async () => {
+  it("T7 hides agents from other organizations and excludes their lists", async () => {
     const a = await setup("agente cerebro org a");
     const b = await setup("agente cerebro org b");
     await withBrain(a.org, "openai");
@@ -121,7 +122,7 @@ describe("agents.analysis_brain: quem lê a ligação, escolhido no agente", () 
     expect(await stored(a.org, deA.id)).toBeNull();
   });
 
-  it("T7: quem não é dono nem administrador não escolhe", async () => {
+  it("T7 limits changes to owners and administrators", async () => {
     const { org, cookie } = await setup("agente cerebro operador");
     await withBrain(org, "openai");
     const agent = await newAgent(cookie);
@@ -131,7 +132,7 @@ describe("agents.analysis_brain: quem lê a ligação, escolhido no agente", () 
     expect(await stored(org, agent.id)).toBeNull();
   });
 
-  it("a lista de cérebros diz quais agentes escolheram cada um (só id e nome)", async () => {
+  it("the brain list shows agent IDs and names for each brain selection", async () => {
     const { org, cookie } = await setup("agente cerebro lista");
     await withBrain(org, "openai");
     const vendas = await newAgent(cookie, "Vendas");

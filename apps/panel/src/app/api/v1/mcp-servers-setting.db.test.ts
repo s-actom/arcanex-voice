@@ -5,16 +5,16 @@ import { call, createOrganization, createUser, startPanel } from "../../../../te
 import { GET as getSetting, PUT as putSetting } from "./settings/[key]/route";
 
 /**
- * Os servidores MCP moram em `settings`, mas fora do mapa genérico (fatia 8a): a rota genérica não
- * grava a lista nem devolve o segredo dela. As rotas próprias são da fatia 8b.
+ * MCP servers are stored in `settings` outside the generic settings map (slice 8a). The generic route
+ * neither writes the list nor returns its secret. Dedicated routes are in slice 8b.
  */
 const panel = startPanel();
 afterAll(() => panel.close());
 
 const refusal = (result: { status: number; code: string | undefined }) => [result.status, result.code];
 
-describe("mcp.servers pela rota genérica de configurações", () => {
-  it("não grava, não apaga e não devolve a lista nem o segredo", async () => {
+describe("mcp.servers through the generic settings route", () => {
+  it("Cannot write, delete, or return the list or secret", async () => {
     const org = await createOrganization(panel.app, "mcp generic route");
     const owner = await createUser(panel.app, org, "owner");
     const params = { key: MCP_SERVERS_KEY };

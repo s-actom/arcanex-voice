@@ -1,12 +1,12 @@
 import type { CriterionStatus, RubricCriterionId, StoredCallAnalysis } from "@deskvoice/core";
 
 /**
- * A apresentação da análise da ligação (desenho `docs/specs/2026-11-13-analise-da-ligacao.md`,
- * seção 3.7). Só tipos de `@deskvoice/core`: o pacote leva `pg`, que não entra no navegador. O
- * teste ao lado confere que estes pontos dão a mesma nota que `scoreOf`.
+ * Call analysis presentation (design `docs/specs/2026-11-13-analise-da-ligacao.md`, section 3.7). Import
+ * only `@deskvoice/core` types because the package includes `pg`, which cannot run in the browser. The
+ * adjacent test verifies these points match the score from `scoreOf`.
  */
 
-/** Quanto cada critério vale inteiro: o `points` de `RUBRIC`, versão 1. */
+/** Maximum points per criterion: `points` from `RUBRIC`, version 1. */
 export const CRITERION_MAX = 2;
 const POINTS: Record<CriterionStatus, number> = { met: CRITERION_MAX, partial: CRITERION_MAX / 2, missed: 0 };
 
@@ -14,15 +14,15 @@ export interface RubricRow {
   id: RubricCriterionId;
   status: CriterionStatus;
   points: number;
-  /** O texto do dicionário que explica os pontos: "soma" quando cumpriu, "tira" quando perdeu algum. */
+  /** Dictionary text explaining the points. Use "soma" when the criterion was met and "tira" when any points were lost. */
   side: "adds" | "takes";
-  /** A fala entre aspas; `null` quando veio vazia, quando a análise foi expurgada, ou apagada a pedido. */
+  /** The utterance in quotes. Use `null` when it is empty, the analysis was purged, or it was erased on request. */
   evidence: string | null;
 }
 
 export interface AnalysisView {
   rows: RubricRow[];
-  /** A soma dos pontos de `rows`: a tela não lê outro número para a nota. */
+  /** Sum the points in `rows`. The panel reads no other score. */
   score: number;
 }
 

@@ -1,7 +1,7 @@
-// A transferência sem atendimento que não chega a voltar (Vapi · fatia 5a, ajuste 2, DESA-355): a
-// conversa e o Asterisk juntos, com a ARI falsa. Sem atendimento e sem volta, a ligação fica como não
-// atendida (`transfer_unanswered`, e não `transferred`), o aviso "Call them back" sai uma vez, e a
-// linha do tempo não diz que a ligação voltou.
+// Unanswered transfer without a completed return (Vapi slice 5a, adjustment 2, DESA-355). Run conversation
+// and Asterisk together with fake ARI. Keep the call unanswered (`transfer_unanswered` rather than
+// `transferred`) when nobody answers and it does not return. Send "Call them back" once and omit any return
+// from the timeline.
 import { withSystem } from "@deskvoice/core";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 import { openTestDbs } from "../../../packages/core/test/helpers";
@@ -66,17 +66,17 @@ async function cenario(label: string) {
   const session = startCallSession(harness.deps, { organizationId, callId, agentId, transport: attached.transport });
   await waitFor(async () => (await kindsOf(app, callId)).includes("call_answered"), "the call to be answered");
   manual.emit("toolCall", { id: "t-transfer", name: "transfer_to_human", args: { reason: "quer falar com o financeiro", summary: "Segunda via do boleto." } });
-  // O Asterisk só devolve o canal à Stasis depois de o AudioSocket fechar.
+  // Asterisk returns the channel to Stasis only after AudioSocket closes.
   await waitFor(() => audio.closedLocally, "the audio to close for the transfer");
   const timers = (harness as SessionHarness).timers;
   return { organizationId, callId, channelId, ari, calls, session, timers };
 }
 
 const count = (kinds: string[], kind: string): number => kinds.filter((each) => each === kind).length;
-/** Os avisos "Call them back" (o "Ligação transferida" da ferramenta sai em toda transferência, e não conta). */
+/** Count "Call them back" notices. The tool's "Ligação transferida" goes out on every transfer and does not count here. */
 const avisos = (callId: string) => withSystem(app, (q) => q.many<{ body: string }>("select body from notifications where call_id = $1 and body like '%Call them back%'", [callId]));
 
-/** Sem atendimento e sem volta: não atendida, uma vez, sem `transfer_returned`, com um aviso só. */
+/** With no answer and no return, record unanswered once without `transfer_returned` and send one notice. */
 async function confereNaoAtendida(organizationId: string, callId: string, session: { done: Promise<unknown> }, dialStatus: string): Promise<void> {
   expect(await session.done).toMatchObject({ status: "transferred", endReason: "transfer_unanswered" });
   expect(await callOf(app, callId)).toMatchObject({ status: "transferred", end_reason: "transfer_unanswered" });
@@ -97,8 +97,8 @@ async function confereNaoAtendida(organizationId: string, callId: string, sessio
   expect(tasks.filter((task) => task.kind === "summarize_call")).toHaveLength(1);
 }
 
-describe("transferência sem atendimento que não volta, com a sessão", { timeout: 120_000 }, () => {
-  it("a ARI recusa a volta: fica não atendida, e o aviso sai uma vez", async () => {
+describe("unanswered transfer with no return in a session", { timeout: 120_000 }, () => {
+  it("if ARI rejects the return, records unanswered and sends one notice", async () => {
     const { organizationId, callId, channelId, ari, calls, session } = await cenario("failed-ari-refuses");
     await calls.afterAudio(channelId);
     ari.failing = true;
@@ -106,7 +106,7 @@ describe("transferência sem atendimento que não volta, com a sessão", { timeo
     await confereNaoAtendida(organizationId, callId, session, "NOANSWER");
   });
 
-  it("o estado que não volta (INVALIDARGS): fica não atendida, e o aviso sai uma vez", async () => {
+  it("INVALIDARGS stays unanswered and sends one notice because it does not return", async () => {
     const { organizationId, callId, channelId, ari, calls, session } = await cenario("failed-other-status");
     await calls.afterAudio(channelId);
     await calls.transferEnded(channelId, "INVALIDARGS");
@@ -114,31 +114,31 @@ describe("transferência sem atendimento que não volta, com a sessão", { timeo
     await confereNaoAtendida(organizationId, callId, session, "INVALIDARGS");
   });
 
-  it("a discagem nem começa (FAILED): fica não atendida, e o aviso sai uma vez", async () => {
+  it("FAILED before dialing stays unanswered and sends one notice", async () => {
     const { organizationId, callId, channelId, ari, calls, session } = await cenario("failed-dial-failed");
     ari.failing = true;
     await calls.afterAudio(channelId).catch(() => undefined);
     await confereNaoAtendida(organizationId, callId, session, "FAILED");
   });
 
-  it("o AudioSocket não reconecta em 5 s: fica não atendida, a linha do tempo não diz que voltou, e o aviso sai uma vez", async () => {
+  it("if AudioSocket fails to reconnect within 5 s, records unanswered, omits a return event, and sends one notice", async () => {
     const { organizationId, callId, channelId, ari, calls, session, timers } = await cenario("failed-no-reconnect");
     await calls.afterAudio(channelId);
     await calls.transferEnded(channelId, "NOANSWER");
     expect(ari.log).toContain(`continue ${channelId} deskvoice-audio,s`);
-    // Pedida a volta, nada é dito ainda: nem que voltou, nem o aviso.
+    // Requesting return alone produces neither a return event nor a notice.
     expect(await kindsOf(app, callId)).not.toContain("transfer_returned");
     expect(await avisos(callId)).toEqual([]);
     expect(timers.fire(5000)).toBe(1);
     await confereNaoAtendida(organizationId, callId, session, "NOANSWER");
     await waitFor(() => ari.log.includes(`hangup ${channelId}`), "the channel to be hung up");
-    // A conexão que chegar atrasada não é mais da ligação, e nada muda.
+    // A late connection does not belong to the call and leaves its records unchanged.
     expect(calls.resume(conexao(VOLTA))).toBe(false);
     await calls.channelDestroyed(channelId, "Normal Clearing");
     await confereNaoAtendida(organizationId, callId, session, "NOANSWER");
   });
 
-  it("quem ligou desliga entre a volta e a reconexão: fica não atendida, e o aviso sai uma vez", async () => {
+  it("if the caller hangs up before AudioSocket reconnects, records unanswered and sends one notice", async () => {
     const { organizationId, callId, channelId, calls, session } = await cenario("failed-hangup-before-reconnect");
     await calls.afterAudio(channelId);
     await calls.transferEnded(channelId, "NOANSWER");
@@ -147,9 +147,9 @@ describe("transferência sem atendimento que não volta, com a sessão", { timeo
     expect(calls.resume(conexao(VOLTA))).toBe(false);
   });
 
-  it("quem ligou desliga enquanto a volta grava o transfer_completed: fica não atendida, e o aviso sai uma vez", async () => {
-    // A sonda do parecer 7071769356 (R11): o desligamento chega depois do `continue deskvoice-audio` e
-    // antes de a gravação do `transfer_completed` da volta terminar.
+  it("if the caller hangs up while transfer_completed is being written on return, records unanswered and sends one notice", async () => {
+    // Probe from review 7071769356 (R11). Hang-up arrives after `continue deskvoice-audio` and before
+    // writing the return `transfer_completed` finishes.
     const { organizationId, callId, channelId, ari, calls, session } = await cenario("failed-hangup-while-recording");
     await calls.afterAudio(channelId);
     const ended = calls.transferEnded(channelId, "NOANSWER");
@@ -160,9 +160,9 @@ describe("transferência sem atendimento que não volta, com a sessão", { timeo
     expect(calls.resume(conexao(VOLTA))).toBe(false);
   });
 
-  it("quem ligou desliga enquanto o Asterisk ainda não aceitou a volta: o aviso sai uma vez, como se ainda tocasse", async () => {
-    // O canal deixa de existir durante o `continue deskvoice-audio`, e a ARI então recusa a volta. É o
-    // desfecho de quem desiste enquanto toca (`CALLER_HANGUP`), e não o da volta que não reconectou.
+  it("if the caller hangs up before Asterisk accepts the return, sends one notice as if still ringing", async () => {
+    // The channel disappears during `continue deskvoice-audio`, then ARI refuses the return. The caller hung
+    // up while ringing (`CALLER_HANGUP`), distinct from a return that failed to reconnect.
     const { organizationId, callId, channelId, ari, calls, session } = await cenario("failed-hangup-during-continue");
     await calls.afterAudio(channelId);
     let refuse: () => void = () => undefined;
@@ -188,7 +188,7 @@ describe("transferência sem atendimento que não volta, com a sessão", { timeo
     expect(tasks.filter((task) => task.kind === "review_call")).toHaveLength(1);
   });
 
-  it("o áudio reconecta enquanto a volta grava o transfer_completed: o transfer_returned sai depois dele", async () => {
+  it("AudioSocket reconnect during the transfer_completed write emits transfer_returned afterward", async () => {
     const { callId, channelId, ari, calls, session } = await cenario("failed-resume-while-recording");
     await calls.afterAudio(channelId);
     const ended = calls.transferEnded(channelId, "NOANSWER");
@@ -206,7 +206,7 @@ describe("transferência sem atendimento que não volta, com a sessão", { timeo
     await session.done;
   });
 
-  it("o áudio reconecta: a linha do tempo diz que voltou só então, e a ligação continua sem aviso", async () => {
+  it("records the return only when audio reconnects and continues without a notice", async () => {
     const { callId, channelId, calls, session } = await cenario("failed-control-returns");
     await calls.afterAudio(channelId);
     await calls.transferEnded(channelId, "NOANSWER");
@@ -218,8 +218,8 @@ describe("transferência sem atendimento que não volta, com a sessão", { timeo
     expect(count(kinds, "transfer_returned")).toBe(1);
     expect(await avisos(callId)).toEqual([]);
     expect((await callOf(app, callId)).ended_at).toBeNull();
-    // O trecho de volta acaba sem recado nem pendência, e o canal deixa de existir: o aviso sai uma vez,
-    // o do fim do trecho de volta, e a ligação não vira não atendida.
+    // The return segment ends without a note or follow-up and the channel disappears. Send the return
+    // segment's end notice once and keep the call from becoming unanswered.
     session.stop("process_shutdown");
     await session.done;
     await calls.channelDestroyed(channelId, "Normal Clearing");

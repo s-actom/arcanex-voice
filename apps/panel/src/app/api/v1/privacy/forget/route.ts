@@ -4,12 +4,12 @@ import { handle } from "../../../../../server/context";
 import { phone } from "../../../../../server/shapes";
 
 /**
- * "Esquecer este número" (seção 2.3 do desenho de 13/11, fatia 3b): apaga as notas do agente sobre o
- * telefone e as pendências fechadas dele, nesta organização. As abertas, as ligações e as falas ficam
- * (`forgetCaller`). Só dono ou administrador. Grava `caller_notes_deleted` com as duas contagens e
- * só os quatro últimos dígitos do telefone, como o apagamento a pedido de quem ligou: o registro mora
- * em `organization_events`, que não tem prazo, e não pode ser o lugar onde o número esquecido fica
- * para sempre. Grava mesmo quando nada foi achado, porque o pedido em si é um acesso ao dado.
+ * "Esquecer este número" (section 2.3 of the 13/11 design, slice 3b) deletes agent notes and closed
+ * follow-ups for this number in this organization. Keep open follow-ups, calls, and speech (`forgetCaller`).
+ * Owners and admins only. As with caller-requested erasure, write `caller_notes_deleted` with the two counts
+ * and only the last four digits. `organization_events` has no retention limit, so it must never hold the
+ * forgotten phone number. Write the record even when nothing matched because the lookup itself accesses
+ * personal data.
  */
 export const POST = handle({ body: z.object({ phone }), configure: true }, async ({ q, body, session, deps }) => {
   const counts = await forgetCaller(q, body.phone);

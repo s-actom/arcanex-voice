@@ -5,7 +5,7 @@ import { manualTime, waitFor } from "./testing/helpers";
 import { phoneOfJid, wacallsSessionName } from "./wacalls-client";
 import { createWhatsAppCalls, type WhatsAppCallsState } from "./whatsapp-calls";
 
-// Dois ids com os mesmos 8 primeiros caracteres: o nome da sessão precisa do id inteiro.
+// Two IDs start with the same 8 characters, so use the full ID in the session name.
 const ORG = "11111111-1111-4111-8111-111111111111";
 const NEIGHBOR = "11111111-9999-4999-8999-999999999999";
 
@@ -32,15 +32,15 @@ const ours = () => {
   return found;
 };
 
-describe("ligação pelo WhatsApp: parear pelo processo de voz", { timeout: 30_000 }, () => {
-  it("conectar cria a sessão com o id inteiro da organização, e o QR Code que saiu antes do id não se perde", async () => {
+describe("WhatsApp pairing through the voice process", { timeout: 30_000 }, () => {
+  it("creates the session with the full organization ID and retains a QR Code emitted before the ID", async () => {
     const connected = session(await channel.connect({ organizationId: ORG }));
     expect(connected).toEqual({ id: "s1", status: "qr", qr: "QR-s1-1", phone: null });
     expect(wacalls.byName(`deskvoice_${ORG}`)).toBeDefined();
     expect(paths()).toEqual(["GET /api/sessions", "POST /api/sessions", "GET /api/sessions"]);
   });
 
-  it("o código novo chega pelo SSE, e a leitura vira número conectado", async () => {
+  it("receives the new code via SSE and reports the connected number after scanning", async () => {
     await channel.connect({ organizationId: ORG });
     wacalls.nextQr(ours());
     await waitFor(async () => (session(await channel.state({ organizationId: ORG })) as { qr: string }).qr === "QR-s1-2", "the second code");
@@ -48,12 +48,12 @@ describe("ligação pelo WhatsApp: parear pelo processo de voz", { timeout: 30_0
     expect(session(await channel.state({ organizationId: ORG }))).toEqual({ id: "s1", status: "connected", qr: null, phone: "+5531999998888" });
   });
 
-  it("a organização vizinha, com o mesmo começo de id, não vê o código da outra", async () => {
+  it("isolates codes between organizations with the same ID prefix", async () => {
     await channel.connect({ organizationId: ORG });
     expect(session(await channel.state({ organizationId: NEIGHBOR }))).toBeNull();
   });
 
-  it("o token vai sempre no cabeçalho, nunca no endereço", async () => {
+  it("sends the token in a header and keeps it out of the URL", async () => {
     await channel.connect({ organizationId: ORG });
     await channel.disconnect({ organizationId: ORG });
     expect(wacalls.requests.length).toBeGreaterThan(3);
@@ -63,7 +63,7 @@ describe("ligação pelo WhatsApp: parear pelo processo de voz", { timeout: 30_0
     }
   });
 
-  it("código vencido: a tela fica sabendo, e conectar de novo apaga e cria, sem nunca chamar a rota de re-parear", async () => {
+  it("reports an expired code and rebuilds the session on reconnect without using the re-pair route", async () => {
     await channel.connect({ organizationId: ORG });
     wacalls.expire(ours());
     await waitFor(async () => (session(await channel.state({ organizationId: ORG })) as { status: string }).status === "logged_out", "the expired code");
@@ -73,7 +73,7 @@ describe("ligação pelo WhatsApp: parear pelo processo de voz", { timeout: 30_0
     expect(wacalls.requests.some((request) => request.path.endsWith("/pair"))).toBe(false);
   });
 
-  it("com o número já conectado, conectar de novo não mexe em nada", async () => {
+  it("connecting again leaves an already connected phone alone", async () => {
     await channel.connect({ organizationId: ORG });
     wacalls.scan(ours());
     wacalls.requests.length = 0;
@@ -81,14 +81,14 @@ describe("ligação pelo WhatsApp: parear pelo processo de voz", { timeout: 30_0
     expect(paths()).toEqual(["GET /api/sessions"]);
   });
 
-  it("aparelho desvinculado pelo celular: o JID que ficou não conta como conectado", async () => {
+  it("a phone unpaired from the device does not count as connected even if a JID remains", async () => {
     await channel.connect({ organizationId: ORG });
     wacalls.scan(ours());
     wacalls.unlink(ours());
     expect(session(await channel.state({ organizationId: ORG }))).toMatchObject({ status: "logged_out", phone: null });
   });
 
-  it("desconectar sai da sessão pareada e depois a apaga", async () => {
+  it("disconnects the paired session before removing it", async () => {
     await channel.connect({ organizationId: ORG });
     wacalls.scan(ours());
     wacalls.requests.length = 0;
@@ -97,7 +97,7 @@ describe("ligação pelo WhatsApp: parear pelo processo de voz", { timeout: 30_0
     expect(wacalls.sessions.size).toBe(0);
   });
 
-  it("sem token, recusa sem falar com ninguém", async () => {
+  it("refuses without a token and makes no service request", async () => {
     const bare = createWhatsAppCalls({ token: "", baseUrl: wacalls.options.baseUrl }, { schedule: time.schedule, log: silentLogger });
     expect(await bare.connect({ organizationId: ORG })).toMatchObject({ code: "wacalls_not_configured" });
     expect(await bare.state({ organizationId: ORG })).toMatchObject({ code: "wacalls_not_configured" });
@@ -105,7 +105,7 @@ describe("ligação pelo WhatsApp: parear pelo processo de voz", { timeout: 30_0
     bare.close();
   });
 
-  it("com o serviço fora do ar, diz que não alcança, em vez de dizer que não há número", async () => {
+  it("reports that the service is unreachable if it is down, rather than reporting no number", async () => {
     wacalls.state.down = true;
     expect(await channel.state({ organizationId: ORG })).toMatchObject({ code: "wacalls_refused" });
     const nowhere = createWhatsAppCalls({ token: WACALLS_TOKEN, baseUrl: "http://127.0.0.1:1" }, { schedule: time.schedule, log: silentLogger });
@@ -113,7 +113,7 @@ describe("ligação pelo WhatsApp: parear pelo processo de voz", { timeout: 30_0
     nowhere.close();
   });
 
-  it("o SSE cai e volta com espera crescente, e o código seguinte chega", async () => {
+  it("reconnects SSE with increasing delay and receives the next code", async () => {
     await channel.connect({ organizationId: ORG });
     await waitFor(() => wacalls.streams() === 1, "the events stream");
     wacalls.dropStreams();
@@ -126,7 +126,7 @@ describe("ligação pelo WhatsApp: parear pelo processo de voz", { timeout: 30_0
     await waitFor(async () => (session(await channel.state({ organizationId: ORG })) as { qr: string }).qr === "QR-s1-2", "the code after reconnecting");
   });
 
-  it("o telefone sai do JID com aparelho; número oculto (@lid) não é telefone", () => {
+  it("extracts the phone from a device JID and treats a hidden @lid as no phone number", () => {
     expect(phoneOfJid("5531999998888:12@s.whatsapp.net")).toBe("+5531999998888");
     expect(phoneOfJid("5531999998888@s.whatsapp.net")).toBe("+5531999998888");
     expect(phoneOfJid("123456789@lid")).toBeNull();

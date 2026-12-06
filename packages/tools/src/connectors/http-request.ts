@@ -1,24 +1,24 @@
 /**
- * O que os conectores HTTP (`deskcomm` e `webhook`) mandam: o número, o texto e, quando existe, a
- * chamada de origem.
+ * HTTP connector payload (`deskcomm` and `webhook`): destination number, message text, and original
+ * call if present.
  */
 export interface HttpMessage {
   to: string;
   text: string;
   callId?: string | null;
   /**
-   * Vira o header `Idempotency-Key`. Quem recebe guarda o recibo da primeira entrega e devolve o
-   * mesmo para a chave repetida, em vez de mandar a mensagem duas vezes.
+   * Goes in the `Idempotency-Key` header. The receiver can return the first delivery's receipt for
+   * a repeated key to avoid sending the message twice.
    */
   idempotencyKey?: string;
 }
 
-/** Corpo do POST. Os dois conectores HTTP falam o mesmo formato: é o que o operador vê no destino. */
+/** POST body. Both HTTP connectors send the same format, which the operator sees at the destination. */
 export function connectorBody(message: HttpMessage): string {
   return JSON.stringify({ to: message.to, text: message.text, callId: message.callId ?? null });
 }
 
-/** Headers do POST: o token autentica, e a chave de repetição deixa o reenvio seguro. */
+/** POST headers. The token authenticates and the idempotency key makes resending safe. */
 export function connectorHeaders(token: string, message: HttpMessage): Record<string, string> {
   return {
     "Content-Type": "application/json",

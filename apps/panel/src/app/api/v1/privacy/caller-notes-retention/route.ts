@@ -5,10 +5,10 @@ import { ApiError, handle } from "../../../../../server/context";
 const body = z.object({ days: callerNotesRetentionSchema }).strict();
 
 /**
- * Grava o prazo da memória (decisão 2A, registro 0020): de 30 a 365 dias, nunca acima do prazo de
- * guarda da transcrição, quando ele existe. Registra quem mudou, de quanto para quanto (`from` nulo é
- * o de fábrica), sem texto livre. Se a organização tem nota, a rotina roda em seguida e se reagenda
- * uma vez por dia; sem nota, nada entra na fila.
+ * Save memory retention (decision 2A, record 0020), from 30 to 365 days and at most the transcript retention
+ * period if set. Record who changed it and both values without free text. Null `from` means the factory
+ * default. If the organization has notes, run the routine right away and reschedule it daily. Without notes,
+ * leave the queue empty.
  */
 export const PUT = handle({ body, configure: true }, async ({ q, body, session, deps }) => {
   const now = deps.clock.now();
@@ -24,7 +24,7 @@ export const PUT = handle({ body, configure: true }, async ({ q, body, session, 
     [q.organizationId, CALLER_NOTES_RETENTION_SETTING, JSON.stringify(body.days), now],
   );
   await recordOrgEvent(q, "caller_notes_retention_changed", { from: current.configured, to: body.days }, now, session.userId);
-  // Um prazo menor apaga já, e não só amanhã. Sem nota, a corrente não começa.
+  // A shorter retention period takes effect immediately. With no notes, skip the routine chain.
   const hasNotes = await q.one("select 1 from caller_notes limit 1");
   if (hasNotes) await enqueueTask(q, { kind: PURGE_CALLER_NOTES_TASK, payload: {}, runAt: now });
   return { ...(await callerNotesRetention(q)) };

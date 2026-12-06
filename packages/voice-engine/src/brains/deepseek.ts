@@ -1,39 +1,38 @@
 /**
- * Cérebro DeepSeek: os modelos de texto que a chave alcança, um pedido com saída em JSON e a conversa
- * em streaming, com ferramentas (`chat`, R5 fatia 2).
+ * DeepSeek brain: lists text models available to the key, requests JSON output, and streams
+ * conversations with tools (`chat`, R5 slice 2).
  *
- * Documentação oficial consultada em 2026-11-16:
- *   - https://api-docs.deepseek.com/  (endereço base `https://api.deepseek.com`, `Authorization: Bearer`)
- *   - https://api-docs.deepseek.com/api/list-models  (`GET /models`; `object: "list"` e `data[]` com `id`,
- *     `object: "model"` e `owned_by`; opcionais `name`, `context_window`, `input_modalities` (`text`,
- *     `image`) e `output_modalities` (`text`). Sem paginação)
- *   - https://api-docs.deepseek.com/api/create-chat-completion  (`POST /chat/completions`; `response_format`
- *     só aceita `text` ou `json_object`, e o próprio pedido tem de pedir JSON; `choices[].message.content`
- *     pode ser nulo; `usage.prompt_tokens` é a soma de `prompt_cache_hit_tokens` e
- *     `prompt_cache_miss_tokens`, que o esquema põe em `prompt_tokens_details` e o exemplo põe direto em
- *     `usage`; `prompt_tokens_details.cached_tokens`)
- *   - a mesma página de `create-chat-completion`, conferida em 2026-11-17, para `chat`: `stream_options`
- *     ("Must be set together with `stream: true`") com `include_usage` ("If set to `true`, all chunks in
- *     the stream will include a `usage` field, whose value is `null` on every chunk except the last one");
- *     o último pedaço antes do `[DONE]` traz o consumo do pedido inteiro, com ou sem a opção;
- *     `delta.tool_calls[]` com `index`, e o primeiro pedaço de cada chamada traz `id`, `type` e `function`;
- *     `delta.reasoning_content` só no modo de raciocínio
- *   - https://api-docs.deepseek.com/quick_start/error_codes  (400 formato, 401 chave errada, 402 sem saldo,
- *     422 parâmetro, 429 limite, 500 erro deles, 503 sobrecarga)
- *   - https://api-docs.deepseek.com/quick_start/pricing  (preços)
+ * Official documentation consulted on 2026-11-16:
+ * - https://api-docs.deepseek.com/: base address `https://api.deepseek.com`, `Authorization: Bearer`.
+ * - https://api-docs.deepseek.com/api/list-models: `GET /models` returns `object: "list"` and `data[]`
+ *   with `id`, `object: "model"`, and `owned_by`. Optional fields are `name`, `context_window`,
+ *   `input_modalities` (`text`, `image`), and `output_modalities` (`text`). There is no pagination.
+ * - https://api-docs.deepseek.com/api/create-chat-completion: `POST /chat/completions`.
+ *   `response_format` accepts only `text` or `json_object`, and the prompt must ask for JSON.
+ *   `choices[].message.content` can be null. `usage.prompt_tokens` sums `prompt_cache_hit_tokens`
+ *   and `prompt_cache_miss_tokens`. The schema puts those fields under `prompt_tokens_details`,
+ *   and the example puts them directly in `usage`. Also supports `prompt_tokens_details.cached_tokens`.
+ * - The chat completion page was checked again on 2026-11-17 for streaming `chat`.
+ *   `stream_options` "Must be set together with `stream: true`". For `include_usage`, "If set to
+ *   `true`, all chunks in the stream will include a `usage` field, whose value is `null` on every
+ *   chunk except the last one". The last chunk before `[DONE]` has usage for the request, with or
+ *   without the option. `delta.tool_calls[]` includes `index`, and each call's first chunk includes
+ *   `id`, `type`, and `function`. `delta.reasoning_content` is reasoning mode only.
+ * - https://api-docs.deepseek.com/quick_start/error_codes: 400 format, 401 bad key, 402 no balance,
+ *   422 parameter, 429 rate limit, 500 server error, 503 overload.
+ * - https://api-docs.deepseek.com/quick_start/pricing: pricing.
  *
- * Endereços e cabeçalhos iguais aos do desenho (seção 3.2).
+ * Addresses and headers match the design (section 3.2).
  *
- * **Sem preço.** A DeepSeek cobra o dobro no horário de pico (01:00–04:00 e 06:00–10:00 UTC, de segunda a
- * sexta, fora feriados chineses) e a metade no resto. O preço muda com a hora do pedido e não cabe no
- * `BrainPrice`. Por isso não há tabela: todo modelo aparece sem preço, nunca com o preço de um dos horários.
+ * No stable rate is listed here. DeepSeek doubles rates at peak times (01:00 to 04:00 and 06:00 to
+ * 10:00 UTC, Monday through Friday outside Chinese holidays) and halves them otherwise. The rate
+ * depends on when the request runs, which `BrainPrice` cannot represent, so all models remain unpriced.
  *
- * O formato do JSON vai no texto do pedido, porque `json_object` não leva schema. A garantia é a leitura
- * com zod de quem chama (`readClassifyText`).
+ * Put the requested JSON shape in the prompt because `json_object` does not accept a schema.
+ * `readClassifyText` validates the result with zod.
  *
- * Não confirmado contra o servidor real (nenhuma chamada com chave foi feita):
- *   - o código de uma chave recusada na lista (a página de erros só fala do pedido);
- *   - que o modelo siga o schema escrito no texto do pedido sem o modo de schema estrito.
+ * The initial review made no authenticated live requests. It left open the status for a rejected
+ * key on the list route and whether the model follows a prompt-only schema.
  */
 import { z } from "zod";
 import type { Brain, BrainFailure, BrainModel } from "../brain";
@@ -56,13 +55,17 @@ const readModel = (item: unknown): BrainModel | null => {
   const parsed = modelItem.safeParse(item);
   if (!parsed.success) return null;
   const { id, name, context_window, input_modalities, output_modalities } = parsed.data;
-  // Só texto: quando a lista declara a modalidade, entra texto e sai texto. Sem a declaração, fica.
+  // Text-only models. If the list declares modalities, require text input and output. Keep models
+  // with no modality declaration.
   if (input_modalities && !input_modalities.includes("text")) return null;
   if (output_modalities && !output_modalities.includes("text")) return null;
   return { id, label: name && name.trim() !== "" ? name : id, ...(context_window ? { contextTokens: context_window } : {}) };
 };
 
-/** O pedido termina dizendo o formato: o `json_object` exige que o texto peça JSON, e não leva schema. */
+/**
+ * End the prompt by requesting the output format. `json_object` requires the text to ask for JSON
+ * and has no schema.
+ */
 export const promptWithSchema = (prompt: string, schema: object): string =>
   `${prompt}\n\nReturn only a JSON object matching this JSON Schema:\n${JSON.stringify(schema)}`;
 
@@ -88,9 +91,12 @@ export function usageOf(body: unknown): Usage {
   return { inputTokens: usage.prompt_tokens - cached, cachedInputTokens: cached, outputTokens: usage.completion_tokens };
 }
 
-/** O código do erro pelo status. O texto do provedor nunca é lido. */
+/** Read the error code from status and ignore provider text. */
 const failureOf = (status: number): BrainFailure => brainFailureByStatus(status);
-/** No pedido, 403 e 404 não são a chave: a chave já foi provada pela lista, e o modelo veio dela. */
+/**
+ * For this request, 403 and 404 do not mean a bad key. The model came from the list that already
+ * verified the key.
+ */
 const completionFailureOf = (status: number): BrainFailure => (status === 403 || status === 404 ? "unexpected_response" : failureOf(status));
 
 const brain: Brain = {
@@ -130,7 +136,7 @@ const brain: Brain = {
       const failure = response.status === null ? "unreachable" : completionFailureOf(response.status);
       return { ok: false, failure, status: response.status, model, usage: {} };
     }
-    // Um 200 fora da forma também foi cobrado: o consumo volta sempre.
+    // A malformed 200 was still billed, so always return usage.
     const usage = usageOf(response.body);
     const text = chatBody.safeParse(response.body).data?.choices[0]?.message.content;
     if (typeof text !== "string" || text.trim() === "") return { ok: false, failure: "unexpected_response", status: response.status, model, usage };
@@ -138,7 +144,8 @@ const brain: Brain = {
   },
 
   chat(apiKey, request, options) {
-    // `include_usage` é documentado (ver o cabeçalho): vai, e o consumo vem no último pedaço.
+    // Send `include_usage` because the provider documents it (see the file header). Usage comes in
+    // the last chunk.
     return chatStream(`${API_URL}/chat/completions`, apiKey, request, {
       fetch: options.fetch,
       failureOf: completionFailureOf,

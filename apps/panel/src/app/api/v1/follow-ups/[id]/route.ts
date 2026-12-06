@@ -3,7 +3,7 @@ import { z } from "zod";
 import { ApiError, handle, notFound } from "../../../../../server/context";
 import { followUpsFor, requireFollowUpAccess } from "../../../../../server/follow-ups";
 
-/** Troca o dono de uma pendência aberta; `null` devolve à equipe. Grava `follow_up_assigned` na ligação de origem. */
+/** Reassign an open follow-up. `null` returns it to the team. Write `follow_up_assigned` on the originating call. */
 export const PATCH = handle({ body: z.object({ ownerUserId: z.uuid().nullable() }) }, async ({ q, params, body, session, deps }) => {
   const id = params.id ?? "";
   await requireFollowUpAccess(q, id, session);

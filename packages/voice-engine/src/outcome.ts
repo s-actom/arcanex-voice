@@ -1,11 +1,9 @@
 import { z } from "zod";
 
 /**
- * O desfecho comercial de uma ligação, em vocabulário fechado.
- *
- * `unknown` não é falha: é a resposta honesta quando a conversa não sustenta uma afirmação sobre o
- * cliente. Um relatório que chuta "não tinha interesse" em cima de um "tudo bem, obrigado" é pior
- * do que um relatório que admite não saber.
+ * Commercial call outcome from a closed vocabulary. `unknown` is a valid result when the
+ * conversation cannot support a claim about the caller. A report that guesses "not interested" from
+ * "all right, thanks" is less accurate than reporting an unknown outcome.
  */
 export const CALL_OUTCOMES = ["booked", "callback_requested", "message_taken", "not_interested", "info_only", "unknown"] as const;
 export type CallOutcome = (typeof CALL_OUTCOMES)[number];
@@ -18,17 +16,17 @@ export interface OutcomeGuess {
   evidence: string;
 }
 
-/** Abaixo disto o palpite não vale como afirmação sobre o cliente. */
+/** Below this confidence, the model's guess cannot support a claim about the caller. */
 export const OUTCOME_MIN_CONFIDENCE = 0.6;
 
 export const UNKNOWN_OUTCOME: OutcomeGuess = { outcome: "unknown", confidence: 0, evidence: "" };
 
-/** A forma exata que pedimos ao provedor — e a única que aceitamos de volta. */
+/** Exact shape requested from the provider and accepted in response. */
 export const outcomeGuess = z.object({
   outcome: z.enum(CALL_OUTCOMES),
   confidence: z.number().min(0).max(1),
-  // O teto vai no pedido, mas o schema enviado não o impõe: uma citação mais longa é cortada, e não
-  // derruba o palpite inteiro por um caractere.
+  // The prompt states the quote length cap. The sent schema omits it so a long quote can be
+  // shortened without rejecting an otherwise valid prediction.
   evidence: z.string().transform((evidence) => evidence.slice(0, 280)),
 });
 
@@ -44,9 +42,9 @@ export const OUTCOME_GUESS_SCHEMA = {
 } as const;
 
 /**
- * O mesmo pedido para o Google, sem `additionalProperties`: o `responseSchema` do Gemini aceita um
- * subconjunto de OpenAPI e recusa o campo. Mandar o schema do OpenAI para lá daria 400 em toda
- * ligação, e a classificação nunca aconteceria.
+ * Same request for Google without `additionalProperties`. Gemini's `responseSchema` accepts an
+ * OpenAPI subset and rejects that field. Sending the OpenAI schema there would return 400 on every
+ * call and prevent classification.
  */
 export const OUTCOME_GUESS_SCHEMA_GOOGLE = {
   type: "object",
@@ -58,18 +56,16 @@ export const OUTCOME_GUESS_SCHEMA_GOOGLE = {
   },
 } as const;
 
-/** Lê o que o provedor devolveu sem confiar nele: fora da forma, `null`. */
+/** Validates the provider's response and returns `null` for a malformed result. */
 export function readOutcomeGuess(raw: unknown): OutcomeGuess | null {
   const parsed = outcomeGuess.safeParse(raw);
   return parsed.success ? parsed.data : null;
 }
 
 /**
- * Aplica o piso de confiança e a exigência de prova.
- *
- * Palpite fraco, ou sem a fala que o sustenta, não vira afirmação sobre o cliente: o desfecho é
- * rebaixado para `unknown`, mas guarda a confiança e a evidência que o provedor deu — é o que
- * permite, depois, medir se o classificador está bom ou só parece bom.
+ * Applies the confidence floor and evidence requirement. Low confidence or the absence of
+ * supporting speech lowers the result to `unknown`. Keep confidence and the submitted evidence so
+ * evaluation can measure whether the classifier is accurate.
  */
 export function settleOutcome(guess: OutcomeGuess): OutcomeGuess {
   if (guess.outcome === "unknown") return guess;
@@ -79,15 +75,15 @@ export function settleOutcome(guess: OutcomeGuess): OutcomeGuess {
   return guess;
 }
 
-/**
- * O pedido é o mesmo para todos os provedores: mesma tarefa, mesmas opções, mesma forma de
- * resposta. Quem muda é só o transporte.
- */
+/** Same task, choices, and response format for every provider. Only the transport varies. */
 export function outcomePrompt(input: { transcript: string; tools: readonly string[] }): string {
   return [...outcomeInstructions(input), "", "Transcript:", input.transcript].join("\n");
 }
 
-/** As instruções do desfecho, sem a transcrição: o pedido completo (`analysisPrompt`) começa por elas. */
+/**
+ * Outcome instructions without the transcript. The full request (`analysisPrompt`) starts with
+ * these instructions.
+ */
 export function outcomeInstructions(input: { tools: readonly string[] }): string[] {
   const tools = input.tools.length > 0 ? input.tools.join(", ") : "none";
   return [

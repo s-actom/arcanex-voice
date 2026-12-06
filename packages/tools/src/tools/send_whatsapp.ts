@@ -8,12 +8,12 @@ import { configSecretKey, type ToolDeps } from "../deps";
 import { readSetting } from "../settings";
 import type { ToolContext, ToolResult } from "../types";
 
-/** Teto de mensagens por ligação: conversa nenhuma precisa de mais, e limita o estrago de um abuso. */
+/** Per-call message limit. Calls do not need more and the cap limits the impact of abuse. */
 export const MAX_WHATSAPP_PER_CALL = 5;
 /**
- * Teto de pedidos de confirmação por ligação. Conta tentativas, e não envios: cada pedido avisa a
- * equipe, mesmo o que é negado ou expira, e o teto de envios não pega o pedido negado (issue 273).
- * O mesmo número do `request_approval` no `runTool`.
+ * Per-call confirmation request limit. Count attempts because each alerts the team even when it is
+ * denied or expires. The send limit does not cover denied requests (issue 273). Matches the value
+ * for `request_approval` in `runTool`.
  */
 export const MAX_WHATSAPP_APPROVALS_PER_CALL = 3;
 export { TRUST_CALLER_ID_KEY };
@@ -28,22 +28,20 @@ const CONFIRMATION_WAIT_LINES: Record<SpokenLanguage, string> = {
 interface CallSends {
   tail: Promise<unknown>;
   queued: number;
-  /** Envios que este processo já fez na chamada. */
+  /** Sends already made by this process for this call. */
   sent: number;
-  /** Pedidos de confirmação que este processo já fez na chamada. */
+  /** Confirmation requests already made by this process for this call. */
   asked: number;
   lastAt: number;
 }
 const sendsByCall = new Map<string, CallSends>();
 
 /**
- * Um envio de cada vez por chamada: o modelo pode pedir vários em paralelo, e "contar, enviar"
- * sem fila deixaria todos passarem pelo mesmo limite. `ctx.q` confirma cada consulta, então trava
- * de transação não serve aqui.
- *
- * `sent` cobre o intervalo em que o envio já saiu mas o `tool_result` (gravado pelo `runTool`
- * depois que a ferramenta volta) ainda não está no banco. Por isso a entrada não some quando a
- * fila esvazia, e sim depois de um minuto parada, quando o banco já diz a verdade há muito tempo.
+ * Serialize sends per call. The model can ask for multiple sends in parallel, and counting then
+ * sending without a queue could let them all pass the same limit. `ctx.q` commits each query, so a
+ * transaction lock will not work here. `sent` covers the gap between sending and writing
+ * `tool_result`, which `runTool` does after the tool returns. Keep the entry for a minute after it
+ * goes idle so the count is available until the database reflects the sends.
  */
 function serialized<T>(ctx: ToolContext, fn: (sends: CallSends) => Promise<T>): Promise<T> {
   const now = ctx.clock.now().getTime();
@@ -65,11 +63,11 @@ function serialized<T>(ctx: ToolContext, fn: (sends: CallSends) => Promise<T>): 
 
 interface Line {
   inbound: boolean;
-  /** Número de quem está na linha, ou `null` se a chamada não tem um número legível. */
+  /** Number of the person on the line, or `null` if the call has no usable number. */
   number: string | null;
 }
 
-/** Quem está na linha: quem ligou, na chamada recebida; quem foi chamado, na feita. */
+/** The person on the line is the caller on an inbound call and the destination on an outbound call. */
 async function lineOf(ctx: ToolContext): Promise<Line> {
   const call = await ctx.q.one<{ direction: "inbound" | "outbound"; from_e164: string | null; to_e164: string | null }>(
     "select direction, from_e164, to_e164 from calls where id = $1",
@@ -77,12 +75,13 @@ async function lineOf(ctx: ToolContext): Promise<Line> {
   );
   if (!call) return { inbound: true, number: null };
   const raw = call.direction === "inbound" ? call.from_e164 : call.to_e164;
-  // Valor que não é telefone vale como "sem número": nunca vira destino do jeito que chegou.
+  // Treat non-phone values as no number. Never use them as a destination as given.
   return { inbound: call.direction === "inbound", number: raw === null ? null : toE164(raw) };
 }
 
 async function isTeamNumber(ctx: ToolContext, e164: string): Promise<boolean> {
-  // O vínculo de suporte da instalação (`kind = 'support'`) não é da equipe: nunca vira destino.
+  // The installation support link (`kind = 'support'`) is outside the team and cannot be a
+  // destination.
   const users = await ctx.q.many<{ whatsapp_e164: string }>(
     "select whatsapp_e164 from users where organization_id = $1 and kind = 'member' and whatsapp_e164 is not null and disabled_at is null",
     [ctx.organizationId],
@@ -103,8 +102,8 @@ export function createSendWhatsApp(deps: ToolDeps = {}) {
     }),
     run: (input, ctx) =>
       serialized(ctx, async (sends) => {
-        // O que a pessoa fala na ligação é entrada não confiável: o destino nunca sai só do que o
-        // modelo ouviu. Vale o número da própria ligação ou o de alguém da equipe cadastrada.
+        // Treat caller speech as untrusted input. Use the call's own number or a number registered
+        // to the team. The model cannot choose based only on what it heard.
         const line = await lineOf(ctx);
         let to: string;
         if (input.to === undefined) {
@@ -141,13 +140,14 @@ export function createSendWhatsApp(deps: ToolDeps = {}) {
           );
         }
 
-        // O número exibido numa ligação recebida pode ser forjado: alguém liga fingindo o número
-        // de outra pessoa e faz o agente escrever para ela. Sem o operador declarar que confia
-        // nesse número, um humano confirma destino e texto. Número que o próprio sistema discou
-        // e número da equipe não têm esse risco.
+        // Inbound caller ID can be spoofed, letting someone pose as another number and request a
+        // message to it. Unless the operator marks the inbound number trusted, a human confirms the
+        // destination and text. This risk does not apply to a number the system dialed or a team
+        // number.
         if (!team && line.inbound && (await readSetting(ctx.q, TRUST_CALLER_ID_KEY)) !== true) {
-          // Os envios desta ligação são um de cada vez (`serialized`): o pedido anterior já gravou o
-          // `approval_requested`, com `tool`, quando este chega aqui. `asked` cobre o banco que não gravou.
+          // Serialize sends in this call (`serialized`). When the next request arrives, the prior
+          // one has already written `approval_requested` with `tool`. `asked` covers writes that
+          // did not reach the database.
           const askedBefore = await ctx.q.one<{ count: string }>(
             "select count(*) as count from call_events where call_id = $1 and kind = 'approval_requested' and payload->>'tool' = 'send_whatsapp'",
             [ctx.callId],
@@ -179,13 +179,15 @@ export function createSendWhatsApp(deps: ToolDeps = {}) {
         try {
           ({ addressVerified } = await sendWhatsApp(connector, { to, text: input.text, callId: ctx.callId }, deps));
         } catch (error) {
-          // Número sem WhatsApp tem uma fala própria para quem está na linha. As outras falhas (sessão
-          // desconectada, WAHA fora do ar) seguem para o `runTool`, que grava o motivo no evento.
+          // Use a specific message for the caller when a number has no WhatsApp. Other failures,
+          // including a disconnected session or WAHA downtime, reach `runTool`, which logs the
+          // reason in the event.
           if (!(error instanceof WahaError && error.code === "number_not_on_whatsapp")) throw error;
           return refused(`${to} is not registered with WhatsApp. Nothing was sent. Tell the caller and share the information aloud. If they have another number, use create_task for the team to follow up.`);
         }
         sends.sent += 1;
-        // Fica na linha do tempo, para quem opera: a mensagem saiu sem o WhatsApp confirmar o endereço.
+        // Record on the timeline for the operator that the message went out without WhatsApp
+        // confirming the address.
         const unverified = addressVerified ? "" : " (WhatsApp could not verify the address for this number before sending, so the message used the number as provided.)";
         return { ok: true, message: `The WhatsApp message was sent. Tell the caller and ask them to check it.${unverified}`, data: { to, addressVerified } };
       }),

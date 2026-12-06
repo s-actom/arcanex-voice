@@ -21,7 +21,8 @@ export default function CallsSettings() {
   const voicemail = useApi<Setting<boolean>>("/settings/voicemail.enabled");
   const voicemailSeconds = useApi<Setting<number>>("/settings/voicemail.max_seconds");
   const voicemailLanguage = useApi<Setting<Locale>>("/settings/voicemail.language");
-  // A caixa postal só atende com a gravação ligada (decisão 0018): a tela diz quando ela está desligada.
+  // Voicemail answers only when recording is enabled (decision 0018). The panel says when recording is
+  // disabled.
   const privacy = useApi<{ recording: boolean }>(canConfigure ? "/privacy" : null);
   const saveInboundLimit = useAction();
   const saveOnTimeout = useAction();

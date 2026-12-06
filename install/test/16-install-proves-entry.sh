@@ -1,23 +1,23 @@
 #!/usr/bin/env bash
-# O instalador confere o que anuncia: a publicação que ele grava em CADA modo (o que o Compose vai
-# publicar, lido do docker-compose.override.yml), as opções de exposição valendo em todo modo, o
-# padrão seguro sem domínio, a reinstalação que não muda a exposição, e o login de verdade no fim.
+# Verify what the installer announces. Check Compose publication from docker-compose.override.yml
+# for every mode, explicit exposure options, the safe no-domain default, unchanged exposure on
+# reinstall, and real sign-in at the end.
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
-unset SUDO_USER; U="$(id -un)"   # o nome que o instalador põe no comando do túnel
+unset SUDO_USER; U="$(id -un)"   # User name used in the installer’s tunnel command.
 source "$KIT/_common.sh"; set +e; trap - ERR
 D="$DESKVOICE_DEPLOY_DIR"; O="$D/docker-compose.override.yml"; A="$D/app.env"
 PW="senha-de-teste-123"
-OTHER_PW="${PW}-diferente"   # a senha que NÃO é a do dono: valor de teste, derivado, sem literal
+OTHER_PW="${PW}-diferente"   # Derive a fixture password that differs from the owner password.
 export DESKVOICE_ORG_NAME="Clínica Exemplo" DESKVOICE_OWNER_NAME="Ana Exemplo" DESKVOICE_OWNER_EMAIL=ana@exemplo.com.br DESKVOICE_OWNER_PASSWORD="$PW"
 export DESKVOICE_HEALTH_TIMEOUT=0
 : > "$FAKE_DIR/git_tags"
 printf 'asterisk|ok|PJSIP 20.20.1\n' > "$FAKE_DIR/voice_health"
 printf '%s\n' 'panel|ok|respondendo' 'trunk|warn|sem linha' 'engine|warn|sem chave' > "$FAKE_DIR/panel_health"
-: > "$FAKE_DIR/ss_udp"   # máquina nova: a 5060 está livre
+: > "$FAKE_DIR/ss_udp"   # Fresh host with port 5060 free.
 free_ports() { : > "$FAKE_DIR/ss_tcp"; }
 other_proxy() { printf 'LISTEN 0 511 0.0.0.0:80 0.0.0.0:*\nLISTEN 0 511 0.0.0.0:443 0.0.0.0:*\n' > "$FAKE_DIR/ss_tcp"; }
-# O Docker de mentira não sobe nem derruba nada: os contêineres "rodam" o tempo todo. O que faz o
-# instalador ver uma máquina nova é não haver deploy/.env (aí nenhum contêiner é tido como nosso).
+# The Docker stub starts or stops nothing. Containers appear to run throughout. The installer treats
+# the host as new if deploy/.env is absent, so it does not claim any existing containers.
 printf '%s\n' postgres asterisk panel voice routines caddy > "$FAKE_DIR/running"
 fresh() {
   rm -f "$D/.env" "$A" "$D/migrate.env" "$O" "$FAKE_DIR/login_stdin" "$FAKE_DIR/login_probe" "$FAKE_DIR/host_probe" "$FAKE_DIR/outside_probe" "$FAKE_DIR/running_after_up" "$FAKE_DIR/create_owner_stdin"
@@ -29,195 +29,204 @@ ports_published() { sed -n 's/^ *- "\(.*\)"$/\1/p' "$O" 2>/dev/null | tr '\n' ' 
 announced() { printf '%s\n' "$1" | sed -n 's/^  Dashboard: //p'; }
 probed() { sed -n 's/^curl .* \(http[^ ]*\)\/api\/v1\/system\/health$/\1/p' "$FAKE_DIR/calls.log" | tail -n 1; }
 
-# ── Os seis modos: o que fica publicado, o endereço anunciado e o endereço conferido ──
-# 1. 80/443 livres, sem domínio, sem opção: o padrão é só local.
+# Verify published ports, the announced URL, and the URL probed in six modes. Case 1: 80/443 free,
+# no domain or explicit option, local-only by default.
 free_ports; fresh
-out="$(DESKVOICE_DOMAIN="" install)"; equal "livres, sem domínio, padrão: zero" 0 "$?"
-equal "livres, sem domínio, padrão: publica só em 127.0.0.1" "127.0.0.1:3080:80 " "$(ports_published)"
-lacks "livres, sem domínio, padrão: a 80 não é publicada" "$(cat "$O")" '"80:80"'
-equal "livres, sem domínio, padrão: anuncia o endereço do túnel" "http://localhost:3080" "$(announced "$out")"
-equal "livres, sem domínio, padrão: o endereço gravado é o anunciado" "http://localhost:3080" "$(env_get "$A" PUBLIC_URL)"
-equal "livres, sem domínio, padrão: confere a porta publicada" "http://127.0.0.1:3080" "$(probed)"
-contains "padrão sem domínio: ensina o túnel" "$out" "ssh -L 3080:127.0.0.1:3080 $U@203.0.113.10"
-contains "padrão sem domínio: diz como apontar um domínio para ter HTTPS" "$out" "DESKVOICE_DOMAIN=<your domain> bash install/install.sh"
-contains "padrão sem domínio: diz como publicar por HTTP de propósito, com o risco" "$out" "DESKVOICE_PANEL_PUBLIC_HTTP=yes"
-# O login de verdade, com o usuário recém-criado.
-contains "dono novo: login conferido" "$out" "Sign-in verified"
-contains "dono novo, login conferido: diz pronto" "$out" "Ready to configure"
-equal "o login recebe e-mail e senha pela entrada padrão" "ana@exemplo.com.br|$PW" "$(tr '\n' '|' < "$FAKE_DIR/login_stdin")"
-equal "a criação do dono recebe a senha pela entrada padrão" "$PW" "$(cat "$FAKE_DIR/create_owner_stdin")"
-refuse "a senha nunca vai em argumento de processo" grep -q "$PW" "$FAKE_DIR/calls.log"
-lacks "a senha nunca aparece na tela" "$out" "$PW"
-check "o login é pela entrada única (pelo Caddy), não direto no painel" grep -q "host:'caddy',port:80,path,method" "$FAKE_DIR/calls.log"
-# O login do instalador é o que passa pelo Caddy: é o `const login=await call('POST', …)`. A
-# checagem de saúde também pede o login, mas falando direto com o painel (127.0.0.1:3000), e não é
-# ela que este teste quer ordenar.
-check "a conferência do endereço vem antes do login" test "$(grep -n '^curl .*system/health' "$FAKE_DIR/calls.log" | tail -n 1 | cut -d: -f1)" -lt "$(grep -n 'const login=await call' "$FAKE_DIR/calls.log" | head -n 1 | cut -d: -f1)"
+out="$(DESKVOICE_DOMAIN="" install)"; equal "free ports, no domain, default mode exits with status 0" 0 "$?"
+equal "free ports, no domain, default mode publishes only on 127.0.0.1" "127.0.0.1:3080:80 " "$(ports_published)"
+lacks "free ports, no domain, default mode leaves port 80 unpublished" "$(cat "$O")" '"80:80"'
+equal "free ports, no domain, default mode reports the tunnel address" "http://localhost:3080" "$(announced "$out")"
+equal "free ports, no domain, default mode saves the announced address" "http://localhost:3080" "$(env_get "$A" PUBLIC_URL)"
+equal "free ports, no domain, default mode verifies the published port" "http://127.0.0.1:3080" "$(probed)"
+contains "default mode without a domain gives the tunnel command" "$out" "ssh -L 3080:127.0.0.1:3080 $U@203.0.113.10"
+contains "default mode without a domain explains how to set up HTTPS with a domain" "$out" "DESKVOICE_DOMAIN=<your domain> bash install/install.sh"
+contains "default mode without a domain explains how to opt into HTTP and names the risk" "$out" "DESKVOICE_PANEL_PUBLIC_HTTP=yes"
+# Perform actual sign-in with the newly created user.
+contains "verify sign-in for a new owner" "$out" "Sign-in verified"
+contains "declare readiness after verifying a new owner can sign in" "$out" "Ready to configure"
+equal "sign-in receives email and password on stdin" "ana@exemplo.com.br|$PW" "$(tr '\n' '|' < "$FAKE_DIR/login_stdin")"
+equal "owner creation receives the password on stdin" "$PW" "$(cat "$FAKE_DIR/create_owner_stdin")"
+refuse "keep the password out of process arguments" grep -q "$PW" "$FAKE_DIR/calls.log"
+lacks "keep the password out of display output" "$out" "$PW"
+check "probe sign-in through the Caddy entry point rather than directly at the panel" grep -q "host:'caddy',port:80,path,method" "$FAKE_DIR/calls.log"
+# Installer sign-in goes through Caddy, in `const login=await call('POST', …)`. The health check
+# separately probes sign-in directly on the panel at 127.0.0.1:3000. That probe is outside this
+# ordering assertion.
+check "verify the address before sign-in" test "$(grep -n '^curl .*system/health' "$FAKE_DIR/calls.log" | tail -n 1 | cut -d: -f1)" -lt "$(grep -n 'const login=await call' "$FAKE_DIR/calls.log" | head -n 1 | cut -d: -f1)"
 
-# 2. 80/443 livres, sem domínio, com a opção: o defeito medido (era ignorada, e saía 0.0.0.0:80).
+# Case 2: 80/443 free, no domain, and the explicit option. It once ignored the option and published
+# 0.0.0.0:80.
 fresh
-out="$(DESKVOICE_DOMAIN="" DESKVOICE_PANEL_LOCAL_ONLY=yes install)"; equal "livres, sem domínio, só local: zero" 0 "$?"
-equal "livres, sem domínio, só local: publica só em 127.0.0.1" "127.0.0.1:3080:80 " "$(ports_published)"
-equal "livres, sem domínio, só local: anuncia o túnel, e não o IP" "http://localhost:3080" "$(announced "$out")"
-#    ... e o HTTP aberto, só pedindo de propósito.
+out="$(DESKVOICE_DOMAIN="" DESKVOICE_PANEL_LOCAL_ONLY=yes install)"; equal "free ports, no domain, local only exits with status 0" 0 "$?"
+equal "free ports, no domain, local only publishes on 127.0.0.1" "127.0.0.1:3080:80 " "$(ports_published)"
+equal "free ports, no domain, local only reports the tunnel address" "http://localhost:3080" "$(announced "$out")"
+# Publish external HTTP only when explicitly requested.
 fresh
-out="$(DESKVOICE_DOMAIN="" DESKVOICE_PANEL_PUBLIC_HTTP=yes install)"; equal "livres, sem domínio, HTTP pedido: zero" 0 "$?"
-equal "livres, sem domínio, HTTP pedido: publica a 80" "80:80 " "$(ports_published)"
-equal "livres, sem domínio, HTTP pedido: anuncia o IP" "http://203.0.113.10" "$(announced "$out")"
-equal "livres, sem domínio, HTTP pedido: confere a porta publicada" "http://127.0.0.1" "$(probed)"
+out="$(DESKVOICE_DOMAIN="" DESKVOICE_PANEL_PUBLIC_HTTP=yes install)"; equal "free ports, no domain, requested HTTP exits with status 0" 0 "$?"
+equal "free ports, no domain, requested HTTP publishes port 80" "80:80 " "$(ports_published)"
+equal "free ports, no domain, requested HTTP announces the IP" "http://203.0.113.10" "$(announced "$out")"
+equal "free ports, no domain, requested HTTP verifies the published port" "http://127.0.0.1" "$(probed)"
 contains "HTTP pedido: nomeia o risco" "$out" "Passwords are sent in plain text"
-contains "HTTP pedido: diz que de fora depende do firewall" "$out" "External access requires the port to be open in the VPS and provider firewalls"
+contains "requested HTTP explains that external access depends on the firewall" "$out" "External access requires the port to be open in the VPS and provider firewalls"
 
-# 3. 80/443 livres, com domínio: 80 e 443; as duas opções param com erro, antes de gravar.
+# Case 3: 80/443 free with a domain. Publish both ports and reject either conflicting option before
+# writing anything.
 fresh
-out="$(DESKVOICE_DOMAIN=voz.exemplo.com.br install)"; equal "livres, com domínio: zero" 0 "$?"
-equal "livres, com domínio: publica 80 e 443" "80:80 443:443 " "$(ports_published)"
-equal "livres, com domínio: anuncia o domínio em HTTPS" "https://voz.exemplo.com.br" "$(announced "$out")"
-equal "livres, com domínio: confere o próprio endereço" "https://voz.exemplo.com.br" "$(probed)"
+out="$(DESKVOICE_DOMAIN=voz.exemplo.com.br install)"; equal "free ports with a domain exits with status 0" 0 "$?"
+equal "free ports with a domain publishes 80 and 443" "80:80 443:443 " "$(ports_published)"
+equal "free ports with a domain announces the HTTPS address" "https://voz.exemplo.com.br" "$(announced "$out")"
+equal "free ports with a domain verifies the public address" "https://voz.exemplo.com.br" "$(probed)"
 fresh
-out="$(DESKVOICE_DOMAIN=voz.exemplo.com.br DESKVOICE_PANEL_LOCAL_ONLY=yes install)"; equal "livres, com domínio, só local: para com erro" 1 "$?"
-contains "livres, com domínio, só local: nomeia a opção" "$out" "DESKVOICE_PANEL_LOCAL_ONLY=yes has no effect"
-contains "livres, com domínio, só local: nomeia o modo" "$out" "domain voz.exemplo.com.br, ports 80/443 available"
-refuse "livres, com domínio, só local: nada foi gravado" test -e "$O"
-refuse "livres, com domínio, só local: nem os arquivos de ambiente" test -e "$D/.env"
+out="$(DESKVOICE_DOMAIN=voz.exemplo.com.br DESKVOICE_PANEL_LOCAL_ONLY=yes install)"; equal "free ports with a domain rejects local-only mode" 1 "$?"
+contains "free ports with a domain names the rejected local-only option" "$out" "DESKVOICE_PANEL_LOCAL_ONLY=yes has no effect"
+contains "free ports with a domain identifies the conflicting mode" "$out" "domain voz.exemplo.com.br, ports 80/443 available"
+refuse "free ports with a domain rejects local-only mode before writing anything" test -e "$O"
+refuse "free ports with a domain rejects local-only mode before writing environment files" test -e "$D/.env"
 
-# 4. 80/443 de outro proxy, sem domínio: padrão só local; com a opção, igual; aberto só pedindo.
+# Case 4: another proxy owns 80/443 and no domain is set. Default and explicit local-only remain
+# local. Public access must be requested.
 other_proxy; fresh
-out="$(DESKVOICE_DOMAIN="" install)"; equal "outro proxy, sem domínio, padrão: zero" 0 "$?"
-equal "outro proxy, sem domínio, padrão: publica só em 127.0.0.1" "127.0.0.1:3080:80 " "$(ports_published)"
-equal "outro proxy, sem domínio, padrão: anuncia o túnel" "http://localhost:3080" "$(announced "$out")"
+out="$(DESKVOICE_DOMAIN="" install)"; equal "other proxy, no domain, default mode exits with status 0" 0 "$?"
+equal "other proxy, no domain, default mode publishes only on 127.0.0.1" "127.0.0.1:3080:80 " "$(ports_published)"
+equal "other proxy, no domain, default mode announces tunnel access" "http://localhost:3080" "$(announced "$out")"
 fresh
-out="$(DESKVOICE_DOMAIN="" DESKVOICE_PANEL_LOCAL_ONLY=yes install)"; equal "outro proxy, sem domínio, só local: zero" 0 "$?"
-equal "outro proxy, sem domínio, só local: publica só em 127.0.0.1" "127.0.0.1:3080:80 " "$(ports_published)"
+out="$(DESKVOICE_DOMAIN="" DESKVOICE_PANEL_LOCAL_ONLY=yes install)"; equal "other proxy, no domain, local-only mode exits with status 0" 0 "$?"
+equal "other proxy, no domain, local-only mode publishes only on 127.0.0.1" "127.0.0.1:3080:80 " "$(ports_published)"
 fresh
-out="$(DESKVOICE_DOMAIN="" DESKVOICE_PANEL_PUBLIC_HTTP=yes install)"; equal "outro proxy, sem domínio, HTTP pedido: zero" 0 "$?"
-equal "outro proxy, sem domínio, HTTP pedido: publica a porta para fora" "0.0.0.0:3080:80 " "$(ports_published)"
-equal "outro proxy, sem domínio, HTTP pedido: anuncia IP e porta" "http://203.0.113.10:3080" "$(announced "$out")"
+out="$(DESKVOICE_DOMAIN="" DESKVOICE_PANEL_PUBLIC_HTTP=yes install)"; equal "other proxy, no domain, requested HTTP exits with status 0" 0 "$?"
+equal "other proxy, no domain, requested HTTP publishes the port externally" "0.0.0.0:3080:80 " "$(ports_published)"
+equal "other proxy, no domain, requested HTTP announces IP and port" "http://203.0.113.10:3080" "$(announced "$out")"
 
-# 5. 80/443 de outro proxy, com domínio: porta local; o domínio depende do proxy do operador, e a
-#    mensagem diz até onde foi conferido.
+# Case 5: another proxy owns 80/443 and a domain is set. Publish a local port for the operator proxy
+# and report how far verification reached.
 fresh
-out="$(DESKVOICE_DOMAIN=voz.exemplo.com.br install)"; equal "outro proxy, com domínio: zero" 0 "$?"
-equal "outro proxy, com domínio: publica só em 127.0.0.1" "127.0.0.1:3080:80 " "$(ports_published)"
-equal "outro proxy, com domínio: anuncia o domínio" "https://voz.exemplo.com.br" "$(announced "$out")"
-contains "outro proxy, com domínio: diz que só conferiu até a porta local" "$out" "The local port 127.0.0.1:3080 responded. Configure your proxy below to use this address"
-equal "outro proxy, com domínio: o que conferiu foi a porta local" "http://127.0.0.1:3080" "$(probed)"
+out="$(DESKVOICE_DOMAIN=voz.exemplo.com.br install)"; equal "other proxy with a domain exits with status 0" 0 "$?"
+equal "other proxy with a domain publishes only on 127.0.0.1" "127.0.0.1:3080:80 " "$(ports_published)"
+equal "other proxy with a domain announces the domain" "https://voz.exemplo.com.br" "$(announced "$out")"
+contains "other proxy with a domain reports verification only up to the local port" "$out" "The local port 127.0.0.1:3080 responded. Configure your proxy below to use this address"
+equal "other proxy with a domain verifies the local port" "http://127.0.0.1:3080" "$(probed)"
 fresh
-out="$(DESKVOICE_DOMAIN=voz.exemplo.com.br DESKVOICE_PANEL_LOCAL_ONLY=yes install)"; equal "outro proxy, com domínio, só local: para com erro" 1 "$?"
-contains "outro proxy, com domínio, só local: nomeia a opção e o modo" "$out" "DESKVOICE_PANEL_LOCAL_ONLY=yes has no effect in this installation mode (domain voz.exemplo.com.br, ports 80/443 used by another proxy)"
-refuse "outro proxy, com domínio, só local: nada foi gravado" test -e "$O"
+out="$(DESKVOICE_DOMAIN=voz.exemplo.com.br DESKVOICE_PANEL_LOCAL_ONLY=yes install)"; equal "other proxy with a domain rejects local-only mode" 1 "$?"
+contains "other proxy with a domain names the option and mode that conflict" "$out" "DESKVOICE_PANEL_LOCAL_ONLY=yes has no effect in this installation mode (domain voz.exemplo.com.br, ports 80/443 used by another proxy)"
+refuse "other proxy with a domain rejects local-only mode before writing anything" test -e "$O"
 
-# 6. Valor que não é `yes`: recusado em todo modo, antes de gravar (o "1" da instalação real).
+# Case 6: reject a value other than `yes` before writing anything in any mode. A real install
+# supplied “1”.
 for ports in free_ports other_proxy; do for domain in "" voz.exemplo.com.br; do
   $ports; fresh
-  out="$(DESKVOICE_DOMAIN="$domain" DESKVOICE_PANEL_LOCAL_ONLY=1 install)"; equal "valor 1 ($ports, domínio '$domain'): para com erro" 1 "$?"
-  contains "valor 1 ($ports, domínio '$domain'): diz o valor aceito" "$out" "The only accepted value is lowercase yes"
-  refuse "valor 1 ($ports, domínio '$domain'): nada foi gravado" test -e "$D/.env"
+  out="$(DESKVOICE_DOMAIN="$domain" DESKVOICE_PANEL_LOCAL_ONLY=1 install)"; equal "value 1 ($ports, domain '$domain') exits with an error" 1 "$?"
+  contains "value 1 ($ports, domain '$domain') shows the accepted value" "$out" "The only accepted value is lowercase yes"
+  refuse "value 1 ($ports, domain '$domain') writes nothing" test -e "$D/.env"
 done; done
 
-# ── Reinstalação: a exposição não muda sozinha ──
+# Reinstall preserves exposure until the operator changes it.
 free_ports; fresh
-out="$(DESKVOICE_DOMAIN="" DESKVOICE_PANEL_PUBLIC_HTTP=yes install)"   # instalado como antes desta mudança: HTTP na 80
-printf 'LISTEN 0 511 0.0.0.0:80 0.0.0.0:*\n' > "$FAKE_DIR/ss_tcp"     # a 80 agora é do nosso Caddy
-out="$(DESKVOICE_DOMAIN="" install)"; equal "reinstalar quem está em HTTP na 80: zero" 0 "$?"
-equal "reinstalar quem está em HTTP na 80: continua na 80, sem ninguém pedir" "80:80 " "$(ports_published)"
-contains "reinstalar em HTTP: avisa com destaque" "$out" "WARNING: This installation already published the dashboard over unencrypted HTTP"
-contains "reinstalar em HTTP: diz o comando para passar ao modo local" "$out" "DESKVOICE_PANEL_LOCAL_ONLY=yes bash install/install.sh"
-# Instalação de antes do arquivo de publicação (só o .env diz que era sem domínio): também fica.
+out="$(DESKVOICE_DOMAIN="" DESKVOICE_PANEL_PUBLIC_HTTP=yes install)"   # Install as before this change, with HTTP on port 80.
+printf 'LISTEN 0 511 0.0.0.0:80 0.0.0.0:*\n' > "$FAKE_DIR/ss_tcp"     # Our Caddy now owns port 80.
+out="$(DESKVOICE_DOMAIN="" install)"; equal "reinstall over HTTP on port 80 exits with status 0" 0 "$?"
+equal "reinstall keeps existing HTTP on port 80 by default" "80:80 " "$(ports_published)"
+contains "reinstall over HTTP highlights a warning" "$out" "WARNING: This installation already published the dashboard over unencrypted HTTP"
+contains "reinstall over HTTP gives the command to switch to local-only mode" "$out" "DESKVOICE_PANEL_LOCAL_ONLY=yes bash install/install.sh"
+# Also preserve exposure on installations that predate the publishing file and only record the lack
+# of a domain in .env.
 rm "$O"
 out="$(DESKVOICE_DOMAIN="" install)"
-equal "reinstalar instalação antiga sem arquivo de publicação: continua na 80" "80:80 " "$(ports_published)"
-# A atualização (converge_entry é o que ela chama) também não mexe.
-before="$(cat "$O")"; converge_entry; equal "atualização não muda quem está em HTTP na 80" "$before" "$(cat "$O")"
-# Passar ao modo local é um pedido, e daí em diante fica local, na mesma porta.
+equal "legacy reinstall without publishing settings keeps port 80" "80:80 " "$(ports_published)"
+# Update calls converge_entry and also leaves exposure unchanged.
+before="$(cat "$O")"; converge_entry; equal "update keeps existing HTTP on port 80" "$before" "$(cat "$O")"
+# Switch to local-only upon request, then keep the same local port on subsequent runs.
 out="$(DESKVOICE_DOMAIN="" DESKVOICE_PANEL_LOCAL_ONLY=yes DESKVOICE_PANEL_PORT=3090 install)"; equal "fechar o painel a pedido: zero" 0 "$?"
-equal "fechar o painel a pedido: só em 127.0.0.1, na porta pedida" "127.0.0.1:3090:80 " "$(ports_published)"
+equal "switch to loopback on the requested port when the operator closes public panel access" "127.0.0.1:3090:80 " "$(ports_published)"
 free_ports
 out="$(DESKVOICE_DOMAIN="" install)"
-equal "reinstalar quem está local: continua local, na porta que o túnel já conhece" "127.0.0.1:3090:80 " "$(ports_published)"
-before="$(cat "$O")"; converge_entry; equal "atualização não muda quem está local" "$before" "$(cat "$O")"
+equal "reinstall keeps the local port already used by the tunnel" "127.0.0.1:3090:80 " "$(ports_published)"
+before="$(cat "$O")"; converge_entry; equal "update preserves local-only publication" "$before" "$(cat "$O")"
 
-# ── Reinstalação e o login: sem a senha não há o que testar, e o instalador diz isso ──
+# On reinstall without a password, make no sign-in attempt and state that it was not tested.
 rm -f "$FAKE_DIR/login_stdin"
-out="$(DESKVOICE_DOMAIN="" DESKVOICE_OWNER_PASSWORD="" install)"; equal "reinstalar sem informar a senha: zero" 0 "$?"
-contains "reinstalar sem senha: diz que NÃO testou o login" "$out" "Sign-in not tested: the owner account already exists"
-lacks "reinstalar sem senha: não finge que conferiu" "$out" "Sign-in verified"
-lacks "reinstalar sem senha: não diz pronto" "$out" "Ready to configure"
-refuse "reinstalar sem senha: nenhuma tentativa de login" test -e "$FAKE_DIR/login_stdin"
-# Com a senha nas respostas, testa; se ela não entra (pode ter sido trocada), avisa e não finge.
+out="$(DESKVOICE_DOMAIN="" DESKVOICE_OWNER_PASSWORD="" install)"; equal "reinstall without a password exits with status 0" 0 "$?"
+contains "reinstall without a password states that sign-in was not tested" "$out" "Sign-in not tested: the owner account already exists"
+lacks "reinstall without a password makes no verification claim" "$out" "Sign-in verified"
+lacks "reinstall without a password does not declare readiness" "$out" "Ready to configure"
+refuse "reinstall without a password attempts no sign-in" test -e "$FAKE_DIR/login_stdin"
+# Test sign-in with the supplied password. If it is rejected, warn that it may have changed and do
+# not claim readiness.
 echo 'rejected|401' > "$FAKE_DIR/login_probe"
-out="$(DESKVOICE_DOMAIN="" install)"; equal "reinstalar com senha que não entra: termina (o dono pode ter trocado a senha)" 0 "$?"
-contains "reinstalar com senha que não entra: avisa" "$out" "Sign-in not verified"
-lacks "reinstalar com senha que não entra: não diz pronto" "$out" "Ready to configure"
+out="$(DESKVOICE_DOMAIN="" install)"; equal "reinstall continues after rejecting a password the owner may have changed" 0 "$?"
+contains "reinstall warns when the password is rejected" "$out" "Sign-in not verified"
+lacks "reinstall with rejected password does not declare readiness" "$out" "Ready to configure"
 
-# ── Dono novo e o login falha: o instalador NÃO diz pronto ──
+# A failed sign-in with a new owner prevents the installer from declaring readiness.
 fresh; echo 'rejected|401' > "$FAKE_DIR/login_probe"
-out="$(DESKVOICE_DOMAIN="" install)"; equal "dono novo, login recusado: para com erro" 1 "$?"
-contains "dono novo, login recusado: diz o que falhou" "$out" "the sign-in page rejected the new credentials"
-contains "dono novo, login recusado: diz o que fazer" "$out" "bash install/reset-password.sh ana@exemplo.com.br"
-lacks "dono novo, login recusado: não diz pronto" "$out" "Ready to configure"
-lacks "dono novo, login recusado: não anuncia o painel" "$out" "Dashboard:"
+out="$(DESKVOICE_DOMAIN="" install)"; equal "rejected new owner sign-in exits with an error" 1 "$?"
+contains "rejected new owner sign-in reports what failed" "$out" "the sign-in page rejected the new credentials"
+contains "rejected new owner sign-in gives recovery steps" "$out" "bash install/reset-password.sh ana@exemplo.com.br"
+lacks "new owner sign-in rejection prevents a readiness claim" "$out" "Ready to configure"
+lacks "new owner sign-in rejection suppresses the panel announcement" "$out" "Dashboard:"
 fresh; echo 'session|401' > "$FAKE_DIR/login_probe"
-out="$(DESKVOICE_DOMAIN="" install)"; equal "login aceito e sessão que não vale: para com erro" 1 "$?"
-contains "sessão que não vale: diz o que falhou" "$out" "the session was rejected on the next request"
-lacks "sessão que não vale: não diz pronto" "$out" "Ready to configure"
+out="$(DESKVOICE_DOMAIN="" install)"; equal "accepted login with invalid session exits with an error" 1 "$?"
+contains "invalid session reports what failed" "$out" "the session was rejected on the next request"
+lacks "invalid session prevents a readiness claim" "$out" "Ready to configure"
 fresh; echo 'unreachable|ECONNREFUSED' > "$FAKE_DIR/login_probe"
-out="$(DESKVOICE_DOMAIN="" install)"; equal "tela de entrada inalcançável: para com erro" 1 "$?"
-lacks "tela de entrada inalcançável: não diz pronto" "$out" "Ready to configure"
+out="$(DESKVOICE_DOMAIN="" install)"; equal "unreachable sign-in page exits with an error" 1 "$?"
+lacks "unreachable sign-in page prevents a readiness claim" "$out" "Ready to configure"
 fresh; : > "$FAKE_DIR/login_probe"
-out="$(DESKVOICE_DOMAIN="" install)"; equal "sonda do login sem resposta: para com erro" 1 "$?"
+out="$(DESKVOICE_DOMAIN="" install)"; equal "unresponsive sign-in probe exits with an error" 1 "$?"
 fresh; echo 'limited|429' > "$FAKE_DIR/login_probe"
-out="$(DESKVOICE_DOMAIN="" install)"; equal "limite de tentativas: termina, dizendo que não testou" 0 "$?"
-contains "limite de tentativas: diz que NÃO testou" "$out" "Sign-in not tested: the dashboard is rate-limiting attempts"
-lacks "limite de tentativas: não diz pronto" "$out" "Ready to configure"
+out="$(DESKVOICE_DOMAIN="" install)"; equal "rate limiting finishes with sign-in unverified" 0 "$?"
+contains "rate limiting explicitly reports that sign-in was not tested" "$out" "Sign-in not tested: the dashboard is rate-limiting attempts"
+lacks "rate limiting prevents a readiness claim" "$out" "Ready to configure"
 
-# ── A porta publicada não responde: não anuncia o endereço e não tenta o login ──
+# When no published port responds, omit the address and skip sign-in.
 fresh; printf 000 > "$FAKE_DIR/host_probe"
-out="$(DESKVOICE_DOMAIN="" install)"; equal "porta publicada sem resposta: para com erro" 1 "$?"
-contains "porta publicada sem resposta: diz qual" "$out" "http://127.0.0.1:3080) did not respond"
-lacks "porta publicada sem resposta: não diz pronto" "$out" "Ready to configure"
-lacks "porta publicada sem resposta: não anuncia o painel" "$out" "Dashboard:"
-refuse "porta publicada sem resposta: nenhuma tentativa de login" test -e "$FAKE_DIR/login_stdin"
+out="$(DESKVOICE_DOMAIN="" install)"; equal "unresponsive published port exits with an error" 1 "$?"
+contains "identify the unresponsive published port" "$out" "http://127.0.0.1:3080) did not respond"
+lacks "unresponsive published port prevents a readiness claim" "$out" "Ready to configure"
+lacks "unresponsive published port suppresses the panel announcement" "$out" "Dashboard:"
+refuse "unresponsive published port prevents attempting sign-in" test -e "$FAKE_DIR/login_stdin"
 
-# ── Com domínio, o endereço DE FORA não abre (DNS propagando, ou a VPS não alcança o próprio
-#    endereço): não é instalação quebrada. Termina com zero, sem dar o endereço como certo. ──
+# A configured domain may be unreachable because DNS is propagating or the VPS cannot reach its own
+# public address. Exit with status 0 and keep the external address unverified.
 fresh; printf 000 > "$FAKE_DIR/outside_probe"; printf 308 > "$FAKE_DIR/host_probe"   # a 80 local redireciona para o HTTPS
-out="$(DESKVOICE_DOMAIN=voz.exemplo.com.br install)"; equal "domínio que ainda não abre: termina com zero" 0 "$?"
-contains "domínio que ainda não abre: título próprio" "$out" "5 of 5 · Installed, but the public address is not reachable"
-lacks "domínio que ainda não abre: não diz pronto" "$out" "Ready to configure"
-contains "domínio que ainda não abre: não dá o endereço como certo" "$out" "Dashboard: https://voz.exemplo.com.br  (unreachable"
-lacks "domínio que ainda não abre: não diz que conferiu o endereço" "$out" "Address verified"
-contains "domínio que ainda não abre: diz a causa provável" "$out" "voz.exemplo.com.br does not yet point to 203.0.113.10"
-contains "domínio que ainda não abre: diz que não precisa instalar de novo" "$out" "You do not need to reinstall"
-contains "domínio que ainda não abre: mostra os próximos passos" "$out" "Four dashboard steps to answer real calls"
-contains "domínio que ainda não abre: o login é feito por dentro mesmo assim" "$out" "Sign-in verified"
-check "domínio que ainda não abre: confere a porta 80 desta máquina" grep -q 'curl .*Host: voz.exemplo.com.br http://127.0.0.1/api/v1/system/health' "$FAKE_DIR/calls.log"
-# O certificado ainda não saiu, e nem por dentro a sonda chega: aviso, não erro.
+out="$(DESKVOICE_DOMAIN=voz.exemplo.com.br install)"; equal "unreachable domain exits with status 0" 0 "$?"
+contains "unreachable domain gives a distinct result heading" "$out" "5 of 5 · Installed, but the public address is not reachable"
+lacks "unreachable domain prevents a readiness claim" "$out" "Ready to configure"
+contains "unreachable domain is not reported as usable" "$out" "Dashboard: https://voz.exemplo.com.br  (unreachable"
+lacks "unreachable domain is not reported as verified" "$out" "Address verified"
+contains "unreachable domain includes a likely cause" "$out" "voz.exemplo.com.br does not yet point to 203.0.113.10"
+contains "unreachable domain explains that reinstall is unnecessary" "$out" "You do not need to reinstall"
+contains "unreachable domain gives next steps" "$out" "Four dashboard steps to answer real calls"
+contains "unreachable domain still tries sign-in through the internal entry point" "$out" "Sign-in verified"
+check "unreachable domain checks local port 80" grep -q 'curl .*Host: voz.exemplo.com.br http://127.0.0.1/api/v1/system/health' "$FAKE_DIR/calls.log"
+# If the certificate is not available and even the internal probe cannot sign in, report a warning
+# instead of failing installation.
 fresh; printf 000 > "$FAKE_DIR/outside_probe"; printf 308 > "$FAKE_DIR/host_probe"; echo 'unreachable|EPROTO' > "$FAKE_DIR/login_probe"
-out="$(DESKVOICE_DOMAIN=voz.exemplo.com.br install)"; equal "sem certificado, login inalcançável por dentro: termina com zero" 0 "$?"
-contains "sem certificado: diz que NÃO testou o login" "$out" "Sign-in not tested: without an HTTPS certificate"
-contains "sem certificado: título próprio" "$out" "Installed, but the public address is not reachable"
-# Senha recusada com dono recém-criado continua sendo defeito, com ou sem endereço de fora.
+out="$(DESKVOICE_DOMAIN=voz.exemplo.com.br install)"; equal "missing certificate and unreachable internal sign-in exits with status 0" 0 "$?"
+contains "missing certificate reports that sign-in was not tested" "$out" "Sign-in not tested: without an HTTPS certificate"
+contains "missing certificate gives a distinct result heading" "$out" "Installed, but the public address is not reachable"
+# A rejected password for a newly created owner is a failure even if the external address is
+# unreachable.
 fresh; printf 000 > "$FAKE_DIR/outside_probe"; printf 308 > "$FAKE_DIR/host_probe"; echo 'rejected|401' > "$FAKE_DIR/login_probe"
-out="$(DESKVOICE_DOMAIN=voz.exemplo.com.br install)"; equal "endereço de fora fechado e login recusado: para com erro" 1 "$?"
-# Com domínio e a porta LOCAL sem resposta: aí é defeito de verdade.
+out="$(DESKVOICE_DOMAIN=voz.exemplo.com.br install)"; equal "unreachable external address and rejected sign-in exits with an error" 1 "$?"
+# A configured domain with a failing local port indicates a broken installation.
 fresh; printf 000 > "$FAKE_DIR/outside_probe"; printf 000 > "$FAKE_DIR/host_probe"
-out="$(DESKVOICE_DOMAIN=voz.exemplo.com.br install)"; equal "com domínio e a porta local sem resposta: para com erro" 1 "$?"
-contains "com domínio e a porta local sem resposta: diz qual" "$out" "did not respond on local port 80"
-lacks "com domínio e a porta local sem resposta: não anuncia o painel" "$out" "Dashboard:"
-refuse "com domínio e a porta local sem resposta: nenhuma tentativa de login" test -e "$FAKE_DIR/login_stdin"
+out="$(DESKVOICE_DOMAIN=voz.exemplo.com.br install)"; equal "domain with an unresponsive local port exits with an error" 1 "$?"
+contains "domain with an unresponsive local port identifies the port" "$out" "did not respond on local port 80"
+lacks "domain with an unresponsive local port suppresses the panel announcement" "$out" "Dashboard:"
+refuse "domain with an unresponsive local port prevents sign-in attempts" test -e "$FAKE_DIR/login_stdin"
 
-# ── Instalação PARADA (contêineres derrubados) com dono no banco e outra senha nas respostas: o
-#    dono não é recriado, então a recusa da senha é aviso, e não "a senha que acabou de ser definida". ──
+# A stopped installation can have an owner in its database and a different password in the supplied
+# answers. Keep the existing owner and warn about the rejection without claiming the password was
+# just set.
 free_ports; fresh
 out="$(DESKVOICE_DOMAIN="" install)"                      # instala
 : > "$FAKE_DIR/running"; printf '%s\n' postgres asterisk panel voice routines caddy > "$FAKE_DIR/running_after_up"   # derruba tudo
 rm -f "$FAKE_DIR/create_owner_stdin" "$FAKE_DIR/login_stdin"; echo 'rejected|401' > "$FAKE_DIR/login_probe"
-out="$(DESKVOICE_DOMAIN="" DESKVOICE_OWNER_PASSWORD="$OTHER_PW" install)"; equal "instalação parada, dono existente, senha diferente: termina com zero" 0 "$?"
-refuse "instalação parada: o dono não é recriado" test -e "$FAKE_DIR/create_owner_stdin"
-contains "instalação parada: diz que o dono já existia" "$out" "The database already contains an owner account"
-contains "instalação parada, senha diferente: é aviso" "$out" "Sign-in not verified"
-lacks "instalação parada, senha diferente: não acusa a senha recém-definida" "$out" "the sign-in page rejected the new credentials"
-lacks "instalação parada, senha diferente: não diz pronto" "$out" "Ready to configure"
-lacks "instalação parada: a senha informada não aparece" "$out" "outra-senha-456"
+out="$(DESKVOICE_DOMAIN="" DESKVOICE_OWNER_PASSWORD="$OTHER_PW" install)"; equal "stopped installation with an existing owner and different password exits with status 0" 0 "$?"
+refuse "stopped installation does not recreate its owner" test -e "$FAKE_DIR/create_owner_stdin"
+contains "stopped installation reports the existing owner" "$out" "The database already contains an owner account"
+contains "stopped installation with a different password reports a warning" "$out" "Sign-in not verified"
+lacks "stopped installation distinguishes an existing password from a newly set password" "$out" "the sign-in page rejected the new credentials"
+lacks "stopped installation with a different password prevents a readiness claim" "$out" "Ready to configure"
+lacks "stopped installation keeps the supplied password out of the output" "$out" "outra-senha-456"
 finish

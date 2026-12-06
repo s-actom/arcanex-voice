@@ -1,15 +1,11 @@
 /**
- * Cliente mínimo da ARI (Asterisk REST Interface): só o que o processo de voz usa.
- *
- * O protocolo e as lições vêm do módulo de voz do DeskcommCRM (lib/voip/ariClient.ts; MIT, mesmo
- * autor; ver CREDITS.md):
- *
- * - A ARI só controla o canal. Mídia nunca passa por bridge + externalMedia (o Asterisk não
- *   devolve ao tronco o áudio injetado, só silêncio): vai por AudioSocket, no dialplan.
- * - Na chamada de saída o id do canal é escolhido por quem origina, para não haver intervalo
- *   entre a criação do canal e o registro da chamada.
- * - O destino tem a forma `PJSIP/<número>@<endpoint>`. O `+` do E.164 depende da linha: ver
- *   `dialString`.
+ * Minimal client for Asterisk REST Interface (ARI), limited to what the voice process uses.
+ * Protocol and prior lessons come from the DeskcommCRM voice module (lib/voip/ariClient.ts, MIT,
+ * same author, see CREDITS.md). ARI controls the channel. The dialplan carries audio over
+ * AudioSocket because bridge + externalMedia failed to return injected audio to the trunk. The
+ * outbound caller chooses the channel ID up front so the call can be recorded when the channel is
+ * created. Destinations use `PJSIP/<number>@<endpoint>`. The E.164 `+` depends on the line. See
+ * `dialString`.
  */
 import WebSocket from "ws";
 import { z } from "zod";
@@ -28,7 +24,8 @@ const eventSchema = z.object({
     })
     .optional(),
   cause_txt: z.string().optional(),
-  // Evento `Dial`: o canal que disca vem em `caller`, não em `channel`.
+  // The ARI `Dial` event reports the dialing channel in `caller`. The usual `channel` field does
+  // not carry it.
   caller: z.object({ id: z.string() }).optional(),
   dialstatus: z.string().optional(),
 });
@@ -51,22 +48,25 @@ export interface OriginateParams {
 }
 
 export interface AriClient {
-  /** `busy` faz quem ligou receber sinal de ocupado em vez de um desligamento comum. */
+  /** `busy` gives the caller a busy signal before disconnecting. */
   hangup(channelId: string, reason?: "busy"): Promise<void>;
   setVariable(channelId: string, name: string, value: string): Promise<void>;
-  /** Lê uma variável ou função do canal (`CHANNEL(pjsip,remote_addr)`); vazia vem como `""`. */
+  /**
+   * Reads a channel variable or function such as `CHANNEL(pjsip,remote_addr)`. An empty result is
+   * `""`.
+   */
   getVariable(channelId: string, name: string): Promise<string>;
-  /** Devolve ao dialplan um canal que está na Stasis. */
+  /** Returns a Stasis channel to the dialplan. */
   continueDialplan(channelId: string, context: string, extension: string, priority?: number): Promise<void>;
   originate(params: OriginateParams): Promise<void>;
   reloadModule(name: string): Promise<void>;
   listEndpoints(technology: string): Promise<AriEndpoint[]>;
-  /** Situação da escuta de eventos: é o que a saúde informa sobre o Asterisk. */
+  /** Event stream state reported by the Asterisk health check. */
   status(): { connected: boolean; detail: string };
   onEvent(handler: (event: AriEvent) => void): void;
-  /** Dispara a cada conexão da escuta de eventos, inclusive nas reconexões. */
+  /** Fires on each event stream connection, including reconnections. */
   onConnected(handler: () => void): void;
-  /** Abre a escuta de eventos e a mantém: se cair ou o Asterisk não estiver no ar, tenta de novo. */
+  /** Opens and maintains the event stream, retrying on disconnect or Asterisk downtime. */
   start(): void;
   close(): void;
 }
@@ -164,7 +164,7 @@ export function createAriClient(options: AriClientOptions): AriClient {
       try {
         await request("DELETE", `/channels/${encodeURIComponent(channelId)}`, reason ? { reason } : {});
       } catch (error) {
-        // Canal que já não existe está desligado: era o que se queria.
+        // A nonexistent channel is already hung up.
         if (!(error instanceof AriError && error.status === 404)) throw error;
       }
     },
@@ -223,16 +223,14 @@ export class AriError extends Error {
 }
 
 /**
- * O destino de uma ligação de saída, `PJSIP/<número>@<endpoint>`.
- *
- * Por padrão o número vai sem o `+`, como sempre foi: há operadora que só aceita os dígitos. A
- * linha com endereço de saída (`outbound_host`, a da Twilio Elastic SIP Trunking) leva o E.164
- * inteiro (`keepPlus`): a Twilio recusa o número sem `+` com o erro 32101 (#675). O Asterisk da
- * imagem fixada no Compose (20.20.1) aceita o `+` no Request-URI, com o destino por IP e por nome
- * (medido em 01/12/2026: `INVITE sip:+14155550123@<destino>`).
+ * Outbound destination format is `PJSIP/<number>@<endpoint>`. Omit the `+` by default for providers
+ * that accept only digits. An `outbound_host` line such as Twilio Elastic SIP Trunking uses full
+ * E.164 via `keepPlus`. Twilio rejects a missing `+` with 32101 (#675). On 01/12/2026 the pinned
+ * Compose Asterisk version 20.20.1 accepted `+` in the Request-URI for both IP and hostname
+ * destinations (`INVITE sip:+14155550123@<destino>`).
  */
 export const dialString = (toE164: string, trunkId: string, options: { keepPlus?: boolean } = {}): string =>
   `PJSIP/${options.keepPlus === true ? toE164 : toE164.replace(/^\+/, "")}@${trunkEndpointName(trunkId)}`;
 
-/** Nome do endpoint PJSIP de um tronco. `trunks.ts` gera com este nome e `inbound.ts` lê de volta. */
+/** PJSIP endpoint name for a trunk, written by `trunks.ts` and read by `inbound.ts`. */
 export const trunkEndpointName = (trunkId: string): string => `trunk-${trunkId}`;

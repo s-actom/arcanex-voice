@@ -7,8 +7,8 @@ type Message = Record<string, unknown>;
 type Waiter = { matches: (message: Message) => boolean; resolve: (message: Message) => void };
 
 /**
- * Servidor WebSocket falso, em porta 0, que guarda o que o motor envia e deixa o teste responder.
- * `rejectUpgrade` recusa o aperto de mão com esse status HTTP, como o provedor que recusa a chave.
+ * Fake WebSocket server on port 0. Records engine messages and sends test responses.
+ * `rejectUpgrade` refuses the handshake with that HTTP status, as a provider can do for a bad key.
  */
 export async function startFakeProvider(options: { rejectUpgrade?: number } = {}) {
   const server = new WebSocketServer({
@@ -42,33 +42,33 @@ export async function startFakeProvider(options: { rejectUpgrade?: number } = {}
   return {
     url: `ws://127.0.0.1:${(server.address() as AddressInfo).port}`,
     request,
-    /** Quantas conexões o motor abriu até agora (a retomada abre outra). */
+    /** Number of connections opened by the engine, including any resumption. */
     connections: (): number => clients.length,
-    /** A conexão de número `index` (a partir de 0) ainda está aberta. */
+    /** Whether the connection at zero-based `index` is still open. */
     isOpen: (index: number): boolean => clients[index]?.readyState === 1,
-    /** Por qual conexão (a partir de 0) a mensagem do motor chegou. */
+    /** Zero-based index of the connection that delivered the engine message. */
     connectionOf: (message: Message): number | undefined => origin.get(message),
-    /** Próxima mensagem do motor que satisfaz o predicado (inclusive as já recebidas e não lidas). */
+    /** Next engine message matching the predicate, including unread messages already received. */
     waitFor(matches: (message: Message) => boolean): Promise<Message> {
       const index = unread.findIndex(matches);
       if (index !== -1) return Promise.resolve(unread.splice(index, 1)[0] as Message);
       return new Promise((resolve) => waiters.push({ matches, resolve }));
     },
-    /** Alguma mensagem do motor ainda não lida satisfaz o predicado (sem consumir nada). */
+    /** Whether an unread engine message matches the predicate, without consuming it. */
     hasUnread: (matches: (message: Message) => boolean): boolean => unread.some(matches),
-    /** Manda na conexão mais recente. */
+    /** Sends on the newest connection. */
     send(message: unknown): void {
       client?.send(typeof message === "string" ? message : JSON.stringify(message));
     },
-    /** Manda na conexão de número `index` (a partir de 0), mesmo que outra já tenha aberto depois. */
+    /** Sends on the connection at zero-based `index`, even if a newer one opened. */
     sendOn(index: number, message: unknown): void {
       clients[index]?.send(typeof message === "string" ? message : JSON.stringify(message));
     },
-    /** Derruba a conexão sem aviso, como uma queda de rede: a mais recente, ou a de número `index`. */
+    /** Drops the newest connection or connection `index` without warning, as in a network failure. */
     drop(index?: number): void {
       (index === undefined ? client : clients[index])?.terminate();
     },
-    /** Fecha a conexão com código e motivo, como o provedor faz ao recusar a sessão. */
+    /** Closes the connection with a code and reason, as when a provider refuses a session. */
     refuse(code: number, reason: string): void {
       client?.close(code, reason);
     },

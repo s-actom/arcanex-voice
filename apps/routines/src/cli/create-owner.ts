@@ -31,24 +31,24 @@ const EXAMPLE_AGENT = {
 };
 
 /**
- * Cria a organização, o dono e um agente de exemplo. A organização nasce pelo mesmo caminho da tela
- * (`insertNewOrganization`): política de saída desligada e os padrões da instalação copiados, e sem
- * padrão gravado a saída travada pela administração (convenção 14). Se for a primeira organização da
- * instalação, grava-a como a fundadora. E-mail que já tem conta não cria nada. Entrada inválida
- * (senha curta, e-mail ruim) lança erro.
+ * Creates the organization, owner, and example agent. As in the dashboard, `insertNewOrganization`
+ * disables outbound calling and copies the installation defaults. If no default is saved, outbound
+ * calling remains blocked by the installation administrator (convention 14). Records the first
+ * organization as the founding organization. An existing email creates nothing. Invalid input
+ * such as a short password or invalid email raises an error.
  */
 export async function createOwner(db: Db, input: OwnerInput, now: Date = new Date()): Promise<CreateOwnerResult> {
   const parsed = inputSchema.safeParse(input);
   if (!parsed.success) throw new Error(parsed.error.issues.map((issue) => issue.message).join("; "));
   const { email, name, organization, password } = parsed.data;
 
-  // Antes do hash, que é caro de propósito: repetir o comando não gasta um segundo à toa.
+  // Check for duplicates before the deliberately expensive password hash.
   if (await accountExists(db, email)) return { created: false, reason: "email_exists" };
 
   const passwordHash = await hashPassword(password);
-  // As ferramentas vêm da pasta: o agente de exemplo nasce com todas as que funcionam, sem lista aqui,
-  // menos as que vêm desligadas (`offByDefault`: a nota sobre quem ligou pede que alguém a marque) e as
-  // que a sessão oferece sozinha (`offeredBySession`: a passagem entre agentes).
+  // Discover usable tools from the folder. Exclude tools that require opt-in (`offByDefault`),
+  // such as caller notes, and those the session supplies automatically (`offeredBySession`),
+  // such as agent handoff.
   const tools = [...(await loadTools()).values()].filter((tool) => tool.available !== false && tool.offByDefault !== true && tool.offeredBySession !== true).map((tool) => tool.name);
 
   return withSystem(db, async (q) => {
@@ -58,14 +58,14 @@ export async function createOwner(db: Db, input: OwnerInput, now: Date = new Dat
       return row.id;
     };
     const organizationId = await insertNewOrganization(q, organization, now);
-    // A conta e o vínculo de dono, pela função que grava os dois juntos.
+    // Create the account and its owner membership together.
     const member = await createMember(q, { organizationId, email, name, passwordHash, role: "owner" });
-    // Entre a conferência acima e aqui outra execução criou a conta: lançar desfaz a organização.
+    // Another invocation may have created this account after our check. Throw to roll back the organization.
     if (!member) throw new Error(`An account already uses the email address ${email}`);
     const userId = member.userId;
-    // Numa instalação nova a migration não achou organização: a primeira criada aqui é a fundadora, e
-    // o dono dela administra a instalação (seção 3.2 do desenho do R8). Se a fundadora já existe,
-    // nada muda: uma organização nova não dá papel na instalação a ninguém.
+    // The first organization in a new installation is the founding organization. Its owner
+    // administers the installation (R8 design, section 3.2). Later organizations confer no
+    // installation-level role.
     await recordFoundingOrganization(q, organizationId);
     const agentId = await insert(
       "insert into agents (organization_id, name, role_label, instructions, greeting, engine, language, tools) values ($1, $2, $3, $4, $5, 'simulated', $6, $7) returning id",

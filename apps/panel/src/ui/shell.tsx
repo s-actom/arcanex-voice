@@ -31,8 +31,8 @@ const setCookie = (name: string, value: string): void => {
   document.cookie = `${name}=${value}; path=/; max-age=${value ? YEAR : 0}; samesite=lax`;
 };
 
-// O menu em grupos (central de configuração, parte 1). O título do grupo é rótulo, e nunca link nem
-// parada de foco: quem navega pelo teclado passa só pelos itens, como antes.
+// Grouped menu (settings hub, part 1). Group titles are labels, so keyboard focus moves through the items
+// only.
 const NAV = [
   {
     key: "attend",
@@ -67,7 +67,7 @@ const ACCOUNT = "/settings/account";
 
 const DOT: Record<HealthStatus, string> = { ok: "bg-ok", warn: "bg-warn", fail: "bg-fail" };
 
-/** Fecha um <details> aberto quando a pessoa clica fora ou aperta Esc. */
+/** Close an open <details> when the user clicks outside it or presses Escape. */
 function useDismiss() {
   const ref = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
@@ -111,7 +111,7 @@ export function LocaleSelect() {
   );
 }
 
-/** O resumo da saúde, sempre à vista; é também a porta da tela "Saúde do sistema", com cada linha. */
+/** Keep the health summary visible and link it to "Saúde do sistema" for status of each line. */
 function HealthIndicator() {
   const t = useDict(ptBR, en, es).health;
   const pathname = usePathname();
@@ -144,7 +144,7 @@ function NotificationBell({ align }: { align: string }) {
   const ref = useDismiss();
   useLive(reload);
   const unread = data.filter((notification) => notification.readAt === null).length;
-  // O aviso de atualização vai para todos, mas só quem administra a instalação abre a tela dele.
+  // Everyone gets an update notice, but only installation admins can open the linked page.
   const update = updatePath(useMe());
 
   return (
@@ -158,7 +158,7 @@ function NotificationBell({ align }: { align: string }) {
         {data.map((notification) => (
           <div key={notification.id} className={`grid gap-1 rounded-xs px-3 py-2.5 ${notification.readAt ? "text-muted" : ""}`}>
             <p className="whitespace-pre-line">{notification.body}</p>
-            {/* O aviso de uma pendência não copia o título: ele vem da própria pendência, pelo id. */}
+            {/* Look up the follow-up title by ID for its notice so the notification does not store a copy. */}
             {notification.followUpId ? <p className="font-bold">{notification.followUpTitle ?? t.followUpGone}</p> : null}
             <div className="flex flex-wrap items-center gap-x-3 text-[0.87rem] text-muted">
               <span className="data">{formatDateTime(notification.createdAt, locale)}</span>
@@ -215,9 +215,9 @@ function ThemeToggle({ initial }: { initial: Theme }) {
 }
 
 /**
- * O seletor de organização, no topo. Só existe para quem tem vínculo ativo em mais de uma: com uma
- * só, `Shell` nem o desenha. A troca muda a sessão no servidor (o cookie é o mesmo) e recarrega a
- * página na seção em que a pessoa estava, sem o registro aberto, que é da organização de antes.
+ * Organization selector in the header. Show it only with multiple active memberships. For one membership,
+ * `Shell` does not render it. Switching changes the server-side session without changing the cookie, then
+ * reloads the same section without the record from the previous organization.
  */
 function OrganizationSwitch({ choices }: { choices: Membership[] }) {
   const t = useDict(ptBR, en, es);
@@ -275,14 +275,13 @@ export function Shell({ me, theme, children }: { me: Me; theme: Theme; children:
   const waiting = (approvals.data ?? []).filter((approval) => isWaiting(approval, now)).sort((a, b) => a.expiresAt.localeCompare(b.expiresAt));
   const first = waiting[0];
 
-  // Equipe só aparece para quem pode gerir: operador não vê a porta. Um grupo que fica vazio some
-  // inteiro, com o título.
+  // Only users with team management access see Team. Hide the group and its title when no entries remain.
   const groups = NAV.map((group) => ({ key: group.key, items: group.items.filter((item) => item.key !== "team" || me.role !== "operator") })).filter((group) => group.items.length > 0);
   const nav = (
     <nav aria-label={t.shell.mainNav} className="flex items-center gap-1 overflow-x-auto lg:grid lg:items-stretch lg:gap-3 lg:overflow-visible">
       {groups.map((group, index) => (
-        // No celular o menu é uma faixa que rola de lado: o título sai e fica uma linha fina entre os
-        // grupos. Na lateral, o título aparece em cima dos itens, menor e apagado.
+        // On mobile, use a horizontally scrolling strip with thin separators instead of group titles. In the
+        // sidebar, show each title above its items in smaller, muted text.
         <div
           key={group.key}
           role="group"
@@ -293,7 +292,7 @@ export function Shell({ me, theme, children }: { me: Me; theme: Theme; children:
             {t.navGroups[group.key]}
           </span>
           {group.items.map(({ href, key, icon: Icon }) => {
-            // A própria conta mora no bloco da conta: nela, quem fica marcado é "Minha conta".
+            // The user's own account belongs in the account section. Mark "Minha conta" active there.
             const active = (pathname === href || pathname.startsWith(`${href}/`)) && pathname !== ACCOUNT;
             return (
               <Link
@@ -319,8 +318,7 @@ export function Shell({ me, theme, children }: { me: Me; theme: Theme; children:
         <span className="truncate font-bold">{me.name}</span>
         <span className="text-[0.8rem] text-muted">{t.roles[me.role]}</span>
       </div>
-      {/* A própria conta (contato e senha), que qualquer papel edita: mora aqui desde que Configurações
-          virou uma central sem barra de abas (central de configuração, parte 4). A rota é a de sempre. */}
+      {/* Any role can edit its own contact details and password. Put them here since Settings became a hub without a tab bar (settings hub, part 4). The route stays the same. */}
       <Link
         href={ACCOUNT}
         aria-current={pathname === ACCOUNT ? "page" : undefined}
@@ -329,7 +327,7 @@ export function Shell({ me, theme, children }: { me: Me; theme: Theme; children:
         <UserCircle size={18} weight="duotone" aria-hidden />
         <span className="truncate">{t.shell.myAccount}</span>
       </Link>
-      {/* A área da instalação mora aqui, e não na navegação principal: quem não administra nem vê a porta. */}
+      {/* The installation area is available here, outside the main navigation, so only installation admins see the entry. */}
       {me.installationAdmin ? (
         <Link
           href="/installation"
@@ -359,22 +357,16 @@ export function Shell({ me, theme, children }: { me: Me; theme: Theme; children:
   return (
     <MeContext.Provider value={me}>
     <div className="min-h-dvh lg:grid lg:grid-cols-[248px_minmax(0,1fr)]">
-      {/* `overflow-anchor: none`: a lateral tem a altura da página inteira e nunca se move, e o Chrome a
-          escolhia como âncora da rolagem. Aí, quando a faixa de aprovação acima do `main` aparecia ou
-          sumia, a página pulava 100 px e o bloco que a pessoa lia (ou o do endereço com `#`) saía da
-          tela. Sem a lateral na disputa, a âncora é o conteúdo, e o navegador compensa o pulo. */}
+      {/* `overflow-anchor: none`: the fixed full-height sidebar became Chrome's scroll anchor. When the approval banner above `main` appeared or disappeared, the page jumped 100 px and could move the current section or the `#` address out of view. Excluding the sidebar makes the content the anchor and lets the browser compensate. */}
       <aside className="hidden border-r border-line bg-surface [overflow-anchor:none] lg:block">
-        {/* z-10: o conteúdo da tela (main.rise) guarda um transform da animação de entrada e, sem
-            isso, seria pintado por cima do popover do sino onde ele passa da lateral. */}
+        {/* z-10 keeps the notification bell popover above main.rise where it overlaps the sidebar. The page content retains a transform from its entry animation and would otherwise cover it. */}
         <div className="sticky top-0 z-10 flex h-dvh flex-col gap-6 px-3 py-5">
         <div className="flex items-center justify-between pr-1 pl-3">
           <Brand />
           <NotificationBell align="left-0" />
         </div>
         {organizations ? <OrganizationSwitch choices={organizations} /> : null}
-        {/* Quando a janela é baixa, só a lista do menu rola: o bloco da conta fica sempre à vista, e o
-            sino fica fora de qualquer contêiner com rolagem, que cortaria o popover dos avisos. A folga
-            de 4 px nas bordas não deixa a rolagem cortar o anel de foco dos itens. */}
+        {/* In a short window, scroll the menu list alone so the account stays visible. Keep the bell outside scrolling containers so they cannot clip its popover. 4 px of padding prevents the item focus rings from clipping at the edges. */}
         <div className="-m-1 min-h-0 flex-1 overflow-y-auto p-1">{nav}</div>
         <div className="grid gap-3">
           <UpdateIndicator />

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Report whether the current GitHub CLI account can write to DeskVoice.
+# Report whether the current GitHub CLI account can write to Arcanex Voice.
 # The role tokens `mantenedor` and `contribuidor` are consumed by existing callers.
 # Pass --short for the role token only. The command always exits zero and never asks for sign-in.
 set -uo pipefail

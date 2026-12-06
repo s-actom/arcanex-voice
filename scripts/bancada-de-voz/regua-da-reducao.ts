@@ -1,40 +1,37 @@
 /**
- * A régua da medida de redução de ruído (fatia 4 do desenho da DESA-24,
- * docs/specs/2026-11-14-ambiente-barulhento.md, "5. Redução de ruído antes do provedor"). Só
- * contas, sem candidato e sem processo: é o que `regua-da-reducao.test.ts` prova no `pnpm verify`.
+ * Noise-reduction benchmark metrics (DESA-24 design slice 4, section 5 of
+ * `docs/specs/2026-11-14-ambiente-barulhento.md`). These calculations need no model or subprocess.
+ * `regua-da-reducao.test.ts` covers them in `pnpm verify`.
  *
- * - **Perda na fala baixa:** a voz sintética sem ruído, com o pico a −20 dB e a −30 dB do fundo de
- *   escala, entra no candidato. A perda é a energia da fala que entrou sobre a que saiu, no trecho
- *   da fala, com a saída alinhada pelo atraso medido. **Acima de 1 dB, o candidato reprova.**
- * - **Redução do ruído:** a mesma razão de energia, nos trechos só de ruído da mistura (antes e
- *   depois da fala), já com o ruído no nível da relação voz/ruído pedida.
- * - **Atraso:** o deslocamento que maximiza a correlação entre a entrada e a saída.
+ * - Quiet-speech loss: process clean synthetic speech at peak levels of −20 dB and −30 dB relative
+ *   to full scale. Measure the input-to-output energy ratio over the speech interval after aligning
+ *   the output by measured delay. Fail above 1 dB.
+ * - Noise reduction: measure the same energy ratio during noise-only intervals before and after
+ *   speech, with the noise scaled to the requested speech-to-noise ratio.
+ * - Delay: use the offset that maximizes input-output correlation.
  *
- * Fatia 4b (a medida que falta antes de ligar). A régua da frase inteira deixa passar o filtro que
- * corta a sílaba fraca, porque a energia da frase é das sílabas fortes. Por isso:
- * - **Perda por quadro:** a fala é cortada em quadros de 20 ms. São "quadros com fala" os que
- *   ficam a até `QUADRO_COM_FALA_DB` do quadro mais forte, na voz limpa. Do quarto mais fraco deles,
- *   a perda de cada quadro é a energia que entrou sobre a que saiu (dB), e a perda do áudio é a
- *   média dos quadros. Um quadro zerado dá perda infinita. **Acima de 1 dB de perda média, reprova.**
- * - **Fala baixa debaixo de ruído:** a mesma régua, com o ruído por baixo da fala baixa. A perda é
- *   medida contra a voz limpa, só nos mesmos quadros, com o atraso medido sem ruído. O ruído que
- *   sobra na saída **não** conta como voz: o filtro recebe a voz com o ruído e, à parte, a voz com
- *   o ruído invertido, e a parte da saída que é voz é a média das duas saídas (a do ruído se
- *   cancela). É a separação por inversão de fase (Hagerman e Olofsson, 2004). Ela vale quando o
- *   filtro trata as duas misturas do mesmo jeito; com a mesma relação voz/ruído e o mesmo
- *   espectro, um redutor de ruído quase sempre trata.
+ * Slice 4b adds these measurements because whole-phrase energy can hide a clipped weak syllable:
+ * - Per-frame loss: split audio into 20 ms frames. Keep frames within `QUADRO_COM_FALA_DB` of the
+ *   strongest clean frame. For the quietest quarter, measure input-to-output energy ratio in dB and
+ *   average the frame losses. A fully silenced frame has infinite loss. Fail when the mean exceeds
+ *   1 dB.
+ * - Quiet speech under noise: apply the same metric in noise, comparing the same frames to clean
+ *   speech using the delay measured without noise. Filter speech mixed with normal noise and a
+ *   separate copy with inverted noise. Average the two outputs to isolate speech and cancel noise.
+ *   This phase inversion approach (Hagerman and Olofsson, 2004) depends on the filter treating both
+ *   mixes similarly. Their equal speech-to-noise ratios and spectra usually satisfy that condition.
  */
 
-/** Perda na fala baixa acima disto reprova o candidato (dB). */
+/** Fail candidates whose quiet-speech loss exceeds this limit in dB. */
 export const LIMITE_PERDA_DB = 1;
-/** Os níveis da fala baixa, em dB abaixo do fundo de escala, medidos no pico. */
+/** Quiet-speech levels measured as peak dB below full scale. */
 export const PICOS_DA_FALA_BAIXA_DB = [-20, -30] as const;
 
-/** O quadro da régua por quadro (ms). */
+/** Frame length in milliseconds for the per-frame metric. */
 export const QUADRO_MS = 20;
-/** Quadro com fala: a energia fica a até isto (dB) abaixo da do quadro mais forte, na voz limpa. */
+/** A frame has speech when its energy is within this many dB of the strongest clean frame. */
 export const QUADRO_COM_FALA_DB = 30;
-/** A parte mais fraca dos quadros com fala que entra na régua por quadro. */
+/** The quietest speech-frame fraction included in the per-frame metric. */
 export const PARTE_MAIS_FRACA = 0.25;
 
 export interface Trecho {
@@ -58,8 +55,8 @@ export function escalarAoPico(voz: ArrayLike<number>, picoDb: number): Float64Ar
 }
 
 /**
- * O atraso (amostras, 0 a `maximo`) em que a saída mais se parece com a entrada, pela correlação
- * normalizada no trecho dado. Sem correlação positiva (saída muda), devolve 0.
+ * Use normalized correlation over the given interval to find the best alignment from 0 to `maximo`
+ * samples. Return 0 when there is no positive correlation, as with silent output.
  */
 export function atrasoPorCorrelacao(entrada: ArrayLike<number>, saida: ArrayLike<number>, trecho: Trecho, maximo: number): number {
   let melhor = 0;
@@ -78,7 +75,9 @@ export function atrasoPorCorrelacao(entrada: ArrayLike<number>, saida: ArrayLike
   return melhor;
 }
 
-/** Razão (dB) entre a energia da entrada nos trechos e a da saída nos mesmos trechos, deslocados pelo atraso. */
+/**
+ * Energy ratio in dB between input intervals and matching output intervals shifted by the delay.
+ */
 export function razaoDeEnergiaDb(entrada: ArrayLike<number>, saida: ArrayLike<number>, trechos: readonly Trecho[], atraso: number): number {
   let eEntrada = 0;
   let eSaida = 0;
@@ -90,19 +89,19 @@ export function razaoDeEnergiaDb(entrada: ArrayLike<number>, saida: ArrayLike<nu
   return eSaida === 0 ? Number.POSITIVE_INFINITY : 10 * Math.log10(eEntrada / eSaida);
 }
 
-/** Quanto da fala sumiu (dB). Negativo é a saída mais alta que a entrada. */
+/** Speech loss in dB. A negative value means the output is louder than the input. */
 export function perdaNaFalaDb(entrada: ArrayLike<number>, saida: ArrayLike<number>, fala: Trecho, atraso: number): number {
   return razaoDeEnergiaDb(entrada, saida, [fala], atraso);
 }
 
-/** Reprova se qualquer nível da fala baixa perde mais que o limite. */
+/** Fail if speech loss exceeds the limit at any quiet-speech level. */
 export function reprovaNaFalaBaixa(perdasDb: readonly number[]): boolean {
   return perdasDb.some((p) => !(p <= LIMITE_PERDA_DB));
 }
 
 /**
- * Passa a fala baixa pelo filtro e devolve as perdas nos níveis da régua e o veredito. É a mesma
- * conta que a bancada faz com cada candidato (lá o filtro é o processo do candidato; no teste, uma função).
+ * Filter quiet speech and return the loss and verdict at each measured level. The benchmark
+ * supplies the candidate process as the filter. Tests use a function.
  */
 export async function medirFalaBaixa(
   voz: ArrayLike<number>,
@@ -122,7 +121,7 @@ export async function medirFalaBaixa(
   return { perdasDb, atrasos, reprova: reprovaNaFalaBaixa(perdasDb) };
 }
 
-/** Os quadros de `QUADRO_MS` dentro da fala (o último, se incompleto, fica de fora). */
+/** The full `QUADRO_MS` frames inside the speech interval. Discard a partial last frame. */
 function quadrosDoTrecho(fala: Trecho, taxaHz: number): Trecho[] {
   const n = Math.round((taxaHz * QUADRO_MS) / 1000);
   const quadros: Trecho[] = [];
@@ -131,9 +130,9 @@ function quadrosDoTrecho(fala: Trecho, taxaHz: number): Trecho[] {
 }
 
 /**
- * O quarto mais fraco dos quadros com fala da voz limpa, do mais fraco para o mais forte. Quadro
- * com fala é o que fica a até `QUADRO_COM_FALA_DB` do mais forte. Depende só da forma da voz, e
- * não do nível: os mesmos quadros valem para −20 e −30 dB do pico, com e sem ruído.
+ * Select the quietest quarter of clean speech frames, from weakest to strongest. A speech frame is
+ * within `QUADRO_COM_FALA_DB` of the strongest frame. Selection depends only on the waveform, so
+ * use the same frames at −20 and −30 dB peak, with or without noise.
  */
 export function quadrosMaisFracos(voz: ArrayLike<number>, fala: Trecho, taxaHz: number): Trecho[] {
   const comEnergia = quadrosDoTrecho(fala, taxaHz).map((q) => ({ q, e: energia(voz, q.inicio, q.fim) }));
@@ -145,10 +144,10 @@ export function quadrosMaisFracos(voz: ArrayLike<number>, fala: Trecho, taxaHz: 
 }
 
 /**
- * A perda (dB) de cada quadro, da referência para a saída deslocada pelo atraso, e a média. Um
- * quadro em que a saída zera (calado) dá perda infinita, e a média também; `calados` é a fração
- * dos quadros nessa situação e `semCaladosDb` a média dos outros, para dizer o tamanho do corte
- * quando a média não diz. Só a média decide.
+ * Compute loss in dB per frame and average it, comparing the reference with the delayed output.
+ * Zero output in any frame makes both its loss and the overall mean infinite. `calados` reports the
+ * silent frame share and `semCaladosDb` averages the rest to quantify remaining loss. Only the full
+ * mean determines pass or fail.
  */
 export function perdaPorQuadroDb(
   referencia: ArrayLike<number>,
@@ -163,15 +162,15 @@ export function perdaPorQuadroDb(
     mediaDb: porQuadroDb.reduce((a, b) => a + b, 0) / porQuadroDb.length,
     porQuadroDb,
     calados: 1 - falam.length / porQuadroDb.length,
-    // A média só dos quadros que não calaram (NaN se todos calaram): o tamanho do corte além dos mudos.
+    // Average only frames that were not fully silenced. If all went silent, the result is NaN.
     semCaladosDb: falam.length ? falam.reduce((a, b) => a + b, 0) / falam.length : Number.NaN,
   };
 }
 
 /**
- * A régua por quadro, sem ruído: a voz com o pico a −20 e a −30 dB entra no filtro, e a perda é a
- * média do quarto mais fraco dos quadros com fala. Reprova se algum nível passa de 1 dB. Devolve
- * também a perda da frase inteira (a régua da fatia 4) da mesma saída, para as duas lado a lado.
+ * For the clean per-frame metric, filter speech with peaks at −20 and −30 dB and average loss
+ * across the quietest quarter of speech frames. Fail if either level exceeds 1 dB. Report
+ * whole-phrase loss (slice 4) for the same output alongside the per-frame result.
  */
 export async function medirPorQuadro(
   voz: ArrayLike<number>,
@@ -201,11 +200,11 @@ export async function medirPorQuadro(
 }
 
 /**
- * A régua por quadro debaixo de ruído. `vozNoNivel` é a fala baixa (já escalada) e `ruidoNoNivel`
- * o ruído já no nível da relação pedida. O filtro recebe `voz + ruído` e `voz − ruído`, cada uma
- * do começo, e a parte da saída que é voz é a média das duas. Ela é comparada com a voz limpa, só
- * nos quadros mais fracos da fala, com o `atraso` medido sem ruído (o ruído atrapalha a
- * correlação). Assim o ruído que o filtro deixa passar não esconde a sílaba fraca que ele cortou.
+ * Per-frame metric under noise. `vozNoNivel` holds scaled quiet speech, and `ruidoNoNivel` holds
+ * noise scaled for the requested ratio. Start separate filter runs for `voz + ruído` and
+ * `voz − ruído`, then average the outputs to isolate the speech. Compare against clean speech in
+ * the weakest frames only, using `atraso` measured without noise because noise distorts
+ * correlation. This prevents residual noise from hiding a lost weak syllable.
  */
 export async function medirSobRuido(
   vozNoNivel: ArrayLike<number>,
@@ -224,7 +223,7 @@ export async function medirSobRuido(
   return { mediaDb, calados, semCaladosDb };
 }
 
-/** Média e p99 (posição mais próxima) de uma lista de tempos. */
+/** Mean and nearest-rank p99 of a list of timings. */
 export function mediaEP99(valores: readonly number[]): { media: number; p99: number } {
   if (valores.length === 0) throw new Error("no values to measure");
   const ordenados = [...valores].sort((a, b) => a - b);

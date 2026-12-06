@@ -31,7 +31,7 @@ let mine: { agent: string; trunk: string };
 beforeAll(async () => {
   const orgA = await createOrganization(panel.app, "isolation A");
   orgB = await createOrganization(panel.app, "isolation B");
-  // Dono da organização A: o papel mais alto, para que a única barreira em teste seja o isolamento.
+  // Use A's owner, the highest role, so isolation is the only barrier being tested.
   intruder = (await createUser(panel.app, orgA, "owner")).cookie;
   const agentSql = "insert into agents (organization_id, name, engine) values ($1, $2, 'simulated') returning id";
   const trunkSql = "insert into trunks (organization_id, name, host, auth_mode) values ($1, $2, 'sip.example.test', 'ip') returning id";
@@ -44,7 +44,8 @@ beforeAll(async () => {
     agent,
     call: callId,
     trunk,
-    // Linha por registro com o filtro desligado: o botão de outra organização não pode ligá-lo (R14, contrato 11).
+    // For a registration trunk with the filter off, a button in another organization cannot enable it (R14,
+    // contract 11).
     registerTrunk: await insert(
       panel.app,
       orgB,
@@ -111,7 +112,7 @@ describe("a user of organization A, through every route that takes an id", () =>
       expect([what, result.status, result.code]).toEqual([what, 404, "not_found"]);
     }
     expect(await snapshot()).toEqual(before);
-    // Nenhum pedido chegou ao processo de voz em nome de outra organização.
+    // No request reached voice on behalf of another organization.
     expect(panel.voice.requests).toEqual([]);
   });
 

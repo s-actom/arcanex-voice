@@ -1,6 +1,6 @@
-// O acesso de suporte da instalação (R8 seção 3.6), pelo núcleo: o vínculo `support` que
-// `startSupportAccess` cria ou reativa, o fim pelos três caminhos sem rastro duplicado e a lista que a
-// organização vê. A conta que dá suporte é `member` de uma organização de casa (A) e entra em B.
+// Core installation support access (R8 section 3.6): `startSupportAccess` creates or reactivates a `support`
+// membership. Verify all three ways to end access without duplicating audit records, and the list visible to
+// the organization. The support account is a `member` of home organization A and enters B.
 import { randomUUID } from "node:crypto";
 import { afterAll, describe, expect, it } from "vitest";
 import { createOrganization, openTestDbs } from "../test/helpers";
@@ -18,7 +18,7 @@ const at = new Date("2026-05-04T10:00:00Z");
 const minutesAfter = (minutes: number): Date => new Date(at.getTime() + minutes * 60_000);
 const REASON = "A linha da operadora não registra";
 
-/** Um vínculo `member` com sessão; com `admin`, a conta administra a instalação. */
+/** A `member` membership with a session. With `admin`, its account administers the installation. */
 async function person(organizationId: string, options: { admin?: boolean; role?: "owner" | "admin" | "operator"; name?: string } = {}) {
   const email = `support-${randomUUID()}@example.com`;
   return withSystem(app, async (q) => {
@@ -74,13 +74,13 @@ describe("startSupportAccess", () => {
 
     expect(await linkRow(started.userId)).toEqual({ kind: "support", role: "admin", name: "Rafa da Agência", phone: null, whatsapp: null, disabledAt: null });
     expect(await sessionRow(s.actor.sessionId)).toEqual({ organizationId: s.client, userId: started.userId, supportAccessId: started.supportAccessId });
-    // O próximo login nunca cai na organização do suporte.
+    // The next login never opens the organization entered for support.
     expect(await lastOrganization(s.actor.accountId)).toBeNull();
 
     const detail = { support_access_id: started.supportAccessId, reason: REASON, minutes: 30, expires_at: minutesAfter(30).toISOString() };
     expect(await orgEvents(s.client, "support_access_started")).toEqual([{ actor: started.userId, payload: detail }]);
     expect(await installationEvents(s.client, "support_access_started")).toEqual([{ actor: s.actor.accountId, payload: detail }]);
-    // Nada na organização de casa.
+    // The home organization has no support entry.
     expect(await orgEvents(s.home, "support_access_started")).toEqual([]);
 
     const tasks = await withOrg(app, s.client, (q) => q.many<{ kind: string; payload: unknown; runAt: Date }>('select kind, payload, run_at as "runAt" from tasks where kind = $1', [END_SUPPORT_ACCESS_TASK]));
@@ -140,9 +140,9 @@ describe("startSupportAccess", () => {
     const first = await start(s);
     if (!first.ok) throw new Error(first.reason);
     await endSupportAccess(app, first.supportAccessId, minutesAfter(5), "ended");
-    // O pior caso, por SQL: alguém pôs telefone, WhatsApp e papel de dono no vínculo desativado.
+    // Use SQL to simulate a disabled membership with a phone, WhatsApp number, and owner role left behind.
     await withSystem(app, (q) => q.exec("update users set phone_e164 = '+5531988887777', whatsapp_e164 = '+5531988887777', role = 'owner' where id = $1", [first.userId]));
-    // A sessão voltou para casa e entra de novo.
+    // The session returns home and starts support again.
     const second = await start(s, {}, minutesAfter(10));
     if (!second.ok) throw new Error(second.reason);
     expect(second.userId).toBe(first.userId);
@@ -155,7 +155,7 @@ describe("startSupportAccess", () => {
     const s = await scene("second session");
     const first = await start(s);
     if (!first.ok) throw new Error(first.reason);
-    // A mesma conta, noutro aparelho, na organização de casa.
+    // The same account on a different device, still in its home organization.
     const other = await withSystem(app, (q) =>
       q.one<{ id: string }>("insert into sessions (organization_id, user_id, account_id, token_hash, expires_at) values ($1, $2, $3, $4, $5) returning id", [
         s.home,
@@ -167,7 +167,7 @@ describe("startSupportAccess", () => {
     );
     const again = { ...s, actor: { ...s.actor, sessionId: other?.id ?? "" } };
     expect(await start(again, {}, minutesAfter(5))).toEqual({ ok: false, reason: "support_access_active" });
-    // Passado o prazo do primeiro, sem ninguém ter encerrado: o segundo encerra o primeiro e começa.
+    // If the first session expires without anyone ending it, the second closes it and starts.
     const later = await start(again, {}, minutesAfter(31));
     expect(later.ok).toBe(true);
     expect(await orgEvents(s.client, "support_access_ended")).toEqual([

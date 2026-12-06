@@ -1,5 +1,5 @@
 interface:
-  display_name: "Contribute to DeskVoice"
+  display_name: "Contribute to Arcanex Voice"
   short_description: "Check branch freshness, secrets, migrations, release notes, and tests before opening a pull request."
   default_prompt: "Use deskvoice-contribuir to help me get my pull request ready for review."
 policy:

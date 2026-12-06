@@ -2,9 +2,9 @@ import { handle } from "../../../../server/context";
 import { brainKeyCheckSetting, brainKeySetting, brainModelsSetting, listBrains, readBrainKeyCheck, readBrainModels } from "../../../../server/brains";
 
 /**
- * Os cérebros descobertos, com o estado da chave de cada um. Da chave, só se existe. `agents` são os
- * agentes que escolheram o cérebro para ler as ligações deles (só id e nome): a confirmação de remover
- * a chave diz qual análise para.
+ * Return the discovered brains and whether each has a key. `agents` lists the agents that selected this
+ * brain for call analysis (IDs and names only) so the key removal confirmation can name the affected
+ * analysis.
  */
 export const GET = handle({ configure: true }, async ({ q }) => {
   const rows = await q.many<{ key: string; value: unknown }>("select key, case when secret then null else value end as value from settings where key like 'brain.%'");
@@ -18,7 +18,7 @@ export const GET = handle({ configure: true }, async ({ q }) => {
       id: brain.id,
       label: brain.label,
       keyUrl: brain.keyUrl,
-      // Só o cérebro com `chat` conversa numa ligação do pipeline (fatia 5b-1).
+      // Only a brain with `chat` can speak in a pipeline call (slice 5b-1).
       chat: brain.chat !== undefined,
       configured: byKey.has(brainKeySetting(brain.id)),
       keyCheck: readBrainKeyCheck(byKey.get(brainKeyCheckSetting(brain.id))),

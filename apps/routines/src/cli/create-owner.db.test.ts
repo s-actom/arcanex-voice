@@ -40,7 +40,8 @@ describe("createOwner", () => {
       role: "owner",
       kind: "member",
       account_email: data.email,
-      // A marca fica nula: quem administra é a regra da fundadora (seção 3.2), e não uma marca dada aqui.
+      // The flag stays null because the founding organization's rule grants admin access (section
+      // 3.2).
       installation_admin_at: null,
       outbound_enabled: false,
       agent_id: result.agentId,
@@ -54,7 +55,7 @@ describe("createOwner", () => {
     expect(row?.instructions).toMatch(/Answer calls in English/);
     expect(row?.password_hash).not.toContain(data.password);
     expect(await verifyPassword(data.password, String(row?.password_hash))).toBe(true);
-    // Organização nova não nasce com tarefa nenhuma: não existe mais rotina recorrente.
+    // New organizations start without any tasks because the recurring routine has been removed.
     expect(await tasksOf(app, result.organizationId)).toEqual([]);
   });
 
@@ -80,8 +81,9 @@ describe("createOwner", () => {
     const first = input();
     const created = await createOwner(app, first);
     if (!created.created) throw new Error("expected the owner to be created");
-    // Num banco sem fundadora, é esta; se outro arquivo já criou uma, ela fica (o teste de
-    // `recordFoundingOrganization`, em packages/core, prova as duas pontas).
+    // This becomes the founding organization if the database has none. An existing founding
+    // organization takes precedence. The `recordFoundingOrganization` test in packages/core covers
+    // both cases.
     const before = await founding();
     expect(typeof before).toBe("string");
 
@@ -98,9 +100,9 @@ describe("createOwner", () => {
   });
 });
 
-// Convenção 14 e seção 3.5 do desenho do R8: toda organização nasce com a saída travada pela
-// administração, venha da tela (`addOrganization`) ou do instalador. Antes, a do instalador nascia sem
-// linha de limites, e organização sem linha é organização que pode ligar para fora (revisão fria da
+// Rule 14 and section 3.5 of the R8 design require outbound calls to start locked for every
+// organization, whether created through the dashboard (`addOrganization`) or through the installer.
+// The installer used to omit the limits row, which allowed outbound calls (independent review of
 // 0.50.0, item 8).
 describe("createOwner: the installer and panel use the same organization setup", () => {
   type Born = { maxTrunks: number | null; maxAgents: number | null; monthlySpendCapCents: number | null; outboundAllowed: boolean; policyEnabled: boolean; timezone: string; language: string | null };
@@ -135,7 +137,7 @@ describe("createOwner: the installer and panel use the same organization setup",
       timezone: "America/Sao_Paulo",
       language: "en",
     });
-    // A mesma leitura de `checkOutboundAllowed` e da rota da política: a trava vale pela organização.
+    // `checkOutboundAllowed` and the policy route both apply the lock per organization.
     expect((await withOrg(app, created.organizationId, (q) => organizationLimits(q))).outboundAllowed).toBe(false);
   });
 

@@ -1,22 +1,16 @@
 /**
- * Laya (Convai Innovations) como modelo de decisão: o serviço `laya` do Compose (`deploy/laya/`),
- * no perfil `laya`, só na rede interna. Um POST, sem SDK e sem chave (desenho R12, fatia 8a).
- *
- * O pedido é `POST http://laya:8000/v1/decide` com `{ state, questions }`, as perguntas no formato
- * que o Laya lê (o mesmo do Jev: `type`, `instructions` e, conforme o tipo, `criteria`). A resposta é
- * `{ model, answers }`, com as respostas no formato do Jev; o servidor tira os campos a mais do Laya.
- *
- * Nada sai da VPS: o serviço roda nesta máquina, com os pesos dentro da imagem. Sem custo por
- * pedido (o custo é memória e CPU, e o teto de CPU do serviço o limita). Serviço fora do ar, ainda
- * carregando ou ocupado (503) é `unreachable`, e a regra de "ninguém espera o filtro" vale igual: a
- * chamada segue sem filtro.
- *
- * O endereço é fixo, e não vem de configuração: o texto de quem ligou só vai para o serviço da
- * própria instalação. `baseUrl` existe para os testes.
- *
- * O acerto medido na bancada (rodada 3, 15/11/2026) é perto do acaso nas três perguntas. Por isso a
- * tela ainda não o oferece (filtro em `offeredModels`, no painel), até a fatia 9 pôr a frase sobre o
- * acerto ao lado da opção.
+ * Laya (Convai Innovations) as a decision model, using the Compose `laya` service (`deploy/laya/`)
+ * in the `laya` profile, on the internal network only. One POST with no SDK or key (R12 design,
+ * slice 8a). Send `POST http://laya:8000/v1/decide` with `{ state, questions }`. Questions use
+ * Jev's shape: `type`, `instructions`, and `criteria` for types that need them. The result is
+ * `{ model, answers }` with Jev-compatible answers after the server drops extra Laya fields.
+ * Nothing leaves the VPS. The image contains the weights, and the service runs locally with no
+ * per-request charge. It costs memory and CPU, with consumption limited by the service's CPU cap.
+ * Unavailable, still loading, or busy (503) maps to `unreachable`. The call proceeds without
+ * waiting for the filter. The address is fixed so caller text can go only to this installation's
+ * service. `baseUrl` is for testing. Bench accuracy (round 3, 15/11/2026) is close to chance on all
+ * three questions. The panel still filters it out in `offeredModels` until slice 9 adds accuracy
+ * information beside the option.
  */
 import { z } from "zod";
 import type { ClassifyFailure, DecideInput, DecideResult, DecisionAnswer, DecisionModel, DecisionQuestion, EnginePricing } from "../types";
@@ -42,14 +36,14 @@ const answerSchema = z.union([
 ]);
 const responseSchema = z.object({ model: z.string(), answers: z.record(z.string(), answerSchema) });
 
-/** A pergunta no formato que o Laya lê. */
+/** Question in the format Laya expects. */
 function wireQuestion(question: DecisionQuestion): Record<string, unknown> {
   if (question.kind === "noul") return { type: "noul", instructions: question.instruction, ...(question.criteria && { criteria: question.criteria }) };
   if (question.kind === "choice") return { type: "choice", instructions: question.instruction, criteria: question.options };
   return { type: "score", instructions: question.instruction, criteria: question.levels };
 }
 
-/** A confiança da escolha: `confidence`, ou a probabilidade da opção escolhida, ou zero. */
+/** Confidence for the choice: `confidence`, then the selected choice's probability, then zero. */
 function ourAnswer(answer: z.infer<typeof answerSchema>): DecisionAnswer {
   if (answer.type === "noul") return { kind: "noul", value: answer.noul };
   const probabilities = answer.probabilities ?? {};
@@ -57,7 +51,10 @@ function ourAnswer(answer: z.infer<typeof answerSchema>): DecisionAnswer {
   return { kind: "score", score: answer.score, probabilities, confidence: answer.confidence ?? 0 };
 }
 
-/** 503 é o serviço carregando o modelo ou sem vaga: para quem usa, o mesmo que fora do ar. */
+/**
+ * 503 means the service is loading the model or has no free slot. Callers treat either as
+ * unavailable.
+ */
 function failureOf(status: number): ClassifyFailure {
   if (status >= 500) return "unreachable";
   return "unexpected_response";

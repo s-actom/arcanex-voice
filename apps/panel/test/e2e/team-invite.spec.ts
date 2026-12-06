@@ -19,7 +19,7 @@ test("shows the invite link once and names the invitee before revocation", async
 
   await expect(page.getByRole("heading", { name: fill(team.linkTitle, { name }) })).toBeVisible();
   await expect(page.getByLabel(team.linkLabel)).toHaveValue(/\/invite\/[^/]+$/);
-  // Uma vez só: fechado o aviso, ou recarregada a tela, o link não volta.
+  // Show the link only once. Dismissing its notice or refreshing the page does not bring it back.
   await page.getByRole("button", { name: team.done, exact: true }).click();
   await expect(page.getByLabel(team.linkLabel)).toHaveCount(0);
   await page.reload();
@@ -30,7 +30,7 @@ test("shows the invite link once and names the invitee before revocation", async
   const confirmation = page.getByText(fill(team.revokeConfirm, { name, email }), { exact: true });
   await revoke.click();
   await expect(confirmation).toBeVisible();
-  // Cancelar não revoga: o convite continua lá depois de recarregar.
+  // Canceling does not revoke the invitation. It remains after reloading.
   await page.getByRole("button", { name: common.actions.cancel, exact: true }).click();
   await expect(confirmation).toHaveCount(0);
   await page.reload();
@@ -40,7 +40,7 @@ test("shows the invite link once and names the invitee before revocation", async
   await page.getByRole("button", { name: team.revokeYes, exact: true }).click();
   await expect(revoke).toHaveCount(0);
   await page.reload();
-  // A lista de pessoas na tela prova que os dados chegaram: só então a ausência do convite vale.
+  // Wait for the team list to finish loading before checking that the invitation is gone.
   await expect(page.getByRole("heading", { name: team.peopleTitle, exact: true })).toBeVisible();
   await expect(page.getByText(email, { exact: true })).toHaveCount(0);
 });

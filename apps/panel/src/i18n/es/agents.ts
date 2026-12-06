@@ -66,7 +66,7 @@ const agents: AgentsDictionary = {
   pipelineReadOnly: "Solo quien configura la organización ve las piezas del Pipeline.",
   pipelineTranscriber: "Transcripción",
   pipelineTranscriberChoice: "Transcripción usada",
-  /** A transcrição de hoje é provisória (decisão B da DESA-398): junto da escolha e no campo Motor. */
+  /** Current transcription is provisional (decision B of DESA-398). Show this by the option and in the Engine field. */
   pipelineTranscriberProvisional: "Transcripción provisional: la definitiva llega con la medición de la transcripción.",
   pipelineTranscriberNone: "No hay transcripción en tiempo real en este servidor.",
   pipelineTranscriberNotice: "El audio de la persona en la llamada va a {provider}.",
@@ -94,10 +94,10 @@ const agents: AgentsDictionary = {
   pipelineVoiceUse: "Usar {voice} en el Pipeline",
   pipelineVoiceOffPipeline: "La voz {voice} de {provider} solo habla en una llamada con el Pipeline en el campo Motor. El motor de este agente es {engine}: al guardar, esta elección no se graba.",
   pipelineVoiceUsePipeline: "Usar el Pipeline en este agente",
-  /** A peça que falta escolher, dita ao salvar com o Motor no Pipeline (fatia 6b). */
+  /** When saving with Pipeline as the engine, identify the component that still needs a selection (slice 6b). */
   pipelineMissingPiece: { transcriber: "Elige la transcripción del Pipeline antes de guardar.", brain: "Elige el cerebro del Pipeline antes de guardar.", model: "Elige un modelo con precio para el cerebro del Pipeline antes de guardar.", voice: "Marca la voz del Pipeline antes de guardar." },
   pipelineVoiceSampleFailed: "La muestra no sonó: el navegador la rechazó o el proveedor no respondió.",
-  /** A latência medida do pipeline neste agente (fatia 5c): a mediana do `pipeline_turn_latency`. */
+  /** Measured pipeline latency for this agent (slice 5c), the median `pipeline_turn_latency`. */
   pipelineLatency: "Tiempo de respuesta",
   pipelineLatencyHint: "Del fin del habla de quien llamó al primer audio del agente, medido en cada turno.",
   pipelineLatencyValue: "Responde en {value} s: la mediana de {turns} turnos sin herramienta, en las últimas {calls} llamadas de este agente por el Pipeline.",

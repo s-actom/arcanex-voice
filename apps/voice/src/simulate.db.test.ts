@@ -1,4 +1,4 @@
-// A chamada simulada do painel, de ponta a ponta: motor simulado, transporte simulado e banco.
+// End-to-end simulation from the panel using the simulated engine, simulated transport, and database.
 import { withOrg } from "@deskvoice/core";
 import type { SimulatedScript } from "@deskvoice/voice-engine";
 import { afterAll, describe, expect, it } from "vitest";
@@ -14,8 +14,8 @@ afterAll(async () => {
   await owner.close();
 });
 
-describe("chamada simulada no ritmo de uma ligação (issue #111)", { timeout: 120_000 }, () => {
-  it("quem ligou só fala depois de ouvir a fala do agente, e a chamada termina e solta o transporte", async () => {
+describe("simulated call paced like a live call (issue #111)", { timeout: 120_000 }, () => {
+  it("the caller speaks only after hearing the agent and the call ends and releases its transport", async () => {
     const organizationId = await createOrganization(app, "simulate-pace");
     const agentId = await createAgent(app, organizationId);
     const harness = await sessionHarness(app);
@@ -30,11 +30,11 @@ describe("chamada simulada no ritmo de uma ligação (issue #111)", { timeout: 1
     if ("code" in call) throw new Error(call.message);
     let done = false;
     void call.session.done.then(() => (done = true));
-    // A partida passa pelo banco: o relógio só anda com a chamada atendida.
+    // Startup goes through the database. Advance the clock only after the call is answered.
     await waitFor(async () => (await kindsOf(app, call.callId)).includes("call_answered"), "the call to be answered");
-    // O relógio da chamada e o do transporte andam juntos, de 20 em 20 ms. `setTimeout` cede à E/S
-    // a cada volta: o fim da chamada (`finish`) espera o banco antes de chamar `hangup`, e o relógio
-    // não pode passar dele. O teto de voltas é só a rede de segurança; o prazo é o do teste.
+    // Advance the call and transport clocks together by 20 every 20 ms. `setTimeout` yields to E/S each
+    // loop. Hang-up (`finish`) waits for the database before calling `hangup`, so the clock cannot advance
+    // beyond it. The loop bound is a fallback. The test owns the deadline.
     for (let turn = 0; !done && turn < 100_000; turn += 1) {
       time.advance(20);
       harness.clock.advance(20);
@@ -53,8 +53,8 @@ describe("chamada simulada no ritmo de uma ligação (issue #111)", { timeout: 1
     const first = before[0];
     const user = rows[userIndex];
     if (!first || !user) throw new Error(`transcripts: ${JSON.stringify(rows.map((row) => row.kind))}`);
-    // Tudo o que o agente disse antes (aviso de gravação e saudação) toca inteiro, e só então
-    // correm os 200 ms de quem ligou. Antes do conserto, eram só os 200 ms.
+    // Play the entire recording notice and greeting before the caller's 200 ms. Before the fix, the test ran
+    // only the 200 ms.
     const heardMs = before.reduce((total, row) => total + simulatedSpeechMs(row.payload.text ?? ""), 0);
     const gap = user.at.getTime() - first.at.getTime();
     expect(gap).toBeGreaterThanOrEqual(heardMs + 200);
@@ -63,7 +63,7 @@ describe("chamada simulada no ritmo de uma ligação (issue #111)", { timeout: 1
     await harness.approvals.close();
   });
 
-  it("a simulada fica registrada como simulada, na coluna e no começo da linha do tempo, e não como linha telefônica", async () => {
+  it("the call column and opening timeline event both identify a simulation rather than a phone call", async () => {
     const organizationId = await createOrganization(app, "simulate-channel");
     const agentId = await createAgent(app, organizationId);
     const harness = await sessionHarness(app);
@@ -80,8 +80,8 @@ describe("chamada simulada no ritmo de uma ligação (issue #111)", { timeout: 1
   });
 });
 
-describe("chamada simulada com o número de quem liga", { timeout: 120_000 }, () => {
-  it("grava o número como o de uma recebida, com o canal simulado que a memória do número marca e não conta", async () => {
+describe("simulated call with a caller number", { timeout: 120_000 }, () => {
+  it("records the number as inbound with a simulated channel, so caller memory can identify it and exclude it from counts", async () => {
     const organizationId = await createOrganization(app, "simulate-from");
     const agentId = await createAgent(app, organizationId);
     const harness = await sessionHarness(app);
@@ -96,14 +96,14 @@ describe("chamada simulada com o número de quem liga", { timeout: 120_000 }, ()
   });
 });
 
-describe("a nota do agente na simulada (fatia 3, #291)", { timeout: 120_000 }, () => {
+describe("agent note in a simulated call (slice 3, #291)", { timeout: 120_000 }, () => {
   const PHONE = "+5531922221112";
   const script: SimulatedScript = [{ toolCall: { name: "remember_caller_note", args: { text: "Nota da simulada." } } }, { end: true }];
   const simulateWith = async (tools: string[], label: string) => {
     const organizationId = await createOrganization(app, label);
     const agentId = await createAgent(app, organizationId, { tools });
     const harness = await sessionHarness(app);
-    // Sem `tools` nas opções: vale o que a simulada habilita a partir do agente.
+    // Without `tools` in the options, use the tools the simulation enables from the agent.
     const call = await startSimulatedCall(harness.deps, { organizationId, agentId, fromE164: PHONE }, { script });
     if ("code" in call) throw new Error(call.message);
     await call.session.done;
@@ -112,17 +112,17 @@ describe("a nota do agente na simulada (fatia 3, #291)", { timeout: 120_000 }, (
     return { callId: call.callId, notes };
   };
 
-  it("o agente com a ferramenta marcada anota na simulada, com o número de quem ligou", async () => {
+  it("with the note tool enabled, the simulated agent saves a note for the caller's number", async () => {
     const { callId, notes } = await simulateWith(["remember_caller_note"], "simulate-note-on");
     expect(notes).toEqual([{ call_id: callId, caller_e164: PHONE }]);
   });
 
-  it("sem a ferramenta marcada, a simulada não a habilita, e nada é anotado", async () => {
+  it("leaves the disabled note tool unavailable in simulation and saves no note", async () => {
     const { notes } = await simulateWith([], "simulate-note-off");
     expect(notes).toEqual([]);
   });
 
-  it("o roteiro de demonstração só anota quando o agente tem a ferramenta", () => {
+  it("the demo script saves a note only when the agent has the tool", () => {
     const steps = (note: boolean) => JSON.stringify(demoScript({ greet: true, canTransfer: false, note }));
     expect(steps(true)).toContain(DEMO_NOTE_TOOL);
     expect(steps(false)).not.toContain(DEMO_NOTE_TOOL);

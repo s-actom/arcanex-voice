@@ -1,6 +1,6 @@
-// "Cérebros deste agente" desenhado no servidor, com `useApi` trocado por respostas fixas: o
-// `required` do Modelo vem de `modelRequired` (lacuna (a) da DESA-195), e quem só lê vê o rótulo e os
-// avisos da escolha gravada, que vêm de `GET /agents/{id}/analysis-status`, sem seletor (ajuste da 5b).
+// Server-render "Cérebros deste agente" with fixed `useApi` responses. The Model `required` comes from
+// `modelRequired` (gap (a) of DESA-195). Read-only users see the saved choice label and warnings from
+// `GET /agents/{id}/analysis-status` without a selector (slice 5b adjustment).
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -41,19 +41,19 @@ beforeEach(() => {
   responses.set("/settings/calls.analysis_brain", { key: "calls.analysis_brain", value: null });
 });
 
-describe("quem configura: o seletor de Modelo", () => {
+describe("Model picker for users who configure agents", () => {
   beforeEach(() => {
     responses.set("/brains", [accepted]);
     responses.set("/brains/anthropic/models", { models });
   });
 
-  it("(a) o cérebro escolhido sem modelo liga `required`", () => {
+  it("(a) Selecting a brain without a model sets `required`", () => {
     const select = modelSelect(render({ kind: "brain", brain: "anthropic", model: "" }, true));
     expect(select).toBeDefined();
     expect(select).toMatch(/\brequired=""/);
   });
 
-  it("(a) o modelo gravado que saiu da lista não liga `required`, e o aviso aparece", () => {
+  it("(a) A saved model that has left the list leaves `required` unset and shows a warning", () => {
     const html = render({ kind: "brain", brain: "anthropic", model: "claude-velho" }, true);
     const select = modelSelect(html);
     expect(select).toBeDefined();
@@ -61,11 +61,11 @@ describe("quem configura: o seletor de Modelo", () => {
     expect(html).toContain(fill(ptBR.readModelGone, { model: "claude-velho" }));
   });
 
-  it("o modelo da lista não liga `required`", () => {
+  it("Selecting a listed model leaves `required` unset", () => {
     expect(modelSelect(render({ kind: "brain", brain: "anthropic", model: "claude-sonnet" }, true))).not.toMatch(/\brequired/);
   });
 
-  it("não lê analysis-status e vê a frase de quem muda a escolha", () => {
+  it("Skips analysis-status and shows the wording for users who can change the choice", () => {
     responses.set("/brains", [{ ...accepted, keyCheck: { result: "invalid_key" } }]);
     const html = render({ kind: "brain", brain: "anthropic", model: "claude-sonnet" }, true);
     expect(asked).not.toContain(STATUS);
@@ -74,18 +74,18 @@ describe("quem configura: o seletor de Modelo", () => {
   });
 });
 
-describe("quem só lê (operador): o rótulo e os avisos, sem seletor", () => {
+describe("Labels and warnings for read-only operators", () => {
   const brain: AnalysisDraft = { kind: "brain", brain: "anthropic", model: "claude-sem-preco" };
   const status = (problems: AnalysisStatus["problems"]): AnalysisStatus => ({ choice: "brain", brainLabel: "Anthropic", model: "claude-sem-preco", problems });
 
-  it("lê analysis-status, nunca /brains nem a lista de modelos", () => {
+  it("Reads analysis-status without requesting /brains or the model list", () => {
     responses.set(STATUS, status([]));
     render(brain, false);
     expect(asked).toContain(STATUS);
     expect(asked.some((path) => path.startsWith("/brains"))).toBe(false);
   });
 
-  it("vê o rótulo do cérebro no lugar do id, e nenhum <select>", () => {
+  it("Shows the brain label in place of its ID and omits <select>", () => {
     responses.set(STATUS, status([]));
     const html = render(brain, false);
     expect(html).toContain("Anthropic · claude-sem-preco");
@@ -93,16 +93,16 @@ describe("quem só lê (operador): o rótulo e os avisos, sem seletor", () => {
     expect(html).not.toContain("<select");
   });
 
-  it("vê a chave recusada, com a frase de pedir a quem configura", () => {
+  it("Shows the rejected key and asks the operator to contact someone who can configure it", () => {
     responses.set(STATUS, status(["key_gone"]));
     const html = render(brain, false);
     expect(html).toContain(fill(ptBR.readKeyGoneAsk, { brain: "Anthropic" }));
-    // A frase do operador começa pela de quem configura: o que não pode aparecer é ela sozinha.
+    // Operator copy begins with the configuration copy. Check that the common portion does not appear alone.
     expect(html).not.toContain(`${fill(ptBR.readKeyGone, { brain: "Anthropic" })}</div>`);
     expect(html).not.toContain("<select");
   });
 
-  it("vê o modelo fora da lista e o modelo sem preço", () => {
+  it("Shows warnings for models outside the list and models without prices", () => {
     responses.set(STATUS, status(["model_gone"]));
     let html = render(brain, false);
     expect(html).toContain(fill(ptBR.readModelGoneAsk, { model: "claude-sem-preco" }));
@@ -114,7 +114,7 @@ describe("quem só lê (operador): o rótulo e os avisos, sem seletor", () => {
     expect(html).not.toContain("<select");
   });
 
-  it("sem resposta ainda, nenhum aviso; o agente novo não pergunta", () => {
+  it("Shows no warning before a response arrives and sends no request for a new agent", () => {
     const html = render(brain, false);
     expect(html).not.toContain(ptBR.readUnmeasured);
     asked.length = 0;

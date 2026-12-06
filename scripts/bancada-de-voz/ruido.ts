@@ -1,15 +1,15 @@
 /**
- * O ruído do "Áudio de teste" do desenho da DESA-24 (docs/specs/2026-11-14-ambiente-barulhento.md):
- * obra e música geradas aqui, a 16 kHz, e conversa de fundo com três ou mais vozes sintéticas
- * (montada em `voz.ts`, que tem o TTS). Tudo com semente fixa: o mesmo comando gera o mesmo ruído.
- * A relação voz/ruído é aplicada em `audio.ts` (`misturar`), sobre o RMS.
+ * Noise from the audio test in the DESA-24 design (docs/specs/2026-11-14-ambiente-barulhento.md).
+ * Generate construction noise and music here at 16 kHz. Build background conversation from at least
+ * three synthetic voices using Piper TTS in `voz.ts`. Use a fixed seed so repeated runs produce the
+ * same noise. Set the speech-to-noise RMS ratio in `audio.ts` with `misturar`.
  */
 
 export const TIPOS_DE_RUIDO = ["obra", "musica", "conversa"] as const;
 export type TipoDeRuido = (typeof TIPOS_DE_RUIDO)[number];
 export const NIVEIS_DB = [15, 5, 0] as const;
 
-/** Gerador pseudoaleatório com semente (mulberry32). */
+/** Seeded pseudo-random number generator (mulberry32). */
 export function sorteio(semente: number): () => number {
   let a = semente >>> 0;
   return () => {
@@ -21,11 +21,11 @@ export function sorteio(semente: number): () => number {
   };
 }
 
-/** Obra: rajadas de impacto (estalo de ruído com baque grave) e uma furadeira que liga e desliga. */
+/** Construction noise: bursts with a sharp crack and low thud, plus intermittent drilling. */
 export function obra(amostrasTotais: number, taxaHz: number, semente = 1): Float64Array {
   const rand = sorteio(semente);
   const out = new Float64Array(amostrasTotais);
-  // Impactos a cada 0,4 a 1,2 s.
+  // Impacts every 0.4 to 1.2 s.
   for (let t = Math.floor(rand() * taxaHz * 0.5); t < amostrasTotais; t += Math.floor(taxaHz * (0.4 + rand() * 0.8))) {
     const amplitude = 6000 + rand() * 6000;
     const duracao = Math.floor(taxaHz * 0.15);
@@ -35,7 +35,7 @@ export function obra(amostrasTotais: number, taxaHz: number, semente = 1): Float
       out[t + i] = (out[t + i] ?? 0) + amplitude * decai * ((rand() * 2 - 1) * 0.7 + baque * 0.5);
     }
   }
-  // Furadeira: dente de serra em torno de 150 Hz, com vibrato, em trechos de 1 a 2,5 s.
+  // Drill: sawtooth near 150 Hz with vibrato in 1 to 2.5 s segments.
   let t = 0;
   let fase = 0;
   while (t < amostrasTotais) {
@@ -52,7 +52,7 @@ export function obra(amostrasTotais: number, taxaHz: number, semente = 1): Float
   return out;
 }
 
-/** Música: acordes sintetizados (dó, lá menor, fá, sol) a 100 batidas por minuto, com baixo e chimbal. */
+/** Music: synthesized C, A minor, F, and G chords at 100 beats per minute, with bass and hi-hat. */
 export function musica(amostrasTotais: number, taxaHz: number, semente = 2): Float64Array {
   const rand = sorteio(semente);
   const out = new Float64Array(amostrasTotais);
@@ -75,7 +75,7 @@ export function musica(amostrasTotais: number, taxaHz: number, semente = 2): Flo
     v += 1.5 * Math.sin(Math.PI * raiz * s); // baixo, uma oitava abaixo
     out[i] = 1500 * v * envelope;
   }
-  // Chimbal no contratempo: estalo curto de ruído.
+  // Offbeat hi-hat: a short burst of noise.
   for (let b = 0; b * batida < amostrasTotais; b++) {
     const t = b * batida + Math.floor(batida / 2);
     for (let i = 0; i < taxaHz * 0.04 && t + i < amostrasTotais; i++) out[t + i] = (out[t + i] ?? 0) + 2500 * (rand() * 2 - 1) * Math.exp(-i / (taxaHz * 0.008));

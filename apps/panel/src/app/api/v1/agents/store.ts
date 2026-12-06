@@ -28,7 +28,7 @@ const values = (agent: AgentValues): unknown[] => [
   agent.pipeline === null ? null : storableJsonText(agent.pipeline),
 ];
 
-/** Todo agente novo entra por aqui, e daqui nunca sem conferir o limite da organização (seção 3.4 do R8). */
+/** All new agents go through this path, which always checks the organization's limit (section 3.4 of R8). */
 export async function insertAgent(q: OrgQuery, agent: AgentValues) {
   await requireBelowLimit(q, "agents");
   return q.one(
@@ -42,12 +42,12 @@ export async function insertAgent(q: OrgQuery, agent: AgentValues) {
 }
 
 /**
- * `pipelineGiven` falso deixa `pipeline` como está, pelo mesmo motivo: salvar outro campo não regrava
- * a escolha, nem a fora da forma, que a sessão recusa na abertura com o motivo.
+ * A false `pipelineGiven` leaves `pipeline` as stored. Saving another field does not rewrite the selection,
+ * including an invalid selection that the session rejects at startup with a reason.
  *
- * `analysisBrainGiven` falso deixa `analysis_brain` como está no banco: salvar outro campo não regrava
- * a escolha, nem a fora da forma (o `null` do JSON gravado à mão voltaria como nulo da coluna, que é
- * "segue a organização", e a rotina passaria a ler pela organização).
+ * A false `analysisBrainGiven` leaves `analysis_brain` as stored. Saving another field does not rewrite the
+ * selection, including an invalid one. The `null` of a manually stored JSON would come back as null from the
+ * column, which is "segue a organização", and make the routine fall back to the organization setting.
  */
 export function updateAgent(q: OrgQuery, id: string, agent: AgentValues, now: Date, given: { analysisBrain: boolean; pipeline: boolean }) {
   return q.one(

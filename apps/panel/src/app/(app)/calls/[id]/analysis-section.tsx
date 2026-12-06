@@ -14,18 +14,17 @@ const HANDLED_TONE = { addressed: "ok", partial: "warn", ignored: "fail" } as co
 const Heading = ({ children }: { children: string }) => <h3 className="text-[0.8rem] font-bold text-muted">{children}</h3>;
 
 /**
- * A seção "Análise" do detalhe da chamada (desenho `docs/specs/2026-11-13-analise-da-ligacao.md`,
- * seção 3.7). Com análise gravada, mostra a nota ao lado da régua inteira que a soma. Com a análise
- * ligada e nada gravado, diz o motivo do último `analysis_not_done`, com a mesma frase da linha do
- * tempo. Apagada no meio da análise, só a nota, com o motivo. Com a análise desligada e nada
- * gravado (o de fábrica), não aparece.
+ * Call detail section "Análise" (design `docs/specs/2026-11-13-analise-da-ligacao.md`, section 3.7). With
+ * persisted analysis, show the score beside its full breakdown. With analysis enabled but missing, show the
+ * latest `analysis_not_done` reason from the timeline. If erased mid-analysis, show only the score and
+ * reason. Hide the section with analysis disabled and nothing stored, the default.
  */
 export function AnalysisSection({ call, events, enabled, live, t }: { call: CallDetail; events: CallEvent[] | undefined; enabled: boolean; live: boolean; t: TimelineDictionary }) {
   const a = t.analysis;
   if (call.analysis) return <AnalysisBody analysis={call.analysis} erased={call.erased} t={t} />;
-  // Apagada no meio da análise: a rotina guarda a nota e deixa `analysis` nula (`case when erased_at
-  // is null`), e o apagamento não refaz nada. A nota que a lista e a linha do tempo mostram aparece
-  // aqui também, com o motivo de não haver régua, e nenhum `analysis_not_done` antigo é lido.
+  // When erasure occurs mid-analysis, the routine keeps the score and leaves `analysis` null
+  // (`case when erased_at is null`). Erasure does not recompute anything. Show the same score as the list
+  // and timeline with an explanation for the missing breakdown, and skip legacy `analysis_not_done`.
   if (call.analysisScore !== null && call.erased && !call.analysisUnreadable) {
     return (
       <section className="grid max-w-[72ch] gap-1">
@@ -59,7 +58,7 @@ function AnalysisBody({ analysis, erased, t }: { analysis: StoredCallAnalysis; e
         <h2 className="text-[0.8rem] font-bold text-muted">{a.title}</h2>
         <p className="text-[1.5rem] leading-tight font-medium">{fill(a.score, { score: String(view.score) })}</p>
         <p className="text-[0.85rem] text-muted">{fill(a.rubric, { version: String(analysis.rubricVersion), model: analysis.model })}</p>
-        {/* Expurgada: nenhum texto de fala, só a régua, a temperatura e a contagem. */}
+        {/* After purging, retain the breakdown, temperature, and count and omit speech text. */}
         {purged ? <p className="text-[0.87rem] text-muted italic">{erased ? a.erased : a.purged}</p> : null}
       </div>
 

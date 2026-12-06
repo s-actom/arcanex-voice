@@ -1,9 +1,9 @@
 /**
- * Utilidades de áudio da bancada: WAV, onde a fala começa e acaba, RMS e mistura com ruído.
- * Todo áudio aqui é PCM16 mono em `Buffer` (little-endian), como no resto do DeskVoice.
+ * Benchmark audio helpers for WAV files, speech boundaries, RMS, and noise mixing. Use
+ * little-endian mono PCM16 in a `Buffer`, as in the rest of Arcanex Voice.
  */
 
-/** Lê um WAV PCM16 mono. Devolve as amostras e a taxa. */
+/** Read a mono PCM16 WAV file and return its samples and sample rate. */
 export function lerWav(arquivo: Buffer): { pcm16: Buffer; taxaHz: number } {
   if (arquivo.toString("ascii", 0, 4) !== "RIFF" || arquivo.toString("ascii", 8, 12) !== "WAVE") throw new Error("input is not a WAV file");
   let taxaHz = 0;
@@ -43,8 +43,8 @@ export function rms(valores: ArrayLike<number>, inicio = 0, fim = valores.length
 }
 
 /**
- * Onde a fala está, em amostras: do primeiro ao último quadro de 10 ms com RMS acima de 40 dB
- * abaixo do pico. Serve à voz sintética limpa, antes de misturar ruído (com ruído, não adianta).
+ * Find speech boundaries in samples. Use the first and last 10 ms frames whose RMS is within 40 dB
+ * of the peak. Apply this to clean synthetic speech before adding noise.
  */
 export function regiaoDaFala(valores: ArrayLike<number>, taxaHz: number): { inicio: number; fim: number } {
   const quadro = Math.round(taxaHz / 100);
@@ -65,9 +65,9 @@ export function regiaoDaFala(valores: ArrayLike<number>, taxaHz: number): { inic
 }
 
 /**
- * Mistura voz e ruído com a relação pedida (dB), calculada sobre o RMS de cada um **no trecho da
- * fala**. Se a soma estourar, as duas descem juntas (a relação não muda). Devolve a relação medida
- * depois do arredondamento, para ser escrita junto do resultado.
+ * Mix voice and noise at the requested ratio in dB, measured from each signal’s RMS during the
+ * speech interval. If the mix clips, scale both signals down to preserve the ratio. Report the
+ * measured ratio after rounding with the result.
  */
 export function misturar(
   voz: Float64Array,

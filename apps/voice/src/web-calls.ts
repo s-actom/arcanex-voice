@@ -11,16 +11,16 @@ import { createWebTransport } from "./web-transport";
 
 export const WEB_TOKEN_TTL_SECONDS = 60;
 /**
- * Quanto tempo um convite vencido pelo prazo continua reconhecido. Dentro disso, quem recebeu o
- * convite e conecta tarde (aba suspensa, rede lenta) ainda ouve que ele venceu; depois, é só um
- * token que não vale.
+ * How long to recognize an expired invitation. A late connection within that window can receive an
+ * expiry message even after a suspended tab or slow network. Later it is treated as an invalid
+ * token.
  */
 export const EXPIRED_INVITE_MEMORY_MS = 30 * 60 * 1000;
 const MAX_MESSAGE_BYTES = 64 * 1024;
-// Acima disto o `ws` derruba a conexão antes de a mensagem chegar inteira à memória.
+// Above this threshold, `ws` closes the connection before buffering the whole message.
 const HARD_MESSAGE_BYTES = 1024 * 1024;
-// PCM16 mono 8 kHz são 16 000 bytes por segundo. O navegador manda no tempo real; a folga cobre
-// rajada de rede e relógio torto. Muito acima disso não é microfone.
+// Mono PCM16 at 8 kHz yields 16 000 bytes per second. Browser audio arrives in realtime. Allow for
+// network bursts and clock differences, but reject rates far above microphone input.
 const AUDIO_BYTES_PER_SECOND = 16_000;
 const FLOOD_FACTOR = 2;
 const FLOOD_BURST_SECONDS = 5;
@@ -30,9 +30,9 @@ const PATHS = new Set(["/voice-ws", "/"]);
 
 export type WebCallRefusalCode = "agent_not_found" | "agent_disabled" | "engine_not_configured" | "engine_not_installed" | "engine_simulated" | "too_many_web_calls" | "spend_cap_reached";
 /**
- * Chamadas pelo navegador ao mesmo tempo, por organização (as que esperam a conexão contam).
- * Cada chamada já tem teto de custo e de duração; sem este, um laço na tela abriria chamadas sem
- * fim e o gasto somado não teria limite.
+ * Per-organization browser call concurrency including reservations awaiting connection. Each call
+ * already has duration and cost caps. The concurrency limit also bounds aggregate exposure from a
+ * client opening a loop of calls.
  */
 export const MAX_WEB_CALLS_PER_ORGANIZATION = 3;
 export type WebCallRequest = { callId: string; token: string; expiresInSeconds: number } | { code: WebCallRefusalCode; message: string };
@@ -44,10 +44,10 @@ export interface WebCallsDeps {
   port: number;
   host?: string;
   schedule?: Schedule;
-  /** Relógio monotônico em ms: cadência da fala e limite de enxurrada. */
+  /** Monotonic millisecond clock for speech pacing and input rate limits. */
   now?: () => number;
   log: Logger;
-  /** Cada conversa iniciada, para o processo encerrá-la ao sair. */
+  /** Track started conversations so the process can finalize them on shutdown. */
   onSession(session: CallSession): void;
 }
 
@@ -69,41 +69,39 @@ interface Pending {
   slot: Slot;
 }
 
-/** Uma vaga no teto de chamadas simultâneas da organização. Devolvida uma vez só. */
+/** One reservation toward the organization's concurrency cap. Release it once. */
 interface Slot {
   organizationId: string;
   released: boolean;
 }
 
-/** Um convite vencido pelo prazo: só o digest, sem token e sem chamada. */
+/** Expired invite entry retains only the digest without the token or call. */
 interface Remembered {
   digest: Buffer;
   forget: () => void;
 }
 
 /**
- * Um token que bateu. Com `entry`, é um convite válido. Com `expired`, bateu num convite vencido,
- * cuja chamada já foi fechada.
+ * A matching token. `entry` is an active invitation. `expired` matches a closed call's expired
+ * invitation.
  */
 type Redeemed = { entry: Pending } | { expired: true };
 
 const digestOf = (token: string): Buffer => createHash("sha256").update(token).digest();
 
-/** Recusa o upgrade com uma resposta HTTP comum: sem convite válido, não há WebSocket. */
+/** Reject the upgrade with an ordinary HTTP response when no valid invitation exists. */
 function refuseUpgrade(socket: Duplex, status: 401 | 404, reason: string): void {
   socket.once("finish", () => socket.destroy());
   socket.end(`HTTP/1.1 ${status} ${reason}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
 }
 
 /**
- * Chamada pelo navegador: a pessoa fala no microfone, pelo painel, com o agente. É uma chamada
- * como outra qualquer (mesma conversa, ferramentas, aviso de gravação, tetos e resumo); só o
- * transporte muda.
- *
- * O WebSocket é público e aceita qualquer `Origin`: o que protege é o token. Ele é emitido pela
- * API interna a pedido de uma sessão autenticada do painel, vale 60 s, serve uma vez, fica só na
- * memória deste processo e está preso a uma chamada já criada. O convite é conferido antes do
- * upgrade: sem convite válido, a resposta é HTTP comum (401 ou 404) e nenhum WebSocket abre.
+ * Browser calls use the dashboard microphone and share the same conversation, tools, notice, caps,
+ * and summary as other calls. Only transport differs. The WebSocket endpoint accepts any `Origin`
+ * and authenticates by token. The internal API issues a token to an authenticated dashboard session
+ * for an existing call. It lives in this process only, lasts 60 s, and can be used once. Check it
+ * before upgrade. An invalid invitation receives ordinary HTTP 401 or 404 without a WebSocket
+ * connection.
  */
 export async function startWebCalls(deps: WebCallsDeps): Promise<WebCalls> {
   const { db, clock, log } = deps;
@@ -111,7 +109,7 @@ export async function startWebCalls(deps: WebCallsDeps): Promise<WebCalls> {
   const now = deps.now ?? (() => performance.now());
   const pending = new Set<Pending>();
   const expired = new Set<Remembered>();
-  // Vagas ocupadas por organização: pedidos esperando a conexão mais chamadas em andamento.
+  // Occupied slots per organization includes pending connections and active calls.
   const occupied = new Map<string, number>();
   const reserve = (organizationId: string): Slot | null => {
     const used = occupied.get(organizationId) ?? 0;
@@ -127,17 +125,18 @@ export async function startWebCalls(deps: WebCallsDeps): Promise<WebCalls> {
     else occupied.delete(slot.organizationId);
   };
 
-  /** Gasta o token: devolve a chamada dele e o apaga. Depois disso ele não vale mais. */
+  /** Consume the token and return its call. Remove the token so it cannot be reused. */
   function redeem(token: string | null): Redeemed | null {
     if (!token) return null;
     const given = digestOf(token);
     let found: Pending | null = null;
     let stale: Remembered | null = null;
-    // Compara com todos, em tempo constante: o tempo da resposta não diz quão perto o chute chegou.
+    // Compare against all candidates in constant time so response timing does not disclose
+    // closeness.
     for (const entry of pending) if (timingSafeEqual(entry.digest, given)) found = entry;
     for (const entry of expired) if (timingSafeEqual(entry.digest, given)) stale = entry;
     if (stale) {
-      // Vencido e lembrado: vale uma vez para dizer que venceu, depois é esquecido.
+      // An expired token still in memory can report expiry once before it is forgotten.
       expired.delete(stale);
       stale.forget();
       return { expired: true };
@@ -146,12 +145,12 @@ export async function startWebCalls(deps: WebCallsDeps): Promise<WebCalls> {
     pending.delete(found);
     found.cancelExpiry();
     if (clock.now().getTime() < found.expiresAt) return { entry: found };
-    // Vencido antes de o timer disparar: a chamada dele é fechada agora.
+    // If the deadline passed before the timer fired, close the call now.
     closeNeverConnected(found);
     return { expired: true };
   }
 
-  /** A tela pediu a chamada e nunca conectou: ela não fica "tocando" para sempre. */
+  /** A dashboard call that never connects must not stay ringing indefinitely. */
   async function neverConnected(entry: Pending): Promise<void> {
     release(entry.slot);
     await withOrg(db, entry.organizationId, async (q) => {
@@ -168,7 +167,7 @@ export async function startWebCalls(deps: WebCallsDeps): Promise<WebCalls> {
     closeNeverConnected(entry);
   };
 
-  /** O prazo do convite venceu: a chamada fecha e o digest fica lembrado por um tempo. */
+  /** When the invitation expires, close its call and retain the digest temporarily. */
   const timedOut = (entry: Pending): void => {
     if (!pending.has(entry)) return;
     expire(entry);
@@ -178,7 +177,7 @@ export async function startWebCalls(deps: WebCallsDeps): Promise<WebCalls> {
   };
 
   const server = new WebSocketServer({ noServer: true, maxPayload: HARD_MESSAGE_BYTES });
-  // Pedido HTTP sem upgrade: aqui só se fala WebSocket.
+  // This HTTP endpoint handles WebSocket upgrades only.
   const http = createServer((_request, response) => {
     response.writeHead(426, { Connection: "close", "Content-Length": "0" });
     response.end();
@@ -186,17 +185,17 @@ export async function startWebCalls(deps: WebCallsDeps): Promise<WebCalls> {
   http.on("upgrade", (request: IncomingMessage, socket: Duplex, head: Buffer) => {
     socket.on("error", (error) => log("error", "web call socket error", { error: error.message }));
     const url = new URL(request.url ?? "/", "http://voice");
-    // Caminho que não é o da chamada: o token nem é olhado.
+    // Skip token lookup if the request path is not a call path.
     if (!PATHS.has(url.pathname)) return refuseUpgrade(socket, 404, "Not Found");
-    // Token ausente, errado ou já usado: nada de WebSocket.
+    // Missing, incorrect, or reused tokens do not open a WebSocket.
     const redeemed = redeem(url.searchParams.get("token"));
     if (!redeemed) return refuseUpgrade(socket, 401, "Unauthorized");
-    // Vencido, mas de quem recebeu o convite: abre e fecha com 4401, para a tela dizer que o
-    // convite venceu. A chamada dele já foi fechada; não há vaga nem chamada a devolver.
+    // For a remembered expired token, open then close with 4401 so the dashboard can report expiry.
+    // The call and reservation have already been released.
     if ("expired" in redeemed) return server.handleUpgrade(request, socket, head, (ws) => ws.close(CLOSE_UNAUTHORIZED));
     const { entry } = redeemed;
-    // O token já foi gasto. Se o handshake não completa (cabeçalho inválido, socket caiu antes),
-    // a chamada dele é fechada e a vaga volta, em vez de ficar tocando até ninguém.
+    // The token has been consumed. If the handshake fails because of an invalid header or dropped
+    // socket, close the call and release the slot instead of leaving it ringing.
     let connected = false;
     socket.once("close", () => {
       if (!connected) closeNeverConnected(entry);
@@ -231,7 +230,7 @@ export async function startWebCalls(deps: WebCallsDeps): Promise<WebCalls> {
         received += data.length;
         const allowed = ((now() - openedAt) / 1000 + FLOOD_BURST_SECONDS) * AUDIO_BYTES_PER_SECOND * FLOOD_FACTOR;
         if (received > allowed) return reject("audio far above real time");
-        // Meia amostra no fim de um quadro não é áudio: o PCM16 tem dois bytes por amostra.
+        // Drop a trailing partial sample because a PCM16 sample is two bytes.
         if (data.length >= 2) transport.receiveAudio(data.subarray(0, data.length - (data.length % 2)));
         return;
       }
@@ -242,9 +241,11 @@ export async function startWebCalls(deps: WebCallsDeps): Promise<WebCalls> {
         return reject(`text that is not JSON (${messageOf(error)})`);
       }
       if (typeof message === "object" && message !== null && "type" in message && message.type === "hangup") transport.callerLeft();
-      // Outros tipos: ignorados, para a tela poder ganhar mensagens sem quebrar um servidor antigo.
+      // Ignore unrecognized message types so newer dashboards can add them while older servers
+      // still work.
     });
-    // Fechado pelo navegador sem `hangup` (aba fechada, rede caiu) vale como a pessoa desligando.
+    // If the browser closes without `hangup`, for example after tab close or network loss, treat it
+    // as caller hang-up.
     socket.on("close", () => transport.callerLeft());
 
     const session = startCallSession(deps.session, {
@@ -264,22 +265,23 @@ export async function startWebCalls(deps: WebCallsDeps): Promise<WebCalls> {
 
     async request(input) {
       const { engines } = deps.session;
-      // Reserva a vaga antes de qualquer espera: dois pedidos simultâneos não passam os dois pelo teto.
+      // Reserve the slot before awaiting so simultaneous calls cannot both pass the cap.
       const slot = reserve(input.organizationId);
       if (!slot) {
         return { code: "too_many_web_calls", message: `This organization already has ${MAX_WEB_CALLS_PER_ORGANIZATION} browser calls at the same time. End one of them, or wait a minute, and call again.` };
       }
       const prepared = await withOrg(db, input.organizationId, async (q): Promise<{ callId: string } | { code: WebCallRefusalCode; message: string }> => {
-        // O teto de gasto do mês (fatia 7c), antes do agente. Sem teto, nada é somado. Só esta recusa
-        // vira linha `refused` com `call_refused`, como na operadora e no WhatsApp: o teto é um estado
-        // da organização, que quem administra precisa ver na linha do tempo. As outras recusas daqui
-        // são configuração de quem clicou e ficam só na tela dele. A linha nasce sem telefone e já
-        // encerrada, então não ocupa vaga em teto de simultâneas; a do navegador, reservada acima sem
-        // esperar o banco, é devolvida logo abaixo. A resposta à tela não muda (sem `callId`).
+        // Check monthly spend (slice 7c) before agent selection. Without a cap, skip summing. The
+        // cap refusal alone creates a `refused` call with `call_refused`, consistent with carrier
+        // and WhatsApp calls. It reflects organization state an admin needs to see. Other refusals
+        // concern the requesting user and stay in the dashboard. The refused row has no phone and
+        // is already ended, so it occupies no inbound slot. Release the browser slot reserved
+        // before the database call. The dashboard response remains without `callId`.
         const cap = await spendCapReached(q, clock.now());
         if (cap.reached) {
           const now = clock.now();
-          // O agente só é lido pela chave estrangeira: o de outra organização ou o apagado fica nulo.
+          // Load the agent only for the foreign key. Use null when it belongs to another
+          // organization or was deleted.
           const known = await q.one<{ id: string }>("select id from agents where id = $1", [input.agentId]);
           const refused = await q.one<{ id: string }>(
             `insert into calls (organization_id, agent_id, direction, channel, status, end_reason, started_at, ended_at)
@@ -293,14 +295,14 @@ export async function startWebCalls(deps: WebCallsDeps): Promise<WebCalls> {
         const agent = await q.one<{ enabled: boolean; engine: string; pipeline: unknown }>("select enabled, engine, pipeline from agents where id = $1", [input.agentId]);
         if (!agent) return { code: "agent_not_found", message: "This agent does not exist in this organization." };
         if (!agent.enabled) return { code: "agent_disabled", message: "This agent is turned off." };
-        // Com `agents.pipeline` preenchida (desenho do pipeline, fatia 5b-2), a sessão abre o pipeline e o
-        // `engine` fica sem uso, como no telefone: a mesma abertura, o mesmo teto, o mesmo extrato por peça
-        // e a mesma recusa (sem chave, sem preço, sem a confirmação da 9.1), todos em `startCallSession`.
-        // Nada do pipeline é conferido aqui: um caminho próprio do navegador seria uma segunda regra, que
-        // pode pular a da sessão. A mesma condição da sessão (`usesPipeline`): a coluna nula vale o `engine`.
+        // With `agents.pipeline` set (pipeline design, slice 5b-2), use pipeline and skip the
+        // agent's `engine`, just like a phone call. `startCallSession` owns opening, spending cap,
+        // per-component ledger, and refusal if key, price, or confirmation under 9.1 is missing.
+        // Keeping the validation there prevents a browser-specific bypass or divergence.
+        // `usesPipeline` follows the same condition, using `engine` for null.
         const pipeline = agent.pipeline !== null && agent.pipeline !== undefined;
         if (!pipeline) {
-          // Recusar aqui evita abrir o microfone de alguém para uma chamada que não vai conversar.
+          // Refuse before opening someone's microphone for a call that cannot start.
           if (agent.engine === "simulated") {
             return { code: "engine_simulated", message: "This agent uses the simulated engine, which follows a script and does not talk. Change the agent's voice engine to a real one to call it from the browser." };
           }
@@ -318,7 +320,7 @@ export async function startWebCalls(deps: WebCallsDeps): Promise<WebCalls> {
         if (!call) throw new Error("Web call was not created");
         return { callId: call.id };
       }).catch((error: unknown) => {
-        // O banco falhou antes de existir chamada: a vaga reservada não pode ficar presa.
+        // If the database fails before call creation, release the reserved slot.
         release(slot);
         throw error;
       });
@@ -350,7 +352,7 @@ export async function startWebCalls(deps: WebCallsDeps): Promise<WebCalls> {
       for (const entry of [...pending]) expire(entry);
       for (const remembered of expired) remembered.forget();
       expired.clear();
-      // As conversas já foram encerradas por quem chama; o que sobrar aberto é derrubado.
+      // The caller already ended active conversations. Drop anything still open.
       for (const client of server.clients) client.terminate();
       server.close();
       await new Promise<void>((resolve) => {

@@ -7,13 +7,12 @@ import { signIn, unique } from "./session";
 
 const org = installation.organizations;
 
-// Fatia 4b do R8 (seção 3.3 do desenho): quem administra a instalação suspende um cliente pela
-// área da instalação, com a confirmação que nomeia a organização; quem é só daquele cliente passa a
-// ver a tela de suspensa, com o motivo, e mais nada; a reativação devolve o painel.
-//
-// ATENÇÃO À ORDEM: criar organização fixa a lista de quem administra a instalação para sempre, e
-// `installation-area.spec.ts` conta com a lista implícita. Os testes de tela rodam em série, na ordem
-// dos nomes dos arquivos: este nome vem depois de todos os que dependem da lista implícita.
+// Slice 4b of R8 (design section 3.3). The installation admin suspends a customer through the installation
+// area, with confirmation that names the organization. Users who belong only to that organization see the
+// suspended screen and reason. Reactivating restores the panel.
+// Pay attention to file order. Creating an organization permanently makes the installation admin list
+// explicit. `installation-area.spec.ts` requires an implicit list. Browser tests run serially by file name.
+// This file must sort after all tests that require the implicit list.
 
 const pathOf = (link: string): string => new URL(link).pathname;
 
@@ -37,7 +36,7 @@ test("names the organization before suspension and restores dashboard access whe
   const password = `senha de teste ${id}`;
   const reason = `Contrato pausado a pedido do cliente ${id}`;
 
-  // Quem administra a instalação cria o cliente e o convite do primeiro dono.
+  // The installation admin creates the customer organization and invites its first owner.
   await signIn(page);
   await page.goto("/installation");
   await createOrganization(page, client);
@@ -48,7 +47,7 @@ test("names the organization before suspension and restores dashboard access whe
   const link = await page.getByLabel(org.linkLabel).inputValue();
   await page.context().clearCookies();
 
-  // A dona aceita: a conta dela só tem este cliente.
+  // The owner accepts and has only this organization.
   await page.goto(pathOf(link));
   await page.getByRole("textbox", { name: `${invite.password} ${invite.passwordHint}`, exact: true }).fill(password);
   await page.getByLabel(invite.repeat, { exact: true }).fill(password);
@@ -56,7 +55,7 @@ test("names the organization before suspension and restores dashboard access whe
   await expect(page).toHaveURL(/\/calls$/);
   await page.context().clearCookies();
 
-  // A suspensão: o botão só abre a confirmação, que nomeia o cliente e diz o que é cancelado.
+  // The suspend button only opens confirmation, which names the customer and explains what will be canceled.
   await signIn(page);
   await page.goto("/installation");
   await rowOf(page, client).getByRole("button", { name: org.suspend, exact: true }).click();
@@ -71,7 +70,7 @@ test("names the organization before suspension and restores dashboard access whe
   await expect(rowOf(page, client).getByText(fill(org.suspendedReason, { reason }), { exact: true })).toBeVisible();
   await page.context().clearCookies();
 
-  // Quem é só do cliente suspenso vê o nome, o motivo e mais nada: nem a navegação principal.
+  // A user who belongs only to the suspended customer sees the name and reason without main navigation.
   const login = await page.request.post("/api/v1/auth/login", { data: { email, password } });
   expect(login.status()).toBe(200);
   await page.goto("/calls");
@@ -81,7 +80,7 @@ test("names the organization before suspension and restores dashboard access whe
   await expect(page.getByRole("navigation", { name: common.shell.mainNav })).toHaveCount(0);
   await page.context().clearCookies();
 
-  // A reativação: confirmação com o nome, e o painel volta para a dona.
+  // Reactivation confirmation names the customer, then the owner can access the panel again.
   await signIn(page);
   await page.goto("/installation");
   await rowOf(page, client).getByRole("button", { name: org.reactivate, exact: true }).click();

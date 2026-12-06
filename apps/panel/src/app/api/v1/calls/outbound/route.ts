@@ -5,8 +5,8 @@ import { callIdSchema, voiceRequest } from "../../../../../server/voice";
 
 const body = z.object({ agentId: z.uuid(), toE164: phone });
 
-// O painel não decide se pode ligar: quem aplica a política de saída é o processo de voz
-// (`checkOutboundAllowed`), e a recusa dele chega à tela com o código próprio.
+// The voice process applies the outbound policy (`checkOutboundAllowed`). The panel displays its refusal
+// code.
 export const POST = handle(
   {
     body,

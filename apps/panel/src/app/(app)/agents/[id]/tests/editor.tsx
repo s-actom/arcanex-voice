@@ -1,12 +1,12 @@
-// O editor do teste do agente (fatia 7c): um formulário, e não JSON cru. Cada turno tem a fala de
-// quem liga e o que se espera: as ferramentas, com os campos conferidos e a resposta escrita, e os
-// trechos de fala. O estado mora na página; aqui só se desenha e se avisa a mudança.
+// The agent test editor (slice 7c) uses form fields instead of raw JSON. Each turn has caller speech and
+// expectations for tools, checked fields, written responses, and speech excerpts. The page owns state. The
+// editor renders it and reports changes.
 import { fill } from "../../../../../i18n/locales";
 import type { AgentTestsDictionary } from "../../../../../i18n/en/agent-tests";
 import { Button, Field, Notice, Panel, Select, Switch, TextArea, TextInput } from "../../../../../ui/kit";
 import { ARG_KINDS, MAX_TURNS, blankArg, blankTool, blankTurn, type ArgDraft, type ArgKind, type DraftProblem, type TestDraft, type ToolDraft, type TurnDraft } from "./form";
 
-/** A frase de um problema do formulário, com o turno e a ferramenta contados a partir de 1. */
+/** The form error message, numbering turns and tools from 1. */
 export function problemText(problem: DraftProblem, t: AgentTestsDictionary): string {
   const text = t.editor.problems[problem.problem];
   return fill(text, { turn: "turn" in problem ? problem.turn + 1 : "", tool: "tool" in problem ? problem.tool + 1 : "" });
@@ -29,13 +29,13 @@ export function TestEditor({
   draft: TestDraft;
   onChange(next: TestDraft): void;
   t: AgentTestsDictionary;
-  /** As ferramentas que o teste pode citar (`toolChoices`). */
+  /** Tools the test can reference (`toolChoices`). */
   tools: readonly string[];
   isNew: boolean;
-  /** Os problemas mostrados (depois da primeira tentativa de salvar). */
+  /** Errors shown after the first save attempt. */
   problems: readonly DraftProblem[];
   saving: boolean;
-  /** A recusa da rota, já na frase da tela. */
+  /** Route refusal already translated for the panel. */
   error: string;
   onSave(): void;
   onCancel(): void;

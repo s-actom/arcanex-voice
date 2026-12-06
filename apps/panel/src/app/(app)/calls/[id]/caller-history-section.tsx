@@ -12,14 +12,13 @@ import { Button, Notice } from "../../../../ui/kit";
 import type { CallerHistory } from "../../../../ui/types";
 
 /**
- * "Este número": as ligações anteriores do telefone do outro lado e as pendências abertas dele, para
- * quem atende não precisar procurar na lista de Chamadas (fatia 2 do desenho de 13/11, registro
- * 0020). Chamada sem número não mostra o bloco. A chamada apagada a pedido do titular aparece sem
- * conteúdo, e o resumo que saiu com o prazo aparece como a frase do prazo. A simulada aparece com a
- * marca "Simulada": é um teste da equipe, e qualquer pessoa da equipe pode simular com o número de um
- * cliente. A pendência e a nota nascidas numa simulada levam a mesma marca (#291). Cada nota do agente
- * traz o link da ligação em que nasceu, e o texto dela aparece como texto puro. Cada nota tem
- * "Apagar", que só apaga depois da confirmação (fatia 3b; `destrutivo-pede-confirmacao.md`).
+ * "Este número" shows previous calls and open follow-up tasks for the other party's number, so an operator
+ * can find them from this call (slice 2 of 13/11, record 0020). Hide the block for calls with no number.
+ * Calls erased at the data subject's request appear without content, and expired summaries get the retention
+ * message. Simulated calls use "Simulada" because anyone on the team can run a test with a customer number.
+ * Their notes and follow-up tasks get the same marker (#291). Link each agent note to its source call and
+ * render its body as plain text. Each note has "Apagar", which requires confirmation before deleting (slice
+ * 3b, `destrutivo-pede-confirmacao.md`).
  */
 export function CallerHistorySection({
   history,
@@ -35,7 +34,7 @@ export function CallerHistorySection({
   onChanged: () => void;
 }) {
   const remover = useAction();
-  // A nota que espera confirmação: o botão que apaga só existe com ela marcada.
+  // The note awaiting confirmation. The delete action appears only for that note.
   const [confirming, setConfirming] = useState<string | null>(null);
   if (!history?.phone) return null;
   const h = t.callerHistory;
@@ -85,7 +84,7 @@ export function CallerHistorySection({
           <ul className="grid gap-1.5">
             {history.notes.map((note) => (
               <li key={note.id} className="grid gap-0.5 border-l-2 border-line pl-3">
-                {/* Texto puro: a nota é o que a pessoa disse, escrito pelo modelo. Nunca HTML nem markdown. */}
+                {/* Render the model's record of what the caller said as plain text. Keep HTML and Markdown out of it. */}
                 <p className="break-words whitespace-pre-line">{note.text}</p>
                 <p className="flex flex-wrap items-baseline gap-x-3 text-[0.85rem] text-muted">
                   <span className="data">{formatDateTime(note.createdAt, locale)}</span>

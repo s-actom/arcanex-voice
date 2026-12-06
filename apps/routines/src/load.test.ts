@@ -12,21 +12,22 @@ afterEach(async () => {
 
 const fixtureRoutine = (kind: string): string => `export default { kind: ${JSON.stringify(kind)}, async run() {} };`;
 
-// Estes testes importam a árvore inteira do pacote a frio; em máquina carregada isso passa dos 5 s padrão.
+// These tests cold-load the whole package tree. On a busy machine, this can exceed the default
+// 5-second timeout.
 describe("loadRoutines", { timeout: 30_000 }, () => {
-  it("descobre as rotinas da fundação", async () => {
+  it("discovers the built-in routines", async () => {
     const routines = await loadRoutines();
     expect([...routines.keys()].sort()).toEqual(["call_back", "classify_call_outcome", "deliver_crm_note", "deliver_notification", "deliver_webhook", "end_support_access", "erase_recordings", "expire_approval", "follow_up", "purge_caller_notes", "purge_transcripts", "review_call", "summarize_call", "transcribe_call"]);
   });
 
-  it("rotina nova é só um arquivo novo na pasta; arquivo de teste é ignorado", async () => {
+  it("discovers new routines from the directory and ignores test files", async () => {
     dir = await mkdtemp(join(tmpdir(), "deskvoice-routines-"));
     await writeFile(join(dir, "fixture.ts"), fixtureRoutine("fixture"));
     await writeFile(join(dir, "fixture.db.test.ts"), "throw new Error('arquivo de teste não pode ser importado');");
     expect([...(await loadRoutines(dir)).keys()]).toEqual(["fixture"]);
   });
 
-  it("recusa arquivo sem rotina no export default e tipo repetido", async () => {
+  it("rejects files without a default routine export and duplicate types", async () => {
     dir = await mkdtemp(join(tmpdir(), "deskvoice-routines-"));
     await writeFile(join(dir, "broken.ts"), "export default { kind: 'broken' };");
     await expect(loadRoutines(dir)).rejects.toThrow(/broken\.ts: the default export is not a Routine/);

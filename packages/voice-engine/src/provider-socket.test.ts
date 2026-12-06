@@ -14,7 +14,7 @@ afterEach(async () => {
   stop = undefined;
 });
 
-/** Agendador nas mãos do teste: o prazo só vence quando o teste manda, sem tempo real. */
+/** The test drives the scheduler, so a deadline fires only when requested. */
 function manualTimers() {
   const pending: Array<{ fn: () => void; delayMs: number; cancelled: boolean }> = [];
   return {
@@ -32,9 +32,9 @@ function manualTimers() {
   };
 }
 
-describe("prazo na abertura da sessão com o provedor", { timeout: 60_000 }, () => {
+describe("provider session setup deadline", { timeout: 60_000 }, () => {
   for (const engine of engines) {
-    it(`${engine.id}: provedor que aceita o TCP e nunca completa o handshake rejeita o connect no prazo`, async () => {
+    it(`${engine.id}: an incomplete handshake on an accepted TCP connection rejects connect at the deadline`, async () => {
       const sockets: Socket[] = [];
       const server: Server = createServer((socket) => void sockets.push(socket));
       await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -57,7 +57,7 @@ describe("prazo na abertura da sessão com o provedor", { timeout: 60_000 }, () 
       expect((error as Error).message).toMatch(/did not respond within 10 s when opening the connection/);
     });
 
-    it(`${engine.id}: provedor que aceita a conexão e nunca confirma a sessão rejeita o connect no prazo e fecha o socket`, async () => {
+    it(`${engine.id}: a connected but unconfirmed session rejects connect at the deadline and closes the socket`, async () => {
       const fake = await startFakeProvider();
       stop = () => fake.stop();
       const timers = manualTimers();
@@ -66,7 +66,8 @@ describe("prazo na abertura da sessão com o provedor", { timeout: 60_000 }, () 
         () => "connected",
         (error: unknown) => error,
       );
-      // O primeiro timer é o da abertura (cancelado quando a conexão abre); o segundo, o da sessão.
+      // The first timer is for opening and is canceled when the connection opens. The second is for the
+      // session.
       await timers.waitForTimer(2);
       expect(timers.pending[0]?.cancelled).toBe(true);
       expect(timers.pending[1]).toMatchObject({ delayMs: 4000, cancelled: false });
@@ -76,7 +77,7 @@ describe("prazo na abertura da sessão com o provedor", { timeout: 60_000 }, () 
       expect((error as Error).message).toMatch(/did not confirm the session within 4 s/);
     });
 
-    it(`${engine.id}: sessão confirmada a tempo cancela o prazo`, async () => {
+    it(`${engine.id}: session confirmation before the deadline cancels the timer`, async () => {
       const fake = await startFakeProvider();
       stop = () => fake.stop();
       const timers = manualTimers();
@@ -85,7 +86,7 @@ describe("prazo na abertura da sessão com o provedor", { timeout: 60_000 }, () 
       fake.send(engine.id === "openai-realtime" ? { type: "session.updated", session: {} } : { setupComplete: {} });
       const session = await connecting;
       expect(timers.pending.map((entry) => entry.cancelled)).toEqual([true, true]);
-      // Um prazo que disparasse agora não derrubaria nada.
+      // Firing a deadline now would not affect the established session.
       await session.close();
     });
   }

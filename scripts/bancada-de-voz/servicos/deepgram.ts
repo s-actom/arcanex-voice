@@ -1,20 +1,19 @@
 /**
- * Deepgram Nova-3, em streaming, falando direto com o serviço (sem SDK).
+ * Stream directly to Deepgram Nova-3 without an SDK.
  *
- * Fontes, conferidas em 15/11/2026:
- * - idiomas: developers.deepgram.com/docs/models-languages-overview. O Nova-3 monolíngue lista
- *   "Portuguese: pt, pt-BR, pt-PT", e o modelo serve "batch or streaming";
- * - protocolo: developers.deepgram.com/reference/speech-to-text/listen-streaming
- *   (`wss://api.deepgram.com/v1/listen`, mensagens `Results`, `Metadata`, `Error`, e `CloseStream`
- *   para fechar);
- * - vocabulário: developers.deepgram.com/docs/keyterm. `keyterm` repetido na URL, no Nova-3
- *   monolíngue e multilingual, até 100 termos e 500 tokens somados;
- * - preço: deepgram.com/pricing. Streaming pré-pago: US$ 0,0048 por minuto (monolíngue), mais
- *   US$ 0,0013 por minuto de keyterm. A bancada conta US$ 0,0061 nos dois modos (com e sem
- *   vocabulário): sobra no "sem", e nunca falta.
+ * Sources checked November 15, 2026:
+ * - developers.deepgram.com/docs/models-languages-overview: monolingual Nova-3 lists Portuguese
+ *   (`pt`, `pt-BR`, `pt-PT`) for batch and streaming.
+ * - developers.deepgram.com/reference/speech-to-text/listen-streaming: connect to
+ *   `wss://api.deepgram.com/v1/listen`. Handle `Results`, `Metadata`, and `Error`, and close with
+ *   `CloseStream`.
+ * - developers.deepgram.com/docs/keyterm: repeat `keyterm` in the URL with either Nova-3 model.
+ *   Limits are 100 terms and 500 total tokens.
+ * - deepgram.com/pricing: prepaid mono-language streaming was US$ 0.0048 per minute plus US$ 0.0013
+ *   per minute for keyterms. Budget US$ 0.0061 in both modes so the no-vocabulary path has headroom.
  *
- * Chave: `BANCADA_DEEPGRAM_API_KEY`, no cabeçalho `Authorization: Token <chave>`. O serviço não
- * declara o custo na sessão, e a bancada estima pela duração do áudio enviado.
+ * Pass `BANCADA_DEEPGRAM_API_KEY` in `Authorization: Token <key>`. The service does not provide
+ * session cost. Estimate it from audio duration.
  */
 import { z } from "../dependencias";
 import type { Linha } from "../linhas";
@@ -36,7 +35,7 @@ const Mensagem = z.union([
   z.object({ type: z.literal("Error"), variant: z.string().optional(), description: z.string().optional() }),
 ]);
 
-/** A URL de uma sessão: modelo, idioma, áudio cru, texto parcial e o vocabulário em `keyterm`. */
+/** Session URL with model, language, raw audio, partial results, and `keyterm` vocabulary. */
 export function urlDaSessao(base: string, idioma: string, taxaHz: number, vocabulario: readonly string[]): string {
   const url = new URL(base);
   const parametros: Record<string, string> = {

@@ -1,23 +1,24 @@
 import type { OrgQuery } from "@deskvoice/core";
 import { pricePipeline, transcriberConsentSetting, transcriberKeySettingOf, type PipelineChoice } from "@deskvoice/voice-engine/pipeline-choice";
-// Pelo caminho dos tipos: o índice do pacote carrega a descoberta por pasta, que não existe no pacote do Next.
+// Import types by path because the package index loads directory discovery that the Next bundle does not
+// provide.
 import type { PipelinePieceKind, ProcessingLocation } from "@deskvoice/voice-engine/types";
 import { brainModelsSetting, listBrains } from "./brains";
 import { ApiError, type ServerDeps } from "./context";
 import { listAllSynthesizers, readConsent, synthesizerConsentSetting } from "./synthesizers";
 import { listOfferedTranscribers, listTranscribers } from "./transcribers";
 
-/** A peça simulada (sem chave, sem fornecedor) serve aos testes e à prova de primeira impressão, nunca a um agente de verdade. */
+/** The simulated component needs no key or provider and runs only in tests and first-use verification. Real agents cannot use it. */
 const SIMULATED = "simulated";
 
-/** Por que o pipeline está desligado nesta organização. */
+/** Reason the pipeline is disabled in this organization. */
 export type PipelineUnavailable = { reason: "no_live_transcriber" | "no_transcriber_key" };
 
 /**
- * O pipeline fica desligado enquanto a pasta não tiver transcrição de verdade, fora a simulada, que só
- * serve aos testes (fatia 5b-1), ou enquanto a organização não tiver a chave que uma delas usa (fatia 6:
- * a da OpenAI usa a do motor OpenAI Realtime). Ligado, a recusa de `engine` e a de
- * `pipeline_piece_test_only` continuam valendo.
+ * Keep the pipeline disabled until the directory contains a real transcription component beyond the
+ * test-only simulated one (slice 5b-1), and the organization has the key one uses (slice 6, with OpenAI
+ * using the OpenAI Realtime engine key). When enabled, refusals `engine` and `pipeline_piece_test_only`
+ * still apply.
  */
 export async function pipelineUnavailable(q: OrgQuery): Promise<PipelineUnavailable | null> {
   const live = await listOfferedTranscribers();
@@ -34,22 +35,20 @@ const refuse = (code: string, piece: PipelinePieceKind, id: string, message: str
 const leavesServer = (location: ProcessingLocation): boolean => location.kind !== "this-server";
 
 /**
- * Confere a escolha das peças do pipeline antes de gravar em `agents.pipeline` (desenho do pipeline,
- * fatia 5 e seção 9.1). Nula (o motor direto) e ausente não pedem nada. Cada recusa é 422 e diz qual
- * peça, no `detail` e na frase:
+ * Validate the pipeline selection before writing `agents.pipeline` (pipeline design, slice 5 and section
+ * 9.1). A null choice for a direct engine or an absent choice needs no validation. Each refusal returns 422
+ * and identifies the component in `detail` and the message.
  *
- * 1. a peça que não está na pasta (`pipeline_piece_unknown`);
- * 2. a peça simulada fora do ambiente de teste (`pipeline_piece_test_only`): só `deps.simulatedPieces`
- *    a aceita, e a instalação nunca o liga;
- * 3. o cérebro sem `chat` (`pipeline_brain_cannot_chat`);
- * 4. o modelo do cérebro, ou o da voz, sem preço conhecido (`pipeline_piece_unpriced`), pela mesma
- *    regra da abertura da ligação (`pricePipeline`, 3b-2);
- * 5. a peça que leva o dado de quem ligou para fora do servidor sem a confirmação gravada
- *    (`pipeline_piece_unconfirmed`, seção 9.1). A da voz é a da fatia 1b (`synthesizer.<id>.consent`);
- *    a da transcrição é a da fatia 6 (`transcriber.<id>.consent`).
+ * 1. The component is missing from the directory (`pipeline_piece_unknown`). 2. A simulated component is
+ * selected outside tests (`pipeline_piece_test_only`). Only `deps.simulatedPieces` accepts it, and the
+ * installation never enables that option. 3. The brain lacks `chat` (`pipeline_brain_cannot_chat`). 4. The
+ * brain or voice model has no known price (`pipeline_piece_unpriced`), using the same rule as call startup
+ * (`pricePipeline`, 3b-2). 5. The component sends caller data off-server without stored confirmation
+ * (`pipeline_piece_unconfirmed`, section 9.1). Voice uses confirmation from slice 1b
+ * (`synthesizer.<id>.consent`) and transcription uses slice 6 (`transcriber.<id>.consent`).
  *
- * A confirmação e a lista de preços ficam travadas até o fim da escrita: apagadas no meio, a escolha
- * não passa.
+ * Keep confirmation and prices locked until the write completes. Reject the selection if either was removed
+ * during the operation.
  */
 export async function requirePipeline(q: OrgQuery, deps: Pick<ServerDeps, "simulatedPieces">, choice: PipelineChoice | null | undefined): Promise<void> {
   if (choice === null || choice === undefined) return;

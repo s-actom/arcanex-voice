@@ -15,8 +15,8 @@ import { PATCH as choose, GET as read } from "./whatsapp-calls/route";
 import { POST as service } from "./whatsapp-calls/service/route";
 
 /**
- * As rotas do painel contra o processo de voz de verdade (a API interna e o canal do WaCalls), com
- * um WaCalls falso no lugar do serviço. O painel nunca fala com o WaCalls: é o processo de voz que fala.
+ * Panel routes against the real voice process, including internal API and the WaCalls channel. Use a fake
+ * WaCalls as the service. Only voice contacts WaCalls.
  */
 const panel = startPanel();
 const wacalls = await startFakeWacalls();
@@ -38,7 +38,7 @@ const voice = await startInternalApi({
     runAgentTest: unused,
     stopRecording: unused,
     agentTestState: unused,
-    // Indireto: um teste troca o canal por um sem token.
+    // Use indirection so one test can replace the channel with a tokenless one.
     whatsappCalls: { state: (input) => channel.state(input), connect: (input) => channel.connect(input), disconnect: (input) => channel.disconnect(input) },
   },
 });
@@ -52,7 +52,7 @@ beforeEach(() => {
   wacalls.state.down = false;
 });
 afterAll(async () => {
-  // O banco é um só para os testes de banco: o pedido do serviço não pode vazar para os outros arquivos.
+  // Database tests share a database, so do not leave service requests for other test files.
   await withSystem(panel.app, (q) => q.exec("update whatsapp_call_sessions set service_wanted = false"));
   channel.close();
   await voice.close();
@@ -69,8 +69,8 @@ const start = (cookie: string) => call(connect, { method: "POST", cookie, body: 
 const refusal = (result: { status: number; code: string | undefined }) => [result.status, result.code];
 const notices = async (org: string): Promise<string[]> =>
   (await withOrg(panel.app, org, (q) => q.many<{ body: string }>("select body from notifications where channel = 'panel' order by created_at, id"))).map((row) => row.body);
-// O banco é um só entre os arquivos de teste: o pedido do WAHA que outro arquivo deixou também sai,
-// para a resposta do agente ser conferida inteira.
+// Test files share one database. Clear any WAHA request left by another test file so the whole agent
+// response can be checked.
 const nobodyWants = () =>
   withSystem(panel.app, async (q) => {
     await q.exec("update whatsapp_call_sessions set service_wanted = false");
@@ -87,7 +87,7 @@ const bareOrg = async (label: string): Promise<{ org: string; owner: Person }> =
   await agentSays({ state: "absent" });
   return { org, owner };
 };
-/** Organização que pediu o serviço, com o agente já tendo subido o WaCalls. */
+/** An organization requested the service and the agent already started WaCalls. */
 const upOrg = async (label: string) => {
   const created = await bareOrg(label);
   await wantService(created.owner.cookie, true);
@@ -151,7 +151,7 @@ describe("the service exists only on the server of whoever asked for it", () => 
     await wantService(owner.cookie, true);
     const answer = (await agentSays()).data as { whatsapp: boolean; whatsappCalls: boolean };
     expect(answer.whatsappCalls).toBe(true);
-    // O pedido de ligação não liga o WAHA: cada serviço tem o seu campo.
+    // Requesting calling does not enable WAHA because each service has its own field.
     expect(await withSystem(panel.app, (q) => q.one<{ wanted: boolean }>("select exists (select 1 from whatsapp_sessions where service_wanted) as wanted"))).toEqual({ wanted: answer.whatsapp });
   });
 });
@@ -164,7 +164,7 @@ describe("pairing the number by QR code", () => {
     expect(connected.qr).toMatch(/^data:image\/svg\+xml;base64,/);
     expect(Buffer.from((connected.qr ?? "").split(",")[1] ?? "", "base64").toString()).toContain("<path d=\"M");
     expect(sessionOf(org).name).toBe(`deskvoice_${org}`);
-    // Token só no cabeçalho, nunca no endereço; e nunca a rota de re-parear.
+    // Send the token only in the header, never in the URL. Do not call the re-pairing route.
     for (const request of wacalls.requests) {
       expect(request.authorization).toBe(`Bearer ${WACALLS_TOKEN}`);
       expect(request.query).toBe("");
@@ -179,7 +179,7 @@ describe("pairing the number by QR code", () => {
     for (let i = 0; i < 3; i += 1) expect(await state(owner.cookie)).toMatchObject({ status: "connected", phone: "+5531988887777", connectedAt: NOW.toISOString(), qr: null });
     const connectedNotices = (await notices(org)).filter((body) => body.includes(" connected."));
     expect(connectedNotices).toEqual(["WhatsApp calling +5531988887777 connected. Choose an answering agent in Phone line. Until then, calls will keep ringing on your mobile phone."]);
-    // Conectado sem agente: ninguém atende, e a saúde diz isso.
+    // Connected without an agent means nobody answers, and Health reports it.
     expect(await healthLine(owner.cookie)).toMatchObject({ status: "warn", reason: "whatsapp_calls_no_agent" });
     expect(await withOrg(panel.app, org, (q) => q.one("select wacalls_session_id as id from whatsapp_call_sessions"))).toEqual({ id: sessionOf(org).id });
   });
@@ -192,12 +192,12 @@ describe("pairing the number by QR code", () => {
     const agentId = await insert(panel.app, org, "insert into agents (organization_id, name, engine) values ($1, 'Recepção', 'simulated') returning id", [org]);
     const chosen = await call(choose, { method: "PATCH", cookie: owner.cookie, body: { agentId } });
     expect(chosen.data).toMatchObject({ status: "connected", agentId });
-    // Pareado e com agente não prova que o WhatsApp entrega a ligação a este aparelho (#489).
+    // Pairing and choosing an agent do not prove that WhatsApp delivers calls to this device (#489).
     const unconfirmed = { status: "warn", reason: "whatsapp_calls_unconfirmed", params: { when: NOW.toISOString() } };
     expect(await healthLine(owner.cookie)).toMatchObject(unconfirmed);
     const addCall = (channel: string, startedAt: Date): Promise<string> =>
       insert(panel.app, org, "insert into calls (organization_id, direction, channel, status, started_at) values ($1, 'inbound', $2, 'completed', $3) returning id", [org, channel, startedAt]);
-    // Ligação pela linha telefônica, e ligação pelo WhatsApp de antes da conexão: nenhuma conta.
+    // Neither calls over the phone line nor WhatsApp calls from before connecting count.
     await addCall("phone", NOW);
     await addCall("whatsapp", new Date(NOW.getTime() - 60_000));
     expect(await healthLine(owner.cookie)).toMatchObject(unconfirmed);

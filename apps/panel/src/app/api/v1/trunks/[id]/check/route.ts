@@ -4,7 +4,7 @@ import { applyTrunks } from "../../store";
 
 type Step = { step: "apply" | "asterisk" | "trunk"; status: "ok" | "warn" | "fail" | "skipped"; detail: string };
 
-/** Testa a linha em etapas, para a tela dizer ONDE parou em vez de só "não funcionou". */
+/** Test the line in stages so the panel can report ONDE instead of only "não funcionou". */
 export const POST = handle(
   {
     configure: true,

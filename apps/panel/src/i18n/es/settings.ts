@@ -3,7 +3,7 @@ import type { SettingsDictionary } from "../en/settings";
 const settings: SettingsDictionary = {
   title: "Configuración",
   lead: "Claves y conexiones que usan los agentes. Lo que es secreto queda cifrado en tu servidor y no vuelve a aparecer en pantalla.",
-  /** La central de Configuración en `/settings` (parte 3 del diseño de la central de configuración). */
+  /** The Settings hub in `/settings` (part 3 of the settings hub design). */
   hub: {
     firstSteps: { title: "Primeros pasos", lead: "Lo que falta antes de la primera llamada. Esta tarjeta desaparece cuando los tres pasos estén hechos." },
     groups: { ai: "Inteligencia artificial", during: "Durante y después de la llamada", channels: "Canales" },
@@ -56,7 +56,7 @@ const settings: SettingsDictionary = {
   keyNeverTested: "Clave aún no probada.",
   keyTested: "Probada el {when}: {result}",
   keySavedNotTested: "Clave guardada. La prueba quedó para dentro de unos minutos: este motor alcanzó su límite de pruebas.",
-  /** Endpoint y modelo de la clasificación, para quien paga un proveedor compatible con OpenAI. */
+  /** Classification endpoint and model for operators paying for an OpenAI-compatible provider. */
   classifyBaseUrl: "Endpoint de la clasificación",
   classifyBaseUrlHint: "Proveedor compatible con OpenAI, por ejemplo https://api.deepseek.com/v1. Con endpoint, la clasificación usa su propia clave, abajo, y nunca la clave del motor. En blanco, la clasificación usa la dirección oficial y la clave del motor.",
   classifyKey: "Clave del endpoint",

@@ -36,34 +36,38 @@ import { z } from "zod";
 import type { Routine, RoutineDeps } from "../types";
 import { enqueueCallReports } from "./deliver_webhook";
 
-/** Mesmo nome que o painel usa: a chave do motor, cifrada. */
+/** The encrypted engine key, under the same name the dashboard uses. */
 const engineKeySetting = (engineId: string): string => `engine.${engineId}.api_key`;
 
-/** Uma ligação longa não precisa inteira: o desfecho mora no fim da conversa. */
+/** For a long call, the outcome usually appears near the end. Use that part of the transcript. */
 const TRANSCRIPT_LIMIT = 6000;
 
 /**
- * Os motivos do cérebro escolhido para ler a ligação (`calls.analysis_brain`). Cada um tem frase na
- * linha do tempo, nas três línguas, nos dois eventos (`outcome_not_classified` e `analysis_not_done`).
- * - `brain_unavailable`: o cérebro não foi descoberto, ou o modelo saiu da lista guardada dele.
- * - `brain_no_key`: o cérebro escolhido não tem chave. O `no_key` fala do motor de voz e mentiria aqui.
- * - `brain_unmeasured_without_ceiling`: modelo sem preço conhecido e agente sem teto de custo.
+ * Result codes for the brain selected to analyze a call (`calls.analysis_brain`). All three
+ * languages have timeline text in both `outcome_not_classified` and `analysis_not_done` .
+ * `brain_unavailable` means the brain was not discovered or its model left the saved catalog.
+ * `brain_no_key` means the selected brain has no key. `no_key` refers to the voice engine.
+ * `brain_unmeasured_without_ceiling` means the model has no known price and the agent has no
+ * spending ceiling.
  */
 type BrainRefusal = "brain_unavailable" | "brain_no_key" | "brain_unmeasured_without_ceiling";
 
-/** Por que a análise não foi pedida, ou não foi gravada. */
+/** Why analysis was skipped or its result was not stored. */
 type AnalysisNotDoneReason = "no_speech" | "no_key" | "engine_cannot_analyze" | "cost_ceiling" | typeof SPEND_CAP_REACHED | ClassifyFailure | ClassifyDestinationRefusal | BrainRefusal;
 
-/** Mesmos nomes que o painel usa (`apps/panel/src/server/settings.ts` e `brains.ts`). */
+/** Uses the same names as the dashboard (`apps/panel/src/server/settings.ts` and `brains.ts`). */
 const ANALYSIS_BRAIN_SETTING = "calls.analysis_brain";
 const brainKeySetting = (brainId: string): string => `brain.${brainId}.api_key`;
 const brainModelsSetting = (brainId: string): string => `brain.${brainId}.models`;
 
-/** A escolha gravada pelo painel. Fora da forma (banco editado à mão) é cérebro indisponível, nunca o motor. */
+/**
+ * The selection saved from the dashboard. Malformed data (such as a manual database edit) is
+ * treated as an unavailable brain without falling back to the engine.
+ */
 const analysisBrainChoice = z.object({ brain: z.string().min(1), model: z.string().min(1) });
 
-// A lista guardada do cérebro, lida de novo aqui: o preço que vale é o da lista **no momento da
-// leitura**. Só o que a rotina usa; o painel valida a forma inteira ao gravar.
+// Read the saved brain catalog again so the request uses the price at analysis time. This code
+// reads only the fields needed by the routine. The dashboard validates the whole catalog on save.
 const cents = z.number().finite().nonnegative();
 const storedBrainModels = z.object({
   models: z.array(
@@ -82,17 +86,17 @@ const storedBrainModels = z.object({
   ),
 });
 
-// O prazo do pedido só de desfecho; o completo, com a análise, tem o dele (`ANALYSIS_TIMEOUT_MS`).
+// The outcome-only request timeout. The full request with analysis uses `ANALYSIS_TIMEOUT_MS` .
 const OUTCOME_TIMEOUT_MS = 10_000;
-// A resposta da análise passa dos 16 KB que a guarda aceita por padrão para um conector.
+// An analysis response can exceed the network guard's default 16 KB limit for a connector.
 const CLASSIFY_MAX_BYTES = 1024 * 1024;
-// Status que a especificação proíbe de ter corpo num `Response`.
+// HTTP statuses for which the specification forbids a body on a `Response` .
 const NULL_BODY_STATUS = new Set([204, 205, 304]);
 
 /**
- * O `fetch` do endpoint configurado: o pedido passa pela guarda de rede dos conectores (`safeFetch`),
- * com o DNS resolvido e cada redirecionamento conferido. `refused` marca que foi a guarda que recusou,
- * para a linha do tempo dizer isso em vez de "o provedor não respondeu".
+ * `fetch` for the configured endpoint goes through the connectors' network guard (`safeFetch`),
+ * which resolves DNS and verifies every redirect. `refused` distinguishes a request rejected by the
+ * guard from a provider that did not respond, so the timeline shows the actual reason.
  */
 function guardedFetch(deps: RoutineDeps, timeoutMs: number): { fetch: typeof fetch; refused: () => boolean } {
   let refused = false;
@@ -112,29 +116,41 @@ function guardedFetch(deps: RoutineDeps, timeoutMs: number): { fetch: typeof fet
   return { fetch: guarded, refused: () => refused };
 }
 
-/** O cérebro escolhido para ler esta ligação, já conferido: descoberto, com o modelo na lista e com chave. */
+/** The brain selected to read this call, after checking discovery, model catalog, and key. */
 interface PorCerebro {
   brain: Brain;
   model: string;
-  /** De quem é a escolha: do agente (`agents.analysis_brain`) ou da organização (`calls.analysis_brain`). */
+  /**
+   * Who selected it, the agent (`agents.analysis_brain`) or the organization
+   * (`calls.analysis_brain`).
+   */
   choiceFrom: "agent" | "organization";
-  /** O preço da lista guardada no momento da leitura. Ausente é "não conhecido", nunca zero. */
+  /** Price in the saved catalog at analysis time. An absent price is unknown. */
   price?: BrainPrice;
 }
 
 interface Pendente {
   engineId: string;
-  /** Com `calls.analysis_brain` gravado, quem lê é o cérebro, e nunca o motor. */
+  /** With `calls.analysis_brain` saved, the brain handles analysis without using the engine. */
   cerebro?: PorCerebro;
-  /** A chave que vai no pedido, cifrada: a do endpoint configurado, ou a do motor sem endpoint. */
+  /**
+   * The encrypted key for the request, belonging to the configured endpoint or, without an
+   * endpoint, to the engine.
+   */
   stored: string;
-  /** Endpoint e modelo da classificação gravados pelo dono; vazio é o padrão do motor. */
+  /**
+   * The classification endpoint and model saved by the owner. An empty setting uses the engine
+   * defaults.
+   */
   target: ClassifyTarget;
-  /** O desfecho foi pedido pelo dono (`calls.outcome_enabled`) e ainda não está gravado. */
+  /**
+   * The owner enabled outcome classification (`calls.outcome_enabled`) and no outcome has been
+   * stored yet.
+   */
   outcome: boolean;
-  /** A análise foi pedida (`calls.analysis_enabled`), dá para pedir e ainda não está gravada. */
+  /** Analysis was requested (`calls.analysis_enabled`), can run, and has not been stored yet. */
   analysis: boolean;
-  /** As falas inteiras, para a checagem das citações da análise. */
+  /** Full transcript for checking the quotes returned with analysis. */
   turns: TranscriptTurn[];
   transcript: string;
   tools: string[];
@@ -143,7 +159,7 @@ interface Pendente {
 const notAnalyzed = (q: OrgQuery, callId: string, reason: AnalysisNotDoneReason, details: object, at: Date): Promise<void> =>
   recordEvent(q, callId, "analysis_not_done", { reason, ...details }, at);
 
-/** A leitura do texto JSON que o cérebro devolveu, a mesma de `readClassifyText` nos motores. */
+/** Reads the JSON text returned by the brain, as `readClassifyText` does for engines. */
 function readBrainText(text: string, analyze: boolean): { guess: OutcomeGuess; analysis?: AnalysisGuess } | null {
   let raw: unknown;
   try {
@@ -157,10 +173,10 @@ function readBrainText(text: string, analyze: boolean): { guess: OutcomeGuess; a
 }
 
 /**
- * O custo de uma leitura do cérebro. Medido só com preço conhecido **e** consumo declarado: um
- * resultado sem `usage`, ou com `usage` sem `inputTokens` (a DeepSeek sem preço, o Haiku 5.5 com
- * preço por faixa, a escrita em cache da Anthropic), é custo desconhecido, nunca zero. Um erro HTTP
- * que não é 200 não foi cobrado: o zero dele é medido.
+ * Cost of a brain request. Measure it only when price and usage are known. With no `usage` or with
+ * `usage` missing `inputTokens` , the cost is unknown. Examples are unpriced DeepSeek, tiered Haiku
+ * 5.5, and Anthropic cache writes. An HTTP error other than 200 did not incur a charge and has a
+ * measured zero cost.
  */
 function brainCost(result: { ok: boolean; status?: number | null; usage: Usage }, price: BrainPrice | undefined): { costMicrocents: number; costMeasured: boolean } {
   const charged = result.ok || result.status === 200 || result.status === null;
@@ -222,7 +238,8 @@ const classify: Routine = {
     const engines = await loadEngines();
 
     const pendente = await withOrg(deps.db, task.organizationId, async (q): Promise<Pendente | null> => {
-      // Desligadas de fábrica. A tarefa pode ter entrado na fila antes de alguém desligar: confere de novo.
+      // Both are off by default. Check again because the task may have been queued before a setting
+      // was turned off.
       const settings = await q.many<{ key: string; value: unknown }>("select key, value from settings where key = any($1)", [[OUTCOME_SETTING, ANALYSIS_SETTING]]);
       const outcomeOn = outcomeEnabledOf(settings.find((row) => row.key === OUTCOME_SETTING)?.value);
       const analysisOn = analysisEnabledOf(settings.find((row) => row.key === ANALYSIS_SETTING)?.value);
@@ -233,13 +250,13 @@ const classify: Routine = {
         [callId],
       );
       if (!call) throw new Error(`Call ${callId} not found in this organization`);
-      // Já lido: chamar o provedor de novo custaria dinheiro para escrever o mesmo.
+      // The call has already been read. Another provider request would charge for the same result.
       const outcome = outcomeOn && call.outcome === null;
       let analysis = analysisOn && !call.analyzed;
       if ((!outcome && !analysis) || call.agent_id === null) return null;
 
-      // `follows_org` vem do banco: o `null` do JSON gravado à mão chega aqui como `null` também, e é
-      // escolha fora da forma, não "segue a organização".
+      // `follows_org` comes from the database. A manually stored JSON `null` arrives as `null` and
+      // is a malformed selection. It does not mean inherit from the organization.
       const agent = await q.one<{ engine: string; cost_ceiling_cents: number; analysis_brain: unknown; follows_org: boolean }>(
         "select engine, cost_ceiling_cents, analysis_brain, analysis_brain is null as follows_org from agents where id = $1",
         [call.agent_id],
@@ -257,14 +274,14 @@ const classify: Routine = {
       );
       const falas = turns.map((turn) => `${turn.speaker === "user" ? "Cliente" : "Agente"}: ${turn.text}`);
       const toolNames = [...new Set(events.flatMap((event) => (event.kind === "tool_called" && event.name ? [event.name] : [])))];
-      // Sem fala nenhuma não há o que ler: melhor não gastar uma chamada para responder "unknown".
+      // Without any speech there is nothing to analyze. Skip the request that would return unknown.
       if (falas.length === 0) {
         if (analysis) await notAnalyzed(q, callId, "no_speech", { engine: agent.engine }, now);
         return null;
       }
 
-      // O teto do mês da organização, pelo mesmo caminho das portas da ligação (`spendCapReached`):
-      // no teto, nem o cérebro nem o motor recebem pedido, e a linha do tempo diz por quê.
+      // Apply the organization's monthly cap through `spendCapReached` , the same check as call
+      // entry. At the cap, skip both providers and record the reason in the timeline.
       const cap = await spendCapReached(q, now);
       if (cap.reached) {
         const details = { engine: agent.engine, capCents: cap.capCents };
@@ -273,17 +290,18 @@ const classify: Routine = {
         return null;
       }
 
-      // O cérebro escolhido passa na frente do motor e do `classify_target`, para o desfecho e para a
-      // análise (a mesma chamada paga). A escolha que vale é resolvida uma vez: a do agente
-      // (`agents.analysis_brain`), e, nula, a da organização (`calls.analysis_brain`). Sem fallback:
-      // cérebro que não dá para usar não lê a ligação, e a linha do tempo diz por quê. Cair na escolha
-      // da organização ou no motor pagaria um provedor que o dono deixou de escolher. O agente com
-      // `{ kind: "engine" }` lê pelo motor mesmo com cérebro na organização. Nada escolhido, tudo
-      // segue como antes, linha por linha.
+      // The selected brain takes priority over the engine and `classify_target` for both features,
+      // which share one paid request. Resolve it once using the agent setting
+      // (`agents.analysis_brain`) and then, if null, the organization setting
+      // (`calls.analysis_brain`). An unavailable brain leaves the call unread and records why.
+      // Falling back would charge a provider the owner did not select. An agent with
+      // `{ kind: "engine" }` uses the engine even if the organization selected a brain. Without a
+      // selection the existing engine behavior applies.
       let escolha: { choiceFrom: "agent" | "organization"; value: unknown } | null = null;
       if (!agent.follows_org) {
         const doAgente = agentAnalysisBrain.safeParse(agent.analysis_brain).data;
-        // Fora da forma (gravada à mão) é cérebro indisponível, nunca a organização nem o motor.
+        // A malformed selection from a manual edit is treated as an unavailable brain. There is no
+        // fallback to organization or engine.
         if (doAgente?.kind !== "engine") escolha = { choiceFrom: "agent", value: doAgente ?? null };
       } else {
         const daOrganizacao = await q.one<{ value: unknown }>("select value from settings where key = $1", [ANALYSIS_BRAIN_SETTING]);
@@ -304,7 +322,8 @@ const classify: Routine = {
         if (!brain || !choice || !listed) return refuse("brain_unavailable");
         const chave = await q.one<{ value: unknown }>("select value from settings where key = $1", [brainKeySetting(brain.id)]);
         if (typeof chave?.value !== "string") return refuse("brain_no_key");
-        // Sem preço, o gasto não é medido: só lê ligação de agente com teto (padrão A do pedido 1).
+        // An unknown price leaves spending unmeasured. Use the model only for agents with a ceiling
+        // (default A of request 1).
         if (listed.price === undefined && agent.cost_ceiling_cents <= 0) return refuse("brain_unmeasured_without_ceiling");
         return {
           engineId: agent.engine,
@@ -319,7 +338,8 @@ const classify: Routine = {
         };
       }
 
-      // O motor simulado não lê conversa e não declara análise: o desfecho segue como sempre.
+      // The simulated engine does not read call transcripts or offer analysis. Its outcome path
+      // remains available.
       const engine = engines.get(agent.engine);
       if (analysis && !(engine?.classifyOutcome && engine.analyzes)) {
         await notAnalyzed(q, callId, "engine_cannot_analyze", { engine: agent.engine }, now);
@@ -327,9 +347,9 @@ const classify: Routine = {
         if (!outcome) return null;
       }
 
-      // O destino da classificação, se o dono configurou um (só o motor que declara aceita). Com
-      // endpoint, a chave é a dele; sem, a do motor. O painel valida ao gravar; aqui é a segunda
-      // leitura, para o banco editado à mão não virar pedido para um endereço interno.
+      // The owner can configure a classification target only for an engine that declares support.
+      // Use the endpoint key if configured, or the engine key otherwise. The dashboard validates on
+      // save. Revalidate on read because a manual database edit could target an internal address.
       const alvo = engine?.classifyTarget
         ? await q.one<{ value: unknown }>("select value from settings where key = $1", [engineClassifyTargetSetting(agent.engine)])
         : null;
@@ -347,9 +367,9 @@ const classify: Routine = {
       }
       const target = destino.target;
 
-      // O mesmo teto da voz: zero é "sem teto". Chegou nele, não gasta mais nada nesta ligação.
-      // ponytail: confere o que já foi gasto, não o que a leitura vai custar; ela pode passar do
-      // teto pelo próprio valor (centavos). Estimar antes pede um limite de tokens de saída.
+      // Uses the same ceiling as voice. Zero means no ceiling. Once the call reaches the ceiling,
+      // stop spending on it. shortcut: checks only spend already incurred, so the request can
+      // overshoot by its own cost in cents. To estimate beforehand, cap output tokens.
       if (agent.cost_ceiling_cents > 0 && call.cost_cents >= agent.cost_ceiling_cents) {
         const ceiling = { engine: agent.engine, costCents: call.cost_cents, ceilingCents: agent.cost_ceiling_cents };
         if (outcome) await recordEvent(q, callId, "outcome_not_classified", { reason: "cost_ceiling", ...ceiling }, now);
@@ -359,14 +379,14 @@ const classify: Routine = {
 
       return {
         engineId: agent.engine,
-        // Decifrar fora daqui mantém o texto cifrado o tempo todo no banco; o claro vive só na memória.
+        // Decrypt outside the database so plaintext exists only in process memory.
         stored: chave.value,
         target,
         outcome,
         analysis,
         turns,
-        // O pedido completo leva a conversa inteira, e o motor corta acima do limite dele. O só de
-        // desfecho leva o fim, como sempre.
+        // The full request includes the transcript and the engine applies its own length limit. An
+        // outcome-only request includes the end as before.
         transcript: analysis ? falas.join("\n") : falas.join("\n").slice(-TRANSCRIPT_LIMIT),
         tools: toolNames,
       };
@@ -375,12 +395,13 @@ const classify: Routine = {
 
     let result: ClassifyResult;
     let guarded: ReturnType<typeof guardedFetch> | undefined;
-    // Só no caminho do cérebro: o que vai a mais no extrato e nos eventos.
+    // Extra ledger and event fields for the brain path only.
     let porCerebro: { brain: string; costMeasured: boolean; choiceFrom: "agent" | "organization" } | undefined;
     if (pendente.cerebro) {
       const { brain, model, price, choiceFrom } = pendente.cerebro;
       const input = { transcript: pendente.transcript, tools: pendente.tools };
-      // O mesmo pedido e os mesmos esquemas do motor; o cérebro só troca o transporte.
+      // The request and schemas are the same as for the engine. The brain provides only the
+      // transport.
       const answer = await brain.completeJson(
         decryptSecret(pendente.stored, deps.secretKey),
         {
@@ -406,7 +427,8 @@ const classify: Routine = {
       const engine = engines.get(pendente.engineId);
       if (!engine?.classifyOutcome) return;
 
-      // Endpoint configurado vai pela guarda de rede; o endereço oficial do motor, como antes.
+      // Send configured endpoint requests through the network guard and keep the standard route for
+      // the engine's official endpoint.
       guarded = pendente.target.baseUrl !== undefined ? guardedFetch(deps, pendente.analysis ? ANALYSIS_TIMEOUT_MS : OUTCOME_TIMEOUT_MS) : undefined;
       result = await engine.classifyOutcome(
         decryptSecret(pendente.stored, deps.secretKey),
@@ -418,18 +440,18 @@ const classify: Routine = {
     const now = deps.clock.now();
     await withOrg(deps.db, task.organizationId, async (q) => {
       const { usage, costMicrocents } = result;
-      // O centavo desta leitura é o arredondamento do micro-centavo, a mesma conta que a linha do
-      // extrato leva: 0,034 centavo fica 0, e 8,1 ficam 8. O exato vive no extrato, não aqui.
+      // The ledger rounds this read's microcent amount for the whole-cent field. 0,034 cents
+      // displays as 0 and 8,1 as 8. The ledger retains the exact amount.
       const costCents = Math.round(costMicrocents / MICROCENTS_PER_CENT);
       const inputTokens = (usage.inputTokens ?? 0) + (usage.textInputTokens ?? 0) + (usage.cachedInputTokens ?? 0);
       const outputTokens = (usage.outputTokens ?? 0) + (usage.textOutputTokens ?? 0);
-      // O que o provedor cobrou entra no extrato e no custo da chamada, como o consumo da voz. Uma vez:
-      // o desfecho e a análise vieram na mesma resposta. O extrato guarda o micro-centavo, que é a
-      // unidade em que uma leitura de 0,03 centavo existe; o `cost_cents` da linha é essa medida
-      // arredondada, e o da chamada é o extrato somado e arredondado **uma vez só** — cobrar um
-      // centavo por leitura daria trinta vezes o valor de tabela.
-      // No cérebro, a linha leva o modelo cobrado e se o custo foi medido. Custo desconhecido entra
-      // mesmo sem token declarado: é a linha que diz "não medido", em vez de um zero que parece grátis.
+      // Record the charge in the ledger and call cost as for voice. Charge once because the outcome
+      // and analysis share the response. The ledger stores microcents, which can represent an
+      // analysis costing 0,03 cents. Its `cost_cents` value is rounded for display. Sum the ledger
+      // and round just once for the call total, since charging one cent per read could be thirty
+      // times the list price. For a brain, record the model billed and whether the cost was
+      // measured. Write an unmeasured ledger entry even without token usage so it does not display
+      // as free.
       if (porCerebro && (inputTokens > 0 || outputTokens > 0 || costMicrocents > 0 || !porCerebro.costMeasured)) {
         await q.exec(
           "insert into usage_ledger (organization_id, call_id, engine, model, cost_measured, input_tokens, output_tokens, cost_cents, cost_microcents, at) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
@@ -450,10 +472,10 @@ const classify: Routine = {
         );
       }
 
-      // Sem a chave e sem o corpo do provedor: o motivo no vocabulário fechado e o status bastam.
-      // Dois eventos quando as duas funções estão ligadas: cada um diz o que não aconteceu.
+      // Include only the known reason code and status, without the provider key or body. When both
+      // features are on, each gets its own event explaining what did not run.
       const failed = async (reason: ClassifyFailure | ClassifyDestinationRefusal, status: number | null): Promise<void> => {
-        // `endpoint` diz à tela que a chave do pedido era a do endpoint configurado, não a do motor.
+        // `endpoint` tells the dashboard that the failed request used the configured endpoint key.
         const details = porCerebro
           ? { brain: porCerebro.brain, model: result.model, status, costCents, costMeasured: porCerebro.costMeasured, choiceFrom: porCerebro.choiceFrom }
           : { engine: pendente.engineId, model: result.model, status, costCents, ...(pendente.target.baseUrl !== undefined && { endpoint: true }) };
@@ -462,9 +484,9 @@ const classify: Routine = {
       };
       if (!result.ok) return failed(guarded?.refused() ? "endpoint_refused" : result.failure, result.status);
 
-      // A análise passa pela checagem contra as falas e pelo schema de gravação antes de qualquer
-      // escrita: fora da forma, ela quebraria o expurgo da organização inteira. Como veio na mesma
-      // resposta do desfecho, nada é gravado.
+      // Check the analysis against the speech and the storage schema before writing anything. A
+      // malformed analysis could break retention purges for the organization. Because it shares the
+      // outcome response, store neither result.
       let analysis = null;
       if (pendente.analysis) {
         if (!result.analysis) return failed("unexpected_response", 200);
@@ -474,17 +496,18 @@ const classify: Routine = {
       }
 
       const decidido = settleOutcome(result.guess);
-      // Se o titular pediu o apagamento enquanto o provedor respondia, o desfecho (que não é fala)
-      // fica e a citação não. O `update` trava a linha e relê `erased_at` depois de o apagamento confirmar.
+      // If the data subject requested erasure while the provider was responding, keep the outcome
+      // and discard the quote. The `update` locks the row and reads `erased_at` again after the
+      // erasure commits.
       await q.exec(
         "update calls set outcome = $2, outcome_confidence = $3, outcome_evidence = case when erased_at is null then $4 end, outcome_classified_at = $5 where id = $1 and outcome is null",
         [callId, decidido.outcome, decidido.confidence, decidido.evidence, now],
       );
       if (!analysis) return;
 
-      // A nota sai só da régua, nunca de um número do modelo. Numa chamada apagada a pedido do
-      // titular, a nota (soma dos status, que não é fala) fica e o texto não: a forma expurgada não
-      // teria de onde sair depois. Mesmo `update`, mesma releitura de `erased_at` do desfecho.
+      // Compute the score from the rubric. For a call erased at the data subject's request, keep
+      // the score (the sum of statuses) and drop the transcript text. There would be no source for
+      // a later purged version. Use the same `update` and reread of `erased_at` as for the outcome.
       const score = scoreOf(analysis.criteria);
       const written = await q.exec(
         "update calls set analysis = case when erased_at is null then $2::jsonb end, analysis_score = $3, analyzed_at = $4 where id = $1 and analysis is null and analyzed_at is null",
@@ -510,8 +533,8 @@ const classify: Routine = {
 };
 
 /**
- * O relatório da ligação sai depois da leitura, qualquer que tenha sido o fim dela (lida, não lida,
- * recusada pelo teto): é o fim do trabalho sobre a ligação. Sem webhook que peça, nada entra na fila.
+ * The report is sent after the analysis stage, whether it ran, was skipped, or hit the cap. This
+ * ends work on the call. Queue it only when a webhook requests it.
  */
 const routine: Routine = {
   kind: classify.kind,

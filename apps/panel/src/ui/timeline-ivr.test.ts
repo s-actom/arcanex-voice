@@ -8,7 +8,7 @@ import ptBR from "../i18n/pt-BR/timeline";
 import type { CallEvent } from "./types";
 import { Timeline } from "./timeline";
 
-/** A linha do tempo de uma chamada atendida pelo menu por teclas (URA, #223). */
+/** Timeline of a call answered by the keypad menu (URA, #223). */
 const at = "2026-11-18T12:00:00.000Z";
 const event = (id: string, kind: string, payload: Record<string, unknown>): CallEvent => ({ id, kind, at, payload }) as CallEvent;
 
@@ -27,7 +27,7 @@ describe("linha do tempo do menu por teclas", () => {
     event("6", "call_ended", { status: "transferred", reason: "transferred" }),
   ];
 
-  it("diz a opção escolhida, o tempo e as tentativas sem escolha, sem nenhum evento desconhecido", () => {
+  it("Shows the selected option, elapsed time, and attempts with no selection, without any unknown event", () => {
     const html = render(call);
     expect(html).toContain("Escolheu a opção 2, Financeiro (4 s)");
     expect(html).toContain(ptBR.events.ivr_option_action.transfer);
@@ -37,7 +37,7 @@ describe("linha do tempo do menu por teclas", () => {
     expect(html).not.toContain(ptBR.events.unknown);
   });
 
-  it("o motivo `ivr` da transferência vira frase nos três idiomas, e nunca aparece como código", () => {
+  it("Shows localized text for transfer reason `ivr` in all three languages and hides the code", () => {
     for (const [locale, dictionary] of [["pt-BR", ptBR], ["en", en], ["es", es]] as const) {
       const text = visible(render(call, locale));
       expect(text).toContain(dictionary.events.transfer_reason_ivr);
@@ -46,7 +46,7 @@ describe("linha do tempo do menu por teclas", () => {
     }
   });
 
-  it("a falha que deixa aviso no painel aponta para ele; a que não deixa, não", () => {
+  it("Links a failure to its panel notification only when one exists", () => {
     for (const reason of ["prompt_unreadable", "no_person_exit"]) {
       const html = render([event("1", "ivr_failed", { reason })]);
       expect(html).toContain(ptBR.events.ivr_failed_reasons[reason as "prompt_unreadable" | "no_person_exit"]);
@@ -55,13 +55,13 @@ describe("linha do tempo do menu por teclas", () => {
     const disabled = render([event("1", "ivr_failed", { reason: "agent_disabled" })]);
     expect(disabled).toContain(ptBR.events.ivr_failed_reasons.agent_disabled);
     expect(disabled).not.toContain(ptBR.events.ivr_failed_notice);
-    // O motivo de fim `ivr_failed` não promete um aviso que pode não existir.
+    // End reason `ivr_failed` does not promise a notice that might be absent.
     expect(ptBR.reasons.ivr_failed).not.toMatch(/aviso/);
     expect(en.reasons.ivr_failed).not.toMatch(/notice/);
     expect(es.reasons.ivr_failed).not.toMatch(/aviso/);
   });
 
-  it("o erro inesperado tem frase nos três idiomas e não aponta para um aviso no painel", () => {
+  it("An unexpected error has copy in all three languages and does not link to a panel notification", () => {
     for (const [locale, dictionary] of [["pt-BR", ptBR], ["en", en], ["es", es]] as const) {
       const html = visible(render([event("1", "ivr_failed", { reason: "unexpected" })], locale)).replaceAll("&#x27;", "'");
       expect(dictionary.events.ivr_failed_reasons.unexpected, locale).toBeTruthy();
@@ -71,7 +71,7 @@ describe("linha do tempo do menu por teclas", () => {
     }
   });
 
-  it("o fim pelo menu tem frase para cada motivo", () => {
+  it("Each reason for ending at the menu has its own copy", () => {
     const html = render([
       event("1", "ivr_ended", { reason: "no_choice", then: "person" }),
       event("2", "ivr_ended", { reason: "no_choice", then: "hangup" }),
@@ -83,8 +83,8 @@ describe("linha do tempo do menu por teclas", () => {
   });
 });
 
-describe("as falhas da passagem e da transferência (DESA-187)", () => {
-  it("`handoff_failed` e `transfer_failed` têm frase nos três idiomas, sem apontar para um aviso", () => {
+describe("Handoff and transfer failures (DESA-187)", () => {
+  it("`handoff_failed` and `transfer_failed` have copy in all three languages and no notification links", () => {
     for (const [locale, dictionary] of [["pt-BR", ptBR], ["en", en], ["es", es]] as const) {
       for (const reason of ["handoff_failed", "transfer_failed"] as const) {
         const html = visible(render([event("1", "ivr_failed", { reason })], locale)).replaceAll("&#x27;", "'");
@@ -94,12 +94,12 @@ describe("as falhas da passagem e da transferência (DESA-187)", () => {
         expect(html).not.toContain(dictionary.events.ivr_failed_notice);
       }
     }
-    // A falha do banco não se confunde com o agente desligado.
+    // Distinguish a database failure from an agent that is not running.
     expect(ptBR.events.ivr_failed_reasons.handoff_failed).not.toBe(ptBR.events.ivr_failed_reasons.agent_disabled);
     expect(ptBR.events.ivr_failed_reasons.handoff_failed).not.toMatch(/desligado\. /);
   });
 
-  it("os três dicionários têm as mesmas chaves em `ivr_failed_reasons`", () => {
+  it("All three dictionaries have the same keys in `ivr_failed_reasons`", () => {
     const keys = (dictionary: typeof ptBR): string[] => Object.keys(dictionary.events.ivr_failed_reasons).sort();
     expect(keys(en)).toEqual(keys(ptBR));
     expect(keys(es)).toEqual(keys(ptBR));

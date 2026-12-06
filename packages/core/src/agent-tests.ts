@@ -1,35 +1,35 @@
-// Os testes do agente (item 7 da pesquisa Vapi, seção 5.2 de
-// docs/specs/2026-11-21-testes-do-agente.md): o formato do teste, o juiz de cada turno e o retrato
-// da configuração. Funções puras: nada aqui fala com banco, motor ou ferramenta.
+// Agent tests (item 7 of the Vapi research, section 5.2 of
+// docs/specs/2026-11-21-testes-do-agente.md). Defines the test format, the per-turn judge, and the
+// configuration snapshot. These pure functions do not call the database, engine, or tools.
 import { createHash } from "node:crypto";
 import { z } from "zod";
 
-/** Como um argumento da ferramenta é conferido. Só os campos citados no teste são conferidos. */
+/** How to check a tool argument. Only fields named in the test are checked. */
 export type ArgMatcher = { equals: string | number | boolean | null } | { contains: string } | { present: true };
 
 export interface ToolExpectation {
   /** Nome da ferramenta, como em `agents.tools`. */
   tool: string;
-  /** Só os campos citados são conferidos; os outros ficam livres. */
+  /** Check specified fields only. Other fields can have any value. */
   args?: Record<string, ArgMatcher>;
-  /** O que o teste devolve ao modelo no lugar da ferramenta. Nenhuma ferramenta roda num teste. */
+  /** What the test returns to the model in place of a tool result. Tests never run the tool. */
   result: unknown;
 }
 
 export interface TurnExpectation {
-  /** Todas têm de acontecer neste turno, em qualquer ordem. */
+  /** Each expected tool call must occur in this turn, in any order. */
   tools?: ToolExpectation[];
-  /** Padrão `true`: chamar outra ferramenta reprova. */
+  /** Defaults to `true`: calling another tool fails the test. */
   onlyThese?: boolean;
-  /** Ferramentas que não podem ser chamadas. */
+  /** Tools that must not be called. */
   forbid?: string[];
-  /** Trechos que a fala do agente precisa ter. */
+  /** Excerpts the agent's speech must contain. */
   says?: string[];
-  /** Trechos que a fala do agente não pode ter. */
+  /** Excerpts the agent's speech must omit. */
   saysNot?: string[];
 }
 
-/** Um turno: o que quem liga diz (`user`, de 1 a 1 000 caracteres) e o que se espera do agente. */
+/** A turn: what the caller says (`user`, 1 to 1 000 characters) and the expected agent behavior. */
 export interface AgentTestTurn {
   user: string;
   expect?: TurnExpectation;
@@ -49,7 +49,8 @@ const argMatcher = z.union([
 const toolExpectation = z.strictObject({
   tool: text,
   args: z.record(z.string(), argMatcher).optional(),
-  // Obrigatório: sem resposta escrita, o modelo receberia a recusa de ferramenta sem resposta.
+  // Required. Without a scripted response the model would receive a refusal for the tool with no
+  // response.
   result: z.custom<unknown>((value) => value !== undefined, { message: "result is required" }),
 });
 const turnExpectation = z.strictObject({
@@ -60,26 +61,29 @@ const turnExpectation = z.strictObject({
   saysNot: z.array(text).optional(),
 });
 const agentTestTurn = z.strictObject({
-  // A fala em branco também é vazia: o motor receberia nada.
+  // Whitespace-only speech counts as empty because the engine would receive nothing.
   user: z.string().max(AGENT_TEST_MAX_USER_CHARACTERS).refine((value) => value.trim().length > 0, { message: "user must not be empty" }),
   expect: turnExpectation.optional(),
 });
 
-/** O teste como o banco guarda (`agent_tests.turns`). O banco não interpreta: quem grava e quem lê passam por aqui. */
+/**
+ * Stored test format (`agent_tests.turns`). The database does not interpret it. Both readers and
+ * writers use this schema.
+ */
 export const agentTestTurns: z.ZodType<AgentTestTurns> = z.array(agentTestTurn).min(1).max(AGENT_TEST_MAX_TURNS);
 
 /** O que aconteceu num turno: as ferramentas que o modelo pediu (com os argumentos como vieram) e a fala dele. */
 export interface HappenedTurn {
-  /** `args` como o motor entregou: objeto, ou o texto JSON que o provedor mandou. */
+  /** `args` as delivered by the engine: an object or JSON text sent by the provider. */
   tools: { name: string; args: unknown }[];
   says: string;
 }
 
-/** O vocabulário fechado das reprovações. */
+/** The closed vocabulary for test failures. */
 export const TURN_FAILURE_REASONS = ["tool_missing", "tool_unexpected", "tool_forbidden", "args_mismatch", "args_invalid_json", "text_missing", "text_forbidden"] as const;
 export type TurnFailureReason = (typeof TURN_FAILURE_REASONS)[number];
 
-/** Uma reprovação, com o esperado e o que veio, para a tela mostrar lado a lado. */
+/** A failure with expected and actual values for the panel to show side by side. */
 export interface TurnFailure {
   reason: TurnFailureReason;
   detail: { expected: unknown; got: unknown };
@@ -90,7 +94,7 @@ export interface TurnVerdict {
   failures: TurnFailure[];
 }
 
-/** Ignora maiúsculas e acentos: `NFD` e sem as marcas. */
+/** Ignores case and accents by using `NFD` and removing combining marks. */
 const folded = (value: string): string => value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 
 type ParsedArgs = { ok: true; value: Record<string, unknown> } | { ok: false; raw: string };
@@ -104,7 +108,7 @@ function parseArgs(args: unknown): ParsedArgs {
       return { ok: false, raw: args };
     }
   }
-  // Argumentos que não são objeto (ou nenhum) não têm campo: todo campo citado falta.
+  // Missing and non-object arguments have no fields, so each specified field is missing.
   return { ok: true, value: value !== null && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {} };
 }
 
@@ -119,12 +123,10 @@ function argsMatch(expected: Record<string, ArgMatcher> | undefined, got: Record
 }
 
 /**
- * Confere um turno. Sem expectativa, vale a vazia: nenhuma ferramenta pode ser chamada (o executor
- * não tem resposta escrita para dar), e a fala é livre.
- *
- * Cada ferramenta esperada casa com uma chamada de mesmo nome; com várias de mesmo nome, vale a
- * primeira cujos argumentos batem. A chamada de nome esperado que não bate é a que reprova o
- * argumento, e não conta de novo como inesperada.
+ * Checks a turn. With no expectation, the default allows any speech and no tool calls because the
+ * runner has no scripted response to return. Each expected tool matches a call of the same name.
+ * When several calls share that name, take the first with matching arguments. A call with the
+ * expected name and wrong arguments fails the argument check and is not also counted as unexpected.
  */
 export function judgeTurn(expect: TurnExpectation | undefined, happened: HappenedTurn): TurnVerdict {
   const failures: TurnFailure[] = [];
@@ -167,14 +169,14 @@ export function judgeTurn(expect: TurnExpectation | undefined, happened: Happene
   return { passed: failures.length === 0, failures };
 }
 
-/** A ferramenta como o motor a recebe (o `ToolSpec` de `@deskvoice/voice-engine`). */
+/** The tool as received by the engine (`ToolSpec` from `@deskvoice/voice-engine`). */
 export interface ConfigHashTool {
   name: string;
   description: string;
   parameters: Record<string, unknown>;
 }
 
-/** JSON com as chaves em ordem: o mesmo objeto dá sempre o mesmo texto. A ordem das listas fica. */
+/** JSON with keys sorted so the same object always produces the same text. Preserve array order. */
 function canonical(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
   if (value !== null && typeof value === "object") {
@@ -187,9 +189,9 @@ function canonical(value: unknown): string {
 }
 
 /**
- * O retrato do que o modelo recebe: as instruções já compostas, as ferramentas oferecidas (na ordem
- * em que são oferecidas), o motor, o modelo e o idioma. sha256 em hexadecimal. Se o da última rodada
- * é diferente do de agora, a configuração mudou desde então.
+ * Snapshot of model inputs: the assembled instructions, tools in the order offered, engine, model,
+ * and language. Hashes it as hexadecimal sha256. A different hash from the previous run means the
+ * configuration changed.
  */
 export function configHash(input: { instructions: string; tools: readonly ConfigHashTool[]; engine: string; model: string | null; language: string }): string {
   const picked = {

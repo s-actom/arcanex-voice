@@ -6,7 +6,7 @@ import { manualTime } from "./testing/helpers";
 const speech = Buffer.alloc(16_000);
 
 describe("transporte simulado: o contrato de transport.ts", () => {
-  it("hangup espera a fala pendente tocar, na cadência de 20 ms por quadro, antes de soltar", async () => {
+  it("hangup plays pending speech at 20 ms per frame before disconnecting", async () => {
     const time = manualTime();
     const transport = createSimulatedTransport({ schedule: time.schedule });
     transport.onAudio(() => undefined);
@@ -23,7 +23,7 @@ describe("transporte simulado: o contrato de transport.ts", () => {
     expect(transport.ended).toBe(true);
   });
 
-  it("quem ligou escuta enquanto a fala toca e só depois manda áudio, como quem ouve antes de responder", () => {
+  it("the simulated caller listens during playback and sends audio only after the agent finishes", () => {
     const time = manualTime();
     const transport = createSimulatedTransport({ schedule: time.schedule });
     let heard = 0;
@@ -37,7 +37,7 @@ describe("transporte simulado: o contrato de transport.ts", () => {
     expect(heard).toBe(10);
   });
 
-  it("transfer também espera; clear descarta a fila, e close solta na hora", async () => {
+  it("transfer also waits for playback, clear drops queued audio, and close disconnects immediately", async () => {
     const time = manualTime();
     const transport = createSimulatedTransport({ schedule: time.schedule });
     transport.onAudio(() => undefined);

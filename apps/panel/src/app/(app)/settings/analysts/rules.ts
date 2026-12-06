@@ -1,7 +1,7 @@
 import type { ProcessingLocation } from "@deskvoice/voice-engine/types";
 import type { Analyst } from "../../../../ui/types";
 
-/** Um modelo de decisão como a tela do filtro o lista (`/speech-filter`): da chave, só se existe. */
+/** A decision model listed by the filter page (`/speech-filter`), showing only whether its key exists. */
 export interface DecisionModelView {
   id: string;
   label: string;
@@ -11,25 +11,24 @@ export interface DecisionModelView {
   key: { configured: boolean };
 }
 
-/** Pronto para o analista: não pede chave, ou tem a chave salva. Sem chave, nada vai ao fornecedor. */
+/** An analyst is ready when it needs no key or has one saved. Without a required key, it sends nothing to the provider. */
 export const isReady = (model: DecisionModelView): boolean => model.keyless || model.key.configured;
 
 /**
- * Os modelos que a tela oferece ao analista: os instalados e com chave (desenho R6, fatia 4). O modelo
- * já gravado no analista em edição continua na lista, mesmo sem chave, para a escolha não sumir em
- * silêncio; a tela diz por que ele não lê nada.
+ * Offer installed analyst models with keys (design R6, slice 4). Keep the analyst's saved model visible even
+ * if its key is missing so the panel can explain why it analyzes nothing.
  */
 export function offeredModels(models: readonly DecisionModelView[], current: string | null): DecisionModelView[] {
   return models.filter((model) => isReady(model) || model.id === current);
 }
 
-/** O texto da ligação sai deste servidor com este modelo. */
+/** This model sends call text outside the server. */
 export const leavesServer = (model: DecisionModelView): boolean => model.processingLocation.kind !== "this-server";
 
 /**
- * A tela pede a confirmação nomeando o fornecedor (seção 2.1) quando o modelo processa fora e não há
- * confirmação vigente para ele: analista novo, modelo trocado, ou nunca confirmado. É a mesma regra da
- * rota (`consentFor`): a tela pergunta antes, e a rota recusa se faltar.
+ * Ask for confirmation naming the provider (section 2.1) when an external model has no current confirmation,
+ * whether new, changed, or never confirmed. The panel asks before saving and the route enforces the same
+ * rule (`consentFor`).
  */
 export function needsConfirmation(model: DecisionModelView, editing: Pick<Analyst, "decisionModel" | "providerConfirmedAt"> | null): boolean {
   if (!leavesServer(model)) return false;
@@ -37,8 +36,8 @@ export function needsConfirmation(model: DecisionModelView, editing: Pick<Analys
 }
 
 /**
- * Os motores que entregam a orientação ao agente (`VoiceSession.guide`, desenho R6, seção 3.3). O
- * Gemini Live não entrega na v1; um motor novo entra aqui quando implementar `guide`. Fora da lista, o
- * agente mostra que o analista mede, mas não orienta.
+ * Engines that deliver guidance to the agent (`VoiceSession.guide`, design R6, section 3.3). Gemini Live
+ * does not deliver it in v1. Add an engine when it implements `guide`. For unlisted engines, the panel
+ * explains that the analyst measures but sends no guidance.
  */
 export const GUIDED_ENGINES: readonly string[] = ["openai-realtime", "simulated"];

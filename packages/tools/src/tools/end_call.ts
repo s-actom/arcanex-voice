@@ -16,7 +16,8 @@ export default defineTool({
   }),
   async run(input, ctx) {
     await ctx.telephony.hangup(input.farewell);
-    // Com despedida, o modelo a fala ao receber este resultado, e a ligação cai em seguida.
+    // If a farewell is set, the model speaks it on receiving this result and the call ends
+    // afterward.
     if (input.farewell) return { ok: true, message: `The call will now end. Say this exact goodbye once, without adding anything: "${input.farewell}"` };
     return { ok: true, message: "The call has ended. Say nothing else." };
   },

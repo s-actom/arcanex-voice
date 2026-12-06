@@ -1,18 +1,11 @@
 /**
- * Servidor do protocolo AudioSocket do Asterisk (TCP puro).
- *
- * O protocolo e as lições abaixo foram portados do módulo de voz do DeskcommCRM
- * (workers/voice-agent/audioSocketBridge.ts; MIT, mesmo autor; ver CREDITS.md):
- *
- * - Quadro: `[tipo:1][tamanho:2 big-endian][dados]`. O Asterisk conecta em nós (`AudioSocket()` no
- *   dialplan) e o primeiro quadro é o UUID, que identifica a chamada.
- * - A cadência de saída é nossa. O protocolo é só bytes, sem carimbo de tempo: o motor de voz gera
- *   mais rápido que o tempo real, e escrever tudo de uma vez faz o Asterisk tocar acelerado e
- *   picado. Sai um quadro de 320 bytes a cada 20 ms.
- * - `setNoDelay`: sem isso o algoritmo de Nagle junta os quadros pequenos e o áudio sai picado
- *   mesmo com a cadência certa.
- * - Áudio que chega antes de haver quem ouça é guardado, não descartado: quem fala assim que a
- *   ligação atende não perde a primeira frase.
+ * Asterisk AudioSocket server over TCP. Protocol and pacing notes come from DeskcommCRM's
+ * workers/voice-agent/audioSocketBridge.ts (MIT, same author, see CREDITS.md). A frame is
+ * `[tipo:1][tamanho:2 big-endian][dados]` (type, size, payload). Asterisk connects through dialplan
+ * `AudioSocket()` and sends the call UUID as the first frame. The protocol has no timestamps, so
+ * pace output at one 320-byte frame every 20 ms. Sending all generated audio at once makes it sound
+ * fast and choppy. Use `setNoDelay` so Nagle does not bunch small frames. Buffer early incoming
+ * audio so a caller speaking as soon as the call answers keeps the first phrase.
  */
 import { createServer, type Socket } from "node:net";
 import { silentLogger, type Logger } from "./log";
@@ -21,43 +14,45 @@ import { FRAME_BYTES, FRAME_MS, realSchedule, type Schedule } from "./transport"
 const FRAME = { HANGUP: 0x00, UUID: 0x01, DTMF: 0x03, AUDIO: 0x10, ERROR: 0xff } as const;
 const HEADER_BYTES = 3;
 const UUID_BYTES = 16;
-// O Asterisk manda 320 bytes por quadro de áudio. Tamanho muito acima disso é fluxo corrompido ou
-// alguém que não é o Asterisk: a conexão fecha em vez de acumular memória.
+// Asterisk sends 320 bytes in an audio frame. Close on much larger frames instead of accumulating
+// memory for a corrupt or unexpected stream.
 const MAX_PAYLOAD_BYTES = 4096;
-// Depois de um engasgo do processo, no máximo este número de quadros sai de uma vez; o resto do
-// atraso é perdoado, porque rajada longa toca acelerada.
+// After a process stall, send at most this many frames at once and discard excess pacing debt to
+// prevent a long burst playing too fast.
 const MAX_BURST_FRAMES = 3;
-// Teto do áudio guardado à espera de quem ouça: 5 s.
+// Buffer up to 5 s of audio until a listener attaches.
 const MAX_HELD_FRAMES = 250;
 const HANDSHAKE_TIMEOUT_MS = 5000;
 const PCM16_BYTES_PER_MS = FRAME_BYTES / FRAME_MS;
 
-/** `hangup`: o Asterisk avisou o fim. `closed`: a conexão caiu sem aviso. `local`: fechamos nós. */
+/**
+ * `hangup` means Asterisk signalled end. `closed` means the connection dropped without a hang-up
+ * frame. `local` means we closed it.
+ */
 export type AudioSocketCloseReason = "hangup" | "closed" | "protocol_error" | "local";
 
 export interface AudioSocketConnection {
-  /** UUID do primeiro quadro, no formato 8-4-4-4-12. É o id da chamada. */
+  /** UUID from the first frame in 8-4-4-4-12 form. Identifies the call. */
   readonly id: string;
   onAudio(handler: (pcm16_8k: Buffer) => void): void;
   onDtmf(handler: (digit: string) => void): void;
-  /** Dispara uma vez. Registrado depois do fechamento, dispara na hora. */
+  /** Fires once. A handler attached after close runs immediately. */
   onClose(handler: (reason: AudioSocketCloseReason) => void): void;
   sendAudio(pcm16_8k: Buffer): void;
   /**
-   * Som que sai antes da fala na fila e que `clearAudio` não apaga (os tons de tecla: a URA fala
-   * por cima e não pode cortá-los). Tamanho múltiplo de um quadro. Resolve quando o último quadro
-   * saiu; rejeita se a conexão já fechou ou fechar antes.
+   * Plays tones ahead of queued speech and keeps them when `clearAudio` runs. IVR speech
+   * interruption must not discard keypad tones. Require whole frames. Resolve once the last tone
+   * frame leaves, or reject if the connection closed before then.
    */
   sendTone(pcm16_8k: Buffer): Promise<void>;
   clearAudio(): void;
   /**
-   * Quanto de fala (`sendAudio`) já saiu no socket nesta conexão, em ms, acumulado. Conta os quadros
-   * escritos, nunca o que está na fila; os tons de `sendTone` e o silêncio que completa o último
-   * quadro não contam. É o que quem ligou de fato pôde ouvir: o motor usa para cortar no histórico a
-   * fala interrompida.
+   * Milliseconds of speech from `sendAudio` written to this connection. Count frames sent, and
+   * exclude queue contents, `sendTone` tones, and trailing padding. The engine trims history at
+   * this point on interruption because later audio could not have been heard.
    */
   spokenMs(): number;
-  /** Resolve quando tudo o que foi enfileirado saiu (ou a conexão fechou). */
+  /** Resolves after all queued data is sent or the connection closes. */
   drained(): Promise<void>;
   close(): void;
 }
@@ -67,7 +62,7 @@ export interface AudioSocketServerOptions {
   host?: string;
   onConnection(connection: AudioSocketConnection): void;
   schedule?: Schedule;
-  /** Relógio monotônico em ms, para a cadência não derivar com o atraso dos timers. */
+  /** Monotonic millisecond clock keeps pacing from drifting with timer delays. */
   now?: () => number;
   log?: Logger;
 }
@@ -103,7 +98,7 @@ class Connection implements AudioSocketConnection {
   private cancelTick: (() => void) | undefined;
   private epoch = 0;
   private sent = 0;
-  // Bytes de fala já escritos no socket (PCM16 8 kHz: 16 bytes por ms).
+  // Speech bytes already sent on the socket (PCM16 at 8 kHz, 16 bytes per millisecond).
   private spokenBytes = 0;
   private drainWaiters: Array<() => void> = [];
 
@@ -178,19 +173,19 @@ class Connection implements AudioSocketConnection {
     this.end("local");
   }
 
-  /** Único ponto de fechamento: roda uma vez, por qualquer motivo. */
+  /** Close once for any end condition. */
   end(reason: AudioSocketCloseReason): void {
     if (this.closedWith !== undefined) return;
     this.closedWith = reason;
     this.cancelTick?.();
     this.stopPacing();
-    // Fechar o TCP é o sinal para o Asterisk seguir o dialplan. Quadro de desligar (0x00) não é
-    // enviado: ele derrubaria o canal, e a transferência precisa do canal vivo.
+    // Closing TCP lets Asterisk continue the dialplan. Sending a hang-up frame (0x00) would end the
+    // channel, so omit it when a transfer may need a live channel.
     this.socket.destroySoon();
     for (const handler of this.closeHandlers.splice(0)) handler(reason);
   }
 
-  /** Roda a cada 20 ms enquanto há fala: escreve os quadros que o relógio já deve, nunca a fila toda. */
+  /** Tick every 20 ms while speech is queued. Send only the frames due at that time. */
   private tick(): void {
     this.cancelTick = undefined;
     if (this.closedWith !== undefined) return;
@@ -210,19 +205,19 @@ class Connection implements AudioSocketConnection {
       wrote += 1;
     }
     if (due > 0 && wrote === 0 && this.queue.length > 0) {
-      // Sobrou menos de um quadro e nada novo chegou em 20 ms: é o fim de uma fala. Completa com
-      // silêncio, senão a última sílaba ficaria presa na fila.
+      // If less than one frame remains and no audio arrived for 20 ms, the utterance ended. Pad
+      // with silence so the final syllable does not stay queued.
       const last = Buffer.alloc(FRAME_BYTES);
       this.queue.copy(last);
-      // Só a fala conta: o silêncio que completa o quadro não é fala do agente.
+      // Count only agent speech, excluding frame padding.
       this.spokenBytes += this.queue.length;
       this.queue = Buffer.alloc(0);
       this.socket.write(frame(FRAME.AUDIO, last));
       wrote = 1;
     }
-    // Em dia com o relógio: fila que secou não vira crédito para uma rajada depois.
+    // Reset pacing credit when the queue drains so later traffic cannot burst to catch up.
     if (due > 0) this.sent = elapsedFrames + 1;
-    // Depois do último quadro ainda corre um tick: ele leva 20 ms para tocar do outro lado.
+    // The last frame still takes 20 ms to play after it is sent, so wait one tick.
     if (wrote > 0 || this.queue.length > 0 || this.tones.length > 0) this.cancelTick = this.schedule(() => this.tick(), FRAME_MS);
     else this.stopPacing();
   }
@@ -231,7 +226,7 @@ class Connection implements AudioSocketConnection {
     this.pacing = false;
     this.queue = Buffer.alloc(0);
     this.tones = Buffer.alloc(0);
-    // Só sobra quem espera tom quando a conexão fechou antes de ele tocar.
+    // Only tone waiters from a connection that closed before playback can remain.
     for (const settle of this.toneWaiters.splice(0)) settle(false);
     for (const resolve of this.drainWaiters.splice(0)) resolve();
   }
@@ -257,7 +252,7 @@ export function startAudioSocketServer(options: AudioSocketServerOptions): Promi
       else socket.destroy();
     };
 
-    // Conexão que abre e nunca se identifica não fica pendurada.
+    // Close connections that never identify the call.
     const cancelHandshake = schedule(() => {
       if (!connection && !dead) fail("no UUID frame after connecting");
     }, HANDSHAKE_TIMEOUT_MS);
@@ -270,7 +265,8 @@ export function startAudioSocketServer(options: AudioSocketServerOptions): Promi
         options.onConnection(connection);
         return;
       }
-      // `Buffer.from`: o pedaço recebido é reaproveitado pelo socket; quem ouve pode guardar o áudio.
+      // Use `Buffer.from` because the socket may reuse the received bytes while listeners need to
+      // keep them.
       if (type === FRAME.AUDIO) connection.receiveAudio(Buffer.from(payload));
       else if (type === FRAME.DTMF) connection.receiveDtmf(payload.toString("ascii"));
       else if (type === FRAME.HANGUP) connection.end("hangup");
@@ -278,13 +274,13 @@ export function startAudioSocketServer(options: AudioSocketServerOptions): Promi
         log("error", "asterisk reported an audiosocket error", { callId: connection.id, code: payload[0] });
         connection.end("hangup");
       } else if (type === FRAME.UUID) fail("second UUID frame");
-      // Tipo desconhecido: ignorado. O protocolo pode ganhar tipos, e o tamanho já diz onde o quadro acaba.
+      // Ignore unknown types. The length still locates the next frame when the protocol adds types.
     };
 
     socket.on("data", (chunk: Buffer) => {
       if (dead) return;
       buffer = buffer.length === 0 ? chunk : Buffer.concat([buffer, chunk]);
-      // Um pacote TCP pode trazer meio quadro ou vários: só sai daqui quadro inteiro.
+      // TCP packets can contain partial or multiple frames. Emit only complete frames.
       while (!dead && buffer.length >= HEADER_BYTES) {
         const type = buffer.readUInt8(0);
         const length = buffer.readUInt16BE(1);

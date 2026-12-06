@@ -6,11 +6,11 @@ import { claimTask, enqueueTask, KEEPS_RUNNING_WHEN_SUSPENDED, nextTaskRunAt, qu
 import { reactivateOrganization, suspendOrganization, suspensionPreview } from "./suspension";
 import { withOrg, withSystem } from "./with-org";
 
-// Seção 3.3 do desenho do R8 e a fatia 4b: a transação da suspensão e da reativação.
+// R8 design section 3.3 and slice 4b: the suspension and reactivation transaction.
 const { app, owner } = openTestDbs();
 
-// A fila é uma só para o banco inteiro. Como em `queue.db.test.ts`, estes testes vivem em 2001:
-// nenhuma tarefa de outro arquivo é elegível nesse "agora", e as sobras deste são apagadas.
+// All test files share one queue. As in `queue.db.test.ts`, run these tests in 2001 so other files’ tasks
+// are not eligible. Clear this file’s prior-run rows first.
 const t0 = new Date("2001-03-01T00:00:00Z");
 const before = (ms: number): Date => new Date(t0.getTime() - ms);
 const REASON = "Pagamento de novembro em atraso";
@@ -19,7 +19,7 @@ let actor: string;
 let session: string;
 
 beforeAll(async () => {
-  // A organização de onde quem administra a instalação age; nenhum teste a suspende.
+  // The organization the installation administrator acts from. No test suspends it.
   session = await createOrganization(app, "suspension-admin");
   const created = await withSystem(app, (q) => createMember(q, { organizationId: session, email: `admin-${randomUUID()}@example.test`, name: "Quem administra", passwordHash: "x", role: "owner" }));
   if (!created) throw new Error("member not created");
@@ -47,12 +47,12 @@ const installationEvents = async (organizationId: string) =>
 const suspend = (organizationId: string, reason = REASON, sessionOrganizationId = session) =>
   suspendOrganization(app, { organizationId, actorAccountId: actor, sessionOrganizationId, reason }, t0);
 
-/** As que continuam (`KEEPS_RUNNING_WHEN_SUSPENDED`) e três canceláveis, todas vencidas. */
+/** Already-due tasks listed in `KEEPS_RUNNING_WHEN_SUSPENDED` and three cancelable ones. */
 async function fillQueue(organizationId: string): Promise<void> {
   for (const kind of [...KEEPS_RUNNING_WHEN_SUSPENDED, "follow_up", "deliver_notification", "summarize_call"]) await enqueue(organizationId, kind);
 }
 
-/** Suspende, à mão e só durante `fn`, toda organização ativa fora de `keep`, e devolve o banco como estava. */
+/** Suspend all active organizations outside `keep` for the duration of `fn` and restore the database afterward. */
 async function withOnlyActive<T>(keep: string[], fn: () => Promise<T>): Promise<T> {
   const { rows } = await owner.pool.query<{ id: string }>("update organizations set suspended_at = $2 where suspended_at is null and not (id = any($1::uuid[])) returning id", [keep, t0]);
   try {
@@ -68,7 +68,7 @@ describe("suspending an organization", () => {
     const b = await createOrganization(app, "suspension-b");
     await fillQueue(a);
     await fillQueue(b);
-    // Já concluída e em curso não são `queued`: a suspensão não mexe nelas.
+    // Completed and in-progress tasks are not `queued`, so suspension leaves them alone.
     const finished = await enqueue(a, "deliver_webhook");
     await owner.pool.query("update tasks set status = 'done' where id = $1", [finished]);
     const running = await enqueue(a, "transcribe_call");
@@ -122,7 +122,7 @@ describe("suspending an organization", () => {
     const a = await createOrganization(app, "suspension-last-a");
     const b = await createOrganization(app, "suspension-last-b");
     await withOnlyActive([a, b, session], async () => {
-      // A da sessão também é ativa: suspender A e B ao mesmo tempo passa, e ela fica.
+      // The session’s organization stays active, so concurrent suspension of A and B is allowed.
       await owner.pool.query("update organizations set suspended_at = $2 where id = $1", [session, t0]);
       try {
         const results = await Promise.all([suspend(a, REASON, randomUUID()), suspend(b, REASON, randomUUID())]);
@@ -146,7 +146,8 @@ describe("reactivating an organization", () => {
     expect(await suspend(a)).toEqual({ ok: true, canceledTasks: 1 });
     const canceledBefore = (await tasksOf(a)).find((task) => task.kind === "follow_up")?.id;
 
-    // Entram durante a suspensão: uma cancelável (cancelada na reativação) e uma de guarda (fica).
+    // Queue two tasks during suspension. Reactivation cancels the cancelable one and keeps the retention
+    // task.
     const during = await enqueue(a, "deliver_webhook");
     const guard = await enqueue(a, "purge_transcripts", t0);
     expect(await reactivateOrganization(app, { organizationId: a, actorAccountId: actor }, t0)).toEqual({ ok: true, canceledTasks: 1 });
@@ -156,7 +157,7 @@ describe("reactivating an organization", () => {
     expect(after.find((task) => task.id === during)).toMatchObject({ status: "canceled", last_error: "organization_suspended" });
     expect(after.find((task) => task.id === canceledBefore)).toMatchObject({ status: "canceled", last_error: "organization_suspended" });
     expect(after.find((task) => task.id === guard)?.status).toBe("queued");
-    // Nada cancelado volta: a fila só pega a de guarda.
+    // Canceled tasks stay canceled. The queue claims only the retention task.
     expect(await claimTask(app, t0)).toMatchObject({ id: guard, organizationId: a });
     expect(await claimTask(app, t0)).toBeNull();
 
@@ -184,7 +185,7 @@ describe("the queue around a suspended organization", () => {
     const a = await createOrganization(app, "queue-next-a");
     const b = await createOrganization(app, "queue-next-b");
     expect(await suspend(a)).toEqual({ ok: true, canceledTasks: 0 });
-    // Entrou depois da suspensão: fica `queued` e vencida, e ninguém pode pegá-la.
+    // A task enqueued after suspension stays `queued` and due but cannot be claimed.
     await enqueue(a, "follow_up", before(3_600_000));
     const later = new Date(t0.getTime() + 60_000);
     await enqueue(b, "follow_up", later);
@@ -193,7 +194,7 @@ describe("the queue around a suspended organization", () => {
     expect((await queueHealth(app, t0)).oldestDueAt).toBeNull();
     expect(await claimTask(app, t0)).toBeNull();
 
-    // A de guarda da suspensa é elegível, e a próxima hora passa a ser a dela.
+    // The suspended organization’s retention task is eligible and becomes the next runnable task.
     await enqueue(a, "purge_caller_notes", before(1000));
     expect(await nextTaskRunAt(app)).toEqual(before(1000));
     expect((await queueHealth(app, t0)).oldestDueAt).toEqual(before(1000));

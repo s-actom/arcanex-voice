@@ -7,15 +7,15 @@ import { observe, type WhatsAppView } from "../../../../../server/whatsapp";
 import { observeCalls, type WhatsAppCallsView } from "../../../../../server/whatsapp-calls";
 
 /**
- * Pública: o instalador e o `healthcheck.sh` chamam sem sessão. Sem sessão, só as peças da
- * instalação, com estado e um motivo, nunca endereço, nome de linha ou conteúdo de configuração. É
- * também o motivo de usar `withSystem`: sem sessão não há organização para abrir `withOrg`. Com
- * sessão (a tela), entram as linhas que são da organização: o agente de atualização, o WhatsApp e a ligação pelo WhatsApp,
- * e o motor de voz passa a ser lido só da organização da sessão, com provedor, modelo e data.
+ * The installer and `healthcheck.sh` can call this public route without a session. Return status and reason
+ * for installation components only. Exclude addresses, line names, and configuration contents. This is also
+ * why the route uses `withSystem`: without a session there is no organization for `withOrg`. The signed-in
+ * panel also gets its organization's update agent, WhatsApp and WhatsApp calling. The voice engine is read
+ * from the session's organization with provider, model, and date.
  *
- * Devolve `checks` (na ordem de depuração), `worst`, e cada linha também pela chave do id: é por
- * ela que o `healthcheck.sh`, inclusive o de uma versão anterior durante a atualização, lê
- * `panel`, `trunk` e `engine`.
+ * Return `checks` in debugging order, `worst`, and each row keyed by its ID. `healthcheck.sh` uses those
+ * keys to read `panel`, `trunk`, and `engine`, including when a previous version is present during an
+ * update.
  */
 export const GET = handlePublic({}, async ({ request, deps }) => {
   const now = deps.clock.now();
@@ -25,18 +25,20 @@ export const GET = handlePublic({}, async ({ request, deps }) => {
   let session: Session | null = null;
   let engineKeys: EngineKeys | null = null;
   try {
-    // A sessão vem antes do motor: com ela, as chaves e os testes são só da organização dela; sem
-    // ela, a soma da instalação, que a linha pública mostra sem detalhe.
+    // Resolve the session before checking the engine. With a session, read keys and tests for its
+    // organization only. Without a session, aggregate across the installation and omit the details from the
+    // public row.
     session = await findSession(deps, token);
     const organizationId = session?.organizationId;
     engineKeys = organizationId ? await withOrg(deps.db, organizationId, readEngineKeys) : await withSystem(deps.db, readEngineKeys);
   } catch (error) {
-    // A falha do banco é a própria linha do banco: o resto da conferência segue sem ele.
+    // The database row reports database failure. Continue the other checks without it.
     process.stderr.write(`[panel] health: the database did not answer: ${error instanceof Error ? error.message : String(error)}\n`);
   }
   const database = engineKeys !== null;
   lines.database = databaseLine(database);
-  // A sessão achada com o banco caindo logo depois: as linhas da organização dizem por que faltam.
+  // If the database fails just after finding the session, the organization rows explain why their data is
+  // missing.
   if (!database) session = null;
 
   let voice: VoiceHealth | null = null;
@@ -49,11 +51,11 @@ export const GET = handlePublic({}, async ({ request, deps }) => {
   lines.telephony = telephonyLine(voice);
   lines.routines = routinesLine(database ? await queueHealth(deps.db, now) : null, now);
 
-  // Sem sessão, a linha de telefonia soma a instalação inteira, como o `healthcheck.sh` espera.
+  // Without a session, aggregate telephony for the whole installation as `healthcheck.sh` expects.
   let trunks = voice;
   if (session) {
     const org = <T>(run: (q: OrgQuery) => Promise<T>): Promise<T> => withOrg(deps.db, session.organizationId, run);
-    // Com sessão, só as linhas da organização dela: as de outra organização não entram na conta.
+    // With a session, count only the lines belonging to its organization.
     if (voice) trunks = await org((q) => organizationTrunks(q, voice));
     const agent = await org((q) => q.one<{ lastSeenAt: Date }>(`select last_seen_at as "lastSeenAt" from update_agent_status`));
     lines.agent = agentLine({ lastSeenAt: agent?.lastSeenAt ?? null }, now);
@@ -61,7 +63,7 @@ export const GET = handlePublic({}, async ({ request, deps }) => {
     try {
       whatsapp = await observe(deps, org, session.organizationId, { withQr: false });
     } catch (error) {
-      // O WAHA não respondeu: é o que esta linha existe para dizer.
+      // This row reports that WAHA did not respond.
       if (!(error instanceof ApiError)) throw error;
       whatsapp = "down";
     }
@@ -70,18 +72,19 @@ export const GET = handlePublic({}, async ({ request, deps }) => {
     try {
       calls = await observeCalls(deps, org, session.organizationId, { withQr: false });
     } catch (error) {
-      // O processo de voz ou o WaCalls não responderam.
+      // The voice process or WaCalls did not respond.
       if (!(error instanceof ApiError)) throw error;
       calls = "down";
     }
-    // A prova de que o WhatsApp entrega a ligação a este aparelho: uma chamada dele desde a conexão.
+    // A call from WhatsApp since connecting proves it delivers calls to this device.
     const since = calls !== "down" && calls.status === "connected" ? calls.connectedAt : null;
     const lastCall = since
       ? await org((q) => q.one<{ at: Date | null }>(`select max(started_at) as at from calls where channel = 'whatsapp' and started_at >= $1`, [since]))
       : null;
     lines.whatsapp_calls = whatsappCallsLine(calls, lastCall?.at ?? null);
   } else if (!database && token) {
-    // Sem banco não se confere a sessão: para a tela, as linhas da organização dizem por que faltam.
+    // Without the database, the session cannot be verified. The organization rows explain why they are
+    // unavailable.
     lines.agent = agentLine(null, now);
     lines.whatsapp = whatsappLine(null);
     lines.whatsapp_calls = whatsappCallsLine(null);

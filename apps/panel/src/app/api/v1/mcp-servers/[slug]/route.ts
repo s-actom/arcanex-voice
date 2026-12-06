@@ -8,11 +8,11 @@ const slugOf = (params: Record<string, string>): string => {
 };
 
 /**
- * Grava o servidor com o retrato e as marcas. A busca no servidor vem antes, fora da transação, e a
- * impressão digital de cada ferramenta da tela tem de bater com ela. Endereço novo sem segredo novo
- * fica sem segredo: o antigo nunca vai a outro destino. O pedido de criação (`create`) com um `slug`
- * que já existe é recusado com 409 antes da busca, e nada muda. A sessão de suporte não grava: é uma
- * credencial que sobrevive a ela.
+ * Save the server, its snapshot, and tool selections. Discover tools outside the transaction first. The
+ * fingerprint for each tool on the panel must match discovery. A new endpoint without a new secret gets no
+ * secret. The old secret never goes to another destination. Reject a create request (`create`) with an
+ * existing `slug` before discovery with 409 and leave the configuration alone. Support sessions cannot save
+ * credentials that outlive them.
  */
 const looked = new WeakMap<object, Looked>();
 export const PUT = handle(
@@ -43,8 +43,8 @@ export const PUT = handle(
 );
 
 /**
- * Descadastra o servidor. Destrutivo: sem `confirm` igual ao `slug`, responde 400 e nada muda. Os
- * nomes `<slug>__*` saem de todo agente da organização na mesma transação.
+ * Unregister the server. If `confirm` does not match `slug`, return 400 without making changes. Remove the
+ * `<slug>__*` names from every agent in the organization in the same transaction.
  */
 export const DELETE = handle({ support: false, configure: true, body: deleteBody }, async ({ q, deps, body, params }) => {
   const slug = slugOf(params);

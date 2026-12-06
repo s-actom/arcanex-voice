@@ -67,7 +67,7 @@ const common: CommonDictionary = {
   noNumber: { web: "Llamada desde el navegador", simulated: "Llamada simulada" },
   noAgent: "Sin agente",
   readOnly: "Tu rol es de operador: sigues las llamadas y respondes aprobaciones. Para cambiar esta pantalla, habla con un dueño o administrador.",
-  /** Lo que ve quien está en una organización suspendida (sección 3.3 del diseño del R8): el nombre, el motivo y nada más. */
+  /** Suspended organization page (section 3.3 of the R8 design) shows only the organization name and reason. */
   suspended: {
     title: "Esta organización está suspendida",
     lead: "La administración de esta instalación suspendió {name}. Mientras tanto, no atiende, no hace llamadas y nada de ella aparece aquí.",
@@ -83,7 +83,7 @@ const common: CommonDictionary = {
     trunksOne: "Esta organización ya tiene 1 línea telefónica; el límite definido por la administración de la instalación es {limit}.",
     agentsOne: "Esta organización ya tiene 1 agente; el límite definido por la administración de la instalación es {limit}.",
   },
-  /** A peça do Pipeline no `detail.piece` das recusas `pipeline_*` (fatia 6b), no lugar de `{piece}`. */
+  /** Include the pipeline component in the `detail.piece` for `pipeline_*` refusals (slice 6b) in place of `{piece}`. */
   pipelinePieces: { piece: "la pieza", transcriber: "la transcripción", brain: "el cerebro", synthesizer: "la voz" } as Record<string, string>,
   errors: {
     fallback: "No pudimos completar esta acción. Intenta de nuevo en un momento.",

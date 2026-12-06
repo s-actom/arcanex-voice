@@ -1,6 +1,6 @@
 // dono: @s-actom
-// motivo: no Deskcomm cada push num PR deixava o run anterior vivo e a fila de CI entupiu no teto de
-//   jobs simultâneos da conta. Um run por PR: o novo cancela o anterior.
+// motivo: Deskcomm kept old runs in the queue after new pushes, filling the account's
+//   concurrent jobs quota. A new run should cancel the previous run for the same PR.
 // revisar em: 2027-05-10
 import { describe, it, expect } from "vitest";
 import { REPO_ROOT, asRecord, expectClean, fixture, jobs, loadWorkflows, triggers } from "./_lib";
@@ -8,7 +8,7 @@ import { REPO_ROOT, asRecord, expectClean, fixture, jobs, loadWorkflows, trigger
 function cancelsPerPullRequest(concurrency: unknown): boolean {
   const { group, "cancel-in-progress": cancel } = asRecord(concurrency);
   const perPr = typeof group === "string" && group.includes("github.event.pull_request.number");
-  // Aceita `true` ou uma expressão que cancela em evento de PR (a main não se cancela).
+  // Accept `true` or an expression canceling pull-request runs while keeping main runs.
   const cancels = cancel === true || (typeof cancel === "string" && cancel.includes("pull_request"));
   return perPr && cancels;
 }
@@ -20,25 +20,25 @@ function check(root: string): string[] {
     const allJobs = jobs(doc);
     const everyJob = allJobs.length > 0 && allJobs.every(([, job]) => cancelsPerPullRequest(job.concurrency));
     if (!cancelsPerPullRequest(doc.concurrency) && !everyJob) {
-      violations.push(`${file}: roda em pull_request sem concorrência por número do PR com cancel-in-progress`);
+      violations.push(`${file}: runs on pull_request without PR-number concurrency and cancel-in-progress`);
     }
   }
   return violations;
 }
 
 describe("workflows-cancel-superseded-runs", () => {
-  it("todo workflow de pull_request cancela o run anterior do mesmo PR", () => {
+  it("requires pull_request workflows to cancel superseded runs for the same PR", () => {
     expectClean(
       check(REPO_ROOT),
       "Acrescente ao topo do workflow:\nconcurrency:\n  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}\n  cancel-in-progress: ${{ github.event_name == 'pull_request' }}",
     );
   });
 
-  it("reprova workflow de PR sem concorrência, sem cancelamento ou agrupado só por ref", () => {
+  it("rejects PR workflows without concurrency, without cancellation, or grouped solely by ref", () => {
     expect(check(fixture("workflows-cancel-superseded-runs"))).toEqual([
-      ".github/workflows/group-by-ref.yml: roda em pull_request sem concorrência por número do PR com cancel-in-progress",
-      ".github/workflows/no-cancel.yml: roda em pull_request sem concorrência por número do PR com cancel-in-progress",
-      ".github/workflows/no-concurrency.yml: roda em pull_request sem concorrência por número do PR com cancel-in-progress",
+      ".github/workflows/group-by-ref.yml: runs on pull_request without PR-number concurrency and cancel-in-progress",
+      ".github/workflows/no-cancel.yml: runs on pull_request without PR-number concurrency and cancel-in-progress",
+      ".github/workflows/no-concurrency.yml: runs on pull_request without PR-number concurrency and cancel-in-progress",
     ]);
   });
 });

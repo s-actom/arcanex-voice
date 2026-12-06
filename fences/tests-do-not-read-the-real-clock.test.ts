@@ -1,17 +1,17 @@
 // dono: @s-actom
-// motivo: a regra 10 do AGENTS.md pede que o teste receba um `Clock` em vez de ler a hora, mas
-//   nenhuma cerca a cobrava. Quatro linhas de teste já liam o relógio da máquina — inclusive a que
-//   compara `run_at` com `Date.now()`, que fica mais frágil a cada dia que o CI roda.
+// motivo: Rule 10 in AGENTS.md calls for an injected `Clock`. Four test lines already read
+//   the host clock, including a comparison of `run_at` to `Date.now()` whose assumptions degrade
+//   as CI runs on later dates.
 // revisar em: 2027-05-10
 import { describe, it, expect } from "vitest";
 import { REPO_ROOT, expectClean, fixture, isTest, listFiles, read } from "./_lib";
 
-// Relógio da máquina dentro de teste: `new Date()` sem argumento e `Date.now()`.
-// Montado a partir de texto para que esta cerca não case com a própria descrição.
+// Detect direct clock access in tests through `new Date()` with no argument or `Date.now()`. Build
+// patterns from text so this check does not match its own description.
 const REAL_CLOCK = new RegExp(String.raw`\bnew\s+Date\(\s*\)|\bDate\.now\(\s*\)`, "g");
 
-// As próprias cercas citam os padrões em texto (mensagem de erro, comentário), então ficam fora do
-// escopo: aqui interessa código de teste que roda, não o texto que descreve a regra.
+// Exclude repository checks because their messages and comments mention the patterns. Scan the test
+// code that exercises the feature.
 const ROOTS = ["packages", "apps", "scripts"];
 
 function check(root: string): string[] {
@@ -23,7 +23,7 @@ function check(root: string): string[] {
         .forEach((line, index) => {
           REAL_CLOCK.lastIndex = 0;
           const found = REAL_CLOCK.exec(line);
-          if (found) violations.push(`${file}:${index + 1}: lê o relógio da máquina (${found[0].replace(/\s+/g, "")})`);
+          if (found) violations.push(`${file}:${index + 1}: reads the system clock (${found[0].replace(/\s+/g, "")})`);
         });
     }
   }
@@ -31,17 +31,17 @@ function check(root: string): string[] {
 }
 
 describe("tests-do-not-read-the-real-clock", () => {
-  it("nenhum teste lê o relógio da máquina", () => {
+  it("keeps tests independent of the system clock", () => {
     expectClean(
       check(REPO_ROOT),
-      "Receba um `Clock` (ou uma data) por parâmetro em vez de `Date.now()`/`new Date()` vazio: teste que lê o relógio muda de resultado conforme o dia em que roda. Data fixa escrita por extenso (`new Date(\"2030-05-10T12:00:00Z\")`) é permitida — ela não muda.",
+      "Accept a `Clock` or date argument instead of calling `Date.now()` or `new Date()` without arguments. Reading the host clock can change test outcomes. Fixed dates such as `new Date(\"2030-05-10T12:00:00Z\")` are allowed.",
     );
   });
 
-  it("reprova `new Date()` vazio e `Date.now()`, e aceita data fixa", () => {
+  it("rejects argument-free new Date and Date.now and accepts fixed dates", () => {
     expect(check(fixture("tests-do-not-read-the-real-clock"))).toEqual([
-      "packages/core/src/expiry.test.ts:5: lê o relógio da máquina (newDate())",
-      "packages/core/src/expiry.test.ts:6: lê o relógio da máquina (Date.now())",
+      "packages/core/src/expiry.test.ts:5: reads the system clock (newDate())",
+      "packages/core/src/expiry.test.ts:6: reads the system clock (Date.now())",
     ]);
   });
 });

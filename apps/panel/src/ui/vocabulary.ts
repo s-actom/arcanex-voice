@@ -3,11 +3,11 @@ import { fill } from "../i18n/locales";
 import type { AgentsDictionary } from "../i18n/en/agents";
 
 /**
- * O campo de vocabulário é uma caixa de texto, um termo por linha. A tela só corta o texto em
- * linhas; quem decide se a lista vale é `checkVocabulary`, a mesma função da API.
+ * The vocabulary field is a text box with one term per line. The panel splits the text and validates it
+ * using `checkVocabulary`, the same function as API.
  *
- * As linhas em branco do fim não contam: é o Enter de quem ia escrever o próximo termo. Uma linha
- * em branco no meio conta, e a regra a recusa como termo vazio, igual à API.
+ * Ignore trailing blank lines, such as when a person presses Enter for the next term. Keep blank lines in
+ * the middle so validation rejects them as empty terms, just as API does.
  */
 export function vocabularyLines(text: string): string[] {
   const lines = text.split(/\r\n|\n|\r/);
@@ -16,7 +16,7 @@ export function vocabularyLines(text: string): string[] {
 }
 
 export interface VocabularyField {
-  /** Quantos termos a pessoa escreveu, para o contador "N de 50". */
+  /** Number of terms entered for counter "N de 50". */
   count: number;
   result: VocabularyResult;
 }
@@ -26,7 +26,7 @@ export function readVocabulary(text: string): VocabularyField {
   return { count: lines.length, result: checkVocabulary(lines) };
 }
 
-/** O motivo da recusa na língua da tela. A posição do termo é a linha da caixa. */
+/** Localized refusal reason. The term's position is its line number in the box. */
 export function vocabularyErrorText(problem: VocabularyProblem, t: AgentsDictionary): string {
   switch (problem.kind) {
     case "too_many":

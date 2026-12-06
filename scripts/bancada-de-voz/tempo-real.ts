@@ -1,25 +1,23 @@
 /**
- * Envio em tempo real: o áudio sai em pedaços de 20 ms, no ritmo do relógio, como numa ligação.
- *
- * Mandar o arquivo de uma vez mede a vazão do provedor, e não a latência da conversa. Aqui o
- * pedaço `i` só sai quando os 20 ms dele já "foram falados": em `inicio + (i + 1) · 20 ms`. A
- * espera é contra o horário absoluto, não somada pedaço a pedaço, para o atraso não se acumular.
+ * Send each 20 ms audio chunk on the clock, as in a real call. Sending a whole file measures
+ * provider throughput. Send chunk `i` at `inicio + (i + 1) · 20 ms`, when its audio would have
+ * finished playing. Schedule against absolute times so delays between chunks do not accumulate.
  */
 
 export const PEDACO_MS = 20;
 
 /**
- * Um item cujo envio (ou cuja espera depois dele) atrasou mais que isto contra o horário não foi
- * medido em tempo real: a bancada o tira das latências e o conta como "fora do ritmo" na tabela.
- * 100 ms são cinco pedaços: bem acima do tremor do `setTimeout`, bem abaixo de qualquer latência medida.
+ * If sending or the subsequent wait runs this far behind schedule, mark the item as off pace and
+ * exclude it from latency calculations. The 100 ms limit is five chunks, well above `setTimeout`
+ * jitter and well below the latencies measured here.
  */
 export const LIMITE_FORA_DO_RITMO_MS = 100;
 
-/** O relógio da bancada. O de verdade lê `performance.now()`; o teste usa um falso. */
+/** The benchmark clock reads `performance.now()`. Tests use a stub. */
 export interface Relogio {
-  /** Milissegundos de um relógio monotônico. */
+  /** Milliseconds from a monotonic clock. */
   agora(): number;
-  /** Resolve quando `agora()` chega a `instanteMs` (ou já passou). */
+  /** Resolve when `agora()` reaches or has already passed `instanteMs`. */
   esperarAte(instanteMs: number): Promise<void>;
 }
 
@@ -33,16 +31,15 @@ export const relogioDoSistema: Relogio = {
     }),
 };
 
-/** Bytes de um pedaço de 20 ms de PCM16 mono na taxa dada (8 kHz: 320; 16 kHz: 640). */
+/** Bytes per 20 ms chunk of mono PCM16: 320 at 8 kHz or 640 at 16 kHz. */
 export function bytesPorPedaco(taxaHz: number): number {
   return ((taxaHz * PEDACO_MS) / 1000) * 2;
 }
 
 /**
- * Manda `pcm16` (mono, `taxaHz`) em pedaços de 20 ms, cada um no seu horário. O último pedaço,
- * se incompleto, sai do tamanho que tem. Devolve o instante em que o envio começou (o zero do áudio),
- * o instante do último pedaço, quantos bytes saíram e o maior atraso de um pedaço contra o seu
- * horário. Quem chama confere o atraso: o envio não esconde que saiu do ritmo.
+ * Send mono `pcm16` at `taxaHz` in 20 ms chunks, each at its scheduled time. Send the final partial
+ * chunk at its actual size. Return the start time (audio zero), last send time, bytes sent, and
+ * maximum lateness so the caller can detect timing drift.
  */
 export async function enviarEmTempoReal(
   pcm16: Buffer,

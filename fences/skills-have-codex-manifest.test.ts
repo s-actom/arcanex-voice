@@ -1,7 +1,6 @@
 // dono: @s-actom
-// motivo: o Codex descobre a skill pelo `agents/openai.yaml` dela (nome na tela, frase curta,
-//   pedido de exemplo e se pode carregá-la sozinho). Skill nova que nasce sem o arquivo some para
-//   quem usa o Codex, e nada mais no repositório avisa.
+// motivo: Codex uses each skill's `agents/openai.yaml` for its display name, summary, sample
+//   prompt and automatic selection setting. A missing manifest can leave a new skill undiscoverable.
 // revisar em: 2027-05-16
 import { describe, it, expect } from "vitest";
 import { parse } from "yaml";
@@ -23,7 +22,7 @@ function check(root: string): string[] {
     try {
       doc = asRecord(parse(read(root, file)));
     } catch (error) {
-      violations.push(`${file}: YAML que não lê (${(error as Error).message.split("\n")[0]})`);
+      violations.push(`${file}: invalid YAML (${(error as Error).message.split("\n")[0]})`);
       continue;
     }
     const iface = asRecord(doc.interface);
@@ -31,26 +30,26 @@ function check(root: string): string[] {
       const value = iface[field];
       if (typeof value !== "string" || value.trim() === "") violations.push(`${file}: interface.${field} vazio ou ausente`);
     }
-    if (asRecord(doc.policy).allow_implicit_invocation !== true) violations.push(`${file}: policy.allow_implicit_invocation precisa ser true`);
+    if (asRecord(doc.policy).allow_implicit_invocation !== true) violations.push(`${file}: policy.allow_implicit_invocation must be true`);
   }
   return violations;
 }
 
 describe("skills-have-codex-manifest", () => {
-  it("toda skill de .agents/skills tem agents/openai.yaml com os quatro campos", () => {
+  it("requires every source skill to have an agents/openai.yaml with all four fields", () => {
     expectClean(
       check(REPO_ROOT),
-      "Toda skill ganha `agents/openai.yaml` (copie o de uma vizinha e reescreva o texto a partir do `description` do SKILL.md, sem prometer o que ela não faz). Depois rode `pnpm skills:sync`.",
+      "Give each skill an `agents/openai.yaml` based on a neighboring manifest and the SKILL.md description. Run `pnpm skills:sync`.",
     );
   });
 
-  it("reprova skill sem o arquivo, YAML que não lê, campo vazio e invocação implícita desligada", () => {
-    // A mensagem do leitor de YAML muda de versão para versão: fica de fora da comparação.
+  it("rejects missing or unparsable manifests, empty fields, and disabled implicit invocation", () => {
+    // YAML parser messages vary by version. Compare without them.
     const violations = check(fixture("skills-have-codex-manifest")).map((v) => v.replace(/ \(.*\)$/, ""));
     expect(violations.sort()).toEqual([
-      ".agents/skills/deskvoice-broken/agents/openai.yaml: YAML que não lê",
+      ".agents/skills/deskvoice-broken/agents/openai.yaml: invalid YAML",
       ".agents/skills/deskvoice-empty/agents/openai.yaml: interface.short_description vazio ou ausente",
-      ".agents/skills/deskvoice-empty/agents/openai.yaml: policy.allow_implicit_invocation precisa ser true",
+      ".agents/skills/deskvoice-empty/agents/openai.yaml: policy.allow_implicit_invocation must be true",
       ".agents/skills/deskvoice-missing/agents/openai.yaml: faltando",
     ]);
   });

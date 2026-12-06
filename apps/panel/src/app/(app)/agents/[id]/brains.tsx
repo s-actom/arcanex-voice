@@ -10,16 +10,15 @@ import type { Setting } from "../../../../ui/types";
 import { matchModels } from "../../settings/brains/search";
 import { analysisView, type AnalysisDraft, type AnalysisStatus, type BrainModelOption, type BrainOption } from "./analysis-choice";
 
-// Valores do seletor que não são cérebro: os ids de cérebro são nomes de pasta, sem "@".
+// Non-brain picker values. Brain IDs are directory names and cannot contain "@".
 const ENGINE_VALUE = "@engine";
 const INVALID_VALUE = "@invalid";
 
 /**
- * "Cérebros deste agente" (desenho da R4, fatia 5, §3.4): uma linha por trabalho, com o trabalho no
- * rótulo. Quem conversa é o próprio motor de voz, sem seletor (o cérebro da conversa é da R5). Quem
- * lê a ligação: igual à organização (o padrão, mostrando o que vale hoje), o motor deste agente, ou
- * um cérebro com modelo da lista guardada, só dos cérebros com chave aceita. O analista ao vivo fica
- * no painel dele; aqui só é citado, com o link.
+ * "Cérebros deste agente" (R4 design, slice 5, §3.4). Each row names one job. The voice engine handles
+ * conversation without a picker. Its conversation brain comes from R5. Call analysis can inherit the current
+ * organization choice, use this agent's own engine, or use a saved model from a brain with an accepted key.
+ * The live analyst has a separate panel linked here.
  */
 export function AgentBrains({
   agentId,
@@ -31,30 +30,31 @@ export function AgentBrains({
   analyst,
   canConfigure,
 }: {
-  /** `null` no agente novo, que ainda não tem escolha gravada. */
+  /** `null` for a new agent with no saved choice. */
   agentId: string | null;
   t: AgentsDictionary;
   engineLabel: string;
   analysis: AnalysisDraft;
-  /** `acceptUnmeasured`: o modelo escolhido não tem preço, e o aviso dele está na tela. */
+  /** `acceptUnmeasured` means the selected model has no price and its warning is visible. */
   onChange(next: AnalysisDraft, acceptUnmeasured: boolean): void;
   costCeilingCents: number;
   analyst: { name: string } | null;
   canConfigure: boolean;
 }) {
   const organization = useApi<Setting<{ brain: string; model: string }>>("/settings/calls.analysis_brain");
-  // A lista de cérebros é de quem configura (dono e admin); quem só lê vê a escolha em texto, com o
-  // rótulo e os avisos da escolha gravada, que `analysis-status` calcula pela mesma `analysisView`.
+  // Only owners and administrators can open the brain list. Read-only users see the saved choice as text,
+  // with its label and warnings. `analysis-status` calculates those warnings using the same `analysisView`.
   const brains = useApi<BrainOption[]>(canConfigure ? "/brains" : null);
   const status = useApi<AnalysisStatus>(canConfigure || agentId === null ? null : `/agents/${encodeURIComponent(agentId)}/analysis-status`);
   const [query, setQuery] = useState("");
   const chosenBrain = analysis.kind === "brain" ? analysis.brain : "";
   const models = useApi<{ models: BrainModelOption[] }>(canConfigure && chosenBrain ? `/brains/${encodeURIComponent(chosenBrain)}/models` : null);
 
-  // Toda regra dos avisos (e o `required` do Modelo) sai de `analysisView`, que tem teste; aqui só se lê.
+  // The warnings and Model field's `required` come from the tested `analysisView` rules. This component only
+  // reads them.
   const view = analysisView({ analysis, brains: brains.data, models: models.data?.models });
   const { brain, modelId, accepted, models: list, model, required, unmeasuredOf } = view;
-  // Para quem só lê, os avisos vêm da rota, que vale para a escolha gravada (a única que essa tela tem).
+  // For read-only users, the route returns warnings for the only choice this page has, the saved one.
   const problems = status.data?.problems ?? [];
   const keyGone = canConfigure ? view.keyGone : problems.includes("key_gone");
   const modelGone = canConfigure ? view.modelGone : problems.includes("model_gone");
@@ -91,7 +91,7 @@ export function AgentBrains({
                 value={selectValue}
                 onChange={(event) => {
                   const value = event.target.value;
-                  // O mesmo cérebro de novo não apaga o modelo escolhido.
+                  // Reselecting the same brain keeps its model.
                   if (analysis.kind === "brain" && value === analysis.brain) return;
                   setQuery("");
                   onChange(value === "" ? { kind: "organization" } : value === ENGINE_VALUE ? { kind: "engine" } : { kind: "brain", brain: value, model: "" }, false);
@@ -104,7 +104,7 @@ export function AgentBrains({
                     {option.label}
                   </option>
                 ))}
-                {/* O escolhido que perdeu a chave continua visível, para o aviso abaixo fazer sentido. */}
+                {/* Keep the selected brain visible if it loses its key so the warning has context. */}
                 {keyGone ? <option value={brain}>{labelOf(brain)}</option> : null}
                 {analysis.kind === "invalid" ? (
                   <option value={INVALID_VALUE} disabled>
@@ -134,7 +134,7 @@ export function AgentBrains({
                   disabled={!models.data}
                 >
                   <option value="" />
-                  {/* O escolhido fica na lista mesmo fora da busca, para o campo não mudar sozinho. */}
+                  {/* Keep the selection in the list even when the search filters it out, so the field stays stable. */}
                   {(model && !shown.includes(model) ? [model, ...shown] : shown).map((item) => (
                     <option key={item.id} value={item.id}>
                       {item.label === item.id ? item.id : `${item.label} (${item.id})`}
@@ -146,7 +146,7 @@ export function AgentBrains({
             </div>
           ) : null}
           {modelGone ? <Notice tone="fail">{fill(canConfigure ? t.readModelGone : t.readModelGoneAsk, { model: modelId })}</Notice> : null}
-          {/* Aviso fixo: aparece ao escolher o modelo sem preço, antes de salvar, e continua depois de salvo. */}
+          {/* Show the warning when an unpriced model is selected, before and after saving. */}
           {unmeasured ? (
             <Notice tone="warn">
               <p>{t.readUnmeasured}</p>

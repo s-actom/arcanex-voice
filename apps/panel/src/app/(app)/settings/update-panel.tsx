@@ -15,7 +15,7 @@ import { formatDateTime, splitInlineCode } from "../../../ui/format";
 import { Button, Field, Notice, Panel, Skeleton, TextInput, type Tone } from "../../../ui/kit";
 import { useInstallationAdmin } from "../../../ui/me";
 
-// Iguais em todo idioma: são comandos e caminhos, não frases.
+// Commands and paths are identical in all languages.
 const INSTALL_AGENT = "sudo bash install/agent.sh --install";
 const UPDATE_LOG = "deploy/agent/last-update.log";
 const UPDATE_LOCAL = "git pull && bash install/install.sh --build";
@@ -38,7 +38,7 @@ interface UpdateState {
   agent: { lastSeenAt: string; version: string; targetVersion: string | null; responding: boolean; lastFailureAt: string | null; lastFailureDetail: string | null } | null;
   request: { status: Status; fromVersion: string; targetVersion: string; toVersion: string | null; detail: string | null; outputKept: boolean; requestedAt: string; acceptedAt: string | null; finishedAt: string | null } | null;
   published: { ok: true; latest: string | null; newer: Release[] } | { ok: false };
-  /** O que o SERVIDOR executaria: a versão que o agente anunciou, e as notas até ela. */
+  /** What SERVIDOR would run, including the version announced by the agent and release notes up to it. */
   offer: { target: string | null; notesReady: boolean; releases: Release[]; unseen: boolean };
 }
 
@@ -53,7 +53,7 @@ const STATUS_TONE: Record<Status, Exclude<Tone, "accent">> = {
   superseded: "warn",
 };
 
-/** O texto da nota, com o código em linha (entre crases) como `<code>`. Nunca HTML da nota. */
+/** Render backtick-delimited code in the note as inline `<code>`. Keep HTML from release notes out of the rendering. */
 function NoteText({ text }: { text: string }) {
   return splitInlineCode(text).map((piece, index) => (piece.code ? <code key={index} className="data">{piece.text}</code> : <Fragment key={index}>{piece.text}</Fragment>));
 }
@@ -76,16 +76,16 @@ function Items({ items }: { items: NoteItem[] }) {
 }
 
 /**
- * Versão e atualização. A tela só mostra e pede: quem atualiza é o agente do servidor. A versão
- * em execução vem do processo do painel a cada consulta; nada aqui afirma "é a mais recente" a
- * partir de dado guardado.
+ * The panel displays and requests updates, and the server agent applies them. Each read gets the running
+ * version from the panel process. Stored data cannot establish "é a mais recente" here.
  */
 export function UpdatePanel() {
   const t = useDict(ptBR, en, es);
   const common = useDict(commonPtBR, commonEn, commonEs);
   const locale = useLocale();
   const errorText = useErrorText();
-  // O botão segue quem administra a instalação (seção 3.2 do desenho do R8), e não o papel na organização.
+  // The update button follows installation administrator access (section 3.2 of the R8 design), independent
+  // of the organization role.
   const canUpdate = useInstallationAdmin();
   const state = useApi<UpdateState>("/system/update");
   const ask = useAction();
@@ -93,7 +93,7 @@ export function UpdatePanel() {
   const [password, setPassword] = useState("");
   const { data, reload } = state;
   const open = data?.request?.status === "requested" || data?.request?.status === "running";
-  // Com pedido aberto a tela acompanha sozinha, inclusive enquanto o painel está fora do ar.
+  // The page tracks an outstanding request even while the panel is unavailable.
   useEffect(() => {
     if (!open) return;
     const timer = setInterval(reload, POLL_MS);
@@ -105,7 +105,7 @@ export function UpdatePanel() {
   const { running, agent, request, published, offer } = data;
   const when = (iso: string | null): string => (iso ? formatDateTime(iso, locale) : "");
   const latest = published.ok ? published.latest : null;
-  // O alvo é o que o agente anunciou: é para ele que o servidor vai, e é ele que a confirmação nomeia.
+  // The confirmation names the version the agent announced because that is the server's target.
   const target = offer.target;
   const statusText = (): string => {
     if (!request) return "";

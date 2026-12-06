@@ -1,9 +1,8 @@
 // dono: @s-actom
-// motivo: o teste do agente (docs/specs/2026-11-21-testes-do-agente.md, 5.4) promete que nenhuma
-//   ferramenta roda: nenhum webhook, aviso ou transferência sai. Na Retell, a ferramenta sem mock vai
-//   ao endpoint de produção. Aqui, o executor nem importa quem roda ferramenta.
-// teto: confere o import e o nome `runTool` no próprio executor. Import indireto (um arquivo que o
-//   executor importa e que importa `runTool`) fica com a revisão.
+// motivo: Section 5.4 of docs/specs/2026-11-21-testes-do-agente.md promises that agent test runs
+//   do not dispatch webhooks, notifications, or transfers. Retell invokes the production
+//   endpoint when a tool has no mock. This executor leaves tool dispatch out of its imports.
+//   Limit: checks tool imports and references to `runTool` in the executor. Review indirect imports.
 // revisar em: 2027-05-21
 import { describe, it, expect } from "vitest";
 import { REPO_ROOT, exists, expectClean, fixture, read } from "./_lib";
@@ -14,7 +13,10 @@ const RUNS_TOOLS = [
   { pattern: /["'][^"']*run-tool(?:\.[jt]s)?["']/, what: "importa `run-tool`" },
 ];
 
-/** Sem comentários: o executor que só FALA de `runTool` não o importa. Guarda `[^:"']` protege `https://`. */
+/**
+ * Ignore comments so mentioning `runTool` does not count as an import. The `[^:"']` guard preserves
+ * `https://`.
+ */
 const code = (source: string): string => source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'])\/\/.*$/gm, "$1");
 
 function check(root: string): string[] {
@@ -24,14 +26,14 @@ function check(root: string): string[] {
 }
 
 describe("agent-test-runs-no-tool", () => {
-  it("o executor do teste do agente não roda ferramenta", () => {
+  it("keeps tool execution out of agent test runs", () => {
     expectClean(
       check(REPO_ROOT),
-      "No teste do agente, nenhuma ferramenta roda: o executor devolve ao modelo o `result` escrito no teste. Não importe `runTool` nem `@deskvoice/tools/run-tool` em apps/voice/src/agent-test.ts.",
+      "Return the test's `result` to the model without running a tool. Keep `runTool` and `@deskvoice/tools/run-tool` out of apps/voice/src/agent-test.ts.",
     );
   });
 
-  it("reprova o executor que importa runTool ou run-tool, e aceita o que só fala dele em comentário", () => {
+  it("rejects runTool and run-tool imports and allows mentions in comments", () => {
     expect(check(fixture("agent-test-runs-no-tool"))).toEqual([`${EXECUTOR}: usa \`runTool\``, `${EXECUTOR}: importa \`run-tool\``]);
   });
 });

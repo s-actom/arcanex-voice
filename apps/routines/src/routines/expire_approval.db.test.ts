@@ -21,7 +21,7 @@ const rowOf = (id: string): Promise<{ status: string; decided_at: Date | null } 
 const run = (org: string, approvalId: unknown): Promise<void> => expireApproval.run(task(org, "expire_approval", { approvalId }), depsFor(app));
 
 describe("expire_approval", () => {
-  it("vence só o pedido da tarefa, avisa o canal approvals e não deixa tarefa nova na fila", async () => {
+  it("expires only the approval named in the task, notifies approvals, and queues nothing new", async () => {
     const org = await createOrganization(app, "expire one");
     const callId = await createCall(app, org, t0);
     const target = await createApproval(org, callId, t0);
@@ -34,14 +34,14 @@ describe("expire_approval", () => {
     await stop();
 
     expect(await rowOf(target)).toEqual({ status: "expired", decided_at: t0 });
-    // Outro pedido vencido da mesma organização tem a própria tarefa: este não é tocado.
+    // Another expired approval in the same organization has its own job and stays untouched.
     expect(await rowOf(sibling)).toEqual({ status: "pending", decided_at: null });
     expect(notified).not.toContain(sibling);
-    // Tarefa pontual: nada se reagenda.
+    // This one-off job is never rescheduled.
     expect(await tasksOf(app, org)).toEqual([]);
   });
 
-  it("pedido já decidido não é tocado, e rodar de novo num vencido não muda nada", async () => {
+  it("leaves decided approvals alone and is idempotent on an already expired approval", async () => {
     const org = await createOrganization(app, "expire decided");
     const callId = await createCall(app, org, t0);
     const approved = await createApproval(org, callId, new Date(t0.getTime() - 1000), "approved");
@@ -54,7 +54,7 @@ describe("expire_approval", () => {
     expect(await rowOf(expiredByTool)).toEqual({ status: "expired", decided_at: null });
   });
 
-  it("não vence pedido cujo prazo ainda não chegou nem pedido de outra organização", async () => {
+  it("does not expire an approval before its deadline or when it belongs to another organization", async () => {
     const org = await createOrganization(app, "expire early");
     const other = await createOrganization(app, "expire foreign");
     const early = await createApproval(org, await createCall(app, org, t0), new Date(t0.getTime() + 1));
@@ -64,7 +64,7 @@ describe("expire_approval", () => {
     expect([(await rowOf(early))?.status, (await rowOf(foreign))?.status]).toEqual(["pending", "pending"]);
   });
 
-  it("recusa tarefa sem o id do pedido", async () => {
+  it("rejects a task without an approval ID", async () => {
     const org = await createOrganization(app, "expire invalid");
     await expect(run(org, undefined)).rejects.toThrow();
   });

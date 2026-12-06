@@ -3,13 +3,14 @@ import type { Engine } from "../../../../ui/types";
 import type { PipelineBrainOption, PipelineSynthesizer, PipelineTranscriber } from "./pipeline-block";
 
 /**
- * As peças do Pipeline no rascunho do agente (fatia 6b). Vazio é "a primeira da lista" (a transcrição, o
- * cérebro, o modelo com preço); a peça gravada que saiu da lista não é trocada por outra; a voz não tem padrão: quem configura a escolhe, ouvindo a amostra.
+ * Pipeline components in the agent draft (slice 6b). Empty means "a primeira da lista" for transcription,
+ * brain, and priced model. Keep saved components that leave the list. Voice has no default, so the operator
+ * chooses it after listening to the sample.
  */
 export type PipelinePieces = Record<keyof PipelineChoice, string>;
 export const NO_PIECES: PipelinePieces = { transcriber: "", brain: "", model: "", synthesizer: "", voiceId: "" };
 
-/** A escolha gravada no agente, ou nenhuma peça quando a coluna é nula ou está fora da forma. */
+/** The agent's saved choice. A null or malformed column yields no components. */
 export const piecesOf = (stored: unknown): PipelinePieces => pipelineChoice.safeParse(stored).data ?? NO_PIECES;
 
 /** As leituras do bloco: `undefined` enquanto carrega. */
@@ -21,24 +22,24 @@ export interface PipelineData {
 
 const confirmed = (piece: { processingLocation: { kind: string }; consent: unknown }): boolean => piece.processingLocation.kind === "this-server" || piece.consent !== null;
 
-/** As transcrições que o Pipeline pode usar: com a chave na organização e o envio confirmado (9.1). */
+/** Pipeline can use transcribers with an organization key and confirmed data sharing (9.1). */
 export const usableTranscribers = (transcribers: readonly PipelineTranscriber[] | undefined): PipelineTranscriber[] =>
   (transcribers ?? []).filter((transcriber) => transcriber.keyConfigured && confirmed(transcriber));
-/** As vozes que o Pipeline pode usar: com a chave salva e o envio confirmado (9.1). */
+/** Pipeline can use voices with a saved key and confirmed data sharing (9.1). */
 export const usableSynthesizers = (synthesizers: readonly PipelineSynthesizer[] | undefined): PipelineSynthesizer[] =>
   (synthesizers ?? []).filter((synthesizer) => synthesizer.configured && confirmed(synthesizer));
-/** Os cérebros que conversam, com a chave aceita. */
+/** Brains that support chat and have an accepted key. */
 export const conversationalBrains = (brains: readonly PipelineBrainOption[] | undefined): PipelineBrainOption[] =>
   (brains ?? []).filter((brain) => brain.chat && brain.configured && brain.keyCheck?.result === "accepted");
 
-/** Por que o Pipeline não pode ser escolhido: o motivo do servidor, ou a peça que falta nesta organização. */
+/** Pipeline availability reason, either from the server or the missing component for this organization. */
 export type PipelineMissing = "no_live_transcriber" | "no_transcriber_key" | "transcriber_unconfirmed" | "no_brain" | "no_voice" | "loading" | "unknown";
 
 /**
- * O Pipeline está montado (fatia 6b) quando o servidor não diz o que falta e a organização tem uma
- * transcrição com chave e confirmação, um cérebro que conversa com a chave aceita e uma voz com chave e
- * confirmação. Parte da régua de `requirePipeline`, lida antes, e é mais dura na chave de cada peça; o preço
- * da voz fica com o 422 do servidor, com o motivo.
+ * Pipeline is ready (slice 6b) when the server reports no missing requirement and the organization has
+ * confirmed transcription with a key, a chat brain with an accepted key, and a confirmed voice with a key.
+ * Start with the earlier `requirePipeline` rules and also check each component's key. Voice pricing remains
+ * with the server's 422 and its reason.
  */
 export function pipelineMissing(pipeline: Engine, data: PipelineData): PipelineMissing | null {
   if (pipeline.unavailable === undefined) return "unknown";
@@ -51,19 +52,20 @@ export function pipelineMissing(pipeline: Engine, data: PipelineData): PipelineM
 }
 
 /**
- * A peça mostrada: o vazio é a primeira da lista; a gravada fica a gravada, mesmo fora da lista (a
- * confirmação apagada, a chave que deixou de estar aceita, o modelo sem preço). A tela nunca mostra como
- * do agente uma peça que ele não usa: o bloco diz que a gravada saiu da lista, e o salvar a recusa.
+ * An empty choice displays the first list item. A saved choice remains visible after it leaves the list,
+ * such as after confirmation is cleared, its key is rejected, or its price is removed. Keep it marked as the
+ * agent's choice, warn that it left the list, and reject it on save.
  */
 const shown = (options: readonly string[], id: string): string => (id === "" ? (options[0] ?? "") : id);
 
-/** As peças que o bloco mostra escolhidas: o rascunho, com o vazio trocado pela primeira da lista. */
+/** The selected components shown in the block come from the draft, with empty choices filled by the first list item. */
 export function shownPieces(pieces: PipelinePieces, data: PipelineData, brainModels: unknown): PipelinePieces {
   const brain = shown(ids(conversationalBrains(data.brains)), pieces.brain);
   return {
     transcriber: shown(ids(usableTranscribers(data.transcribers)), pieces.transcriber),
     brain,
-    // Os modelos são os do cérebro mostrado; com o cérebro fora da lista, nenhum (`usePipelineData` não os lê).
+    // Available models come from the displayed brain. When that brain is outside the list, `usePipelineData`
+    // reads no models.
     model: shown(brainModels === undefined || !inList(conversationalBrains(data.brains), brain) ? [] : pricedBrainModels(brainModels), pieces.model),
     synthesizer: pieces.synthesizer,
     voiceId: pieces.voiceId,
@@ -71,10 +73,10 @@ export function shownPieces(pieces: PipelinePieces, data: PipelineData, brainMod
 }
 
 const ids = (options: readonly { id: string }[]): string[] => options.map((option) => option.id);
-/** A peça está na lista que o bloco oferece. */
+/** Whether the block offers the component in its list. */
 export const inList = (options: readonly { id: string }[], id: string): boolean => options.some((option) => option.id === id);
 
-/** A escolha que vai no salvar, ou a peça que ainda falta escolher (vazia ou fora da lista). */
+/** The choice to save or the missing component if it is empty or outside the list. */
 export function choiceToSave(pieces: PipelinePieces, data: PipelineData, brainModels: unknown): { choice: PipelineChoice } | { missing: "transcriber" | "brain" | "model" | "voice" } {
   const choice = shownPieces(pieces, data, brainModels);
   if (!inList(usableTranscribers(data.transcribers), choice.transcriber)) return { missing: "transcriber" };
@@ -84,15 +86,14 @@ export function choiceToSave(pieces: PipelinePieces, data: PipelineData, brainMo
   return { choice };
 }
 
-/** Iguais as duas escolhas (a gravada e a do rascunho): o salvar não regrava a mesma. */
+/** When the saved choice equals the draft, skip rewriting it. */
 export const sameChoice = (a: PipelineChoice | null, b: PipelineChoice | null): boolean =>
   a === b || (a !== null && b !== null && (Object.keys(a) as (keyof PipelineChoice)[]).every((key) => a[key] === b[key]));
 
 /**
- * O que o salvar leva em `pipeline` (fatia 6b): nada quando a escolha não mudou, `null` ao sair do
- * Pipeline, ou a escolha nova (ou a peça que falta). A comparação é com o rascunho cru, antes de
- * `shownPieces`: salvar outro campo não regrava a escolha, nem esbarra numa peça que saiu da lista
- * (confirmação apagada, chave que deixou de estar aceita).
+ * In `pipeline` (slice 6b), omit an unchanged choice, send `null` when leaving Pipeline, or send the new
+ * choice or its missing component. Compare the raw draft before `shownPieces` so saving another field leaves
+ * the saved choice intact, even if its confirmation was removed or its key is no longer accepted.
  */
 export function pipelineToSave(
   pipelineOn: boolean,

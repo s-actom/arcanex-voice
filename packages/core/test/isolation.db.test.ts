@@ -9,45 +9,43 @@ import { type Factory, type Row, ident, insert, organizationFactories, spareAcco
 const at = new Date("2026-01-15T12:00:00Z");
 const unique = (prefix: string): string => `${prefix}-${randomUUID()}`;
 
-// A conta não pertence a organização nenhuma e só o papel de sistema a cria: a fábrica de `users`
-// pega uma destas, feitas antes (`spareAccounts` em ./org-rows).
+// Accounts belong to no organization and only the system role creates them. The `users` factory uses
+// pre-created ones (`spareAccounts` in ./org-rows).
 const { app, owner } = openTestDbs();
 const nextAccount = await spareAccounts(app, 6, "isolation.db.test.ts");
 
-// Uma fábrica por tabela com `organization_id`, em ordem de dependência (./org-rows). Tabela nova sem
-// fábrica reprova este arquivo: é assim que ela é obrigada a entrar no teste de isolamento.
+// Use one factory per table with `organization_id` in dependency order (./org-rows). A new table without a
+// factory fails this file so it cannot bypass isolation coverage.
 const factories: Record<string, Factory> = organizationFactories(nextAccount);
 
-// Tabelas da INSTALAÇÃO (R8, seção 3.9): sem `organization_id`, com RLS forçado e sem policy, e sem
-// nenhum direito para `deskvoice_app`. A senha de todas as contas nunca fica ao alcance de uma rota
-// presa a uma organização. O papel de sistema lê e acrescenta; nenhuma delas se apaga por ele.
+// Installation-wide tables (R8 section 3.9) have no `organization_id`, force RLS without a policy, and grant
+// no access to `deskvoice_app`. Organization-scoped routes cannot read account passwords. The system role
+// reads and appends records, without deleting those tables’ rows.
 const INSTALLATION_TABLES = ["accounts", "installation_settings", "installation_events"];
 const UNSCOPED_TABLES = ["organizations", "schema_migrations", ...INSTALLATION_TABLES];
 const RLS_VIOLATION = "42501";
 
-// Tabelas só de acréscimo: os papéis de aplicação e de sistema leem e inserem, e nunca alteram nem
-// apagam. Para elas, os testes de isolamento abaixo conferem a recusa da permissão no lugar da
-// alteração; todas as outras continuam provando que a dona altera e apaga as próprias linhas.
-// Entrada nova precisa de motivo, e o teste de schema reprova lista que não bate com as permissões.
+// On append-only tables, application and system roles can read and insert but cannot update or delete. For
+// those tables, test permission denial instead of updates, while still proving that owners can update and
+// delete their rows elsewhere. Each exception needs a reason and the schema test verifies the actual grants.
 const APPEND_ONLY_TABLES: Record<string, string> = {
   organization_events: "auditoria dos direitos de quem ligou (registro 0014): registro que se reescreve não prova nada",
 };
 const isAppendOnly = (table: string): boolean => Object.hasOwn(APPEND_ONLY_TABLES, table);
 
-// Tabelas que a organização lê e nunca escreve: só o papel de sistema insere, altera e apaga. O papel
-// de aplicação tem só `select`, e a fábrica insere pelo papel de sistema. Para elas, os testes de
-// isolamento conferem a recusa da permissão no lugar da alteração, como nas só de acréscimo; a
-// leitura continua presa à organização pela RLS. Entrada nova precisa de motivo, e o teste de schema
-// reprova lista que não bate com as permissões.
+// For system-written tables, the application role has only `select`. The system role writes and supplies
+// factory rows. Test write permission denial as for append-only tables, and continue testing
+// organization-scoped reads through RLS. Every exception needs a reason and must match grants in the schema
+// test.
 const SYSTEM_WRITTEN_TABLES: Record<string, string> = {
   organization_limits: "limite da administração da instalação (3.4 do R8): a organização lê e não escreve",
 };
 const isSystemWritten = (table: string): boolean => Object.hasOwn(SYSTEM_WRITTEN_TABLES, table);
-/** A organização não altera nem apaga as linhas destas, nem as próprias: a permissão recusa. */
+/** Permission checks reject organization-role updates and deletes, even for its own rows. */
 const refusesChange = (table: string): boolean => isAppendOnly(table) || isSystemWritten(table);
 const PERMISSION_DENIED = { code: "42501", message: expect.stringMatching(/permission denied/) };
 
-// A lista de tabelas vem do catálogo do Postgres, nunca de lista escrita à mão.
+// Obtain the table list from the Postgres catalog instead of maintaining it by hand.
 const catalog = await owner.pool.query<{ name: string; has_org: boolean; rls: boolean; forced: boolean; pk: string[] }>(`
   select c.relname as name,
          exists (select from pg_attribute a where a.attrelid = c.oid and a.attname = 'organization_id' and not a.attisdropped) as has_org,
@@ -60,12 +58,12 @@ const catalog = await owner.pool.query<{ name: string; has_org: boolean; rls: bo
    where n.nspname = 'public' and c.relkind in ('r', 'p')
    order by c.relname`);
 const tables = catalog.rows;
-// `installation_events.organization_id` existe, mas aceita nulo e não isola nada: o registro é da
-// instalação e sobrevive à exclusão da organização. As tabelas da instalação ficam fora das escopadas.
+// `installation_events.organization_id` is nullable and not an isolation boundary. The event belongs to the
+// installation and survives organization deletion, so exclude installation-wide tables from the scoped list.
 const scoped = tables.filter((t) => t.has_org && !INSTALLATION_TABLES.includes(t.name));
 const pkOf = new Map(tables.map((t) => [t.name, t.pk]));
 
-/** `where` que identifica a linha pela chave primária lida do catálogo. */
+/** Build the `where` condition from the primary key read from the catalog. */
 function byPk(table: string, row: Row, firstParam = 1): { where: string; params: unknown[] } {
   const pk = pkOf.get(table) ?? [];
   if (pk.length === 0) throw new Error(`table ${table} has no primary key`);
@@ -100,7 +98,8 @@ beforeAll(async () => {
         if (known.has(table) && !isSystemWritten(table)) rows[table] = await insert(q, table, factory(organizationId, rows));
       }
     });
-    // A organização não escreve nestas: a linha entra pelo papel de sistema, que grava com a organização dela.
+    // Insert these rows with the system role and record their organization because application users cannot
+    // write them.
     await withSystem(app, async (q) => {
       for (const [table, factory] of Object.entries(factories)) {
         if (known.has(table) && isSystemWritten(table)) rows[table] = await insert(q, table, factory(organizationId, rows));
@@ -129,7 +128,7 @@ describe("schema", () => {
 
   it("has organization_id on every table except organizations, schema_migrations and the installation tables", () => {
     expect(tables.filter((t) => !scoped.includes(t)).map((t) => t.name).sort()).toEqual([...UNSCOPED_TABLES].sort());
-    // Fora as da instalação, só `organizations` e `schema_migrations` ficam sem `organization_id`.
+    // Outside installation tables, only `organizations` and `schema_migrations` lack `organization_id`.
     expect(tables.filter((t) => !t.has_org && !INSTALLATION_TABLES.includes(t.name)).map((t) => t.name).sort()).toEqual(["organizations", "schema_migrations"]);
   });
 
@@ -175,7 +174,7 @@ describe("schema", () => {
       expect(Object.keys(list).filter((name) => !scoped.some((t) => t.name === name))).toEqual([]);
       for (const [name, reason] of Object.entries(list)) expect(reason.trim(), name).not.toBe("");
     }
-    // Uma tabela tem uma forma só: só de acréscimo ou escrita pelo sistema, nunca as duas.
+    // A table can be either append-only or system-written, never both.
     expect(Object.keys(SYSTEM_WRITTEN_TABLES).filter(isAppendOnly)).toEqual([]);
     const privileges = await owner.pool.query<{ name: string; role: string; can_select: boolean; can_insert: boolean; can_update: boolean; can_delete: boolean }>(
       `select t.name, r.role,
@@ -209,19 +208,19 @@ describe("schema", () => {
          from unnest($1::text[]) as t(name), unnest(array['deskvoice_app', 'deskvoice_system']) as r(role)`,
       [INSTALLATION_TABLES],
     );
-    // A conta muda (senha, marca); a auditoria só cresce. A configuração muda só no valor, e por
-    // coluna: a tabela inteira fica sem `update` (conferido logo abaixo, coluna por coluna).
+    // Account data such as passwords and markers can change. Audit records only grow. Settings updates are
+    // limited to value columns, with no table-wide `update` grant (checked column by column below).
     const SYSTEM_UPDATES: Record<string, boolean> = { accounts: true, installation_settings: false, installation_events: false };
-    // Só a conta sai, e só quando fica sem vínculo (`deleteAccountIfOrphan`). A configuração e a
-    // auditoria nunca são apagadas pelo produto.
+    // Only accounts are deleted, and only when orphaned (`deleteAccountIfOrphan`). The product keeps
+    // configuration and audit records.
     const SYSTEM_DELETES: Record<string, boolean> = { accounts: true, installation_settings: false, installation_events: false };
     expect(privileges.rows).toHaveLength(INSTALLATION_TABLES.length * 2);
     for (const row of privileges.rows) {
       const expected = row.role === "deskvoice_app" ? [false, false, false, false, false] : [true, true, SYSTEM_UPDATES[row.name], SYSTEM_DELETES[row.name], false];
       expect([row.can_select, row.can_insert, row.can_update, row.can_delete, row.can_truncate], `${row.name} as ${row.role}`).toEqual(expected);
     }
-    // O papel de sistema muda o valor de uma configuração, nunca a chave: trocar a chave de
-    // `installation.admins_explicit_at` desfaria a lista explícita sem apagar a linha (seção 3.2).
+    // The system role can update a setting’s value only. Renaming `installation.admins_explicit_at` would
+    // undo the explicit list without deleting the row (section 3.2).
     const columns = await owner.pool.query<{ name: string; role: string; can_update: boolean }>(
       `select c.name, r.role, has_column_privilege(r.role, 'public.installation_settings', c.name, 'update') as can_update
          from unnest(array['key', 'value', 'secret', 'updated_at']) as c(name), unnest(array['deskvoice_app', 'deskvoice_system']) as r(role)
@@ -237,7 +236,7 @@ describe("schema", () => {
       "deskvoice_system.updated_at=true",
       "deskvoice_system.value=true",
     ]);
-    // Sem policy: um `grant` dado por engano ao papel de aplicação continuaria sem linha visível.
+    // Without an RLS policy, even an accidental application-role `grant` would expose no rows.
     for (const table of INSTALLATION_TABLES) expect(tables.find((t) => t.name === table), table).toMatchObject({ rls: true, forced: true });
   });
 
@@ -247,7 +246,7 @@ describe("schema", () => {
     for (const table of ["installation_settings", "installation_events"]) {
       await expect(withOrg(app, orgA, (q) => q.many(`select * from ${ident(table)}`))).rejects.toMatchObject(PERMISSION_DENIED);
     }
-    // O vínculo continua visível pela organização, sem senha: a coluna saiu de `users`.
+    // The organization can still see the membership, but the password column is no longer on `users`.
     const columns = await owner.pool.query<{ name: string }>("select column_name::text as name from information_schema.columns where table_schema = 'public' and table_name = 'users'");
     expect(columns.rows.map((c) => c.name)).not.toContain("password_hash");
     expect(columns.rows.map((c) => c.name)).toEqual(expect.arrayContaining(["account_id", "kind"]));
@@ -283,7 +282,8 @@ describe.each(scoped.map((t) => t.name))("isolation of %s", (table) => {
     await withOrg(app, orgB, async (q) => {
       expect(await count(q, table, where, params)).toBe(0);
       expect(await count(q, table, "organization_id = $1", [orgA])).toBe(0);
-      // B enxerga as próprias linhas: o zero acima é isolamento, não tabela inacessível.
+      // B can see its own rows. The earlier zero count demonstrates isolation rather than an inaccessible
+      // table.
       expect(await count(q, table, "true", [])).toBeGreaterThanOrEqual(1);
     });
   });
@@ -292,7 +292,7 @@ describe.each(scoped.map((t) => t.name))("isolation of %s", (table) => {
     factoryFor(table);
     const row = rowsA[table] ?? {};
     const { where, params } = byPk(table, row);
-    // Tentativa de sequestro: trazer a linha de A para B.
+    // Attempt to write A’s row into B’s organization scope.
     const steal = byPk(table, row, 2);
     const touch = (q: OrgQuery) => q.exec(`update ${ident(table)} set organization_id = organization_id where ${where}`, params);
     const take = (q: OrgQuery) => q.exec(`update ${ident(table)} set organization_id = $1 where ${steal.where}`, [orgB, ...steal.params]);
@@ -392,7 +392,8 @@ describe("withOrg and withSystem", () => {
       await q.many("select set_config('app.system', 'on', true)");
       for (const { name } of scoped) {
         expect(await count(q, name, "organization_id = $1", [orgA]), name).toBe(0);
-        // Tabela só de acréscimo ou escrita pelo sistema recusa qualquer delete pela permissão; a recusa é provada acima.
+        // Append-only and system-written tables deny all application-role deletes. The tests above already
+        // cover that denial.
         if (!refusesChange(name)) expect(await q.exec(`delete from ${ident(name)} where organization_id = $1`, [orgA]), name).toBe(0);
       }
       expect(await count(q, "organizations", "id = $1", [orgA])).toBe(0);
@@ -405,7 +406,7 @@ describe("withOrg and withSystem", () => {
   it("does not let the application role become the system role", async () => {
     await expect(withOrg(app, orgB, (q) => q.exec("set local role deskvoice_system"))).rejects.toMatchObject({ code: "42501" });
     await expect(withOrg(app, orgB, (q) => q.exec("set local session authorization deskvoice_system"))).rejects.toMatchObject({ code: "42501" });
-    // Desligar row_security não abre nada: para quem não tem BYPASSRLS a consulta passa a ser recusada.
+    // Disabling row_security does not grant access. A role without BYPASSRLS gets an error instead.
     await expect(
       withOrg(app, orgB, async (q) => {
         await q.exec("set local row_security = off");
@@ -444,7 +445,8 @@ describe("withOrg and withSystem", () => {
   });
 
   it("does not let a row point at a row of another organization", async () => {
-    // Chave estrangeira ignora RLS; quem barra é a chave composta (organization_id, id).
+    // Foreign keys bypass RLS. The composite key (organization_id, id) rejects the cross-organization
+    // reference.
     await expect(
       withOrg(app, orgB, (q) =>
         q.exec("insert into call_events (organization_id, call_id, at, kind) values ($1, $2, $3, 'call_started')", [orgB, rowsA.calls?.id, at]),

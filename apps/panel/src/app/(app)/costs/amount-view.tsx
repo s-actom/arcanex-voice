@@ -9,10 +9,9 @@ import { Badge } from "../../../ui/kit";
 import { amountMarks } from "./amount";
 
 /**
- * Um valor do extrato, o mesmo em Custos, no detalhe da chamada e na lista de Chamadas. Com linha
- * de custo não medido, o zero não é grátis: sem nada medido aparece só "não medido", e com parte
- * medida o valor vem com a marca de que falta uma parte. Com linha de custo estimado, a marca
- * "inclui estimativa" vem ao lado, inclusive do "não medido".
+ * A ledger amount shared by Costs, call details, and the Calls list. With unmeasured entries, zero may still
+ * have cost. If none are measured, show only "não medido". If part is measured, show the amount with a
+ * partial-cost marker. Mark any estimate with "inclui estimativa", including "não medido".
  */
 export function Amount({ cents, unmeasuredCount, estimatedCount }: { cents: number; unmeasuredCount: number; estimatedCount: number }) {
   const t = useDict(ptBR, en, es);

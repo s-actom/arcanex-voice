@@ -4,8 +4,8 @@ import { failure, notFound, requireSession, serverDeps } from "../../../../../..
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-// Gravação da chamada (WAV): só quem é da organização dona da chamada ouve. A chamada é conferida
-// no banco, com o isolamento por organização, antes de o arquivo ser lido; sem gravação, 404.
+// Call recording (WAV). Only members of the organization that owns the call can listen. Check the call in
+// the database with organization isolation before reading the file. Return 404 when there is no recording.
 export async function GET(request: Request, context: { params: Promise<{ id: string }> }): Promise<Response> {
   try {
     const deps = serverDeps();

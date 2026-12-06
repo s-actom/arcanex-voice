@@ -32,7 +32,7 @@ const KEY_CHECK_TONE: Record<KeyCheckResult, "ok" | "warn" | "fail" | "neutral">
   not_needed: "neutral",
 };
 
-/** O último teste da chave em vigor, ou que ela ainda não foi testada. */
+/** The latest test for the current key, or an indication that it has never been tested. */
 function KeyCheckStatus({ check, t }: { check: KeyCheck | null; t: SettingsDictionary }) {
   const locale = useLocale();
   if (!check) return <p className="text-sm text-muted">{t.keyNeverTested}</p>;
@@ -41,8 +41,8 @@ function KeyCheckStatus({ check, t }: { check: KeyCheck | null; t: SettingsDicti
 }
 
 /**
- * Endpoint, modelo e chave da classificação, para quem paga um provedor compatível com OpenAI em vez
- * da OpenAI. Os três vão juntos: a chave é do endpoint, e trocar o endpoint pede a chave de novo.
+ * Endpoint, model, and key for classification on an alternative OpenAI-compatible provider. They belong
+ * together. The key is specific to its endpoint, so changing endpoints requires a new key.
  */
 function ClassifyTarget({ engine, t, onChanged }: { engine: Engine; t: SettingsDictionary; onChanged(): void }) {
   const save = useAction();
@@ -55,7 +55,7 @@ function ClassifyTarget({ engine, t, onChanged }: { engine: Engine; t: SettingsD
       onSubmit={(event) => {
         event.preventDefault();
         const target = { baseUrl: baseUrl.trim() || undefined, model: model.trim() || undefined, apiKey: apiKey.trim() || undefined };
-        // Tudo em branco apaga a configuração: o motor volta ao endereço, ao modelo e à chave dele.
+        // Clear every field to remove the override and restore the engine's own endpoint, model, and key.
         void save
           .run(() => put(`engine.${engine.id}.classify_target`, target.baseUrl || target.model || target.apiKey ? target : null))
           .then((ok) => {
@@ -85,14 +85,14 @@ function ClassifyTarget({ engine, t, onChanged }: { engine: Engine; t: SettingsD
   );
 }
 
-/** Chave de um motor: a tela só sabe se existe e o resultado do último teste. Para trocar, cola-se a nova. */
+/** For an engine key, the panel sees only whether it exists and its last test result. Paste a replacement to change it. */
 function EngineKey({ engine, t, cancel, onChanged }: { engine: Engine; t: SettingsDictionary; cancel: string; onChanged(): void }) {
   const canConfigure = useCanConfigure();
   const save = useAction();
   const test = useAction();
   const [key, setKey] = useState("");
   const [confirming, setConfirming] = useState(false);
-  // A gravação testa a chave nova; `check: null` diz que o limite de testes adiou o teste.
+  // Saving tests the new key. `check: null` means a rate limit deferred the test.
   const [testPostponed, setTestPostponed] = useState(false);
   const settingKey = `engine.${engine.id}.api_key`;
   const location = engine.processingLocation;
@@ -113,7 +113,7 @@ function EngineKey({ engine, t, cancel, onChanged }: { engine: Engine; t: Settin
         <span className="font-bold">{engine.label}</span>
         {engine.requiresKey ? <Badge tone={engine.keyConfigured ? "ok" : "warn"}>{engine.keyConfigured ? t.keyConfigured : t.keyMissing}</Badge> : <Badge>{t.keyNotNeeded}</Badge>}
       </div>
-      {/* Onde o áudio vai: país declarado com fonte, "neste servidor", ou "não declara". */}
+      {/* Audio destination: declared country with a source, "neste servidor", or "não declara". */}
       <p className="text-muted">
         {fill(t.engineWhere, {
           where:
@@ -194,7 +194,7 @@ export default function AiSettings() {
     <>
       <Panel title={t.enginesTitle} description={t.enginesLead}>
         <ul className="grid">
-          {/* O pipeline não tem chave própria nem é motor de agente (fatia 5b-1): cada peça tem a dela. */}
+          {/* Pipeline has no key of its own and is not an agent engine (slice 5b-1). Each component has its own key. */}
           {agentEngines(engines.data).map((engine) => (
             <EngineKey key={engine.id} engine={engine} t={t} cancel={common.actions.cancel} onChanged={engines.reload} />
           ))}

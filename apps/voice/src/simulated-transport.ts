@@ -1,30 +1,30 @@
 import { FRAME_BYTES, FRAME_MS, SAMPLE_RATE, realSchedule, type CallTransport, type Schedule } from "./transport";
 
 export interface SimulatedTransport extends CallTransport {
-  /** Quanto o agente "falou", em ms de áudio entregue. */
+  /** Milliseconds of agent audio delivered to the simulated transport. */
   readonly spokenMs: number;
-  /** Destino da transferência, se houve. */
+  /** Transfer destination if any. */
   readonly transferredTo: string | null;
-  /** Teclas que o agente apertou no menu do outro lado. */
+  /** Keys sent by the agent to the remote menu. */
   readonly sentDtmf: string[];
-  /** `hangup`, `transfer` ou `close` já foi chamado. */
+  /** Whether `hangup`, `transfer`, or `close` was called. */
   readonly ended: boolean;
-  /** Quem ligou desliga. */
+  /** The simulated caller hangs up. */
   callerHangup(): void;
-  /** Quem ligou aperta uma tecla. Depois do fim da chamada não entrega nada. */
+  /** The simulated caller presses a key. Do not deliver it after call end. */
   press(digit: string): void;
 }
 
 /**
- * Chamada sem telefonia: quem "ligou" só manda silêncio, em quadros de 20 ms, e a fala do agente
- * é contada em vez de tocada, na cadência real: enquanto ela "toca", quem ligou não manda nada.
- * Serve à chamada simulada do painel, ao `pnpm demo` e aos testes.
+ * Simulated transport without telephony. The caller emits silence in 20 ms frames, and agent audio
+ * is counted rather than played at realtime speed. While agent audio would play, the caller emits
+ * nothing. Used in the dashboard simulator, `pnpm demo`, and tests.
  */
 export function createSimulatedTransport(options: { schedule?: Schedule } = {}): SimulatedTransport {
   const schedule = options.schedule ?? realSchedule;
   const silence = Buffer.alloc(FRAME_BYTES);
   let spokenBytes = 0;
-  /** Fala entregue que ainda não teria tocado: cai 20 ms a cada quadro de quem ligou. */
+  /** Delivered speech still waiting to play. Decrease by 20 ms per caller frame. */
   let pendingMs = 0;
   let transferredTo: string | null = null;
   const sentDtmf: string[] = [];
@@ -37,7 +37,7 @@ export function createSimulatedTransport(options: { schedule?: Schedule } = {}):
     ended = true;
     cancelFeed?.();
   };
-  /** O contrato de `hangup` e `transfer`: a fala pendente termina de tocar antes de soltar. */
+  /** `hangup` and `transfer` wait for pending playback before release. */
   const drained = (): Promise<void> =>
     pendingMs > 0 && !ended ? new Promise((resolve) => void schedule(resolve, pendingMs)) : Promise.resolve();
 
@@ -57,10 +57,9 @@ export function createSimulatedTransport(options: { schedule?: Schedule } = {}):
     onAudio(handler) {
       const feed = (): void => {
         if (ended) return;
-        // Quem ligou escuta enquanto a fala do agente toca, e só depois "responde" (issue #111).
-        // Sem isso, o roteiro simulado contava a espera de quem ligou com o agente ainda falando, a
-        // fala do roteiro inteiro se acumulava na fila e tocava depois do fim da chamada. O buraco
-        // de áudio vira silêncio na gravação, que é alinhada pelo relógio.
+        // The caller waits for agent playback before responding (issue #111). Otherwise the script
+        // counted caller waiting time during agent speech, building up queued output that played
+        // after hang-up. Audio gaps become silence in the time-aligned recording.
         if (pendingMs > 0) pendingMs = Math.max(0, pendingMs - FRAME_MS);
         else handler(silence);
         cancelFeed = schedule(feed, FRAME_MS);

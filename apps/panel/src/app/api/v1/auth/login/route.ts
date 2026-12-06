@@ -4,29 +4,29 @@ import { ApiError, Reply, createSession, handlePublic, sessionCookie } from "../
 import { decoyHash, reservePasswordAttempt } from "../../../../../server/login-limit";
 import { typedEmail } from "../../../../../server/shapes";
 
-// O e-mail com `U+0000` é recusado na validação (`typedEmail`). O limite também segue a limpeza do
-// banco (`server/login-limit.ts`), para o que não é recusado aqui.
+// Validation rejects an email containing `U+0000` (`typedEmail`). For other emails, the limit follows the
+// same normalization as the database (`server/login-limit.ts`).
 const email = typedEmail.pipe(z.string().min(3));
 const body = z.object({ email, password: z.string().min(1).max(1000) });
 
 export const POST = handlePublic({ body }, async ({ request, body, deps }) => {
   const now = deps.clock.now();
-  // Os tetos e as chaves moram em `server/login-limit.ts`, que o aceite de convite com a conta que
-  // já existe também usa.
+  // Limits and keys live in `server/login-limit.ts`, which also handles invitation acceptance with an
+  // existing account.
   const attempt = reservePasswordAttempt(body.email, request, deps);
 
-  // A conta é achada pelo e-mail, e é ela que diz qual é a organização (packages/core/src/accounts.ts).
+  // Look up the account by email and use its organization (packages/core/src/accounts.ts).
   const account = await findLoginAccount(deps.db, body.email);
-  // Sem conta, a senha é conferida contra o hash de isca (`server/login-limit.ts`).
+  // With no account, check the password against the dummy hash (`server/login-limit.ts`).
   const valid = await deps.verifyPassword(body.password, account?.passwordHash ?? (await decoyHash()));
-  // Conta sem vínculo ativo (desativada) passa pela mesma conferência de senha e recebe a mesma
-  // resposta de senha errada: nem o tempo nem o texto dizem que a conta existe.
+  // An account without active membership gets the same password check and incorrect-password response.
+  // Response timing and text conceal whether the account exists.
   const user = account?.member;
   if (!user || !valid) {
-    // A reserva fica: é ela que conta a falha. Uma mensagem só para e-mail e senha.
+    // Keep the reservation so it counts the failure. Use the same error message for the email and password.
     throw new ApiError(401, "invalid_credentials", "E-mail or password is incorrect.");
   }
-  // Entrou: o par e o e-mail voltam a zero e o IP recebe de volta a tentativa deste pedido.
+  // On successful sign-in, reset the pair and email counters and refund this request's attempt to IP.
   attempt.succeeded();
 
   const token = await withOrg(deps.db, user.organizationId, (q) => createSession(q, user, now));

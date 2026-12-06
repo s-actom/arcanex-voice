@@ -21,7 +21,7 @@ async function withRecording(label: string, outcome: RecordingStop) {
 }
 
 describe("stop_recording", () => {
-  it("para a gravação com o motivo dito pela pessoa, e o motivo não vai para os argumentos da linha do tempo", async () => {
+  it("stops recording for the caller’s reason and keeps that reason out of timeline arguments", async () => {
     const { ctx, pedidos } = await withRecording("parar gravacao", "stopped");
 
     const result = await runTool(stopRecording, { reason: PEDIDO }, ctx);
@@ -34,7 +34,7 @@ describe("stop_recording", () => {
     expect(JSON.stringify(await eventsOf(app, ctx.callId))).not.toContain(PEDIDO);
   });
 
-  it("sem gravação em curso, diz que a ligação not being recorded e não afirma registro", async () => {
+  it("when no recording is active, says the call is not being recorded and makes no recording claim", async () => {
     const { ctx } = await withRecording("parar gravacao sem gravar", "not_recording");
 
     const result = await runTool(stopRecording, { reason: PEDIDO }, ctx);
@@ -44,7 +44,7 @@ describe("stop_recording", () => {
     expect(result.message).not.toContain("ficou registrado");
   });
 
-  it("pedido repetido na mesma ligação: diz que already stopped", async () => {
+  it("for a repeat request in the same call, says recording already stopped", async () => {
     const { ctx } = await withRecording("parar gravacao de novo", "already_stopped");
 
     const result = await runTool(stopRecording, { reason: PEDIDO }, ctx);
@@ -53,7 +53,7 @@ describe("stop_recording", () => {
     expect(result.message).toContain("already stopped");
   });
 
-  it("exige o motivo, porque é ele que fica como prova do pedido; sem ele, nada é parado", async () => {
+  it("requires the reason as proof of the request and does not stop recording without it", async () => {
     const { ctx, pedidos } = await withRecording("parar gravacao sem motivo", "stopped");
 
     expect(await runTool(stopRecording, { reason: "  " }, ctx)).toMatchObject({ ok: false });
@@ -61,7 +61,7 @@ describe("stop_recording", () => {
     expect(pedidos).toEqual([]);
   });
 
-  it("falha ao parar vira ok: false, sem prometer nada", async () => {
+  it("failure to stop returns ok: false without promising success", async () => {
     const ctx = await createFixture(app, "parar gravacao falha");
     ctx.telephony = { ...ctx.telephony, pauseRecording: async () => Promise.reject(new Error("disco sumiu")) };
 

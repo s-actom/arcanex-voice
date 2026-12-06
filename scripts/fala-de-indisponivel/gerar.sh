@@ -1,20 +1,21 @@
 #!/usr/bin/env bash
-# Gera a fala de "indisponível" da organização suspensa (apps/voice/assets/unavailable-notice/<idioma>.wav).
+# Generate the notice for a suspended organization at
+# apps/voice/assets/unavailable-notice/<language>.wav.
 #
-# Mesmo molde do aviso da caixa postal (scripts/aviso-da-caixa-postal/gerar.sh): áudio já gravado,
-# que não depende de chave nem de provedor, porque a organização suspensa não abre motor de voz. A
-# fala não diz o motivo: o motivo é da agência com o cliente, e não de quem liga (desenho
-# docs/specs/2026-11-17-varias-organizacoes-e-administracao-da-instalacao.md, 3.3). Este script roda
-# fora do produto e do CI: nada daqui vai para a imagem além dos três WAV.
+# Use the same prerecorded approach as scripts/aviso-da-caixa-postal/gerar.sh. A suspended organization
+# does not start a voice engine, so the notice cannot depend on a key or provider. The reason is
+# private to the agency and its client
+# (docs/specs/2026-11-17-varias-organizacoes-e-administracao-da-instalacao.md, section 3.3). The script
+# runs outside the product and CI. Only the three WAV files go into the image.
 #
-# Ferramenta e vozes: as mesmas do aviso da caixa postal (Piper, pacote piper-tts 1.8.0, GPL-3.0,
-# fora do repositório; vozes de huggingface.co/rhasspy/piper-voices, licenças lá anotadas).
-#   pt-BR  pt_BR-cadu-medium     es  es_ES-davefx-medium     en  en_US-ljspeech-medium
+# Use the same Piper release and voices as the voicemail notice (piper-tts 1.8.0, GPL-3.0, kept outside
+# the repository). Licenses are listed at huggingface.co/rhasspy/piper-voices.
+# pt-BR: pt_BR-cadu-medium. es: es_ES-davefx-medium. en: en_US-ljspeech-medium.
 #
-# Pede: ffmpeg, acesso a huggingface.co e, para o Piper, Docker (com acesso a pypi.org) ou o
-# programa já instalado, apontado por PIPER_BIN (um venv com `pip install piper-tts==1.8.0`).
-#   bash scripts/fala-de-indisponivel/gerar.sh
-#   PIPER_BIN=/caminho/do/venv/bin/piper bash scripts/fala-de-indisponivel/gerar.sh
+# Requires ffmpeg, access to huggingface.co, and Docker with access to pypi.org, or a local Piper
+# binary configured through PIPER_BIN (e.g. `pip install piper-tts==1.8.0` in a virtual environment).
+# bash scripts/fala-de-indisponivel/gerar.sh
+# PIPER_BIN=/path/to/venv/bin/piper bash scripts/fala-de-indisponivel/gerar.sh
 set -euo pipefail
 
 repo=$(cd "$(dirname "$0")/../.." && pwd)
@@ -38,7 +39,7 @@ say() { # idioma, caminho da voz, frase
     [ -f "$work/$name.$ext" ] || curl -sfL -o "$work/$name.$ext" "$voices/$voice.$ext"
   done
   printf '%s' "$text" | piper "$name.onnx" "$lang.wav"
-  # A linha telefônica: PCM16 mono a 8 kHz, cabeçalho de 44 bytes, sem metadados.
+  # Telephony format: mono PCM16 at 8 kHz, with a 44-byte header and no metadata.
   ffmpeg -loglevel error -y -i "$work/$lang.wav" -ac 1 -ar 8000 -c:a pcm_s16le -map_metadata -1 -fflags +bitexact -flags:a +bitexact "$out/$lang.wav"
 }
 

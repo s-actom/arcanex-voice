@@ -1,51 +1,59 @@
-# Análise da ligação no fim: nota com régua, temperatura e objeções
+<a name="análise-da-ligação-no-fim-nota-com-régua-temperatura-e-objeções"></a>
 
-- **Estado:** entregue, na `main`. Fatia 1 no #149, fatia 2 no #181 e fatia 3 no #194. Depois, o
-  #354 (R4, fatia 4a) passou a poder rodar a análise no cérebro escolhido. O texto abaixo é o
-  desenho como foi escrito antes do código.
-- **Data:** 2026-11-13
-- **Quem pediu:** o dono, no roteiro de novembro (item R1). Ele quer que um analista de IA
-  "traga uma análise completa" de cada ligação no fim. A análise ao vivo é outro item (R6), e a
-  entrega ao Deskcomm é a R7.
-- **Base medida:** `origin/main` em `92d76be`. Os nomes de função, tabela, chave e evento citados
-  abaixo foram conferidos nesse commit, salvo os marcados como **novo**.
+# Post-call analysis with a scoring rubric, caller temperature, and objections
 
-## 1. Problema
+- **Status.** The three parts shipped on `main` in #149, #181, and #194. PR #354 (R4, part 4a)
+  later added support for running analysis on the selected reasoning model. This design predates
+  that implementation.
+- **Date.** 2026-11-13.
+- **Request.** In roadmap item R1, the owner wanted an AI analyst to "traga uma análise completa"
+  after each call. Live analysis is R6 and delivery to Deskcomm is R7.
+- **Measured revision.** `origin/main` at `92d76be`. The author checked all existing function,
+  table, key, and event names at that revision. Proposed additions carry a **new** label.
 
-Hoje uma ligação terminada recebe duas coisas depois que desliga:
+<a name="1-problema"></a>
 
-- o resumo extrativo de `summarize_call` (`calls.summary`), sem provedor e sem custo;
-- o desfecho comercial de `classify_call_outcome` (`calls.outcome`, com confiança e a fala que o
-  sustenta), desligado de fábrica pela chave `calls.outcome_enabled`, com custo medido no
-  `usage_ledger` e em `calls.cost_cents`, respeitando o teto do agente.
+## 1. Problem
 
-Falta o que o dono pediu: saber **como** foi a conversa. Quem lê o dia não tem como dizer se o agente
-atendeu bem, onde a pessoa esfriou, que objeção apareceu e o que fazer em seguida.
+At the measured revision, two jobs can process a completed call.
 
-## 2. A decisão de forma: uma chamada paga só
+- `summarize_call` writes an extractive summary to `calls.summary` without using a paid provider.
+- `classify_call_outcome` records the sales outcome in `calls.outcome` with confidence and a
+  supporting quote. `calls.outcome_enabled` defaults to off. Cost is recorded in `usage_ledger`
+  and `calls.cost_cents` and counts toward the agent's cap.
 
-A análise **estende a chamada paga que já existe**, em vez de virar uma rotina irmã.
+Operators also need to know how the conversation went. They need enough detail to judge the agent's
+handling of the call, identify when the caller lost interest, and see objections and next steps.
 
-- A transcrição enviada é a mesma, e o provedor, a chave, o teto e o caminho do custo também. Duas
-  rotinas mandariam a mesma transcrição duas vezes e pagariam a entrada duas vezes: é o fracasso
-  "duas chamadas pagas quando uma bastava".
-- A rotina continua sendo `classify_call_outcome`, no mesmo arquivo e com o mesmo `kind`. Trocar o
-  nome deixaria órfãs as tarefas que estiverem na fila de quem atualiza.
-- **Uma chave nova, `calls.analysis_enabled`**, desligada de fábrica, ligada pela tela. Com ela
-  ligada, o pedido ao provedor é o pedido completo (desfecho e análise), e o desfecho é gravado
-  junto mesmo que `calls.outcome_enabled` esteja desligado: já foi pago, vem da mesma leitura e não
-  manda nada a mais ao provedor. A tela diz isso no texto do interruptor.
-- Só `calls.outcome_enabled` ligado: o pedido continua exatamente o de hoje, curto e barato. Quem
-  usa só o desfecho não passa a pagar pela análise.
+<a name="2-a-decisão-de-forma-uma-chamada-paga-só"></a>
 
-Existem então dois formatos de pedido, e nenhum terceiro: **só desfecho** e **desfecho com análise**.
+## 2. One paid request per call
 
-## 3. Contrato
+Extend the existing paid provider request.
 
-### 3.1 Banco (fatia 1)
+- The transcript, provider, key, cap, and cost accounting stay on the existing path. A separate
+  routine would submit the same transcript twice and pay for both inputs. The design calls that
+  failure "duas chamadas pagas quando uma bastava".
+- Keep `classify_call_outcome` in the same file with the same `kind`. A rename would orphan
+  queued tasks on installations that upgrade.
+- The new `calls.analysis_enabled` setting defaults to off and is controlled in the dashboard.
+  When on, the provider request asks for both outcome and analysis. Save the outcome even if
+  `calls.outcome_enabled` is off, because it comes from the same paid response. The setting
+  explains this behavior.
+- When only `calls.outcome_enabled` is on, keep the same short request and existing cost.
 
-Uma migration nova, `db/migrations/<carimbo>_a_analise_da_ligacao.sql`, só para frente, sem padrão
-nas colunas (`null` é "não analisada"; nenhuma linha antiga é reescrita):
+There are two request formats: outcome only and outcome with analysis.
+
+<a name="3-contrato"></a>
+
+## 3. Contract
+
+<a name="31-banco-fatia-1"></a>
+
+### 3.1 Database (part 1)
+
+Use a new forward-only migration, `db/migrations/<carimbo>_a_analise_da_ligacao.sql`. Leave the
+new columns without defaults and preserve all existing rows. `null` means unanalysed.
 
 ```sql
 alter table calls
@@ -54,15 +62,17 @@ alter table calls
   add column analyzed_at timestamptz;
 ```
 
-- `analysis_score` mora fora do `jsonb` porque a lista de chamadas mostra e ordena por ele.
-- `analysis` guarda a forma da seção 3.2, validada com zod na escrita e na leitura.
-- Fica `null` a ligação com a análise desligada, sem fala, sem chave, no teto ou cujo provedor
-  falhou. O motivo vai para a linha do tempo (seção 3.5), não para cá.
+- Store `analysis_score` outside the `jsonb` because call lists display and sort by it.
+- Store the shape from section 3.2 in `analysis`, using zod validation on reads and writes.
+- Leave `null` when analysis is disabled, there is no speech or key, the cap was reached, or the
+  provider failed. Record the reason in the timeline under section 3.5.
 
-### 3.2 A forma guardada (fatia 1, `packages/core/src/analysis.ts`, **novo**)
+<a name="32-a-forma-guardada-fatia-1-packagescoresrcanalysists-novo"></a>
 
-Mora em `packages/core` porque três lugares a leem sem poder importar o motor de voz: o expurgo
-(`purgeTranscripts`, em `core`), o painel e, depois, a R7.
+### 3.2 Stored form (part 1, new `packages/core/src/analysis.ts`)
+
+Keep the type in `packages/core` so `purgeTranscripts` in `core`, the dashboard, and eventually
+R7 can read it without importing the voice engine.
 
 ```ts
 type Temperature = "cold" | "warm" | "hot" | "unknown";   // frio, morno, quente, sem fala do cliente nesse trecho
@@ -90,223 +100,233 @@ interface PurgedCallAnalysis {            // o que sobra depois do prazo de guar
 }
 ```
 
-O schema zod de leitura aceita as duas formas (união discriminada por `purged`). Exportar o schema e
-o tipo é o que deixa a análise **disponível** para o aviso de fim de ligação e para o webhook da R7,
-sem esta fatia construir entrega nenhuma.
+The zod schema accepts both forms as a discriminated union on `purged`. Export the schema and type
+so they are available to the end-of-call notice and R7 webhook. This part adds no delivery.
 
-### 3.3 A régua (fatia 1, no mesmo arquivo)
+<a name="33-a-régua-fatia-1-no-mesmo-arquivo"></a>
 
-A nota **não vem do modelo**. O modelo diz, critério por critério, se o agente cumpriu, cumpriu em
-parte ou não cumpriu, com a fala que mostra isso. O código soma: `met` vale 2, `partial` vale 1,
-`missed` vale 0. Cinco critérios, nota de 0 a 10. Assim não existe número solto: toda nota é a soma
-de uma régua que a tela mostra inteira.
+### 3.3 Scoring rubric (part 1, same file)
 
-| `id` | O que soma 2 pontos | O que tira |
+For each criterion, the model decides whether the agent met, partially met, or missed it, and
+provides a quote for the decision. The code awards 2 points for `met`, 1 for `partial`, and 0 for
+`missed`. The five criteria add up to a score from 0 to 10. The dashboard shows the full rubric.
+
+| `id` | What earns 2 points | What loses points |
 |---|---|---|
-| `opening` | Abriu se identificando e entendeu o motivo do contato | Não disse quem é, ou seguiu sem entender o que a pessoa queria |
-| `discovery` | Perguntou antes de oferecer ou responder, e confirmou o que entendeu | Respondeu no escuro, ou empurrou uma oferta sem perguntar |
-| `objections` | Respondeu cada objeção com informação, sem ignorar nem pressionar. Sem objeção na conversa, conta como cumprido | Ignorou a objeção, insistiu sem responder, ou pressionou |
-| `accuracy` | Só afirmou o que sabia, usou a ferramenta quando ela existia para isso, e disse quando não sabia | Inventou informação, prometeu o que não pode cumprir, ou deixou de usar a ferramenta disponível |
-| `closing` | Encerrou com um próximo passo claro e combinado com a pessoa | Encerrou sem combinar nada, ou deixou a pessoa sem saber o que acontece agora |
+| `opening` | Introduced itself and understood the reason for the call | Did not say who it was or continued without understanding what the caller wanted |
+| `discovery` | Asked questions before offering or answering and confirmed what it understood | Answered without enough information or pushed an offer without asking |
+| `objections` | Addressed each objection with information, without pressure. No objections counts as met. | Ignored the objection, pressed on without answering, or pressured the caller |
+| `accuracy` | Stated what it knew, used available tools, and acknowledged what it could not verify | Invented information, made an unsupported promise, or skipped an available tool |
+| `closing` | Agreed on a clear next step with the caller | Ended without agreement or left the caller unsure what would happen next |
 
-- `RUBRIC` é uma constante exportada com `id` e `points` (2). Os textos da tabela são frase de tela:
-  moram nos três dicionários, um par "soma" e "tira" por `id`.
-- `scoreOf(criteria)` é função pura, com teste de unidade, e é a única fonte de `analysis_score`.
-- `rubricVersion` existe para o dia em que a régua mudar: nota de régua diferente não se compara, e a
-  tela diz qual régua deu a nota.
-- A régua é de atendimento em geral, não de um ramo de negócio. Régua configurável pelo operador fica
-  de fora (seção 6). A régua acima é o padrão do pedido de decisão da seção 7.
+- Export `RUBRIC` as a constant with `id` and `points` (2). The earning and deduction copy
+  for each `id` lives in the three UI dictionaries.
+- `scoreOf(criteria)` is pure, unit-tested, and the only source of `analysis_score`.
+- `rubricVersion` identifies the rubric used and lets the UI show it. Scores from different
+  versions cannot be compared directly.
+- This is a general customer service rubric. Operator-configurable rubrics are out of scope under
+  section 6. The rubric above is the default in the decision request in section 7.
 
-### 3.4 O pedido ao provedor e a checagem da resposta (fatia 2)
+<a name="34-o-pedido-ao-provedor-e-a-checagem-da-resposta-fatia-2"></a>
 
-Em `packages/voice-engine`:
+### 3.4 Provider request and response validation (part 2)
 
-- `ClassifyInput` ganha `analyze?: boolean`. O método continua sendo `classifyOutcome`: renomear
-  mexeria nos três motores e na rotina sem mudar comportamento. Com `analyze`, os motores Gemini e
-  OpenAI pedem o formato completo; sem ele, o pedido é byte a byte o de hoje (um teste prova isso).
-- `analysisPrompt(input)` (**novo**, em `src/analysis.ts`): o pedido do desfecho mais a régua, com os
-  critérios escritos para o modelo, e as regras: baseie-se só nas falas; em `quote`, copie a fala do
-  CLIENTE literalmente; temperatura `unknown` quando o trecho não tem fala do cliente; sem objeção,
-  lista vazia.
-- O schema da resposta segue o padrão de hoje, com duas versões: a do OpenAI (`strict`, com
-  `additionalProperties: false` em todo nível e todo campo em `required`) e a do Google (sem
-  `additionalProperties`). A resposta é lida com zod (`readAnalysisGuess`), e o que vier fora da
-  forma é `unexpected_response`, como hoje: o desfecho também não é gravado, porque veio na mesma
-  resposta.
-- `ClassifyResult` com `ok: true` ganha `analysis?: AnalysisGuess` (a resposta já validada, antes da
-  checagem abaixo).
-- O motor simulado não declara análise: ele não lê conversa, e inventar uma análise seria inventar
-  sobre o cliente (o mesmo motivo do desfecho `unknown` dele).
-- O prazo do pedido completo sobe de 10 s para 30 s (`timeoutMs`): a resposta é maior. Não medido:
-  quanto tempo os dois provedores levam de fato para essa resposta.
-- A transcrição do pedido completo vai até 24 000 caracteres (o desfecho usa as últimas 6 000).
-  Acima disso, vão as primeiras 8 000 e as últimas 16 000, com a linha `[… falas omitidas …]` no
-  meio, e a temperatura do meio tende a sair `unknown`. É um limite de custo, escrito como
-  `ponytail:` no código.
+In `packages/voice-engine`:
 
-**A checagem contra a transcrição (o fracasso "objeção que não está na transcrição"):** antes de
-gravar, a rotina confere cada `objections[].quote` contra as falas do cliente enviadas, com
-comparação normalizada (minúsculas, sem acento, sem pontuação, espaços colapsados) e por inclusão.
-Objeção cuja citação não aparece numa fala do cliente **é descartada** e conta em
-`droppedObjections`. Vale o mesmo para `criteria[].evidence`: evidência que não aparece na
-transcrição é apagada (vira `""`), e o status fica. A função `verifyAgainstTranscript` é pura, mora
-em `packages/core/src/analysis.ts` e tem teste com citação literal, citação com acento ou pontuação
-diferente e citação inventada.
+- Add `analyze?: boolean` to `ClassifyInput`. Keep `classifyOutcome` so the change does not
+  require edits to all three engine method names and the routine. When `analyze` is true, Gemini
+  and OpenAI request the full form. Otherwise the request matches the existing one byte for byte,
+  with a test to prove it.
+- The new `analysisPrompt(input)` in `src/analysis.ts` adds the rubric and model instructions to the
+  outcome prompt. Use only what was said. Copy caller words verbatim into `quote`. Use `unknown`
+  temperature when the segment has no caller speech and an empty list when there are no objections.
+- The response schema has two variants. OpenAI uses `strict` with `additionalProperties: false`
+  at every level and every field in `required`. Google omits `additionalProperties`. Parse with
+  zod in `readAnalysisGuess`. An invalid shape yields `unexpected_response`, as before. A failed
+  response does not write an outcome because both values come from the same response.
+- Add `analysis?: AnalysisGuess` to successful `ClassifyResult` (`ok: true`). It has passed shape
+  validation but still needs to be checked against the transcript.
+- The simulated engine returns no analysis because it does not read the conversation. Its outcome
+  is `unknown` for the same reason.
+- Increase `timeoutMs` for the full request from 10 to 30 seconds to allow for the larger response.
+  Actual response times from the two providers were unmeasured.
+- The full request sends up to 24,000 transcript characters, versus the last 6,000 for outcome
+  only. Above 24,000, it sends the first 8,000 and last 16,000, separated by `[… falas omitidas …]`.
+  Temperature in the middle tends to come back as `unknown`. A `ponytail:` comment records this
+  cost limit.
 
-### 3.5 A rotina e a linha do tempo (fatia 2)
+**Transcript evidence.** The failure case is "objeção que não está na transcrição".
+Before storing analysis, check each `objections[].quote` for a substring match in the transmitted
+caller speech. Compare after lowercasing, stripping accents and punctuation, and collapsing spaces.
+Discard objections without a matching quote and count them in `droppedObjections`. Apply the same
+check to `criteria[].evidence`. Clear unsupported evidence to `""` and keep the criterion status.
+`verifyAgainstTranscript` in `packages/core/src/analysis.ts` is pure and has tests for a literal
+match, a match with different accents or punctuation, and an invented quote.
 
-`classify_call_outcome` passa a:
+<a name="35-a-rotina-e-a-linha-do-tempo-fatia-2"></a>
 
-1. ler as duas chaves; nenhuma ligada, sai sem gastar;
-2. sair sem gastar quando já não há nada a fazer: desfecho já gravado (ou não pedido) **e** análise
-   já gravada (ou não pedida). É a proteção de hoje contra pagar duas vezes no reprocessamento;
-3. com a análise pedida, registrar **`analysis_not_done`** (**novo**) e sair, quando não der para
-   pedir: `reason` `no_speech` (nenhuma fala), `no_key` (o motor do agente sem chave),
-   `engine_cannot_analyze` (motor sem análise, como o simulado) ou `cost_ceiling` (com
-   `costCents` e `ceilingCents`, a mesma conta de hoje). O comportamento do desfecho sozinho nesses
-   casos não muda;
-4. fazer **uma** chamada ao provedor, e gravar o custo uma vez no `usage_ledger` e em
-   `calls.cost_cents`, como hoje;
-5. falha do provedor: com a análise pedida, `analysis_not_done` com `reason` no vocabulário de
-   `ClassifyFailure`, `engine`, `model`, `status` e `costCents`, sem a chave e sem o corpo; com o
-   desfecho pedido, o `outcome_not_classified` de hoje também. São dois eventos porque são duas
-   funções que o dono liga em separado; cada um diz o que não aconteceu;
-6. sucesso: grava o desfecho como hoje (`settleOutcome`, só se ainda `null`), passa a análise pela
-   checagem da seção 3.4, calcula a nota com `scoreOf` e grava `analysis`, `analysis_score` e
-   `analyzed_at` com `where analysis is null`, e registra **`call_analyzed`** (**novo**) com
-   `score`, `rubricVersion`, `model`, `costCents` e `droppedObjections`.
+### 3.5 Routine and timeline (part 2)
 
-`summarize_call` enfileira a rotina quando **qualquer** das duas chaves está ligada.
+`classify_call_outcome`:
 
-Os dois tipos novos entram em `CALL_EVENT_KINDS`, e a linha do tempo ganha frase para eles nos três
-dicionários: "Ligação analisada: nota 7 de 10" e "Ligação não analisada: <motivo legível>". O
-motivo `cost_ceiling` diz "o teto de custo do agente já tinha sido atingido".
+1. Reads both settings and exits without cost if both are off.
+2. Exits without cost when the requested outcome and analysis have both been written. This
+   preserves the existing protection against repeat charges on reprocessing.
+3. When analysis is requested but cannot run, records the new `analysis_not_done` event and exits.
+   The `reason` is `no_speech` for no speech, `no_key` for no agent engine key,
+   `engine_cannot_analyze` for an unsupported engine such as the simulated one, or `cost_ceiling`
+   with `costCents` and `ceilingCents` under the existing calculation. Outcome-only behavior
+   stays the same in these cases.
+4. Makes one provider request, and records cost once in `usage_ledger` and `calls.cost_cents`.
+5. On provider failure, records `analysis_not_done` if analysis was requested, with a `reason`
+   from `ClassifyFailure` and `engine`, `model`, `status`, and `costCents`. It omits the key
+   and response body. If the outcome was requested, it also records the existing
+   `outcome_not_classified`. Each event corresponds to a setting the operator can enable independently.
+6. On success, settles the outcome with `settleOutcome` only if still `null`, checks the analysis
+   as in section 3.4, and computes the score with `scoreOf`. It writes `analysis`,
+   `analysis_score`, and `analyzed_at` with `where analysis is null` and records the new
+   `call_analyzed` event with `score`, `rubricVersion`, `model`, `costCents`, and
+   `droppedObjections`.
 
-`call_analyzed` é também o ponto onde a R7 vai pendurar a entrega ao Deskcomm: depois dele, a
-análise está gravada e válida. Esta funcionalidade não enfileira entrega nenhuma.
+`summarize_call` queues the routine if either setting is on.
 
-O aviso de fim de ligação pelo WhatsApp (`notifyOwner`, em `summarize_call`) **não muda**: o corpo
-continua fixo e sem fala, pela regra escrita em `OWNER_NOTICE_BODY`, e ele sai antes de a análise
-existir. Quem quiser a análise nesse aviso decide na R7 se ela vai, e por qual canal.
+Add both new types to `CALL_EVENT_KINDS` and add timeline messages in all three dictionaries.
+The original pt-BR examples are "Ligação analisada: nota 7 de 10" and "Ligação não analisada:
+<motivo legível>". The `cost_ceiling` explanation is "o teto de custo do agente já tinha sido atingido".
 
-### 3.6 Prazo de guarda e apagamento (fatia 1)
+R7 can use `call_analyzed` as the point at which a valid analysis is available for delivery to
+Deskcomm. This work queues no delivery. The WhatsApp end-of-call notice (`notifyOwner` in
+`summarize_call`) still uses the fixed transcript-free `OWNER_NOTICE_BODY` and goes out before
+analysis exists. R7 decides if and how to send analysis in that notice.
 
-A análise é derivada da transcrição: as citações são fala da pessoa, e a objeção, os pontos fortes,
-os fracos e o próximo passo são texto escrito sobre o que ela disse. Ela segue o prazo de guarda.
+<a name="36-prazo-de-guarda-e-apagamento-fatia-1"></a>
 
-- `purgeTranscripts` (em `packages/core/src/events.ts`), no mesmo passo em que hoje apaga
-  `outcome_evidence`, troca `calls.analysis` das chamadas começadas antes do prazo pela forma
-  `PurgedCallAnalysis`: ficam a régua, o status de cada critério, a temperatura (vocabulário
-  fechado, sem texto) e a contagem de objeções; sai todo texto. `analysis_score` fica: é a soma dos
-  status que ficaram, e não é fala de ninguém.
-- Análise já expurgada não é reescrita (`not (analysis ? 'purged')`), e rodar de novo não muda nada.
-- O "apagamento pedido pela tela" é o prazo gravado em Configurações → Privacidade: a rota
-  `privacy/retention` enfileira `purge_transcripts` na hora, e o mesmo `purgeTranscripts` passa pela
-  análise. Não existe hoje apagamento de uma chamada só pela tela, e esta funcionalidade não cria um.
-- A exportação por telefone (`privacy/export`) passa a levar `analysis` e `analysisScore` em cada
-  chamada: é dado da pessoa, e a ficha diz tudo o que se guarda sobre ela.
-- Teste de banco: análise antes do prazo vira a forma expurgada sem nenhum texto; depois do prazo
-  fica inteira; organização vizinha não é tocada.
+### 3.6 Retention and deletion (part 1)
 
-### 3.7 Tela (fatia 3)
+Analysis follows transcript retention. Quotes are the caller's words, and objections, strengths,
+weaknesses, and next steps derive from those words.
 
-- **Configurações:** um interruptor "Analisar cada ligação no fim", ao lado do do desfecho, no mesmo
-  padrão de `OutcomeSetting` (chave registrada em `apps/panel/src/server/settings.ts` com
-  `fallback: false`). O texto diz que cada ligação analisada é uma chamada paga ao provedor do
-  agente, com a transcrição; que inclui o desfecho; e que o custo entra no teto do agente.
-- **Detalhe da chamada:** uma seção "Análise" abaixo do desfecho, com a nota, a régua inteira (cada
-  critério com os pontos ganhos de 2, o "soma" ou o "tira" correspondente e a evidência entre aspas),
-  a temperatura em três passos, as objeções com a citação e a resposta, o que foi bem, o que foi mal e
-  o próximo passo. A análise expurgada mostra a régua e a temperatura, e diz "o texto saiu com o prazo
-  de guarda". Ligação com a análise ligada e sem análise mostra o motivo, lido do último
-  `analysis_not_done`.
-- **Linha do tempo:** as frases da seção 3.5.
-- **Lista de chamadas:** uma coluna "Nota" com `7/10`, ou um traço quando não há análise.
-  `CALL_COLUMNS` ganha `analysis_score as "analysisScore"`, e o detalhe ganha `analysis`.
-- Frase nova só nos três dicionários (`pt-BR`, `en`, `es`), cor só por token.
+- In `packages/core/src/events.ts`, `purgeTranscripts` already deletes `outcome_evidence`.
+  In the same step, replace `calls.analysis` for calls started before the cutoff with
+  `PurgedCallAnalysis`. Keep the rubric, criterion status, temperature enum, and objection count.
+  Remove every text field. Retain `analysis_score` because it is the sum of the retained statuses.
+- Skip entries already purged (`not (analysis ? 'purged')`). A second run leaves them unchanged.
+- The dashboard deletion request in Settings → Privacy saves a retention period.
+  `privacy/retention` queues `purge_transcripts` immediately and `purgeTranscripts` also handles
+  analysis. The dashboard has no single-call deletion and this feature adds none.
+- `privacy/export` exports `analysis` and `analysisScore` with each call for the supplied phone
+  number so the person receives the complete stored record.
+- A database test shows that calls older than the cutoff retain the purged form with no text,
+  newer calls stay intact, and adjacent organizations are unaffected.
 
-## 4. Fatias
+<a name="37-tela-fatia-3"></a>
 
-Cada fatia é um PR de rascunho contra `main`, com fragmento em `.changes/`, revisável de uma sentada.
-A ordem importa: cada uma depende da anterior já mesclada.
+### 3.7 Dashboard (part 3)
 
-| Fatia | O que entra | Prova |
+- **Settings.** Put the "Analisar cada ligação no fim" toggle beside outcome, following
+  `OutcomeSetting`. Register it in `apps/panel/src/server/settings.ts` with `fallback: false`.
+  Explain that each analysis sends the transcript in one paid request using the agent's provider,
+  returns the outcome, and counts toward the agent's spending cap.
+- **Call details.** Below the outcome, the "Análise" section shows the score and full rubric.
+  Each criterion shows points out of 2, the matching earning or deduction text, and quoted
+  evidence. The section includes temperature on a three-step scale, objections and responses with
+  quotes, strengths, weaknesses, and the next step. Purged analysis retains the rubric and
+  temperature and displays "o texto saiu com o prazo de guarda". A call with analysis enabled
+  but absent shows the last `analysis_not_done` reason.
+- **Timeline.** Use the messages from section 3.5.
+- **Call list.** Display `7/10` in the "Nota" column, or a dash when analysis is absent.
+  Add `analysis_score as "analysisScore"` to `CALL_COLUMNS` and `analysis` to the detail API.
+- Put copy in the `pt-BR`, `en`, and `es` dictionaries and colors in existing tokens.
+
+<a name="4-fatias"></a>
+
+## 4. Implementation parts
+
+Each part is a draft PR against `main`, with a fragment in `.changes/` and a diff small enough
+to review in one sitting. They merge in order.
+
+| Part | Changes | Evidence |
 |---|---|---|
-| **1. Contrato e guarda** | Migration; `packages/core/src/analysis.ts` (forma guardada, `RUBRIC`, `scoreOf`, `verifyAgainstTranscript`); `call_analyzed` e `analysis_not_done` em `CALL_EVENT_KINDS`; `purgeTranscripts` estendido; exportação por telefone; a seção de contratos do plano da fundação atualizada | Testes de unidade da nota e da checagem; teste de banco do expurgo e do isolamento; `pnpm verify` e `pnpm test:db` |
-| **2. O pedido e a rotina** | `analyze` em `ClassifyInput`; prompt e schemas de análise; Gemini e OpenAI; rotina e `summarize_call`; chave `calls.analysis_enabled` lida pela rotina | Testes com `fetch` falso para os dois motores (pedido só desfecho idêntico ao de hoje; pedido completo; resposta fora da forma); teste de banco da rotina: desligada, sem fala, sem chave, no teto, provedor falhando, sucesso, reprocessamento sem pagar de novo, objeção inventada descartada |
-| **3. Tela** | Interruptor, seção no detalhe, linha do tempo, coluna na lista, dicionários | Teste da tela onde o painel já testa; a prova manual da seção 5 registrada no PR |
+| **1. Contract and retention** | Migration, `packages/core/src/analysis.ts` (stored form, `RUBRIC`, `scoreOf`, `verifyAgainstTranscript`), `call_analyzed` and `analysis_not_done` in `CALL_EVENT_KINDS`, extended `purgeTranscripts`, export by phone, updated contracts in the foundation plan | Scoring and transcript-check unit tests, purge and isolation database tests, `pnpm verify`, `pnpm test:db` |
+| **2. Provider request and routine** | `analyze` in `ClassifyInput`, analysis prompt and schemas, Gemini and OpenAI, routine and `summarize_call`, routine reads `calls.analysis_enabled` | Mocked `fetch` for both engines (unchanged outcome-only request, full request, and invalid response shape). Database tests for disabled analysis, no speech, no key, cap reached, provider failure, success, reprocessing without extra charge, and an invented objection discarded. |
+| **3. Dashboard** | Toggle, call detail section, timeline, list column, and dictionaries | Dashboard test in the existing suite and section 5 manual evidence recorded in the PR |
 
-A fatia 1 sozinha ainda não tem quem a alimente; ela entra mesmo assim porque o expurgo precisa
-existir antes do primeiro texto gravado, e não depois.
+Part 1 lands without a producer so retention takes effect before the first analysis text is written.
 
-## 5. Critério de aceite
+<a name="5-critério-de-aceite"></a>
 
-**O que uma pessoa consegue fazer quando terminar:**
+## 5. Acceptance
 
-- O operador liga "Analisar cada ligação no fim" na tela, num agente com motor Gemini ou OpenAI e
-  chave guardada, faz uma chamada simulada pela tela e, em seguida, vê no detalhe da chamada a nota
-  com a régua inteira, a temperatura, as objeções com citação, o que foi bem e mal e o próximo
-  passo; vê "Ligação analisada: nota N de 10" na linha do tempo; e vê a nota na lista.
-  (A chamada simulada conversa com o motor simulado, mas a análise usa o motor e a chave do agente,
-  como o desfecho hoje.)
-- Com o provedor falhando (chave recusada, fora do ar), a linha do tempo diz "Ligação não analisada"
-  com o motivo.
-- Num agente com teto de custo já atingido na ligação, a linha do tempo e o detalhe dizem que ela
-  não foi analisada por causa do teto, e nada é cobrado.
-- Com a análise desligada (o de fábrica), nada muda para quem atualiza: nenhum pedido, nenhum custo,
-  nenhuma coluna preenchida.
-- Depois do prazo de guarda, a análise perde todo texto e mantém nota, régua e temperatura.
-- `pnpm verify` e `pnpm test:db` verdes em cada fatia.
+**Operator workflow**
 
-**O que seria fracasso mesmo funcionando:**
+- On the dashboard, enable "Analisar cada ligação no fim" for a Gemini or OpenAI agent with a
+  saved key. Place a simulated call from the dashboard. The details show the score, full rubric,
+  temperature, objections with quotes, strengths, weaknesses, and the next step. The timeline
+  says "Ligação analisada: nota N de 10", and the list shows the score. The call uses the
+  simulated voice engine. Analysis uses the agent's engine and key, as outcome does.
+- If the provider rejects the key or is unavailable, the timeline announces "Ligação não analisada"
+  with the reason.
+- When the agent reaches its cost cap, the timeline and details report that analysis was skipped
+  because of the cap. No additional cost is incurred.
+- Disabled analysis is the default on upgrade. It sends no requests, adds no cost, and leaves
+  the new columns empty.
+- After the retention cutoff, analysis keeps the score, rubric, and temperature and removes all text.
+- `pnpm verify` and `pnpm test:db` pass in every part.
 
-- Nota que não é a soma da régua mostrada, ou régua que a tela não mostra.
-- Objeção na tela cuja citação não está na transcrição.
-- Duas chamadas pagas por ligação, ou o pedido "só desfecho" ficando mais caro do que hoje.
-- Texto da análise sobrevivendo ao prazo de guarda, ou indo no corpo do aviso do WhatsApp.
-- Falha do provedor ou teto que não aparece na linha do tempo.
+**Failure conditions**
 
-**A lista "O que o CI não vê" do `AGENTS.md` vale inteira.** Pontos dela que esta funcionalidade
-toca de perto: duas conexões (a rotina é alimentada por `summarize_call` e alimenta tela, exportação
-e o ponto da R7); custo medido e teto; nenhum caminho de erro em silêncio; tela para ligar; quem já
-instalou não precisa fazer nada (as colunas nascem `null` e a chave nasce desligada).
+- The score differs from the sum shown in the rubric, or the dashboard omits the rubric.
+- An objection appears with a quote absent from the transcript.
+- A call triggers two paid requests, or the outcome-only request becomes more expensive.
+- Analysis text remains after retention expires or appears in the WhatsApp notice.
+- Provider failures or spending caps go unreported in the timeline.
 
-## 6. Fora do escopo
+The `AGENTS.md` "O que o CI não vê" list applies. The routine receives work from `summarize_call`
+and supplies the dashboard, export, and R7 integration point. Meter costs and enforce the cap, report
+errors, and let operators enable the feature in the dashboard. Existing operators take no action
+because the columns start at `null` and the setting defaults to off.
 
-- A análise ao vivo, durante a ligação (R6).
-- Escolher outro modelo para a análise (R4). Nada de abstração de "modelo de análise" agora: o
-  modelo é o `OUTCOME_MODEL` de cada motor.
-- Levar a análise ao Deskcomm ou a qualquer webhook (R7). Aqui ela só fica gravada, validada e
-  marcada por `call_analyzed`.
-- Régua configurável pelo operador, critérios por ramo de negócio, peso diferente por critério.
-- Analisar de novo ligações antigas, ou analisar de novo uma ligação já analisada.
-- Apagar a análise de uma chamada só, pela tela.
-- Limite de tokens de saída para conter o custo antes do pedido (o `ponytail:` do teto, que já
-  existe no desfecho, continua valendo e fica maior).
+<a name="6-fora-do-escopo"></a>
 
-## 7. Pedido de decisão
+## 6. Out of scope
 
-Registrado na tarefa DESA-9 para o lote diário do Líder. Nenhuma fatia espera por ele: a fatia 1
-nasce com o padrão.
+- Live call analysis (R6).
+- Selecting another model for analysis (R4). The design uses each engine's `OUTCOME_MODEL`.
+- Delivery to Deskcomm or a webhook (R7). This design stores and validates the analysis and
+  records `call_analyzed`.
+- Operator-configurable rubrics, criteria by industry, and individual criterion weights.
+- Analyzing older calls or reanalyzing a call.
+- Deleting a single analysis from the dashboard.
+- An output-token cap before the request. The outcome routine's `ponytail:` cost limitation
+  still applies and is greater for the full request.
 
-- **A régua da nota** (seção 3.3): cinco critérios de 2 pontos, de atendimento em geral. Padrão sem
-  resposta: a régua da seção 3.3, versão 1.
+<a name="7-pedido-de-decisão"></a>
 
-## 8. Não medido
+## 7. Decision request
 
-> **Não medido no desenho.** Esta lista é de quando o desenho foi escrito, antes do código. O que
-> cada fatia deixou de medir está no PR dela.
+DESA-9 records the decision for the Lead's daily batch. Part 1 proceeds with the default while
+the decision is pending.
 
-- Se o `responseSchema` do Gemini aceita o schema aninhado da análise (listas de objetos), e se o
-  modo `strict` do OpenAI aceita o schema inteiro. Não conferi a documentação dos dois hoje; a fatia 2
-  confere e cita a fonte com data no comentário do motor, como o desfecho já faz.
-- Quanto custa e quanto demora a análise de uma ligação típica em `gemini-3.5-flash-lite` e
-  `gpt-5-nano`. Os preços em código foram conferidos em 2026-11-13 por quem escreveu o desfecho; eu
-  não os conferi de novo.
-- Se `gpt-5-nano` gasta parte da saída em raciocínio a ponto de cortar a resposta maior.
-- A qualidade da análise: se o modelo barato julga bem a régua. Nenhuma ligação real foi analisada.
-- Quantas objeções legítimas a checagem por inclusão descarta quando o modelo parafraseia. O
-  `droppedObjections` em `call_analyzed` existe para medir isso depois.
-- Não li o desenho da equipe de agentes (`2026-11-13-equipe-de-agentes-e-memoria.md`) inteiro. Ele
-  prevê um supervisor que exige próximo passo; se ele andar, o `nextStep` daqui é candidato a
-  alimentá-lo, e os dois não devem gravar o mesmo dado em dois lugares.
+- **Scoring rubric (section 3.3).** Five general customer service criteria worth 2 points each.
+  Follow section 3.3 version 1 if there is no response.
+
+<a name="8-não-medido"></a>
+
+## 8. Unverified items
+
+> These items were unmeasured when the design was written. Individual PRs list gaps from their
+> own implementation parts.
+
+- Compatibility of Gemini's `responseSchema` with nested object arrays and of OpenAI's `strict`
+  mode with the full schema. Part 2 should check both providers' documentation and cite the dated
+  source in the engine comment, as the outcome implementation does.
+- The actual cost and duration of analyzing a typical call with `gemini-3.5-flash-lite` or
+  `gpt-5-nano`. The outcome author checked the prices in code on 2026-11-13. This design did not
+  verify them again.
+- Whether `gpt-5-nano` reasoning tokens consume enough output budget to cut off the longer response.
+- Whether the low-cost model applies the rubric well. The design did not analyze a real call.
+- How many legitimate objections are dropped when the model paraphrases. `droppedObjections` in
+  `call_analyzed` measures this in future runs.
+- The designer did not read all of `2026-11-13-equipe-de-agentes-e-memoria.md`. It proposes a
+  supervisor that requires a next step. Here, `nextStep` could feed that supervisor if the design
+  goes ahead. Both features should share the same stored value.

@@ -17,15 +17,15 @@ const notesOf = (organizationId: string) => withSystem(app, (q) => q.many<{ call
 const withPhone = (callId: string, phone: string | null) => withSystem(app, (q) => q.exec("update calls set from_e164 = $2 where id = $1", [callId, phone]));
 
 describe("remember_caller_note", () => {
-  it("vem desligada: nenhum agente nasce com ela", () => {
+  it("is disabled by default for new agents", () => {
     expect(rememberCallerNote.offByDefault).toBe(true);
     expect(rememberCallerNote.personalTextArgs).toBe(true);
   });
 
-  it("guarda a nota com o telefone da chamada, e nem o tool_called nem o resultado repetem o texto", async () => {
+  it("saves the note using the call phone number without repeating the note in tool_called or the result", async () => {
     const ctx = await createFixture(app, "note tool");
     await withPhone(ctx.callId, PHONE);
-    // O modelo não escolhe o telefone: um campo a mais é ignorado pelo zod, e o telefone vem da chamada.
+    // The model cannot choose the phone number. zod strips extra fields and the number comes from the call.
     const result = await runTool(rememberCallerNote, { text: NOTE, phone: "+5531900000000" }, ctx);
 
     expect(result).toMatchObject({ ok: true });
@@ -37,7 +37,7 @@ describe("remember_caller_note", () => {
     expect(JSON.stringify(events)).not.toMatch(/manhã|PED-4471-Q|\+5531900000000/);
   });
 
-  it("numa ligação sem número não grava nada e devolve uma fala para seguir sem anotar", async () => {
+  it("when the call lacks a number, saves nothing and tells the caller to continue without a note", async () => {
     const ctx = await createFixture(app, "note tool no number");
     await withPhone(ctx.callId, null);
     const result = await runTool(rememberCallerNote, { text: NOTE }, ctx);
@@ -48,7 +48,7 @@ describe("remember_caller_note", () => {
     expect(await tasksOf(app, ctx.organizationId)).toEqual([]);
   });
 
-  it(`recusa a ${MAX_CALLER_NOTES_PER_CALL + 1}ª nota da mesma ligação`, async () => {
+  it(`rejects note ${MAX_CALLER_NOTES_PER_CALL + 1} for the same call`, async () => {
     const ctx = await createFixture(app, "note tool limit");
     await withPhone(ctx.callId, PHONE);
     for (let index = 0; index < MAX_CALLER_NOTES_PER_CALL; index += 1) expect((await runTool(rememberCallerNote, { text: `Nota ${index}` }, ctx)).ok).toBe(true);
@@ -58,7 +58,7 @@ describe("remember_caller_note", () => {
     expect(JSON.stringify(await eventsOf(app, ctx.callId))).not.toContain("décima primeira");
   });
 
-  it("recusa texto vazio ou acima de 300 caracteres sem gravar, e o erro não ecoa o texto", async () => {
+  it("rejects empty or over-300-character notes without writing or echoing the text", async () => {
     const ctx = await createFixture(app, "note tool invalid");
     await withPhone(ctx.callId, PHONE);
     expect((await runTool(rememberCallerNote, { text: "   " }, ctx)).ok).toBe(false);

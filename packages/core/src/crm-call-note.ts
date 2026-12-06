@@ -1,5 +1,5 @@
 /**
- * A chave da opção "mandar o resumo da ligação para o CRM" (issue #330, fatia 3). Ausente vale
- * desligado: o resumo sai da instalação para o CRM do conector, e quem decide é o operador.
+ * Setting key for "send the call summary to the CRM" (#330, slice 3). Defaults to disabled. The
+ * operator decides whether the summary leaves the installation for the connector's CRM.
  */
 export const CRM_CALL_NOTE_SETTING = "deskcomm.call_note";

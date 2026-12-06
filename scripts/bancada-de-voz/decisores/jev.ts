@@ -1,26 +1,24 @@
 /**
- * Jev (TypeSafe AI) na bancada: acerto e latência das três perguntas do filtro (leitura com a
- * transcrição errada, fundo, fim do pensamento), sobre o conjunto do filtro (`filtro.ts`), com os
- * **mesmos pedidos** que o Laya recebe. Por item, dois pedidos: as três perguntas numa passada, e
- * a pergunta do item sozinha. Com 1 e com 3 chamadas simultâneas. Os três primeiros pedidos
- * aquecem e não contam.
+ * Benchmark Jev (TypeSafe AI) against the shared filter dataset (`filtro.ts`) to measure accuracy and
+ * latency for three questions: the intended term in a misheard transcript, background speech, and
+ * end of thought. Use the same requests as Laya. Send each item with all three questions together
+ * and with its question alone. Test 1 and 3 concurrent calls. Exclude the first three warmups.
  *
- * O Jev é uma API fechada, nos EUA. Por isso: **só texto sintético da bancada** (os itens
- * inventados do conjunto), nunca de ligação, e o teto da rodada (`--teto-usd`) vale para ele.
+ * Jev is a closed API in the US. Send only synthetic benchmark text, never live call text, and count
+ * those requests toward the run’s `--teto-usd` cap.
  *
- * Fontes, conferidas em 15/11/2026:
- * - API: docs.typesafe.ai/api. `POST https://api.typesafe.ai/v1/systemone`, `Authorization: Bearer`,
- *   corpo `{ model, state, questions }`; resposta `{ model, answers, usage }`, em que cada resposta
- *   tem `type` (`noul` com `noul` de 0 a 1; `choice` com `choice`, `confidence` e `probabilities`)
- *   e `usage` tem `input_tokens` e `output_tokens`. Erros: 400 e 422, com `detail`;
- * - modelo e preço: docs.typesafe.ai/models. `jev-latest` aponta para `jev-1.14.0`. US$ 0,042 por
- *   milhão de tokens de entrada, saída grátis. A página não diz quais idiomas o modelo lê.
+ * Sources checked November 15, 2026:
+ * - docs.typesafe.ai/api: `POST https://api.typesafe.ai/v1/systemone`, `Authorization: Bearer`, and
+ *   body `{ model, state, questions }`. The response has `{ model, answers, usage }`. Each answer’s
+ *   `type` is `noul` (score 0 to 1) or `choice` (with `choice`, `confidence`, and `probabilities`).
+ *   `usage` contains `input_tokens` and `output_tokens`. Errors 400 and 422 include `detail`.
+ * - docs.typesafe.ai/models: `jev-latest` pointed to `jev-1.14.0`. The listed cost was US$ 0.042 per
+ *   million input tokens with no output charge. Supported languages were not listed.
  *
- * Teto: cada pedido reserva o pior caso (um token por byte do corpo, mais uma sobra fixa) antes de sair. Se o custo
- * real de um pedido passar do reservado, o orçamento não reserva mais nada, e a medida para e diz
- * quanto passou (`Orcamento.excesso`).
+ * Before each request, reserve one token per byte plus a fixed margin. If actual cost exceeds the
+ * reservation, stop taking new reservations and report the overage (`Orcamento.excesso`).
  *
- * Chave: `JEV_API_KEY` (cofre do Paperclip, `jev_api_key`). O valor nunca sai em erro ou tabela.
+ * Use `JEV_API_KEY` from the Paperclip vault (`jev_api_key`). Redact its value in errors and reports.
  */
 import { z } from "../dependencias";
 import { RespostaDaPergunta, pedidosDoFiltro, tabelaDoFiltro, type ItemDoFiltro, type PedidoDoFiltro, type Registro } from "../filtro";
@@ -35,9 +33,10 @@ export const USD_POR_MILHAO_DE_ENTRADA = 0.042;
 export const FONTE_DO_PRECO = "docs.typesafe.ai/models (US$ 0.042 per million input tokens, free output), checked on 2026-11-15";
 const PRAZO_MS = 15_000;
 /**
- * A sobra fixa do pior caso, em tokens. Medido em 15/11/2026 (jev-1.14.0): o Jev cobra uns 250 a
- * 300 tokens por pedido além do corpo (221 bytes viraram 304 tokens; 820 bytes, 498). Com só
- * "um token por byte", o pedido curto passava do reservado, e a trava de excesso parou a rodada.
+ * Fixed token margin for the worst-case estimate. On November 15, 2026 (jev-1.14.0), Jev charged
+ * about 250 to 300 tokens beyond the request body. A 221-byte body used 304 tokens and 820 bytes
+ * used 498. The short request exceeded the reservation at one token per byte, so the overage
+ * stopped the run.
  */
 export const SOBRA_DE_TOKENS = 1000;
 const AQUECIMENTO = 3;
@@ -50,7 +49,7 @@ const Resposta = z.object({
 });
 export type RespostaDoJev = z.infer<typeof Resposta>;
 
-/** O corpo do pedido ao Jev, para o teto estimar o pior caso. */
+/** The Jev request body used to estimate worst-case spend. */
 export function corpoDoPedido(pedido: Pick<PedidoDoFiltro, "estado" | "perguntas">): string {
   return JSON.stringify({ model: MODELO_PEDIDO, state: pedido.estado, questions: pedido.perguntas });
 }
@@ -59,11 +58,11 @@ export interface OpcoesDoJev {
   url?: string;
   chave?: string;
   relogio?: Relogio;
-  /** Concorrências medidas. Padrão: 1 e 3, como o Laya. */
+  /** Concurrent call counts to measure. Defaults to 1 and 3, matching Laya. */
   concorrencias?: readonly number[];
 }
 
-/** O pior caso de um pedido, em US$: um token por byte do corpo, mais `SOBRA_DE_TOKENS`. */
+/** Worst-case request cost in US dollars. Budget one token per body byte plus `SOBRA_DE_TOKENS`. */
 export function estimativaDoPedido(corpo: string): number {
   return ((Buffer.byteLength(corpo) + SOBRA_DE_TOKENS) / 1e6) * USD_POR_MILHAO_DE_ENTRADA;
 }
@@ -71,19 +70,20 @@ export function estimativaDoPedido(corpo: string): number {
 class Teto extends Error {}
 
 /**
- * Um pedido ao Jev. Nunca lança, exceto `Teto` (para antes de gastar). A estimativa fica reservada
- * no orçamento antes do pedido, e só é trocada pelo valor real depois da resposta: com pedidos
- * simultâneos, o que está em voo conta, e o teto não estoura.
+ * Send one request to Jev. Only `Teto` can throw, before any spend. Reserve the estimate before
+ * sending, then replace it with actual cost after the response. Outstanding requests count toward
+ * the cap.
  */
 async function pedir(url: string, chave: string, pedido: PedidoDoFiltro, orcamento: Orcamento, relogio: Relogio, modelos: Set<string>): Promise<Registro> {
   const corpo = corpoDoPedido(pedido);
-  // Pior caso: um token por byte do corpo, mais a sobra fixa. Se faltar, o orçamento trava.
+  // Reserve one token per body byte plus the fixed margin. Stop if the remaining budget cannot
+  // cover it.
   const estimativa = estimativaDoPedido(corpo);
   const reserva = orcamento.reservar(estimativa, "jev");
   if (!reserva) throw new Teto();
   const inicio = relogio.agora();
   const falha = (motivo: string, ms = relogio.agora() - inicio): Registro => {
-    // Sem resposta lida, a bancada conta a estimativa como gasto.
+    // If there is no readable response, count the full estimate as spent.
     reserva.fechar(estimativa);
     return { pedido, ms, ok: false, motivo };
   };
@@ -122,8 +122,9 @@ async function pedir(url: string, chave: string, pedido: PedidoDoFiltro, orcamen
 }
 
 /**
- * Roda a medida e devolve a tabela em Markdown. Sem a chave, diz que não mediu. Para antes de
- * passar do teto (ou quando um pedido custou mais que o reservado), e diz onde parou.
+ * Run the measurement and return a Markdown table. If the key is absent, report that it was not
+ * measured. Stop before exceeding the cap, or if a request exceeds its reservation, and report
+ * where it stopped.
  */
 export async function medirJev(itens: readonly ItemDoFiltro[], vocabulario: readonly string[], orcamento: Orcamento, opcoes: OpcoesDoJev = {}): Promise<string> {
   const chave = opcoes.chave ?? process.env[VARIAVEL_DA_CHAVE];
@@ -136,8 +137,8 @@ export async function medirJev(itens: readonly ItemDoFiltro[], vocabulario: read
   const teto = { bateu: false };
   const resultado = new Map<number, Registro[]>();
 
-  // Quando um pedido bate no teto, nenhum outro começa, e a tabela só sai depois que os que
-  // estavam em voo voltam: o gasto que ela mostra é o final.
+  // When a request hits the cap, stop starting new ones. Print the table after outstanding requests
+  // settle so it shows final spend.
   const ateOTeto = async (trabalho: () => Promise<void>): Promise<void> => {
     try {
       await trabalho();
@@ -159,7 +160,7 @@ export async function medirJev(itens: readonly ItemDoFiltro[], vocabulario: read
         registros.push(await pedir(url, chave, pedido, orcamento, relogio, modelos));
       }
     };
-    // Espera todos os trabalhadores, mesmo quando um bate no teto ou falha, antes de seguir.
+    // Wait for all workers even if one reaches the spending cap or fails.
     const fim = await Promise.allSettled(Array.from({ length: concorrencia }, () => ateOTeto(trabalhar)));
     const falha = fim.find((f) => f.status === "rejected");
     if (falha) throw falha.reason;

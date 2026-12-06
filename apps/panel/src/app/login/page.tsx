@@ -59,7 +59,7 @@ export default function LoginPage() {
         <p className="text-[0.87rem] text-muted">{t.forgot}</p>
       </div>
 
-      {/* O fio da linha do tempo, que é a assinatura do produto, contando o que ele faz. */}
+      {/* Use the product's timeline motif to show what it does. */}
       <ol className="thread hidden content-center md:grid" data-live="true" data-layout="left">
         {t.story.map((line, index) => {
           const last = index === t.story.length - 1;

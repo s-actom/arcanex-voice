@@ -1,9 +1,7 @@
-// A cascata da exclusão de organização (R8, fatia 9a). Desenho:
-// docs/specs/2026-11-17-varias-organizacoes-e-administracao-da-instalacao.md, "Fatia 9".
-//
-// As chaves e as tabelas vêm do catálogo do Postgres, nunca de lista escrita à mão: a tabela que
-// nascer depois com chave para `organizations` sem cascata reprova este arquivo, e a que nascer com
-// `organization_id` sem fábrica em ./org-rows também.
+// Organization deletion cascade (R8, slice 9a). See slice 9 in
+// docs/specs/2026-11-17-varias-organizacoes-e-administracao-da-instalacao.md.
+// Read foreign keys and tables from the Postgres catalog. Fail for a new noncascading key to `organizations`
+// or an `organization_id` table without a factory in ./org-rows.
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { recordInstallationEvent } from "../src/installation";
@@ -11,16 +9,15 @@ import { withSystem } from "../src/with-org";
 import { createOrganization, openTestDbs } from "./helpers";
 import { type Row, ident, insert, organizationFactories, spareAccounts } from "./org-rows";
 
-// As únicas chaves para `organizations (id)` que NÃO apagam em cascata. Ficam `on delete set null`,
-// e cada uma tem o motivo escrito. Exceção nova precisa de motivo; exceção que sumiu do catálogo
-// reprova (lista velha não passa).
+// Only these foreign keys to `organizations (id)` may use `on delete set null` instead of cascade. Document
+// each exception and fail when an exception is no longer present in the catalog.
 const SET_NULL_EXCEPTIONS: Record<string, string> = {
   "installation_events.organization_id": "o registro da instalação guarda a própria exclusão da organização: a linha fica, sem a organização",
   "accounts.last_organization_id": "a conta é da instalação e não morre com a organização: só manda o próximo login para outro vínculo",
 };
 
-// `installation_events` tem `organization_id`, mas é da instalação: não tem fábrica em ./org-rows
-// (o teste de isolamento não a escopa) e entra aqui pelo caminho do produto.
+// `installation_events` has `organization_id` but belongs to the installation. It has no scoped factory in
+// ./org-rows and is created here through the product path.
 const INSTALLATION_EVENTS = "installation_events";
 
 const { app, owner } = openTestDbs();
@@ -86,8 +83,8 @@ describe("deleting an organization", () => {
     orgB = await createOrganization(app, "cascade B");
     for (const organizationId of [orgA, orgB]) {
       const rows: Record<string, Row> = {};
-      // Uma linha em cada tabela, pelas fábricas do teste de isolamento e na ordem delas. O papel de
-      // sistema grava todas, inclusive as que a organização não escreve.
+      // Insert one row per table in factory order. Use the system role even for tables the organization
+      // cannot write.
       await withSystem(app, async (q) => {
         for (const [table, factory] of Object.entries(factories)) rows[table] = await insert(q, table, factory(organizationId, rows));
         await recordInstallationEvent(q, new Date("2026-01-15T12:00:00Z"), "organization_limits_changed", { organizationId, payload: { cascade_test: marker } });
@@ -106,7 +103,7 @@ describe("deleting an organization", () => {
   it("removes every row of the organization in every table, and leaves the other one as it was", async () => {
     const beforeA = await countsOf(orgA);
     const beforeB = await countsOf(orgB);
-    // Cada tabela tem linha das duas antes: senão a contagem de depois não prova nada.
+    // Each table must contain rows from both organizations before deletion so later counts are meaningful.
     expect(Object.entries(beforeA).filter(([, n]) => n < 1)).toEqual([]);
     expect(Object.entries(beforeB).filter(([, n]) => n < 1)).toEqual([]);
 

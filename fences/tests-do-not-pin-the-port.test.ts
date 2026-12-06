@@ -1,12 +1,12 @@
 // dono: @s-actom
-// motivo: a regra 10 do AGENTS.md pede porta 0 em teste, mas nada cobrava: um `listen(3000)` novo
-//   passaria despistado. Porta fixa faz dois testes paralelos (ou dois runs de CI na mesma máquina)
-//   brigarem por um recurso que deveria ser descartável.
+// motivo: Rule 10 in AGENTS.md requires tests to bind to port 0. A new `listen(3000)` could
+//   slip through and cause tests or CI runs on the same host to compete for a port.
 // revisar em: 2027-05-10
 import { describe, it, expect } from "vitest";
 import { REPO_ROOT, expectClean, fixture, isTest, listFiles, read } from "./_lib";
 
-// `listen(3000)`, `listen({ port: 3000 })`, inclusive com quebra de linha entre a chamada e o número.
+// Match `listen(3000)` and `listen({ port: 3000 })`, including a line break between the call and
+// port number.
 const PINNED_PORT = /\.listen\(\s*(?:\{\s*port:\s*)?(\d+)\b/g;
 
 const ROOTS = ["packages", "apps", "scripts"];
@@ -20,7 +20,7 @@ function check(root: string): string[] {
         const port = Number(match[1]);
         if (port === 0) continue;
         const line = content.slice(0, match.index).split("\n").length;
-        violations.push(`${file}:${line}: fixa a porta ${port}`);
+        violations.push(`${file}:${line}: hardcodes port ${port}`);
       }
     }
   }
@@ -28,17 +28,17 @@ function check(root: string): string[] {
 }
 
 describe("tests-do-not-pin-the-port", () => {
-  it("nenhum teste fixa a porta em que escuta", () => {
+  it("prevents tests from listening on hardcoded ports", () => {
     expectClean(
       check(REPO_ROOT),
-      'Abra porta 0 (`listen(0, "127.0.0.1", ...)`) e leia a porta que o sistema deu (`server.address().port`): porta fixa colide entre testes paralelos e entre runs de CI na mesma máquina.',
+      'Bind to port 0 (`listen(0, "127.0.0.1", ...)`) and read the assigned port from `server.address().port`. Fixed ports can collide in parallel tests or CI runs on the same host.',
     );
   });
 
-  it("reprova `listen(n)` e `listen({ port: n })`, e aceita porta 0 ou vinda de variável", () => {
+  it("rejects literal ports in listen calls and accepts zero or a variable", () => {
     expect(check(fixture("tests-do-not-pin-the-port"))).toEqual([
-      "packages/core/src/serve.test.ts:9: fixa a porta 3000",
-      "packages/core/src/serve.test.ts:13: fixa a porta 8080",
+      "packages/core/src/serve.test.ts:9: hardcodes port 3000",
+      "packages/core/src/serve.test.ts:13: hardcodes port 8080",
     ]);
   });
 });

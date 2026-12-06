@@ -3,17 +3,13 @@ import { z } from "zod";
 import { KEY_CHECK_RESULTS, TranscriberOpenError, type StreamingTranscriber, type StreamingTranscription, type StreamingTranscriptionEvents, type TranscriptPiece } from "../types";
 
 /**
- * Transcritor simulado: devolve um roteiro de trechos em vez de falar com um serviço. Serve a
- * testes, CI e demonstração sem chave, como o motor simulado.
- *
- * O relógio é falso: é o áudio recebido. Cada trecho sai quando a peça já recebeu `afterAudioMs`
- * de áudio de quem ligou, com `endMs` nesse ponto e `startMs` no fim do último trecho final.
- * `{ fail }` derruba o fluxo no meio (`error` e `closed`); `refuse`, nas opções, recusa abrir.
- * `usage` sai uma vez, no encerramento, com os segundos de áudio recebidos.
- *
- * De onde vem o roteiro, nesta ordem: o das opções de `createSimulatedTranscriber`; o definido por
- * `setSimulatedTranscriptScript` (global do processo, para testes); um roteiro de demonstração curto.
- * Nada aqui olha o relógio: os trechos saem por um agendador injetável (`setImmediate` por padrão).
+ * Simulated transcriber for tests, CI, and the keyless demo. Plays a script of transcript segments
+ * without calling a service. Received audio is its clock. A segment emits after `afterAudioMs` of
+ * audio with that `endMs` and with `startMs` at the previous final segment's end. `{ fail }` ends
+ * the stream with `error` and `closed`. The `refuse` option rejects startup. Emit `usage` once at
+ * close for seconds of audio received. Use the script from `createSimulatedTranscriber` first, then
+ * the process-wide test script from `setSimulatedTranscriptScript`, then the short demo script. An
+ * injected scheduler (`setImmediate` by default) emits segments without reading the wall clock.
  */
 const stepSchema = z.union([
   z.strictObject({
@@ -36,7 +32,7 @@ const SAMPLE_RATE = 8000;
 
 let globalScript: SimulatedTranscriptScript | undefined;
 
-/** Define (ou limpa, com `undefined`) o roteiro usado pelas próximas transcrições simuladas. */
+/** Sets or clears (with `undefined`) the script for future simulated transcriptions. */
 export function setSimulatedTranscriptScript(script: SimulatedTranscriptScript | undefined): void {
   globalScript = script === undefined ? undefined : scriptSchema.parse(script);
 }
@@ -50,7 +46,7 @@ const DEMO_TEXT: Record<SpokenLanguage, readonly [string, string]> = {
 type AnyHandler = (...args: unknown[]) => void;
 
 export class SimulatedTranscription implements StreamingTranscription {
-  /** Bytes de áudio recebidos, para o teste conferir que cada pedaço chegou. */
+  /** Received audio bytes, for tests to verify that each chunk arrived. */
   audioBytes = 0;
   private readonly handlers = new Map<keyof StreamingTranscriptionEvents, AnyHandler[]>();
   private index = 0;
@@ -71,7 +67,7 @@ export class SimulatedTranscription implements StreamingTranscription {
     if (this.finished) return;
     this.audioBytes += pcm16_8k.length;
     this.audioMs += (pcm16_8k.length / 2 / SAMPLE_RATE) * 1000;
-    // Como um serviço de verdade, o trecho chega depois, e nunca dentro de quem mandou o áudio.
+    // Emit the segment asynchronously like a real service, outside the audio sender's call.
     const due: SimulatedTranscriptStep[] = [];
     for (let step = this.script[this.index]; step && step.afterAudioMs <= this.audioMs; step = this.script[++this.index]) due.push(step);
     if (due.length > 0) this.schedule(() => this.deliver(due));
@@ -105,7 +101,8 @@ export class SimulatedTranscription implements StreamingTranscription {
       try {
         handler(...args);
       } catch (cause) {
-        // Exceção de quem escuta não derruba o fluxo; no próprio handler de erro, não há para onde avisar.
+        // A listener exception must not break the stream. If the error handler itself fails, there
+        // is no other handler to notify.
         if (event !== "error") this.emit("error", cause instanceof Error ? cause : new Error(String(cause)));
       }
     }
@@ -114,10 +111,10 @@ export class SimulatedTranscription implements StreamingTranscription {
 
 export interface SimulatedTranscriberOptions {
   script?: SimulatedTranscriptScript;
-  /** Recusa abrir com este motivo, como um serviço com a chave recusada ou fora do ar. */
+  /** Refuses startup with this reason, like a service that is offline or rejects its key. */
   refuse?: Refusal;
   schedule?: Schedule;
-  /** Cada fluxo aberto, para o teste conferir o áudio que chegou. */
+  /** Opened streams for tests to inspect the audio they received. */
   onSession?: (session: SimulatedTranscription) => void;
 }
 
@@ -129,7 +126,7 @@ export function createSimulatedTranscriber(options: SimulatedTranscriberOptions 
     id: "simulated",
     label: "Simulated transcriber (no key required)",
     provider: "none",
-    // Roda neste processo: o áudio não sai da instalação.
+    // Runs in this process and keeps audio inside the installation.
     processingLocation: { kind: "this-server" },
     keyless: true,
     maxVocabulary: 100,

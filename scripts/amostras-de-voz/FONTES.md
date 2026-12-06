@@ -1,95 +1,92 @@
-# Fontes das amostras de voz
+# Voice sample sources
 
-De onde vêm as amostras do botão "Ouvir" (`apps/panel/public/voice-samples/`), e por que o projeto
-pode redistribuí-las. Escrito para a fatia 1b da DESA-397; os MP3 entram na 1c.
+This document records the provenance of the dashboard's Play sample audio in
+`apps/panel/public/voice-samples/`. It was prepared for DESA-397, slice 1b, before the MP3s planned
+for slice 1c.
 
-## Os termos de uso, lidos em 23/11/2026
+## Terms reviewed on 2026-11-23
 
-**Nenhum dos dois proíbe publicar o áudio gerado. Os dois seguem no script.** A OpenAI passa ao
-cliente a posse do que sai do modelo. O Google diz que não reivindica a posse e que o uso fica por
-conta de quem gerou, mas o texto lido não dá permissão de redistribuir: só não proíbe. E os termos
-do Google remetem aos Google APIs Terms of Service, que não foram lidos (veja "Não medido").
+The review found no express prohibition on publishing the generated audio in the two provider
+pages it read. OpenAI assigns ownership of its output to the customer, subject to applicable law.
+Google disclaims ownership and makes the user responsible for the generated content. The review
+found no express redistribution grant in the Gemini page. It did not cover the separate Google
+APIs Terms of Service that page incorporates.
 
-### OpenAI (API: `openai-realtime`)
+### OpenAI API (`openai-realtime`)
 
-O uso pela API segue os **Business Terms**, e não os Terms of Use, que são para as pessoas físicas.
-Os Terms of Use dizem isso: "Our Business Terms govern use of ChatGPT Enterprise, our APIs, and our
-other services" (<https://openai.com/policies/terms-of-use/>, "Effective: January 1, 2026").
+The individual Terms of Use refer API customers to the Business Terms. "Our Business Terms govern
+use of ChatGPT Enterprise, our APIs, and our other services"
+(<https://openai.com/policies/terms-of-use/>, "Effective: January 1, 2026").
 
-- Endereço: <https://openai.com/policies/business-terms/> ("Effective: January 1, 2026",
-  "Updated: December 1, 2025"), lido em 23/11/2026.
-- Seção 4.1, a posse: "Customer: (a) retains all ownership rights in Input; and (b) owns all
-  Output." e "OpenAI hereby assigns to Customer all OpenAI's right, title, and interest, if any, in
-  and to Output." A posse vale "to the extent permitted by applicable law".
-- Seção 4.3: "Customer is solely responsible for all use of the Outputs".
-- O que a seção 3.3 proíbe e importa aqui: usar o Output para desenvolver modelos que concorram com
-  a OpenAI (3.3(e)), e usar o serviço contra a lei ou as políticas da OpenAI (3.3(a)). Tocar uma
-  amostra no painel não é nenhum dos dois.
-- **O aviso de voz sintética.** O guia de voz da OpenAI pede "a clear disclosure to end users that
+- Business Terms (<https://openai.com/policies/business-terms/>, "Effective: January 1, 2026",
+  "Updated: December 1, 2025"), read on 2026-11-23.
+- Section 4.1 on ownership says "Customer: (a) retains all ownership rights in Input; and (b) owns all
+  Output." and "OpenAI hereby assigns to Customer all OpenAI's right, title, and interest, if any, in
+  and to Output." Ownership applies "to the extent permitted by applicable law".
+- Section 4.3 says "Customer is solely responsible for all use of the Outputs".
+- Section 3.3(e) prohibits using output to develop competing models. Section 3.3(a) prohibits
+  use contrary to law or OpenAI policies. The review considered dashboard playback outside both
+  listed restrictions.
+- The OpenAI text-to-speech guide asks for "a clear disclosure to end users that
   the TTS voice they are hearing is AI-generated and not a human voice"
-  (<https://developers.openai.com/api/docs/guides/text-to-speech>, lido em 23/11/2026). A página é a
-  do TTS, e não a da Realtime; ela vale aqui por cautela. Na tela, a amostra fica no campo "Voz" do
-  agente, debaixo de "As vozes do provedor OpenAI, pelo motor OpenAI Realtime." Se isso basta como
-  aviso é decisão do Rafael (veja "Não medido").
+  (<https://developers.openai.com/api/docs/guides/text-to-speech>, read on 2026-11-23). The review
+  applied that TTS guidance to Realtime samples as a precaution. The sample is in the agent's Voice
+  field under the provider description "As vozes do provedor OpenAI, pelo motor OpenAI Realtime."
+  Rafael was to decide whether that wording was sufficient.
 
-### Google (API do Gemini: `gemini-live`)
+### Google Gemini API (`gemini-live`)
 
-O endereço antigo (<https://ai.google.dev/gemini-api/terms>) redireciona para
-<https://aistudio.google.com/docs/terms> ("Effective March 23, 2026"), lido em 23/11/2026.
+The previous page (<https://ai.google.dev/gemini-api/terms>) redirects to
+<https://aistudio.google.com/docs/terms> ("Effective March 23, 2026"), read on 2026-11-23.
 
-- "Use of Generated Content": "Google won't claim ownership over that content." e "You acknowledge
+- "Use of Generated Content" says "Google won't claim ownership over that content." and "You acknowledge
   that Google may generate the same or similar content for others and that we reserve all rights to
   do so."
-- A mesma seção, a frase inteira: "As required by the API Terms, you'll comply with applicable law
+- The same section states "As required by the API Terms, you'll comply with applicable law
   in using generated content, which may require the provision of attribution to your users when
-  returned as part of an API call." A obrigação vem dos "API Terms", e a atribuição pode ser exigida
-  quando o conteúdo volta numa chamada da API.
-- Os "API Terms" são os **Google APIs Terms of Service** (<https://developers.google.com/terms>), que
-  a página manda aceitar ("you must accept (1) the Google APIs Terms of Service (the "API Terms")").
-  **Não foram lidos.**
-- A mesma seção: "You're responsible for your use of generated content, and for the use of that
+  returned as part of an API call." The API Terms may require attribution when content is returned
+  from an API call.
+- The Gemini page requires acceptance of the Google APIs Terms of Service
+  (<https://developers.google.com/terms>). It states "you must accept (1) the Google APIs Terms of Service (the "API Terms")".
+  Those terms were outside the review.
+- The same section says "You're responsible for your use of generated content, and for the use of that
   content by anyone you share it with."
-- "Disclaimers": "Use discretion before relying on, publishing, or otherwise using content provided
-  by the Services." O texto fala em publicar, e não proíbe.
-- O que tem regra mais dura são os resultados da busca do Google ("Grounding with Google Search"),
-  que a amostra não usa.
-- O texto não tem regra própria para áudio ou voz.
+- "Disclaimers" says "Use discretion before relying on, publishing, or otherwise using content provided
+  by the Services." The reviewer did not find a prohibition on publishing in that passage.
+- The samples do not use "Grounding with Google Search", which has its own restrictions. The page
+  did not contain a separate rule for audio or voice.
 
-## Como cada amostra é gerada
+## How samples are generated
 
-- **Modelo:** o padrão do motor, o mesmo que a ligação abre: `gpt-realtime-2.1` (`openai-realtime`)
-  e `gemini-3.8-live` (`gemini-live`). O script não passa `model`. `amostras.test.ts` reprova se o
-  nome do manifesto deixar de ser o `DEFAULT_MODEL` do motor. **Não é o modelo de TTS** de nenhum
-  dos dois provedores.
-- **Caminho:** uma sessão do próprio motor de `packages/voice-engine`, com a voz escolhida, sem
-  ferramentas, e o pedido de fala literal que a ligação usa (`say`: "Say exactly the following to
-  the caller, in <idioma>, without adding anything: …"). Instruções da sessão: as de `INSTRUCOES` em
-  `amostras.ts`.
-- **Som:** o motor entrega a fala em PCM16 mono a 8 kHz, como na linha telefônica. O MP3 sai mono, a
-  16 kHz e 32 kbit/s (`ffmpeg` com `libmp3lame`). Subir a taxa não acrescenta nada: a amostra soa
-  como a ligação, e não como o áudio cheio do provedor.
-- **Frases** (`FRASES` em `amostras.ts`), com o `language` da sessão entre parênteses:
-  - pt-BR (`pt-BR`): "Olá, aqui é a assistente da sua empresa. Como posso ajudar?"
-  - en (`en-US`): "Hi, this is your company's assistant. How can I help?"
-  - es (`es-MX`): "Hola, soy la asistente de tu empresa. ¿En qué puedo ayudarte?"
-- **Conferência:** o texto que o motor de fato falou (a transcrição da fala do agente que o provedor
-  devolve) é comparado com a frase, sem contar maiúscula, acento e pontuação. Se foge, o arquivo vai
-  como `<voz>.<idioma>.divergente.mp3` e não entra no `sample`.
-- **Comando:**
+- **Model.** Use the same engine default as calls, `gpt-realtime-2.1` for OpenAI Realtime and
+  `gemini-3.8-live` for Gemini Live. The script omits `model`. `amostras.test.ts` checks that the
+  manifest model matches the engine's `DEFAULT_MODEL`.
+- **Session.** Use the engine from `packages/voice-engine` with the selected voice and no tools.
+  Ask for the same exact utterance through `say` that calls use ("Say exactly the following to
+  the caller, in <idioma>, without adding anything: …"). Session instructions come from
+  `INSTRUCOES` in `amostras.ts`.
+- **Audio.** The engine delivers 8 kHz mono PCM16, as on a phone line. ffmpeg encodes 16 kHz mono
+  MP3 at 32 kbit/s through `libmp3lame`. Upsampling preserves the sound of the line.
+- **Phrases.** `FRASES` in `amostras.ts` uses these utterances with the session languages shown.
+  - pt-BR (`pt-BR`) "Olá, aqui é a assistente da sua empresa. Como posso ajudar?"
+  - en (`en-US`) "Hi, this is your company's assistant. How can I help?"
+  - es (`es-MX`) "Hola, soy la asistente de tu empresa. ¿En qué puedo ayudarte?"
+- **Match.** Compare the provider's agent transcript with the requested phrase, ignoring case,
+  accents, and punctuation. A mismatch uses `<voice>.<language>.divergente.mp3` and is omitted from
+  the engine's `sample` entries.
 
-  ```bash
-  pnpm exec tsx scripts/amostras-de-voz/gerar.ts --teto-usd 2
-  ```
+```bash
+pnpm exec tsx scripts/amostras-de-voz/gerar.ts --teto-usd 2
+```
 
-  Data, modelo, frase, texto falado e custo de cada arquivo ficam no `manifesto.json`, ao lado dos
-  MP3.
+`manifesto.json`, beside the MP3s, records each sample's date, model, intended phrase, transcript,
+and cost.
 
-## Não medido
+## Limits of the review
 
-- Os termos foram lidos em inglês, nas páginas públicas, em 23/11/2026. Nenhum advogado leu.
-- Os Google APIs Terms of Service (<https://developers.google.com/terms>), a que os termos do Gemini
-  remetem, não foram lidos: o que eles dizem sobre publicar e sobre atribuição está em aberto.
-- Se a atribuição que o Google diz poder exigir vale para uma amostra tocada no painel.
-- Se a linha "As vozes do provedor…" basta como o aviso de voz sintética que o guia da OpenAI pede.
-- Se a conta da OpenAI ou do Google do Rafael tem algum contrato próprio que mude o que está acima.
-- Nenhum áudio foi gerado ainda: o que está acima diz como ele será gerado, e não o que saiu.
+- The review used the English public terms as read on 2026-11-23. Legal counsel did not review them.
+- Publication and attribution requirements under the Google APIs Terms of Service remained open.
+  It was unknown whether disclosure or attribution was required specifically for dashboard playback.
+- The OpenAI synthetic-speech disclosure question and any account-specific contracts for Rafael's
+  OpenAI or Google accounts were unverified.
+- The procedure was documented before sample generation. It records the intended process.

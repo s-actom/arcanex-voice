@@ -26,7 +26,7 @@ interface Item {
 }
 type Listed = { items: Item[]; retentionDays: number | null; people?: Array<{ id: string; name: string }> };
 
-/** Organização com dono, operador, outro operador, um agente e uma ligação; `open` abre uma pendência pelo núcleo. */
+/** Organization with an owner, an operator, another operator, an agent, and a call. `open` creates a follow-up through core. */
 async function scene(label: string) {
   const org = await createOrganization(panel.app, label);
   const owner = await createUser(panel.app, org, "owner");
@@ -41,7 +41,7 @@ async function scene(label: string) {
   };
   return { org, owner, operator, colleague, agent, callId, open };
 }
-/** Espera alguma transação desta suíte ficar parada numa trava de `follow_ups`, sem dormir tempo fixo. */
+/** Wait for a transaction from this suite to block on a `follow_ups` lock without a fixed sleep. */
 async function untilWaitingOnLock(org: string): Promise<void> {
   const deadline = performance.now() + 10_000;
   for (;;) {
@@ -62,7 +62,7 @@ describe("the follow-ups screen", () => {
     await open("Da equipe", null);
     await open("Do operador", operator.id);
     await open("Da colega, vencida", colleague.id, -25);
-    // Passou do prazo há 2 horas: é "para agora", e só vira vencida um dia depois do prazo.
+    // 2 hours past the due time is "para agora". It becomes overdue one day after the deadline.
     await open("Da colega, para agora", colleague.id, -2);
 
     expect(titles(await view(operator.cookie, "open"))).toEqual(["Da colega, para agora", "Da colega, vencida", "Da equipe", "Do operador"]);
@@ -90,9 +90,9 @@ describe("the follow-ups screen", () => {
     expect((await call(close, { method: "POST", cookie: owner.cookie, params: { id: theirs }, body: { status: "canceled", note: "" } })).code).toBe("validation_error");
     expect((await call(close, { method: "POST", cookie: owner.cookie, params: { id: theirs }, body: { status: "canceled", note: "Paciente desistiu." } })).data).toMatchObject({ status: "canceled" });
 
-    // A tela da ligação lê as pendências dela e os nomes que os eventos citam.
+    // The call page reads its follow-ups and names referenced by their events.
     const ofCall = (await call(list, { cookie: operator.cookie, query: `?callId=${callId}` })).data as Listed;
-    // As duas nasceram no mesmo instante: a ordem entre elas não é o que se confere.
+    // Both follow-ups were created at the same time. Their relative order is outside this check.
     expect(ofCall.items.map((item) => [item.title, item.status]).sort()).toEqual([
       ["Da colega", "canceled"],
       ["Da equipe", "done"],
@@ -133,7 +133,7 @@ describe("the follow-ups screen", () => {
     expect((await call(patchAgent, { method: "PATCH", cookie: owner.cookie, params: { id: agent }, body: { followUpOwnerUserId: operator.id } })).data).toMatchObject({ followUpOwnerUserId: operator.id });
     const foreign = await call(patchAgent, { method: "PATCH", cookie: owner.cookie, params: { id: agent }, body: { followUpOwnerUserId: other.operator.id } });
     expect([foreign.status, foreign.code]).toEqual([400, "owner_unavailable"]);
-    // Pessoa desativada também não serve de dono: a tela mostra o motivo, e o dono salvo antes fica.
+    // A deactivated person cannot own a follow-up. The panel shows the reason and keeps the previous owner.
     await call(patchMember, { method: "PATCH", cookie: owner.cookie, params: { id: colleague.id }, body: { disabled: true } });
     expect((await call(patchAgent, { method: "PATCH", cookie: owner.cookie, params: { id: agent }, body: { followUpOwnerUserId: colleague.id } })).code).toBe("owner_unavailable");
     expect((await call(getAgent, { cookie: owner.cookie, params: { id: agent } })).data).toMatchObject({ followUpOwnerUserId: operator.id });
@@ -154,7 +154,7 @@ describe("the follow-ups screen", () => {
     const id = await open("Da equipe", null);
     let release: () => void = () => undefined;
     const held = new Promise<void>((resolve) => (release = resolve));
-    // O administrador passa a pendência à colega e a transação fica aberta, com a linha presa.
+    // The admin reassigns the follow-up to a teammate and holds the transaction open with the row locked.
     const admin = withOrg(panel.app, org, async (q) => {
       expect(await assignFollowUp(q, id, colleague.id, NOW)).toBe("assigned");
       await held;

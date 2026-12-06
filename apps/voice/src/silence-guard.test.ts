@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { AFTER_CLOSE_MS, AFTER_WORDS_MS, ASK_TO_REPEAT, WHILE_SPEAKING_MS, WITHOUT_WORDS_MS, createSilenceGuard, type CallerUnanswered } from "./silence-guard";
 
-/** Relógio e agendador falsos, juntos: `advance` anda o tempo e dispara o que venceu, na ordem. */
+/** The fake clock and scheduler share `advance`, which advances time and runs due timers in order. */
 function fakeTime() {
   let now = 0;
   let timers: Array<{ at: number; fn: () => void }> = [];
@@ -44,25 +44,25 @@ function scene(language = "pt-BR") {
   return { time, log, reports, guard, provider };
 }
 
-describe("guarda contra o silêncio", () => {
+describe("silence guard", () => {
   it("os prazos do contrato: 2500, 8000, 20000 e 4000 ms", () => {
     expect({ AFTER_WORDS_MS, WITHOUT_WORDS_MS, WHILE_SPEAKING_MS, AFTER_CLOSE_MS }).toEqual({ AFTER_WORDS_MS: 2500, WITHOUT_WORDS_MS: 8000, WHILE_SPEAKING_MS: 20000, AFTER_CLOSE_MS: 4000 });
   });
 
-  it("linha sem barulho: transcrição atrasada da fala já respondida, com a resposta ainda tocando, não arma (parecer do #192, ponto 1)", () => {
+  it("on a quiet line, a late transcript for speech already answered does not arm while the reply plays (#192 review, item 1)", () => {
     const { time, log, guard } = scene();
     guard.callerActivity({ words: true });
-    // A resposta chega inteira de uma vez (o modelo gera mais rápido que o tempo real): 3 s de fala.
+    // The model generates faster than real time and sends the full 3-second response at once.
     guard.agentAudio(1500);
     guard.agentAudio(1500);
     time.advance(200);
-    guard.callerActivity({ words: true }); // o pedaço atrasado da transcrição da fala anterior
+    guard.callerActivity({ words: true }); // late transcript chunk from the previous utterance
     time.advance(20_000);
     expect(log).toEqual([]);
     expect(time.pending()).toBe(0);
   });
 
-  it("quem ligou fala depois que a resposta termina de tocar: a guarda arma de novo", () => {
+  it("re-arms when the caller speaks after the reply finishes playing", () => {
     const { time, log, guard } = scene();
     guard.agentAudio(3000);
     time.advance(3000);
@@ -71,7 +71,7 @@ describe("guarda contra o silêncio", () => {
     expect(log).toEqual(["close"]);
   });
 
-  it("quem ligou fala por cima e o resto da resposta é descartado: a guarda arma na hora", () => {
+  it("re-arms at once when the caller interrupts and the remaining reply is discarded", () => {
     const { time, log, guard } = scene();
     guard.agentAudio(10_000);
     time.advance(500);
@@ -81,15 +81,16 @@ describe("guarda contra o silêncio", () => {
     expect(log).toEqual(["close"]);
   });
 
-  it("quem ligou fala e o agente fica calado: fecha o turno no prazo e, calado ainda, pede para repetir", () => {
+  it("for caller speech without an agent response, closes the turn on timeout and asks the caller to repeat if silence continues", () => {
     const { time, log, reports, guard } = scene();
-    // Fala com texto por 3 s; depois o ruído segue (início de fala sem texto) e ninguém responde.
+    // Transcribed speech lasts 3 seconds. Noise continues afterward as speech onset without text, with no
+    // reply.
     for (let second = 0; second < 3; second++) {
       guard.callerActivity({ words: true });
       time.advance(1000);
     }
     guard.callerActivity({ words: false });
-    // O último texto foi em t = 2 s: o turno fecha em 2 s + AFTER_WORDS_MS, nem antes nem depois.
+    // The final text arrived at t = 2 seconds. The turn closes at exactly 2 seconds + AFTER_WORDS_MS.
     time.advance(2000 + AFTER_WORDS_MS - 3000 - 1);
     expect(log).toEqual([]);
     time.advance(1);
@@ -104,10 +105,10 @@ describe("guarda contra o silêncio", () => {
     expect(time.pending()).toBe(0);
   });
 
-  // DESA-586: no OpenAI Realtime o texto só chega depois do fim do turno. O fim da fala visto pelo
-  // VAD (`callerSpeechStopped`) separa a fala longa do ruído contínuo, que nunca acaba.
+  // DESA-586: OpenAI Realtime provides text only after turn end. End of speech from VAD
+  // (`callerSpeechStopped`) distinguishes long speech from continuous noise that never ends.
   for (const repeated of [true, false]) {
-    it(`T1, fala longa contínua de 9,6 s e o servidor responde (ligação 975b006c), início de fala ${repeated ? "repetido a cada 1 s" : "uma vez só"}: a guarda não age`, () => {
+    it(`T1: speech lasts 9,6 seconds and the server responds (call 975b006c), with speech onset ${repeated ? "repeated every second" : "once"}: the guard stays idle`, () => {
       const { time, log, reports, guard } = scene();
       guard.callerActivity({ words: false });
       for (let at = 1000; at <= 9000; at += 1000) {
@@ -126,7 +127,7 @@ describe("guarda contra o silêncio", () => {
     });
   }
 
-  it("T2, fala longa sem resposta: fecha AFTER_WORDS_MS depois do fim da fala (12,6 s), e não antes", () => {
+  it("T2: for long speech without a response, closes AFTER_WORDS_MS after speech end (12,6 s)", () => {
     const { time, log, reports, guard } = scene();
     guard.callerActivity({ words: false });
     for (let at = 1000; at <= 9000; at += 1000) {
@@ -142,7 +143,7 @@ describe("guarda contra o silêncio", () => {
     expect(reports).toEqual([{ action: "turn_closed", waitedMs: 12_600, words: false }]);
   });
 
-  it("T3, ruído contínuo (início de fala a cada 500 ms, sem fim de fala): fecha uma vez aos WHILE_SPEAKING_MS, e depois pede para repetir", () => {
+  it("T3: continuous noise (speech start every 500 ms without end) closes once at WHILE_SPEAKING_MS and then asks for repetition", () => {
     const { time, log, reports, guard } = scene();
     guard.callerActivity({ words: false });
     let at = 0;
@@ -161,13 +162,14 @@ describe("guarda contra o silêncio", () => {
     at += 1;
     expect(log).toEqual(["close"]);
     expect(reports).toEqual([{ action: "turn_closed", waitedMs: WHILE_SPEAKING_MS, words: false }]);
-    // O ruído segue: o sinal depois do fechamento não fecha de novo, e o pedido para repetir sai.
+    // Noise continues after forced closure, but the next signal does not end the turn again and the repeat
+    // prompt plays.
     until(WHILE_SPEAKING_MS + AFTER_CLOSE_MS);
     expect(log).toEqual(["close", `say:${ASK_TO_REPEAT["pt-BR"]}`]);
     expect(reports[1]).toEqual({ action: "asked_to_repeat", waitedMs: WHILE_SPEAKING_MS + AFTER_CLOSE_MS, words: false });
   });
 
-  it("T4, ruído que oscila (início e fim de fala alternados a cada 1 s por 30 s): o vaivém não adia o teto, e fecha até WHILE_SPEAKING_MS", () => {
+  it("T4: alternating speech start and end every 1 s for 30 s does not move the cap and closes by WHILE_SPEAKING_MS", () => {
     const { time, log, reports, guard } = scene();
     let closedAt: number | null = null;
     guard.callerActivity({ words: false });
@@ -182,7 +184,7 @@ describe("guarda contra o silêncio", () => {
     expect(closedAt).toBeLessThanOrEqual(WHILE_SPEAKING_MS);
   });
 
-  it("T5, fala curta (fim de fala em 1,5 s) sem resposta: fecha aos WITHOUT_WORDS_MS, como antes", () => {
+  it("T5: brief speech (end at 1,5 s) without a response closes at WITHOUT_WORDS_MS as before", () => {
     const { time, log, reports, guard } = scene();
     guard.callerActivity({ words: false });
     time.advance(1500);
@@ -194,7 +196,7 @@ describe("guarda contra o silêncio", () => {
     expect(reports).toEqual([{ action: "turn_closed", waitedMs: WITHOUT_WORDS_MS, words: false }]);
   });
 
-  it("T6, turno com texto (os outros provedores): o fim de fala visto pelo VAD não muda o prazo do texto", () => {
+  it("T6: for a text-bearing turn on other providers, VAD speech end does not move the text deadline", () => {
     const { time, log, reports, guard } = scene();
     guard.callerActivity({ words: true });
     time.advance(1000);
@@ -206,9 +208,9 @@ describe("guarda contra o silêncio", () => {
     expect(reports).toEqual([{ action: "turn_closed", waitedMs: AFTER_WORDS_MS, words: true }]);
   });
 
-  // Regra 2 (parecer da DESA-597): o `server_vad` manda o fim de fala com uns 500 ms de silêncio, então
-  // a pausa curta no meio da frase é comum. O início de fala seguinte desfaz o prazo curto, de volta ao teto.
-  it("T8, pausa curta e volta a falar (fim em 3,5 s, início em 4 s, segue falando): o prazo curto volta ao teto, e fecha aos WHILE_SPEAKING_MS", () => {
+  // Rule 2 (review DESA-597). `server_vad` reports end of speech after about 500 ms of silence, so a short
+  // pause mid-sentence is common. A new onset restores the longer deadline.
+  it("T8: a short pause (end at 3,5 s, resume at 4 s) restores the hard cap and closes at WHILE_SPEAKING_MS if speech continues", () => {
     const { time, log, reports, guard } = scene();
     guard.callerActivity({ words: false });
     time.advance(3500);
@@ -222,7 +224,7 @@ describe("guarda contra o silêncio", () => {
     expect(reports).toEqual([{ action: "turn_closed", waitedMs: WHILE_SPEAKING_MS, words: false }]);
   });
 
-  it("T8, pausa curta, volta a falar até 12 s, fim em 12,5 s e o servidor responde em 13,2 s: a guarda não age", () => {
+  it("T8: after a short pause followed by speech to 12 s and end at 12,5 s, a server reply at 13,2 s means the guard does nothing", () => {
     const { time, log, reports, guard } = scene();
     guard.callerActivity({ words: false });
     time.advance(3500);
@@ -238,14 +240,14 @@ describe("guarda contra o silêncio", () => {
     expect(reports).toEqual([]);
   });
 
-  it("fim de fala fora da escuta não arma: parada, fase idle e turno já fechado", () => {
+  it("ignores speech end outside listening, including stopped, idle, and already closed turns", () => {
     const { time, log, guard } = scene();
     guard.callerSpeechStopped();
     expect(time.pending()).toBe(0);
     guard.callerActivity({ words: false });
     time.advance(WHILE_SPEAKING_MS);
     expect(log).toEqual(["close"]);
-    guard.callerSpeechStopped(); // fechado: segue o pedido para repetir no prazo de sempre
+    guard.callerSpeechStopped(); // closed: keep the normal repeat-prompt deadline
     time.advance(AFTER_CLOSE_MS);
     expect(log).toEqual(["close", `say:${ASK_TO_REPEAT["pt-BR"]}`]);
     guard.stop();
@@ -253,7 +255,7 @@ describe("guarda contra o silêncio", () => {
     expect(time.pending()).toBe(0);
   });
 
-  it("o agente responde depois do fechamento: não pede para repetir", () => {
+  it("a reply after closing the turn prevents the repeat prompt", () => {
     const { time, log, guard } = scene();
     guard.callerActivity({ words: true });
     time.advance(AFTER_WORDS_MS);
@@ -263,7 +265,7 @@ describe("guarda contra o silêncio", () => {
     expect(log).toEqual(["close"]);
   });
 
-  it("texto a cada segundo por 20 s: a guarda não age, porque quem ligou ainda fala", () => {
+  it("leaves the turn open while the caller continues producing text every second for 20 s", () => {
     const { time, log, guard } = scene();
     for (let second = 0; second < 20; second++) {
       guard.callerActivity({ words: true });
@@ -272,7 +274,7 @@ describe("guarda contra o silêncio", () => {
     expect(log).toEqual([]);
   });
 
-  it("áudio do agente desarma", () => {
+  it("agent audio disarms the guard", () => {
     const { time, log, guard } = scene();
     guard.callerActivity({ words: true });
     time.advance(AFTER_WORDS_MS - 1);
@@ -282,12 +284,12 @@ describe("guarda contra o silêncio", () => {
     expect(time.pending()).toBe(0);
   });
 
-  it("ferramenta em curso desarma, e a fala de quem ligou durante a espera não arma", () => {
+  it("an active tool disarms the guard and caller speech during the wait does not rearm it", () => {
     const { time, log, guard } = scene();
     guard.callerActivity({ words: true });
     guard.toolStarted();
     time.advance(60_000);
-    // Uma aprovação em espera: quem ligou pergunta "alô?" e o agente espera a resposta da pessoa.
+    // An approval is pending. The caller asks "alô?" and the agent waits for the person's decision.
     guard.callerActivity({ words: true });
     guard.callerActivity({ words: false });
     time.advance(60_000);
@@ -300,7 +302,7 @@ describe("guarda contra o silêncio", () => {
     expect(log).toEqual(["close"]);
   });
 
-  it("ferramenta que começa depois do fechamento cancela o pedido para repetir", () => {
+  it("a tool starting after the turn closes cancels the repeat prompt", () => {
     const { time, log, guard } = scene();
     guard.callerActivity({ words: true });
     time.advance(AFTER_WORDS_MS);
@@ -309,7 +311,7 @@ describe("guarda contra o silêncio", () => {
     expect(log).toEqual(["close"]);
   });
 
-  it("encerramento desarma para sempre", () => {
+  it("disarms permanently on call end", () => {
     const { time, log, guard } = scene();
     guard.callerActivity({ words: true });
     guard.stop();
@@ -320,23 +322,23 @@ describe("guarda contra o silêncio", () => {
     expect(time.pending()).toBe(0);
   });
 
-  it("age no máximo uma vez por turno, e nunca fala duas vezes sem quem ligou dizer algo entre uma fala e outra", () => {
+  it("acts once per turn and never asks twice without caller speech in between", () => {
     const { time, log, guard } = scene();
     guard.callerActivity({ words: true });
     time.advance(AFTER_WORDS_MS + AFTER_CLOSE_MS);
     expect(log).toEqual(["close", `say:${ASK_TO_REPEAT["pt-BR"]}`]);
-    // Nada de quem ligou: a guarda não insiste, por mais que o silêncio dure.
+    // Without caller speech, the guard does not prompt again regardless of silence duration.
     time.advance(10 * 60_000);
     expect(log).toHaveLength(2);
     expect(time.pending()).toBe(0);
 
-    // Só um sinal novo de quem ligou arma de novo.
+    // Only a new caller signal arms it again.
     guard.callerActivity({ words: false });
     time.advance(WHILE_SPEAKING_MS + AFTER_CLOSE_MS);
     expect(log).toEqual(["close", `say:${ASK_TO_REPEAT["pt-BR"]}`, "close", `say:${ASK_TO_REPEAT["pt-BR"]}`]);
   });
 
-  it("início de fala sem texto depois do fechamento não impede o pedido para repetir", () => {
+  it("speech start without text after closing does not prevent the repeat prompt", () => {
     const { time, log, guard } = scene();
     guard.callerActivity({ words: true });
     time.advance(AFTER_WORDS_MS);
@@ -345,10 +347,10 @@ describe("guarda contra o silêncio", () => {
     expect(log).toEqual(["close", `say:${ASK_TO_REPEAT["pt-BR"]}`]);
   });
 
-  it("o provedor já responde quando vence o prazo depois do fechamento: não pede para repetir (ligação real de 26/11)", () => {
-    // Pelo WhatsApp: "e aí, tudo bem?", o turno fechado à força, e quem ligou seguiu falando. O
-    // servidor viu o fim da segunda fala e já preparava a resposta quando o prazo venceu, e o pedido
-    // para repetir tocou logo depois da resposta certa.
+  it("skips the repeat prompt if the provider is already replying when the post-close timeout expires (real call on 26/11)", () => {
+    // In WhatsApp, "e aí, tudo bem?", the guard forced turn closure and the caller kept talking. The server
+    // detected the second utterance ending and was preparing the correct response when the deadline fired,
+    // so the repeat prompt played after the reply.
     const { time, log, guard, provider } = scene();
     guard.callerActivity({ words: true });
     time.advance(AFTER_WORDS_MS);
@@ -361,8 +363,9 @@ describe("guarda contra o silêncio", () => {
     expect(time.pending()).toBe(0);
   });
 
-  it("o provedor diz que responde e o áudio não chega: pede para repetir depois de um prazo a mais, e não espera para sempre", () => {
-    // Um `response.create` recusado com um item fechado deixa o motor dizendo que responde.
+  it("when the provider says it is replying but sends no audio, asks for repetition after one additional timeout", () => {
+    // Rejecting `response.create` when an item is already closed leaves the engine reporting that it is
+    // responding.
     const { time, log, reports, guard, provider } = scene();
     provider.answering = true;
     guard.callerActivity({ words: true });
@@ -376,7 +379,7 @@ describe("guarda contra o silêncio", () => {
     expect(time.pending()).toBe(0);
   });
 
-  it("o prazo a mais vale uma vez por fechamento: o turno seguinte espera de novo", () => {
+  it("adds that timeout only once per close and grants the next turn its own time", () => {
     const { time, log, guard, provider } = scene();
     provider.answering = true;
     guard.callerActivity({ words: true });
@@ -389,7 +392,7 @@ describe("guarda contra o silêncio", () => {
     expect(log).toEqual(["close", `say:${ASK_TO_REPEAT["pt-BR"]}`, "close", `say:${ASK_TO_REPEAT["pt-BR"]}`]);
   });
 
-  it("texto novo depois do fechamento: quem ligou seguiu falando, e a guarda não fala por cima", () => {
+  it("new transcript text after closing indicates resumed caller speech, so the guard stays quiet", () => {
     const { time, log, guard } = scene();
     guard.callerActivity({ words: true });
     time.advance(AFTER_WORDS_MS);
@@ -399,12 +402,12 @@ describe("guarda contra o silêncio", () => {
       guard.callerActivity({ words: true });
     }
     expect(log).toEqual(["close"]);
-    // Parou de falar: o turno novo segue as mesmas regras.
+    // Speech stops. The same rules apply to the next turn.
     time.advance(AFTER_WORDS_MS);
     expect(log).toEqual(["close", "close"]);
   });
 
-  it("openTurn: a fala do agente tocando, quem ligou esperando além do prazo, e fechada depois da resposta tocar", () => {
+  it("openTurn during agent playback, waiting past the caller deadline, and after the full reply played", () => {
     const { time, guard } = scene();
     expect(guard.openTurn()).toBeNull();
     guard.callerActivity({ words: true });
@@ -420,18 +423,18 @@ describe("guarda contra o silêncio", () => {
     expect(guard.openTurn()).toBe("agent_speaking");
     time.advance(1);
     expect(guard.openTurn()).toBeNull();
-    // Depois de fechar o turno à força, quem ligou continua esperando.
+    // After forced turn closure, the caller keeps waiting.
     guard.callerActivity({ words: false });
     time.advance(WHILE_SPEAKING_MS);
     expect(guard.openTurn()).toBe("caller_waiting");
-    // A fala interrompida por quem ligou não está mais tocando.
+    // Speech interrupted by the caller is no longer playing.
     guard.agentAudio(1000);
     guard.agentInterrupted();
     expect(guard.openTurn()).toBeNull();
   });
 });
 
-describe("o pedido para repetir no idioma do agente (DESA-517)", () => {
+describe("repeat prompt uses the agent's language (DESA-517)", () => {
   const askedIn = (language: string): string[] => {
     const { time, log, guard } = scene(language);
     guard.callerActivity({ words: true });

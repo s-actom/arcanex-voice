@@ -13,28 +13,25 @@ import { useApi } from "./api";
 import { updatePath, useInstallationAdmin, useMe } from "./me";
 import { updateNotice, type UpdateStatus } from "./update-notice";
 
-/** O agente do servidor confere as tags a cada 10 minutos: perguntar mais rápido repete a resposta. */
+/** The server agent checks tags every 10 minutes. Polling sooner returns the same result. */
 const REFRESH_MS = 600_000;
 
 /**
- * Versão em execução e, quando há, a atualização esperando — na lateral, ao lado do estado do
- * sistema.
+ * The sidebar shows the running version and pending updates beside system status.
  *
- * A tela que atualiza (hoje `/installation/update`; antes, `/settings/system`) só era encontrada por
- * quem já sabia onde procurar: o sinal de "há versão nova" morava dentro dela. Aqui ele aparece em qualquer
- * página, sem ninguém abrir Configurações.
+ * Previously, only operators who knew the update page (now `/installation/update`, previously
+ * `/settings/system`) could see "há versão nova". The sidebar makes it visible from every page.
  *
- * Quem decide se há atualização é o servidor: `publishedReleases` compara a versão publicada com a
- * que está rodando e guarda o resultado por alguns minutos, então esta consulta não bate no GitHub
- * a cada página aberta. Instalação que roda versão não publicada (buildada no próprio servidor)
- * mostra a versão sem link: a tela de atualização recusa trocar o que não foi publicado, e prometer
- * o que a tela nega seria pior que não avisar.
+ * The server decides whether an update is available. `publishedReleases` compares the published and running
+ * versions and caches the result for a few minutes so opening a page does not keep calling GitHub. An
+ * installation built locally from an unpublished version shows its version without a link because the update
+ * page will not replace an unpublished version.
  *
- * O destaque é só de quem pode atualizar (quem administra a instalação); os outros veem a versão
- * em execução, sem o chamado para uma ação que a tela recusaria.
+ * Only installation admins see the highlighted action because only they can update. Other roles see the
+ * running version.
  *
- * `showVersion: false` é para onde o espaço é curto (o cabeçalho do celular): ali aparece só o
- * aviso, e só quando existe.
+ * Use `showVersion: false` in tight spaces like the mobile header to show only the update notice when
+ * present.
  */
 export function UpdateIndicator({ showVersion = true }: { showVersion?: boolean }) {
   const t = useDict(ptBR, en, es).shell;
@@ -47,8 +44,8 @@ export function UpdateIndicator({ showVersion = true }: { showVersion?: boolean 
     return () => clearInterval(timer);
   }, [reload]);
 
-  // Sem resposta da rota não há o que dizer: o silêncio é melhor que um aviso de erro num canto
-  // da tela que ninguém abriu para ler sobre versão.
+  // If the route does not respond, leave the version corner blank instead of showing an unrelated error on
+  // the current page.
   if (!data) return null;
 
   const notice = updateNotice(data, canUpdate, showVersion);
@@ -67,8 +64,8 @@ export function UpdateIndicator({ showVersion = true }: { showVersion?: boolean 
       <span className="truncate">{label}</span>
     </>
   );
-  // A tela de atualizar mora na área da instalação: quem não a administra só vê a versão, sem link
-  // para uma tela que responderia "não encontrado".
+  // The update page is in the installation area. Show the version without a link to people who cannot
+  // administer the installation because that page would return "não encontrado".
   if (href === null) {
     return (
       <span title={label} className={className}>

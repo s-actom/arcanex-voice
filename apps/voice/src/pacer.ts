@@ -1,52 +1,48 @@
 import { FRAME_MS, type Schedule } from "./transport";
 
-// Depois de um engasgo do processo, no máximo este número de pedaços sai de uma vez.
+// Maximum chunk burst after the process stalls.
 const MAX_BURST_FRAMES = 3;
 
 export interface PacerOptions {
   schedule: Schedule;
-  /** Relógio monotônico em ms. */
+  /** Monotonic millisecond clock. */
   now: () => number;
-  /** Tamanho de um pedaço de 20 ms no formato de quem recebe. */
+  /** Size of a 20 ms chunk in the receiver's audio format. */
   frameBytes: number;
   write(frame: Buffer): void;
-  /** Falso: o caminho fechou, e o compasso para. */
+  /** False means the audio path closed and pacing stops. */
   isOpen(): boolean;
   /**
-   * Com um quadro de silêncio, o compasso nunca para: quando não há fala, sai silêncio. Sem ele,
-   * o compasso só corre enquanto há fala na fila.
+   * With a silence frame, keep pacing even without queued speech and send silence. Without it, pace
+   * only queued speech.
    */
   silence?: Buffer;
 }
 
 export interface Pacer {
-  /** Fala do agente, em pedaços de qualquer tamanho. */
+  /** Agent speech in chunks of any size. */
   push(pcm: Buffer): void;
-  /** Descarta o que ainda não saiu (quem ligou falou por cima). */
+  /** Drop unplayed audio when the caller interrupts. */
   clear(): void;
-  /** Resolve quando a fala na fila terminou de sair. */
+  /** Resolves when queued speech finishes playing. */
   drained(): Promise<void>;
-  /** Começa o compasso contínuo. Só vale com `silence`; sem ela, quem começa é `push`. */
+  /** Starts continuous pacing with `silence`. Without it, `push` starts the timer. */
   start(): void;
   stop(): void;
 }
 
 /**
- * A fala do agente na cadência real, em pedaços de 20 ms. O motor gera mais rápido que o tempo
- * real, e é a cadência que faz o `clear` (quem fala por cima) cortar a fala na hora, em vez de
- * sobrar uma fila inteira já entregue do outro lado. Na ligação pelo WhatsApp ela é também o que
- * não deixa a fala se perder: o WaCalls guarda no máximo 240 ms e descarta o resto.
- *
- * O compasso conta pedaços desde o começo, e não 20 ms a partir do último: o atraso de um timer
- * não se acumula. Depois de um engasgo, sai no máximo `MAX_BURST_FRAMES` de uma vez, e o resto do
- * atraso é perdido, não despejado.
+ * Releases agent speech in realtime 20 ms chunks. The engine emits faster than realtime. Pacing
+ * lets `clear` drop queued speech immediately on barge-in, and for WhatsApp it prevents overfilling
+ * WaCalls' 240 ms audio buffer. Count frames relative to the first tick so timer delays do not
+ * accumulate. After a stall, emit at most `MAX_BURST_FRAMES` and discard the extra timing debt.
  */
 export function createPacer(options: PacerOptions): Pacer {
   const { frameBytes, silence } = options;
   let queue: Buffer = Buffer.alloc(0);
   let running = false;
   let stopped = false;
-  /** Saiu fala no último tick: ela ainda leva 20 ms para tocar do outro lado. */
+  /** Speech sent on the last tick still takes 20 ms to play on the other side. */
   let speaking = false;
   let cancelTick: (() => void) | undefined;
   let epoch = 0;
@@ -75,7 +71,7 @@ export function createPacer(options: PacerOptions): Pacer {
     while (wrote < due && queue.length > 0) {
       const frame = queue.subarray(0, frameBytes);
       queue = queue.subarray(frameBytes);
-      // O último pedaço da fala é completado com silêncio: do outro lado, pedaço curto vira atraso.
+      // Pad the last short speech chunk with silence so the listener receives it promptly.
       options.write(silence && frame.length < frameBytes ? Buffer.concat([frame, silence.subarray(frame.length)]) : frame);
       wrote += 1;
     }
@@ -101,14 +97,14 @@ export function createPacer(options: PacerOptions): Pacer {
     push(pcm) {
       if (stopped || pcm.length === 0) return;
       queue = Buffer.concat([queue, pcm]);
-      // Sem silêncio, a fala dá a partida; com silêncio, quem dá a partida é `start`, e a fala
-      // espera na fila até lá.
+      // Without silence, queued speech starts playback. With silence, speech remains queued until
+      // `start`.
       if (!silence) begin();
     },
     clear() {
       queue = Buffer.alloc(0);
-      // Fala que entrou e foi descartada antes de o compasso a pegar: o próximo tick não acordaria
-      // quem espera, porque para ele nada começou a tocar.
+      // If new speech was cleared before the pacer picked it up, resolve existing waiters. The next
+      // tick would not see playback to trigger them.
       if (!speaking) wake();
     },
     drained: () => (queue.length > 0 || speaking ? new Promise((resolve) => waiters.push(resolve)) : Promise.resolve()),

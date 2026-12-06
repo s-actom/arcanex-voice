@@ -1,5 +1,5 @@
-// O cartão da voz: o aviso fica à vista com e sem a chave gravada, a confirmação aparece para quem
-// configura, e a chave nunca é preenchida de volta (desenho R5, fatia 1b).
+// The voice card keeps the notice visible with or without a saved key. Users who can configure see the
+// confirmation. The panel never fills back the key value (design R5, slice 1b).
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
@@ -19,8 +19,8 @@ const base: SynthesizerView = {
 
 const render = (voice: SynthesizerView): string => renderToStaticMarkup(createElement(SynthesizerCard, { voice, t: ptBR, onChanged: () => undefined }));
 
-describe("o cartão da voz", () => {
-  it("o aviso aparece sem chave e não some com a chave gravada e aceita", () => {
+describe("Voice card", () => {
+  it("Shows the notice without a key and keeps it visible with an accepted saved key", () => {
     const saved: SynthesizerView = {
       ...base,
       configured: true,
@@ -39,12 +39,12 @@ describe("o cartão da voz", () => {
     expect(html).toContain("aceita.");
   });
 
-  it("quem confirmou e saiu da equipe aparece como tal, sem nome inventado", () => {
+  it("Identifies a former teammate as the person who confirmed without inventing a name", () => {
     const html = render({ ...base, configured: true, consent: { name: null, at: "2026-11-17T17:00:00.000Z" } });
     expect(html).toContain("Envio confirmado por uma pessoa que saiu da equipe");
   });
 
-  it("o campo da chave nasce vazio, mesmo com a chave gravada", () => {
+  it("The key field starts empty even when a key is saved", () => {
     const html = render({ ...base, configured: true });
     expect(html).toMatch(/<input[^>]*type="password"[^>]*value=""/);
   });

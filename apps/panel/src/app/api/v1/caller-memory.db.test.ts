@@ -6,9 +6,9 @@ import { GET as privacy } from "./privacy/route";
 import { PUT as putSetting } from "./settings/[key]/route";
 
 /**
- * A chave da memória do número no agente (registro 0020, item 4, revisto na #272): desligada de
- * fábrica, só dono ou administrador a muda, e cada mudança grava `caller_memory_changed` com
- * `{ from, to }`, sem texto livre.
+ * Agent memory setting for the phone number (record 0020, item 4, revised in #272). Off by default. Only
+ * owners and admins can change it. Every change records `caller_memory_changed` with `{ from, to }` and no
+ * free text.
  */
 const panel = startPanel();
 afterAll(() => panel.close());
@@ -19,7 +19,7 @@ const read = <T>(org: string, sql: string) => withOrg(panel.app, org, (q) => q.m
 const orgEvents = (org: string) => read<{ kind: string; actor_user_id: string | null; payload: Record<string, unknown> }>(org, "select kind, actor_user_id, payload from organization_events order by id");
 
 describe("a memória do número no agente", () => {
-  it("vem desligada, só aceita booleano, e cada mudança fica registrada com quem mudou", async () => {
+  it("Defaults to off, accepts only booleans, and records who made each change", async () => {
     const org = await createOrganization(panel.app, "caller memory key");
     const owner = await createUser(panel.app, org, "owner");
     const admin = await createUser(panel.app, org, "admin");
@@ -27,7 +27,7 @@ describe("a memória do número no agente", () => {
 
     for (const enabled of ["true", 1, null, undefined]) expect(refusal(await setMemory(owner.cookie, enabled))).toEqual([400, "validation_error"]);
     expect(refusal(await call(putCallerMemory, { method: "PUT", cookie: owner.cookie, body: { enabled: true, note: "x" } }))).toEqual([400, "validation_error"]);
-    // Desligar o que já está desligado não é mudança.
+    // Turning off an already disabled setting is no change.
     expect((await setMemory(owner.cookie, false)).data).toEqual({ enabled: false });
     expect(await orgEvents(org)).toEqual([]);
 
@@ -49,7 +49,7 @@ describe("a memória do número no agente", () => {
     ]);
   });
 
-  it("um operador recebe 403 e nada muda", async () => {
+  it("an operator receives 403 and leaves the setting unchanged", async () => {
     const org = await createOrganization(panel.app, "caller memory operator");
     const operator = await createUser(panel.app, org, "operator");
     expect(refusal(await setMemory(operator.cookie, true))).toEqual([403, "forbidden"]);
@@ -57,7 +57,7 @@ describe("a memória do número no agente", () => {
     expect(await orgEvents(org)).toEqual([]);
   });
 
-  it("a rota genérica de configurações não a alcança, porque pularia o registro", async () => {
+  it("The generic settings route cannot change it because that would skip the event", async () => {
     const org = await createOrganization(panel.app, "caller memory settings route");
     const owner = await createUser(panel.app, org, "owner");
     const result = await call(putSetting, { method: "PUT", cookie: owner.cookie, params: { key: "caller_memory.agent" }, body: { value: true } });
@@ -65,7 +65,7 @@ describe("a memória do número no agente", () => {
     expect(await read(org, "select key from settings where key = 'caller_memory.agent'")).toEqual([]);
   });
 
-  it("a mudança de uma organização não liga a da outra", async () => {
+  it("A change in one organization leaves the other organization's setting off", async () => {
     const a = await createOrganization(panel.app, "caller memory org a");
     const b = await createOrganization(panel.app, "caller memory org b");
     const ownerA = await createUser(panel.app, a, "owner");

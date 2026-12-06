@@ -1,10 +1,10 @@
-// Sem dependência: o painel lê daqui o vocabulário dos eventos que um webhook pode pedir.
+// Dependency-free so the panel can import the vocabulary of events a webhook can subscribe to.
 
 /**
- * Os acontecimentos que um webhook cadastrado pode pedir para receber (`events` em
- * `webhooks.allowed`). Ausente ou vazio é nenhum: o webhook só é chamado pelo agente, durante a
- * ligação (`call_webhook`), como antes.
- * - `call.report`: o relatório de cada ligação, depois do resumo e da leitura (desfecho e análise).
+ * Events a registered webhook can subscribe to (`events` in `webhooks.allowed`). Missing or empty
+ * means no events, so the agent invokes the webhook only during a call (`call_webhook`), as before.
+ * `call.report` delivers a report for each call after the summary and the outcome and analysis are
+ * ready.
  */
 export const WEBHOOK_EVENTS = ["call.report"] as const;
 export type WebhookEvent = (typeof WEBHOOK_EVENTS)[number];

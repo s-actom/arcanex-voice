@@ -21,8 +21,8 @@ export const GET = handle({}, ({ q, session }) => me(q, session));
 
 const body = z.object({ name: z.string().trim().min(1).max(120).optional(), phone: optionalPhone.optional(), whatsapp: optionalPhone.optional() });
 
-// Cada pessoa edita o próprio contato, em qualquer papel: é para onde vão os avisos e os pedidos
-// de aprovação fora do painel. Campo ausente fica como está; vazio apaga.
+// Anyone can edit their own contact details. Notices and approval requests outside the panel use those
+// details. Omit a field to keep it or supply an empty value to clear it.
 export const PATCH = handle({ support: false, body }, async ({ q, session, body }) => {
   const current = await q.one<{ name: string; phone: string | null; whatsapp: string | null }>(`select ${COLUMNS} from users where id = $1`, [session.userId]);
   if (!current) throw notFound();

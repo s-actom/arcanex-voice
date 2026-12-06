@@ -14,7 +14,7 @@ case "$email" in
 esac
 require_install
 
-# Com DESKVOICE_RESET_PASSWORD definida, não pergunta nada (uso por script).
+# With DESKVOICE_RESET_PASSWORD set, use the supplied password without prompting.
 interactive=1; [ -n "${DESKVOICE_RESET_PASSWORD:-}" ] && interactive=0
 cannot_read() { die "Could not read the answer." "Use an interactive terminal, or set DESKVOICE_RESET_PASSWORD and pass the email address."; }
 
@@ -33,13 +33,13 @@ if [ "$interactive" = 1 ]; then
 fi
 reason="$(valid_password "$new_password")" || die "Invalid password: $reason." "Choose another password and try again. No changes were made."
 
-# Roda no serviço `migrate`, o mesmo que cria o primeiro usuário: é o que tem a conexão certa.
+# Run inside `migrate`, the service that creates the owner and has the correct connection.
 status=0
 printf '%s' "$new_password" | dc run --rm -T migrate pnpm --filter @deskvoice/routines run reset-password -- \
     --email "$email" --password-stdin || status=$?
-# Só diz que trocou depois de entrar com a senha nova, pela tela de entrada (uma tentativa; a
-# senha segue pela entrada padrão). Se o painel ainda segura tentativas para o e-mail (até 15
-# minutos naquele endereço, até uma hora no e-mail inteiro), não há como testar, e a mensagem diz isso.
+# Try one sign-in with the new password through the panel before reporting a verified reset. Pass the
+# password through stdin. If sign-ins are rate-limited (up to 15 minutes from that address or one hour
+# for the email across addresses), say verification could not run.
 login=""
 if [ "$status" = 0 ]; then login="$(try_login "$email" "$new_password")"; fi
 unset new_password DESKVOICE_RESET_PASSWORD

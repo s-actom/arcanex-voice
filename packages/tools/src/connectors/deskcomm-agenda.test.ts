@@ -5,7 +5,7 @@ import { drippingPings, fakeMcp, type McpRpc, type Reply } from "../../test/mcp-
 import { AgendaError, type AgendaErrorKind, type AgendaRefusal } from "./agenda";
 import { createDeskcommAgendaClient, type DeskcommAgendaConfig } from "./deskcomm-agenda";
 
-/** Terça, 17/11/2026, 12h em São Paulo. */
+/** Tuesday, November 17, 2026 at 12:00 in São Paulo. */
 const AGORA = new Date("2026-11-17T15:00:00.000Z");
 const CRM = "https://crm.exemplo.com";
 const CHAVE = "5f0c1c1e-8a52-4c7e-9a43-2f6d0f2b9e10";
@@ -15,7 +15,7 @@ const OUTRO_CONTATO = "7c1e2a90-55d4-4b0b-8f3e-6a0d2b9c4e22";
 const CONTATO_NOVO = "c3a4b5d6-1e2f-4a3b-8c4d-5e6f7a8b9c33";
 const COMPROMISSO = "9a8b7c6d-5e4f-4a3b-9c2d-1e0f9a8b7c44";
 
-/** O que o CRM devolveu de verdade em 24/11/2026 (`crm_list_event_types`), com um tipo a mais. */
+/** Actual CRM response from November 24, 2026 (`crm_list_event_types`), plus one extra type. */
 const TIPOS = {
   tipos: [
     { slug: "consulta", nome: "Consulta", descricao: null, duracao_minutos: 30, onde: "Presencial", preco_padrao_cents: null, precisa_confirmacao: false },
@@ -23,7 +23,7 @@ const TIPOS = {
   ],
 };
 
-/** Uma agenda com três horários: um antes da janela pedida, um dentro e um depois. */
+/** Three calendar slots: before, within, and after the requested window. */
 const HORARIOS = {
   horarios: [
     { inicio: "2026-11-18T12:00:00.000Z", fim: "2026-11-18T13:00:00.000Z", quando: "Qua 18/11 às 09:00" },
@@ -48,17 +48,17 @@ const MARCADO = {
 const contato = (id: string, phone: string | null) => ({ id, name: "Fulano", phone, email: null, tags: [], is_blocked: false, is_anonymized: false });
 
 interface CrmFalsoOptions {
-  /** A resposta de cada ferramenta; ausente, a resposta boa de cima. */
+  /** Tool response override. If omitted, use the successful fixture response above. */
   tools?: Partial<Record<string, (args: Record<string, unknown>) => unknown>>;
   /** Quebra o protocolo numa ferramenta (HTTP de erro, prazo, `isError`). */
   quebra?: (tool: string, signal: AbortSignal | undefined) => Reply | undefined;
-  /** A resposta do `open-with-contact`. */
+  /** Response from `open-with-contact`. */
   abrir?: () => Response;
 }
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
-/** O CRM inteiro de mentira: o `/api/mcp` pelo servidor MCP falso e a rota REST que cria o contato. */
+/** Stub the entire CRM using the fake MCP server for `/api/mcp` and a REST route for contact creation. */
 function crmFalso(options: CrmFalsoOptions = {}) {
   const respostas: Record<string, (args: Record<string, unknown>) => unknown> = {
     crm_list_event_types: () => TIPOS,
@@ -95,12 +95,12 @@ function cliente(crm: ReturnType<typeof crmFalso>, config: Partial<DeskcommAgend
   );
 }
 
-/** Um relógio que só anda quando o teste manda: cada resposta do CRM falso "demora" o que ela quiser. */
+/** The clock moves only when the test advances it, letting each stub CRM reply take a prescribed time. */
 function relogio() {
   let passed = 0;
   return {
     clock: { now: () => new Date(AGORA.getTime() + passed) } satisfies Clock,
-    /** A resposta `answer`, depois de o relógio andar `ms`. */
+    /** Return `answer` after advancing the clock by `ms`. */
     after: (ms: number, answer: unknown) => () => {
       passed += ms;
       return answer;
@@ -111,7 +111,7 @@ function relogio() {
 const JANELA = { serviceType: "consulta", from: "2026-11-19T00:00:00-03:00", to: "2026-11-20T00:00:00-03:00", callId: "call-1" };
 const MARCAR = { serviceType: "Consulta", startsAt: "2026-11-19T14:00:00-03:00", callerE164: QUEM_LIGOU, callId: "call-1" };
 
-/** Espera a rejeição com o tipo e o motivo certos. Resolver é o fracasso que esta fatia não deixa passar. */
+/** Wait for rejection with the correct type and reason. A resolved promise here would mean the failure went unreported. */
 async function rejeita(promise: Promise<unknown>, kind: AgendaErrorKind, refusal?: AgendaRefusal): Promise<AgendaError> {
   const error = await promise.then(
     (value) => {
@@ -125,9 +125,9 @@ async function rejeita(promise: Promise<unknown>, kind: AgendaErrorKind, refusal
   return error as AgendaError;
 }
 
-describe("cliente da agenda do DeskcommCRM", () => {
-  describe("horários livres", () => {
-    it("acha o tipo pelo nome, pede os dias que cobrem a janela e devolve só os horários dentro dela", async () => {
+describe("DeskcommCRM scheduling client", () => {
+  describe("available slots", () => {
+    it("finds the event type by name, requests days covering the window, and returns only matching slots", async () => {
       const crm = crmFalso();
 
       const agenda = await cliente(crm).freeSlots(JANELA);
@@ -138,7 +138,8 @@ describe("cliente da agenda do DeskcommCRM", () => {
         hasMore: false,
         provisional: false,
       });
-      // Da terça 12h até a sexta 0h de São Paulo: três dias a partir de agora, e nunca um `dia` montado em UTC.
+      // Tuesday noon through Friday midnight in São Paulo covers three local days. Do not construct `dia` in
+      // UTC.
       expect(crm.chamadas().map(({ tool, args }) => ({ tool, args }))).toEqual([
         { tool: "crm_list_event_types", args: {} },
         { tool: "crm_find_free_slots", args: { event_type_slug: "consulta", dias_a_frente: 3, limite: 50 } },
@@ -146,7 +147,7 @@ describe("cliente da agenda do DeskcommCRM", () => {
       expect(crm.mcp.requests.every((request) => request.url === `${CRM}/api/mcp` && request.headers.authorization === "Bearer dsk_teste")).toBe(true);
     });
 
-    it("o nome do tipo vale sem acento e sem caixa", async () => {
+    it("matches event type names without accents or case sensitivity", async () => {
       const crm = crmFalso();
 
       await cliente(crm).freeSlots({ ...JANELA, serviceType: "visita de orcamento" });
@@ -154,14 +155,14 @@ describe("cliente da agenda do DeskcommCRM", () => {
       expect(crm.chamadas()[1]?.args).toMatchObject({ event_type_slug: "visita-de-orcamento" });
     });
 
-    it("tipo que a organização não tem: recusa sem consultar horário", async () => {
+    it("rejects an event type absent from the organization without requesting availability", async () => {
       const crm = crmFalso();
 
       await rejeita(cliente(crm).freeSlots({ ...JANELA, serviceType: "Botox" }), "refused", "unknown_service");
       expect(crm.chamadas().map(({ tool }) => tool)).toEqual(["crm_list_event_types"]);
     });
 
-    it("agenda sem horário publicado é recusa, e não lista vazia (resposta medida num CRM de verdade)", async () => {
+    it("reports rejection rather than an empty list when no availability is published (observed against a real CRM)", async () => {
       const crm = crmFalso({
         tools: {
           crm_find_free_slots: () => ({ horarios: [], total_de_horarios: 0, ha_mais: false, fuso_da_regra: "America/Sao_Paulo", publicou_horarios: false, fuso_suposto: true, fontes_defasadas: [], agenda_externa_nunca_lida: false }),
@@ -171,7 +172,7 @@ describe("cliente da agenda do DeskcommCRM", () => {
       await rejeita(cliente(crm).freeSlots(JANELA), "refused", "not_published");
     });
 
-    it("a recusa do CRM é traduzida, e o texto dele não sai do cliente (resposta medida num CRM de verdade)", async () => {
+    it("translates CRM rejection messages without returning the raw text (observed against a real CRM)", async () => {
       const mensagem = 'Não existe atendimento chamado "consulta". Pergunte à pessoa que tipo de atendimento ela quer.';
       const crm = crmFalso({ tools: { crm_find_free_slots: () => ({ horarios: [], motivo: "tipo_desconhecido", mensagem }) } });
 
@@ -179,19 +180,19 @@ describe("cliente da agenda do DeskcommCRM", () => {
       expect(error.message).not.toContain("Pergunte");
     });
 
-    it("fuso suposto ou agenda externa nunca lida: horário provisório, e a marcação seguinte é dita como a equipe confirma", async () => {
+    it("marks slots provisional when the time zone is assumed or the external calendar was never read, and says the team confirms any subsequent booking", async () => {
       for (const marca of [{ fuso_suposto: true }, { agenda_externa_nunca_lida: true }]) {
         const crm = crmFalso({ tools: { crm_find_free_slots: () => ({ ...HORARIOS, ...marca }) } });
         const agenda = cliente(crm);
 
         expect((await agenda.freeSlots(JANELA)).provisional).toBe(true);
         expect((await agenda.book(MARCAR)).awaitingConfirmation).toBe(true);
-        // Outra ligação, sem consulta provisória, não herda a marca.
+        // A separate call that did not see provisional availability does not inherit the flag.
         expect((await agenda.book({ ...MARCAR, callId: "call-2" })).awaitingConfirmation).toBe(false);
       }
     });
 
-    it("ha_mais chega à ferramenta: lista cortada não é agenda cheia", async () => {
+    it("passes ha_mais to the tool because a truncated list does not mean the calendar is full", async () => {
       const crm = crmFalso({ tools: { crm_find_free_slots: () => ({ ...HORARIOS, ha_mais: true }) } });
 
       expect((await cliente(crm).freeSlots(JANELA)).hasMore).toBe(true);
@@ -199,7 +200,7 @@ describe("cliente da agenda do DeskcommCRM", () => {
   });
 
   describe("marcar", () => {
-    it("acha o contato de quem ligou, marca com a chave de idempotência e devolve o compromisso", async () => {
+    it("finds the caller’s contact, books with an idempotency key, and returns the appointment", async () => {
       const crm = crmFalso();
 
       const marcado = await cliente(crm).book(MARCAR);
@@ -216,7 +217,7 @@ describe("cliente da agenda do DeskcommCRM", () => {
       expect(crm.aberturas).toEqual([]);
     });
 
-    it("a busca casa por trecho: só o telefone igual depois de normalizado vale", async () => {
+    it("uses exact normalized phone matching even when the search endpoint matches substrings", async () => {
       const crm = crmFalso({
         tools: {
           crm_search_contacts: () => ({
@@ -232,7 +233,7 @@ describe("cliente da agenda do DeskcommCRM", () => {
       expect(crm.chamadas()[2]?.args).toMatchObject({ contact_id: CONTATO });
     });
 
-    it("número novo: cria o contato pelo open-with-contact, no canal escolhido, e marca nele", async () => {
+    it("creates a new contact through open-with-contact on the chosen channel and books against that contact", async () => {
       const crm = crmFalso({ tools: { crm_search_contacts: () => ({ contacts: [contato(OUTRO_CONTATO, "+141555501234")], cursor: null, has_more: false }) } });
       const canal = "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c77";
 
@@ -242,7 +243,7 @@ describe("cliente da agenda do DeskcommCRM", () => {
       expect(crm.chamadas()[2]?.args).toMatchObject({ contact_id: CONTATO_NOVO });
     });
 
-    it("mais de um contato com o número: não escolhe, não cria e não marca", async () => {
+    it("with multiple contacts sharing a number, selects none, creates none, and makes no booking", async () => {
       const crm = crmFalso({
         tools: { crm_search_contacts: () => ({ contacts: [contato(CONTATO, QUEM_LIGOU), contato(OUTRO_CONTATO, "+1 415 555 0123")], cursor: null, has_more: false }) },
       });
@@ -252,7 +253,7 @@ describe("cliente da agenda do DeskcommCRM", () => {
       expect(crm.aberturas).toEqual([]);
     });
 
-    it("trechos demais na busca: não cria um contato que pode já existir", async () => {
+    it("does not create a contact that may already exist when search returns too many partial matches", async () => {
       const crm = crmFalso({ tools: { crm_search_contacts: () => ({ contacts: [contato(OUTRO_CONTATO, "+141555501234")], cursor: "mais", has_more: true }) } });
 
       await rejeita(cliente(crm).book(MARCAR), "refused", "ambiguous_contact");
@@ -260,21 +261,21 @@ describe("cliente da agenda do DeskcommCRM", () => {
       expect(crm.aberturas).toEqual([]);
     });
 
-    it("aguarda_confirmacao: a reserva chega como \"a equipe confirma\"", async () => {
+    it("aguarda_confirmacao reports the booking as \"a equipe confirma\"", async () => {
       const crm = crmFalso({ tools: { crm_book_appointment: () => ({ ...MARCADO, compromisso: { ...MARCADO.compromisso, status: "pending" }, aguarda_confirmacao: true }) } });
 
       expect((await cliente(crm).book(MARCAR)).awaitingConfirmation).toBe(true);
     });
 
-    it("o contato não abre: nada é marcado, e a falha é de antes da escrita", async () => {
+    it("failure to open a contact makes no booking and is reported as a pre-write failure", async () => {
       const crm = crmFalso({ tools: { crm_search_contacts: () => ({ contacts: [], cursor: null, has_more: false }) }, abrir: () => json({ error: "forbidden" }, 403) });
 
       await rejeita(cliente(crm).book(MARCAR), "unavailable");
       expect(crm.chamadas().map(({ tool }) => tool)).not.toContain("crm_book_appointment");
     });
 
-    // Cada caso abaixo é um jeito de o CRM não marcar. Um cliente que resolvesse em qualquer um deles
-    // seria lido pela ferramenta como horário marcado.
+    // Each case below prevents a CRM booking. If the client resolved, the tool would treat the slot as
+    // booked.
     it.each<[string, Partial<CrmFalsoOptions>, AgendaErrorKind, AgendaRefusal?]>([
       ["HTTP 4xx", { quebra: (tool) => (tool === "crm_book_appointment" ? new Response("{}", { status: 403 }) : undefined) }, "unavailable"],
       ["HTTP 5xx depois do envio", { quebra: (tool) => (tool === "crm_book_appointment" ? new Response("{}", { status: 502 }) : undefined) }, "uncertain"],
@@ -289,11 +290,11 @@ describe("cliente da agenda do DeskcommCRM", () => {
       const crm = crmFalso(options);
 
       await rejeita(cliente(crm, { timeoutSeconds: 0.2 }).book(MARCAR), kind, refusal);
-      // Nenhum caso repete a marcação.
+      // None of these cases retries the booking.
       expect(crm.chamadas().filter(({ tool }) => tool === "crm_book_appointment").length).toBeLessThanOrEqual(1);
     });
 
-    it("prazo estourado antes da escrita: indisponível, e a marcação não sai", async () => {
+    it("a deadline exceeded before the write reports unavailable and sends no booking", async () => {
       const crm = crmFalso({ quebra: (tool, signal) => (tool === "crm_search_contacts" ? drippingPings(signal) : undefined) });
 
       await rejeita(cliente(crm, { timeoutSeconds: 0.2 }).book(MARCAR), "unavailable");
@@ -301,10 +302,10 @@ describe("cliente da agenda do DeskcommCRM", () => {
     });
   });
 
-  // O prazo é da operação, e não de cada pedido: quem ligou espera a marcação inteira, de três a seis
-  // pedidos em série. Com um prazo por pedido, nenhum destes casos cairia.
-  describe("um relógio por operação", () => {
-    it("a marcação gasta o prazo nos pedidos antes da escrita: a marcação não sai, e é indisponível", async () => {
+  // The deadline covers the entire operation, not each request. The caller waits for three to six sequential
+  // requests. A per-request deadline would let these cases proceed.
+  describe("uses a single deadline per operation", () => {
+    it("if pre-write requests exhaust the booking deadline, reports unavailable and sends no booking", async () => {
       const { clock, after } = relogio();
       const crm = crmFalso({
         tools: {
@@ -317,7 +318,7 @@ describe("cliente da agenda do DeskcommCRM", () => {
       expect(crm.chamadas().map(({ tool }) => tool)).toEqual(["crm_list_event_types", "crm_search_contacts"]);
     });
 
-    it("a busca de contato em várias páginas conta no mesmo relógio", async () => {
+    it("multiple contact search pages share the same deadline", async () => {
       const { clock, after } = relogio();
       const pagina = (cursor: string | null) => ({ contacts: [contato(OUTRO_CONTATO, "+14155550999")], cursor, has_more: cursor !== null });
       let paginas = 0;
@@ -331,13 +332,14 @@ describe("cliente da agenda do DeskcommCRM", () => {
         },
       });
 
-      // Tipos (3 s) e duas páginas (6 s): a terceira página ainda sai, com 1 s; depois dela, nada.
+      // Types take 3 s and the first two pages take 6 s. The third page starts with 1 s left, and no request
+      // starts after it.
       await rejeita(cliente(crm, { timeoutSeconds: 10 }, clock).book(MARCAR), "unavailable");
       expect(crm.chamadas().map(({ tool }) => tool)).toEqual(["crm_list_event_types", "crm_search_contacts", "crm_search_contacts", "crm_search_contacts"]);
       expect(crm.aberturas).toEqual([]);
     });
 
-    it("a consulta gasta o prazo nos tipos: a consulta dos horários não sai", async () => {
+    it("if event-type lookup exhausts the deadline, sends no slot request", async () => {
       const { clock, after } = relogio();
       const crm = crmFalso({ tools: { crm_list_event_types: after(10_000, TIPOS) } });
 
@@ -345,27 +347,27 @@ describe("cliente da agenda do DeskcommCRM", () => {
       expect(crm.chamadas().map(({ tool }) => tool)).toEqual(["crm_list_event_types"]);
     });
 
-    it("o pedido de escrita herda só o que sobra: corta no resto, e o resultado é incerto", async () => {
-      // As respostas "demoram" 9,8 s no relógio falso: sobram 200 ms para a marcação, e quem corta
-      // nela é o prazo do próprio pedido.
+    it("limits the write to the remaining deadline and reports an uncertain result if it times out", async () => {
+      // Responses take 9.8 s on the stub clock, leaving 200 ms for booking. The write request’s remaining
+      // deadline aborts it.
       const { clock, after } = relogio();
       const crm = crmFalso({
         tools: {
           crm_list_event_types: after(4900, TIPOS),
           crm_search_contacts: after(4900, { contacts: [contato(CONTATO, QUEM_LIGOU)], cursor: null, has_more: false }),
         },
-        // Ping devagar: o teto de bytes da resposta não corta antes do prazo.
+        // Send a slow ping so the response size cap does not cut it off before the deadline.
         quebra: (tool, signal) => (tool === "crm_book_appointment" ? drippingPings(signal, 100) : undefined),
       });
 
       const started = performance.now();
       await rejeita(cliente(crm, { timeoutSeconds: 10 }, clock).book(MARCAR), "uncertain");
-      // Com o prazo inteiro por pedido, a marcação esperaria 10 s.
+      // With a fresh deadline per request, booking would get another 10 s.
       expect(performance.now() - started).toBeLessThan(3000);
       expect(crm.chamadas().filter(({ tool }) => tool === "crm_book_appointment")).toHaveLength(1);
     });
 
-    it("dentro do prazo, a marcação sai normalmente", async () => {
+    it("completes the booking normally within the deadline", async () => {
       const { clock, after } = relogio();
       const crm = crmFalso({
         tools: {
@@ -379,7 +381,7 @@ describe("cliente da agenda do DeskcommCRM", () => {
   });
 
   describe("remarcar", () => {
-    it("move o compromisso, sem chave de idempotência (o CRM não a repassa na remarcação)", async () => {
+    it("reschedules without an idempotency key because the CRM does not relay one for rescheduling", async () => {
       const crm = crmFalso();
 
       const remarcado = await cliente(crm).reschedule({ appointmentId: COMPROMISSO, startsAt: "2026-11-20T14:00:00-03:00", callId: "call-1" });
@@ -390,7 +392,7 @@ describe("cliente da agenda do DeskcommCRM", () => {
       expect(chamada?.headers).not.toHaveProperty("idempotency-key");
     });
 
-    it("remarcar para o mesmo horário: o CRM devolve só o id, e o horário é o pedido", async () => {
+    it("when rescheduling to the same time returns only an ID, uses the requested slot", async () => {
       const crm = crmFalso({ tools: { crm_reschedule_appointment: () => ({ remarcado: true, compromisso: { id: COMPROMISSO, inalterado: true } }) } });
 
       expect(await cliente(crm).reschedule({ appointmentId: COMPROMISSO, startsAt: "2026-11-20T14:00:00-03:00", callId: "call-1" })).toMatchObject({
@@ -408,7 +410,7 @@ describe("cliente da agenda do DeskcommCRM", () => {
     });
   });
 
-  it("cada cliente fala com o CRM e o token da própria configuração", async () => {
+  it("each client uses its own configured CRM and token", async () => {
     const crm = crmFalso();
 
     await cliente(crm, { token: "dsk_org_a" }).freeSlots(JANELA);
@@ -418,7 +420,7 @@ describe("cliente da agenda do DeskcommCRM", () => {
     expect(tokens).toEqual(new Set(["Bearer dsk_org_a", "Bearer dsk_org_b"]));
   });
 
-  it("CRM em endereço privado: a guarda recusa, e nada sai", async () => {
+  it("rejects a private CRM address before sending a request", async () => {
     const crm = crmFalso();
 
     await rejeita(cliente(crm, { baseUrl: "http://10.0.0.5" }).freeSlots(JANELA), "unavailable");

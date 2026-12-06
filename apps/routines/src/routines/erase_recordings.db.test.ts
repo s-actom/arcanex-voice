@@ -22,7 +22,7 @@ async function recorded(dir: string, org: string, erased: boolean): Promise<stri
 }
 
 describe("erase_recordings", () => {
-  it("apaga só a gravação das chamadas apagadas a pedido do titular e registra quantas saíram", async () => {
+  it("deletes only recordings of calls erased at the data subject's request and records the deletion count", async () => {
     const dir = await mkdtemp(path.join(tmpdir(), "deskvoice-erase-"));
     const org = await createOrganization(app, "erase recordings");
     const erased = await recorded(dir, org, true);
@@ -36,12 +36,12 @@ describe("erase_recordings", () => {
     expect(events.map((event) => event.payload)).toEqual([{ removed: 1, left: 0 }]);
   });
 
-  it("falha, para a fila tentar de novo, quando um arquivo não sai ou não há pasta de gravações", async () => {
+  it("fails so the queue retries when a recording cannot be removed or the recordings directory is unavailable", async () => {
     const dir = await mkdtemp(path.join(tmpdir(), "deskvoice-erase-"));
     const org = await createOrganization(app, "erase recordings stuck");
     const callId = await createCall(app, org, t0);
     await withSystem(app, (q) => q.exec("update calls set erased_at = $2 where id = $1", [callId, t0]));
-    // No lugar do arquivo, uma pasta: `rm` sem `recursive` recusa.
+    // A directory stands in for the file. `rm` without `recursive` refuses it.
     await mkdir(path.join(recordingPath(dir, org, callId), "dentro"), { recursive: true });
 
     await expect(eraseRecordings.run(task(org, ERASE_RECORDINGS_TASK), depsFor(app, { recordingsDir: dir }))).rejects.toThrow(/1 recording\(s\) of erased calls were not removed/);

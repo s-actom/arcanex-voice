@@ -10,9 +10,8 @@ import { PUT as putRetention } from "./privacy/retention/route";
 import { GET as privacy } from "./privacy/route";
 
 /**
- * As notas do agente pela tela (fatia 3 do desenho de 13/11, registro 0020, 2A): o prazo da memória
- * em Configurações, a linha `note` na exportação e as notas no bloco "Este número", sempre só da
- * organização de quem pede.
+ * Agent notes in the panel (slice 3 of 13/11, record 0020, 2A). Cover memory retention in Settings, the
+ * `note` export row, and notes in "Este número", scoped to the requesting organization.
  */
 const panel = startPanel();
 afterAll(() => panel.close());
@@ -32,7 +31,7 @@ interface NotesRetentionView {
   maxDays: number;
 }
 
-/** Uma chamada recebida de `phone` com uma nota do agente. */
+/** Inbound call from `phone` with an agent note. */
 async function noteOf(org: string, text: string, phone = PHONE, at = NOW): Promise<string> {
   const callId = await createCall(panel.app, org, at);
   await withOrg(panel.app, org, async (q) => {
@@ -44,8 +43,8 @@ async function noteOf(org: string, text: string, phone = PHONE, at = NOW): Promi
 
 const purgeTasks = (org: string) => read<{ run_at: Date }>(org, "select run_at from tasks where kind = $1 and status = 'queued'", [PURGE_CALLER_NOTES_TASK]);
 
-describe("o prazo da memória em Configurações", () => {
-  it("sem escolha vale 90 dias, e o prazo em vigor é o menor entre o da memória e o da transcrição", async () => {
+describe("Caller memory retention in Settings", () => {
+  it("Defaults to 90 days and uses the shorter of the memory and transcription retention periods", async () => {
     const org = await createOrganization(panel.app, "notes retention default");
     const owner = await createUser(panel.app, org, "owner");
     const view = async () => ((await call(privacy, { cookie: owner.cookie })).data as { notesRetention: NotesRetentionView }).notesRetention;
@@ -55,7 +54,7 @@ describe("o prazo da memória em Configurações", () => {
     expect(await view()).toMatchObject({ configured: null, days: 90, effective: 30 });
   });
 
-  it("recusa 29, 366 e um valor acima do prazo da transcrição; aceita o próprio prazo da transcrição", async () => {
+  it("Rejects 29, 366, and values beyond transcription retention. Accepts the transcription retention period itself", async () => {
     const org = await createOrganization(panel.app, "notes retention bounds");
     const owner = await createUser(panel.app, org, "owner");
     expect(refusal(await setNotesDays(owner.cookie, 29))).toEqual([400, "validation_error"]);
@@ -72,17 +71,17 @@ describe("o prazo da memória em Configurações", () => {
     expect(saved.data).toMatchObject({ configured: 60, days: 60, effective: 60 });
   });
 
-  it("só dono ou administrador muda o prazo", async () => {
+  it("only owners and admins can change the retention period", async () => {
     const org = await createOrganization(panel.app, "notes retention operator");
     const operator = await createUser(panel.app, org, "operator");
     expect(refusal(await setNotesDays(operator.cookie, 60))).toEqual([403, "forbidden"]);
   });
 
-  it("mudar grava o evento com o valor antigo e o novo, sem texto livre; sem nota, nada entra na fila", async () => {
+  it("Records the previous and new values without free text. With no notes, nothing is queued", async () => {
     const org = await createOrganization(panel.app, "notes retention event");
     const admin = await createUser(panel.app, org, "admin");
     expect((await setNotesDays(admin.cookie, 120)).status).toBe(200);
-    expect((await setNotesDays(admin.cookie, 120)).status).toBe(200); // o mesmo valor não grava de novo
+    expect((await setNotesDays(admin.cookie, 120)).status).toBe(200); // Saving the same value again makes no write.
     expect((await setNotesDays(admin.cookie, 45)).status).toBe(200);
 
     const events = await read<{ kind: string; actor_user_id: string; payload: unknown }>(
@@ -93,11 +92,11 @@ describe("o prazo da memória em Configurações", () => {
       { kind: "caller_notes_retention_changed", actor_user_id: admin.id, payload: { from: null, to: 120 } },
       { kind: "caller_notes_retention_changed", actor_user_id: admin.id, payload: { from: 120, to: 45 } },
     ]);
-    // A organização sem nota não ganha tarefa na fila.
+    // An organization without notes receives no queued task.
     expect(await purgeTasks(org)).toEqual([]);
   });
 
-  it("com nota, mudar o prazo põe a rotina na fila para já", async () => {
+  it("With an existing note, a retention change queues the routine immediately", async () => {
     const org = await createOrganization(panel.app, "notes retention queue");
     const owner = await createUser(panel.app, org, "owner");
     await noteOf(org, NOTE);
@@ -106,8 +105,8 @@ describe("o prazo da memória em Configurações", () => {
   });
 });
 
-describe("as notas na exportação e no bloco \"Este número\"", () => {
-  it("a exportação traz as notas do número, e só da organização de quem pede", async () => {
+describe("Notes in the export and the \"Este número\" block", () => {
+  it("The export includes only the requested number's notes from the requesting organization", async () => {
     const mine = await createOrganization(panel.app, "notes export mine");
     const theirs = await createOrganization(panel.app, "notes export theirs");
     const owner = await createUser(panel.app, mine, "owner");
@@ -127,12 +126,12 @@ describe("as notas na exportação e no bloco \"Este número\"", () => {
     expect(notes).toEqual([expect.objectContaining({ type: "note", call: callId, phone: PHONE, text: NOTE })]);
     expect(data.content).not.toContain("outra empresa");
     expect(data.content).not.toContain("outro número");
-    // O registro da exportação leva a contagem, nunca o texto.
+    // The export log includes the count without the text.
     const exported = await read<{ payload: unknown }>(mine, "select payload from organization_events where kind = 'caller_data_exported'");
     expect(JSON.stringify(exported)).not.toContain(NOTE);
   });
 
-  it("o bloco lista as notas do número com o link da ligação e a marca da simulada; a de outra organização nunca", async () => {
+  it("The block lists the number's notes with links and a simulated marker and excludes other organizations' notes", async () => {
     const mine = await createOrganization(panel.app, "notes block mine");
     const theirs = await createOrganization(panel.app, "notes block theirs");
     const owner = await createUser(panel.app, mine, "owner");
@@ -157,11 +156,11 @@ describe("as notas na exportação e no bloco \"Este número\"", () => {
   });
 });
 
-describe("apagar uma nota e esquecer um número (fatia 3b)", () => {
+describe("Deleting a note and forgetting a number (slice 3b)", () => {
   const notesOf = (org: string) => read<{ id: string; text: string }>(org, "select id, text from caller_notes order by created_at, id");
   const deletedEvents = (org: string) =>
     read<{ actor_user_id: string; payload: unknown }>(org, "select actor_user_id, payload from organization_events where kind = 'caller_notes_deleted' order by id");
-  /** Todo evento da organização, de chamada e da organização, como texto: nenhum pode conter a nota. */
+  /** Check all organization events, both call and organization scope, as text so none can contain the note. */
   const allEvents = async (org: string) =>
     JSON.stringify([...(await read(org, "select kind, payload from call_events")), ...(await read(org, "select kind, payload from organization_events"))]);
   async function followUpOf(org: string, callId: string, status: "open" | "done" | "canceled", title: string): Promise<void> {
@@ -178,7 +177,7 @@ describe("apagar uma nota e esquecer um número (fatia 3b)", () => {
     );
   }
 
-  it("o operador apaga uma nota; o evento leva quem apagou e a contagem, nunca o texto", async () => {
+  it("An operator can delete a note. The event records who deleted it and the count without the text", async () => {
     const org = await createOrganization(panel.app, "delete note route");
     const operator = await createUser(panel.app, org, "operator");
     await noteOf(org, NOTE);
@@ -191,12 +190,12 @@ describe("apagar uma nota e esquecer um número (fatia 3b)", () => {
     expect(await deletedEvents(org)).toEqual([{ actor_user_id: operator.id, payload: { notes: 1 } }]);
     expect(await allEvents(org)).not.toContain(NOTE);
 
-    // A segunda vez não acha a nota e não grava de novo.
+    // A second attempt finds no note and does not write again.
     expect(refusal(await call(deleteNote, { method: "DELETE", cookie: operator.cookie, params: { id: target?.id ?? "" } }))).toEqual([404, "not_found"]);
     expect(await deletedEvents(org)).toHaveLength(1);
   });
 
-  it("a nota de outra organização não é achada nem apagada", async () => {
+  it("A note from another organization cannot be found or deleted", async () => {
     const mine = await createOrganization(panel.app, "delete note mine");
     const theirs = await createOrganization(panel.app, "delete note theirs");
     const owner = await createUser(panel.app, mine, "owner");
@@ -207,7 +206,7 @@ describe("apagar uma nota e esquecer um número (fatia 3b)", () => {
     expect(await deletedEvents(mine)).toEqual([]);
   });
 
-  it("o operador não esquece um número", async () => {
+  it("An operator cannot forget a number", async () => {
     const org = await createOrganization(panel.app, "forget operator");
     const operator = await createUser(panel.app, org, "operator");
     await noteOf(org, NOTE);
@@ -216,7 +215,7 @@ describe("apagar uma nota e esquecer um número (fatia 3b)", () => {
     expect(await deletedEvents(org)).toEqual([]);
   });
 
-  it("esquecer apaga as notas e as pendências fechadas, deixa as abertas, grava o final do telefone e as contagens, e não toca a outra organização", async () => {
+  it("Forgetting deletes notes and closed follow-up tasks, keeps open tasks, and records the phone suffix and counts. Other organizations stay intact", async () => {
     const mine = await createOrganization(panel.app, "forget mine");
     const theirs = await createOrganization(panel.app, "forget theirs");
     const admin = await createUser(panel.app, mine, "admin");
@@ -236,8 +235,8 @@ describe("apagar uma nota e esquecer um número (fatia 3b)", () => {
 
     expect((await notesOf(mine)).map((note) => note.text)).toEqual(["Nota de outro número."]);
     expect(await read(mine, "select title, status from follow_ups")).toEqual([{ title: "Confirmar a consulta", status: "open" }]);
-    // Notas e pendências em contagens diferentes: trocar uma pela outra fica vermelho.
-    // Só os quatro últimos dígitos: o registro não tem prazo e não guarda o número esquecido.
+    // Use different note and follow-up counts to catch a swap. Keep just the last four digits because the
+    // log has no retention limit and must not store the forgotten number.
     expect(await deletedEvents(mine)).toEqual([{ actor_user_id: admin.id, payload: { phoneSuffix: PHONE.slice(-4), notes: 3, followUps: 2 } }]);
     expect(JSON.stringify(await read(mine, "select payload from organization_events"))).not.toContain(PHONE.slice(1));
     expect(await allEvents(mine)).not.toContain(NOTE);
@@ -248,12 +247,12 @@ describe("apagar uma nota e esquecer um número (fatia 3b)", () => {
     expect(await read(theirs, "select title from follow_ups")).toEqual([{ title: "Fechada da outra" }]);
     expect(await deletedEvents(theirs)).toEqual([]);
 
-    // O registro da tela mostra quem esqueceu o número.
+    // The panel log identifies who forgot the number.
     const shown = (await call(privacy, { cookie: admin.cookie })).data as { history: { kind: string; actorName: string | null; payload: unknown }[] };
     expect(shown.history).toContainEqual(expect.objectContaining({ kind: "caller_notes_deleted", payload: { phoneSuffix: PHONE.slice(-4), notes: 3, followUps: 2 } }));
   });
 
-  it("esquecer um número sem nada grava o pedido mesmo assim, com contagens zero", async () => {
+  it("Forgetting a number with no data still records the request with zero counts", async () => {
     const org = await createOrganization(panel.app, "forget empty");
     const owner = await createUser(panel.app, org, "owner");
     const result = await call(forget, { method: "POST", cookie: owner.cookie, body: { phone: PHONE } });
@@ -261,7 +260,7 @@ describe("apagar uma nota e esquecer um número (fatia 3b)", () => {
     expect(await deletedEvents(org)).toEqual([{ actor_user_id: owner.id, payload: { notes: 0, followUps: 0, phoneSuffix: PHONE.slice(-4) } }]);
   });
 
-  it("recusa telefone fora do formato", async () => {
+  it("rejects a phone number in the wrong format", async () => {
     const org = await createOrganization(panel.app, "forget invalid");
     const owner = await createUser(panel.app, org, "owner");
     expect(refusal(await call(forget, { method: "POST", cookie: owner.cookie, body: { phone: "31 99999" } }))).toEqual([400, "validation_error"]);

@@ -5,8 +5,8 @@ const body = z.object({ decision: z.enum(["approved", "denied"]) });
 
 export const POST = handle({ body }, async ({ q, params, body, session, deps }) => {
   const now = deps.clock.now();
-  // Atualização condicional: de dois cliques simultâneos, só um encontra o pedido pendente. A troca
-  // de estado avisa o canal `approvals`, que é o que solta a ferramenta parada na ligação.
+  // A conditional update ensures only one of two simultaneous clicks finds the pending request. The state
+  // change notifies the `approvals` channel, releasing the waiting tool on the call.
   const decided = await q.one(
     `update approvals set status = $2, decided_by = $3, decided_at = $4
       where id = $1 and status = 'pending' and expires_at > $4

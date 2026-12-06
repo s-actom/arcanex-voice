@@ -26,7 +26,8 @@ interface Privacy {
   history: Array<{ kind: string; actorName: string | null; payload: Record<string, unknown> }>;
 }
 
-// A análise é dado da pessoa (a citação é fala dela): a ficha a leva inteira, com a nota.
+// Analysis contains personal data because its quotation is the person's speech. The export includes the
+// whole analysis and score.
 const ANALYSIS = {
   rubricVersion: 1,
   model: "gemini-test",
@@ -75,7 +76,7 @@ describe("who exercises the rights of the caller", () => {
   });
 });
 
-/** Um WAV de mentira no lugar onde a voz grava a chamada. */
+/** A fake WAV in the location where voice stores the recording. */
 async function recordingFor(org: string, callId: string): Promise<string> {
   const file = recordingPath(panel.deps.recordingsDir, org, callId);
   await mkdir(path.dirname(file), { recursive: true });
@@ -91,7 +92,7 @@ describe("call recording", () => {
     expect((await call(privacy, { cookie: owner.cookie })).data).toMatchObject({ recording: false });
 
     for (const enabled of ["true", 1, null, undefined]) expect(refusal(await setRecording(owner.cookie, enabled))).toEqual([400, "validation_error"]);
-    // Desligar o que já está desligado não é mudança.
+    // Turning off an already disabled setting is no change.
     expect((await setRecording(owner.cookie, false)).data).toEqual({ enabled: false });
     expect(await orgEvents(org)).toEqual([]);
 
@@ -141,9 +142,9 @@ describe("transcript retention", () => {
     expect(await orgEvents(org)).toEqual([]);
 
     expect((await setDays(admin.cookie, 30)).data).toEqual({ days: 30 });
-    // A rotina roda logo em seguida, e não só amanhã.
+    // Run the routine immediately without waiting for tomorrow.
     expect(await read(org, "select kind, status, run_at from tasks")).toEqual([{ kind: "purge_transcripts", status: "queued", run_at: NOW }]);
-    // Mesmo valor de novo não é mudança: nada a registrar.
+    // Repeating the same value does not create another record.
     await setDays(owner.cookie, 30);
     expect((await setDays(owner.cookie, null)).data).toEqual({ days: null });
     expect(await read(org, "select value from settings where key = 'transcripts.retention_days'")).toEqual([]);
@@ -191,7 +192,7 @@ describe("exporting what the organization keeps about a phone", () => {
     ]);
     expect(lines[3]).toMatchObject({ call: callId, phone: PHONE, title: "Retornar sobre a remarcação", details: "Prefere de manhã.", status: "open", closingNote: null });
     expect(lines[0]).toMatchObject({ call: callId, from: PHONE, summary: "Pediu retorno.", outcome: "callback_requested", outcomeConfidence: 0.8, outcomeEvidence: "Me liga amanhã.", analysis: ANALYSIS, analysisScore: 7, recording: false });
-    // O pedido para parar a gravação é dado da pessoa: quando, por quem e o motivo, até o prazo de guarda.
+    // The request to stop recording is personal data: when, by whom, and why, until retention removes it.
     expect(lines[0]).toMatchObject({ recordingPausedBy: "agent", recordingPauseReason: "Não quero ser gravada." });
     expect(new Date(String(lines[0]?.recordingPausedAt))).toEqual(NOW);
     expect(lines[2]).toMatchObject({ payload: { purged: true } });
@@ -225,7 +226,7 @@ describe("exporting what the organization keeps about a phone", () => {
     const org = await createOrganization(panel.app, "privacy export review");
     const owner = await createUser(panel.app, org, "owner");
     const callId = await createCall(panel.app, org, NOW);
-    // O mesmo caminho de escrita da rotina `review_call` (apps/routines), com a origem do supervisor.
+    // Use the same write path as routine `review_call` (apps/routines), with the supervisor origin.
     const opened = await withOrg(panel.app, org, async (q) => {
       await q.exec("update calls set from_e164 = $2, status = 'failed', ended_at = $3 where id = $1", [callId, PHONE, NOW]);
       return createFollowUp(

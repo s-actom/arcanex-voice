@@ -1,7 +1,7 @@
 import { handle } from "../../../../server/context";
 
-// Nunca sai daqui resumo de senha nem de convite: as colunas são nomeadas uma a uma.
-// O vínculo de suporte da instalação (`kind = 'support'`) não é da equipe e não aparece na lista.
+// Name each column explicitly so password and invitation hashes never leave this route. The installation
+// support membership (`kind = 'support'`) does not belong to the team and stays off the list.
 export const GET = handle({ configure: true }, async ({ q, session, deps }) => ({
   people: await q.many(
     `select id, name, email::text as email, role, disabled_at is null as active, phone_e164 as phone, whatsapp_e164 as whatsapp, id = $1 as "isYou"

@@ -9,7 +9,7 @@ import type { WhatsAppCallsHandlers } from "./whatsapp-calls";
 
 export interface VoiceHealth {
   asterisk: { status: "ok" | "warn" | "fail"; detail: string };
-  /** O WebSocket da chamada pelo navegador. */
+  /** Public WebSocket for browser calls. */
   web: { status: "ok" | "warn" | "fail"; detail: string };
   trunks: TrunkHealth[];
 }
@@ -22,28 +22,28 @@ export interface InternalApiHandlers {
   outbound(input: { organizationId: string; agentId: string; toE164: string }): Promise<{ callId: string } | Refusal>;
   simulate(input: { organizationId: string; agentId: string; fromE164?: string | null }): Promise<{ callId: string } | Refusal>;
   /**
-   * Teste do agente (fatia 7b): grava a rodada e devolve o id na hora; a conversa segue em segundo
-   * plano. As recusas (seção 5.5 do desenho) não criam rodada.
+   * Agent test (slice 7b). Stores the run and returns its ID immediately while it continues in the
+   * background. Pre-run refusals create no row (design section 5.5).
    */
   runAgentTest(input: { organizationId: string; testId: string; requestedBy: string | null }): Promise<{ runId: string } | Refusal>;
   /**
-   * Teste do agente (fatia 7c): o retrato da configuração de agora (`configHash`) e se o motor do
-   * agente roda teste (`textMode`), para a tela dizer "não rodado com a configuração atual" e
-   * desligar o botão. Só lê: não grava rodada nem abre o motor.
+   * Agent test state (slice 7c). The dashboard uses current `configHash` to show when a run is
+   * stale and `textMode` to disable unsupported engines. Reads state without creating a run or
+   * starting the engine.
    */
   agentTestState(input: { organizationId: string; agentId: string }): Promise<{ textMode: boolean; configHash: string | null } | Refusal>;
-  /** Chamada pelo navegador: cria a chamada e o token de uso único que abre o WebSocket dela. */
+  /** Browser call entry creates a call and a single-use token for opening its WebSocket. */
   web(input: { organizationId: string; agentId: string; userId: string }): Promise<{ callId: string; token: string; expiresInSeconds: number } | Refusal>;
-  /** Para a gravação de uma chamada em curso, a pedido de quem está no painel. */
+  /** Stops active call recording when requested from the dashboard. */
   stopRecording(input: { organizationId: string; callId: string; userId: string; reason: string | null }): Promise<{ recording: RecordingStop } | Refusal>;
-  /** Ligação pelo WhatsApp: o estado do número no WaCalls, conectar por QR Code e desconectar. */
+  /** WhatsApp number status, QR Code pairing, and disconnection through WaCalls. */
   whatsappCalls: WhatsAppCallsHandlers;
 }
 
 export interface InternalApiOptions {
   port: number;
   host?: string;
-  /** `INTERNAL_TOKEN`. Vazio ou ausente: tudo é recusado, menos `/health`. */
+  /** `INTERNAL_TOKEN`. When missing or empty, refuse all routes except `/health`. */
   token: string | undefined;
   handlers: InternalApiHandlers;
   log?: Logger;
@@ -68,7 +68,7 @@ class HttpError extends Error {
   }
 }
 
-// Compara os resumos, que têm sempre o mesmo tamanho: o tempo não revela o tamanho nem o começo do token.
+// Compare fixed-length digests so response time cannot reveal the token length or prefix.
 const digest = (text: string): Buffer => createHash("sha256").update(text).digest();
 const sameToken = (given: string, expected: string): boolean => timingSafeEqual(digest(given), digest(expected));
 
@@ -94,8 +94,8 @@ async function readJson<T>(request: IncomingMessage, schema: ZodType<T>): Promis
 }
 
 /**
- * API interna: é por ela que o painel pede coisas ao processo de voz. Nunca é publicada para fora
- * da rede interna, e ainda assim exige o token: quem alcança a porta não origina ligação.
+ * Dashboard access to the voice process through an internal-only API. Require the token even on the
+ * private network so reaching the port does not authorize placing a call.
  */
 export function startInternalApi(options: InternalApiOptions): Promise<{ port: number; close(): Promise<void> }> {
   const { handlers } = options;
@@ -104,7 +104,7 @@ export function startInternalApi(options: InternalApiOptions): Promise<{ port: n
   async function route(request: IncomingMessage): Promise<{ status: number; body: object }> {
     const path = new URL(request.url ?? "/", "http://internal").pathname;
     const key = `${request.method} ${path}`;
-    // A saúde não pede token: é o que o orquestrador de contêineres consulta, e não revela segredo.
+    // Health requires no token so the container orchestrator can check it. It returns no secrets.
     if (key === "GET /health") return { status: 200, body: await handlers.health() };
 
     const given = request.headers["x-internal-token"];

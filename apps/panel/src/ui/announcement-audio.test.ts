@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { convertAnnouncement, pcm16Wav } from "./announcement-audio";
 
 describe("o anúncio convertido no navegador", () => {
-  it("sai num WAV que o parser estrito do servidor aceita, com as amostras em PCM16", () => {
+  it("Produces a WAV that the strict server parser accepts, with samples in PCM16", () => {
     const wav = Buffer.from(pcm16Wav(new Float32Array([0, 1, -1, 0.5, 2])));
     const pcm = parseRecordedSpeech(wav, "anúncio");
     expect(pcm.length).toBe(10);
@@ -11,10 +11,10 @@ describe("o anúncio convertido no navegador", () => {
   });
 });
 
-/** U11: o navegador que "abre" o arquivo com duração zero (ou quase) não salva silêncio. */
-describe("convertAnnouncement recusa o anúncio sem som", () => {
+/** U11: a browser that "abre" a file with zero or near-zero duration does not save silence. */
+describe("convertAnnouncement rejects a silent announcement", () => {
   const rendered: number[] = [];
-  /** Um navegador falso: decodifica com a duração dada e "renderiza" um quadro de silêncio por amostra. */
+  /** A fake browser that decodes the supplied duration and "renderiza" a frame of silence for each sample. */
   const browserDecoding = (duration: number): void => {
     vi.stubGlobal("window", {
       AudioContext: class {
@@ -43,7 +43,7 @@ describe("convertAnnouncement recusa o anúncio sem som", () => {
     rendered.length = 0;
   });
 
-  it("0 s e 199 ms: `null`, sem converter nada", async () => {
+  it("0 s and 199 ms return `null` without converting any audio", async () => {
     for (const duration of [0, 0.199, Number.NaN]) {
       browserDecoding(duration);
       expect(await convertAnnouncement(new Blob([new Uint8Array(8)])), String(duration)).toBeNull();
@@ -51,7 +51,7 @@ describe("convertAnnouncement recusa o anúncio sem som", () => {
     expect(rendered).toEqual([]);
   });
 
-  it("200 ms ou mais: converte, com a duração", async () => {
+  it("200 ms or more converts and returns the duration", async () => {
     browserDecoding(IVR_MIN_PROMPT_MS / 1000);
     const converted = await convertAnnouncement(new Blob([new Uint8Array(8)]));
     expect(converted?.ms).toBe(200);

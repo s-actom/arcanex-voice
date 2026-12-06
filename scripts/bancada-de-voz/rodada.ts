@@ -1,11 +1,9 @@
 /**
- * A rodada da bancada: lê os argumentos, mede cada serviço com chave, respeita o teto e escreve a
- * saída (as tabelas, o gasto por serviço e o que não foi medido). O `medir.ts` só liga esta função
- * às peças de verdade (descoberta dos serviços, áudio sintético, envio em tempo real); os testes
- * (`rodada.test.ts`) a ligam a peças falsas, sem chave, sem áudio e sem rede.
- *
- * Toda linha que sai na tela passa por `semAsChaves`: o valor de qualquer variável `*_API_KEY` do
- * ambiente vira "***", seja qual for o caminho que o pôs ali.
+ * Read input, measure services with credentials, enforce the spend cap, and print results, costs,
+ * and skipped services. `medir.ts` wires in actual service discovery, synthetic audio, and realtime
+ * delivery. Tests in `rodada.test.ts` use stubs and need no keys, audio, or network. Pass each
+ * output line through `semAsChaves`, which replaces values from `*_API_KEY` environment variables
+ * with `***` regardless of where they appeared.
  */
 import { cpus } from "node:os";
 import { join } from "node:path";
@@ -19,7 +17,7 @@ import type { TipoDeRuido } from "./ruido";
 import type { ServicoMedido } from "./servicos/tipos";
 import { LIMITE_FORA_DO_RITMO_MS } from "./tempo-real";
 
-/** Um caso medido: a frase na voz, com silêncio ou ruído antes e depois, já em PCM16 a 16 kHz. */
+/** A measured case: a spoken phrase with silence or noise before and after, in 16 kHz PCM16. */
 export interface Item {
   frase: Frase;
   voz: string;
@@ -38,18 +36,21 @@ export interface PecasDaRodada {
   escrever(caminho: string, conteudo: string): Promise<void>;
   medirLaya(itens: readonly ItemDoFiltro[], vocabulario: readonly string[]): Promise<string>;
   medirJev(itens: readonly ItemDoFiltro[], vocabulario: readonly string[], orcamento: Orcamento): Promise<string>;
-  /** A saída da rodada (a tela). Recebe cada linha já sem chave. */
+  /** The run output displayed in the terminal. Each line is already redacted. */
   saida(linha: string): void;
-  /** O progresso (stderr). Também já sem chave. */
+  /** Progress output on stderr, already redacted. */
   progresso(texto: string): void;
-  /** O ambiente de onde saem as chaves a esconder. Padrão: `process.env`. */
+  /** Source of key values to redact. Defaults to `process.env`. */
   ambiente?: NodeJS.ProcessEnv;
 }
 
-/** Valores mais curtos que isto não são chave: trocá-los estragaria a saída sem esconder nada. */
+/**
+ * Leave values shorter than this alone. Replacing them could corrupt the output without hiding any
+ * keys.
+ */
 const MENOR_CHAVE = 8;
 
-/** Troca por "***" o valor de toda variável `*_API_KEY` do ambiente que aparecer no texto. */
+/** Replace occurrences of any `*_API_KEY` environment variable value in the text with `***`. */
 export function semAsChaves(texto: string, ambiente: NodeJS.ProcessEnv = process.env): string {
   let limpo = texto;
   for (const [nome, valor] of Object.entries(ambiente)) {
@@ -69,12 +70,14 @@ function lista(argv: readonly string[], nome: string, padrao: readonly string[])
   return valor ? valor.split(",").map((s) => s.trim()).filter(Boolean) : [...padrao];
 }
 
-/** A estimativa de pior caso de um item, para o teto: o `tetoUsdPorMinuto` quando o serviço cobra mais que o áudio. */
+/**
+ * Reserve `tetoUsdPorMinuto` for a service that can charge for more than just the delivered audio.
+ */
 export function estimativaDoItem(servico: ServicoMedido, item: Pick<Item, "duracaoS">): number {
   return (item.duracaoS / 60) * (servico.preco.tetoUsdPorMinuto ?? servico.preco.usdPorMinuto);
 }
 
-/** Roda a bancada. Devolve o orçamento, para quem chamou saber quanto foi gasto. */
+/** Run the benchmark and return the budget so the caller can inspect actual spend. */
 export async function rodada(argv: readonly string[], pecas: PecasDaRodada): Promise<Orcamento> {
   const ambiente = pecas.ambiente ?? process.env;
   const print = (linha = ""): void => pecas.saida(semAsChaves(linha, ambiente));
@@ -100,7 +103,8 @@ export async function rodada(argv: readonly string[], pecas: PecasDaRodada): Pro
   const resultados: ResultadoBruto[] = [];
   const pedidos = lista(argv, "servicos", []);
   const pedidosOuTodos = (await pecas.descobrirServicos()).filter((s) => pedidos.length === 0 || pedidos.includes(s.id));
-  // O serviço sem chave (ou sem binário) não roda, e a tabela diz por quê. Sem nenhum que rode, nem o áudio é gerado.
+  // If a service has no key or executable, skip it and report why. Generate no audio if all
+  // services are unavailable.
   const servicos = pedidosOuTodos.filter((s) => {
     const motivo = s.indisponivel();
     if (motivo) naoMedido.push(`${s.id}: ${motivo}`);
@@ -120,7 +124,8 @@ export async function rodada(argv: readonly string[], pecas: PecasDaRodada): Pro
         }
         for (const comVocabulario of modos) {
           for (const [n, item] of itens.entries()) {
-            // Reserva o pior caso antes de abrir a sessão; o custo real a substitui no fim.
+            // Reserve the worst-case estimate before opening a session. Replace it with actual cost
+            // at the end.
             const reserva = orcamento.reservar(estimativaDoItem(servico, item), servico.id);
             if (!reserva) {
               naoMedido.push(`${servico.id}, line ${linha}, ${comVocabulario ? "with" : "without"} vocabulary: ${orcamento.motivoDaParada()} before case ${n + 1} of ${itens.length}`);
@@ -131,7 +136,7 @@ export async function rodada(argv: readonly string[], pecas: PecasDaRodada): Pro
             try {
               resultado = await pecas.medirItem(servico, linha, comVocabulario, vocabulario, item);
             } catch (erro) {
-              // Sem resultado, a bancada conta o pior caso como gasto.
+              // Without a result, account for the full worst-case reservation.
               reserva.fechar(estimativaDoItem(servico, item));
               throw erro;
             }
@@ -168,7 +173,7 @@ export async function rodada(argv: readonly string[], pecas: PecasDaRodada): Pro
 
   const decisores = lista(argv, "decisor", []);
   if (decisores.length > 0) {
-    // O Jev e o Laya decidem sobre o mesmo conjunto, com os mesmos pedidos (filtro.ts).
+    // Jev and Laya receive the same requests from the same dataset (`filtro.ts`).
     const filtro = carregarFiltro(vocabulario).itens;
     const cobertura = coberturaDasOpcoes(filtro, vocabulario);
     const conta = (tipo: ItemDoFiltro["tipo"]): number => filtro.filter((i) => i.tipo === tipo).length;

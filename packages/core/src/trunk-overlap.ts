@@ -1,14 +1,13 @@
-// A regra de endereço repetido entre linhas (R8, fatia 10), num lugar só. O processo de voz a usa
-// para montar o arquivo do Asterisk (`renderTrunksConf`), e o painel a usa para avisar, ANTES de
-// salvar, que uma linha vai tirar do ar a linha por IP de outra organização. Se as duas regras
-// fossem escritas duas vezes, o aviso e o arquivo divergiriam um dia sem ninguém ver.
+// Shared rule for overlapping trunk addresses (R8, slice 10). The voice process builds the Asterisk
+// configuration (`renderTrunksConf`) and the panel warns before saving when a line would take
+// another organization's IP-based line offline. One rule keeps rendering and warnings consistent.
 import { recordInstallationEvent } from "./installation";
 import { decryptSecret } from "./secrets";
 import type { Db } from "./types";
 import { withSystem } from "./with-org";
 import { hostsOverlap, isBlockTooWide, parseTrunkHost, type TrunkHost } from "./trunk-host";
 
-/** O que a regra precisa de uma linha: de quem é, como é reconhecida e de onde as ligações entram. */
+/** Line fields this rule needs: owning organization, identification mode, and inbound addresses. */
 export interface AddressedTrunk {
   id: string;
   organizationId: string;
@@ -17,18 +16,18 @@ export interface AddressedTrunk {
   matchExtra?: readonly string[];
 }
 
-/** Onde a linha cai depois do agrupamento por endereço. */
+/** The line's placement after grouping by address. */
 export interface AddressPlace {
-  /** A linha recebe o `identify` do grupo dela. */
+  /** The line receives its group's `identify` rule. */
   identify: boolean;
-  /** O grupo dela tem linhas de mais de uma organização. */
+  /** Its group includes lines from multiple organizations. */
   mixedOrganizations: boolean;
 }
 
 /**
- * Os endereços que entram no `identify`: o `host` e, na linha por IP, os `match_extra`. Só endereço
- * numérico; o nome de uma linha por registro fica de fora. Os extras da linha por registro só
- * liberam a entrada e não entram na regra de endereço repetido, que é sobre o `identify`.
+ * Addresses used in `identify`: the `host` and `match_extra` for IP-based lines. Only numeric
+ * addresses qualify. Registration-based hostnames are excluded. Addresses added to
+ * registration-based lines allow ingress only and do not enter the overlap check for `identify`.
  */
 function identifyHosts(trunk: AddressedTrunk): TrunkHost[] {
   const hosts: TrunkHost[] = [];
@@ -40,19 +39,19 @@ function identifyHosts(trunk: AddressedTrunk): TrunkHost[] {
 }
 
 /**
- * Agrupa as linhas por sobreposição de endereço, item por item: uma linha com vários blocos
- * pertence a todos os grupos que algum deles toca. Quem chama passa só linhas que podem ser
- * escritas (o processo de voz já tirou as inválidas com `trunkProblem`).
- *   - grupo de uma organização só: o `identify` vai para uma linha, a de menor `id`;
- *   - grupo com mais de uma organização: nenhum `identify`.
- * A linha por IP sem `identify` fica de fora do arquivo; a linha por registro sai sempre,
- * reconhecida pelo `line` do registro (ver o comentário no topo de `apps/voice/src/trunks.ts`).
+ * Groups lines by overlapping address entries. A line with multiple blocks belongs to all groups
+ * they touch. Callers supply only lines that can be written after the voice process removes invalid
+ * lines with `trunkProblem`. - A group in one organization assigns `identify` to the line with the
+ * lowest `id`. - A group across organizations receives no `identify`. Omit an IP-based line without
+ * `identify` from the configuration. Always emit a registration-based line; its registration `line`
+ * identifies it (see the opening comment in `apps/voice/src/trunks.ts`).
  */
 export function addressPlaces(trunks: readonly AddressedTrunk[]): Map<string, AddressPlace> {
   const entries = [...trunks].sort((a, b) => a.id.localeCompare(b.id)).map((trunk, group) => ({ trunk, hosts: identifyHosts(trunk), group }));
   const overlap = (a: TrunkHost[], b: TrunkHost[]): boolean => a.some((mine) => b.some((theirs) => hostsOverlap(mine, theirs)));
-  // Sobreposição não é transitiva (um bloco liga dois endereços que não se tocam): os grupos são
-  // os componentes conexos. ponytail: O(n²), sobra para as dezenas de linhas de uma instalação.
+  // Overlap is not transitive: a block can join two addresses that do not overlap each other. Use
+  // connected components as groups. Shortcut: O(n²) is enough for the dozens of lines in an
+  // installation. Revisit if that scale changes.
   for (let merged = true; merged; ) {
     merged = false;
     for (const a of entries) {
@@ -70,37 +69,37 @@ export function addressPlaces(trunks: readonly AddressedTrunk[]): Map<string, Ad
   for (const entry of entries) {
     const group = entries.filter((other) => other.group === entry.group);
     const mixedOrganizations = group.some((other) => other.trunk.organizationId !== entry.trunk.organizationId);
-    // `entries` está em ordem de id: o primeiro do grupo é o de menor id.
+    // `entries` is sorted by ID, so the first entry in a group has the lowest ID.
     places.set(entry.trunk.id, { identify: !mixedOrganizations && group[0] === entry, mixedOrganizations });
   }
   return places;
 }
 
-/** As linhas por IP que ficam de fora do arquivo POR SOBREPOSIÇÃO ENTRE ORGANIZAÇÕES. */
+/** IP-based lines omitted from the configuration because of address overlap across organizations. */
 export function ipTrunksOutByOverlap(trunks: readonly AddressedTrunk[]): Set<string> {
   const places = addressPlaces(trunks);
   return new Set(trunks.filter((trunk) => trunk.authMode === "ip" && places.get(trunk.id)?.mixedOrganizations).map((trunk) => trunk.id));
 }
 
-/** A linha como o processo de voz a lê do banco (`planTrunks`), com a senha já decifrada. */
+/** Line as read from the database by the voice process (`planTrunks`), with the password decrypted. */
 export interface GroupedTrunk extends AddressedTrunk {
   username: string | null;
   password: string | null;
   outboundHost?: string | null;
 }
 
-// As mesmas regras de `trunkProblem` (`apps/voice/src/trunks.ts`); o teste
-// `trunks-overlap-agrees.test.ts` confere, caso a caso, que as duas respostas não divergem.
+// Same rules as `trunkProblem` (`apps/voice/src/trunks.ts`). `trunks-overlap-agrees.test.ts` checks
+// that they agree case by case.
 const SIP_USERNAME = /^[A-Za-z0-9._+@-]{1,80}$/;
 const LINE_BREAKERS = new Set([0x7f, 0x85, 0x2028, 0x2029]);
 const hasControl = (text: string): boolean => [...text].some((char) => (char.codePointAt(0) ?? 0) < 0x20 || LINE_BREAKERS.has(char.codePointAt(0) ?? 0));
 
 /**
- * Se a linha entra no agrupamento por endereço: é a pergunta "`trunkProblem` aceita a linha?" do
- * processo de voz, menos o id. A linha que ele recusa fica fora do arquivo e não toca grupo nenhum.
- * O aviso do painel precisa da mesma resposta nos dois sentidos: contar uma linha que o arquivo
- * deixa de fora esconde a linha que outra gravação tiraria do ar, e não contar uma que ele escreve
- * deixa passar a gravação que a tira.
+ * Whether the line participates in address grouping. Matches whether the voice process's
+ * `trunkProblem` accepts it, ignoring the ID. A rejected line belongs to no group and stays out of
+ * the config. The panel warning must use the same test. Counting an omitted line can hide an outage
+ * caused by saving another line. Missing a line that would be written can let a conflicting change
+ * go through.
  */
 export function trunkEntersGroups(given: Omit<GroupedTrunk, "id" | "organizationId">): boolean {
   const trunk = normalized(given);
@@ -121,7 +120,7 @@ export function trunkEntersGroups(given: Omit<GroupedTrunk, "id" | "organization
   return true;
 }
 
-/** O mesmo corte que o processo de voz faz ao ler a linha (`planTrunks`). */
+/** Same filter the voice process applies to a line in `planTrunks`. */
 function normalized<T extends Omit<GroupedTrunk, "organizationId" | "id">>(trunk: T): T {
   return {
     ...trunk,
@@ -132,21 +131,21 @@ function normalized<T extends Omit<GroupedTrunk, "organizationId" | "id">>(trunk
   };
 }
 
-/** A linha como ficaria gravada: endereço, modo e credencial, com a senha em claro. */
+/** Line as it would be saved: address, mode, and credentials with the password in plaintext. */
 export type TrunkCandidate = Omit<GroupedTrunk, "id" | "organizationId"> & { id?: string };
 
-// Uma linha nova ainda não tem id; este nunca é um uuid, então não colide com nenhuma gravada.
+// A new line does not have an ID yet. This placeholder is never a UUID, so it cannot collide with
+// stored IDs.
 const NEW_TRUNK = "candidate";
 
 /**
- * Se gravar a linha `candidate` da organização tiraria do ar uma linha por IP, de qualquer
- * organização, que hoje está no ar. Atravessa organizações (seção 3.9 do desenho do R8) só para
- * responder sim ou não: nunca devolve id, nome, endereço ou organização de outra linha.
- * Com uma organização só na instalação, a resposta é sempre não.
- *
- * O "antes" e o "depois" passam pela mesma regra do arquivo (`trunkEntersGroups`), com as senhas
- * decifradas: a linha gravada que ainda não entra no agrupamento (sem senha, por exemplo) não está
- * no "antes", e a edição que a faz entrar (gravar a senha) é a que tira a outra do ar.
+ * Whether saving the organization's `candidate` would take any currently working IP-based line
+ * offline. The cross-organization check (R8 design, section 3.9) returns a boolean only. It never
+ * reveals another line's ID, name, address, or organization. With one organization the answer is
+ * always no. Both before and after states use the config rule (`trunkEntersGroups`) with decrypted
+ * passwords. A stored line that cannot enter a group, for example because it lacks a password, is
+ * excluded from before. An edit that makes it eligible, such as saving a password, may take the
+ * other line offline.
  */
 export async function trunkOverlapWarning(db: Db, secretKey: Buffer, organizationId: string, candidate: TrunkCandidate): Promise<{ stops: boolean }> {
   const rows = await withSystem(db, (q) =>
@@ -160,7 +159,7 @@ export async function trunkOverlapWarning(db: Db, secretKey: Buffer, organizatio
       secret_enc: string | null;
       outbound_host: string | null;
     }>(
-      // A linha da organização em exclusão o processo de voz já deixou de fora do arquivo.
+      // The voice process already omits lines belonging to organizations marked for deletion.
       `select t.id, t.organization_id, t.host, t.auth_mode, t.match_extra, t.username, t.secret_enc, t.outbound_host
          from trunks t
         where not exists (select from organizations o where o.id = t.organization_id and o.deleting_at is not null)
@@ -173,7 +172,7 @@ export async function trunkOverlapWarning(db: Db, secretKey: Buffer, organizatio
     try {
       password = row.secret_enc ? decryptSecret(row.secret_enc, secretKey) : null;
     } catch {
-      // Senha que não decifra: o processo de voz deixa a linha de fora do arquivo.
+      // The voice process omits lines whose password cannot be decrypted.
       continue;
     }
     const trunk = normalized({
@@ -189,7 +188,8 @@ export async function trunkOverlapWarning(db: Db, secretKey: Buffer, organizatio
     if (trunkEntersGroups(trunk)) before.push(trunk);
   }
   const proposed: GroupedTrunk = normalized({ ...candidate, id: candidate.id ?? NEW_TRUNK, organizationId });
-  // A linha que não entra no agrupamento só sai do "antes": tirar uma linha nunca tira outra do ar.
+  // A line that cannot join a group is removed only from the before state. Removing it cannot take
+  // another line offline.
   const after = [...before.filter((trunk) => trunk.id !== proposed.id), ...(trunkEntersGroups(proposed) ? [proposed] : [])];
   const outBefore = ipTrunksOutByOverlap(before);
   const outAfter = ipTrunksOutByOverlap(after);
@@ -197,12 +197,11 @@ export async function trunkOverlapWarning(db: Db, secretKey: Buffer, organizatio
 }
 
 /**
- * Grava na auditoria da instalação a conferência de faixa que achou linha a tirar do ar: a recusa
- * (`trunk_overlap_refused`, a tela pediu confirmação) ou a confirmação (`trunk_overlap_confirmed`,
- * a gravação seguiu mesmo assim). Grava também a organização que passou do número de conferências
- * do dia (`trunk_overlap_many_checks`), uma vez por dia, com qualquer resposta. Roda numa
- * transação própria (`withSystem`), fora da transação da linha: o evento fica gravado mesmo com a
- * resposta 409 e nada salvo. Leva só a organização e a conta de quem tentou; o `payload` é vazio.
+ * Records an overlap check that found a line would go offline. A refusal awaiting confirmation
+ * records `trunk_overlap_refused`. Saving after confirmation records `trunk_overlap_confirmed`.
+ * Exceeding the organization's daily number of checks records `trunk_overlap_many_checks` once per
+ * day, regardless of result. Runs in a separate `withSystem` transaction so an audit entry survives
+ * a 409 and no line write. Records the requesting organization and account with an empty `payload`.
  */
 export async function recordTrunkOverlap(
   db: Db,

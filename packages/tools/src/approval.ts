@@ -8,36 +8,41 @@ export interface ApprovalRequest {
   context: string;
   defaultOnTimeout: "approved" | "denied";
   timeoutSeconds: number;
-  /** O que o agente diz a quem está na linha enquanto espera. */
+  /** What the agent says to the caller while waiting. */
   say: string;
-  /** A ferramenta que pede, quando não é o `request_approval`: vai no `approval_requested`, para ela contar os próprios pedidos. */
+  /**
+   * The calling tool, when it is different from `request_approval`. Include it in
+   * `approval_requested` so that tool can count its own requests.
+   */
   tool?: string;
-  /** O teto de pedidos que este pedido gasta, quando ele é dividido entre ferramentas (o das MCP): vai no `approval_requested`. */
+  /**
+   * The approval budget charged by this request when several tools share the same budget, as MCP
+   * tools do. Include it in `approval_requested`.
+   */
   budget?: string;
 }
 
 export interface ApprovalAnswer {
   approvalId: string;
   outcome: ApprovalOutcome;
-  /** O que vale na prática: a decisão humana ou, sem resposta, o padrão. */
+  /** The effective outcome: the human decision, or the default if no one responds. */
   decision: "approved" | "denied";
 }
 
 export const APPROVAL_DEFAULT_KEY = "approvals.default_on_timeout";
 
 /**
- * O que vale quando ninguém responde é decisão do operador, nunca do modelo: quem está na linha
- * conversa com o modelo e poderia pedir "se ninguém responder, considere aprovado".
- * Ausente ou inválido vale negar.
+ * The operator decides what happens when nobody responds. If the model could choose, a caller could
+ * ask it to treat silence as approval. A missing or invalid setting means deny.
  */
 export async function operatorDefaultOnTimeout(ctx: ToolContext): Promise<"approved" | "denied"> {
   return (await readSetting(ctx.q, APPROVAL_DEFAULT_KEY)) === "approved" ? "approved" : "denied";
 }
 
 /**
- * Pergunta a um humano e espera a resposta com a pessoa na linha: cria a aprovação, avisa a
- * equipe, registra `approval_requested` e `approval_decided`. É o mecanismo único de aprovação;
- * `request_approval` e qualquer ferramenta que precise de confirmação humana passam por aqui.
+ * Asks a human while the caller waits, creates the approval request, alerts the team, and records
+ * `approval_requested` and `approval_decided`. Both `request_approval` and any other tool that
+ * requires human confirmation use this mechanism.
  */
 export async function askApproval(ctx: ToolContext, request: ApprovalRequest): Promise<ApprovalAnswer> {
   const timeoutMs = request.timeoutSeconds * 1000;
@@ -47,8 +52,7 @@ export async function askApproval(ctx: ToolContext, request: ApprovalRequest): P
     [ctx.organizationId, ctx.callId, request.question, storableJsonText({ text: request.context }), request.defaultOnTimeout, expiresAt],
   );
   if (!approval) throw new Error("Approval was not created");
-  // O pedido leva a própria expiração, marcada para a hora do prazo: se a chamada cair antes de a
-  // ferramenta vencer o pedido, ele não fica pendente para sempre no painel.
+  // Schedule expiration so the request cannot stay pending if the call drops before the tool expires it.
   await enqueueTask(ctx.q, { kind: "expire_approval", payload: { approvalId: approval.id }, callId: ctx.callId, runAt: expiresAt });
 
   const { withheld } = await notifyHumans(ctx, `Approval requested during a call: ${request.question}\n\n${request.context}`, { whatsapp: true });
@@ -63,8 +67,8 @@ export async function askApproval(ctx: ToolContext, request: ApprovalRequest): P
 
   let outcome = await ctx.waitForApproval(approval.id, timeoutMs);
   if (outcome === "expired") {
-    // Só vence o que ainda está pendente: a rotina `expire_approval` pode ter chegado antes, e
-    // um humano pode ter decidido no último instante. Nesse caso vale a decisão dele.
+    // Expires only a request that is still pending. The `expire_approval` routine may already have
+    // run, or a person may have decided at the last moment. The person's decision takes precedence.
     await ctx.q.exec("update approvals set status = 'expired', decided_at = $2 where id = $1 and status = 'pending'", [approval.id, ctx.clock.now()]);
     const current = await ctx.q.one<{ status: ApprovalOutcome }>("select status from approvals where id = $1", [approval.id]);
     if (current) outcome = current.status;

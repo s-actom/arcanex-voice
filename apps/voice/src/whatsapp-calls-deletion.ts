@@ -3,17 +3,14 @@ import { messageOf, type Logger } from "./log";
 import { WacallsError, isPaired, wacallsDeleteSession, wacallsListSessions, wacallsLogoutSession, wacallsSessionName, type WacallsOptions } from "./wacalls-client";
 
 /**
- * A ligação pelo WhatsApp na exclusão de organização (fatia 9b2 do R8).
- *
- * Só este processo tem o token do WaCalls, e as rotinas não falam com ele: a conversa é pelo banco.
- * A rotina da exclusão (`executeOrganizationDeletion`) espera enquanto a linha de
- * `whatsapp_call_sessions` da organização com lápide tiver `wacalls_session_id`; este processo, de
- * minuto em minuto, despareia essas sessões no WaCalls e limpa a linha. Sem lápide nenhuma, nada
- * chama o WaCalls.
+ * WhatsApp call cleanup on organization deletion (R8 slice 9b2). Only the voice process has the
+ * WaCalls token, so routines coordinate via the database. `executeOrganizationDeletion` waits while
+ * a tombstoned organization's `whatsapp_call_sessions` row has a `wacalls_session_id`. Each minute
+ * unpair such sessions and clear their rows. Without a tombstone, send no request to WaCalls.
  */
 export const WHATSAPP_CALLS_UNPAIR_MS = 60_000;
 
-// Só as linhas das organizações com lápide: a organização viva nunca entra aqui.
+// Select only organizations marked for deletion. Active organizations never enter this path.
 const PENDING_SQL = `
   select s.organization_id as id
     from whatsapp_call_sessions s
@@ -21,15 +18,15 @@ const PENDING_SQL = `
    where o.deleting_at is not null and s.wacalls_session_id is not null
    order by s.organization_id`;
 
-// A guarda da lápide fica no próprio `update`: a organização viva nunca é tocada, nem se a lápide
-// sumir (por SQL) entre a consulta acima e aqui. `service_wanted` fica: a cascata o leva junto.
+// The `update` checks the tombstone again so an organization left active after a manual SQL edit is
+// untouched. Leave `service_wanted` for cascade deletion.
 const CLEAR_SQL = `
   update whatsapp_call_sessions
      set wacalls_session_id = null, status = 'disconnected', failure = null, phone_e164 = null, connected_at = null, updated_at = $2
    where organization_id = $1
      and exists (select from organizations o where o.id = $1 and o.deleting_at is not null)`;
 
-// Alguma organização da instalação quer a ligação pelo WhatsApp, a com lápide inclusive.
+// Any organization in the installation, including one marked for deletion, wants WhatsApp calling.
 const WANTED_SQL = "select 1 as wanted from whatsapp_call_sessions where service_wanted limit 1";
 
 export interface UnpairDeps {
@@ -40,17 +37,12 @@ export interface UnpairDeps {
 }
 
 /**
- * Despareia no WaCalls a sessão de cada organização com lápide que ainda tem `wacalls_session_id`, e
- * limpa a linha só depois de o WaCalls confirmar. Primeiro o `logout` (é ele que tira o aparelho do
- * celular), só da sessão pareada; depois o `delete`, que já tolera 404.
- *
- * - Sem token: este processo nunca teria criado sessão; limpa a linha e avisa no registro.
- * - WaCalls sem resposta (fora do ar ou sem resposta a tempo): limpa só se nenhuma organização quer o
- *   serviço, porque aí o WaCalls não sobe e não retoma sessão (a W1 da 9b). Se alguma quer, tenta de
- *   novo na próxima volta.
- * - Outra recusa do WaCalls (token, erro, resposta fora da forma): não limpa e tenta de novo.
- *
- * Um erro numa organização não para as outras. Nunca rejeita.
+ * Unpairs each tombstoned organization's `wacalls_session_id` and clears it only when WaCalls
+ * confirms. `logout` first unlinks a paired device from the phone, then `delete` tolerates 404.
+ * With no token, this process could not have created a session, so clear and log. If WaCalls is
+ * down or times out, clear only when no organization wants the service (9b W1), since it will not
+ * restart the session. Otherwise retry. Keep the row and retry for other service failures. One
+ * organization's failure does not stop another. Never rejects.
  */
 export async function unpairDeletingOrganizations({ db, options, log, now }: UnpairDeps): Promise<void> {
   let pending: string[];
@@ -76,7 +68,8 @@ export async function unpairDeletingOrganizations({ db, options, log, now }: Unp
     return;
   }
 
-  // Uma lista só para todas. Se o WaCalls não responde a ela, cada organização decide pela mesma falha.
+  // List once for all organizations. If WaCalls does not respond, each organization uses the same
+  // failure result.
   const listed = wacallsListSessions(options);
   listed.catch(() => undefined);
 
@@ -84,7 +77,7 @@ export async function unpairDeletingOrganizations({ db, options, log, now }: Unp
     try {
       const name = wacallsSessionName(organizationId);
       for (const session of (await listed).filter((candidate) => candidate.name === name)) {
-        // Nesta ordem: sair com a sessão pareada é o que tira o aparelho do celular.
+        // Log out first while paired so the phone unlinks the device.
         if (isPaired(session)) await wacallsLogoutSession(options, session.id);
         await wacallsDeleteSession(options, session.id);
       }

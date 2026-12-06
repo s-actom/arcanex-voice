@@ -28,7 +28,7 @@ interface CheckResult {
   steps: Array<{ step: "apply" | "asterisk" | "trunk"; status: StepStatus; detail: string }>;
 }
 
-/** O bloco da ligação pelo WhatsApp: o "mudou para…" de Configurações › WhatsApp aponta para este id. */
+/** The WhatsApp call block. The "mudou para…" from Settings › WhatsApp links to this ID. */
 const WHATSAPP_CALLS_ANCHOR = "ligacao-pelo-whatsapp";
 
 const STATUS_TONE: Record<string, Tone> = { ok: "ok", warn: "warn", fail: "fail" };
@@ -40,8 +40,8 @@ const STEP_ICON: Record<StepStatus, ReactNode> = {
 };
 
 /**
- * O nome no `host` (sem a porta), ou `null` quando o host é IP ou bloco. Só decide se a tela mostra
- * a hora da última atualização dos endereços: quem resolve o nome é o processo de voz, nunca o painel.
+ * The name from `host` without its port, or `null` when the host is a IP or address range. This only
+ * controls display of the address update time. Name resolution belongs to the voice process.
  */
 function hostName(host: string): string | null {
   const bare = host.trim().replace(/:\d+$/, "");
@@ -49,13 +49,12 @@ function hostName(host: string): string | null {
 }
 
 /**
- * De onde a central aceita a ligação desta linha, como o processo de voz gravou (R14). É o mesmo
- * conjunto que vira o filtro da linha na central. Linha ativa com nome que ainda não resolveu fica
- * sem filtro, e a tela diz isso em vez de dizer que recusa o resto. Na linha por registro, o filtro
- * se liga e se desliga aqui (contrato 11): a que já existia antes do filtro começa desligada, com o
- * aviso, que não muda o estado da linha. A linha por IP filtra sempre e não tem botão. A linha por
- * registro mostra também de onde vieram as ligações dela (`seenView`), para o filtro ser ligado sem
- * adivinhar. Nenhum botão inclui endereço: quem confirma o endereço é o operador, com a operadora.
+ * The addresses the switch accepts for this line, as recorded by the voice process (R14). These are the
+ * addresses in the switch's line filter. An active line with an unresolved name has no filter, and the panel
+ * says so. On registration lines, toggle filtering here (contract 11). Older lines start with filtering off
+ * and show a notice without changing line status. IP lines always filter and have no toggle. Registration
+ * lines also show the sources of received calls (`seenView`) to help the operator decide. The operator
+ * confirms addresses with the carrier before including them.
  */
 function AllowedAddresses({ trunk, t, onSaved }: { trunk: Trunk; t: LineDictionary; onSaved(): void }) {
   const locale = useLocale();
@@ -64,7 +63,7 @@ function AllowedAddresses({ trunk, t, onSaved }: { trunk: Trunk; t: LineDictiona
   const name = hostName(trunk.host);
   const allowed = trunk.inboundAllowed ?? [];
   const byRegistration = trunk.authMode === "register";
-  // O filtro efetivo (contrato 11): a linha por IP filtra sempre, seja qual for a coluna.
+  // Effective filter (contract 11). A IP trunk always filters, regardless of the stored value.
   const switchedOff = !inboundFilterOn(trunk);
   const view = allowedView(trunk, name !== null);
   const seen = seenView(trunk, new Date());
@@ -118,8 +117,8 @@ function AllowedAddresses({ trunk, t, onSaved }: { trunk: Trunk; t: LineDictiona
 const ICON_BUTTON = "grid size-9 cursor-pointer place-items-center rounded-xs text-muted hover:bg-sunken";
 
 /**
- * Um número da linha: troca quem atende (o agente, ou um menu por teclas), corrige o número digitado
- * errado e remove, com confirmação.
+ * For one line number, assign its answering agent or keypad menu, correct the entered number, or remove it
+ * after confirmation.
  */
 function NumberRow({
   entry,
@@ -238,13 +237,13 @@ function TrunkForm({ trunk, t, cancel, numbersCount, onSaved }: { trunk: Trunk |
     outboundHost: trunk?.outboundHost ?? "",
   });
   const [applied, setApplied] = useState(true);
-  // A API recusou com `trunk_overlap_unconfirmed`: nada foi gravado, e a tela pergunta antes.
-  // "back": a pessoa voltou sem salvar, e a tela não diz "Salvo.". "limited": a API recusou com
-  // `too_many_attempts` (limite por minuto da conferência), e nada foi gravado. "dailyLimited": a
-  // API recusou com `trunk_overlap_daily_limit` (teto do dia da organização), e nada foi gravado.
+  // API rejected with `trunk_overlap_unconfirmed` and saved nothing, so ask before trying again. "back"
+  // means the user backed out and the panel omits "Salvo.". "limited" means API returned `too_many_attempts`
+  // (per-minute range check limit) and saved nothing. "dailyLimited" means API returned
+  // `trunk_overlap_daily_limit` (organization's daily cap) and saved nothing.
   const [overlap, setOverlap] = useState<"asking" | "back" | "limited" | "dailyLimited" | null>(null);
-  // O corpo que recebeu o 409. "Salvar mesmo assim" reenvia exatamente ele, nunca o formulário do
-  // momento: se o formulário muda com a caixa aberta, a caixa fecha e o corpo guardado sai.
+  // Keep the request body that received 409. "Salvar mesmo assim" resends that exact body. If the form
+  // changes while confirmation is open, close it and discard the saved body.
   const [refused, setRefused] = useState<Record<string, unknown> | null>(null);
   const [result, setResult] = useState<CheckResult | null>(null);
   const set = (key: keyof typeof draft, value: string): void => {
@@ -252,7 +251,8 @@ function TrunkForm({ trunk, t, cancel, numbersCount, onSaved }: { trunk: Trunk |
     setOverlap((current) => (current === "asking" ? null : current));
     setDraft((current) => ({ ...current, [key]: value }));
   };
-  // Destino mudou: a senha gravada não acompanha (a API recusa), então a tela já pede a nova.
+  // The destination changed, so the saved password does not carry over. The panel asks for a new one before
+  // API rejects the request.
   const moved = trunk !== null && trunk.secret.configured && (draft.host !== trunk.host || draft.username !== (trunk.username ?? ""));
   const status = result?.status ?? trunk?.status ?? "unverified";
   const statusLabel = Object.hasOwn(t.status, status) ? t.status[status as keyof typeof t.status] : t.status.unverified;
@@ -261,8 +261,8 @@ function TrunkForm({ trunk, t, cancel, numbersCount, onSaved }: { trunk: Trunk |
   const submit = (event: FormEvent): void => {
     event.preventDefault();
     const { password, matchExtra, outboundHost, ...rest } = draft;
-    // Uma linha por campo; o que ficou em branco não vira endereço. A lista vale nos dois modos;
-    // fora do modo por IP o destino de saída não existe: a API recusa, e a tela não manda lixo.
+    // One address per line, skipping blanks. The list applies in both modes. Outbound destination is
+    // supported only in IP mode, so omit it otherwise to avoid a API rejection.
     const addresses = matchExtra
       .split("\n")
       .map((item) => item.trim())
@@ -283,7 +283,8 @@ function TrunkForm({ trunk, t, cancel, numbersCount, onSaved }: { trunk: Trunk |
       try {
         saved = await api<Trunk>(trunk ? `/trunks/${trunk.id}` : "/trunks", { method: trunk ? "PATCH" : "POST", body });
       } catch (failure) {
-        // Faixa que cruza a de outra organização: a linha NÃO foi salva. A caixa abaixo pergunta.
+        // The range overlaps another organization's range. The line was not saved, and the dialog below asks
+        // for confirmation.
         if (failure instanceof ApiFailure && failure.code === "trunk_overlap_unconfirmed") {
           setRefused(body);
           setOverlap("asking");
@@ -337,16 +338,14 @@ function TrunkForm({ trunk, t, cancel, numbersCount, onSaved }: { trunk: Trunk |
               <Field label={t.password} hint={moved ? t.passwordAgain : trunk?.secret.configured ? t.passwordKept : undefined}>
                 <TextInput mono type="password" value={draft.password} onChange={(event) => set("password", event.target.value)} autoComplete="new-password" required={moved} />
               </Field>
-              {/* A operadora que registra por um servidor e entrega por outro: os endereços de
-                  entrada dela, um por linha. Não mudam como a linha é reconhecida. */}
+              {/* A carrier may register through one server and deliver through another. Enter its inbound addresses one per line. This does not change how the switch recognizes the line. */}
               <Field label={t.matchExtra} hint={t.matchExtraRegisterHint}>
                 <TextArea className="data" value={draft.matchExtra} onChange={(event) => set("matchExtra", event.target.value)} rows={3} />
               </Field>
             </>
           ) : (
             <>
-              {/* A operadora que entrega a ligação por vários blocos: um por linha. A linha que
-                  sempre teve um endereço só continua com o campo acima e a lista vazia. */}
+              {/* For providers delivering calls from multiple ranges, enter one per line. A line with a single address can retain the field above and leave the list empty. */}
               <Field label={t.matchExtra} hint={t.matchExtraHint}>
                 <TextArea className="data" value={draft.matchExtra} onChange={(event) => set("matchExtra", event.target.value)} rows={4} />
               </Field>
@@ -372,7 +371,7 @@ function TrunkForm({ trunk, t, cancel, numbersCount, onSaved }: { trunk: Trunk |
           </Notice>
         ) : null}
         {!applied ? <Notice tone="warn">{t.notApplied}</Notice> : null}
-        {/* A linha que ficou de fora da configuração mostra o motivo sem pedir um teste. */}
+        {/* Show why the line was omitted from configuration without prompting for a test. */}
         {failure && !result ? (
           <Notice tone={status === "warn" ? "warn" : "fail"}>
             <span className="data text-[0.87rem]">{failure}</span>
@@ -415,7 +414,8 @@ function TrunkForm({ trunk, t, cancel, numbersCount, onSaved }: { trunk: Trunk |
           </div>
         ) : null}
         {trunk && confirming ? (
-          // Com números ligados a API recusa; a tela já diz quantos são em vez de oferecer o botão.
+          // API rejects removal when numbers are assigned. Show the count and hide the removal button in
+          // that case.
           <Notice tone={numbersCount > 0 ? "warn" : "fail"}>
             <p>{numbersCount > 0 ? fill(t.lineHasNumbers, { n: numbersCount }) : fill(t.removeLineConfirm, { name: trunk.name })}</p>
             <div className="mt-1 flex flex-wrap gap-2">
@@ -452,8 +452,8 @@ export default function LinePage() {
   const saveIp = useAction();
   const addNumber = useAction();
   useEffect(() => setIp(publicIp.data?.value ?? ""), [publicIp.data]);
-  // Quem chega pelo endereço do bloco (`/line#ligacao-pelo-whatsapp`): os blocos de cima crescem quando as
-  // leituras chegam e empurram o da ligação pelo WhatsApp para baixo. Rola até ele depois delas, uma vez.
+  // When opening the block's address (`/line#ligacao-pelo-whatsapp`), content above can grow as requests
+  // resolve and push the WhatsApp call block down. Scroll to it once after they resolve.
   const aboveLoaded = trunks.data != null && numbers.data != null && menus.data != null;
   const [scrolledToAnchor, setScrolledToAnchor] = useState(false);
   useEffect(() => {
@@ -573,7 +573,7 @@ export default function LinePage() {
         }}
       />
 
-      {/* A ligação pelo WhatsApp, perto da linha e dos números. Some para quem não configura, como o painel. */}
+      {/* Place WhatsApp calling near phone lines and numbers. Hide it from users without configuration access, as elsewhere in the panel. */}
       {canConfigure ? (
         <div id={WHATSAPP_CALLS_ANCHOR} className="scroll-mt-24 lg:scroll-mt-6">
           <WhatsAppCallsPanel />

@@ -3,18 +3,17 @@ import { DESKCOMM_NOTE_MAX, loadWhatsAppConnector, postCallNoteToDeskcomm, type 
 import type { Routine } from "../types";
 
 /**
- * O resumo da ligação como nota interna no DeskcommCRM (issue #330, fatia 3).
- *
- * Desligado de fábrica (`deskcomm.call_note`). Ligado, e com o conector `deskcomm` apontando para o
- * CRM (`crmUrl`), cada ligação com resumo deixa uma nota na conversa de quem ligou, no CRM. Vai só o
- * que o painel já mostra no topo da ligação: direção, hora, duração e o resumo. A transcrição e a
- * gravação não saem.
+ * Sends the call summary as an internal DeskcommCRM note (issue #330, slice 3). The default for
+ * `deskcomm.call_note` is off. When enabled with a `deskcomm` connector pointing to the CRM
+ * (`crmUrl`), each summarized call adds a note to the caller's CRM conversation. The note includes
+ * only the direction, time, duration, and summary already shown above the call in the dashboard. It
+ * does not include the transcript or recording.
  */
 
 /**
- * Põe na fila a nota da ligação, dentro da transação de `summarize_call`, depois de o resumo ser
- * gravado. Uma vez por ligação: a tarefa, ou o desfecho dela na linha do tempo, é a marca. A tarefa
- * concluída sai na faxina de 7 dias; o evento fica.
+ * Enqueues the call note inside the `summarize_call` transaction after the summary is saved. The
+ * task or its timeline outcome prevents a second note for the same call. The 7-day cleanup removes
+ * completed tasks but retains the outcome event.
  */
 export async function enqueueCrmNote(q: OrgQuery, callId: string, at: Date): Promise<void> {
   const enabled = await q.one<{ value: unknown }>("select value from settings where key = $1", [CRM_CALL_NOTE_SETTING]);
@@ -49,7 +48,10 @@ interface NoteRow {
   erased: boolean;
 }
 
-/** A nota como o CRM vai mostrar: uma linha de cabeçalho e o resumo. Hora em UTC, com o fuso escrito. */
+/**
+ * Formats the note as it appears in the CRM: a header line and the summary. The time includes the
+ * UTC zone.
+ */
 export function noteBody(row: Pick<NoteRow, "direction" | "started_at" | "ended_at" | "summary" | "language">): string {
   const words = HEADER[spokenLanguageOf(row.language)];
   const minutes = row.ended_at ? Math.max(1, Math.round((row.ended_at.getTime() - row.started_at.getTime()) / 60000)) : null;
@@ -59,14 +61,13 @@ export function noteBody(row: Pick<NoteRow, "direction" | "started_at" | "ended_
 }
 
 /**
- * Grava a nota no CRM. Cada tentativa deixa `crm_note_sent` ou `crm_note_failed` na linha do tempo,
- * com o motivo. Só a falha que pode passar sozinha, e que não arrisca nota duplicada, volta à fila.
- * A que pode ter gravado a nota (`uncertain`) não é repetida.
- *
- * O conector que deixou de ser o `deskcomm` com o CRM conta como opção desligada: a tela só mostra o
- * interruptor com esse conector, e a opção ligada por baixo não pode virar um cartão de falha em toda
- * ligação, sem lugar para desligar. Fica `crm_note_skipped`, que não é falha. A chave continua
- * gravada e volta a valer, à vista, quando o conector do CRM voltar.
+ * Writes a note to the CRM. Each attempt adds `crm_note_sent` or `crm_note_failed` with its reason
+ * to the timeline. Retry only transient failures that cannot create a duplicate note. An
+ * `uncertain` failure might already have written the note and is never retried. When the connector
+ * is no longer `deskcomm` with a CRM target, treat the setting as off and emit `crm_note_skipped` .
+ * The dashboard exposes the switch only with that connector, so a hidden setting must not produce a
+ * failure card for every call. The saved setting becomes visible and applies again when the CRM
+ * connector returns.
  */
 const routine: Routine = {
   kind: "deliver_crm_note",

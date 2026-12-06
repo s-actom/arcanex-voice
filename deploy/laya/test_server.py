@@ -1,8 +1,8 @@
 """
-Testes do servidor do Laya sem o modelo: o `predict` é trocado por um falso, e o servidor HTTP é o
-de verdade, numa porta livre. Rodam sem torch, sem Docker e sem rede:
+Test Laya with a stub for `predict` and a real HTTP server on an available port. Run locally
+without torch, Docker, or external network access:
   python3 -I -m unittest discover -s deploy/laya -p 'test_*.py'
-(o `scripts/laya-servico.test.ts` roda isto dentro do `pnpm test`).
+The `scripts/laya-servico.test.ts` test also runs this command as part of `pnpm test`.
 """
 import hashlib
 import io
@@ -86,7 +86,7 @@ class ServerTest(unittest.TestCase):
             "reading": {"type": "choice", "choice": "Melgaço", "confidence": 0.4, "probabilities": {"Melgaço": 0.7, "none": 0.3}},
             "mood": {"type": "score", "score": 1.2, "confidence": 0.1, "probabilities": {"0": 0.2, "1": 0.4, "2": 0.4}},
         })
-        # O modelo recebe o estado como veio, e as perguntas só com os campos conhecidos.
+        # The model receives the original state and only the recognized fields of each question.
         self.assertEqual(self.seen, [("Cliente: meu gasto", QUESTIONS)])
 
     def test_refuses_what_is_not_one_of_the_three_primitives(self):
@@ -163,9 +163,9 @@ class ServerTest(unittest.TestCase):
             first.join()
 
 
-# O `sha256sum` do próprio `weights.sha256`, escrito aqui à mão: trocar um resumo naquele arquivo
-# derruba o teste, em vez de passar adiante para o `Router`. Ao mudar de revisão de propósito, os
-# dois mudam juntos (`sha256sum deploy/laya/weights.sha256`).
+# The expected digest pins `weights.sha256` itself. A change to a digest in that file fails here before
+# reaching `Router`. When deliberately changing the model revision, update both together with
+# `sha256sum deploy/laya/weights.sha256`.
 WEIGHTS_FILE_SHA256 = "76795fbb463e3772e6fd3d8f36e45b6b01965896acb0dbf4ae8a4bdab85cf554"
 
 
@@ -174,7 +174,7 @@ class Exited(Exception):
 
 
 class LoadTest(unittest.TestCase):
-    """`load()` com `laya` e `torch` falsos: os pesos são conferidos de novo ao carregar."""
+    """Use stub `laya` and `torch` modules to check that `load()` verifies the weights again."""
 
     def run_load(self, router):
         torch = types.ModuleType("torch")

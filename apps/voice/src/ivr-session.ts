@@ -38,19 +38,19 @@ import { failureTone, realSchedule, type CallTransport, type KeypadTransport, ty
  * ninguém liga a URA a ele sem o compilador reclamar.
  */
 
-/** O que a chamada carrega até o AudioSocket conectar: o menu já lido, com as opções e o áudio. */
+/** The loaded menu with options and audio, held until AudioSocket connects. */
 export interface IvrJob {
   menu: IvrMenu;
 }
 
-/** A URA precisa da tecla e de saber quando o anúncio terminou de sair. */
+/** IVR needs keypresses and a signal that the prompt has finished playing. */
 export type IvrTransport = KeypadTransport & { drained(): Promise<void> };
 
 export type IvrNoticeKind = "no-choice" | "failed";
 
 const NOTICE_DIR = new URL("../assets/ivr-notice/", import.meta.url);
 
-/** A fala gravada de falha, no formato em que a linha toca. */
+/** Recorded failure prompt in the line's audio format. */
 export async function ivrNotice(language: SpokenLanguage, kind: IvrNoticeKind): Promise<Buffer> {
   return parseRecordedSpeech(await readFile(new URL(`${language}/${kind}.wav`, NOTICE_DIR)), `ivr notice ${language}/${kind}`);
 }
@@ -59,12 +59,12 @@ export interface IvrDeps {
   db: Db;
   clock: Clock;
   schedule?: Schedule;
-  /** Relógio monotônico em ms, para o tempo até a escolha. */
+  /** Monotonic millisecond clock for time until selection. */
   now?: () => number;
   log?: Logger;
-  /** Abre a conversa com o agente no mesmo transporte (`startCallSession`). */
+  /** Starts the agent conversation on the same transport (`startCallSession`). */
   startAgent(agentId: string, transport: CallTransport): void;
-  /** Só para teste: troca a leitura das falas gravadas. */
+  /** Test-only override for reading recorded prompts. */
   notice?: (language: SpokenLanguage, kind: IvrNoticeKind) => Promise<Buffer>;
 }
 
@@ -79,21 +79,22 @@ export type IvrResult = "agent" | "transfer" | "hangup" | "no_choice" | "failed"
 
 export interface IvrOutcome {
   result: IvrResult;
-  /** O desfecho gravado na chamada; nulo quando a conversa assumiu e é ela quem grava. */
+  /** Outcome stored for the call, or null when the conversation took over and will write its own. */
   endReason: string | null;
 }
 
 export interface IvrSession {
-  /** Resolve quando a URA terminou: encerrou a chamada ou a passou à conversa. Nunca rejeita. */
+  /** Resolves once IVR ended the call or handed it to a conversation. Never rejects. */
   done: Promise<IvrOutcome>;
-  /** Encerra de fora (o processo está saindo). Depois da passagem à conversa, não faz nada. */
+  /** Ends the call when the process shuts down. After handoff, the conversation owns shutdown. */
   stop(reason: string): void;
 }
 
 /**
- * `agent_disabled`: o banco leu o agente desligado (ou a opção ficou sem agente). `handoff_failed`: o
- * banco falhou ao gravar a passagem, e o agente pode estar ligado. `transfer_failed`: a transferência
- * para a pessoa lançou, e a ligação foi desligada (grava-se depois do desfecho, numa segunda escrita).
+ * `agent_disabled` means the target agent was disabled or absent. `handoff_failed` means the
+ * database could not save the handoff even if the agent is active. `transfer_failed` means the
+ * transfer to a person threw and the call was disconnected, recorded in a second write after the
+ * first outcome.
  */
 type IvrFailure = "prompt_unreadable" | "no_person_exit" | "agent_disabled" | "handoff_failed" | "transfer_failed" | "unexpected";
 
@@ -101,17 +102,17 @@ interface Ending {
   result: IvrResult;
   status: CallStatus;
   endReason: string;
-  /** Quem ligou já desligou: não há a quem tocar nada. */
+  /** If the caller already hung up, no one can hear a prompt. */
   callerGone?: boolean;
   transferTo?: string;
-  /** A fala gravada que toca antes de transferir ou desligar. */
+  /** Recorded prompt played before transferring or hanging up. */
   speech?: IvrNoticeKind;
   /** Os eventos que antecedem `call_ended`, na ordem. */
   events: Array<[CallEventKind, object]>;
   notice?: string;
 }
 
-/** Mais teclas que isto, na espera de uma gravação, nenhuma tentativa chegaria a ler. */
+/** Maximum buffered keypresses while playing an announcement. No attempt would consume more. */
 const MAX_HELD_KEYS = 32;
 
 const chosenPayload = (option: IvrOption, elapsedMs: number) => ({ digit: option.digit, label: option.label, action: option.action, elapsed_ms: elapsedMs });
@@ -121,18 +122,18 @@ export function startIvrSession(deps: IvrDeps, input: IvrInput): IvrSession {
   const schedule = deps.schedule ?? realSchedule;
   const now = deps.now ?? (() => performance.now());
   const { organizationId, callId, transport, menu } = input;
-  // Nenhum campo de log leva tecla: só a chamada, o menu e o desfecho.
+  // Log only the call, menu, and outcome. Keypresses stay out of logs.
   const log: Logger = (level, message, fields) => (deps.log ?? silentLogger)(level, message, { callId, menuId: menu.id, ...fields });
   const startedAt = now();
 
-  /** A URA já decidiu (encerrou ou passou à conversa): nada mais dela acontece. */
+  /** Once IVR ends the call or hands it off, it stops acting. */
   let settled = false;
   let phase: "starting" | "prompt" | "waiting" | "deciding" = "starting";
   let attempt = 0;
   /**
-   * As teclas que chegam enquanto a URA grava a tentativa sem escolha (`ivr_no_choice`): ficam só aqui,
-   * na memória da sessão, e a próxima tentativa as lê na ordem, como se chegassem nela. Nunca vão a
-   * banco, evento ou log (T5), e somem quando a URA decide.
+   * Keypresses during the `ivr_no_choice` write stay in session memory and feed the next attempt in
+   * order as if they arrived then. They never reach the database, event stream, or log (T5). Clear
+   * them once IVR decides.
    */
   const held: string[] = [];
   let holding = false;
@@ -151,7 +152,7 @@ export function startIvrSession(deps: IvrDeps, input: IvrInput): IvrSession {
     }
   };
 
-  /** A chegada da chamada no banco: atendida pela URA (`in_progress`), com a hora e o evento. */
+  /** Records that IVR answered, with `in_progress`, answer timestamp, and event. */
   const begun = (async (): Promise<void> => {
     try {
       await withOrg(db, organizationId, async (q) => {
@@ -171,7 +172,10 @@ export function startIvrSession(deps: IvrDeps, input: IvrInput): IvrSession {
     }
   };
 
-  /** Um passo de soltar a telefonia: `false` se lançou (com `log error`, sem a tecla). */
+  /**
+   * One telephony cleanup step. If it throws, return `false` and write `log error` without any
+   * keypress.
+   */
   const release = async (step: "speech" | "transfer" | "hangup" | "close", work: () => unknown): Promise<boolean> => {
     try {
       await work();
@@ -183,12 +187,12 @@ export function startIvrSession(deps: IvrDeps, input: IvrInput): IvrSession {
   };
 
   /**
-   * A transferência lançou depois de o banco gravar `transferred`: o desfecho gravado não pode mentir.
-   * Uma segunda escrita, best effort, grava `ivr_failed { transfer_failed }` e, na mesma instrução,
-   * `status = failed` e `end_reason = ivr_failed` (falhou, e o motivo é a URA). O `call_ended` que já
-   * saiu com `transferred` fica como está: a linha do tempo é append-only e conta a ordem real
-   * (`transfer_started`, `call_ended`, `ivr_failed { transfer_failed }`). A escrita roda na
-   * organização da chamada (`withOrg`), e a RLS não deixa o `update` alcançar outra.
+   * If IVR transfer throws after saving `transferred`, correct the stored outcome. A best-effort
+   * second write appends `ivr_failed { transfer_failed }` and sets `status = failed` and
+   * `end_reason = ivr_failed` together. Keep the earlier `call_ended` with `transferred`. The
+   * append-only timeline preserves `transfer_started`, `call_ended`, and
+   * `ivr_failed { transfer_failed }` in order. Run under the call's organization (`withOrg`), where
+   * RLS keeps the `update` within scope.
    */
   const transferFailed = async (): Promise<void> => {
     try {
@@ -202,9 +206,9 @@ export function startIvrSession(deps: IvrDeps, input: IvrInput): IvrSession {
   };
 
   /**
-   * O único encerramento pela URA: roda uma vez, por qualquer caminho. Grava o desfecho, avisa no
-   * painel quando é falha, põe o resumo e a revisão na fila como toda chamada que termina, e solta a
-   * telefonia mesmo que o banco, a fala ou a transferência falhem (DESA-187).
+   * Finalize IVR only once, regardless of the path. Store the outcome, notify the dashboard on
+   * failure, queue summarization and review, and release the phone line even if the database,
+   * prompt, or transfer fails (DESA-187).
    */
   async function end(ending: Ending): Promise<void> {
     if (settled) return;
@@ -228,8 +232,8 @@ export function startIvrSession(deps: IvrDeps, input: IvrInput): IvrSession {
     } catch (error) {
       log("error", "could not record the end of the ivr", { error: messageOf(error) });
     }
-    // Ninguém fica pendurado: a telefonia é solta mesmo se o banco falhou acima, e cada passo tem o
-    // seu `try`, para que a fala que lança não impeça a transferência nem o desligar.
+    // Release the phone line even after a database failure. Each step has its own `try` so a prompt
+    // error cannot prevent transfer or hang-up.
     if (ending.callerGone) await release("close", () => transport.close());
     else {
       if (ending.speech) {
@@ -240,7 +244,8 @@ export function startIvrSession(deps: IvrDeps, input: IvrInput): IvrSession {
       const released = transferTo ? await release("transfer", () => transport.transfer(transferTo)) : await release("hangup", () => transport.hangup());
       if (!released) {
         if (transferTo) await transferFailed();
-        // A reserva: se nem a transferência nem o desligar saíram, desliga; se o desligar também lança, fecha.
+        // If neither transfer nor hang-up completed, try hang-up. If that throws as well, close the
+        // transport.
         const hungUp = transferTo ? await release("hangup", () => transport.hangup()) : false;
         if (!hungUp) await release("close", () => transport.close());
       }
@@ -249,7 +254,7 @@ export function startIvrSession(deps: IvrDeps, input: IvrInput): IvrSession {
     resolveDone({ result: ending.result, endReason: ending.endReason });
   }
 
-  /** Vai à pessoa depois de uma falha: a fala "não foi possível" e a transferência. */
+  /** On failure, play the unavailable prompt and transfer to a person. */
   const failToPerson = (failure: IvrFailure, events: Array<[CallEventKind, object]>, notice?: string): Promise<void> => {
     const person = personExitOf(menu.options);
     const failed: [CallEventKind, object] = ["ivr_failed", { reason: failure }];
@@ -258,20 +263,23 @@ export function startIvrSession(deps: IvrDeps, input: IvrInput): IvrSession {
   };
 
   /**
-   * A porta única do erro inesperado: `log error` (só a mensagem do erro, nunca uma tecla) e a pessoa.
-   * Depois que a URA decidiu, não faz nada além do log (o `end()` já protege).
+   * Route unexpected errors through `log error` with the message and no keypress, then offer a
+   * transfer to a person. If IVR already decided, `end()` makes this log-only.
    */
   const failUnexpected = (error: unknown): Promise<void> => {
     log("error", "ivr session failed", { error: messageOf(error) });
     return failToPerson("unexpected", []);
   };
 
-  /** Toda promessa da sessão que ninguém espera passa por aqui, em vez de `void`. */
+  /** Handle every asynchronous session operation that nobody awaits here rather than with `void`. */
   const guard = (work: Promise<void>): void => {
     work.catch(failUnexpected).catch((error: unknown) => log("error", "could not end the ivr after an unexpected failure", { error: messageOf(error) }));
   };
 
-  /** A opção `agent`: o agente precisa estar ligado na hora; a conversa assume no mesmo transporte. */
+  /**
+   * The `agent` option requires an active agent at selection time and hands the existing transport
+   * to the conversation.
+   */
   async function handOff(option: IvrOption, chosen: object): Promise<void> {
     await begun;
     let enabled = false;
@@ -285,17 +293,20 @@ export function startIvrSession(deps: IvrDeps, input: IvrInput): IvrSession {
       });
     } catch (error) {
       log("error", "could not hand the call to the agent", { error: messageOf(error) });
-      // O agente pode estar ligado: o que falhou foi gravar. O motivo diz isso, não `agent_disabled`.
+      // The agent may be enabled even though saving the handoff failed. Use the actual reason
+      // rather than `agent_disabled`.
       if (settled) return;
       return failToPerson("handoff_failed", [["ivr_option_chosen", chosen]]);
     }
-    // Quem ligou desligou enquanto o banco gravava: a URA já encerrou.
+    // If the caller hung up while the database write was pending, IVR already ended.
     if (settled) return;
     if (!enabled || !option.agentId) return failToPerson("agent_disabled", [["ivr_option_chosen", chosen]]);
     cancelWait?.();
-    // Daqui em diante a tecla é da conversa. `phase = "deciding"` já segurava a tecla até aqui.
+    // From here, the conversation handles keypad input. `phase = "deciding"` held keypresses up to
+    // this point.
     transport.onDtmf(() => undefined);
-    // `settled` só depois de a conversa abrir: se ela lança, a URA ainda encerra e vai à pessoa.
+    // Set `settled` only after the conversation opens. If opening throws, IVR can still end or
+    // transfer to a person.
     deps.startAgent(option.agentId, transport);
     settled = true;
     log("info", "ivr handed the call to the agent", { agentId: option.agentId });
@@ -315,7 +326,7 @@ export function startIvrSession(deps: IvrDeps, input: IvrInput): IvrSession {
   async function noChoice(kind: "timeout" | "invalid"): Promise<void> {
     phase = "deciding";
     cancelWait?.();
-    // Sem a tecla: só a tentativa e o tipo. A tecla que chega enquanto isto grava espera em `held`.
+    // Record only the attempt number and type. Keys arriving during the write wait in `held`.
     holding = true;
     try {
       await recordOne("ivr_no_choice", { attempt, kind });
@@ -336,12 +347,13 @@ export function startIvrSession(deps: IvrDeps, input: IvrInput): IvrSession {
     attempt += 1;
     const mine = attempt;
     phase = "prompt";
-    // Quem liga já apertou a próxima tecla: ela vale nesta tentativa, sem tocar o anúncio de novo.
+    // A key already entered by the caller counts as this attempt's selection without replaying the
+    // menu.
     const early = held.shift();
     if (early !== undefined) return press(early);
     transport.sendAudio(input.menu.promptAudio ?? Buffer.alloc(0));
     await transport.drained();
-    // Uma tecla cortou o anúncio, ou a URA já decidiu: esta espera não vale mais.
+    // Stop this wait if a key interrupted the prompt or IVR already decided.
     if (settled || attempt !== mine || phase !== "prompt") return;
     phase = "waiting";
     cancelWait = schedule(() => {
@@ -356,7 +368,7 @@ export function startIvrSession(deps: IvrDeps, input: IvrInput): IvrSession {
       return;
     }
     if (phase !== "prompt" && phase !== "waiting") return;
-    // A tecla no meio do anúncio corta o que falta tocar.
+    // A keypress during the prompt cuts its remaining playback.
     if (phase === "prompt") transport.clearAudio();
     cancelWait?.();
     const option = menu.options.find((candidate) => candidate.digit === digit);
@@ -390,8 +402,8 @@ export function startIvrSession(deps: IvrDeps, input: IvrInput): IvrSession {
     await playAttempt();
   }
 
-  // O áudio de quem ouve o menu não vai a lugar nenhum: sem um handler, o transporte o guardaria e o
-  // entregaria à conversa, se ela assumir. A conversa troca este handler pelo dela.
+  // Discard caller audio during the menu. Without a handler, the transport would buffer it and pass
+  // it to the conversation. The conversation replaces this handler with its own.
   transport.onAudio(() => undefined);
   transport.onDtmf(press);
   transport.onHangup(() => {

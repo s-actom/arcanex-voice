@@ -30,7 +30,7 @@ const samplesOf = (side: Uint8Array | null): number[] => {
 };
 
 describe("splitRecording", () => {
-  it("separa o canal esquerdo (quem ligou) do direito (agente), cada um em WAV mono", () => {
+  it("splits the left caller and right agent channels into separate mono WAV files", () => {
     const sides = splitRecording(wav(2, [1, -1, 2, -2, 3, -3]));
     expect(samplesOf(sides?.caller ?? null)).toEqual([1, 2, 3]);
     expect(samplesOf(sides?.agent ?? null)).toEqual([-1, -2, -3]);
@@ -38,27 +38,27 @@ describe("splitRecording", () => {
     expect(sides?.sideBytes).toBe(44 + 6);
   });
 
-  it("pula blocos que não são de áudio e devolve null para o lado só de silêncio digital", () => {
+  it("skips non-audio chunks and returns null for a channel containing only digital silence", () => {
     const list = Buffer.concat([Buffer.from("LIST"), Buffer.from([3, 0, 0, 0]), Buffer.from("abc"), Buffer.from([0])]);
     const sides = splitRecording(wav(2, [5, 0, 6, 0], list));
     expect(samplesOf(sides?.caller ?? null)).toEqual([5, 6]);
     expect(sides?.agent).toBeNull();
   });
 
-  it("recusa o que não é estéreo PCM16: sem os dois canais não se sabe quem falou", () => {
+  it("rejects audio other than stereo PCM16 because speaker identity depends on both channels", () => {
     expect(splitRecording(wav(1, [1, 2, 3]))).toBeNull();
     expect(splitRecording(new Uint8Array(Buffer.from("nada disso é um wav, nem de longe")))).toBeNull();
   });
 });
 
 describe("recordingSideEstimate", () => {
-  it("só pelo tamanho do arquivo, dá o mesmo lado e a mesma duração que separar a gravação", () => {
+  it("file size alone gives the same channel and duration as splitting the recording", () => {
     const file = wav(2, Array.from({ length: 8000 * 2 }, (_, index) => (index % 2 === 0 ? 5 : -5)));
     const sides = splitRecording(file);
     expect(recordingSideEstimate(file.byteLength)).toEqual({ sideBytes: sides?.sideBytes, seconds: sides?.seconds });
   });
 
-  it("arquivo que não passa do cabeçalho não tem estimativa", () => {
+  it("cannot estimate audio from a header-only file", () => {
     expect(recordingSideEstimate(44)).toBeNull();
     expect(recordingSideEstimate(0)).toBeNull();
   });

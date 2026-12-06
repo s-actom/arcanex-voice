@@ -112,12 +112,12 @@ describe("call timeline", () => {
         { id: "1", kind: "transcript_user", payload: { text: "quero falar com o meu gasto", read: { background: { confidence: 0.82 }, suggestion: { term: "Melgaço", confidence: 0.91 } } } },
         { id: "2", kind: "caller_speech_read", payload: { onTime: true, marked: true, background: 0.82, reading: { confidence: 0.91, suggested: true }, finished: null } },
       ]);
-      // O texto ouvido fica como foi gravado; a leitura provável vem ao lado, sem trocá-lo.
+      // Preserve the spoken text as recorded. Show the likely reading beside it.
       expect(html).toContain("quero falar com o meu gasto");
       expect(html).toContain("Pode ser fala de fundo (confiança 0,82)");
       expect(html).toContain("Leitura provável: Melgaço (confiança 0,91)");
       expect(html).toContain(ptBR.events.speech_marks.note);
-      // A leitura a tempo, sem observação, não vira uma linha a mais.
+      // An on-time reading without a note does not add another timeline row.
       expect(html).not.toContain(ptBR.events.unknown);
     });
 
@@ -136,7 +136,7 @@ describe("call timeline", () => {
     });
 
     it("hides the empty result row when the timely speech check had no notes", () => {
-      // Com `finished` nulo e com `finished` ausente: as duas formas do payload a tempo.
+      // With null `finished` and absent `finished`, cover both on-time payload shapes.
       for (const finished of [{ finished: null }, {}]) {
         const html = render([
           { id: "1", kind: "transcript_user", payload: { text: "bom dia" } },
@@ -203,9 +203,10 @@ describe("call timeline", () => {
       expect(html).toContain(`Objeção reconhecida: ${ptBR.events.analyst_objection_removed} (confiança 95%).`);
       expect(html).not.toContain(ptBR.events.analyst_guidance.currentNote);
       expect(html).not.toMatch(/\bpreco\b/);
-      // O analista apagado: o mesmo.
+      // The same for a deleted analyst.
       expect(render([{ id: "1", kind: "analyst_read", payload: read }], { list: [] })).toContain(ptBR.events.analyst_objection_removed);
-      // Sem o cadastro (não carregou), a tela não presume que a objeção saiu, e também não mostra a key.
+      // If the record did not load, avoid assuming the objection was deleted and keep the raw key out of the
+      // panel.
       const unread = render([{ id: "1", kind: "analyst_read", payload: read }], { list: undefined });
       expect(unread).toContain(ptBR.events.analyst_objection_unread);
       expect(unread).not.toMatch(/\bpreco\b/);
@@ -257,9 +258,9 @@ describe("call timeline", () => {
     const d = ptBR.events.drop_follow_up;
     const render = (kind: string, payload: Record<string, unknown>) =>
       renderInPortuguese(createElement(Timeline, { events: [{ id: "1", kind, at, payload }], live: false, agentName: "Ana" }));
-    // O que nenhuma frase da religação pode dizer: a do WhatsApp, a da pendência e o evento desconhecido.
-    // A pendência de reserva é aberta de verdade quando a religação não pode ser agendada, e a frase
-    // dela termina com a mesma oração da pendência: ali, `task_opened` sozinha é que não pode aparecer.
+    // What callback copy must not imply: wording from WhatsApp, the follow-up, and the unknown event. If
+    // callback cannot be scheduled, a fallback follow-up really is created. Its copy ends with the same
+    // clause as the follow-up message, so `task_opened` must not appear on its own there.
     const notOtherModes = (html: string, { opensTask = false } = {}) => {
       const others = [r.whatsapp_sent, r.whatsapp_failed, d.whatsapp_queued, d.mode_unavailable, d.recent_follow_up, d.do_not_call, ptBR.events.unknown];
       for (const other of opensTask ? others : [...others, d.task_opened]) expect(html).not.toContain(other);
@@ -332,7 +333,7 @@ describe("call timeline", () => {
       }
       const withCall = render("drop_follow_up_result", { action: "call_back_refused", attempt: 1, refusalCode: "outside_window", callId: CALL_BACK });
       expect(withCall).toContain(link);
-      // Um código que esta versão não conhece vira frase fixa, nunca o código cru.
+      // Map a code this version does not know to a fixed phrase without exposing the raw code.
       const unknown = render("drop_follow_up_result", { action: "call_back_refused", attempt: 1, refusalCode: "novo_codigo" });
       expect(unknown).toContain(r.refusals.unknown);
       expect(unknown).not.toContain("novo_codigo");
@@ -349,7 +350,7 @@ describe("call timeline", () => {
       for (const action of ["call_back_placed", "call_back_refused", "call_back_expired", "call_back_answered", "call_back_not_answered"]) {
         const html = render("drop_follow_up_result", { action, attempt: 1, callId: "<script>Maria</script>", refusalCode: "do_not_call", costCents: 10, text: "Maria Souza", summary: "Maria Souza" });
         expect(html).not.toContain("Maria");
-        // `callId` que não é um id não vira link.
+        // A `callId` that is not an ID does not become a link.
         expect(html).not.toContain("href=");
       }
     });
@@ -369,7 +370,7 @@ describe("call timeline", () => {
     expect(openai).not.toContain(ptBR.events.turn_latency.approximate);
     expect(openai).not.toContain("openai-realtime");
     expect(openai).not.toContain(ptBR.events.unknown);
-    // O Gemini não avisa o fim da fala: a linha diz que a medida é aproximada.
+    // Gemini does not report when speech ends, so mark the measurement as approximate.
     const gemini = render({ engine: "gemini-live", source: "transcript", turns: 1, p50Ms: 650, p90Ms: 650, maxMs: 650, toolTurns: 0, toolP50Ms: null });
     expect(gemini).toContain("Resposta do agente (Gemini Live): metade dos turnos em até 0,7 s, o mais lento em 0,7 s (1 turno).");
     expect(gemini).toContain(ptBR.events.turn_latency.approximate);
@@ -387,16 +388,17 @@ describe("call timeline", () => {
     expect(some).toContain("Resposta do agente (OpenAI Realtime): metade dos turnos em até 0,8 s, o mais lento medido em 3,0 s (2 turnos). 3 turnos sem medida: a guarda contra o silêncio agiu.");
     const one = render({ engine: "gemini-live", source: "transcript", turns: 1, p50Ms: 650, p90Ms: 650, maxMs: 650, toolTurns: 0, toolP50Ms: null, guardTurns: 1 });
     expect(one).toContain(`o mais lento medido em 0,7 s (1 turno). ${ptBR.events.turn_latency.approximate} 1 turno sem medida: a guarda contra o silêncio agiu.`);
-    // Um turno medido e um turno de barulho que a guarda fechou sem marco (o A1 da sessão): "medido" e a contagem.
+    // One measured turn and a noisy turn that the guard ended without an endpoint marker (session A1). Show
+    // "medido" and the count.
     const noisy = render({ engine: "openai-realtime", source: "vad", turns: 1, p50Ms: 800, p90Ms: 800, maxMs: 800, toolTurns: 0, toolP50Ms: null, guardTurns: 1 });
     expect(noisy).toContain("o mais lento medido em 0,8 s (1 turno). 1 turno sem medida: a guarda contra o silêncio agiu.");
-    // Sem turno medido: só a contagem, sem número nem a marca de aproximada.
+    // With no measured turns, show only the count without a value or approximation marker.
     const none = render({ engine: "gemini-live", source: "transcript", turns: 0, p50Ms: null, p90Ms: null, maxMs: null, toolTurns: 0, toolP50Ms: null, guardTurns: 2 });
     expect(none).toContain("2 turnos sem medida: a guarda contra o silêncio agiu.");
     expect(none).not.toContain("Resposta do agente");
     expect(none).not.toContain(ptBR.events.turn_latency.approximate);
     expect(none).not.toContain("NaN");
-    // Sem guarda, a frase de antes, sem "medido".
+    // Without the silence guard, show the original message without "medido".
     const plain = render({ engine: "openai-realtime", source: "vad", turns: 2, p50Ms: 800, p90Ms: 3000, maxMs: 3000, toolTurns: 0, toolP50Ms: null, guardTurns: 0 });
     expect(plain).toContain("o mais lento em 3,0 s (2 turnos).");
     expect(plain).not.toContain("sem medida");

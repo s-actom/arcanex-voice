@@ -1,6 +1,6 @@
-// O custo do analista ao vivo na tela de Custos (desenho R6, fatia 4): o filtro da fala e o analista
-// gravam o mesmo modelo de decisão em `engine` (`jev`), e só o `source` os separa. Sem a separação, o
-// custo do analista "não apareceria", que é o segundo fracasso da seção 1 do desenho.
+// Live analyst cost on Costs (design R6, slice 4). The speech filter and analyst store the same decision
+// model in `engine` (`jev`) and only `source` distinguishes them. Without that separation, analyst cost
+// "não apareceria", the second failure in design section 1.
 import { afterAll, describe, expect, it } from "vitest";
 import { NOW, call, createOrganization, createUser, insert, startPanel } from "../../../../test/kit";
 import { POST as createAgent } from "./agents/route";
@@ -21,8 +21,8 @@ interface EngineRow {
   estimatedCount: number;
 }
 
-describe("Custos separa o analista pelo source", () => {
-  it("o mesmo modelo no filtro e no analista vira duas linhas, com o nome do modelo, e o analista sem minutos", async () => {
+describe("Costs separates analysts by source", () => {
+  it("A model used by both the filter and the analyst produces two rows, each named for the model. The analyst has no call minutes", async () => {
     const organizationId = await createOrganization(panel.app, "custo do analista");
     const cookie = (await createUser(panel.app, organizationId, "owner")).cookie;
     const agentId = ((await call(createAgent, { method: "POST", cookie, body: { name: "Recepção", engine: "simulated" } })).data as { id: string }).id;
@@ -52,7 +52,8 @@ describe("Custos separa o analista pelo source", () => {
       expect.arrayContaining([
         { engine: "simulated", source: null, label: expect.any(String), costCents: 10, callSeconds: 120, estimatedCount: 0 },
         { engine: "jev", source: null, label: "Jev (TypeSafe)", costCents: 3, callSeconds: 0, estimatedCount: 0 },
-        // A estimativa do analista (pedido atrasado) entra no valor e é contada, como a do filtro.
+        // The estimated analyst charge for a late request is counted and included like an estimated filter
+        // charge.
         { engine: "jev", source: "analyst", label: "Jev (TypeSafe)", costCents: 7, callSeconds: 0, estimatedCount: 1 },
       ]),
     );

@@ -1,27 +1,25 @@
 /**
- * AssemblyAI Universal-Streaming, multilingual model, using the service directly without an SDK.
+ * AssemblyAI Universal-Streaming multilingual model, using the service directly without an SDK.
  *
- * Fontes, conferidas em 15/11/2026:
- * - idiomas: assemblyai.com/docs/streaming/universal-streaming/multilingual-transcription. O
- *   `universal-streaming-multilingual` cobre "English, Spanish, French, German, Italian, and
- *   Portuguese", em streaming;
- * - protocolo: assemblyai.com/docs/streaming/api-spec/streaming-websocket
- *   (`wss://streaming.assemblyai.com/v3/ws`; `speech_model`, `sample_rate`, `encoding`,
- *   `format_turns`, `keyterms_prompt`; mensagens `Begin`, `Turn`, `Termination`; `Terminate` fecha).
- *   O `Begin` devolve a configuração aplicada, e a página avisa que parâmetro desconhecido é
- *   ignorado, sem erro: por isso a sessão confere o modelo que voltou;
- * - vocabulário: `keyterms_prompt`, até 100 termos. A página só mostra o formato JSON da lista; na
- *   URL, a bancada manda essa mesma lista em JSON;
- * - pricing: assemblyai.com/pricing. US$ 0.15 per hour with keyterms included in the multilingual model.
- *   Billing uses **session duration**. The report uses
- *   `session_duration_seconds` from `Termination`. The reservation uses triple the rate per
- *   minute of audio to cover the wait for final transcription and session close.
+ * Sources checked November 15, 2026:
+ * - assemblyai.com/docs/streaming/universal-streaming/multilingual-transcription: the
+ *   `universal-streaming-multilingual` model supports English, Spanish, French, German, Italian,
+ *   and Portuguese in streaming.
+ * - assemblyai.com/docs/streaming/api-spec/streaming-websocket: use
+ *   `wss://streaming.assemblyai.com/v3/ws` with `speech_model`, `sample_rate`, `encoding`,
+ *   `format_turns`, and `keyterms_prompt`. The service sends `Begin`, `Turn`, and `Termination`.
+ *   Send `Terminate` to close. `Begin` echoes the applied configuration. Validate the returned
+ *   model because the service ignores unknown parameters.
+ * - `keyterms_prompt` accepts up to 100 terms. The documentation shows a JSON list, which the
+ *   benchmark sends as JSON in the URL.
+ * - assemblyai.com/pricing: the multilingual model with keyterms was US$ 0.15 per hour. Billing
+ *   uses session duration. Report `session_duration_seconds` from `Termination`. Reserve triple
+ *   the rate per audio minute to cover the wait for final transcription and session close.
  *
- * Chave: `BANCADA_ASSEMBLYAI_API_KEY`, no cabeçalho `Authorization` (sem "Bearer").
+ * Pass `BANCADA_ASSEMBLYAI_API_KEY` in `Authorization` without a Bearer prefix.
  *
- * Parcial: o primeiro `Turn` com texto. Final: o `Turn` de fim de turno já formatado (com
- * `format_turns`), porque o acerto em nomes compara maiúscula e acento. A latência do final inclui
- * a formatação.
+ * Use the first `Turn` with text as the partial and the formatted end-of-turn `Turn` as the final
+ * (`format_turns`). Exact-name checks need case and accents. Final latency includes formatting.
  */
 import { z } from "../dependencias";
 import type { Linha } from "../linhas";

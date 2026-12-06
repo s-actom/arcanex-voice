@@ -30,7 +30,7 @@ interface BrainView {
   keyCheck: KeyCheck | null;
   modelCount: number | null;
   fetchedAt: string | null;
-  /** Os agentes que escolheram este cérebro para ler as ligações deles (só id e nome). */
+  /** Agents that selected this brain for call analysis, by ID and name only. */
   agents?: Array<{ id: string; name: string }>;
 }
 
@@ -58,11 +58,11 @@ const CHECK_TONE: Record<CheckResult, "ok" | "warn" | "fail"> = {
   unexpected_response: "warn",
 };
 
-/** Preço por milhão de tokens: até quatro casas, porque há modelo de frações de centavo. */
+/** Price per million tokens, with up to four decimal places for sub-cent models. */
 const formatPrice = (cents: number, locale: Locale): string =>
   new Intl.NumberFormat(locale, { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 4 }).format(cents / 100);
 
-/** O estado de um botão, com as falhas desta tela traduzidas pelo dicionário dela. */
+/** Button state with messages from this screen's dictionary for its own failures. */
 function useBrainAction(t: BrainsDictionary) {
   const errorText = useErrorText();
   const [state, setState] = useState({ busy: false, error: "" });
@@ -81,7 +81,7 @@ function useBrainAction(t: BrainsDictionary) {
   return { ...state, run };
 }
 
-/** O último teste da chave em frase: o que fazer, e o status HTTP entre parênteses. Nunca o texto do provedor. */
+/** Show the last key test as a next action with HTTP status in parentheses. Omit raw provider text. */
 function CheckStatus({ check, t }: { check: KeyCheck | null; t: BrainsDictionary }) {
   const locale = useLocale();
   if (!check) return <p className="text-sm text-muted">{t.neverTested}</p>;
@@ -112,7 +112,7 @@ function ModelRow({ model, t }: { model: Model; t: BrainsDictionary }) {
           )}
         </p>
       ) : (
-        // A marca fica na linha, à vista, e nunca vira preço zero.
+        // Keep the marker visible on the row instead of showing a zero price.
         <p className="flex flex-wrap items-center gap-2 text-sm">
           <Badge tone="warn">{t.noPrice}</Badge>
           <span className="text-muted">{t.noPriceHint}</span>
@@ -125,7 +125,8 @@ function ModelRow({ model, t }: { model: Model; t: BrainsDictionary }) {
 function Models({ brain, t, version }: { brain: BrainView; t: BrainsDictionary; version: string }) {
   const locale = useLocale();
   const errorText = useErrorText();
-  // `version` muda a cada gravação ou releitura: a lista é pedida de novo, e a de uma chave antiga some.
+  // `version` changes after every save or refresh, prompting a new list request and clearing the old key's
+  // list.
   const list = useApi<ModelList>(`/brains/${brain.id}/models?v=${encodeURIComponent(version)}`);
   const [query, setQuery] = useState("");
   if (list.error && !list.data) return <Notice tone="fail">{errorText(list.error)}</Notice>;
@@ -156,7 +157,7 @@ function Models({ brain, t, version }: { brain: BrainView; t: BrainsDictionary; 
   );
 }
 
-/** Um cérebro: a chave (só se existe; nunca o valor), o último teste e a lista de modelos. */
+/** Show whether the brain's key exists, its latest test, and its models. Never display the key value. */
 function BrainCard({ brain, t, chosenModel, onChanged }: { brain: BrainView; t: BrainsDictionary; chosenModel: string | null; onChanged(): void }) {
   const canConfigure = useCanConfigure();
   const locale = useLocale();
@@ -180,7 +181,7 @@ function BrainCard({ brain, t, chosenModel, onChanged }: { brain: BrainView; t: 
         setPostponed(answer.check === null);
       })
       .then((ok) => {
-        // O campo nunca é preenchido de volta: depois de salvar, ele fica vazio.
+        // Leave the field blank after saving instead of filling the stored key back in.
         if (ok) setKey("");
         changed();
       });
@@ -244,9 +245,9 @@ function BrainCard({ brain, t, chosenModel, onChanged }: { brain: BrainView; t: 
       {canConfigure && brain.configured && confirming ? (
         <Notice tone="fail">
           <p>{fill(t.removeConfirm, { brain: brain.label })}</p>
-          {/* Escolhido para ler as ligações: remover para a análise, e o dono fica sabendo antes. */}
+          {/* Removing a brain selected for call analysis stops analysis. Tell the owner before proceeding. */}
           {chosenModel !== null ? <p className="mt-1 font-bold">{fill(t.removeChosen, { brain: brain.label, model: chosenModel })}</p> : null}
-          {/* Escolhido em agentes: a análise das ligações deles para, e a confirmação diz quais. */}
+          {/* When agents have selected this brain, removing it stops their analysis. Name the agents in the confirmation. */}
           {choosers.length > 0 ? (
             <p className="mt-1 font-bold">
               {fill(t.removeAgents, { brain: brain.label, agents: new Intl.ListFormat(locale, { type: "conjunction" }).format(choosers.map((agent) => agent.name)) })}
@@ -280,7 +281,7 @@ export default function BrainsSettings() {
   const t = useDict(ptBR, en, es);
   const errorText = useErrorText();
   const brains = useApi<BrainView[]>("/brains");
-  // Quem lê a ligação: a confirmação de remover a chave do escolhido diz que a análise para.
+  // When removing the selected analysis brain's key, explain that analysis will stop.
   const chosen = useApi<{ value: { brain: string; model: string } | null }>("/settings/calls.analysis_brain");
   if (brains.error && !brains.data) return <Notice tone="fail">{errorText(brains.error)}</Notice>;
   if (!brains.data) return <Skeleton lines={4} />;

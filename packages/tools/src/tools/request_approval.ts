@@ -40,8 +40,8 @@ export default defineTool({
     timeout_seconds: z.number().optional().describe("How long to wait with the caller on the line, between 30 and 300 seconds. Defaults to 120."),
   }),
   async run(input, ctx) {
-    // Prazo fora da faixa é trazido para dentro dela em vez de recusado: prazo curto demais é
-    // justamente o que alguém pediria para a resposta "ninguém respondeu" chegar logo.
+    // Clamp out-of-range timeouts. Someone could request a very short timeout to get the "no one
+    // responded" result sooner.
     const timeoutSeconds = Math.min(MAX_TIMEOUT_SECONDS, Math.max(MIN_TIMEOUT_SECONDS, Math.round(input.timeout_seconds ?? DEFAULT_TIMEOUT_SECONDS)));
     const defaultOnTimeout = await operatorDefaultOnTimeout(ctx);
     const answer = await askApproval(ctx, {

@@ -16,7 +16,7 @@ function harness(options: { silence?: boolean } = {}) {
 }
 
 describe("pacer", () => {
-  it("solta um pedaço a cada 20 ms e para quando a fala acaba", () => {
+  it("plays one chunk every 20 ms and stops when the utterance ends", () => {
     const { time, pacer, kinds } = harness();
     pacer.push(speech(3));
     expect(kinds()).toBe("s");
@@ -29,7 +29,7 @@ describe("pacer", () => {
     expect(time.pending()).toBe(0);
   });
 
-  it("drained espera o tick depois do último pedaço, que ainda está tocando do outro lado", async () => {
+  it("drained waits one tick after the final chunk because the recipient is still playing it", async () => {
     const { time, pacer } = harness();
     pacer.push(speech(2));
     let done = false;
@@ -42,7 +42,7 @@ describe("pacer", () => {
     expect(done).toBe(true);
   });
 
-  it("depois de um engasgo solta no máximo três pedaços de uma vez, e não acumula atraso", () => {
+  it("sends at most three chunks after a stall without accumulating delay", () => {
     const { time, pacer, written } = harness();
     pacer.push(speech(20));
     time.stall(200);
@@ -51,7 +51,7 @@ describe("pacer", () => {
     expect(written).toHaveLength(5);
   });
 
-  it("com silêncio, o compasso não para: sem fala, sai silêncio a cada 20 ms", () => {
+  it("with silent padding enabled, continues sending silence every 20 ms when there is no speech", () => {
     const { time, pacer, kinds } = harness({ silence: true });
     pacer.start();
     time.advance(5 * 60_000);
@@ -61,7 +61,7 @@ describe("pacer", () => {
     expect(kinds().slice(-3)).toBe("ss.");
   });
 
-  it("com silêncio, a fala espera o start, e o último pedaço curto é completado com silêncio", () => {
+  it("with silent padding enabled, waits for start before speech and pads the last short chunk with silence", () => {
     const { time, pacer, written } = harness({ silence: true });
     pacer.push(Buffer.alloc(FRAME + 2, 7));
     time.advance(1000);
@@ -71,7 +71,7 @@ describe("pacer", () => {
     expect(written.slice(0, 2)).toEqual([Buffer.alloc(FRAME, 7), Buffer.from([7, 7, 0, 0])]);
   });
 
-  it("clear descarta a fala da fila na hora, e o compasso segue com silêncio", () => {
+  it("clear drops queued speech immediately while the clock continues with silence", () => {
     const { time, pacer, kinds } = harness({ silence: true });
     pacer.start();
     pacer.push(speech(50));
@@ -81,7 +81,7 @@ describe("pacer", () => {
     expect(kinds()).toBe(".ss...");
   });
 
-  it("clear antes de o compasso pegar a fala nova solta quem esperava ela sair", async () => {
+  it("clear releases anyone awaiting new speech before playback picks it up", async () => {
     const { time, pacer } = harness({ silence: true });
     pacer.start();
     time.advance(10);
@@ -95,7 +95,7 @@ describe("pacer", () => {
     await drained;
   });
 
-  it("para quando o caminho fecha, e solta quem esperava a fala sair", async () => {
+  it("stops when the transport closes and resolves pending playback waits", async () => {
     const { time, pacer, written, close } = harness({ silence: true });
     pacer.start();
     pacer.push(speech(50));

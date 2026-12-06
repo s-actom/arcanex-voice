@@ -4,13 +4,13 @@ import path from "node:path";
 import type { Db } from "./types";
 
 const MIGRATION_NAME = /^\d{8}T\d{6}_[a-z0-9]+(?:_[a-z0-9]+)*\.sql$/;
-// Chave arbitrária e fixa da trava: dois processos subindo juntos não aplicam a mesma migration.
+// Arbitrary fixed lock key so two starting processes cannot apply the same migration.
 const LOCK_KEY = 4_771_001;
 
 /**
- * Aplica as migrations de `dir` em ordem de nome, uma transação por arquivo, e devolve as que
- * aplicou agora. `db` precisa ser a conexão do dono do schema (`migrationDatabaseUrl`).
- * Arquivo já aplicado cujo conteúdo mudou é erro: migration publicada não se edita.
+ * Applies migrations from `dir` in filename order, one transaction per file, and returns those
+ * applied now. `db` must connect as the schema owner (`migrationDatabaseUrl`). An already applied
+ * file with changed contents raises an error. Published migrations are immutable.
  */
 export async function runMigrations(db: Db, dir: string): Promise<string[]> {
   const names = (await readdir(dir)).sort();
@@ -62,8 +62,8 @@ export async function runMigrations(db: Db, dir: string): Promise<string[]> {
     failure = error;
     throw error;
   } finally {
-    // Depois de erro a conexão é destruída, o que também solta a trava; devolvê-la ao pool com a
-    // trava presa travaria o próximo executor.
+    // On error, destroy the connection to release the lock. A connection returned to the pool with
+    // the lock held would block the next runner.
     if (failure === undefined) await client.query("select pg_advisory_unlock($1)", [LOCK_KEY]);
     client.release(failure !== undefined);
   }

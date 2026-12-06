@@ -29,19 +29,19 @@ async function identified(): Promise<{ time: ReturnType<typeof manualTime>; conn
 
 const pcm = (frames: number, fill = 1): Buffer => Buffer.alloc(frames * 320, fill);
 
-describe("servidor AudioSocket", { timeout: 60_000 }, () => {
-  it("identifica a chamada pelo UUID do primeiro quadro", async () => {
+describe("AudioSocket server", { timeout: 60_000 }, () => {
+  it("identifies the call by the UUID in the first frame", async () => {
     const { connection } = await identified();
     expect(connection.id).toBe(UUID);
   });
 
-  it("entrega o áudio de quem ligou, inclusive o que chegou antes de haver quem ouça", async () => {
+  it("delivers caller audio that arrived before a listener was ready as well as later audio", async () => {
     const { connection, client } = await identified();
     client.send(0x10, pcm(1, 7));
     client.send(0x10, pcm(1, 8));
     const closed: AudioSocketCloseReason[] = [];
     connection.onClose((reason) => closed.push(reason));
-    // O DTMF vem depois do áudio na mesma conexão: quando ele chega, o áudio já chegou.
+    // DTMF follows the audio over the same connection. Its arrival means the audio already arrived.
     const digits: string[] = [];
     connection.onDtmf((digit) => digits.push(digit));
     client.send(0x03, Buffer.from("9"));
@@ -56,7 +56,7 @@ describe("servidor AudioSocket", { timeout: 60_000 }, () => {
     expect(closed).toEqual([]);
   });
 
-  it("remonta um quadro partido em vários pacotes TCP", async () => {
+  it("reconstructs a frame split across several TCP packets", async () => {
     const { connection, client } = await identified();
     const received: Buffer[] = [];
     connection.onAudio((chunk) => received.push(chunk));
@@ -69,7 +69,7 @@ describe("servidor AudioSocket", { timeout: 60_000 }, () => {
     expect(received[0]).toEqual(pcm(1, 3));
   });
 
-  it("separa vários quadros que chegam num pacote só, UUID incluído", async () => {
+  it("separates multiple frames received in one packet, including the UUID", async () => {
     const { connections, client } = await open();
     const digits: string[] = [];
     client.raw(
@@ -89,7 +89,7 @@ describe("servidor AudioSocket", { timeout: 60_000 }, () => {
     expect(received).toEqual([1, 2, 3]);
   });
 
-  it("fecha a conexão diante de quadro de tamanho absurdo, sem entregar nada", async () => {
+  it("closes the connection without delivering an oversized frame", async () => {
     const { connection, client } = await identified();
     const reasons: AudioSocketCloseReason[] = [];
     const received: Buffer[] = [];
@@ -101,14 +101,14 @@ describe("servidor AudioSocket", { timeout: 60_000 }, () => {
     expect(received).toEqual([]);
   });
 
-  it("fecha a conexão cujo primeiro quadro não é um UUID de 16 bytes", async () => {
+  it("closes a connection whose first frame is not a 16-byte UUID", async () => {
     const { connections, client } = await open();
     client.send(0x10, pcm(1));
     await waitFor(() => client.closed, "the server to close the connection");
     expect(connections).toEqual([]);
   });
 
-  it("fecha a conexão que nunca se identifica", async () => {
+  it("closes a connection that never identifies itself", async () => {
     const { time, connections, client } = await open();
     await waitFor(() => time.pending() === 1, "the handshake timer");
     time.advance(5000);
@@ -116,7 +116,7 @@ describe("servidor AudioSocket", { timeout: 60_000 }, () => {
     expect(connections).toEqual([]);
   });
 
-  it("avisa uma vez só quando o Asterisk desliga (quadro de desligar seguido do fim do TCP)", async () => {
+  it("notifies once when Asterisk sends a hang-up frame and then closes TCP", async () => {
     const { connection, client } = await identified();
     const reasons: AudioSocketCloseReason[] = [];
     connection.onClose((reason) => reasons.push(reason));
@@ -124,12 +124,12 @@ describe("servidor AudioSocket", { timeout: 60_000 }, () => {
     await waitFor(() => client.closed, "the socket to close");
     await new Promise((resolve) => setImmediate(resolve));
     expect(reasons).toEqual(["hangup"]);
-    // Registrado depois do fechamento, o handler ainda fica sabendo.
+    // A handler registered after closure still receives the notification.
     connection.onClose((reason) => reasons.push(reason));
     expect(reasons).toEqual(["hangup", "hangup"]);
   });
 
-  it("avisa quando a conexão cai sem aviso", async () => {
+  it("notifies when the connection drops unexpectedly", async () => {
     const { connection, client } = await identified();
     const reasons: AudioSocketCloseReason[] = [];
     connection.onClose((reason) => reasons.push(reason));
@@ -138,9 +138,9 @@ describe("servidor AudioSocket", { timeout: 60_000 }, () => {
     expect(reasons).toEqual(["closed"]);
   });
 
-  it("solta a fala na cadência de 20 ms por quadro, e não de uma vez", async () => {
+  it("sends speech at one frame every 20 ms instead of all at once", async () => {
     const { time, connection, client } = await identified();
-    // 5 quadros e meio, entregues em pedaços de tamanho torto, como um motor de voz entrega.
+    // 5 and a half frames delivered in irregularly sized chunks, as a voice engine sends them.
     const speech = Buffer.concat([pcm(5, 4), Buffer.alloc(160, 4)]);
     connection.sendAudio(speech.subarray(0, 500));
     connection.sendAudio(speech.subarray(500));
@@ -151,12 +151,12 @@ describe("servidor AudioSocket", { timeout: 60_000 }, () => {
       time.advance(20);
       await waitFor(() => audio() === expected, `frame ${expected}`);
     }
-    // Atraso do processo não vira rajada: 60 ms de engasgo soltam no máximo o que o relógio deve.
+    // A delayed process releases only what the playback clock owes for a 60 ms stall instead of a burst.
     expect(audio()).toBe(5);
 
     let drained = false;
     void connection.drained().then(() => (drained = true));
-    time.advance(20); // sobra de meio quadro e nada novo em 20 ms: sai completada com silêncio
+    time.advance(20); // pads a half frame with silence when no new audio arrives in 20 ms
     await waitFor(() => audio() === 6, "the padded last frame");
     const last = client.frames.at(-1)?.payload;
     expect(last?.length).toBe(320);
@@ -169,20 +169,20 @@ describe("servidor AudioSocket", { timeout: 60_000 }, () => {
     expect(time.pending()).toBe(0);
   });
 
-  it("depois de um engasgo solta no máximo 3 quadros de uma vez", async () => {
+  it("sends at most 3 frames at once after a stall", async () => {
     const { time, connection, client } = await identified();
     connection.sendAudio(pcm(20));
     await waitFor(() => client.frames.length === 1, "the first frame");
     time.stall(200);
     await new Promise((resolve) => setTimeout(resolve, 30));
     expect(client.frames.length).toBe(1 + 3);
-    // E volta à cadência normal, sem cobrar o atraso depois.
+    // Return to normal cadence without trying to recover the delay afterward.
     time.advance(20);
     await new Promise((resolve) => setTimeout(resolve, 30));
     expect(client.frames.length).toBe(1 + 3 + 1);
   });
 
-  it("clearAudio descarta o que ainda não saiu", async () => {
+  it("clearAudio discards audio that has not been sent", async () => {
     const { time, connection, client } = await identified();
     connection.sendAudio(pcm(50));
     await waitFor(() => client.frames.length === 1, "the first frame");
@@ -199,11 +199,11 @@ describe("servidor AudioSocket", { timeout: 60_000 }, () => {
     expect(client.frames[2]?.payload[0]).toBe(6);
   });
 
-  it("spokenMs conta só os quadros de fala que saíram: não a fila, não os tons, não o silêncio que completa o quadro", async () => {
+  it("spokenMs counts sent speech frames without queued audio, tones, or padding silence", async () => {
     const { time, connection, client } = await identified();
     const audio = (): number => client.frames.filter((frame) => frame.type === 0x10).length;
     expect(connection.spokenMs()).toBe(0);
-    // 1 s de fala na fila (50 quadros): só o primeiro saiu.
+    // Queue 1 seconds of speech (50 frames) and play only the first frame.
     connection.sendAudio(pcm(50, 4));
     await waitFor(() => audio() === 1, "the first frame");
     expect(connection.spokenMs()).toBe(20);
@@ -212,7 +212,7 @@ describe("servidor AudioSocket", { timeout: 60_000 }, () => {
       await waitFor(() => audio() === expected, `frame ${expected}`);
     }
     expect(connection.spokenMs()).toBe(80);
-    // O tom passa à frente da fala e sai, mas não é fala.
+    // Play the tone before queued speech without counting it as speech.
     const tone = connection.sendTone(pcm(2, 9));
     for (let expected = 5; expected <= 6; expected++) {
       time.advance(20);
@@ -220,25 +220,25 @@ describe("servidor AudioSocket", { timeout: 60_000 }, () => {
     }
     await tone;
     expect(connection.spokenMs()).toBe(80);
-    // A interrupção descarta a fila: o que não saiu nunca conta.
+    // Interruption drops the queue. Unplayed audio does not count.
     connection.clearAudio();
     time.advance(1000);
     await connection.drained();
     expect(connection.spokenMs()).toBe(80);
-    // Meio quadro de fala sai completado com silêncio: contam os 10 ms de fala, não os 20 do quadro.
+    // Pad half a speech frame with silence. Count 10 ms of speech rather than the frame's 20 ms.
     connection.sendAudio(Buffer.alloc(160, 5));
     time.advance(20);
     await waitFor(() => audio() === 7, "the padded frame");
     expect(connection.spokenMs()).toBe(90);
   });
 
-  it("o tom de tecla passa à frente da fala pendente e o clearAudio não o apaga", async () => {
+  it("sends a keypad tone ahead of queued speech and keeps it when clearAudio runs", async () => {
     const { time, connection, client } = await identified();
     connection.sendAudio(pcm(10, 4));
     await waitFor(() => client.frames.length === 1, "the first speech frame");
     let played = false;
     void connection.sendTone(pcm(3, 9)).then(() => (played = true));
-    // A URA fala por cima e o motor interrompe: a fala some, as teclas não.
+    // URA speaks over the agent and the engine interrupts playback. Drop speech, keep keys.
     connection.clearAudio();
     for (let expected = 2; expected <= 4; expected++) {
       time.advance(20);
@@ -251,7 +251,7 @@ describe("servidor AudioSocket", { timeout: 60_000 }, () => {
     expect(client.frames.length).toBe(4);
   });
 
-  it("o tom que não chegou a tocar porque a conexão fechou rejeita, e não vira tecla apertada", async () => {
+  it("rejects a tone that never played because the connection closed and does not report a keypress", async () => {
     const { connection } = await identified();
     const played = connection.sendTone(pcm(10, 9));
     connection.close();
@@ -259,7 +259,7 @@ describe("servidor AudioSocket", { timeout: 60_000 }, () => {
     await expect(connection.sendTone(pcm(1, 9))).rejects.toThrow(/closed before the tone/);
   });
 
-  it("close() fecha o TCP sem mandar quadro de desligar, e não dispara onClose em dobro", async () => {
+  it("close() closes TCP without a hang-up frame and does not call onClose twice", async () => {
     const { connection, client } = await identified();
     const reasons: AudioSocketCloseReason[] = [];
     connection.onClose((reason) => reasons.push(reason));

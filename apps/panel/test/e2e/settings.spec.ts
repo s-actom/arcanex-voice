@@ -18,13 +18,13 @@ import whatsappCalls from "../../src/i18n/en/whatsapp-calls";
 import { signIn, unique } from "./session";
 
 const hubCard = (page: Page, key: string) => page.locator(`[data-card="${key}"]`);
-/** O link "← Configurações" de uma subtela: fica no conteúdo, e não no menu. */
+/** The "← Configurações" link to a subpage belongs in the content area rather than the menu. */
 const backLink = (page: Page) => page.getByRole("main").getByRole("link", { name: common.nav.settings, exact: true });
 
-/** Um título de bloco dentro da subtela. O título da tela (h1) fica de fora: em WhatsApp, os dois têm o mesmo nome. */
+/** Section heading within a subpage. Exclude the page h1 because both have the same title in WhatsApp. */
 const blockHeading = (page: Page, name: string) => page.getByRole("heading", { name, exact: true }).and(page.locator(":not(h1)"));
 
-/** Vai à subtela pelo cartão da central, como quem usa, e confere que ela chegou com o nome e o caminho de volta. */
+/** Open the subpage from its hub card and check its title and link back. */
 async function openSection(page: Page, card: string, path: string, title: string): Promise<void> {
   await page.goto("/settings");
   await hubCard(page, card).click();
@@ -35,22 +35,22 @@ async function openSection(page: Page, card: string, path: string, title: string
 
 test("shows the settings for a fresh installation and persists the inbound call limit", async ({ page }) => {
   await signIn(page);
-  // Inteligência artificial, a seção de `/settings/ai`: numa instalação nova nenhuma chave foi cadastrada.
+  // Artificial intelligence: in `/settings/ai`, a fresh installation has no registered keys.
   await openSection(page, "engines", "/settings/ai", settings.sections.ai);
   await expect(page.getByRole("heading", { name: settings.enginesTitle, exact: true })).toBeVisible();
   await expect(page.getByText(settings.keyMissing, { exact: true }).first()).toBeVisible();
-  // Versão e atualização: o endereço antigo leva o dono à área da instalação (parte 8), e o bloco
-  // carregou (a versão em execução foi lida), e não ficou no esqueleto.
+  // Version and updates: the old URL takes the owner to the installation area (part 8) and the section shows
+  // the running version after loading.
   await page.goto("/settings/system");
   await expect(page).toHaveURL(/\/installation\/update$/);
   await expect(page.getByRole("heading", { name: update.title, exact: true })).toBeVisible();
   await expect(page.getByText(update.running, { exact: true })).toBeVisible();
-  // WhatsApp: o serviço é opcional e não vem instalado.
+  // WhatsApp is an optional service and is not installed by default.
   await openSection(page, "whatsapp", "/settings/whatsapp", settings.sections.whatsapp);
   await expect(blockHeading(page, whatsapp.title)).toBeVisible();
   await expect(page.getByText(whatsapp.serviceAbsent, { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: whatsapp.installService, exact: true })).toBeVisible();
-  // Ligação pelo WhatsApp: também opcional, também não vem instalada. Mora em Linha telefônica.
+  // Calling over WhatsApp is also optional and not installed by default. It lives on the Phone line page.
   await page.goto("/line");
   await expect(page.getByRole("heading", { name: whatsappCalls.title, exact: true })).toBeVisible();
   await expect(page.getByText(whatsappCalls.serviceAbsent, { exact: true })).toBeVisible();
@@ -59,19 +59,19 @@ test("shows the settings for a fresh installation and persists the inbound call 
   await openSection(page, "rules", "/settings/calls", settings.sections.calls);
   await expect(page.getByRole("heading", { name: settings.inboundLimitTitle, exact: true })).toBeVisible();
   const limit = page.getByLabel(settings.inboundLimit);
-  // Espera o valor gravado chegar ao campo antes de trocar: senão a resposta atrasada sobrescreve a digitação.
+  // Wait for the saved value to load before editing. A late response could overwrite user input.
   await expect(limit).not.toHaveValue("");
   const next = (await limit.inputValue()) === "7" ? "8" : "7";
   await limit.fill(next);
   await page.getByRole("button", { name: settings.saveInboundLimit, exact: true }).click();
-  // O "Salvo." ao lado do botão: espera a gravação antes de recarregar.
+  // Wait for "Salvo." beside the button so saving is complete before reloading.
   await expect(page.getByRole("status").filter({ hasText: common.actions.saved })).toBeVisible();
 
   await page.reload();
   await expect(page.getByLabel(settings.inboundLimit)).toHaveValue(next);
 });
 
-/** Entra como um operador novo, pelo aceite do convite, que já abre a sessão dele. */
+/** Accept the invitation to sign in as a new operator in that browser session. */
 async function signInAsOperator(page: Page): Promise<void> {
   const id = unique();
   const email = `operador-${id}@example.test`;
@@ -141,9 +141,9 @@ const FAKE_MENUS = [1, 2, 3].map((n) => ({
 }));
 
 /**
- * Segura as três leituras dos blocos acima da ligação pelo WhatsApp (linhas, números e menus) por
- * mais de um segundo, e devolve listas que fazem esses blocos crescerem bem além da tela: é o
- * empurrão que o "mudou para…" sofreria numa instalação com dados. Só a tela vê as listas.
+ * Hold the three reads for sections above WhatsApp calling (trunks, numbers, and menus) for over a second.
+ * Return lists large enough to move those sections below the fold, simulating what the "mudou para…" link
+ * would face on a populated installation. Only the browser sees these lists.
  */
 async function holdAboveReads(page: Page): Promise<void> {
   const lists: Record<string, unknown[]> = { trunks: FAKE_TRUNKS, "phone-numbers": FAKE_NUMBERS, "ivr-menus": FAKE_MENUS };
@@ -156,18 +156,18 @@ async function holdAboveReads(page: Page): Promise<void> {
   }
 }
 
-/** Espera as leituras chegarem e confere que os blocos de cima empurraram o da ligação para baixo da dobra. */
+/** Wait for the reads and check that the sections above moved the calling section below the fold. */
 async function expectAboveReadsPushedAnchorDown(page: Page): Promise<Locator> {
   await expect(page.getByText(FAKE_MENUS[2]?.name ?? "", { exact: true }).first()).toBeAttached();
   await expect(page.getByRole("heading", { name: FAKE_TRUNKS[2]?.name ?? "", exact: true })).toBeAttached();
   const anchor = page.locator("#ligacao-pelo-whatsapp");
   const fold = page.viewportSize()?.height ?? 0;
-  // Sem isto o teste não prova nada: o bloco tem de estar mais abaixo do que cabe numa tela.
+  // Require the section to start below the fold or the scrolling check cannot prove anything.
   expect(await anchor.evaluate((element) => element.getBoundingClientRect().top + window.scrollY)).toBeGreaterThan(fold * 2);
   return anchor;
 }
 
-/** Depois das leituras, o título do bloco da ligação pelo WhatsApp está na tela. */
+/** After the reads, the WhatsApp calling heading is on screen. */
 async function expectAnchorShownAfterReads(page: Page): Promise<void> {
   const anchor = await expectAboveReadsPushedAnchorDown(page);
   await expect(anchor.getByRole("heading", { name: whatsappCalls.title, exact: true })).toBeInViewport();
@@ -176,15 +176,15 @@ async function expectAnchorShownAfterReads(page: Page): Promise<void> {
 test("keeps the linked WhatsApp calling section in view when preceding sections load late", async ({ page }) => {
   await signIn(page);
   await holdAboveReads(page);
-  // Como quem abre o link guardado: a página carrega do zero, já com o endereço do bloco.
+  // Load the page from scratch with the section URL, as if opening a saved link.
   await page.goto("/line#ligacao-pelo-whatsapp");
   await expectAnchorShownAfterReads(page);
 });
 
 /**
- * Uma aprovação pendente, que mostra a faixa "esperando esta resposta" acima da página inteira (fora
- * do `main`), com prazo de um minuto depois da hora fixa do relógio da página. Só a tela vê: a faixa
- * some quando o relógio passa do prazo.
+ * Use a pending approval to display the "esperando esta resposta" banner above the whole page, outside
+ * `main`. Set its deadline one minute after the fixed page clock. Only the browser sees it, and the banner
+ * disappears once the clock passes the deadline.
  */
 const BANNER_NOW = new Date("2030-05-10T12:00:00Z");
 const BANNER_EXPIRES_AT = "2030-05-10T12:01:00.000Z";
@@ -214,8 +214,8 @@ async function showApprovalBanner(page: Page): Promise<void> {
   });
 }
 
-// A queda de 25/11 no CI (#574): a aprovação deixada por outro teste venceu logo depois da rolagem,
-// a faixa de cima sumiu, a página subiu 100 px e o título do bloco saiu da tela.
+// Regression from 25/11 in CI (#574): an approval left by another test expired after scrolling. The banner
+// disappeared, the page jumped 100 px, and the section heading went offscreen.
 test("keeps the linked WhatsApp calling section in view after the approval banner leaves", async ({ page }) => {
   await page.clock.install({ time: BANNER_NOW });
   await signIn(page);
@@ -226,7 +226,7 @@ test("keeps the linked WhatsApp calling section in view after the approval banne
   await expectAnchorShownAfterReads(page);
   await expect(banner).toBeVisible();
 
-  // O prazo passa: a faixa sai do alto da página, e o que a pessoa está lendo não pode pular.
+  // Advance past the deadline. The banner disappears without moving what the person is reading.
   await page.clock.fastForward("02:00");
   await expect(banner).toHaveCount(0);
   await expect(page.locator("#ligacao-pelo-whatsapp").getByRole("heading", { name: whatsappCalls.title, exact: true })).toBeInViewport();
@@ -245,7 +245,8 @@ test("shows the recording notice above recording controls under Privacy and data
   await signIn(page);
   const before = ((await (await page.request.get(RECORDING_NOTICE)).json()) as { data: { value: string | null } }).data.value;
   try {
-    // B4: em Regras das ligações, o bloco saiu (o "mudou para…" foi só na 0.46.0); o endereço do bloco leva até ele.
+    // B4: Call rules no longer contains the section ("mudou para…" was only present in 0.46.0). The saved
+    // section URL leads to it.
     await openSection(page, "rules", "/settings/calls", settings.sections.calls);
     await expect(page.getByRole("heading", { name: settings.recordingTitle, exact: true })).toHaveCount(0);
     await page.goto("/settings/privacy#aviso-de-gravacao");
@@ -253,14 +254,14 @@ test("shows the recording notice above recording controls under Privacy and data
     const block = page.locator("#aviso-de-gravacao");
     await expect(block.getByRole("heading", { name: settings.recordingTitle, exact: true })).toBeInViewport();
 
-    // B3: logo acima da gravação das chamadas, o primeiro bloco do painel de privacidade. O aviso de
-    // Limites é do layout de Configurações, e não da página: aparece quando a organização tem trava, como
-    // a do instalador, que nasce com a saída travada (convenção 14).
+    // B3 is the first section in Privacy, above call recording. The Limits warning comes from the Settings
+    // layout and appears for locked organizations such as the installer's, whose outbound calling starts
+    // locked (convention 14).
     const headings = page.getByRole("main").getByRole("heading", { level: 2 }).filter({ hasNotText: new RegExp(`^${settings.limits.title}$`) });
     await expect(headings.nth(0)).toHaveText(settings.recordingTitle);
     await expect(headings.nth(1)).toHaveText(privacy.recordingTitle);
 
-    // Salvar o texto funciona, e ele volta depois de recarregar.
+    // Save the text and verify it survives reload.
     const text = `Esta ligação é atendida por uma assistente virtual ${unique()}.`;
     const field = block.getByLabel(settings.recordingText);
     await expect(field).toHaveValue(before ?? "");
@@ -281,7 +282,7 @@ test("lets operators read the recording notice and hides WhatsApp calling settin
   expect((await page.request.put(RECORDING_NOTICE, { data: { value: text } })).status()).toBe(200);
   try {
     await signInAsOperator(page);
-    // B4, para o operador: o endereço do bloco leva ao texto, que ele lê sem editar.
+    // For an operator, B4 links to the text, which is read-only.
     await page.goto("/settings/privacy#aviso-de-gravacao");
     await expect(page).toHaveURL(/\/settings\/privacy#aviso-de-gravacao$/);
     const field = page.locator("#aviso-de-gravacao").getByLabel(settings.recordingText);
@@ -289,7 +290,8 @@ test("lets operators read the recording notice and hides WhatsApp calling settin
     await expect(field).toBeDisabled();
     await expect(page.getByRole("button", { name: settings.saveRecording, exact: true })).toHaveCount(0);
 
-    // A ligação pelo WhatsApp continua só para quem configura: nem na Linha, nem em WhatsApp.
+    // Calling over WhatsApp remains configuration-only. Operators see it neither on Phone line nor in
+    // WhatsApp.
     await page.goto("/line");
     await expect(page.getByRole("heading", { level: 1, name: line.title, exact: true })).toBeVisible();
     await expect(page.getByRole("heading", { name: whatsappCalls.title, exact: true })).toHaveCount(0);
@@ -317,10 +319,10 @@ test("opens settings pages with their own heading and a back link to the setting
   for (const section of sections) {
     await openSection(page, section.card, section.path, section.title);
     await expect(blockHeading(page, section.heading)).toBeVisible();
-    // A barra de abas saiu: nenhuma navegação dentro do conteúdo.
+    // The tab bar is gone and the content contains no nested navigation.
     await expect(page.getByRole("main").getByRole("navigation")).toHaveCount(0);
     await expect(mainNav.getByRole("link", { name: common.nav.settings })).toHaveAttribute("aria-current", "page");
-    // O caminho de volta leva à central.
+    // The back link returns to the hub.
     await backLink(page).click();
     await expect(page).toHaveURL(/\/settings$/);
     await expect(hubCard(page, section.card)).toBeVisible();
@@ -337,7 +339,7 @@ test("opens My account from the account block and marks it as the only current p
   await expect(page.getByRole("heading", { name: settings.passwordTitle, exact: true })).toBeVisible();
   await expect(backLink(page)).toBeVisible();
   await expect(aside.getByRole("link", { name: common.shell.myAccount, exact: true })).toHaveAttribute("aria-current", "page");
-  // Na própria conta, Configurações não fica marcada no menu: uma marca só.
+  // On the account page, Settings is not marked active so only one item is selected.
   await expect(page.getByRole("navigation", { name: common.shell.mainNav }).getByRole("link", { name: common.nav.settings })).not.toHaveAttribute("aria-current", "page");
   await expect(aside.locator('[aria-current="page"]')).toHaveCount(1);
 });
@@ -348,7 +350,7 @@ for (const [locale, dictionary] of [["pt-BR", commonPtBR], ["en", common], ["es"
     await page.context().addCookies([{ name: LOCALE_COOKIE, value: locale, url: baseURL ?? "http://127.0.0.1:3080" }]);
     await signIn(page);
     await page.goto("/calls");
-    // A lateral não aparece no celular: o link é o do bloco da conta no fim da página.
+    // The sidebar is hidden on mobile. Use the account section link at the bottom of the page.
     await expect(page.locator("aside")).toBeHidden();
     const link = page.getByRole("link", { name: dictionary.shell.myAccount, exact: true });
     await expect(link).toHaveCount(1);
@@ -357,14 +359,14 @@ for (const [locale, dictionary] of [["pt-BR", commonPtBR], ["en", common], ["es"
   });
 }
 
-// O fracasso que o desenho pede para conferir: uma tela de Configurações sem caminho de chegada.
-// A lista vem das pastas com `page.tsx`, e não escrita aqui: uma subtela nova sem cartão reprova.
+// Check the failure called out in the design: a Settings page with no way to reach it. Discover directories
+// containing `page.tsx` so a new subpage without a card fails this test.
 const SETTINGS_DIR = fileURLToPath(new URL("../../src/app/(app)/settings", import.meta.url));
 const SUBSCREENS = readdirSync(SETTINGS_DIR, { withFileTypes: true })
   .filter((entry) => entry.isDirectory() && existsSync(path.join(SETTINGS_DIR, entry.name, "page.tsx")))
   .map((entry) => `/settings/${entry.name}`);
 
-/** A subtela que só redireciona (central de configuração, parte 8): o endereço antigo da tela de atualizar. */
+/** Redirect-only subpage (settings hub, part 8): the old URL of the update page. */
 const REDIRECT_ONLY = "/settings/system";
 
 test("links every settings page from the hub or the account block", async ({ page }) => {
@@ -374,15 +376,14 @@ test("links every settings page from the hub or the account block", async ({ pag
   await expect(hubCard(page, "engines")).toBeVisible();
   const cards = await page.locator("[data-card]").evaluateAll((links) => links.map((link) => new URL((link as HTMLAnchorElement).href).pathname));
   const account = await page.locator("aside").getByRole("link", { name: common.shell.myAccount, exact: true }).getAttribute("href");
-  // "/settings/system" não tem cartão: só redireciona, para a área da instalação ou de volta à central
-  // (parte 8). Ela fica de fora pelo nome, e o redirecionamento tem o teste dele em
-  // `installation-area.spec.ts`.
+  // "/settings/system" has no card because it only redirects, either to the installation area or the hub
+  // (part 8). Exclude it by name. Its redirect is tested in `installation-area.spec.ts`.
   expect(cards).not.toContain(REDIRECT_ONLY);
   const reached = new Set([...cards, account, REDIRECT_ONLY]);
   expect(SUBSCREENS.filter((screen) => !reached.has(screen))).toEqual([]);
 });
 
-/** Troca o `data` de uma leitura `GET` da API, mantendo o resto da resposta de verdade. */
+/** Replace `data` in a `GET` read from API, keeping the rest of the real response. */
 async function rewrite<T>(page: Page, path: string, change: (data: T) => T): Promise<void> {
   await page.route(`**/api/v1${path}`, async (route) => {
     if (route.request().method() !== "GET") return route.continue();
@@ -401,7 +402,7 @@ test("opens existing settings pages from their cards without a tab bar", async (
   await expect(page).toHaveURL(/\/settings$/);
   await expect(page.getByRole("heading", { level: 1, name: settings.title })).toBeVisible();
   await expect(hubCard(page, "engines")).toBeVisible();
-  // A central não tem barra de abas nem o caminho de volta, que é das subtelas.
+  // The hub has no tab bar or back link. Those belong on subpages.
   await expect(page.getByRole("main").getByRole("navigation")).toHaveCount(0);
   await expect(backLink(page)).toHaveCount(0);
   const cards = [
@@ -426,7 +427,7 @@ test("opens existing settings pages from their cards without a tab bar", async (
 
 test("shows the three setup tasks for a new organization and hides the card after all three are complete", async ({ page }) => {
   await signIn(page);
-  // A organização nova, pelas três leituras que o cartão faz: sem agente, sem linha, sem chave.
+  // Mock the three reads for a new organization: no agent, phone line, or key.
   await rewrite<unknown[]>(page, "/agents", () => []);
   await rewrite<unknown[]>(page, "/trunks", () => []);
   await rewrite<EngineRead[]>(page, "/engines", (engines) => engines.map((engine) => ({ ...engine, keyConfigured: false })));
@@ -436,7 +437,7 @@ test("shows the three setup tasks for a new organization and hides the card afte
   for (const label of Object.values(calls.empty.steps)) await expect(card.getByRole("link").filter({ hasText: label })).toContainText(calls.empty.todo);
   await expect(hubCard(page, "engines")).toContainText(settings.hub.state.missing);
 
-  // Agente, linha e chave: o cartão some, e o de Motores de voz diz pronto, da mesma leitura.
+  // With an agent, line, and key, hide the card and mark Voice Engines ready using the same read.
   await page.unrouteAll({ behavior: "wait" });
   await rewrite<unknown[]>(page, "/agents", (agents) => (agents.length > 0 ? agents : [{ id: "e2e" }]));
   await rewrite<unknown[]>(page, "/trunks", (trunks) => (trunks.length > 0 ? trunks : [{ id: "e2e" }]));
@@ -454,7 +455,7 @@ test("shows the three setup tasks for a new organization and hides the card afte
 test("shows WhatsApp as pending for an unread QR code or disconnected number and off without the service", async ({ page }) => {
   await signIn(page);
   await page.goto("/settings");
-  // Na instalação do CI o serviço não vem instalado.
+  // The CI installation does not include this optional service.
   await expect(hubCard(page, "whatsapp")).toContainText(settings.hub.state.off);
   for (const status of ["qr", "disconnected", "connected"] as const) {
     await page.unrouteAll({ behavior: "wait" });
@@ -470,9 +471,8 @@ test("shows WhatsApp as pending for an unread QR code or disconnected number and
   }
 });
 
-// Item 8.10 da régua: o teste da chave do motor, provado sem chave real. Nenhum pedido sai para um
-// provedor: o motor simulado responde que não pede chave, e um motor sem chave salva é recusado
-// antes de qualquer rede.
+// Checklist item 8.10: test an engine key without real credentials. Make no provider requests. The simulated
+// engine reports it needs no key, and an engine without a saved key is refused before any network call.
 test("skips engine key checks for Simulated and for an engine without a saved key", async ({ page }) => {
   await signIn(page);
   const simulated = await page.request.post("/api/v1/engines/simulated/key-check");
@@ -486,14 +486,14 @@ test("skips engine key checks for Simulated and for an engine without a saved ke
   expect(missing.status()).toBe(409);
   expect(((await missing.json()) as { error: { code: string } }).error.code).toBe("engine_key_missing");
 
-  // Na tela: sem chave salva não há o que testar, então o botão não aparece.
+  // With no saved key there is nothing to test, so hide the button.
   await page.goto("/settings/ai");
   await expect(page.getByText(settings.keyMissing, { exact: true }).first()).toBeVisible();
   await expect(page.getByRole("button", { name: settings.keyTest, exact: true })).toHaveCount(0);
 });
 
-// Fatia 2b: o prazo de resposta de cada webhook é gravado e volta ao recarregar. A lista começa e
-// termina vazia, para não mudar o cartão de Integrações dos outros testes.
+// Slice 2b: each webhook's response timeout is saved and restored on reload. Start and end with an empty
+// list to avoid changing the Integrations card in other tests.
 test("defaults the webhook response timeout to 10 seconds and saves the configured value", async ({ page }) => {
   await signIn(page);
   const putHooks = async (value: unknown) => expect((await page.request.put("/api/v1/settings/webhooks.allowed", { data: { value } })).status()).toBe(200);
@@ -519,8 +519,8 @@ test("defaults the webhook response timeout to 10 seconds and saves the configur
   }
 });
 
-// Parte 5 do desenho da central: os opcionais com custo saem de `/settings/ai` para
-// `/settings/after-call`, lidos e gravados nas mesmas chaves de antes.
+// Settings hub design part 5: move chargeable options from `/settings/ai` to `/settings/after-call` without
+// changing where their values are read or written.
 const OPTIONALS = ["calls.outcome_enabled", "calls.analysis_enabled", "calls.transcription_enabled", "calls.auto_transcription_enabled"] as const;
 const putSetting = async (page: Page, key: string, value: unknown) => expect((await page.request.put(`/api/v1/settings/${key}`, { data: { value } })).status()).toBe(200);
 const readSetting = async (page: Page, key: string): Promise<unknown> => ((await (await page.request.get(`/api/v1/settings/${key}`)).json()) as { data: { value: unknown } }).data.value;
@@ -528,7 +528,7 @@ const readSetting = async (page: Page, key: string): Promise<unknown> => ((await
 test("keeps an enabled after-call option on its new page and shows only keys under AI", async ({ page }) => {
   await signIn(page);
   try {
-    // Antes: o que a tela de IA gravava ao ligar cada opcional (`put(chave, true)`), pela mesma rota.
+    // Before the move, the IA screen wrote each option (`put(chave, true)`) through the same route.
     for (const key of OPTIONALS) await putSetting(page, key, true);
 
     await openSection(page, "outcome", "/settings/after-call", settings.hub.cards.outcome.title);
@@ -536,8 +536,8 @@ test("keeps an enabled after-call option on its new page and shows only keys und
     for (const label of [settings.outcomeSwitch, settings.analysisSwitch, settings.transcriptionSwitch, settings.autoTranscriptionSwitch])
       await expect(page.getByRole("switch", { name: label, exact: true }), label).toHaveAttribute("aria-checked", "true");
 
-    // Desligar na tela nova grava na mesma chave (`null`, que a leitura devolve como o padrão `false`),
-    // e a leitura de volta concorda.
+    // Disabling on the new page writes the same key (`null`, read back as default `false`). Reloading
+    // agrees.
     await page.getByRole("switch", { name: settings.outcomeSwitch, exact: true }).click();
     await expect(page.getByRole("switch", { name: settings.outcomeSwitch, exact: true })).toHaveAttribute("aria-checked", "false");
     expect(await readSetting(page, "calls.outcome_enabled")).toBe(false);
@@ -545,7 +545,7 @@ test("keeps an enabled after-call option on its new page and shows only keys und
     await expect(page.getByRole("switch", { name: settings.outcomeSwitch, exact: true })).toHaveAttribute("aria-checked", "false");
     await expect(page.getByRole("switch", { name: settings.analysisSwitch, exact: true })).toHaveAttribute("aria-checked", "true");
 
-    // A tela de IA: as chaves dos motores, e nenhum opcional com custo.
+    // The IA screen shows engine keys without the paid options.
     await page.goto("/settings/ai");
     await expect(page.getByRole("heading", { name: settings.enginesTitle, exact: true })).toBeVisible();
     for (const title of [settings.outcomeTitle, settings.analysisTitle, settings.transcriptionTitle]) await expect(page.getByRole("heading", { name: title, exact: true }), title).toHaveCount(0);
@@ -571,8 +571,8 @@ test("opens AI Settings from the agent's missing-key link", async ({ page }) => 
   await expect(page.getByRole("heading", { name: settings.enginesTitle, exact: true })).toBeVisible();
 });
 
-// Fatia 4: o relatório de cada ligação é pedido por webhook, desmarcado de fábrica, e a escolha volta
-// ao recarregar. A lista começa e termina vazia, como no teste do prazo.
+// Slice 4: each webhook can opt in to per-call reports. The option starts unchecked and persists after
+// reload. Start and finish with an empty list, as in the timeout test.
 test("starts with call-report webhooks disabled and persists enabling them", async ({ page }) => {
   await signIn(page);
   const putHooks = async (value: unknown) => expect((await page.request.put("/api/v1/settings/webhooks.allowed", { data: { value } })).status()).toBe(200);
@@ -597,8 +597,8 @@ test("starts with call-report webhooks disabled and persists enabling them", asy
   }
 });
 
-// Parte 6 do desenho da central (A4): o destino da classificação (endpoint, chave e modelo) é item
-// técnico, e fica no "Avançado" do motor, fechado ao abrir a tela de IA.
+// Settings hub design part 6 (A4). Keep the technical classification destination fields (endpoint, key, and
+// model) in the engine's "Avançado", which starts closed on the IA page.
 test("shows the classification endpoint when advanced engine settings are opened", async ({ page }) => {
   await signIn(page);
   const engines = ((await (await page.request.get("/api/v1/engines")).json()) as { data: Array<{ label: string; classifyTarget: boolean }> }).data;

@@ -13,14 +13,14 @@ const confirmed = (provider: string): Entry => ({
 });
 
 group("o Registro da privacidade", () => {
-  it("o recibo do analista mostra o nome do fornecedor, e nunca o id gravado (R6, fatia 4)", () => {
+  it("The analyst receipt shows the provider name and hides the saved ID (R6, slice 4)", () => {
     for (const [t, locale] of [[ptBR, "pt-BR"], [en, "en"], [es, "es"]] as const) {
       const line = describe(confirmed("typesafe"), t, locale);
       expect(line).toContain("TypeSafe");
       expect(line).not.toContain("typesafe");
       expect(line).toContain("Ana");
     }
-    // Fornecedor sem nome conhecido sai como foi gravado: a tela não inventa um nome.
+    // When no provider display name is known, show the stored value.
     expect(describe(confirmed("acme"), ptBR, "pt-BR")).toContain("acme");
   });
 });

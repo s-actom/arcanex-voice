@@ -9,8 +9,8 @@ export { createSimulatedEngine, setSimulatedScript, SIMULATED_PREFIX } from "./e
 export type { SimulatedScript, SimulatedStep } from "./engines/simulated";
 export * from "./brain";
 export { loadBrains } from "./brain-load";
-// O motor pipeline mora em `engines/pipeline.ts` (fatia 5b-1) e é descoberto pela pasta, como os outros:
-// quem abre a ligação o acha em `loadEngines()` por `isPipelineEngine`, e o contrato fica em `types.ts`.
+// The pipeline engine lives in `engines/pipeline.ts` (slice 5b-1) and is discovered by directory.
+// Call starters find it in `loadEngines()` using `isPipelineEngine`. Its contract is in `types.ts`.
 export { pipelineChoice, pricePipeline, readConsent, synthesizerConsentSetting, transcriberConsentSetting, transcriberKeySettingOf, type PieceConsent, type PipelineChoice, type UnpricedPiece } from "./pipeline-choice";
 export * from "./speech-filter";
 export * from "./analyst";

@@ -1,6 +1,6 @@
 /**
- * Servidor MCP falso, em processo: um `fetch` que responde como um servidor Streamable HTTP, em
- * JSON ou em SSE. Cada teste troca só o pedaço que quer quebrar.
+ * In-process MCP stub: a `fetch` that responds like Streamable HTTP with JSON or SSE. Each test overrides
+ * only the behavior it exercises.
  */
 
 export interface McpRpc {
@@ -21,17 +21,17 @@ export type Reply = { result: Record<string, unknown> } | { error: { code: numbe
 
 export interface FakeMcpOptions {
   transport?: "json" | "sse";
-  /** As páginas de `tools/list`; cada página leva `nextCursor` para a seguinte. */
+  /** Pages for `tools/list`, with `nextCursor` pointing to the next page. */
   pages?: unknown[][];
   /** O resultado de `tools/call`. */
   call?: (name: string, args: unknown) => Record<string, unknown>;
   sessionId?: string | null;
   protocolVersion?: string;
-  /** Antes do pedido normal: devolve uma resposta própria para quebrar o protocolo. */
+  /** Return an override before the usual request handling to simulate a protocol error. */
   override?: (rpc: McpRpc, index: number, signal: AbortSignal | undefined) => Reply | undefined;
-  /** SSE: eventos antes da resposta (notificação, `ping`). */
+  /** SSE sends events before the response, such as a notification and `ping`. */
   before?: string[];
-  /** SSE: a resposta vai, mas o fluxo não fecha. */
+  /** SSE sends the response and leaves the stream open. */
   keepOpen?: boolean;
 }
 
@@ -115,7 +115,7 @@ export function fakeMcp(options: FakeMcpOptions = {}): FakeMcp {
   return state;
 }
 
-/** Um fluxo SSE que só goteja `ping` (comentário e evento), sem nunca mandar a resposta. */
+/** An SSE stream sends only `ping` comments and events, without a final response. */
 export function drippingPings(signal: AbortSignal | undefined | null, everyMs = 5): Response {
   let timer: ReturnType<typeof setInterval> | undefined;
   return new Response(

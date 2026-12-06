@@ -4,8 +4,8 @@ import { NOW, call, createCall, createOrganization, createUser, startPanel } fro
 import { GET as detail } from "./calls/[id]/route";
 
 /**
- * O cabeçalho da religação (desenho 2026-11-16-follow-up-da-ligacao-que-caiu, seção 3.6, fatia 4): o
- * detalhe da chamada diz de qual ligação ela é o retorno e quando a original começou. Só o id e a hora.
+ * Callback header (design 2026-11-16-follow-up-da-ligacao-que-caiu, section 3.6, slice 4). The call detail
+ * identifies the original call and when it started, with only its ID and time.
  */
 const panel = startPanel();
 afterAll(() => panel.close());

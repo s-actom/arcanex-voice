@@ -1,21 +1,20 @@
 /**
- * Arquivos de produto, fora de `packages/core`, que podem usar `withSystem`.
+ * Product files outside `packages/core` that may call `withSystem`.
  *
- * `withSystem` abre o banco com o papel que atravessa organizações. Cada uso é um lugar onde o
- * isolamento depende só do cuidado de quem escreveu a consulta, então cada um precisa de um
- * motivo que caiba numa linha. Não coube? A operação provavelmente deveria ser uma função de
- * `packages/core`, com teste de isolamento ao lado.
+ * `withSystem` opens the database with a role that spans organizations. Each query is responsible
+ * for its own isolation. Give each exception a one-line reason. If it needs more explanation,
+ * consider implementing the operation in `packages/core` with an isolation test beside it.
  */
 export const SYSTEM_ACCESS_ALLOWLIST: Record<string, string> = {
-  "apps/panel/src/server/context.ts": "acha a sessão pelo hash do token antes de saber a organização",
-  "apps/panel/src/app/api/v1/system/health/route.ts": "rota pública de saúde: não há sessão para abrir uma organização",
-  "apps/panel/src/server/update.ts": "a atualização é da instalação: ouvir o agente e vencer pedido parado atravessam organizações",
-  "apps/panel/scripts/seed-demo.ts": "semente da demonstração: cria a organização",
-  "apps/routines/src/cli/create-owner.ts": "cria a organização e o primeiro usuário",
-  "apps/routines/src/cli/migrate.ts": "define a senha dos papéis do banco com a conexão do dono",
-  "apps/routines/src/organization-deletions.ts": "a exclusão de organização é da instalação: acha as organizações com lápide",
-  "apps/routines/src/runner.ts": "a fila atravessa organizações: devolve tarefa presa e acha a próxima agendada",
-  "apps/voice/src/reconcile.ts": "na partida, fecha chamadas e rodadas de teste órfãs de qualquer organização que ficaram sem processo",
-  "apps/voice/src/trunks.ts": "o arquivo de linhas do Asterisk reúne os troncos de todas as organizações",
-  "apps/voice/src/whatsapp-calls-deletion.ts": "despareia no WaCalls as organizações com lápide: acha as que ainda têm sessão, atravessando organizações",
+  "apps/panel/src/server/context.ts": "finds the session by token hash before knowing the organization",
+  "apps/panel/src/app/api/v1/system/health/route.ts": "serves the public health route without an organization session",
+  "apps/panel/src/server/update.ts": "checks the installation-wide update agent and expires a stalled update request across organizations",
+  "apps/panel/scripts/seed-demo.ts": "creates an organization for demo data",
+  "apps/routines/src/cli/create-owner.ts": "creates the organization and its first user",
+  "apps/routines/src/cli/migrate.ts": "sets database role passwords through the owner connection",
+  "apps/routines/src/organization-deletions.ts": "finds organizations marked for installation-wide deletion",
+  "apps/routines/src/runner.ts": "recovers a stuck task and finds the next scheduled task across organizations",
+  "apps/voice/src/reconcile.ts": "closes orphaned calls and test runs across organizations at startup",
+  "apps/voice/src/trunks.ts": "writes one Asterisk configuration with trunks from all organizations",
+  "apps/voice/src/whatsapp-calls-deletion.ts": "finds organizations marked for deletion that still have a session and unpairs them from WaCalls",
 };

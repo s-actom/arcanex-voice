@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ufw de mentira: ativo só com $FAKE_DIR/ufw_active. Registra cada regra aplicada.
+# ufw stub: report active only with $FAKE_DIR/ufw_active and record rules applied.
 echo "ufw $*" >> "$FAKE_DIR/calls.log"
 case "${1:-}" in
   status) if [ -f "$FAKE_DIR/ufw_active" ]; then echo "Status: active"; else echo "Status: inactive"; fi ;;

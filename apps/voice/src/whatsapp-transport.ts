@@ -5,98 +5,97 @@ import { createPacer } from "./pacer";
 import { FRAME_MS, SAMPLE_RATE, type CallTransport, type Schedule } from "./transport";
 
 /**
- * O áudio do WaCalls: PCM16 LE mono a 16 kHz nos dois sentidos, num canal de dados WebRTC de rótulo
- * `pcm` que o par cria (`internal/app/session/bridge.go:12-14, 37-47`, commit `d16a076`).
+ * WaCalls sends mono PCM16 LE at 16 kHz in both directions over the WebRTC data channel labeled
+ * `pcm` (`internal/app/session/bridge.go:12-14, 37-47`, commit `d16a076`).
  */
 export const WHATSAPP_SAMPLE_RATE = 16_000;
 export const PCM_CHANNEL = "pcm";
 const WHATSAPP_FRAME_BYTES = (WHATSAPP_SAMPLE_RATE / 1000) * FRAME_MS * 2;
 const SILENCE = Buffer.alloc(WHATSAPP_FRAME_BYTES);
-// Teto do áudio de quem ligou guardado à espera de quem ouça (a sessão ainda abre o motor): 5 s a 8 kHz.
+// Buffer at most 5 s of caller audio at 8 kHz while the companion voice engine opens.
 const MAX_HELD_BYTES = 5 * 16_000;
 /**
- * Nas pausas de quem ligou, nenhum áudio chega pelo canal: medido em 13/11/2026 nas gravações, em
- * que o lado de quem ligou fica em zero exato (o preenchimento de `recording.ts` para tempo sem
- * áudio recebido). O WaCalls só repassa o que recebe (`audio.go`, `handleInbound`); a explicação
- * provável é o celular parar de mandar no silêncio, o que não foi medido no WaCalls. Sem áudio, o
- * detector de turno do motor não vê o fim da fala e o agente demorou 4 a 5 s para responder, contra
- * menos de 2 s pelo painel. Passado este tempo sem nada, a conversa recebe silêncio no lugar.
+ * No channel audio arrives during pauses in caller speech. Recordings checked on 13/11/2026 showed
+ * exact zeros because `recording.ts` pads time without input. WaCalls relays what arrives
+ * (`audio.go`, `handleInbound`). The phone likely stops sending in silence, but that was not
+ * measured at WaCalls. With no frames, the engine's turn detector misses end of speech and reply
+ * time was 4 to 5 s versus under 2 s from the dashboard. After this wait without audio, feed
+ * silence to the conversation.
  */
 const CALLER_GAP_MS = 100;
-/** Quanto o desligar espera o `connected` para a última fala sair. A chave recusada, por exemplo, falha antes dele. */
+/**
+ * Maximum hang-up wait for `connected` so final speech can play. A rejected engine key may fail
+ * before that event.
+ */
 const MEDIA_WAIT_MS = 5_000;
 const CALLER_SILENCE = Buffer.alloc((SAMPLE_RATE / 1000) * FRAME_MS * 2);
 
 /**
- * O par fica na rede interna do Compose, ao lado do WaCalls: nenhum servidor STUN (o padrão da
- * biblioteca consultaria um do Google), nenhum candidato além dos endereços do contêiner.
+ * The peer and WaCalls share an internal Compose network. Disable external STUN, since the library
+ * defaults to a Google server, and use only container address candidates.
  */
 export const PEER_CONFIG: Partial<PeerConfig> = { iceServers: [], iceUseDefaultStunServer: false, iceUseIpv6: false, iceUseTcp: false };
 
-/** A ligação no WaCalls, do jeito que o transporte precisa dela. */
+/** WaCalls call information required by this transport. */
 export interface WhatsAppLeg {
   /** Entrega a oferta SDP ao WaCalls e devolve a resposta. */
   exchange(offerSdp: string): Promise<string>;
-  /** Desliga a ligação no WaCalls. */
+  /** Hangs up the call in WaCalls. */
   end(): Promise<void>;
 }
 
 export interface WhatsAppTransport extends CallTransport {
-  /** O WaCalls disse `connected`: o áudio com o WhatsApp está de pé, e a fala pode sair. */
+  /** WaCalls reported `connected`. The WhatsApp audio leg is ready for playback. */
   mediaConnected(): void;
-  /** A ligação terminou do lado do WhatsApp (quem ligou desligou, ou o WaCalls a encerrou). */
+  /** WhatsApp ended the call by caller hang-up or WaCalls closure. */
   remoteEnded(): void;
 }
 
 /**
- * O que chegou de quem ligou pelo canal `pcm`, do `connected` até a perna terminar, contado na
- * mensagem crua: antes da conversão para 8 kHz e antes do silêncio que `fillCallerGaps` inventa. É o
- * que distingue "nada chegou" de "chegou silêncio": a gravação fica em zero exato nos dois casos.
+ * Count caller input on `pcm` between `connected` and leg end from the raw messages, before
+ * conversion to 8 kHz or silence inserted by `fillCallerGaps`. This distinguishes absent audio from
+ * received silence, since the recorder stores exact zeros in both cases.
  */
 export interface CallerAudio {
-  /** Mensagens binárias recebidas. */
+  /** Received binary messages. */
   messages: number;
   /** Amostras PCM16 nelas. */
   samples: number;
-  /** Amostras com valor diferente de 0. */
+  /** Number of samples whose value is not 0. */
   nonZero: number;
-  /** Do `connected` até quem ligou sair ou a perna ser solta; `null` se o `connected` nunca veio. */
+  /**
+   * Elapsed time from `connected` until caller hang-up or local release. `null` when `connected`
+   * never arrived.
+   */
   connectedMs: number | null;
 }
 
 export interface WhatsAppTransportOptions {
   schedule: Schedule;
-  /** Relógio monotônico em ms, para a cadência. */
+  /** Monotonic clock in milliseconds for pacing. */
   now: () => number;
   log: Logger;
-  /** Chamado uma vez, quando a perna é solta, com o que chegou de quem ligou. */
+  /** Called once when the leg releases, with caller audio counts. */
   onReleased?: (heard: CallerAudio) => void;
-  /** Só para teste: o par falso escuta no loopback. */
+  /** Test only: the fake peer listens on loopback. */
   peerConfig?: Partial<PeerConfig>;
 }
 
 /**
- * `CallTransport` da ligação pelo WhatsApp. Este processo faz o papel que o navegador faz no
- * WaCalls: abre a conexão WebRTC, cria o canal `pcm`, e por ele passa o áudio, convertido entre os
- * 16 kHz do WaCalls e os 8 kHz da borda dos motores.
- *
- * A fala do agente sai na cadência real (o WaCalls guarda no máximo 240 ms e descarta o mais
- * antigo, `internal/voip/extension/audio/audio.go:71-81`) e, enquanto o agente não fala, sai
- * silêncio. O silêncio não é para a chamada não cair: quem cai com 5 s sem mídia é a perna com o
- * WhatsApp, e o próprio WaCalls manda silêncio a ela quando não tem o que mandar
- * (`audio.go:101-127`). É para o fim da fala sair: o WaCalls só codifica quadros cheios de 60 ms, e
- * sem nada atrás o último pedaço de cada fala ficaria preso no buffer dele até a fala seguinte.
- *
- * Nada sai antes de o WaCalls dizer `connected`: antes disso ele não tem para onde mandar o áudio,
- * guarda só os últimos 240 ms, e a saudação chegaria cortada.
- *
- * Não há para onde transferir: a ligação não passa pelo Asterisk, e o WaCalls não transfere
- * (decisão 6A do desenho). A conversa lê `canTransfer` e nunca pede.
+ * WhatsApp `CallTransport`. This process acts as the WaCalls browser client: open WebRTC, create
+ * `pcm`, and convert between WaCalls at 16 kHz and the engine at 8 kHz. Pace agent speech in
+ * realtime because WaCalls keeps at most 240 ms and drops the oldest audio
+ * (`internal/voip/extension/audio/audio.go:71-81`). Send silence between utterances to flush the
+ * tail, since WaCalls encodes full 60 ms frames only. Its WhatsApp leg handles its own idle silence
+ * when it has no media (`audio.go:101-127`) and otherwise closes after 5 s without media. Wait for
+ * WaCalls `connected` before sending speech, or the greeting will be cut to the last 240 ms. The
+ * call bypasses Asterisk and WaCalls has no transfer support (design decision 6A), so the
+ * conversation checks `canTransfer` and never requests it.
  */
 export async function openWhatsAppTransport(leg: WhatsAppLeg, options: WhatsAppTransportOptions): Promise<WhatsAppTransport> {
   const { log } = options;
   const peer = new RTCPeerConnection({ ...PEER_CONFIG, ...options.peerConfig });
-  // Ordenado e confiável, como o cliente do próprio WaCalls (`client/src/lib/call/audio-channel.ts`).
+  // Ordered and reliable, like the WaCalls client (`client/src/lib/call/audio-channel.ts`).
   const channel = peer.createDataChannel(PCM_CHANNEL, { ordered: true });
 
   let audioHandler: ((pcm: Buffer) => void) | undefined;
@@ -107,9 +106,9 @@ export async function openWhatsAppTransport(leg: WhatsAppLeg, options: WhatsAppT
   let left = false;
   let remoteGone = false;
   let released: Promise<void> | undefined;
-  // O encerramento partiu daqui. Marcado antes de `peer.close()`: o werift 0.28 passa a conexão a
-  // `closed` no trecho síncrono do `close()`, antes de `released` receber a promessa, e sem a marca
-  // `callerLeft` avisaria a conversa de que quem ligou desligou (o contrato de `onHangup` diz que não).
+  // Mark local closure before `peer.close()`. werift 0.28 sets the connection to `closed`
+  // synchronously in `close()` before `released` gets its promise. Without the flag, `callerLeft`
+  // would report caller hang-up, against the `onHangup` contract.
   let closing = false;
   let lastHeard = 0;
   const heard = { messages: 0, samples: 0, nonZero: 0 };
@@ -120,7 +119,7 @@ export async function openWhatsAppTransport(leg: WhatsAppLeg, options: WhatsAppT
   const wakeMediaWaiters = (): void => {
     for (const wake of mediaWaiters.splice(0)) wake();
   };
-  /** Até o `connected`, a saída de quem ligou, ou o teto: o que vier antes. */
+  /** Wait until `connected`, caller hang-up, or timeout, whichever comes first. */
   const untilMedia = (): Promise<void> =>
     mediaUp || left || released
       ? Promise.resolve()
@@ -139,8 +138,9 @@ export async function openWhatsAppTransport(leg: WhatsAppLeg, options: WhatsAppT
   const startIfReady = (): void => {
     if (mediaUp && open()) pacer.start();
   };
-  // ponytail: um tick de 20 ms sem contar desde o começo; o atraso do timer só deixa o silêncio um
-  // pouco mais curto, o que o detector de turno tolera. Contar como o `pacer` se isso aparecer.
+  // shortcut: a 20 ms timer does not compensate for drift. A delayed tick slightly shortens
+  // generated silence within the turn detector's tolerance. Use `pacer` time accounting if drift
+  // causes a detectable gap.
   const fillCallerGaps = (): void => {
     cancelFill = options.schedule(() => {
       if (left || released) return;
@@ -149,7 +149,7 @@ export async function openWhatsAppTransport(leg: WhatsAppLeg, options: WhatsAppT
     }, FRAME_MS);
   };
 
-  /** Quem ligou saiu, ou a perna caiu: avisa a conversa uma vez. Quem solta a perna é `close`. */
+  /** Notify the conversation once on caller hang-up or leg failure. `close` releases the leg. */
   const callerLeft = (): void => {
     if (left || closing) return;
     left = true;
@@ -161,7 +161,10 @@ export async function openWhatsAppTransport(leg: WhatsAppLeg, options: WhatsAppT
     hangupHandler?.();
   };
 
-  /** Solta a perna: para a cadência, fecha a conexão e, se a ligação ainda existe, desliga no WaCalls. */
+  /**
+   * Release the leg by stopping pacing, closing the connection, and hanging up in WaCalls if the
+   * call still exists.
+   */
   const release = (): Promise<void> =>
     (released ??= (async () => {
       closing = true;
@@ -172,7 +175,8 @@ export async function openWhatsAppTransport(leg: WhatsAppLeg, options: WhatsAppT
       const outcome: CallerAudio = { ...heard, connectedMs: connectedAt === undefined ? null : endedAt - connectedAt };
       await peer.close().catch((error: unknown) => log("error", "could not close the WhatsApp peer connection", { error: messageOf(error) }));
       if (!remoteGone) await leg.end().catch((error: unknown) => log("error", "could not end the call in WaCalls", { error: messageOf(error) }));
-      // Depois de soltar a perna, e protegido: uma falha de quem recebe a contagem não deixa a perna presa.
+      // Call the audio counter after release and handle its error so a receiver cannot leave the
+      // leg open.
       try {
         options.onReleased?.(outcome);
       } catch (error) {
@@ -186,7 +190,7 @@ export async function openWhatsAppTransport(leg: WhatsAppLeg, options: WhatsAppT
   });
   channel.onMessage.subscribe((data) => {
     if (typeof data === "string" || left) return;
-    // Meia amostra no fim não é áudio: o PCM16 tem dois bytes por amostra.
+    // Ignore a trailing partial sample because a PCM16 sample is two bytes.
     const raw = data.subarray(0, data.length - (data.length % 2));
     if (connectedAt !== undefined && !closing) {
       heard.messages += 1;
@@ -203,13 +207,15 @@ export async function openWhatsAppTransport(leg: WhatsAppLeg, options: WhatsAppT
     }
   });
   peer.connectionStateChange.subscribe((state) => {
-    // Sem o par, o WaCalls segura a ligação 30 s esperando outra oferta (`session.go:55-57`); aqui
-    // não há quem a refaça, então a conversa acaba agora, e `close` desliga no WaCalls.
+    // WaCalls waits 30 s for another offer after losing its peer (`session.go:55-57`). This
+    // transport does not make a new offer, so notify the conversation immediately and let `close`
+    // hang up in WaCalls.
     if (state === "failed" || state === "closed") callerLeft();
   });
 
   try {
-    // Sem candidatos aos poucos: `setLocalDescription` espera a coleta, como o cliente do WaCalls.
+    // Gather candidates before signaling. `setLocalDescription` waits for gathering, as in the
+    // WaCalls client.
     await peer.setLocalDescription(await peer.createOffer());
     const offer = peer.localDescription?.sdp;
     if (!offer) throw new Error("The WebRTC offer has no SDP");
@@ -234,14 +240,15 @@ export async function openWhatsAppTransport(leg: WhatsAppLeg, options: WhatsAppT
       hangupHandler = handler;
       if (left) handler();
     },
-    // Antes do `connected` a fala não tem por onde sair: espera ele chegar, com teto, para não
-    // prender a ligação se o WaCalls não disser nada.
+    // Wait for `connected` before writing speech to the leg. Time out so a missing WaCalls event
+    // cannot hold the call forever.
     async hangup() {
       await untilMedia();
       if (mediaUp) await pacer.drained();
       await release();
     },
-    // Nunca chamado: `canTransfer` é falso. Se for, a ligação termina em vez de ficar presa.
+    // Normally unused because `canTransfer` is false. If invoked, end the call instead of leaving
+    // it stuck.
     async transfer() {
       await untilMedia();
       if (mediaUp) await pacer.drained();

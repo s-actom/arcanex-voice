@@ -13,12 +13,12 @@ afterAll(async () => {
   await owner.close();
 });
 
-/** O token do webhook, em claro: o teste procura este texto no corpo que sai. */
+/** The plaintext webhook token. The test verifies that it does not appear in the outgoing body. */
 const TOKEN = "tok-secreto-do-crm-123";
 const URL_CRM = "https://crm.example.com/calls";
 const TELEFONE = "+5511987654321";
 
-/** Grava a lista como o painel grava: o token cifrado, e `events` só quando pedido. */
+/** Writes the list as the dashboard does, with an encrypted token and `events` only when requested. */
 const cadastra = (org: string, hooks: { name: string; events?: string[]; timeoutSeconds?: number }[]): Promise<void> =>
   putSetting(
     app,
@@ -27,7 +27,7 @@ const cadastra = (org: string, hooks: { name: string; events?: string[]; timeout
     hooks.map((hook) => ({ url: URL_CRM, token: encryptSecret(TOKEN, secretKey), ...hook })),
   );
 
-/** Uma ligação de entrada terminada, com agente, número de quem ligou e duas falas. */
+/** A completed inbound call with an agent, the caller's number, and two utterances. */
 const ligacao = async (label: string): Promise<{ org: string; callId: string; agentId: string }> => {
   const org = await createOrganization(app, label);
   const callId = await createCall(app, org, t0);
@@ -54,7 +54,7 @@ const comTentativa = (org: string, callId: string, name: string, attempts: numbe
 const linhaDa = (callId: string) =>
   withSystem(app, (q) => q.one<{ summary: string | null; outcome: string | null; status: string }>("select summary, outcome, status from calls where id = $1", [callId]));
 
-/** A resposta que a OpenAI devolveria para a análise completa (mesma forma do teste da leitura). */
+/** The full analysis response OpenAI would return, in the same format as the analysis test. */
 const ANALISE = {
   outcome: "booked",
   confidence: 0.9,
@@ -75,8 +75,8 @@ const ANALISE = {
 const openai = (): typeof fetch =>
   vi.fn(async () => new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(ANALISE) } }], usage: { prompt_tokens: 600, completion_tokens: 100 } }), { status: 200 })) as unknown as typeof fetch;
 
-describe("deliver_webhook: o relatório de cada ligação", () => {
-  it("ponta a ponta: a ligação termina, o resumo e a análise rodam, e o webhook recebe o relatório esperado, sem segredo e sem telefone", async () => {
+describe("deliver_webhook: report for each call", () => {
+  it("after the call, runs summarization and analysis and delivers the expected webhook report without credentials or phone numbers", async () => {
     const { org, callId, agentId } = await ligacao("relatorio ponta a ponta");
     await withSystem(app, async (q) => {
       for (const key of [OUTCOME_SETTING, ANALYSIS_SETTING]) await q.exec("insert into settings (organization_id, key, value) values ($1, $2, 'true'::jsonb)", [org, key]);
@@ -85,7 +85,7 @@ describe("deliver_webhook: o relatório de cada ligação", () => {
     await cadastra(org, [{ name: "crm", events: ["call.report"] }, { name: "outro" }]);
 
     await summarizeCall.run(task(org, "summarize_call", {}, callId), depsFor(app));
-    // Com a leitura ligada, quem enfileira o relatório é ela, depois de ler.
+    // When analysis is enabled, it queues the report after reading the call.
     expect(await entregas(org)).toEqual([]);
     await classifyCallOutcome.run(task(org, "classify_call_outcome", {}, callId), depsFor(app, { fetch: openai(), lookup: fakeLookup() }));
     const fila = await entregas(org);
@@ -105,7 +105,7 @@ describe("deliver_webhook: o relatório de cada ligação", () => {
     });
     const corpo = pedido?.body as Record<string, unknown>;
     expect(callReportSchema.safeParse(corpo).success).toBe(true);
-    // O contrato fechado: campo novo no corpo derruba este teste antes de sair da instalação.
+    // The strict contract catches a new body field in this test before it leaves the installation.
     expect(Object.keys(corpo).sort()).toEqual(
       ["agentId", "analysis", "callId", "direction", "durationSeconds", "endReason", "endedAt", "event", "outcome", "startedAt", "summary"].sort(),
     );
@@ -122,20 +122,20 @@ describe("deliver_webhook: o relatório de cada ligação", () => {
     });
     expect(corpo.summary).toEqual((await linhaDa(callId))?.summary);
     expect(corpo.analysis).toMatchObject({ score: 7, nextStep: "Confirmar a consulta de terça.", temperature: { end: "hot" } });
-    // Nem o token, nem a chave do motor, nem o telefone de quem ligou saem no corpo.
+    // The body excludes the token, engine key, and caller's phone number.
     const texto = JSON.stringify(corpo);
     for (const proibido of [TOKEN, "sk-de-teste", TELEFONE, "11987654321"]) expect(texto).not.toContain(proibido);
     expect(await eventos(callId, "webhook_delivered")).toEqual([{ name: "crm", event: "call.report", status: 202, attempt: 1 }]);
   });
 
-  it("desligado de fábrica: sem `events`, nada entra na fila, nem pelo resumo nem pela leitura", async () => {
+  it("neither summarization nor analysis queues a webhook when `events` is absent, the default", async () => {
     const { org, callId } = await ligacao("relatorio desligado");
     await cadastra(org, [{ name: "crm" }, { name: "vazio", events: [] }]);
     await summarizeCall.run(task(org, "summarize_call", {}, callId), depsFor(app));
     await classifyCallOutcome.run(task(org, "classify_call_outcome", {}, callId), depsFor(app));
     expect(await entregas(org)).toEqual([]);
 
-    // Sem lista nenhuma, e com a lista gravada fora da forma, também: e o resumo continua gravado.
+    // No list or a malformed saved list produces no delivery. The summary remains saved.
     const semLista = await ligacao("relatorio sem lista");
     await summarizeCall.run(task(semLista.org, "summarize_call", {}, semLista.callId), depsFor(app));
     const quebrada = await ligacao("relatorio lista quebrada");
@@ -145,12 +145,12 @@ describe("deliver_webhook: o relatório de cada ligação", () => {
     expect((await linhaDa(quebrada.callId))?.summary).toContain("Clínica Exemplo");
   });
 
-  it("com a leitura desligada, o resumo enfileira; uma vez por ligação e por webhook, mesmo rodando de novo", async () => {
+  it("with analysis disabled, summarization queues one delivery per call and webhook even when rerun", async () => {
     const { org, callId } = await ligacao("relatorio uma vez");
     await cadastra(org, [{ name: "crm", events: ["call.report"] }, { name: "bi", events: ["call.report"] }, { name: "fora" }]);
 
     await summarizeCall.run(task(org, "summarize_call", {}, callId), depsFor(app));
-    // Sem leitura na fila: é o resumo quem enfileira.
+    // With no analysis queued, summarization queues the report.
     expect((await tasksOf(app, org)).map((row) => row.kind)).toEqual(["deliver_webhook", "deliver_webhook"]);
     await summarizeCall.run(task(org, "summarize_call", {}, callId), depsFor(app));
     await classifyCallOutcome.run(task(org, "classify_call_outcome", {}, callId), depsFor(app));
@@ -159,14 +159,15 @@ describe("deliver_webhook: o relatório de cada ligação", () => {
       { name: "bi", event: "call.report" },
     ]);
 
-    // Depois da faxina das tarefas concluídas, o evento de desfecho é a marca.
+    // After completed tasks are cleaned up, the outcome event remains the duplicate-prevention
+    // marker.
     await deliverWebhook.run(task(org, "deliver_webhook", { name: "crm", event: "call.report" }, callId), depsFor(app, { fetch: fakeFetch().fetch, lookup: fakeLookup() }));
     await withSystem(app, (q) => q.exec("delete from tasks where organization_id = $1 and kind = 'deliver_webhook' and payload->>'name' = 'crm'", [org]));
     await withOrg(app, org, (q) => enqueueCallReports(q, callId, t0));
     expect((await entregas(org)).map((row) => row.payload)).toEqual([{ name: "bi", event: "call.report" }]);
   });
 
-  it("servidor responde 500: webhook_failed a cada tentativa, a fila tenta de novo, e a ligação e as outras tarefas ficam intactas", async () => {
+  it("on 500, emits webhook_failed on each retry and leaves the call and unrelated tasks intact", async () => {
     const { org, callId } = await ligacao("relatorio 500");
     await cadastra(org, [{ name: "crm", events: ["call.report"] }]);
     await summarizeCall.run(task(org, "summarize_call", {}, callId), depsFor(app));
@@ -178,7 +179,7 @@ describe("deliver_webhook: o relatório de cada ligação", () => {
     for (const attempt of [1, 2, 3]) await expect(deliverWebhook.run(comTentativa(org, callId, "crm", attempt), deps)).rejects.toThrow("Webhook crm did not take the call.report: http HTTP 500");
 
     expect(net.requests).toHaveLength(3);
-    // A mesma chave nas três: quem respeita o cabeçalho grava uma vez só.
+    // All three attempts share one key, so a receiver honoring the header writes once.
     expect(new Set(net.requests.map((request) => request.headers["idempotency-key"]))).toEqual(new Set([reportIdempotencyKey(callId, "crm")]));
     expect(await eventos(callId, "webhook_failed")).toEqual([
       { name: "crm", event: "call.report", reason: "http", status: 500, attempt: 1, retrying: true },
@@ -190,7 +191,7 @@ describe("deliver_webhook: o relatório de cada ligação", () => {
     expect((await tasksOf(app, org)).filter((row) => row.kind !== "deliver_webhook")).toEqual(outras);
   });
 
-  it("sem resposta no prazo do webhook: webhook_failed com timeout, e nova tentativa", async () => {
+  it("on a webhook timeout, records webhook_failed and retries", async () => {
     const { org, callId } = await ligacao("relatorio sem resposta");
     await cadastra(org, [{ name: "crm", events: ["call.report"], timeoutSeconds: 1 }]);
     const parado: typeof fetch = (_input, init) =>
@@ -199,7 +200,7 @@ describe("deliver_webhook: o relatório de cada ligação", () => {
     expect(await eventos(callId, "webhook_failed")).toEqual([{ name: "crm", event: "call.report", reason: "timeout", status: null, attempt: 1, retrying: true }]);
   });
 
-  it("endereço que não é público não recebe nada: unreachable", async () => {
+  it("records unreachable for a nonpublic address and sends nothing", async () => {
     const { org, callId } = await ligacao("relatorio endereco interno");
     await cadastra(org, [{ name: "crm", events: ["call.report"] }]);
     const net = fakeFetch();
@@ -208,7 +209,7 @@ describe("deliver_webhook: o relatório de cada ligação", () => {
     expect(await eventos(callId, "webhook_failed")).toEqual([{ name: "crm", event: "call.report", reason: "unreachable", status: null, attempt: 3, retrying: false }]);
   });
 
-  it("o webhook deixou de pedir o relatório, ou saiu da lista, depois de enfileirado: nada sai, sem nova tentativa", async () => {
+  it("skips delivery without retrying when the queued webhook stops requesting reports or is removed", async () => {
     const { org, callId } = await ligacao("relatorio desistiu");
     await cadastra(org, [{ name: "crm" }]);
     const net = fakeFetch();
@@ -222,7 +223,7 @@ describe("deliver_webhook: o relatório de cada ligação", () => {
     ]);
   });
 
-  it("ligação apagada a pedido do titular: não entra na fila, e a entrega já enfileirada não sai", async () => {
+  it("a data subject erasure request prevents new webhook tasks for the call and suppresses queued delivery", async () => {
     const { org, callId } = await ligacao("relatorio apagada");
     await cadastra(org, [{ name: "crm", events: ["call.report"] }]);
     await withSystem(app, (q) => q.exec("update calls set erased_at = $2 where id = $1", [callId, t0]));
@@ -235,10 +236,11 @@ describe("deliver_webhook: o relatório de cada ligação", () => {
     expect(await eventos(callId, "webhook_failed")).toEqual([{ name: "crm", event: "call.report", reason: "erased", status: null, attempt: 1, retrying: false }]);
   });
 
-  it("a linha do banco fora do contrato não sai: a rotina se recusa a mandar o corpo, e nada chega ao servidor", async () => {
+  it("refuses a database row that violates the payload contract without sending anything to the destination", async () => {
     const { org, callId } = await ligacao("relatorio fora do schema");
     await cadastra(org, [{ name: "crm", events: ["call.report"] }]);
-    // O Postgres aceita um uuid com a versão 0; o contrato (`z.uuid()`, versão e variante da RFC 9562) não.
+    // PostgreSQL accepts a version 0 UUID. Our contract (`z.uuid()`, RFC 9562 version and variant)
+    // does not.
     const foraDoContrato = `${randomUUID().slice(0, 14)}0${randomUUID().slice(15)}`;
     expect(callReportSchema.shape.agentId.safeParse(foraDoContrato).success).toBe(false);
     await withSystem(app, async (q) => {
@@ -251,7 +253,7 @@ describe("deliver_webhook: o relatório de cada ligação", () => {
     expect(await eventos(callId, "webhook_delivered")).toEqual([]);
   });
 
-  it("duas organizações: a tarefa da A com a ligação da B não manda nada para a A, e a falha não leva dado da B", async () => {
+  it("a task from organization A referencing a call from B sends nothing and exposes no data from B in the failure", async () => {
     const a = await ligacao("relatorio org A");
     const b = await ligacao("relatorio org B");
     await cadastra(a.org, [{ name: "crm", events: ["call.report"] }]);
@@ -259,7 +261,7 @@ describe("deliver_webhook: o relatório de cada ligação", () => {
     await withSystem(app, (q) => q.exec("update calls set summary = $2, outcome = 'booked' where id = $1", [b.callId, RESUMO_DA_B]));
 
     const net = fakeFetch();
-    // Tarefa forjada: a organização é a A, a ligação é da B.
+    // A fabricated task names organization A and a call that belongs to B.
     const erro = await deliverWebhook.run(comTentativa(a.org, b.callId, "crm", 1), depsFor(app, { fetch: net.fetch, lookup: fakeLookup() })).then(
       () => null,
       (cause: unknown) => cause as Error,
@@ -267,12 +269,12 @@ describe("deliver_webhook: o relatório de cada ligação", () => {
     expect(erro).toBeInstanceOf(Error);
     expect(net.requests).toEqual([]);
     for (const proibido of [RESUMO_DA_B, b.agentId, "booked", "caller_hangup"]) expect(erro?.message).not.toContain(proibido);
-    // Nem na linha do tempo da B, nem em lugar nenhum da A, fica rastro desta entrega.
+    // The attempted delivery leaves no record in B's timeline or anywhere in A.
     expect((await eventsOf(app, b.callId)).filter((event) => event.kind.startsWith("webhook_"))).toEqual([]);
     expect((await eventsOf(app, a.callId)).filter((event) => event.kind.startsWith("webhook_"))).toEqual([]);
   });
 
-  it("recusa a tarefa sem chamada, com evento desconhecido ou no formato antigo", async () => {
+  it("rejects a task with no call, an unknown event, or the old format", async () => {
     const { org, callId } = await ligacao("relatorio payload");
     await cadastra(org, [{ name: "crm", events: ["call.report"] }]);
     const deps = depsFor(app, { fetch: fakeFetch().fetch, lookup: fakeLookup() });

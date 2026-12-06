@@ -4,16 +4,16 @@ import { WEBHOOK_MAX_TIMEOUT_SECONDS, WEBHOOK_MIN_TIMEOUT_SECONDS } from "../con
 import { readSetting } from "../settings";
 
 /**
- * Os servidores MCP que o operador cadastrou, por organização. Fica em `settings`, como
- * `webhooks.allowed`, mas fora do mapa genérico de configuração: só as rotas próprias o gravam, e
- * o PUT genérico responde 404 para esta chave.
+ * MCP servers registered by the operator, scoped to the organization. Stored in `settings` like
+ * `webhooks.allowed`, but outside the generic settings map. Only dedicated routes write it, and a
+ * generic PUT returns 404 for this key.
  */
 export const MCP_SERVERS_KEY = "mcp.servers";
 
-/** O cabeçalho que leva o segredo, quando o servidor não diz outro. */
+/** Header that carries the secret when the server does not specify another one. */
 export const MCP_DEFAULT_HEADER = "Authorization";
 
-/** Cabeçalhos que o cliente monta e que o segredo não pode tomar. */
+/** Headers reserved by the client that the secret cannot override. */
 const RESERVED_HEADER = /^(host|content-.*|mcp-.*)$/i;
 
 const storedTool = z.object({
@@ -43,7 +43,7 @@ const storedServer = z
     fetchedAt: z.iso.datetime({ offset: true }),
     tools: z.array(storedTool),
   })
-  // Ferramenta fora do subconjunto nunca fica marcada, nem gravada por fora da tela.
+  // A tool outside the supported subset cannot be enabled, including by writes outside the panel.
   .refine((server) => server.tools.every((tool) => tool.supported || !tool.allowed));
 
 const storedServers = z.array(storedServer).refine((servers) => new Set(servers.map((server) => server.slug)).size === servers.length);
@@ -51,11 +51,14 @@ const storedServers = z.array(storedServer).refine((servers) => new Set(servers.
 export type McpToolSnapshot = z.infer<typeof storedTool>;
 
 export interface RegisteredMcpServer extends Omit<z.infer<typeof storedServer>, "secret"> {
-  /** Já decifrado: o valor do cabeçalho `headerName`. */
+  /** Decrypted value of the `headerName` header. */
   secret?: string;
 }
 
-/** Os servidores MCP cadastrados na organização da transação. Lista gravada fora da forma é erro alto. */
+/**
+ * MCP servers registered in the transaction's organization. A malformed stored list raises an
+ * error.
+ */
 export async function loadMcpServers(q: OrgQuery, secretKey: Buffer): Promise<RegisteredMcpServer[]> {
   const value = await readSetting(q, MCP_SERVERS_KEY);
   if (value === null) return [];

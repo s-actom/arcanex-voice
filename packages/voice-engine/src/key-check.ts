@@ -14,7 +14,7 @@ export interface KeyCheckRequest {
   model: string;
   /** O corpo de um 200 que prova o acesso ao modelo. Fora dele, `unexpected_response`. */
   accepted: ZodType;
-  /** O que o provedor diz de próprio em respostas de erro; `undefined` cai na regra geral do status. */
+  /** Provider-specific HTTP error mapping. `undefined` falls back to general status rules. */
   classify?: (status: number, body: unknown) => KeyCheckResult | undefined;
 }
 
@@ -28,8 +28,8 @@ export function byStatus(status: number): KeyCheckResult {
 }
 
 /**
- * Um `GET` com prazo, traduzido para o vocabulário fechado. Nada aqui registra a chave nem o
- * corpo do provedor: o resultado é só o código.
+ * Timed `GET` mapped to the closed vocabulary. Return only the result code and never log the key or
+ * provider body.
  */
 export async function checkKeyOverHttp(request: KeyCheckRequest, options: KeyCheckOptions): Promise<KeyCheck> {
   const controller = new AbortController();
@@ -44,11 +44,12 @@ export async function checkKeyOverHttp(request: KeyCheckRequest, options: KeyChe
       try {
         body = JSON.parse(text);
       } catch {
-        // Corpo que não é JSON (página de erro de um proxy, por exemplo): fica sem corpo.
+        // A non-JSON response such as a proxy error page leaves the body empty.
         body = undefined;
       }
     } catch {
-      // Prazo, DNS, conexão recusada: para quem testa é o mesmo "o provedor não respondeu".
+      // A timeout, DNS failure, or refused connection all mean the provider did not respond for
+      // this check.
       return done("unreachable");
     }
     if (response.ok) return done(request.accepted.safeParse(body).success ? "accepted" : "unexpected_response");

@@ -1,9 +1,10 @@
 import { withOrg, type Db, type OrgQuery } from "@deskvoice/core";
 
 /**
- * `OrgQuery` que confirma cada consulta na própria transação. É o `q` que o `ToolContext` precisa:
- * uma ferramenta dura a ligação (`request_approval` espera minutos), e com uma transação só para
- * a chamada inteira o painel não veria a aprovação, nem a fila a tarefa, antes de ela terminar.
+ * `OrgQuery` commits each query in its own transaction. `ToolContext` needs this `q` because a tool
+ * can run for the duration of a call (`request_approval` can wait minutes). With one transaction
+ * for the whole call, the panel could not see the approval and the queue could not see its task
+ * until the call ended.
  */
 export function autoCommitOrgQuery(db: Db, organizationId: string): OrgQuery {
   return {

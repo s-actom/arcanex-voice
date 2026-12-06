@@ -7,9 +7,9 @@ import { monthCost, organizationLimits, setOrganizationLimits, spendCapReached }
 import type { OrgQuery } from "./types";
 import { withOrg, withSystem } from "./with-org";
 
-// Seção 3.4 do desenho do R8, fatia 7c: o teto de gasto do mês por organização.
+// R8 design section 3.4, slice 7c: monthly spending cap per organization.
 const { app, owner } = openTestDbs();
-// 15/03, meio-dia em São Paulo: o mês corrente da organização é março.
+// At noon on March 15 in São Paulo, the organization’s current month is March.
 const NOW = new Date("2026-03-15T15:00:00.000Z");
 
 let actor: string;
@@ -21,7 +21,7 @@ afterAll(async () => {
   await owner.close();
 });
 
-/** Uma organização com uma chamada, para pendurar as linhas do extrato. */
+/** An organization with a call to attach usage rows to. */
 async function organization(timezone?: string): Promise<{ id: string; callId: string }> {
   const id = await createOrganization(app, `spend-cap-${randomUUID()}`);
   if (timezone) await withSystem(app, (q) => q.exec("insert into outbound_policy (organization_id, timezone) values ($1, $2)", [id, timezone]));
@@ -63,7 +63,7 @@ function watched(q: OrgQuery): { q: OrgQuery; sql: string[] } {
 }
 
 describe("spendCapReached", () => {
-  it("T1: sem linha de limites, ou com o teto nulo, não soma nada e não recusa", async () => {
+  it("T1: skips summing and allows the call when there is no limits row or the cap is null", async () => {
     const org = await organization();
     await spend(org, 10_000_000_000, NOW);
     await withOrg(app, org.id, async (q) => {
@@ -71,7 +71,7 @@ describe("spendCapReached", () => {
       expect(await spendCapReached(spy.q, NOW)).toEqual({ reached: false });
       expect(spy.sql).toHaveLength(1);
     });
-    // Com linha, mas com o teto nulo (outra coluna preenchida).
+    // A limits row exists, but its cap is null and another column is set.
     await setOrganizationLimits(app, org.id, { maxAgents: 3 }, actor, NOW);
     await withOrg(app, org.id, async (q) => {
       const spy = watched(q);
@@ -80,57 +80,57 @@ describe("spendCapReached", () => {
     });
   });
 
-  it("T2: recusa com a soma exatamente no teto (convertido, nunca arredondando a soma) e passa com 1 microcentavo a menos", async () => {
+  it("T2: rejects at the exact converted cap without rounding the sum, and accepts one microcent below it", async () => {
     const org = await organization();
     await cap(org, 500);
-    // 499 999 999 + 1: em `cost_cents` cada linha arredondada daria 500 + 0, e a soma de microcentavos é 500 000 000.
+    // 499,999,999 + 1 microcents totals 500,000,000. Rounded per-row cost_cents would be 500 + 0.
     await spend(org, 499_999_999, NOW);
     expect(await check(org)).toEqual({ reached: false });
     await spend(org, 1, NOW);
     expect(await check(org)).toEqual({ reached: true, capCents: 500, spentMicrocents: 500_000_000 });
   });
 
-  it("T2: a soma pelo `cost_cents` arredondado não serve: 3 linhas de 0,4 centavo somam 1,2 centavo, e não 0", async () => {
+  it("T2: rounded `cost_cents` is too coarse, since 3 rows at 0.4 cents add up to 1.2 cents instead of 0", async () => {
     const org = await organization();
     await cap(org, 1);
     for (let i = 0; i < 3; i += 1) await spend(org, 400_000, NOW);
     expect(await check(org)).toEqual({ reached: true, capCents: 1, spentMicrocents: 1_200_000 });
   });
 
-  it("teto 0 recusa toda chamada, mesmo sem gasto nenhum", async () => {
+  it("a cap of 0 blocks all calls even when there has been no spending", async () => {
     const org = await organization();
     await cap(org, 0);
     expect(await check(org)).toEqual({ reached: true, capCents: 0, spentMicrocents: 0 });
   });
 
-  it("T3: o gasto às 23h30 do último dia do mês anterior, no fuso da organização (já o mês seguinte em UTC), não conta", async () => {
+  it("T3: excludes spend at 23:30 on the last day of the previous month in the organization's time zone, even when UTC is already in the next month", async () => {
     const org = await organization("America/Sao_Paulo");
     await cap(org, 100);
-    // 28/02 23h30 em São Paulo = 01/03 02h30 em UTC.
+    // February 28 at 23:30 in São Paulo is March 1 at 02:30 UTC.
     await spend(org, 100_000_000, new Date("2026-03-01T02:30:00.000Z"));
     expect(await check(org)).toEqual({ reached: false });
-    // 01/03 00h30 em São Paulo conta.
+    // March 1 at 00:30 in São Paulo counts toward March.
     await spend(org, 100_000_000, new Date("2026-03-01T03:30:00.000Z"));
     expect(await check(org)).toEqual({ reached: true, capCents: 100, spentMicrocents: 100_000_000 });
   });
 
-  it("T3: o fuso é o da organização: em Tóquio, o mesmo instante já é março", async () => {
+  it("T3: uses the organization's time zone, so the same instant in Tokyo already falls in March", async () => {
     const org = await organization("Asia/Tokyo");
     await cap(org, 100);
-    // 28/02 15h30 em UTC = 01/03 00h30 em Tóquio.
+    // February 28 at 15:30 UTC is March 1 at 00:30 in Tokyo.
     await spend(org, 100_000_000, new Date("2026-02-28T15:30:00.000Z"));
     expect(await check(org)).toEqual({ reached: true, capCents: 100, spentMicrocents: 100_000_000 });
   });
 
-  it("T3: na virada do mês, o `now` também é lido no fuso da organização: 01/04 01h em UTC ainda é 31/03 em São Paulo, e o gasto de março conta", async () => {
-    // Sonda P5 do Verificador 2 (DESA-213): cai com os dias do mês em UTC dentro de `monthCost`.
+  it("T3: interprets `now` in the organization's time zone at month rollover, so 01:00 UTC on 1 April is still 31 March in São Paulo and March spend counts", async () => {
+    // Verifier 2 probe P5 (DESA-213) fails if `monthCost` defines the month’s days in UTC.
     const org = await organization("America/Sao_Paulo");
     await cap(org, 5);
     await spend(org, 5_000_000, new Date("2026-03-20T12:00:00.000Z"));
     expect(await withOrg(app, org.id, (q) => spendCapReached(q, new Date("2026-04-01T01:00:00.000Z")))).toEqual({ reached: true, capCents: 5, spentMicrocents: 5_000_000 });
   });
 
-  it("com os limites já lidos pela porta, não relê `organization_limits`: sem teto, nenhuma consulta", async () => {
+  it("reuses the limits already read by the gate and skips `organization_limits` and all other queries when there is no cap", async () => {
     const org = await organization();
     await spend(org, 10_000_000_000, NOW);
     await setOrganizationLimits(app, org.id, { maxAgents: 3 }, actor, NOW);
@@ -140,7 +140,7 @@ describe("spendCapReached", () => {
       expect(await spendCapReached(spy.q, NOW, limits)).toEqual({ reached: false });
       expect(spy.sql).toEqual([]);
     });
-    // Com teto, os limites passados valem: só a soma do mês é lida, nunca os limites de novo.
+    // When a cap is supplied, use the provided limits and read only the monthly sum.
     await cap(org, 1);
     await withOrg(app, org.id, async (q) => {
       const limits = await organizationLimits(q);
@@ -151,7 +151,7 @@ describe("spendCapReached", () => {
     });
   });
 
-  it("T4: o gasto da organização B não conta no teto da A", async () => {
+  it("T4: organization B's spending does not count toward organization A's cap", async () => {
     const a = await organization();
     const b = await organization();
     await cap(a, 100);
@@ -161,7 +161,7 @@ describe("spendCapReached", () => {
     expect(await check(a)).toEqual({ reached: false });
   });
 
-  it("T6: a soma do teto é a da tela de Custos do mês, com custo estimado e com linha não medida na massa", async () => {
+  it("T6: matches the monthly Costs view total for data that includes estimated costs and an unmeasured row", async () => {
     const org = await organization();
     await spend(org, 123_456_789, NOW, { estimated: true });
     await spend(org, 0, NOW, { measured: false });
@@ -180,8 +180,8 @@ describe("spendCapReached", () => {
   });
 });
 
-describe("setOrganizationLimits com o teto do mês", () => {
-  it("grava o teto, registra o antes e o depois na auditoria, tira com null e recusa o que não é inteiro de 0 para cima", async () => {
+describe("setOrganizationLimits with a monthly cap", () => {
+  it("saves the cap, audits the old and new values, removes it with null, and rejects values other than integers of 0 or greater", async () => {
     const org = await organization();
     expect(await cap(org, 5000)).toEqual({ ok: true, limits: { monthlySpendCapCents: 5000, maxTrunks: null, maxAgents: null, outboundAllowed: true } });
     await cap(org, 5000);
@@ -196,7 +196,7 @@ describe("setOrganizationLimits com o teto do mês", () => {
     }
   });
 
-  it("a organização lê o teto e não o escreve", async () => {
+  it("the organization can read the cap but cannot write it", async () => {
     const org = await organization();
     await cap(org, 100);
     await expect(withOrg(app, org.id, (q) => q.exec("update organization_limits set monthly_spend_cap_cents = null where organization_id = $1", [org.id]))).rejects.toThrow(/permission denied/);

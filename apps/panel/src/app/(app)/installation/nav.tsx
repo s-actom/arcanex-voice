@@ -16,7 +16,7 @@ const SECTIONS = [
   { href: "/installation/update", key: "update" },
 ] as const;
 
-/** O cabeçalho e as seções da área. A atualização mora só aqui (central de configuração, parte 8). */
+/** The installation area header and sections. Updates live here (settings hub, part 8). */
 export function InstallationNav() {
   const t = useDict(ptBR, en, es);
   const pathname = usePathname();

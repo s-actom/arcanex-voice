@@ -1,34 +1,35 @@
 /**
- * Cérebro OpenAI: os modelos de texto que a chave alcança, um pedido com saída em JSON e a conversa
- * em streaming, com ferramentas (`chat`, R5 fatia 2).
+ * OpenAI brain: lists text models available to the key, requests JSON output, and streams
+ * conversations with tools (`chat`, R5 slice 2).
  *
- * Documentação oficial consultada em 2026-11-16:
- *   - https://developers.openai.com/api/reference/resources/models/methods/list  (`GET /v1/models`,
- *     `Authorization: Bearer`; devolve `object: "list"` e `data[]` com `id`, `created`, `object: "model"`,
- *     `owned_by` e `shutdown_date` opcional. Sem paginação e sem campo de modalidade: o filtro de texto
- *     é por exclusão de famílias pelo nome, como o desenho pede)
- *   - https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create
- *     (`POST /v1/chat/completions`, `response_format: { type: "json_schema", json_schema: { name, strict, schema } }`,
- *     `choices[].message.content` que pode ser nulo, `usage.prompt_tokens`, `usage.completion_tokens` e
- *     `usage.prompt_tokens_details.cached_tokens`, opcional)
- *   - https://developers.openai.com/api/docs/guides/error-codes  (401 chave inválida ou revogada, 403 país não
- *     atendido, 429 que é limite de pedidos OU falta de crédito pelo `error.code`, 5xx do lado deles;
- *     a mesma leitura do motor `openai-realtime.ts`, conferida lá em 2026-11-12)
- *   - https://developers.openai.com/api/reference/resources/chat/subresources/completions/streaming-events
- *     (conferida em 2026-11-17, para `chat`: `delta.tool_calls[]` com `index`, `id`, `type` e
- *     `function.name`/`function.arguments` opcionais; `usage` nulo em todo pedaço menos o último)
- *   - a mesma página de `POST /v1/chat/completions` acima, conferida em 2026-11-17: `stream_options.include_usage`
- *     existe ("If set, an additional chunk will be streamed before the `data: [DONE]` message. The `usage`
- *     field on this chunk shows the token usage statistics for the entire request, and the `choices` field
- *     will always be an empty array"). Sem ele, o streaming não declara consumo: por isso `chat` o manda.
- *   - https://developers.openai.com/api/docs/pricing  (preços, aba "Standard", tabela de tokens de texto)
+ * Official documentation consulted on 2026-11-16:
+ * - https://developers.openai.com/api/reference/resources/models/methods/list: `GET /v1/models` with
+ *   `Authorization: Bearer`. Returns `object: "list"` and `data[]` with `id`, `created`,
+ *   `object: "model"`, `owned_by`, and optional `shutdown_date`. It has no pagination or modality
+ *   field, so the text filter excludes families by name as specified in the design.
+ * - https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create:
+ *   `POST /v1/chat/completions` with `response_format: { type: "json_schema", json_schema: { name, strict, schema } }`.
+ *   `choices[].message.content` can be null. Usage includes `usage.prompt_tokens`,
+ *   `usage.completion_tokens`, and optional `usage.prompt_tokens_details.cached_tokens`.
+ * - https://developers.openai.com/api/docs/guides/error-codes: 401 invalid or revoked key,
+ *   403 unsupported country, 429 rate limit or no credit based on `error.code`, and 5xx provider
+ *   errors. Shares the `openai-realtime.ts` mapping checked there on 2026-11-12.
+ * - https://developers.openai.com/api/reference/resources/chat/subresources/completions/streaming-events
+ *   (2026-11-17 for `chat`): `delta.tool_calls[]` with `index`, `id`, `type`, and optional
+ *   `function.name` and `function.arguments`. `usage` is null until the last chunk.
+ * - The `POST /v1/chat/completions` reference, consulted again on 2026-11-17, documents
+ *   `stream_options.include_usage`: "If set, an additional chunk will be streamed before the
+ *   `data: [DONE]` message. The `usage` field on this chunk shows the token usage statistics for
+ *   the entire request, and the `choices` field will always be an empty array". `chat` sends it
+ *   because the stream otherwise omits usage.
+ * - https://developers.openai.com/api/docs/pricing: "Standard" tab, text token prices.
  *
- * Endereços e cabeçalhos iguais aos do desenho (seção 3.2).
+ * Addresses and headers match the design (section 3.2).
  *
- * Não confirmado contra o servidor real (nenhuma chamada com chave foi feita):
- *   - que a lista de uma chave restrita a um projeto traga só os modelos que ela alcança;
- *   - que todo modelo que sobra do filtro aceite `/chat/completions` com `json_schema` (modelos de
- *     completar texto antigos, como `davinci-002`, não aceitam, e o filtro do desenho não os tira).
+ * The initial review made no authenticated live requests. It did not confirm whether a project key
+ * lists only models it can reach or whether every listed model after filtering supports
+ * `/chat/completions` with `json_schema`. Older text completion models such as `davinci-002` do not,
+ * but the design's filter does not exclude them.
  */
 import { z } from "zod";
 import type { Brain, BrainFailure, BrainModel, BrainPrice } from "../brain";
@@ -39,9 +40,9 @@ const PRICING_SOURCE = "https://developers.openai.com/api/docs/pricing";
 const PRICING_CHECKED_ON = "2026-11-16";
 
 /**
- * Famílias que não conversam por texto (desenho da R4, seção 3.1). A API não declara modalidade, então
- * o filtro é pelo nome: um modelo novo de texto aparece sozinho, e uma família nova que não é de texto
- * aparece até alguém pôr o nome dela aqui.
+ * Model families that do not support text conversation (R4 design, section 3.1). The API publishes
+ * no modalities, so filter by model name. New text models appear automatically, and a new non-text
+ * family will appear until someone adds its name here.
  */
 const NOT_TEXT = ["embedding", "whisper", "tts", "dall-e", "moderation", "-realtime", "-transcribe", "-audio", "image"];
 
@@ -59,14 +60,13 @@ const price = (input: number, cachedInput: number | undefined, output: number): 
 });
 
 /**
- * Preço por modelo, em centavos por milhão de tokens (entrada, entrada em cache, saída), lido em
- * 2026-11-16 na aba "Standard" da página de preços. É dado de preço, não a lista de modelos: nunca faz
- * um modelo aparecer nem sumir. Modelo que a API lista e esta tabela não tem aparece sem preço.
- *
- * Ficaram de fora, de propósito, as linhas que este cérebro não sabe cobrar inteiras: as que têm preço
- * de escrita em cache (`gpt-6-*`, `gpt-6.1-*`, `gpt-5.6-*`; o consumo de `/chat/completions` não separa
- * a escrita) e as que mudam de preço acima de 272 mil tokens de contexto (`gpt-5.5`, `gpt-5.4` e os
- * `-pro` deles). Sem preço de cache publicado (os `-pro`), o cache cobra como entrada cheia.
+ * Prices by model in cents per million tokens for input, cached input, and output. Read from the
+ * "Standard" tab on 2026-11-16. This table does not determine which models appear. API-listed
+ * models not in the table appear without a price. Intentionally omit pricing the brain cannot fully
+ * calculate: cache-write rates (`gpt-6-*`, `gpt-6.1-*`, and `gpt-5.6-*`, since `/chat/completions`
+ * usage does not break out writes) and prices that change beyond 272,000 context tokens (`gpt-5.5`,
+ * `gpt-5.4`, and their `-pro` variants). If no cache rate is published (the `-pro` models), charge
+ * cached input at the regular rate.
  */
 const PRICES = new Map<string, BrainPrice>([
   ["gpt-5.4-mini", price(75, 7.5, 450)],
@@ -86,7 +86,7 @@ const PRICES = new Map<string, BrainPrice>([
   ["o3", price(200, 50, 800)],
 ]);
 
-/** O preço do modelo pela tabela, só com o id exato: um id datado (`gpt-4o-2024-08-06`) não herda o do apelido. */
+/** Price by exact model ID. A dated ID such as `gpt-4o-2024-08-06` does not inherit the alias price. */
 export const priceOf = (id: string): BrainPrice | undefined => PRICES.get(id);
 
 const modelItem = z.object({ id: z.string().min(1), object: z.literal("model") });
@@ -100,8 +100,8 @@ const readModel = (item: unknown): BrainModel | null => {
   return { id, label: id, ...(known ? { price: known } : {}) };
 };
 
-// 429 nem sempre é "espere": estes códigos (e o tipo `insufficient_quota`) dizem que falta crédito ou
-// que um teto de gasto foi atingido, e repetir não resolve.
+// A 429 can indicate exhausted credit or a spend cap rather than a temporary rate limit. These
+// codes and `insufficient_quota` identify cases where retrying does not help.
 const BILLING_CODES = new Set([
   "credit_balance_exhausted",
   "organization_spend_limit_exceeded",
@@ -111,7 +111,7 @@ const BILLING_CODES = new Set([
 ]);
 const providerError = z.object({ error: z.object({ code: z.string().nullish(), type: z.string().nullish() }) });
 
-/** O código do erro, lido do corpo; o texto (`error.message`) nunca é lido. */
+/** Error code from the body. Never read `error.message`. */
 export const failureOf = (status: number, body: unknown): BrainFailure => {
   const error = providerError.safeParse(body).data?.error;
   if (status === 429 && (BILLING_CODES.has(error?.code ?? "") || BILLING_CODES.has(error?.type ?? ""))) return "no_credit";

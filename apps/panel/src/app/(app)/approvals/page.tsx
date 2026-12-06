@@ -61,7 +61,7 @@ export default function ApprovalsPage() {
           <h2 className="text-[1.07rem] font-bold">{t.historyTitle}</h2>
           <div className="overflow-hidden rounded-md border border-line bg-surface">
             {history.map((approval) => {
-              // Pendente com prazo vencido: a rotina ainda não marcou, mas para quem lê já expirou.
+              // The task has passed its deadline even if the routine has not marked it yet.
               const status = approval.status === "pending" ? "expired" : approval.status;
               return (
                 <Link key={approval.id} href={`/calls/${approval.callId}`} className="grid gap-x-4 gap-y-1 border-b border-line px-5 py-3 transition-colors duration-[120ms] last:border-b-0 hover:bg-sunken md:grid-cols-[minmax(0,1fr)_auto_auto] md:items-center">

@@ -52,7 +52,7 @@ const CHECK_TONE: Record<CheckResult, "ok" | "warn" | "fail"> = {
   unexpected_response: "warn",
 };
 
-/** Os erros desta tela que têm frase própria; o resto vai pela frase comum. */
+/** Use dedicated dictionary messages for this screen's errors and the shared message for the rest. */
 const OWN_ERRORS = { provider_confirmation_required: "confirmRequired", decision_model_key_missing: "keyNeeded", decision_model_in_use: "removeInUse" } as const;
 
 function useAction(t: SpeechFilterDictionary) {
@@ -73,7 +73,7 @@ function useAction(t: SpeechFilterDictionary) {
   return { ...state, run, fail: (error: string) => setState({ busy: false, error }) };
 }
 
-/** A chave de um modelo: só se existe (nunca o valor), o último teste, e trocar ou remover. */
+/** Show whether a model key exists and its last test, with controls to replace or remove it. Exclude the key value. */
 function KeyCard({ model, t, onChanged }: { model: ModelView; t: SpeechFilterDictionary; onChanged(): void }) {
   const locale = useLocale();
   const canConfigure = useCanConfigure();
@@ -99,7 +99,7 @@ function KeyCard({ model, t, onChanged }: { model: ModelView; t: SpeechFilterDic
                 setPostponed(answer.check === null);
               })
               .then((ok) => {
-                // O campo nunca volta preenchido: depois de salvar, fica vazio.
+                // Leave the field blank after saving instead of filling the stored key back in.
                 if (ok) setKey("");
                 onChanged();
               });
@@ -160,7 +160,8 @@ export default function SpeechFilterSettings() {
   const view = filter.data;
   const model = view.models.find((each) => each.id === chosen);
   const leaves = model !== undefined && model.processingLocation.kind !== "this-server";
-  // Ligar de novo, ou trocar de modelo, pede a confirmação outra vez; salvar o mesmo, já confirmado, não.
+  // Re-enabling or changing the model requires fresh confirmation. Resaving the same confirmed model does
+  // not.
   const alreadyConfirmed = model !== undefined && view.model === model.id && view.confirmation?.provider === model.provider;
   const keyed = view.models.filter((each) => !each.keyless);
 

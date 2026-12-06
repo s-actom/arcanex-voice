@@ -1,5 +1,5 @@
-// O executor do teste do agente (item 7, fatia 7a, seção 5.4 de
-// docs/specs/2026-11-21-testes-do-agente.md), contra o banco, com o motor simulado em modo texto.
+// Agent test runner (item 7, slice 7a, section 5.4 of docs/specs/2026-11-21-testes-do-agente.md) against the
+// database with the simulated engine in text mode.
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -70,8 +70,8 @@ async function run(deps: AgentTestDeps, organizationId: string, testId: string) 
   return { ...started, outcome: await started.done };
 }
 
-describe("teste do agente no motor simulado", { timeout: 120_000 }, () => {
-  it("o teste da Lia passa, grava a rodada `passed` com o retrato, e nada sai: nem ligação, nem pendência, nem aviso", async () => {
+describe("agent tests with the simulated engine", { timeout: 120_000 }, () => {
+  it("Lia's test records a `passed` run and snapshot without placing a call, creating a follow-up, or notifying anyone", async () => {
     const lia = await liaAgent("agent-test-pass");
     const { deps, clock } = await harness();
     const { runId, configHash, outcome } = await run(deps, lia.organizationId, lia.testId);
@@ -81,9 +81,9 @@ describe("teste do agente no motor simulado", { timeout: 120_000 }, () => {
       { passed: true, failures: [] },
       { passed: true, failures: [] },
     ]);
-    // A abertura (a saudação) não entra no primeiro turno; a fala de cada turno é a do roteiro.
+    // The greeting does not count as part of the first turn. Each turn uses its scripted utterance.
     expect(outcome.turns[0]?.says).toBe("Of course, Marina. I’ll ask reception to confirm a new time with you. Reception has the request and will call you to confirm.");
-    // O modelo recebeu o `result` escrito no teste, e não o de uma ferramenta.
+    // The model received the `result` from the test script without running the tool.
     expect(outcome.turns.map((turn) => turn.tools.map((tool) => [tool.name, tool.result]))).toEqual([
       [["create_task", { ok: true, message: "A follow-up task was opened for reception." }]],
       [["end_call", { ok: true, message: "The call will end." }]],
@@ -98,9 +98,9 @@ describe("teste do agente no motor simulado", { timeout: 120_000 }, () => {
     }
   });
 
-  // O teste do agente não passa pelo `runTool`: a fala e os argumentos do modelo vão direto ao `jsonb`
-  // da rodada, que não aceita o `U+0000` nem o surrogate sozinho.
-  it("U+0000 na fala e surrogate sozinho no argumento: a rodada termina e é gravada com o texto limpo", async () => {
+  // Agent tests bypass `runTool`. Model utterances and arguments go directly into the run's `jsonb`, which
+  // rejects `U+0000` and lone surrogates.
+  it("strips U+0000 from speech and a lone surrogate from the argument before storing the finished run", async () => {
     const steps = liaTestScript().map((step) => {
       if ("say" in step && step.say.startsWith("Thanks")) return { say: "Thanks\u0000 for calling, Marina. Have a good day." };
       if ("toolCall" in step && step.toolCall.name === "create_task") return { toolCall: { name: "create_task", args: { ...(step.toolCall.args as object), details: "Prefers Friday\uD83D morning." } } };
@@ -118,7 +118,7 @@ describe("teste do agente no motor simulado", { timeout: 120_000 }, () => {
     expect(turns[0]?.tools[0]?.args.details).toBe("Prefers Friday\uFFFD morning.");
   });
 
-  it("trocar a ferramenta no roteiro reprova com tool_missing e tool_unexpected, com o esperado e o que veio", async () => {
+  it("changing the scripted tool fails with tool_missing and tool_unexpected and reports expected and actual values", async () => {
     const steps = liaTestScript().map((step) => ("toolCall" in step && step.toolCall.name === "create_task" ? { toolCall: { name: "notify_human", args: { message: "Marina quer remarcar para sexta.", urgency: "normal" } } } : step));
     const lia = await liaAgent("agent-test-swap-tool", steps);
     const { deps } = await harness();
@@ -129,13 +129,13 @@ describe("teste do agente no motor simulado", { timeout: 120_000 }, () => {
       { reason: "tool_missing", detail: { expected: { tool: "create_task", args: { title: { contains: "marina" }, details: { contains: "friday" } } }, got: ["notify_human"] } },
       { reason: "tool_unexpected", detail: { expected: ["create_task"], got: { tool: "notify_human", args: { message: "Marina quer remarcar para sexta.", urgency: "normal" } } } },
     ]);
-    // A ferramenta sem resposta escrita recebe a recusa do teste.
+    // A tool without a scripted response gets the test refusal.
     expect(outcome.turns[0]?.tools[0]?.result).toEqual(NO_WRITTEN_RESULT);
     expect(outcome.turns[1]?.verdict.passed).toBe(true);
     expect((await runsOf(lia.organizationId, lia.testId))[0]).toMatchObject({ status: "failed", error_code: null });
   });
 
-  it("trocar um argumento no roteiro reprova com args_mismatch, com o esperado e o que veio", async () => {
+  it("changing a scripted argument fails with args_mismatch and reports expected and actual values", async () => {
     const details = "Ela tem limpeza de pele marcada para quinta às 14h e quer outro horário na quinta.";
     const steps = liaTestScript().map((step) => ("toolCall" in step && step.toolCall.name === "create_task" ? { toolCall: { name: "create_task", args: { ...(step.toolCall.args as object), details } } } : step));
     const lia = await liaAgent("agent-test-swap-arg", steps);
@@ -154,7 +154,7 @@ describe("teste do agente no motor simulado", { timeout: 120_000 }, () => {
     ]);
   });
 
-  it("nenhum webhook sai: a ferramenta call_webhook pedida no teste não chega ao servidor falso, e a mesma ferramenta, rodada, chega", async () => {
+  it("keeps call_webhook in the test from reaching the stub server, while the actual tool call reaches it", async () => {
     const net = fakeFetch(() => new Response('{"ok":true}'));
     const webhook = createCallWebhook({ fetch: net.fetch, lookup: fakeLookup(), secretKey: () => secretKey });
     const tools = new Map([...(await loadTools())].map(([name, tool]) => [name, name === "call_webhook" ? webhook : tool]));
@@ -179,14 +179,14 @@ describe("teste do agente no motor simulado", { timeout: 120_000 }, () => {
     expect(net.requests).toEqual([]);
     expect(await countAll("follow_ups", organizationId)).toBe(0);
 
-    // O controle: o mesmo objeto de ferramenta, rodado por `runTool`, chega ao servidor falso.
+    // For the control, the same tool object reaches the mock server when run through `runTool`.
     const ctx = await createFixture(app, "agent-test-webhook-control");
     await putSetting(app, ctx.organizationId, "webhooks.allowed", [{ name: "abrir_chamado", url: "https://desk.example.com/tickets" }]);
     expect((await runTool(webhook, { name: "abrir_chamado" }, ctx)).ok).toBe(true);
     expect(net.requests).toHaveLength(1);
   });
 
-  it("a organização B não lê nem roda o teste da A, e a recusa não cria rodada", async () => {
+  it("organization B cannot read or run A's test and the refusal creates no run", async () => {
     const lia = await liaAgent("agent-test-org-a");
     const other = await createOrganization(app, "agent-test-org-b");
     const { deps } = await harness();
@@ -199,7 +199,7 @@ describe("teste do agente no motor simulado", { timeout: 120_000 }, () => {
     expect(await countAll("agent_test_runs", lia.organizationId)).toBe(1);
   });
 
-  it("guarda as 20 rodadas mais novas: a 21ª apaga a mais velha; apagar o teste leva as rodadas", async () => {
+  it("keeps the newest 20 runs, removes the oldest on the 21st, and cascades test deletion to its runs", async () => {
     const lia = await liaAgent("agent-test-retention");
     const { deps, clock } = await harness();
     const old = await withOrg(app, lia.organizationId, async (q) => {
@@ -224,7 +224,7 @@ describe("teste do agente no motor simulado", { timeout: 120_000 }, () => {
     expect(await countAll("agent_test_runs", lia.organizationId)).toBe(0);
   });
 
-  it("mais de 8 ferramentas num turno param a rodada com error/tool_loop", async () => {
+  it("stops the run with error/tool_loop when a turn makes more than 8 tool calls", async () => {
     const organizationId = await createOrganization(app, "agent-test-loop");
     const agentId = await createAgent(app, organizationId, {
       tools: ["create_task"],
@@ -238,9 +238,9 @@ describe("teste do agente no motor simulado", { timeout: 120_000 }, () => {
     expect((await runsOf(organizationId, testId))[0]).toMatchObject({ status: "error", error_code: "tool_loop" });
   });
 
-  it("o turno que passa de 30 s sem resposta para a rodada com error/turn_timeout", async () => {
+  it("stops the run with error/turn_timeout after 30 s without a response for the turn", async () => {
     const simulated = createSimulatedEngine();
-    // Um motor que aceita a sessão em texto e nunca responde.
+    // An engine that accepts a text session and never replies.
     const mute: VoiceEngine = {
       ...simulated,
       id: "mute",
@@ -269,7 +269,7 @@ describe("teste do agente no motor simulado", { timeout: 120_000 }, () => {
     expect((await runsOf(organizationId, testId))[0]).toMatchObject({ status: "error", error_code: "turn_timeout" });
   });
 
-  it("o motor que cai no meio para a rodada com error/engine_failed", async () => {
+  it("stops the run with error/engine_failed when the engine fails mid-run", async () => {
     const organizationId = await createOrganization(app, "agent-test-engine-failed");
     const agentId = await createAgent(app, organizationId, { instructions: script([{ expectUserAudio: 1 }, { fail: "o provedor caiu" }]) });
     const testId = await createTest(app, organizationId, agentId, [{ user: "Oi" }, { user: "Alô?" }]);
@@ -277,7 +277,7 @@ describe("teste do agente no motor simulado", { timeout: 120_000 }, () => {
     expect((await run(deps, organizationId, testId)).outcome).toMatchObject({ status: "error", errorCode: "engine_failed" });
   });
 
-  it("motor sem modo texto não roda teste, e a recusa não cria rodada", async () => {
+  it("an engine without text mode cannot run the test and the refusal creates no run", async () => {
     const organizationId = await createOrganization(app, "agent-test-no-text");
     const { textMode: _textMode, ...audioOnly } = { ...createSimulatedEngine(), id: "audio-only" };
     const agentId = await createAgent(app, organizationId, { engine: "audio-only" });
@@ -288,8 +288,8 @@ describe("teste do agente no motor simulado", { timeout: 120_000 }, () => {
   });
 });
 
-describe("rodadas órfãs na partida do processo", { timeout: 120_000 }, () => {
-  it("a rodada `running` vira error/process_restarted, a `passed` fica intacta, e rodar de novo não muda nada", async () => {
+describe("orphaned test runs at process startup", { timeout: 120_000 }, () => {
+  it("changes `running` to error/process_restarted, keeps `passed` intact, and changes nothing on replay", async () => {
     const clock = fakeClock();
     const first = await liaAgent("agent-test-orphan-a");
     const second = await liaAgent("agent-test-orphan-b");
@@ -319,9 +319,9 @@ describe("rodadas órfãs na partida do processo", { timeout: 120_000 }, () => {
     expect((await runsOf(first.organizationId, first.testId)).find((row) => row.id === runningA?.id)?.finished_at).not.toEqual(clock.now());
   });
 
-  // A fiação na partida, e não a função (coberta acima): sem a chamada em `startVoiceServer`,
-  // a rodada órfã continua `running` depois de o processo subir.
-  it("subir o processo de voz fecha a rodada `running` que o processo anterior deixou", async () => {
+  // Test startup wiring separately from the function above. Without the call in `startVoiceServer`, the
+  // orphaned run remains `running` after the process starts.
+  it("startup closes a `running` test left by the previous voice process", async () => {
     const org = await liaAgent("agent-test-orphan-startup");
     const clock = fakeClock();
     const orphan = await withOrg(app, org.organizationId, (q) =>

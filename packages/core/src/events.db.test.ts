@@ -110,31 +110,32 @@ describe("recordOrgEvent", () => {
     }
     expect(await recorded()).toEqual([{ actor_user_id: author, payload: { phone: "+5531999998888", calls: 1, events: 2, doNotCall: false } }]);
 
-    // A ação da chave estrangeira roda como dona da tabela: apagar a pessoa limpa o autor e mantém o registro.
+    // The foreign key action runs as the table owner. Deleting the user clears the author field and retains
+    // the record.
     expect(await withOrg(app, audited, (q) => q.exec("delete from users where id = $1", [author]))).toBe(1);
     expect(await recorded()).toEqual([{ actor_user_id: null, payload: { phone: "+5531999998888", calls: 1, events: 2, doNotCall: false } }]);
   });
 });
 
-describe("o texto que o banco não guarda", () => {
+describe("text that the database cannot store", () => {
   // O `U+0000` e o surrogate sozinho fazem o jsonb recusar o evento inteiro. Os outros textos passam como vieram.
   const dirty = { "a\u0000k": "x\u0000y", n: ["\ud800", "\udc00"], c: "\u0001", e: "😀", acento: "manhã", lit: "\\u0000" };
   const stored = { ak: "xy", n: ["\ufffd", "\ufffd"], c: "\u0001", e: "😀", acento: "manhã", lit: "\\u0000" };
 
-  it("recordEvent grava o evento sem o U+0000 e com o surrogate sozinho trocado, e o resto intacto", async () => {
+  it("recordEvent removes U+0000 and replaces lone surrogates while preserving the rest of the event", async () => {
     const call = await createCall(app, org, at);
     await withOrg(app, org, (q) => recordEvent(q, call, "tool_called", { name: "eco", args: dirty }, at));
     expect((await eventsOf(call)).map((row) => row.payload)).toEqual([{ name: "eco", args: stored }]);
   });
 
-  it("recordOrgEvent faz o mesmo", async () => {
+  it("recordOrgEvent behaves the same way", async () => {
     const audited = await createOrganization(app, "events storable");
     await withOrg(app, audited, (q) => recordOrgEvent(q, "transcript_retention_changed", dirty, at));
     const rows = (await owner.pool.query("select payload from organization_events where organization_id = $1", [audited])).rows;
     expect(rows).toEqual([{ payload: stored }]);
   });
 
-  it("storableJson não mexe no que já é guardável, e devolve como veio o valor com ciclo", () => {
+  it("storableJson leaves storable values intact and returns cyclic values as given", () => {
     const clean = { a: [1, true, null, "texto"], b: { c: "😀 manhã \u0001" } };
     expect(storableJson(clean)).toEqual(clean);
     expect(storableJson({ at })).toEqual({ at: at.toISOString() });
@@ -229,7 +230,7 @@ describe("purgeTranscripts and the call analysis", () => {
     expect(purgedCallAnalysisSchema.safeParse(purged?.analysis).success).toBe(true);
     const stored = JSON.stringify(purged?.analysis);
     for (const text of texts) expect(stored).not.toContain(text);
-    // A nota é a soma dos status que ficaram, não é fala de ninguém.
+    // The note totals the remaining status counts and contains no spoken text.
     expect(purged?.analysis_score).toBe(7);
 
     expect(await analysisOf(keptCall)).toEqual({ analysis, analysis_score: 7 });
@@ -244,7 +245,7 @@ describe("purgeTranscripts and the call analysis", () => {
 
     await withOrg(app, org, (q) => purgeTranscripts(q, at));
     const first = await analysisOf(call);
-    // Uma expurgada com um campo a mais mostra se o segundo passo a reescreveria.
+    // A purged row with an extra field reveals whether the second pass rewrites it.
     await owner.pool.query("update calls set analysis = analysis || '{\"marker\": 1}'::jsonb where id = $1", [call]);
     await withOrg(app, org, (q) => purgeTranscripts(q, at));
 

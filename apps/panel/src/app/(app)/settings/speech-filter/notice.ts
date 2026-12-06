@@ -3,8 +3,8 @@ import { fill, type Locale } from "../../../../i18n/locales";
 import type { SpeechFilterDictionary } from "../../../../i18n/en/speech-filter";
 
 /**
- * A página de retenção lida pelo projeto, por fornecedor: o endereço, a data que ela traz e o dia da
- * leitura. A da TypeSafe foi lida em 16/11/2026 (desenho R12, ajuste de 17/11 da fatia 7).
+ * The retention page reviewed for each provider, with the URL, stated date, and review date. The TypeSafe
+ * page was reviewed on 16/11/2026 (design R12, adjustment 17/11 to slice 7).
  */
 export const RETENTION_SOURCES: Record<string, { url: string; updated: string; read: string }> = {
   typesafe: { url: "https://typesafe.ai/legal/privacy-policy", updated: "2025-11-19", read: "2026-11-16" },
@@ -16,9 +16,9 @@ export interface NoticeModel {
 }
 
 export interface Notice {
-  /** As frases do aviso, na ordem. */
+  /** Notice messages in display order. */
   lines: string[];
-  /** De onde elas vêm: a página, com a data, uma vez por endereço. */
+  /** Sources by URL, with the page date and one entry per address. */
   sources: Array<{ url: string; text: string }>;
 }
 
@@ -27,8 +27,9 @@ const day = (iso: string, locale: Locale): string => new Intl.DateTimeFormat(loc
 export const providerName = (t: SpeechFilterDictionary, provider: string): string => t.providers[provider] ?? provider;
 
 /**
- * O aviso de para onde vai o texto, só com o que a fonte do fornecedor diz: a retenção lida (ou que
- * ela não foi lida) e o lugar. País só com fonte; sem ela, o aviso diz que o fornecedor não declara.
+ * The text destination notice is limited to the provider source. State the reviewed retention terms or say
+ * if they were not reviewed, and include the location. Name a country only with a source. Otherwise say the
+ * provider has not disclosed it.
  */
 export function noticeOf(t: SpeechFilterDictionary, model: NoticeModel, locale: Locale): Notice {
   const location = model.processingLocation;

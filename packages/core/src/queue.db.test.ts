@@ -6,9 +6,8 @@ import { withOrg } from "./with-org";
 const { app, owner } = openTestDbs();
 let org: string;
 
-// A fila é uma só para o banco inteiro. Estes testes vivem em 2001: nenhuma tarefa de outro
-// arquivo (todas com `run_at` no presente) é elegível nesse "agora", e as sobras de execuções
-// anteriores deste arquivo são apagadas antes de cada teste.
+// All database files share one queue. This file uses 2001 so present-day `run_at` values from other tests
+// are ineligible. Remove its old entries before each run.
 const t0 = new Date("2001-01-01T00:00:00Z");
 const plus = (ms: number): Date => new Date(t0.getTime() + ms);
 
@@ -60,8 +59,8 @@ describe("queue", () => {
   it("defaults run_at to the moment of enqueueing", async () => {
     const id = await withOrg(app, org, (q) => enqueueTask(q, { kind: "now", payload: {} }));
     const row = await taskRow(id);
-    // O padrão vem do relógio do BANCO (o insert usa `now()`), então a conferência é contra ele:
-    // comparar com o relógio desta máquina amarraria o teste ao dia em que o CI roda.
+    // The insert uses the database clock via `now()`. Compare against that clock so tests do not depend on
+    // the CI host’s date.
     const { rows } = await owner.pool.query<{ now: Date }>("select now() as now");
     expect(Math.abs((row?.run_at as Date).getTime() - (rows[0]?.now.getTime() ?? 0))).toBeLessThan(60_000);
     await owner.pool.query("delete from tasks where id = $1", [id]);
@@ -116,7 +115,7 @@ describe("queue", () => {
 
     await stop();
     await enqueue("after stop", t0);
-    // Uma segunda escuta recebe o aviso da tarefa nova; a que parou, não.
+    // A second listener receives the new-task notification. The stopped listener does not.
     let later = 0;
     const stopLater = await listenTasks(app, () => {
       later += 1;
@@ -145,12 +144,12 @@ describe("queue", () => {
   });
 
   it("health counts the processes listening to the queue, and stops counting the one that left", async () => {
-    // Em série com os outros arquivos, e cada um fecha as próprias escutas: a conta parte de zero.
+    // Database files run serially and each closes its listeners, so the count starts at zero.
     expect((await queueHealth(app, t0)).listeners).toBe(0);
     const stop = await listenTasks(app, () => undefined);
     expect((await queueHealth(app, t0)).listeners).toBe(1);
     await stop();
-    // A conexão é destruída ao parar; o Postgres tira a sessão da lista em instantes.
+    // Stopping destroys the connection. Postgres removes its session from the list shortly afterward.
     const deadline = performance.now() + 5000;
     while ((await queueHealth(app, t0)).listeners !== 0 && performance.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 20));
     expect((await queueHealth(app, t0)).listeners).toBe(0);
@@ -172,8 +171,8 @@ describe("queue", () => {
   });
 
   it("does not claim the task of a suspended organization, and leaves it queued; the other organization's task runs", async () => {
-    // Seção 3.3 do desenho do R8: a fila não roda para a organização suspensa. A tarefa não é
-    // cancelada aqui (quem cancela é a transação da suspensão, na fatia 4b): fica na fila, intacta.
+    // R8 design section 3.3: suspended organizations cannot claim queued tasks. Leave the task intact here.
+    // The suspension transaction in slice 4b handles cancellation.
     const suspended = await createOrganization(app, "queue-suspended");
     await owner.pool.query("update organizations set suspended_at = $2, suspended_reason = 'teste da fatia 4a' where id = $1", [suspended, t0]);
     const parked = await withOrg(app, suspended, (q) => enqueueTask(q, { kind: "follow_up_call", payload: {}, runAt: plus(-60_000) }));
@@ -182,10 +181,10 @@ describe("queue", () => {
     expect((await claimTask(app, t0))?.id).toBe(runs);
     expect(await claimTask(app, t0)).toBeNull();
     expect(await taskRow(parked)).toMatchObject({ status: "queued", attempts: 0, last_error: null, run_at: plus(-60_000) });
-    // A que espera de propósito não acusa a fila de travada na Saúde.
+    // A deliberately delayed task does not make the Health view report a stuck queue.
     expect((await queueHealth(app, t0)).oldestDueAt).toBeNull();
 
-    // Sem a marca, a mesma tarefa volta a ser elegível, sem nada a refazer.
+    // Remove the suspension marker and the same task becomes eligible without recreating it.
     await owner.pool.query("update organizations set suspended_at = null, suspended_reason = null where id = $1", [suspended]);
     expect((await queueHealth(app, t0)).oldestDueAt).toEqual(plus(-60_000));
     expect(await claimTask(app, t0)).toMatchObject({ id: parked, organizationId: suspended });
@@ -201,8 +200,8 @@ describe("queue", () => {
     const hour = 3_600_000;
     await put(mine, "queued", plus(-5 * 60_000)); // em atraso
     await put(mine, "queued", plus(-1)); // em atraso
-    await put(mine, "queued", plus(60_000)); // ainda não venceu
-    await put(mine, "failed", plus(-23 * hour)); // nas últimas 24 horas
+    await put(mine, "queued", plus(60_000)); // still not due
+    await put(mine, "failed", plus(-23 * hour)); // Within the last 24 hours.
     await put(mine, "failed", plus(-25 * hour)); // antes
     await put(mine, "done", plus(-hour));
     await put(theirs, "queued", plus(-hour));

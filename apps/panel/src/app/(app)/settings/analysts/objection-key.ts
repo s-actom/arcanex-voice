@@ -3,9 +3,9 @@ import { ANALYST_NO_OBJECTION } from "@deskvoice/core/analysts";
 const KEY_MAX = 30;
 
 /**
- * A chave de uma objeção nova, tirada do rótulo: sem acento, minúscula, com `_` no lugar do resto, até
- * 30 caracteres, diferente de `none` e das chaves já usadas na lista (desenho R6, seção 3.1). A chave é
- * o que os eventos guardam; por isso ela nasce uma vez e não muda quando o rótulo é editado.
+ * Create an objection key from its label in lowercase without accents, replacing other characters with `_`.
+ * Limit it to 30 characters and distinguish it from `none` and existing keys (design R6, section 3.1).
+ * Events store the key, so generate it once and keep it through label edits.
  */
 export function objectionKeyFor(label: string, taken: readonly string[]): string {
   const base =

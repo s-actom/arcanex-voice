@@ -1,7 +1,7 @@
 import { ORGANIZATION_SUSPENDED, organizationLimits, organizationSuspended, OUTBOUND_NOT_ALLOWED, SPEND_CAP_REACHED, spendCapReached, toE164, type Clock, type OrgQuery } from "@deskvoice/core";
 
 export type OutboundRefusalCode = "organization_suspended" | "outbound_not_allowed" | "spend_cap_reached" | "outbound_disabled" | "outside_window" | "do_not_call" | "daily_cap_reached" | "attempts_exhausted";
-/** A linha de saída: o id dela e o número que ela usa agora (`trunks.caller_id_e164`). */
+/** Outbound line ID and its current caller ID (`trunks.caller_id_e164`). */
 export type OutboundLine = { id: string; e164: string | null };
 export type OutboundDecision = { allowed: true } | { allowed: false; code: OutboundRefusalCode; message: string };
 
@@ -21,7 +21,7 @@ const minutesOf = (time: string): number => {
   return Number(hours) * 60 + Number(minutes);
 };
 
-/** Minutos desde a meia-noite no fuso da política. Nunca o fuso da máquina. */
+/** Minutes since midnight in the policy time zone rather than the system time zone. */
 function localMinutes(at: Date, timeZone: string): number {
   const parts = new Intl.DateTimeFormat("en-US", { timeZone, hourCycle: "h23", hour: "2-digit", minute: "2-digit" }).formatToParts(at);
   const part = (type: string): number => Number(parts.find((candidate) => candidate.type === type)?.value ?? 0);
@@ -68,13 +68,14 @@ export async function checkOutboundAllowed(q: OrgQuery, toE164Input: string, clo
   const minute = localMinutes(now, policy.timezone);
   const start = minutesOf(policy.window_start);
   const end = minutesOf(policy.window_end);
-  // Janela que atravessa a meia-noite (22:00 às 06:00) vale nas duas pontas.
+  // A window spanning midnight, such as 22:00 to 06:00, is active on both sides.
   const inWindow = start <= end ? minute >= start && minute < end : minute >= start || minute < end;
   if (!inWindow) {
     return refuse("outside_window", `Outbound calls are allowed from ${policy.window_start.slice(0, 5)} to ${policy.window_end.slice(0, 5)} (${policy.timezone}).`);
   }
 
-  // O dia começa à meia-noite do fuso da política; a conta é do banco, que conhece horário de verão.
+  // Each day starts at midnight in the policy time zone. The database handles daylight saving
+  // changes.
   const today = await q.one<{ count: number }>(
     `select count(*)::int as count from calls
       where organization_id = $1 and direction = 'outbound' and status <> 'refused'

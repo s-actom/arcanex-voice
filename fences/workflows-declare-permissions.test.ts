@@ -1,6 +1,7 @@
 // dono: @s-actom
-// motivo: workflow sem `permissions` herda o padrão do repositório, que pode ser escrita em tudo;
-//   um passo comprometido (ou um PR malicioso) passa a poder publicar imagem e empurrar código.
+// motivo: Without explicit `permissions`, a workflow inherits repository defaults, which
+//   may grant broad write access. A compromised step or malicious PR could acquire the ability
+//   to publish images and push code.
 // revisar em: 2027-05-10
 import { describe, it, expect } from "vitest";
 import { REPO_ROOT, asRecord, expectClean, fixture, loadWorkflows } from "./_lib";
@@ -9,16 +10,16 @@ function check(root: string): string[] {
   const violations: string[] = [];
   for (const { file, doc } of loadWorkflows(root)) {
     if (!("permissions" in doc)) {
-      violations.push(`${file}: sem \`permissions\` no topo`);
+      violations.push(`${file}: missing top-level \`permissions\``);
       continue;
     }
     if (typeof doc.permissions === "string") {
-      violations.push(`${file}: \`permissions: ${doc.permissions}\` no topo; declare escopo por escopo`);
+      violations.push(`${file}: \`permissions: ${doc.permissions}\` at the top level. Declare each scope separately.`);
       continue;
     }
     for (const [scope, level] of Object.entries(asRecord(doc.permissions))) {
       if (scope !== "contents" || level !== "read") {
-        violations.push(`${file}: \`${scope}: ${String(level)}\` no topo; o topo só aceita \`contents: read\` ou \`{}\``);
+        violations.push(`${file}: \`${scope}: ${String(level)}\` at the top level. Use \`contents: read\` or \`{}\` there.`);
       }
     }
   }
@@ -26,18 +27,18 @@ function check(root: string): string[] {
 }
 
 describe("workflows-declare-permissions", () => {
-  it("todo workflow declara permissões mínimas no topo", () => {
+  it("declares minimal top-level permissions in every workflow", () => {
     expectClean(
       check(REPO_ROOT),
-      "Ponha `permissions:\\n  contents: read` (ou `permissions: {}`) no topo do workflow e declare a escrita só no job que precisa dela (`jobs.<job>.permissions`).",
+      "Set `permissions:\\n  contents: read` or `permissions: {}` at the workflow level. Grant write permissions only in the job that needs them (`jobs.<job>.permissions`).",
     );
   });
 
-  it("reprova workflow sem permissions, com escrita no topo e com write-all", () => {
+  it("rejects workflows with missing permissions, top-level write access, or write-all", () => {
     expect(check(fixture("workflows-declare-permissions"))).toEqual([
-      ".github/workflows/missing.yml: sem `permissions` no topo",
-      ".github/workflows/write-all.yml: `permissions: write-all` no topo; declare escopo por escopo",
-      ".github/workflows/write-on-top.yml: `packages: write` no topo; o topo só aceita `contents: read` ou `{}`",
+      ".github/workflows/missing.yml: missing top-level `permissions`",
+      ".github/workflows/write-all.yml: `permissions: write-all` at the top level. Declare each scope separately.",
+      ".github/workflows/write-on-top.yml: `packages: write` at the top level. Use `contents: read` or `{}` there.",
     ]);
   });
 });

@@ -1,9 +1,8 @@
-// O custo estimado na tela e as marcas na lista de Chamadas (DESA-82, desenho na DESA-81). A linha
-// do extrato com `cost_estimated = true` (fatia 7a) tem um valor que entra no total e no teto, e
-// cada soma de `/costs` (o total, cada dia, cada agente e cada motor), o detalhe da chamada e cada
-// linha da lista de Chamadas dizem quantas linhas assim têm (`estimatedCount`). A lista também diz
-// quantas não têm custo medido (`unmeasuredCount`), para a ligação lida só por um modelo sem preço
-// não aparecer como R$ 0,00.
+// Estimated cost in the panel and markers on Calls (DESA-82, design in DESA-81). A `cost_estimated = true`
+// ledger entry (slice 7a) contributes to the total and cap. Each subtotal in `/costs` (overall, daily,
+// agents, engines), call detail, and Calls rows includes an estimated-entry count (`estimatedCount`). Calls
+// also shows the unmeasured count (`unmeasuredCount`) so a call analyzed only by an unpriced model does not
+// appear to cost R$ 0,00.
 import { afterAll, describe, expect, it } from "vitest";
 import { NOW, call, createOrganization, createUser, insert, startPanel } from "../../../../test/kit";
 import { POST as createAgent } from "./agents/route";
@@ -29,7 +28,7 @@ async function team(label: string) {
       "insert into calls (organization_id, agent_id, direction, channel, status, started_at, answered_at, ended_at, engine, cost_cents) values ($1, $2, 'inbound', 'phone', 'completed', $3, $3, $4, 'simulated', 0) returning id",
       [organizationId, agentId, at(0), at(60)],
     );
-  // `lineAgent` é o agente da linha depois de uma passagem; sem ele, a linha é do agente da ligação.
+  // `lineAgent` identifies the ledger entry's agent after a handoff. Without it, use the call's agent.
   const line = (callId: string, engine: string, microcents: number, cost: "measured" | "unmeasured" | "estimated", lineAgent: string | null = null): Promise<string> =>
     insert(
       panel.app,
@@ -56,7 +55,7 @@ interface Costs {
 type ListedCall = Counts & { id: string };
 
 describe("custo estimado na tela", () => {
-  it("sem linha estimada, toda soma conta zero: quem atualiza não vê diferença", async () => {
+  it("Without estimated lines, each total reports zero such lines and upgrades show no difference", async () => {
     const { cookie, agentId, newCall, line } = await team("custo sem estimativa");
     const callId = await newCall();
     await line(callId, "simulated", 12 * CENT, "measured");
@@ -69,14 +68,14 @@ describe("custo estimado na tela", () => {
     expect((await call(getCall, { cookie, params: { id: callId } })).data).toMatchObject({ estimatedCount: 0 });
   });
 
-  it("a linha estimada conta no total, no dia, no agente, no motor e na chamada, e o valor dela entra na soma", async () => {
+  it("The estimated line counts toward the overall, daily, agent, engine, and call totals, and its cost enters the sum", async () => {
     const { cookie, agentId, newCall, line } = await team("custo estimado");
     const callId = await newCall();
     await line(callId, "simulated", 12 * CENT, "measured");
     await line(callId, "brain:openai", 30 * CENT, "estimated");
 
     const read = (await call(costs, { cookie })).data as Costs;
-    // A estimativa entra no valor, ao contrário do não medido.
+    // Include estimates in the total without adding unmeasured usage.
     expect(read.totalCents).toBe(42);
     expect(read.estimatedCount).toBe(1);
     expect(read.unmeasuredCount).toBe(0);
@@ -90,7 +89,7 @@ describe("custo estimado na tela", () => {
     expect(detail.costByAgent).toEqual([expect.objectContaining({ agentId, costCents: 42, estimatedCount: 1, unmeasuredCount: 0 })]);
   });
 
-  it("estimada e não medida na mesma soma: as duas contagens, cada uma a sua", async () => {
+  it("When a total contains estimated and unmeasured lines, each has its own count", async () => {
     const { cookie, newCall, line } = await team("custo estimado e nao medido");
     const callId = await newCall();
     await line(callId, "brain:openai", 30 * CENT, "estimated");
@@ -101,7 +100,7 @@ describe("custo estimado na tela", () => {
     expect((await call(getCall, { cookie, params: { id: callId } })).data).toMatchObject({ estimatedCount: 1, unmeasuredCount: 1 });
   });
 
-  it("na ligação com passagem, o agente de destino só com linha não medida diz isso no detalhe, e não aparece como R$ 0,00 medido", async () => {
+  it("With a handoff, the destination agent's sole unmeasured entry is marked in call details and does not appear as a measured R$ 0,00", async () => {
     const { cookie, agentId, newCall, line } = await team("passagem nao medida");
     const destino = ((await call(createAgent, { method: "POST", cookie, body: { name: "Agente destino", engine: "simulated" } })).data as { id: string }).id;
     const callId = await newCall();
@@ -116,8 +115,8 @@ describe("custo estimado na tela", () => {
   });
 });
 
-describe("marcas na lista de Chamadas", () => {
-  it("cada ligação da lista diz quantas linhas do extrato dela não têm custo medido e quantas são estimadas", async () => {
+describe("markers in the Calls list", () => {
+  it("Each listed call reports counts of unmeasured and estimated entries from its ledger", async () => {
     const { cookie, newCall, line } = await team("lista de chamadas");
     const soNaoMedida = await newCall();
     await line(soNaoMedida, "brain:openai", 0, "unmeasured");
@@ -132,11 +131,11 @@ describe("marcas na lista de Chamadas", () => {
     expect(byId.get(soNaoMedida)).toMatchObject({ costCents: 0, unmeasuredCount: 1, estimatedCount: 0 });
     expect(byId.get(estimada)).toMatchObject({ unmeasuredCount: 0, estimatedCount: 1 });
     expect(byId.get(medida)).toMatchObject({ unmeasuredCount: 0, estimatedCount: 0 });
-    // Sem linha nenhuma no extrato, as contagens são zero, e não nulas.
+    // With no ledger entries, the counts are zero.
     expect(byId.get(semExtrato)).toMatchObject({ unmeasuredCount: 0, estimatedCount: 0 });
   });
 
-  it("a linha do extrato de outra organização não conta na lista", async () => {
+  it("A ledger entry from another organization is excluded from the list", async () => {
     const a = await team("lista org a");
     const b = await team("lista org b");
     const daA = await a.newCall();

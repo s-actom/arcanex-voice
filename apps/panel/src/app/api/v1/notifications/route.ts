@@ -1,7 +1,7 @@
 import { handle } from "../../../../server/context";
 
-// O aviso de uma pendência tem corpo fixo; o título vem da própria pendência, pelo id. Pendência
-// apagada pelo prazo leva o aviso junto (cascata), então nunca há aviso apontando para o nada.
+// A follow-up notification has a fixed body and looks up the title by follow-up ID. Retention deletion
+// cascades to the notification so it cannot point to a missing follow-up.
 export const GET = handle({}, ({ q }) =>
   q.many(
     `select n.id, n.call_id as "callId", n.body, n.created_at as "createdAt", n.read_at as "readAt", n.subject,

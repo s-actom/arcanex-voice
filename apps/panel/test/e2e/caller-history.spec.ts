@@ -4,7 +4,7 @@ import common from "../../src/i18n/en/common";
 import timeline from "../../src/i18n/en/timeline";
 import { signIn, unique } from "./session";
 
-// Um número só deste teste, para não encontrar as ligações de outro.
+// Use a test-specific number so other tests' calls do not appear in the history.
 const phone = (): string => `(31) 9${String(randomInt(0, 100_000_000)).padStart(8, "0")}`;
 
 test("shows the previous simulated call for the same number in the caller history", async ({ page }) => {
@@ -20,13 +20,13 @@ test("shows the previous simulated call for the same number in the caller histor
     return ((await response.json()) as { data: { callId: string } }).data.callId;
   };
   const first = await simulate();
-  // A primeira não mostra ligação anterior nenhuma: ela é a primeira deste número.
+  // The first call displays no call history for this number.
   await page.goto(`/calls/${first}`);
   const block = page.getByRole("region", { name: timeline.callerHistory.title });
   await expect(block).toBeVisible();
   await expect(block.getByRole("heading", { name: new RegExp(`^${timeline.callerHistory.calls.split(" (")[0]}`) })).toHaveCount(0);
 
-  // O roteiro da simulada abre uma pendência para quem ligou: espera ela existir na primeira.
+  // The simulation script opens a follow-up for the caller. Wait for it on the first call.
   let pending = "";
   await expect
     .poll(async () => {
@@ -41,16 +41,16 @@ test("shows the previous simulated call for the same number in the caller histor
   await page.goto(`/calls/${second}`);
   await expect(block.getByRole("heading", { name: timeline.callerHistory.calls.replace("{count}", "1") })).toBeVisible();
   await expect(block.locator(`a[href="/calls/${first}"]`).filter({ hasNotText: timeline.callerHistory.origin })).toBeVisible();
-  // A primeira é simulada: aparece marcada, para ninguém ler um teste como a pessoa ligando.
-  // O `has` é procurado dentro do item: o link parte da página, e não do bloco.
+  // The first call is marked as simulated so readers know it was a test. Find `has` within the item. The
+  // link leaves the page rather than the section.
   const firstLink = page.locator(`a[href="/calls/${first}"]`, { hasNotText: timeline.callerHistory.origin });
   const firstItem = block.getByRole("listitem").filter({ has: firstLink });
   await expect(firstItem.getByText(common.channel.simulated, { exact: true })).toBeVisible();
-  // A pendência aberta da primeira ligação aparece no bloco da segunda, com o link para a de origem.
+  // The first call's open follow-up appears on the second call and links to its source.
   const origin = page.locator(`a[href="/calls/${first}"]`, { hasText: timeline.callerHistory.origin });
   await expect(block.getByRole("listitem").filter({ hasText: pending }).filter({ has: origin })).toBeVisible();
 
-  // Chamada simulada sem número não mostra o bloco.
+  // A simulated call without a number has no caller history section.
   const anonymous = await page.request.post("/api/v1/calls/simulate", { data: { agentId } });
   const anonymousId = ((await anonymous.json()) as { data: { callId: string } }).data.callId;
   await page.goto(`/calls/${anonymousId}`);

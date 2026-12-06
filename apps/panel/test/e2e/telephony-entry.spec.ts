@@ -7,9 +7,9 @@ import line from "../../src/i18n/en/line";
 import { signIn, unique } from "./session";
 
 /**
- * O endereço desta máquina que a central vê como origem: o primeiro IPv4 de uma interface de rede
- * que não é a de laço nem uma ponte do Docker. Pela porta publicada, o pacote entra no Asterisk com
- * este endereço de origem (medida M3). `DESKVOICE_E2E_SIP_HOST` troca, para rodar de outra máquina.
+ * This machine's source address as seen by the switch: the first IPv4 address on a network interface that is
+ * neither loopback nor a Docker bridge. The published port delivers the packet to Asterisk with this source
+ * address (measurement M3). Override through `DESKVOICE_E2E_SIP_HOST` to run from another machine.
  */
 function sipHost(): string {
   const given = process.env.DESKVOICE_E2E_SIP_HOST;
@@ -23,9 +23,8 @@ function sipHost(): string {
 }
 
 /**
- * O endereço desta máquina na rede do Docker da central (o gateway da rede do contêiner do
- * Asterisk): um segundo endereço de origem, diferente do de `sipHost`, que a central alcança.
- * `DESKVOICE_E2E_BRIDGE_HOST` troca.
+ * This machine's address on the switch's Docker network (the Asterisk container's gateway) supplies another
+ * reachable source address, different from `sipHost`. Override it with `DESKVOICE_E2E_BRIDGE_HOST`.
  */
 function bridgeAddress(): string {
   const given = process.env.DESKVOICE_E2E_BRIDGE_HOST;
@@ -45,9 +44,9 @@ function measured(label: string, answer: ProbeAnswer): void {
 }
 
 /**
- * O que o Asterisk registrou sobre os pedidos da sonda (o motivo da recusa: "No matching endpoint
- * found" ou "Not match Endpoint ACL"), achado pelo Call-ID. Só quando esta máquina alcança o Docker
- * da instalação (no runner, sim); fora disso, a medida fica só com o código de resposta.
+ * Find Asterisk's probe request log by Call-ID, including refusal reasons "No matching endpoint found" or
+ * "Not match Endpoint ACL". This is available only when the machine can reach the installation's Docker
+ * daemon, as on the runner. Otherwise measure only the response code.
  */
 function asteriskSaid(answers: ProbeAnswer[]): void {
   try {
@@ -67,8 +66,8 @@ function asteriskSaid(answers: ProbeAnswer[]): void {
 }
 
 /**
- * As extensões do `[from-trunk]` que casam com `exten`, na ordem da central (`dialplan show`). `null`
- * quando esta máquina não alcança o Docker da instalação: no CI, alcança, e a medida é obrigatória.
+ * `[from-trunk]` extensions matching `exten` in switch order (`dialplan show`). Return `null` if this
+ * machine cannot reach the installation's Docker daemon. CI has access and must measure them.
  */
 function fromTrunkMatches(exten: string): string[] | null {
   try {
@@ -83,13 +82,13 @@ function fromTrunkMatches(exten: string): string[] | null {
   }
 }
 
-/** Um celular de Belo Horizonte que nenhum outro teste usa: quem liga, ou o número de uma linha. */
+/** A Belo Horizonte mobile number unique to this test, used for the caller or trunk number. */
 const mobile = (): string => `+55319${Array.from({ length: 8 }, () => randomInt(10)).join("")}`;
 
 type CallRow = { id: string; agentId: string | null; direction: string; from: string | null; to: string | null; status: string; endReason: string | null };
 type NoticeRow = { callId: string | null; body: string };
 
-/** Repete a sonda (uma por segundo, até 20) até o código esperado; devolve a última resposta vista. */
+/** Repeat the probe once per second up to 20 times until the expected code. Return the last observed response. */
 async function until(probe: SipProbe, host: string, user: string, accept: (answer: ProbeAnswer) => boolean, attempts = 20): Promise<ProbeAnswer> {
   let answer = await probe.options(host, { user });
   for (let attempt = 1; attempt < attempts && !accept(answer); attempt++) {
@@ -99,13 +98,13 @@ async function until(probe: SipProbe, host: string, user: string, accept: (answe
   return answer;
 }
 
-/** O campo pelo começo do rótulo: o nome acessível também leva a dica, e "Provedor" aparece em outros rótulos. */
+/** Find the field by the beginning of its accessible name. The name includes the hint and "Provedor" also appears in other labels. */
 const label = (text: string): RegExp => new RegExp(`^${text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`);
 const section = (page: Page, name: string) => page.locator("section").filter({ has: page.getByRole("heading", { level: 2, name, exact: true }) });
 
-// R14, fatia 2: a central só aceita a ligação de uma linha que vem dos endereços dela. Contra o
-// Asterisk de verdade da instalação do runner, pela porta 5060/udp publicada. O runner não é a
-// internet: a origem é o próprio runner, entrando pela porta publicada.
+// R14, slice 2. The switch accepts a trunk call only from its addresses. Use the runner installation's real
+// Asterisk through the published 5060/udp port. The source is the runner itself connecting through that
+// port.
 test("rejects calls without a line, accepts the registered line address, and rejects others", async ({ page }) => {
   test.setTimeout(240_000);
   const host = sipHost();
@@ -116,18 +115,18 @@ test("rejects calls without a line, accepts the registered line address, and rej
   let switchId: string | null = null;
   await signIn(page);
   try {
-    // Sem linha no endereço da sonda: a central recusa (M1, origem que não casa com linha).
+    // With no trunk for the probe address, the switch refuses the call (M1, source does not match a trunk).
     const stranger = `sonda-${unique()}`;
     const noLine = await probe.options(host, { user: stranger });
     measured("M1 sem linha", noLine);
     expect(noLine.answered, "the telephony server did not answer the probe at all").toBe(true);
     expect(noLine.status).not.toBe(200);
-    // M3: a central vê como origem o endereço de quem mandou, e não o da ponte do Docker.
+    // M3: the switch sees the sender's source address instead of the Docker bridge address.
     test.info().annotations.push({ type: "M3", description: `sonda saiu de ${probe.local.address}:${probe.local.port}; a central viu ${noLine.received}:${noLine.rport}` });
     expect(noLine.received).toBe(probe.local.address);
 
-    // Uma linha por IP no endereço da sonda, cadastrada pela tela. O contato aponta para a porta da
-    // sonda, que responde à qualificação da central (M2).
+    // Create a IP trunk through the panel at the probe address. Point the contact at the probe port, which
+    // responds to the switch's qualify request (M2).
     await page.goto("/line");
     const form = section(page, line.newLine);
     await form.getByRole("textbox", { name: `${line.name} ${line.nameHint}`, exact: true }).fill(name);
@@ -142,7 +141,8 @@ test("rejects calls without a line, accepts the registered line address, and rej
     trunkId = listed.data.find((entry) => entry.name === name)?.id ?? null;
     expect(trunkId).not.toBeNull();
 
-    // A origem liberada passa: a central responde 200, reconhecendo pelo endereço e pelo nome da linha.
+    // The allowlisted source passes. The switch acknowledges with 200 using the source address and trunk
+    // name for identification.
     const allowed = await until(probe, host, stranger, (answer) => answer.status === 200);
     measured("M1 linha no endereço da sonda", allowed);
     expect(allowed.status).toBe(200);
@@ -150,8 +150,8 @@ test("rejects calls without a line, accepts the registered line address, and rej
     measured("M1 linha no endereço da sonda, apresentando-se como a linha", asLine);
     expect(asLine.status).toBe(200);
 
-    // M2: a qualificação que a central manda ao endereço liberado tem resposta, e a linha fica
-    // "Funcionando". A resposta à central não é barrada pelo filtro.
+    // M2 confirms that the allowlisted address answers the switch's qualify request and the line becomes
+    // "Funcionando". The filter allows responses to the switch.
     await expect(async () => {
       await panel.getByRole("button", { name: line.test }).click();
       await expect(panel.getByText(line.status.ok, { exact: true })).toBeVisible({ timeout: 5_000 });
@@ -160,8 +160,8 @@ test("rejects calls without a line, accepts the registered line address, and rej
     test.info().annotations.push({ type: "M2", description: `linha Funcionando; ${qualify.length} OPTIONS da central recebidos, de ${[...new Set(qualify.map((request) => request.from.address))].join(", ")}` });
     process.stdout.write(`[sonda] M2: linha Funcionando; OPTIONS da central vindos de ${qualify.map((request) => `${request.from.address}:${request.from.port}`).join(", ")}\n`);
 
-    // A linha passa para outro endereço: a mesma origem agora é recusada, também quando se
-    // apresenta com o nome da linha (M1: o nome no From não reconhece a linha).
+    // Move the trunk to another address. The same source is now refused even if it supplies the trunk name
+    // (M1, meaning the From name alone does not identify a trunk).
     const elsewhere = "198.51.100.77";
     await panel.getByLabel(label(line.host)).fill(elsewhere);
     await panel.getByRole("button", { name: line.saveLine }).click();
@@ -175,9 +175,9 @@ test("rejects calls without a line, accepts the registered line address, and rej
     expect(refused.status).not.toBe(200);
     const seen = [noLine, allowed, asLine, refusedAsLine, refused];
 
-    // Uma linha por registro com um nome que nunca resolve fica sem filtro (contrato 8), e a tela diz
-    // isso. Sem filtro, ainda assim ninguém entra por ela só se apresentando com o nome da linha no
-    // From: a central reconhece a linha por registro pelo `line`, e não pelo nome.
+    // A registration trunk with a hostname that never resolves has no filter (contract 8), which the panel
+    // shows. Even without a filter, the From name cannot identify the trunk. The switch uses the
+    // registration `line` instead.
     const created = await page.request.post("/api/v1/trunks", {
       data: { name: `${name} registro`, host: "sip.invalid", username: "sonda", password: `sonda-${unique()}${unique()}`, authMode: "register" },
     });
@@ -185,12 +185,13 @@ test("rejects calls without a line, accepts the registered line address, and rej
     registerId = ((await created.json()) as { data: { id: string } }).data.id;
     await page.reload();
     await expect(section(page, `${name} registro`)).toContainText(line.allowedEmpty);
-    // Com um extra noutro endereço, a linha continua sem filtro: os extras sozinhos não ligam o filtro
-    // de um nome que nunca resolveu, para não recusar a entrega pelo servidor do registro.
+    // Adding an extra address leaves the filter inactive. Extras alone cannot enable filtering for a
+    // hostname that never resolved because they could block delivery from the registration server.
     const patched = await page.request.patch(`/api/v1/trunks/${registerId}`, { data: { matchExtra: ["198.51.100.78"] } });
     expect(patched.status()).toBe(200);
-    // A gravação volta a linha a "não verificada"; a aplicação com o extra a devolve a "warn" (conjunto vazio), ou "fail" se a conferência já passou.
-    // Esperar a aplicação garante que a recusa abaixo não é da linha ainda não escrita.
+    // Saving resets the line to "não verificada". Applying the extra brings it to "warn" (empty set), or
+    // "fail" if qualification already finished. Wait for config to apply so the next refusal cannot be
+    // explained by an unwritten trunk.
     await expect
       .poll(async () => ((await (await page.request.get("/api/v1/trunks")).json()) as { data: Array<{ id: string; status: string; matchExtra: string[] }> }).data.find((entry) => entry.id === registerId), {
         timeout: 60_000,
@@ -203,12 +204,12 @@ test("rejects calls without a line, accepts the registered line address, and rej
     expect(byNameOnly.answered).toBe(true);
     expect(byNameOnly.status).toBe(401);
 
-    // O filtro da linha por registro (contrato 11). O registro vai para uma segunda sonda, no
-    // endereço da ponte do Docker da instalação: é dela o `permit`, e não da primeira sonda. A
-    // segunda sonda guarda o `line` que a central põe no Contact do registro, e a primeira o usa
-    // como a operadora o usaria. A linha nova nasce com o filtro ligado: a primeira sonda é
-    // recusada pelo filtro. Desligado pela tela, ela passa pelo `line` (o controle: a central
-    // reconhece a linha, e a recusa de antes é do filtro), mas não pelo nome. Religado, é recusada.
+    // Registration trunk filter (contract 11). Send registration to a second probe at the installation's
+    // Docker bridge address, which supplies the `permit`. It saves the `line` that the switch put in the
+    // registration Contact. The first probe uses it like the carrier would. The new trunk starts with
+    // filtering enabled and rejects the first probe. Disable filtering in the panel. The first probe can
+    // then use `line` as the control to show the trunk is recognized and the earlier refusal came from the
+    // filter, but still cannot use the name. Re-enabling the filter rejects it again.
     const registrar = await SipProbe.open(bridgeAddress());
     try {
       const switchName = `${name} filtro`;
@@ -219,7 +220,7 @@ test("rejects calls without a line, accepts the registered line address, and rej
       const born = ((await withName.json()) as { data: { id: string; inboundFilter: boolean } }).data;
       switchId = born.id;
       expect(born.inboundFilter).toBe(true);
-      // O `line` mais novo: a central pode refazer o registro numa recarga, com outro `line`.
+      // Use the latest `line` because the switch can register again on reload with another `line`.
       const lineToken = (): string | undefined => registrar.seen.filter((request) => request.method === "REGISTER" && request.line !== undefined).at(-1)?.line;
       await expect.poll(lineToken, { timeout: 60_000 }).toBeDefined();
       test.info().annotations.push({ type: "registro", description: `REGISTER da central chegou à segunda sonda (${registrar.local.address}) com line` });
@@ -266,10 +267,10 @@ test("rejects calls without a line, accepts the registered line address, and rej
   }
 });
 
-// DESA-544, fatia 1: a ligação de uma linha já reconhecida cujo destino não é número ("abc", o
-// usuário da conta) entra no `[from-trunk]` e segue a regra do `s`: a linha de um número atende pelo
-// agente dele; a de vários recusa, com o aviso. Antes, a central respondia 404 antes da Stasis, sem
-// chamada nem aviso. Contra o Asterisk de verdade da instalação do runner.
+// DESA-544, slice 1. A call to a nonnumeric destination ("abc", the account username) from a recognized
+// trunk enters `[from-trunk]` and follows the `s` rule. A single-number trunk routes to that number's agent.
+// A trunk with multiple numbers refuses and shows a notice. Previously, Asterisk sent 404 before Stasis and
+// created no call or notice. Test against the runner installation's real Asterisk.
 test("routes a non-numeric destination to the recognized line and does not return to Stasis on hang-up", async ({ page }) => {
   test.setTimeout(300_000);
   const host = sipHost();
@@ -279,7 +280,7 @@ test("routes a non-numeric destination to the recognized line and does not retur
   const trunks: string[] = [];
   const numbers: string[] = [];
   const pending: InviteAnswer[] = [];
-  // O número, guardado para sair antes da linha: a linha com número não se apaga (409).
+  // Keep the number to delete it before deleting the trunk. A trunk with a number cannot be removed (409).
   const addNumber = async (trunkId: string, number: string, agentId: string): Promise<void> => {
     const added = await page.request.post("/api/v1/phone-numbers", { data: { trunkId, number, agentId } });
     expect(added.status()).toBe(200);
@@ -289,13 +290,14 @@ test("routes a non-numeric destination to the recognized line and does not retur
   const callsFrom = async (from: string): Promise<CallRow[]> =>
     ((await (await page.request.get("/api/v1/calls")).json()) as { data: CallRow[] }).data.filter((call) => call.from === from);
   const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 4000));
-  // Liga até a central levar a ligação à Stasis (a linha nova leva uns segundos para valer na
-  // central): cada tentativa com quem liga diferente, para a contagem de chamadas ser só dela.
+  // Call until Asterisk sends the call to Stasis. A new trunk takes a few seconds to apply. Use a different
+  // caller for each attempt so counting calls matches only that attempt.
   const dial = async (from: SipProbe, to: string, line: () => string | undefined, accept: (answer: InviteAnswer, calls: CallRow[]) => boolean): Promise<{ answer: InviteAnswer; caller: string; calls: CallRow[] }> => {
     let last: { answer: InviteAnswer; caller: string; calls: CallRow[] } | null = null;
     for (let attempt = 0; attempt < 15; attempt++) {
       const caller = mobile();
-      // O `line` mais novo a cada tentativa: a central refaz o registro numa recarga, com outro `line`.
+      // Use the latest `line` on every attempt because the switch may register again on reload with a
+      // different `line`.
       const answer = await from.invite(host, { to, from: caller, line: line() });
       pending.push(answer);
       let calls = await callsFrom(caller);
@@ -312,8 +314,8 @@ test("routes a non-numeric destination to the recognized line and does not retur
     return last;
   };
   try {
-    // O dialplan de verdade: "abc" cai só na extensão nova; o número continua só em _+X. e _X.; o
-    // desligamento (h) não casa com nada, e por isso não volta à Stasis.
+    // Real dialplan: "abc" matches only the new extension. Numbers continue to match only _+X. and _X.
+    // Hang-up (h) matches nothing and does not reenter Stasis.
     const abc = fromTrunkMatches("abc");
     if (abc === null) {
       expect(process.env.CI, "in CI, the telephony server's dialplan must be readable through Docker").toBeFalsy();
@@ -331,7 +333,8 @@ test("routes a non-numeric destination to the recognized line and does not retur
     expect(agent.status()).toBe(200);
     const agentId = ((await agent.json()) as { data: { id: string } }).data.id;
 
-    // T4: de um endereço que não é de linha nenhuma, "abc" continua recusado, sem chamada.
+    // T4: send "abc" from an address that matches no trunk and confirm it is still refused without creating
+    // a call.
     const strangerCaller = mobile();
     const stranger = await probe.invite(host, { to: "abc", from: strangerCaller });
     pending.push(stranger);
@@ -341,10 +344,10 @@ test("routes a non-numeric destination to the recognized line and does not retur
     await settle();
     expect(await callsFrom(strangerCaller)).toEqual([]);
 
-    // A linha por registro de um número só, reconhecida pelo `line` do registro, como a operadora o
-    // devolve. O registro vai para a segunda sonda, e a ligação sai da primeira com o `line` dela e o
-    // filtro de entrada da linha desligado: o caminho que o teste acima mede com o OPTIONS. Aqui o
-    // que se mede é o dialplan, e não o filtro.
+    // Identify the single-number registration trunk with the registration `line` as a carrier would return
+    // it. Send registration to the second probe, then call from the first using its `line` with the inbound
+    // filter disabled, the path covered above by OPTIONS. This scenario checks the dialplan separately from
+    // filtering.
     const single = await page.request.post("/api/v1/trunks", {
       data: { name: `${name} um número`, host: `${registrar.local.address}:${registrar.local.port}`, username: "sonda", password: `sonda-${unique()}${unique()}`, authMode: "register" },
     });
@@ -357,17 +360,17 @@ test("routes a non-numeric destination to the recognized line and does not retur
     await expect.poll(lineToken, { timeout: 60_000 }).toBeDefined();
     expect((await page.request.patch(`/api/v1/trunks/${singleId}/inbound-filter`, { data: { enabled: false } })).status()).toBe(200);
 
-    // T1: "abc" pela linha de um número é atendido pelo agente do número (antes: 404).
+    // T1: "abc" through the single-number trunk is answered by its agent (it used to return 404).
     const answered = await dial(probe, "abc", lineToken, (answer) => answer.status === 200);
     measured("T1 linha de um número, destino abc", answered.answer);
     expect(answered.answer.status, "the call to 'abc' on a one-number line was not answered").toBe(200);
     expect(answered.calls).toMatchObject([{ direction: "inbound", agentId, to: singleNumber }]);
-    // T3: a chamada atendida desliga, e nenhuma outra nasce dela.
+    // T3: the answered call hangs up without creating another call.
     await answered.answer.hangup();
     await settle();
     expect.soft(await callsFrom(answered.caller)).toHaveLength(1);
 
-    // T5: o número da linha, com "+", continua igual: atendido pelo mesmo agente, no mesmo número.
+    // T5: the trunk's number still reaches the same agent on the same number with "+".
     const numeric = await dial(probe, singleNumber, lineToken, (answer) => answer.status === 200);
     measured("T5 linha de um número, destino numérico", numeric.answer);
     expect(numeric.answer.status).toBe(200);
@@ -376,8 +379,8 @@ test("routes a non-numeric destination to the recognized line and does not retur
     await settle();
     expect.soft(await callsFrom(numeric.caller)).toHaveLength(1);
 
-    // T2: a linha por IP de dois números, os dois com agente. "abc" não diz qual: recusa
-    // `no_agent`, e o aviso no painel mostra o destino que veio.
+    // T2: add a IP trunk with two numbers and an agent on each. "abc" does not select either one, so return
+    // `no_agent` and show the original destination in the panel notice.
     const double = await page.request.post("/api/v1/trunks", { data: { name: `${name} dois números`, host: `${host}:${probe.local.port}`, authMode: "ip" } });
     expect(double.status()).toBe(200);
     const doubleId = ((await double.json()) as { data: { id: string } }).data.id;
@@ -392,14 +395,14 @@ test("routes a non-numeric destination to the recognized line and does not retur
     expect(notices).toHaveLength(1);
     expect(notices[0]?.body).toContain("“abc”");
     expect(notices[0]?.body).not.toMatch(/null|undefined/);
-    // T3 também na recusa: o canal desligado dentro do `[from-trunk]` não entra de novo na Stasis.
+    // T3 also applies on refusal. A channel that hangs up inside `[from-trunk]` never reenters Stasis.
     await settle();
     expect.soft(await callsFrom(refused.caller)).toHaveLength(1);
   } finally {
     for (const answer of pending) await answer.hangup().catch(() => undefined);
     await probe.close();
     await registrar.close();
-    // Linha esquecida aqui fica "com falha" na saúde do sistema, e o teste da saúde vem depois.
+    // An abandoned trunk causes "com falha" in system health, which is tested later.
     const left: string[] = [];
     for (const id of numbers) if ((await page.request.delete(`/api/v1/phone-numbers/${id}`)).status() !== 200) left.push(`number ${id}`);
     for (const id of trunks) if ((await page.request.delete(`/api/v1/trunks/${id}`)).status() !== 200) left.push(`line ${id}`);

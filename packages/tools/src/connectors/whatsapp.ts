@@ -9,33 +9,39 @@ import { sendViaWaha, wahaFromEnv, wahaSessionName, type WahaOptions } from "./w
 export { TRUST_CALLER_ID_KEY, WHATSAPP_CONNECTOR_KEY };
 export { checkDeskcomm, DESKCOMM_CHECK_MAX_CHANNELS, DESKCOMM_CHECK_TIMEOUT_SECONDS, type DeskcommChannel, type DeskcommCheck, type DeskcommPortResult } from "./deskcomm";
 
-// Como fica em `settings`: `token` cifrado com `encryptSecret`, o resto em claro. O tipo `waha` (o
-// número conectado por QR Code) não tem `url` nem `token`: o endereço e a chave são da instalação,
-// e um `url` gravado ali é descartado na leitura. O `deskcomm` pode ter `crmUrl` (o endereço do CRM,
-// que liga o contrato do CRM) e `channelSessionId` (o canal por onde a mensagem sai); sem `crmUrl`,
-// ele se comporta como sempre, e um `channelSessionId` sozinho não muda nada.
+// Stored in `settings`. Encrypt `token` with `encryptSecret` and store the rest in plaintext. For
+// `waha` (a number connected by QR Code), the installation supplies the address and key. It has no
+// `url` or `token`, and reading ignores any stored `url`. For `deskcomm`, optional `crmUrl` selects
+// the CRM contract, and `channelSessionId` selects the sending channel. Without `crmUrl`, behavior
+// stays the same and `channelSessionId` has no effect on its own.
 const stored = z.discriminatedUnion("type", [
   z.object({ type: z.literal("deskcomm"), url: z.url(), token: z.string().min(1), crmUrl: z.url({ protocol: /^https?$/ }).optional(), channelSessionId: z.uuid().optional() }),
   z.object({ type: z.literal("webhook"), url: z.url(), token: z.string().min(1) }),
   z.object({ type: z.literal("waha") }),
 ]);
 
-/** Conector que é um endereço do operador. */
+/** Connector that uses an address supplied by the operator. */
 export interface HttpConnector {
   type: "deskcomm" | "webhook";
   url: string;
-  /** Já decifrado. */
+  /** Decrypted value. */
   token: string;
-  /** Só `deskcomm`: o endereço do CRM. Com ele, o envio fala o contrato do CRM, e `url` não é usado. */
+  /**
+   * For `deskcomm` only. If the CRM address is set, sending uses the CRM contract and ignores
+   * `url`.
+   */
   crmUrl?: string;
-  /** Só `deskcomm` com `crmUrl`: o canal do CRM por onde a mensagem sai. Ausente: a regra do CRM escolhe. */
+  /**
+   * For `deskcomm` with `crmUrl` only. Selects the CRM channel that sends the message. When
+   * omitted, the CRM chooses.
+   */
   channelSessionId?: string;
 }
-export type WhatsAppConnector = HttpConnector | { type: "waha"; /** Nome da sessão no WAHA. */ session: string };
+export type WhatsAppConnector = HttpConnector | { type: "waha"; /** WAHA session name. */ session: string };
 
-/** O que o envio recebe de fora; em teste, tudo falso. */
+/** Injected message-sending dependencies. Tests use fakes for all of them. */
 export interface WhatsAppDeps extends SafeFetchOptions {
-  /** Acesso ao WAHA da instalação. Padrão: a chave do ambiente do processo. */
+  /** Access to the installation's WAHA. Defaults to the key in the process environment. */
   waha?: WahaOptions;
 }
 
@@ -43,7 +49,7 @@ export interface WhatsAppMessage {
   to: string;
   text: string;
   callId?: string | null;
-  /** Chave de repetição segura (`Idempotency-Key`) nos conectores HTTP. */
+  /** Retry-safe key (`Idempotency-Key`) for HTTP connectors. */
   idempotencyKey?: string;
 }
 
@@ -51,7 +57,10 @@ export async function hasWhatsAppConnector(q: OrgQuery): Promise<boolean> {
   return (await readSetting(q, WHATSAPP_CONNECTOR_KEY)) !== null;
 }
 
-/** O conector da organização, ou `null` se nenhum foi configurado. Configuração malformada é erro. */
+/**
+ * The organization's connector, or `null` if none is configured. Malformed configuration raises an
+ * error.
+ */
 export async function loadWhatsAppConnector(q: OrgQuery, secretKey: Buffer): Promise<WhatsAppConnector | null> {
   const value = await readSetting(q, WHATSAPP_CONNECTOR_KEY);
   if (value === null) return null;
@@ -62,9 +71,9 @@ export async function loadWhatsAppConnector(q: OrgQuery, secretKey: Buffer): Pro
 }
 
 /**
- * Envia a mensagem pelo conector. Lança erro se o destino recusar: quem chama decide o que dizer.
- * `addressVerified: false` só acontece no número conectado por QR Code, quando o WhatsApp não pôde
- * confirmar o endereço do número antes do envio.
+ * Sends the message through the connector. Throws if the destination refuses, so the caller can
+ * decide what to say. `addressVerified: false` is possible only for a number connected by QR Code
+ * when WhatsApp could not verify the recipient address before sending.
  */
 export async function sendWhatsApp(connector: WhatsAppConnector, message: WhatsAppMessage, net: WhatsAppDeps = {}): Promise<{ addressVerified: boolean }> {
   if (connector.type === "waha") return sendViaWaha(net.waha ?? wahaFromEnv(), connector.session, message);

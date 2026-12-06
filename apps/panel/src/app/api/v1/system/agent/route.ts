@@ -2,30 +2,29 @@ import { ApiError, handlePublic, notFound } from "../../../../../server/context"
 import { agentCheckIn, agentReport, isAgent } from "../../../../../server/update";
 
 /**
- * A rota do agente de atualização (`install/agent.sh`). Não tem sessão: quem fala é um script no
- * servidor, autenticado pelo segredo que o instalador gerou.
+ * Update agent route (`install/agent.sh`). A server script calls without a session and authenticates with
+ * the installer-generated secret.
  *
- * O agente chama de DENTRO do contêiner do painel, direto na porta dele. Pedido que passou por
- * um proxy veio de fora e não chega aqui: para a internet esta rota não existe, com ou sem o
- * segredo.
+ * The agent calls the panel container directly from DENTRO using the panel's own port. Requests through a
+ * proxy are external and do not reach this route. The route is unavailable from the internet even with the
+ * secret.
  *
- * Como se distingue: o servidor do Next preenche `X-Forwarded-For` com o endereço da conexão
- * quando o pedido chega sem ele. Na chamada direta do agente esse endereço é o da própria
- * máquina (loopback). Pedido que veio pelo Caddy traz o endereço de quem chamou, ou uma lista.
+ * Next sets `X-Forwarded-For` from the connection address when it is absent. A direct agent call comes from
+ * loopback. A call through Caddy brings the caller's address or an address list.
  *
- * Esta checagem NÃO é autenticação: um cabeçalho pode ser forjado por quem alcança a porta do
- * painel. Quem autentica é o segredo, que só o painel e o agente conhecem. Ela é a terceira
- * camada, atrás do Caddy (que responde 404 neste caminho) e de o painel não publicar porta em
- * modo nenhum. Não confie nela sozinha, nem a use como modelo para outra rota.
+ * This header check does not authenticate. Anyone who can reach the panel port could forge the header.
+ * Authentication uses the secret known only to the panel and update agent. The header check is the third
+ * layer, after Caddy returns 404 for this path and the panel never publishes a port. Do not rely on this
+ * check alone or copy it to other routes.
  *
- * A primeira instalação de verdade no CI mostrou que "o cabeçalho não existe" nunca acontece
- * com o servidor real: a regra antiga recusava o próprio agente.
+ * The first real installation on CI showed that "o cabeçalho não existe" never occurs on the real server,
+ * and that the previous rule rejected the agent itself.
  *
- * A resposta é `{ update: boolean, whatsapp: boolean, whatsappCalls: boolean }` e mais nada: há
- * atualização pedida, esta instalação quer o serviço de WhatsApp, e quer o de ligação pelo WhatsApp
- * (registro 0010, "A regra de entrada de um campo novo"). Um painel capaz de mandar comando, versão,
- * imagem ou endereço ao servidor seria uma porta de administração remota. Os campos são copiados um a
- * um, de propósito: o que `agentCheckIn` passar a devolver não vaza para o servidor por engano.
+ * Return `{ update: boolean, whatsapp: boolean, whatsappCalls: boolean }` with only whether an update is
+ * requested and whether the installation wants WhatsApp or calling by WhatsApp (record 0010,
+ * "A regra de entrada de um campo novo"). If the panel could send commands, versions, images, or addresses
+ * to the server, it would expose a remote administration path. Copy each field explicitly so future fields
+ * from `agentCheckIn` cannot leak to the server.
  */
 export const POST = handlePublic({}, async ({ request, deps }) => {
   if (!cameFromThisMachine(request.headers.get("x-forwarded-for"))) throw notFound();
@@ -38,7 +37,7 @@ export const POST = handlePublic({}, async ({ request, deps }) => {
 
 const LOOPBACK = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
 
-/** Sem o cabeçalho (chamada em processo, nos testes) ou com um único endereço de loopback. */
+/** Accept a missing header from in-process test calls or one loopback address. */
 function cameFromThisMachine(forwardedFor: string | null): boolean {
   return forwardedFor === null || LOOPBACK.has(forwardedFor.trim());
 }

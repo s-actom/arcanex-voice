@@ -16,7 +16,7 @@ function enviar(connector: WhatsAppConnector, message: WhatsAppMessage, status =
 }
 
 describe("conector HTTP", () => {
-  it("manda número, texto e chamada, com o token", async () => {
+  it("sends number, text, and call with the token", async () => {
     const message = { to: "+5511900000000", text: "Sua remarcação ficou para sexta.", callId: "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0" };
     const { net, run } = enviar(DESKCOMM, message);
     await run;
@@ -28,7 +28,7 @@ describe("conector HTTP", () => {
     expect(request?.headers).toEqual({ authorization: `Bearer ${TOKEN}`, "content-type": "application/json" });
   });
 
-  it("manda Idempotency-Key quando o aviso tem id, e não manda quando não tem", async () => {
+  it("sends Idempotency-Key only when the notification has an ID", async () => {
     const comChave = enviar(DESKCOMM, { to: "+5511900000000", text: "Oi", idempotencyKey: "8a7b6c5d-0000-4000-8000-000000000001" });
     await comChave.run;
     expect(comChave.net.requests[0]?.headers["idempotency-key"]).toBe("8a7b6c5d-0000-4000-8000-000000000001");
@@ -38,7 +38,7 @@ describe("conector HTTP", () => {
     expect(semChave.net.requests[0]?.headers).not.toHaveProperty("idempotency-key");
   });
 
-  it("o conector webhook fala o mesmo formato do deskcomm", async () => {
+  it("the webhook connector uses the same payload format as Deskcomm", async () => {
     const comChave = enviar(WEBHOOK, { to: "+5511900000000", text: "Oi", idempotencyKey: "8a7b6c5d-0000-4000-8000-000000000002" });
     await comChave.run;
 
@@ -49,18 +49,18 @@ describe("conector HTTP", () => {
     expect(request?.headers["idempotency-key"]).toBe("8a7b6c5d-0000-4000-8000-000000000002");
   });
 
-  it("recusa destino que responde fora de 2xx", async () => {
+  it("rejects a destination returning a non-2xx response", async () => {
     const { run } = enviar(DESKCOMM, { to: "+5511900000000", text: "Oi" }, 502);
     await expect(run).rejects.toThrow("answered HTTP 502");
   });
 });
 
-describe("conector deskcomm com o endereço do CRM (contrato do CRM, #330 fatia 2)", () => {
+describe("Deskcomm connector with the CRM address (CRM contract, #330 slice 2)", () => {
   const CRM = "https://crm.exemplo.com";
   const CANAL = "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c77";
   const CONVERSA = "d1e2f3a4-b5c6-4d7e-8f9a-0b1c2d3e4f55";
   const CHAVE = "8a7b6c5d-0000-4000-8000-000000000003";
-  // `url` é o intermediário antigo: com `crmUrl`, ele não é mais chamado.
+  // `url` is the old intermediary. A configured `crmUrl` bypasses it.
   const COM_CRM: WhatsAppConnector = { type: "deskcomm", url: "https://intermediario.exemplo.com/wa", token: TOKEN, crmUrl: CRM };
   const COM_CANAL: WhatsAppConnector = { ...COM_CRM, channelSessionId: CANAL } as WhatsAppConnector;
   const aviso = { to: "+14155550123", text: "Vimos que sua ligação caiu.", callId: "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0", idempotencyKey: CHAVE };
@@ -73,7 +73,7 @@ describe("conector deskcomm com o endereço do CRM (contrato do CRM, #330 fatia 
   }
   const net = (fake: ReturnType<typeof fakeFetch>) => ({ fetch: fake.fetch, lookup: fakeLookup() });
 
-  it("sem canal escolhido: manda phone_number e body a /api/v1/messages, com o token e a chave", async () => {
+  it("without a selected channel, sends phone_number and body to /api/v1/messages with token and key", async () => {
     const fake = crm();
 
     await sendWhatsApp(COM_CRM, aviso, net(fake));
@@ -88,7 +88,7 @@ describe("conector deskcomm com o endereço do CRM (contrato do CRM, #330 fatia 
     ]);
   });
 
-  it("com canal escolhido: abre a conversa no canal e manda pela conversa; a chave vai só no envio", async () => {
+  it("with a selected channel, opens a conversation on it and sends through that conversation, passing the key only on send", async () => {
     const fake = crm();
 
     await sendWhatsApp(COM_CANAL, aviso, net(fake));
@@ -106,14 +106,14 @@ describe("conector deskcomm com o endereço do CRM (contrato do CRM, #330 fatia 
     ["canal desligado (409)", () => new Response(JSON.stringify({ error: { code: "state_conflict" } }), { status: 409 }), "answered HTTP 409"],
     ["resposta 2xx sem conversation_id", () => new Response(JSON.stringify({ data: {} }), { status: 200 }), "answered HTTP 502"],
     ["resposta que não é JSON", () => new Response("<html>", { status: 200 }), "answered HTTP 502"],
-  ])("a conversa não abre (%s): erro, e a mensagem não sai", async (_label, abrir, erro) => {
+  ])("when the conversation cannot open (%s), returns an error and does not send the message", async (_label, abrir, erro) => {
     const fake = crm((request) => (request.url.endsWith("/open-with-contact") ? abrir() : new Response("{}", { status: 201 })));
 
     await expect(sendWhatsApp(COM_CANAL, aviso, net(fake))).rejects.toThrow(erro);
     expect(fake.requests.map(({ url }) => url)).toEqual([`${CRM}/api/v1/conversations/open-with-contact`]);
   });
 
-  it("token só-MCP recusado pela rota REST: erro, para quem chama não ler enviado", async () => {
+  it("reports REST rejection of an MCP-only token as an error so callers cannot interpret it as sent", async () => {
     const fake = crm(() => new Response(JSON.stringify({ error: { code: "forbidden" } }), { status: 403 }));
 
     await expect(sendWhatsApp(COM_CRM, aviso, net(fake))).rejects.toThrow("answered HTTP 403");
@@ -129,11 +129,11 @@ describe("conector deskcomm com o endereço do CRM (contrato do CRM, #330 fatia 
     }) as unknown as OrgQuery;
     const gravado = { type: "deskcomm", url: "https://intermediario.exemplo.com/wa", token: encryptSecret(TOKEN, chave) };
 
-    it("quem instalou antes, sem crmUrl: lê como sempre", async () => {
+    it("preserves behavior for older installations without crmUrl", async () => {
       expect(await loadWhatsAppConnector(comConfiguracao(gravado), chave)).toEqual({ type: "deskcomm", url: gravado.url, token: TOKEN });
     });
 
-    it("com crmUrl e canal: lê os dois", async () => {
+    it("loads both crmUrl and the channel when configured", async () => {
       expect(await loadWhatsAppConnector(comConfiguracao({ ...gravado, crmUrl: CRM, channelSessionId: CANAL }), chave)).toEqual({
         type: "deskcomm",
         url: gravado.url,
@@ -146,18 +146,18 @@ describe("conector deskcomm com o endereço do CRM (contrato do CRM, #330 fatia 
     it.each([
       ["crmUrl que não é http", { crmUrl: "ftp://crm.exemplo.com" }],
       ["canal que não é UUID", { crmUrl: CRM, channelSessionId: "sms-1" }],
-    ])("%s: configuração malformada é erro", async (_label, extra) => {
+    ])("%s: rejects malformed configuration", async (_label, extra) => {
       await expect(loadWhatsAppConnector(comConfiguracao({ ...gravado, ...extra }), chave)).rejects.toThrow("malformed");
     });
   });
 });
 
-describe("conferência das duas portas do CRM (#330 fatia 2b)", () => {
+describe("checks both CRM interfaces (#330 slice 2b)", () => {
   const CRM = "https://crm.exemplo.com";
   const TOKEN_CRM = "dsk_token-de-teste";
   const CANAL = { id: "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c77", provider: "waha", display_name: "Número da loja", phone_number: "+19146200000", status: "connected" };
 
-  /** O CRM falso: `/api/mcp` é o servidor MCP falso, e o resto é a REST, respondida por `rest`. */
+  /** Serve `/api/mcp` from the MCP stub and send REST requests to `rest`. */
   function crmFalso(options: { rest?: () => Response; mcp?: Parameters<typeof fakeMcp>[0] } = {}) {
     const mcp = fakeMcp(options.mcp);
     const rest = fakeFetch(options.rest ?? (() => Response.json({ data: [CANAL] })));
@@ -165,7 +165,7 @@ describe("conferência das duas portas do CRM (#330 fatia 2b)", () => {
     return { mcp, rest, net: { fetch, lookup: fakeLookup() } };
   }
 
-  it("as duas portas respondem: lê os tipos pelo MCP e lista os canais pela REST, com o mesmo token", async () => {
+  it("reads event types over MCP and lists channels over REST using the same token", async () => {
     const crm = crmFalso();
     const check = await checkDeskcomm({ crmUrl: CRM, token: TOKEN_CRM }, crm.net);
 
@@ -179,17 +179,17 @@ describe("conferência das duas portas do CRM (#330 fatia 2b)", () => {
     expect(crm.rest.requests[0]?.headers.authorization).toBe(`Bearer ${TOKEN_CRM}`);
   });
 
-  it("token só-MCP: o MCP aceita e a REST recusa, e nenhum canal volta", async () => {
+  it("with an MCP-only token, MCP works while REST rejects it and returns no channels", async () => {
     const crm = crmFalso({ rest: () => Response.json({ error: { code: "forbidden" } }, { status: 403 }) });
     expect(await checkDeskcomm({ crmUrl: CRM, token: TOKEN_CRM }, crm.net)).toEqual({ mcp: "ok", rest: "refused", channels: [] });
   });
 
-  it("o MCP recusa o token por HTTP: refused, e a REST segue com o próprio resultado", async () => {
+  it("maps token rejection over MCP HTTP to refused and keeps the separate REST result", async () => {
     const crm = crmFalso({ mcp: { override: () => new Response("", { status: 401 }) } });
     expect(await checkDeskcomm({ crmUrl: CRM, token: TOKEN_CRM }, crm.net)).toMatchObject({ mcp: "refused", rest: "ok" });
   });
 
-  it("isError do MCP, HTTP de erro que não é recusa e corpo fora da forma são unexpected", async () => {
+  it("classifies MCP isError, non-refusal HTTP errors, and malformed bodies as unexpected", async () => {
     const isError = crmFalso({ mcp: { call: () => ({ isError: true, content: [{ type: "text", text: "falhou" }] }) } });
     expect((await checkDeskcomm({ crmUrl: CRM, token: TOKEN_CRM }, isError.net)).mcp).toBe("unexpected");
 
@@ -198,7 +198,7 @@ describe("conferência das duas portas do CRM (#330 fatia 2b)", () => {
     }
   });
 
-  it("CRM em endereço não público: as duas portas unreachable, sem pedido nenhum", async () => {
+  it("classifies both interfaces as unreachable and sends nothing when the CRM address is nonpublic", async () => {
     const crm = crmFalso();
     const check = await checkDeskcomm({ crmUrl: CRM, token: TOKEN_CRM }, { fetch: crm.net.fetch, lookup: fakeLookup({ "crm.exemplo.com": ["10.0.0.5"] }) });
     expect(check).toEqual({ mcp: "unreachable", rest: "unreachable", channels: [] });
@@ -206,7 +206,7 @@ describe("conferência das duas portas do CRM (#330 fatia 2b)", () => {
     expect(crm.rest.requests).toHaveLength(0);
   });
 
-  it("a lista volta com no máximo o teto de canais, e o canal sem nome nem número chega com null", async () => {
+  it("returns up to the channel limit and null for a channel without name or number", async () => {
     const muitos = Array.from({ length: DESKCOMM_CHECK_MAX_CHANNELS + 5 }, (_, index) => ({ id: `a1b2c3d4-e5f6-4a7b-8c9d-${String(index).padStart(12, "0")}`, provider: "waha" }));
     const check = await checkDeskcomm({ crmUrl: CRM, token: TOKEN_CRM }, crmFalso({ rest: () => Response.json({ data: muitos }) }).net);
     expect(check.channels).toHaveLength(DESKCOMM_CHECK_MAX_CHANNELS);

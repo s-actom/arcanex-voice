@@ -1,12 +1,10 @@
 // dono: @s-actom
-// motivo: o motor em pipeline (R5) costura transcritor, cérebro e voz, e a tentação é importar a
-//   peça concreta. Motor que importa uma peça amarra a escolha do agente ao código: trocar de voz ou
-//   de cérebro viraria PR no motor. Na revisão do #566 (DESA-417), uma sabotagem que fazia um motor
-//   importar o transcritor passou por todas as cercas. As peças chegam injetadas; o motor só
-//   conhece os contratos.
-//   Na DESA-419, a sabotagem S1c mostrou o mesmo risco por um salto: o motor que importa `loadBrains`
-//   de `./load` escolhe a peça sem importar nenhuma. Por isso a descoberta (`load`, `brain-load`) e o
-//   índice do pacote, que reexporta a descoberta, também ficam proibidos aqui.
+// motivo: The pipeline engine (R5) composes a transcriber, model and voice. The engine receives
+//   components through their interfaces so an agent can use a different model or voice with no
+//   engine change. During review of #566 (DESA-417), a failing control that imported a transcriber
+//   directly passed every repository check. DESA-419 control S1c found the same issue one hop away:
+//   a `loadBrains` import from `./load` lets the engine choose a component indirectly. This check also
+//   rejects imports of the discovery modules (`load`, `brain-load`) and their package re-exports.
 // revisar em: 2027-05-23
 import path from "node:path";
 import { describe, it, expect } from "vitest";
@@ -16,16 +14,16 @@ const SRC = "packages/voice-engine/src";
 /** Os motores: a pasta descoberta, com o pipeline dentro desde a fatia 5b-1 (`engines/pipeline.ts`). */
 const ENGINE_DIR = `${SRC}/engines`;
 const PIECE_DIRS = ["transcribers", "synthesizers", "brains"];
-/** A descoberta por pasta e o índice que a reexporta: por eles, o motor escolheria a peça sem importá-la. */
+/** Folder discovery and its index reexports would let an engine choose components indirectly. */
 const DISCOVERY = new Set([`${SRC}/load`, `${SRC}/brain-load`, `${SRC}/index`, SRC]);
-/** O nome do pacote sem subcaminho é o índice (`exports["."]`). */
+/** The package name without a subpath resolves to the index (`exports["."]`). */
 const PACKAGE = "@deskvoice/voice-engine";
 // `from "x"`, `import "x"`, `import("x")` e `require("x")`, inclusive `export … from "x"`.
 const SPECIFIER = /(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["']([^"']+)["']/g;
 
 /**
- * A peça que o especificador alcança (`brains/openai`), a descoberta (`load`, `brain-load`, `index`),
- * ou `undefined`. O contrato `types` de cada pasta é livre.
+ * Return the component reached by the specifier (`brains/openai`), the discovery entry (`load`,
+ * `brain-load`, `index`), or `undefined`. Allow imports of each directory’s `types` contract.
  */
 function pieceOf(file: string, specifier: string): string | undefined {
   let target: string;
@@ -56,31 +54,31 @@ function check(root: string): string[] {
       const piece = pieceOf(file, match[1] ?? "");
       if (piece) pieces.add(piece);
     }
-    for (const piece of [...pieces].sort()) violations.push(`${file}: importa ${piece.includes("/") ? "a peça" : "a descoberta"} ${piece}`);
+    for (const piece of [...pieces].sort()) violations.push(`${file}: imports ${piece.includes("/") ? "component" : "discovery entry"} ${piece}`);
   }
   return violations;
 }
 
 describe("engines-do-not-import-pieces", () => {
-  it("nenhum motor importa uma peça concreta de transcrição, cérebro ou voz", () => {
+  it("keeps concrete transcription, brain, and voice components out of engine imports", () => {
     expectClean(
       check(REPO_ROOT),
-      "O motor recebe as peças prontas (`PipelineConnectOptions.pieces`) e só conhece os contratos (`types.ts`, `brain.ts`), nunca a descoberta (`load`, `brain-load`) nem o índice do pacote. Quem escolhe a peça é quem abre a ligação, pela pasta (`loadTranscribers()`, `loadBrains()`, `loadSynthesizers()`).",
+      "Inject components into the engine with `PipelineConnectOptions.pieces`. Engines may depend on the interfaces (`types.ts`, `brain.ts`). Leave discovery (`load`, `brain-load`) and the package index out of engine imports. The caller opening the connection chooses the components with `loadTranscribers()`, `loadBrains()`, and `loadSynthesizers()`.",
     );
   });
 
-  it("reprova import estático, dinâmico e reexportação de peça ou da descoberta em engines/ e no pipeline, e deixa contratos e testes", () => {
+  it("rejects static and dynamic imports and reexports of concrete components or discovery in engines and pipeline, while allowing contracts and tests", () => {
     expect(check(fixture("engines-do-not-import-pieces"))).toEqual([
-      "packages/voice-engine/src/engines/bad.ts: importa a peça brains/openai",
-      "packages/voice-engine/src/engines/bad.ts: importa a peça synthesizers/elevenlabs",
-      "packages/voice-engine/src/engines/bad.ts: importa a peça transcribers/simulated",
-      "packages/voice-engine/src/engines/hop.ts: importa a descoberta brain-load",
-      "packages/voice-engine/src/engines/hop.ts: importa a descoberta index",
-      "packages/voice-engine/src/engines/hop.ts: importa a descoberta load",
-      "packages/voice-engine/src/engines/pipeline.ts: importa a peça brains/deepseek",
-      "packages/voice-engine/src/engines/pipeline.ts: importa a descoberta index",
-      "packages/voice-engine/src/engines/pipeline.ts: importa a descoberta load",
-      "packages/voice-engine/src/engines/sneaky.ts: importa a peça synthesizers/simulated",
+      "packages/voice-engine/src/engines/bad.ts: imports component brains/openai",
+      "packages/voice-engine/src/engines/bad.ts: imports component synthesizers/elevenlabs",
+      "packages/voice-engine/src/engines/bad.ts: imports component transcribers/simulated",
+      "packages/voice-engine/src/engines/hop.ts: imports discovery entry brain-load",
+      "packages/voice-engine/src/engines/hop.ts: imports discovery entry index",
+      "packages/voice-engine/src/engines/hop.ts: imports discovery entry load",
+      "packages/voice-engine/src/engines/pipeline.ts: imports component brains/deepseek",
+      "packages/voice-engine/src/engines/pipeline.ts: imports discovery entry index",
+      "packages/voice-engine/src/engines/pipeline.ts: imports discovery entry load",
+      "packages/voice-engine/src/engines/sneaky.ts: imports component synthesizers/simulated",
     ]);
   });
 });

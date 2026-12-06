@@ -5,11 +5,11 @@ import { createAccount } from "./accounts";
 import { assertBelowLimit, MAX_COUNT_LIMIT, organizationLimits, setDefaultLimits, setOrganizationLimits, type BelowLimitResult } from "./limits";
 import { withOrg, withSystem } from "./with-org";
 
-// Seção 3.4 do desenho do R8, fatia 7a: o limite de linhas e de agentes por organização.
+// R8 design section 3.4, slice 7a: limits on lines and agents per organization.
 const { app, owner } = openTestDbs();
 const NOW = new Date("2026-03-01T15:00:00.000Z");
 
-// Quem muda os limites: uma conta, como a de quem administra a instalação.
+// An account such as an installation administrator updates the limits.
 let actor: string;
 beforeAll(async () => {
   actor = (await withSystem(app, (q) => createAccount(q, { email: `limits-${randomUUID()}@example.test`, passwordHash: "x" }))) ?? "";
@@ -45,7 +45,7 @@ describe("assertBelowLimit", () => {
       expect(await assertBelowLimit(q, "agents")).toEqual({ ok: true });
       await addAgent(q);
       expect(await assertBelowLimit(q, "agents")).toEqual({ ok: false, kind: "agents", count: 2, limit: 2 });
-      // A outra coisa com limite não é afetada.
+      // The other capped resource keeps its limit.
       expect(await assertBelowLimit(q, "trunks")).toEqual({ ok: true });
     });
   });
@@ -57,7 +57,7 @@ describe("assertBelowLimit", () => {
     let settled = false;
     await withOrg(app, org, async (q) => {
       expect(await assertBelowLimit(q, "agents")).toEqual({ ok: true });
-      // A segunda criação começa com a primeira ainda aberta, antes do `insert` dela.
+      // The second creation starts before the first transaction commits and before its `insert`.
       second = withOrg(app, org, async (other) => {
         const result = await assertBelowLimit(other, "agents");
         if (result.ok) await addAgent(other);
@@ -65,7 +65,8 @@ describe("assertBelowLimit", () => {
       }).finally(() => {
         settled = true;
       });
-      // Com a trava, a segunda espera na linha da organização; sem ela, termina sozinha e entra.
+      // With the lock, the second request waits on the organization row. Without the lock, it would finish
+      // and create a row independently.
       await waitFor(() => settled, "the second creation", 300).catch(() => undefined);
       if (!settled) {
         const deadline = performance.now() + 5000;
@@ -93,7 +94,7 @@ describe("setOrganizationLimits", () => {
       { before: { max_trunks: null }, after: { max_trunks: 3 } },
       { before: { max_trunks: 3 }, after: { max_trunks: null } },
     ]);
-    // A coluna da saída, que este pedido não mudou, segue no padrão.
+    // The outbound column was omitted from this request and retains its default.
     expect((await owner.pool.query("select max_trunks, max_agents, outbound_allowed, monthly_spend_cap_cents from organization_limits where organization_id = $1", [org])).rows).toEqual([
       { max_trunks: null, max_agents: null, outbound_allowed: true, monthly_spend_cap_cents: null },
     ]);

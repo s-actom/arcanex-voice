@@ -1,7 +1,7 @@
-// O recibo da confirmação do filtro de fala (ajuste do #395): cada confirmação nova grava
-// `decision_model_provider_confirmed` em `organization_events`, na mesma transação do salvamento, com
-// o nome de quem confirmou. A `settings` (`calls.decision_model_confirmation`) continua sendo a trava
-// do momento: desligar e trocar de modelo a apagam, e o recibo fica no Registro da privacidade.
+// Speech filter confirmation receipt (adjustment from #395). Each new confirmation writes
+// `decision_model_provider_confirmed` to `organization_events` in the same save transaction, naming the
+// person. `settings` (`calls.decision_model_confirmation`) remains the current confirmation, which clears on
+// disable or model change. Keep the receipt in the privacy log.
 import type * as core from "@deskvoice/core";
 import { withOrg } from "@deskvoice/core";
 import type { DecisionModel } from "@deskvoice/voice-engine";
@@ -13,7 +13,7 @@ import { GET as getPrivacy } from "./privacy/route";
 import { PUT as putKey } from "./speech-filter/[model]/key/route";
 import { PUT as putFilter } from "./speech-filter/route";
 
-// O recibo pode falhar de propósito, para provar que ele está na mesma transação do salvamento.
+// Force the receipt write to fail to prove that it shares the save transaction.
 const failReceipt = vi.hoisted(() => ({ on: false }));
 vi.mock("@deskvoice/core", async (importOriginal) => {
   const original = await importOriginal<typeof core>();
@@ -24,8 +24,8 @@ vi.mock("@deskvoice/core", async (importOriginal) => {
   };
 });
 
-// Um modelo que roda neste servidor e não pede chave, só neste teste: com ele se prova que trocar o
-// Jev por outro modelo apaga a confirmação vigente (o ramo que não pede confirmação) e deixa o recibo.
+// Add a local keyless model just for this test. Switching from Jev to it clears current confirmation because
+// the model needs none, and retains the receipt.
 vi.mock("../../../server/pieces", async (importOriginal) => {
   const original = await importOriginal<typeof Pieces>();
   const local: DecisionModel = {
@@ -75,13 +75,13 @@ beforeEach(() => {
   panel.clock.at = NOW;
 });
 
-describe("o recibo da confirmação do filtro de fala", () => {
-  it("sem a confirmação, nada é gravado, nem o recibo", async () => {
+describe("Speech filter confirmation receipt", () => {
+  it("Without confirmation, saves neither the choice nor a receipt", async () => {
     for (const extra of [{}, { confirmedProvider: "openai" }]) expect((await turnOn(owner.cookie, extra)).status).toBe(400);
     expect(await receipts(org)).toEqual([]);
   });
 
-  it("se o recibo falha, a escolha e a confirmação também não ficam: estão na mesma transação", async () => {
+  it("If writing the receipt fails, the transaction also rolls back the choice and confirmation", async () => {
     failReceipt.on = true;
     try {
       expect((await turnOn(owner.cookie)).status).toBe(500);
@@ -93,7 +93,7 @@ describe("o recibo da confirmação do filtro de fala", () => {
     expect(await receipts(org)).toEqual([]);
   });
 
-  it("confirmar grava 1 recibo, com o nome de quem confirmou, o fornecedor e o modelo", async () => {
+  it("Confirmation creates 1 receipt with the confirmer's name, provider, and model", async () => {
     panel.clock.at = new Date("2026-03-01T16:30:00.000Z");
     const saved = await turnOn(admin.cookie);
     expect([saved.status, saved.message]).toEqual([200, undefined]);
@@ -109,16 +109,16 @@ describe("o recibo da confirmação do filtro de fala", () => {
     expect(JSON.stringify(await receipts(org))).not.toMatch(/ts-secret|@/);
   });
 
-  it("salvar de novo o mesmo modelo já confirmado não gera recibo novo, nem com a confirmação de novo", async () => {
+  it("Resaving a confirmed model creates no new receipt even if it is confirmed again", async () => {
     panel.clock.at = new Date("2026-03-02T09:00:00.000Z");
     expect((await turnOn(owner.cookie, {})).status).toBe(200);
     expect((await turnOn(owner.cookie)).status).toBe(200);
     expect(await receipts(org)).toHaveLength(1);
-    // A confirmação vigente continua a primeira: quem e quando batem com o recibo.
+    // The first confirmation is still current. Its name and timestamp match the receipt.
     expect((await setting(org, CONFIRMATION))?.value).toMatchObject({ userId: admin.id, at: "2026-03-01T16:30:00.000Z" });
   });
 
-  it("desligar apaga a confirmação vigente e deixa o recibo; religar confirma de novo e grava outro", async () => {
+  it("Disabling clears the current confirmation and retains the receipt. Re-enabling requires a new confirmation and writes another receipt", async () => {
     const off = await call(putFilter, { method: "PUT", cookie: owner.cookie, body: { model: null } });
     expect(off.status).toBe(200);
     expect(await setting(org, CONFIRMATION)).toBeNull();
@@ -134,7 +134,7 @@ describe("o recibo da confirmação do filtro de fala", () => {
     ]);
   });
 
-  it("trocar de modelo apaga a confirmação vigente e deixa o recibo", async () => {
+  it("Changing models clears the current confirmation and retains the receipt", async () => {
     const switched = await call(putFilter, { method: "PUT", cookie: owner.cookie, body: { model: "local_test" } });
     expect([switched.status, switched.message]).toEqual([200, undefined]);
     expect((await setting(org, DECISION_MODEL_SETTING))?.value).toBe("local_test");
@@ -142,7 +142,7 @@ describe("o recibo da confirmação do filtro de fala", () => {
     expect(await receipts(org)).toHaveLength(2);
   });
 
-  it("o recibo aparece no Registro da privacidade, e outra organização não o vê", async () => {
+  it("The receipt appears in the privacy log and is hidden from other organizations", async () => {
     const mine = await call(getPrivacy, { cookie: owner.cookie });
     const shown = (mine.data as { history: Array<{ kind: string; payload: Record<string, unknown> }> }).history.filter((entry) => entry.kind === "decision_model_provider_confirmed");
     expect(shown.map((entry) => entry.payload.confirmedByName)).toEqual(["Test owner", "Test admin"]);

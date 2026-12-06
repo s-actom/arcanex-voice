@@ -1,16 +1,17 @@
-// Pelo caminho dos tipos: o índice do pacote carrega a descoberta por pasta, que não existe no pacote do Next.
+// Import types by path because the package index loads directory discovery that the Next bundle does not
+// provide.
 import type { PipelinePieceKind } from "@deskvoice/voice-engine/types";
 import { listBrains } from "./brains";
 import { listAllSynthesizers } from "./synthesizers";
 import { listTranscribers } from "./transcribers";
 
-/** As peças do pipeline, na ordem em que a fala passa por elas: o ouvido, o cérebro e a voz. */
+/** Pipeline components in speech processing order: transcription, brain, and voice. */
 export const PIECE_KINDS: readonly PipelinePieceKind[] = ["transcriber", "brain", "synthesizer"];
 
 /**
- * A peça de uma linha do extrato. A sessão grava cada peça do pipeline com `engine = '<peça>:<id>'`
- * (`chargePiece`, seção 3.3 do desenho do pipeline), o mesmo rótulo `transcriber:<id>` do #245. Fora
- * dessa forma, a linha é de um motor direto, do filtro, do analista ou da classificação: `null`.
+ * The component behind a ledger entry. A session writes each pipeline component with
+ * `engine = '<peça>:<id>'` (`chargePiece`, section 3.3 of the pipeline design), the same `transcriber:<id>`
+ * label as #245. Return `null` for entries from a direct engine, filter, analyst, or classification.
  */
 export function pieceOfLedger(engine: string): { kind: PipelinePieceKind; id: string } | null {
   const at = engine.indexOf(":");
@@ -21,14 +22,14 @@ export function pieceOfLedger(engine: string): { kind: PipelinePieceKind; id: st
 }
 
 /**
- * Só as linhas das peças, numa consulta sobre `usage_ledger l`. A sessão grava cada uma com o agente do
- * trecho (`agent_id`); a classificação do desfecho pelo cérebro (R4) grava `brain:<id>` também, mas depois
- * da ligação e sem agente, em qualquer chamada, inclusive a do motor direto: ela fica de fora, com a
- * aparência de sempre.
+ * Query only component entries in `usage_ledger l`. The session records each with the segment's agent
+ * (`agent_id`). Brain outcome classification (R4) also writes `brain:<id>`, but does so after any call,
+ * including calls with a direct engine, and has no agent. It stays out of the component list and is
+ * displayed as before.
  */
 export const PIECE_LINE = `(l.agent_id is not null and split_part(l.engine, ':', 1) in ('transcriber', 'brain', 'synthesizer') and split_part(l.engine, ':', 2) <> '')`;
 
-/** O nome de cada peça instalada, pela pasta. A peça que saiu da pasta fica sem nome, e a tela mostra o id. */
+/** Look up each installed component by directory. If its directory was removed, show the ID in place of its name. */
 export async function pieceLabels(): Promise<(kind: PipelinePieceKind, id: string) => string | undefined> {
   const [transcribers, brains, synthesizers] = await Promise.all([listTranscribers(), listBrains(), listAllSynthesizers()]);
   const labels: Record<PipelinePieceKind, Map<string, string>> = {

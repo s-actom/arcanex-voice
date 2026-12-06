@@ -142,7 +142,7 @@ The first 14 rules come from observed failures in DeskcommCRM.
 
 | No. | Avoid | What prompted the rule |
 |---|---|---|
-| 1 | Numbering migrations sequentially or registering components in an index file | Parallel PRs collided on the same number or list. Arcanex Voice uses timestamps, one file per component, and a merge queue |
+| 1 | Numbering migrations sequentially or registering components in an index file | Parallel PRs collided on the same number or list. Arcanex Voice uses timestamps, one file per component, and reviewed pull requests |
 | 2 | Keeping a separate schema snapshot or baseline | The baseline diverged from the migrations, leaving new and updated installations with different databases. Arcanex Voice uses one path and tests updates from the last release |
 | 3 | Depending on actual time, fixed ports, the host time zone, or accumulated repository state in a test | Passing PRs went red for unrelated reasons. PR checks here measure the diff, and `main` checks measure cumulative state |
 | 4 | Querying product data without the organization layer or applying `organization_id` filters by hand | Some queries missed the filter and exposed data across organizations. Use `withOrg`; the isolation test covers every table |

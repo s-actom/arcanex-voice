@@ -1,362 +1,403 @@
-# Canal de reuniões: o agente entra no Google Meet, no Teams ou no Zoom (R15)
+<a name="canal-de-reuniões-o-agente-entra-no-google-meet-no-teams-ou-no-zoom-r15"></a>
 
-- **Estado:** o dono decidiu os pedidos 1 e 2 da seção 9 em 24/11/2026, às 09h21 (DESA-62), com a
-  recomendação deles (**1A e 2A**: o Meet primeiro, só com a peça própria e sem serviço de
-  terceiros). Decidiu o pedido 3 em 26/11/2026, às 14h30 (DESA-441), também com a recomendação
-  (**3A**: a sonda roda uma vez, numa reunião nossa, com ele como anfitrião). Essas três respostas
-  não aprovam o resto do desenho (fatias, limite de uma reunião por organização, aviso fixo), que
-  segue com a revisão.
+# Meetings channel for Google Meet, Microsoft Teams, and Zoom (R15)
+
+- **Status.** The owner answered requests 1 and 2 in section 9 on November 24, 2026 at 09:21
+  (DESA-62), selecting **1A and 2A**, Meet first with our own component and without a third-party
+  service. The owner answered request 3 on November 26, 2026 at 14:30 (DESA-441), selecting **3A**,
+  a one-time probe in our own meeting with the owner as host. Implementation parts, the
+  one-meeting-per-organization limit, and the mandatory disclosure still require review.
 - **Data:** 2026-11-23
-- **Quem pediu:** o dono, em 16/11/2026 (DESA-62): os agentes atuam como consultor, suporte ou
-  vendedor dentro de uma reunião do Meet, do Teams ou do Zoom, com o mesmo motor das ligações.
-  Duas formas de entrar: agendada, com a conta conectada, e manual, pelo link.
-- **Base medida:** `origin/main` em `12447e0`. Arquivos e nomes citados foram conferidos nesse
-  commit, salvo os marcados como **novo**. A pesquisa das plataformas foi feita em 23/11/2026. Na
-  seção 2, **[L]** marca o que foi lido na página citada, **[B]** o que só apareceu no resumo de
-  uma busca e **[I]** a inferência nossa.
+- **Request.** On November 16, 2026 (DESA-62), the owner requested agents that can consult, support,
+  or sell in a Meet, Teams, or Zoom meeting using the same engine as phone calls. Provide two join
+  methods: scheduled through a connected account and manual through a link.
+- **Reviewed revision.** Files and names were checked against `origin/main` at `12447e0`, except
+  those marked **new**. Platform research dates to November 23, 2026. In section 2, **[L]** marks
+  material read on the cited page, **[B]** marks search-result excerpts, and **[I]** marks the
+  design team's inference.
 
-## 1. Problema
+<a name="1-problema"></a>
 
-O agente hoje conversa por quatro canais (`calls.channel`: `phone`, `web`, `whatsapp`,
-`simulated`, migration `20261114T014000_canal_da_chamada.sql`). Todos são conversas de um para um,
-que começam quando alguém liga ou quando o agente liga.
+## 1. Problem
 
-Uma reunião é diferente em três pontos:
+The agent supports four channels (`calls.channel`: `phone`, `web`, `whatsapp`, and `simulated`;
+migration `20261114T014000_canal_da_chamada.sql`). All are one-to-one conversations started by an
+inbound or outbound call.
 
-1. **O agente é convidado de uma sala que não é nossa.** Quem decide se ele entra é a plataforma
-   (Google, Microsoft, Zoom) e o anfitrião, e não o DeskVoice.
-2. **Há várias pessoas, e nem todas escolheram falar com uma IA.** O aviso e a gravação precisam
-   valer para todos os presentes, inclusive quem entrou depois.
-3. **Falar com todo mundo o tempo todo é o defeito, e não a função.** Numa ligação, toda fala de
-   quem ligou pede resposta. Numa reunião, a maior parte da fala é entre as pessoas.
+A meeting differs in three ways.
 
-O que já existe e serve sem mudança:
+1. **The agent is a guest in an external room.** The platform (Google, Microsoft, or Zoom) and the
+   host control admission.
+2. **Several participants may be present, some without choosing to speak with an AI.** The recording
+   notice and disclosure must reach everyone, including late arrivals.
+3. **A meeting requires selective replies.** In a call, the agent responds to the caller's speech.
+   In meetings, people primarily speak to each other.
 
-- O contrato `CallTransport` (`apps/voice/src/transport.ts`). A conversa (`call-session.ts`) roda
-  sobre qualquer coisa que entregue e receba PCM16 mono 8 kHz em quadros de 20 ms. O navegador
-  (`web-transport.ts`) e o WhatsApp (`whatsapp-transport.ts`) são exemplos que não transferem nem
-  mandam tom. Uma reunião é mais um.
-- O custo e os limites: o teto do mês (`spendCapReached`, `packages/core/src/limits.ts`), o teto
-  por chamada do agente (`cost_ceiling_cents`) e a duração máxima (`max_call_seconds`).
-- O aviso (`DEFAULT_RECORDING_NOTICE`, `call-session.ts:242`), a gravação (`CALL_RECORDING_SETTING`),
-  a linha do tempo (`recordEvent`), a memória e a análise.
-- A peça opcional que se liga pela tela: perfil do Compose subido pelo agente do kit
-  (`install/agent.sh`), como o WaCalls (`profiles: ["whatsapp-calls"]`, `deploy/docker-compose.yml`).
-- A cifra por organização (`encryptSecret`, `packages/core/src/secrets.ts`).
+Reuse these components.
 
-## 2. Como cada plataforma deixa um participante automatizado entrar (lido em 23/11/2026)
+- The `CallTransport` contract (`apps/voice/src/transport.ts`). The session (`call-session.ts`)
+  works with any transport that sends and receives PCM16 mono at 8 kHz in 20 ms frames. The browser
+  (`web-transport.ts`) and WhatsApp (`whatsapp-transport.ts`) already use transports without
+  transfers or DTMF. Meetings can do the same.
+- The monthly spend cap (`spendCapReached` in `packages/core/src/limits.ts`), per-call agent cost
+  ceiling (`cost_ceiling_cents`), and maximum duration (`max_call_seconds`).
+- The disclosure (`DEFAULT_RECORDING_NOTICE`, `call-session.ts:242`), recording setting
+  (`CALL_RECORDING_SETTING`), timeline (`recordEvent`), memory, and analysis.
+- The pattern for optional components enabled from the panel: the installer agent
+  (`install/agent.sh`) starts a Compose profile, as for WaCalls (`profiles: ["whatsapp-calls"]` in
+  `deploy/docker-compose.yml`).
+- Organization-scoped encryption (`encryptSecret` in `packages/core/src/secrets.ts`).
 
-### 2.1 O caminho oficial
+<a name="2-como-cada-plataforma-deixa-um-participante-automatizado-entrar-lido-em-23112026"></a>
+
+## 2. How platforms admit automated participants (reviewed November 23, 2026)
+
+<a name="21-o-caminho-oficial"></a>
+
+### 2.1 Official integration paths
 
 | | Zoom | Microsoft Teams | Google Meet |
 |---|---|---|---|
-| Bot que ouve e fala | **Meeting SDK:** as páginas do SDK para Linux e para web dizem *"The Meeting SDK is designed for human use cases and does not support bots or AI notetakers"* e mandam usar o RTMS [L]. A página do token OBF diz o contrário: *"Bots and other non-human users can use the Meeting SDK to join meetings with an OBF token"* [L]. A própria Zoom se contradiz. | **Bot de mídia hospedado na aplicação (Graph Communications):** só em C#/.NET (*"C++ and Node.js APIs don't support access to real-time media"*). Em produção roda em *"Windows Server... in Azure"*, numa VM com IP público e pelo menos 2 núcleos [L]. Esse bot ouve e fala [L]. A plataforma está em *developer preview* [L]. | **Não há caminho oficial para falar.** A página lista só a REST API, que gerencia espaços e conferências, e o SDK de complementos (*add-ons*), que é um app embutido na tela [L]. |
-| Só receber o áudio | **RTMS:** *"access to live audio, video, and transcript"* [L]. Se ele deixa enviar áudio, a página não diz [L]. Um moderador do fórum escreveu que enviar *"is not supported at the moment"* [B]. | O mesmo bot recebe e envia [L]. | **Meet Media API:** *"discontinued and will not proceed to General Availability"*, *"New signups are now closed"*, endereços desligados em **15/01/2027** (release note de 28/10/2026) [L]. |
-| Reunião de outra conta | Desde 2/03/2026, entrar em reunião de outra conta exige token OBF, ZAK ou RTMS, e *"All apps must go through app review"* [L]. O bot só entra depois que quem autorizou está na reunião, e sai quando essa pessoa sai [L]. | `Calls.JoinGroupCall.All` vale para *"meetings in your organization"* [L]. Sobre reunião de outro tenant, a página não diz. Lemos que o administrador de cada tenant teria de consentir [I]. | — |
-| Aviso de gravação | A página não diz se o anfitrião precisa liberar a gravação local ou os dados brutos [L]. | Antes de gravar ou guardar mídia (ou dado tirado dela), o bot é obrigado a chamar `updateRecordingStatus` e receber sucesso [L]. | — |
+| Bot that receives and sends audio | **Meeting SDK.** Its Linux and web pages say *"The Meeting SDK is designed for human use cases and does not support bots or AI notetakers"* and direct readers to RTMS [L]. The OBF token page says *"Bots and other non-human users can use the Meeting SDK to join meetings with an OBF token"* [L]. The two sources disagree. | **Application-hosted media bot (Graph Communications).** Requires C#/.NET. The documentation says *"C++ and Node.js APIs don't support access to real-time media"*. Production runs on *"Windows Server... in Azure"* in a VM with a public IP and at least 2 cores [L]. The bot can receive and send audio [L]. The platform is in *developer preview* [L]. | **No official audio-send path was listed.** The documented choices were a REST API to manage meeting spaces and conferences and an add-ons SDK for embedding an app in the interface [L]. |
+| Receive-only audio | **RTMS.** It provides *"access to live audio, video, and transcript"* [L]. The page does not specify whether it can send audio [L]. A forum moderator wrote that this *"is not supported at the moment"* [B]. | The same bot can receive and send audio [L]. | **Meet Media API.** The October 28, 2026 release note says *"discontinued and will not proceed to General Availability"* and *"New signups are now closed"*. API endpoints turn off January 15, 2027 [L]. |
+| Meetings in another account | Since March 2, 2026, joining another account's meeting requires an OBF, ZAK, or RTMS token, and *"All apps must go through app review"* [L]. The bot joins only after the person who authorized the app is in the meeting. It leaves when that person leaves [L]. | `Calls.JoinGroupCall.All` applies to *"meetings in your organization"* [L]. The page does not describe meetings in another tenant. The team inferred that an administrator in each tenant would need to consent [I]. | — |
+| Recording notice | The page does not specify whether the host must enable local recording or raw data access [L]. | Before recording or storing media or derived data, the bot must call `updateRecordingStatus` and receive a successful result [L]. | — |
 
-**Uma alternativa oficial no Teams: o participante do Azure Communication Services (ACS) entrando
-pelo link** [L]
-- Ele entra como *"anonymous external user"*, marcado como externo.
-- Precisa que a entrada anônima esteja permitida no tenant (é o padrão) e que já haja alguém do
-  Teams na reunião. Depois espera no lobby até ser admitido.
-- Não pode iniciar gravação nem transcrição. Não funciona com o Teams pessoal.
-- Custa **US$ 0,004 por participante por minuto** (cerca de US$ 0,24/h), cobrado também no lobby,
-  numa conta Azure de quem instala.
-- Obriga a avisar o usuário em tempo real quando a reunião está sendo gravada.
-- Se o SDK do ACS entrega o áudio bruto em Node, a página não diz.
+**Teams has an official alternative: an Azure Communication Services (ACS) participant that joins by
+link** [L]
+- It joins as an *"anonymous external user"* and is labeled external.
+- The tenant must allow anonymous joining (the default) and someone from Teams must already be in
+  the meeting. The participant then waits in the lobby for admission.
+- It cannot start recording or transcription, and personal Teams meetings are unsupported.
+- It costs **USD 0.004 per participant per minute** (about USD 0.24 per hour), including time in the
+  lobby, billed to the operator's Azure account.
+- The user must receive real-time notice while the meeting is being recorded.
+- The page does not say whether the ACS Node SDK exposes raw audio.
 
-### 2.2 O navegador automatizado
+<a name="22-o-navegador-automatizado"></a>
 
-É o caminho que todos os serviços de terceiros usam por baixo. Um Chromium sem tela entra pelo
-link, como convidado, e o áudio passa pelo WebRTC da página. Sobre o Meet, o README do Attendee
-diz que a plataforma *"doesn't provide any support at all, so you need to run a full instance of
-Google Meet in Chrome"* [L].
+### 2.2 Browser automation
 
-| Projeto aberto | Licença | Fala na reunião? |
+The third-party services use this underlying method. Headless Chromium joins as a guest through the
+link and uses the page's WebRTC audio. For Meet, Attendee's README says it *"doesn't provide any
+support at all, so you need to run a full instance of Google Meet in Chrome"* [L].
+
+| Open project | License | Can it send audio? |
 |---|---|---|
-| Attendee (`attendee-labs/attendee`) | **Elastic License 2.0**, que não é aprovada pela OSI e proíbe oferecer o software a terceiros como serviço hospedado [L] | Sim: entrada e saída de áudio por websocket, já entregue segundo o roadmap. Atende Zoom (com OBF/ZAK), Meet, Teams e Webex [L] |
-| Vexa | Apache-2.0 [L] | Ainda não: `POST /bots/{…}/speak` *"return 404 today"* na versão aberta (v0.12) [L] |
-| MeetingBot | LGPL-3.0 [L] | O README só fala em gravar [L] |
-| `Meeting-BaaS/speaking-meeting-bot` | MIT [L] | Sim, mas depende da API hospedada (paga) da MeetingBaaS [L] |
+| Attendee (`attendee-labs/attendee`) | **Elastic License 2.0**, which is not OSI-approved and prohibits providing the software to third parties as a hosted service [L] | Yes. The roadmap marks WebSocket audio input and output as delivered. Supports Zoom (with OBF/ZAK), Meet, Teams, and Webex [L]. |
+| Vexa | Apache-2.0 [L] | Not yet. In open v0.12, `POST /bots/{…}/speak` is documented to *"return 404 today"* [L]. |
+| MeetingBot | LGPL-3.0 [L] | The README describes recording only [L]. |
+| `Meeting-BaaS/speaking-meeting-bot` | MIT [L] | Yes, through MeetingBaaS's paid hosted API [L]. |
 
-**Os termos do Meet foram lidos em 24/11/2026 (seção 2.4). Os da Microsoft e do Zoom não foram
-lidos.** A única regra oficial do Zoom lida contra bots é a do Meeting SDK, e ela trata do SDK, não
-do cliente web.
+The team read Meet terms on November 24, 2026 (section 2.4). Microsoft and Zoom terms were outside
+that review. The only official Zoom rule the team read about bots addressed the Meeting SDK and did
+not cover the web client.
 
-### 2.3 Serviços de terceiros
+<a name="23-serviços-de-terceiros"></a>
 
-| Serviço | Preço publicado (23/11) | O bot fala | Roda na VPS de quem instala |
+### 2.3 Third-party services
+
+| Service | Published price (November 23) | Bot can speak | Runs on the operator's VPS |
 |---|---|---|---|
-| Recall.ai | US$ 0,50/h, 5 h grátis. Áudio de saída costuma pedir bot de 4 núcleos (+US$ 0,10/h) [L] | Sim [L] | a página não diz |
-| MeetingBaaS | a partir de US$ 0,35/h, planos de US$ 0 a US$ 299/mês [L] | Sim [L] | a página não diz |
-| Attendee hospedado | US$ 0,50/h depois de 5 h grátis, até US$ 0,35/h com volume [L] | Sim [L] | Sim (o projeto da 2.2). O suporte pago é à parte [L] |
-| Skribby | US$ 0,35/h mais transcrição [L] | a página não diz | a página não diz |
+| Recall.ai | USD 0.50 per hour with 5 free hours. Outbound audio often needs a 4-core bot (USD 0.10 more per hour) [L]. | Yes [L] | The page does not say. |
+| MeetingBaaS | From USD 0.35 per hour, with plans from USD 0 to USD 299 per month [L]. | Yes [L] | The page does not say. |
+| Hosted Attendee | USD 0.50 per hour after 5 free hours, down to USD 0.35 per hour with volume [L]. | Yes [L] | Yes, using the project in section 2.2. Paid support is separate [L]. |
+| Skribby | USD 0.35 per hour plus transcription [L]. | The page does not say. | The page does not say. |
 
-### 2.4 Os termos do Meet sobre bots (lidos em 24/11/2026)
+<a name="24-os-termos-do-meet-sobre-bots-lidos-em-24112026"></a>
 
-O dono pediu esta leitura antes da sonda (DESA-62, 24/11). Ela foi feita na DESA-440.
+### 2.4 Meet terms affecting bots (reviewed November 24, 2026)
 
-1. **Termos de Serviço do Google:** https://policies.google.com/terms, em vigor desde 30/07/2026.
-   Proíbem *"using automated means to access content from any of our services in violation of the
-   machine-readable instructions on our web pages (for example, robots.txt files that disallow
-   crawling, training, or other activities)"* e *"bypassing our systems or protective measures"*
+The owner requested this review before the probe (DESA-62, November 24). It took place in DESA-440.
+
+1. **Google Terms of Service**, effective July 30, 2026 (https://policies.google.com/terms). The
+   review cites *"using automated means to access content from any of our services in violation of
+   the machine-readable instructions on our web pages (for example, robots.txt files that disallow
+   crawling, training, or other activities)"* and *"bypassing our systems or protective measures"*
    [L].
-2. **`robots.txt` do Meet:** https://meet.google.com/robots.txt, lido em 24/11/2026: `User-agent: *`
-   e `Disallow: /`. Ficam liberados só `/`, `/about`, `/intl/*/about`, `/landing`, `/_meet`, `/_meet/` e
-   `/sitemap.xml`. **O
-   endereço de uma reunião (`/abc-defg-hij`) fica bloqueado** [L].
-3. **Política de Uso Aceitável do Meet:** https://support.google.com/meet/answer/9847091,
-   atualizada em 11/09/2025. Não fala de bot nem de gravação. Tem *"Do not impersonate a person or
-   organization or misrepresent yourself"* [L], e o aviso fixo da seção 6 atende a isso. Na parte
-   de spam, tem *"unwanted content that is created by an automated program"* [L]. Leitura nossa
-   [I]: o agente que fala sem ser chamado cairia nela, e esse é o fracasso da fatia 3. Essa frase
-   só foi citada em 27/11/2026, na releitura da fatia 1, quando os três textos estavam iguais aos
-   de 24/11.
-4. **Bots on Demand API:** https://developers.google.com/bots-on-demand: *"Only allowlisted vendors
-   may access the Bots on Demand API"*. A API serve para teste de carga, e não é um caminho para nós
+2. **Meet `robots.txt`**, read November 24, 2026 (https://meet.google.com/robots.txt). It includes
+   `User-agent: *` and `Disallow: /` with exceptions for `/`, `/about`, `/intl/*/about`, `/landing`,
+   `/_meet`, `/_meet/`, and `/sitemap.xml`. A meeting path such as `/abc-defg-hij` is disallowed
    [L].
-5. **Contexto (não é um termo):** há relato de que o Google nega sozinho o pedido de entrada de
-   *"automated bots"* e de identidade não verificada, salvo se o anfitrião aceitar (uctoday.com,
+3. **Meet Acceptable Use Policy**, updated September 11, 2025
+   (https://support.google.com/meet/answer/9847091). It does not discuss bots or recording. Its
+   identity rule says *"Do not impersonate a person or organization or misrepresent yourself"* [L].
+   The design addresses that rule with the mandatory disclosure in section 6. The spam policy refers
+   to *"unwanted content that is created by an automated program"* [L]. The design team's
+   interpretation [I] is that an agent speaking without being addressed could fall under this rule.
+   That is the part 3 failure case. The part 1 reread cited this sentence on November 27, 2026, when
+   the three texts matched the November 24 copies.
+4. **Bots on Demand API** (https://developers.google.com/bots-on-demand). The documentation says
+   *"Only allowlisted vendors may access the Bots on Demand API"*. It supports load tests and does
+   not provide an integration path for the project [L].
+5. **Reported behavior.** One report says Google automatically denies entry to *"automated bots"*
+   and unverified users unless the host admits them (uctoday.com and
    docs.recall.ai/docs/google-meet-faq) [B].
 
-**Leitura nossa, que não é parecer jurídico [I]:** nenhum texto proíbe com todas as letras um
-participante automatizado que se identifica como IA. Mas os itens 1 e 2, juntos, dão ao Google base
-para dizer que um Chromium automatizado no endereço da reunião viola os Termos ("or other
-activities"). O risco recai sobre a conta ou o IP de quem instala. Os serviços pagos da seção 2.3
-correm o mesmo risco. Por isso a sonda esperou o pedido 3 da seção 9, decidido A em 26/11/2026:
-roda uma vez, numa reunião nossa, com o dono como anfitrião. Se o canal for oferecido a quem
-instala, a tela da peça diz isso a quem a liga, antes de ligar.
+**Design team's interpretation [I].** The reviewed text does not expressly prohibit an automated
+participant that identifies as AI. Read together, rules 1 and 2 might let Google treat an automated
+Chromium session at a meeting address as a terms violation under *"or other activities"*. The
+operator's account or IP can be affected, and the paid services in section 2.3 face the same issue.
+The probe therefore waited for request 3 in section 9, resolved as A on November 26, 2026. It is a
+one-time test in our own meeting with the owner as host. If offered to operators, disclose this
+issue in the panel before enabling the component.
 
-### 2.5 O que exige conta, aprovação ou pagamento
+<a name="25-o-que-exige-conta-aprovação-ou-pagamento"></a>
 
-| | Caminho oficial | Navegador automatizado na VPS |
+### 2.5 Account, approval, and payment requirements
+
+| | Official path | Automated browser on the VPS |
 |---|---|---|
-| Zoom | App no Marketplace, revisão da Zoom para reunião de outra conta, operador presente na reunião. O RTMS consome créditos pagos, de preço não lido [L] | Nenhuma conta nossa. O convidado entra pelo cliente web, se o anfitrião permitir entrar pelo navegador. Os termos não foram lidos |
-| Teams | Conta Azure, registro de bot, consentimento do administrador do tenant, Windows no Azure. O ACS é pago por minuto [L] | Nenhuma conta, se o tenant permite convidado anônimo (padrão). Passa pelo lobby |
-| Meet | Não há | Convidado sem conta pede para entrar e o anfitrião admite [I, a conferir na fatia 1]. Uma organização do Workspace pode bloquear convidado de fora |
+| Zoom | Marketplace app, Zoom review for meetings in another account, and the operator present. RTMS uses paid credits. The credit price was outside the review [L]. | The project needs no account. A guest uses the web client if the host allows browser joining. The terms were unreviewed. |
+| Teams | Azure account, bot registration, tenant administrator consent, and Windows on Azure. ACS bills by the minute [L]. | No account when the tenant allows anonymous guests (the default). Guests wait in the lobby. |
+| Meet | None | A guest without an account asks to join and the host admits them [I, verify in part 1]. A Workspace organization can block external guests. |
 
-## 3. O caminho escolhido
+<a name="3-o-caminho-escolhido"></a>
 
-**Uma peça opcional própria, `meeting-bot` (novo), que roda na VPS de quem instala: um Chromium
-sem tela com Playwright, entrando pelo link como convidado.** Ela é ligada pela tela, como o WaCalls,
-e o mesmo contêiner serve às três plataformas (um arquivo por plataforma dentro dele).
+## 3. Selected approach
 
-Por que este caminho, e não os outros:
+**Self-host the optional `meeting-bot` component** (new). Use headless Chromium and Playwright to
+join by link as a guest. Operators enable it from the panel like WaCalls. One container serves all
+three platforms, with one implementation file per platform.
 
-- **O oficial não cabe.** O Teams exige .NET em Windows no Azure, o Meet não deixa falar e o Zoom
-  se contradiz sobre bots e exige revisão do app. Nenhum dos três roda numa VPS Linux genérica
-  sem conta e aprovação de quem instala.
-- **Um terceiro como obrigação fere a regra "Sem recurso pago, sem telemetria"** do
-  `GOVERNANCE.md`, que diz "Nenhuma capacidade depende de licença, chave do projeto ou serviço do
-  projeto". Um terceiro com a chave do operador não é serviço do projeto, mas obriga quem instala a
-  pagar por hora para ter o canal, e é o recurso pago que pesa contra ele. Ele pode
-  existir depois como peça opcional, com a chave do operador e o custo à vista (pedido 2, seção 9).
-- **O Attendee resolveria mais rápido, mas a licença dele não é aberta** (ELv2), e licença é
-  decisão do dono (`GOVERNANCE.md`). Fica como opção do pedido 2. Não copiamos código dele.
+Alternatives considered
 
-O que este caminho **não** promete, escrito com honestidade:
+- **Official paths.** Teams requires .NET and Windows on Azure. Meet offers no path to send audio.
+  Zoom gives conflicting guidance on bots and requires app review. None fits a generic Linux VPS
+  without operator accounts or approval.
+- **Mandatory third-party services.** `GOVERNANCE.md` rules out paid capabilities that require a
+  project license, key, or service, and also rules out telemetry. An external service using the
+  operator's key is independent of the project, but still requires operators to pay by the hour for
+  this channel. It may be offered later as an optional component, with the operator's key and
+  disclosed cost (section 9, request 2).
+- **Attendee.** It would be faster to adopt, but ELv2 is not an open-source license. License
+  decisions belong to the owner (`GOVERNANCE.md`). It remains an option in request 2. No code was
+  copied.
 
-- **Depende da página web de cada plataforma.** Quando o Google, a Microsoft ou o Zoom mudam a
-  tela, a entrada quebra até o conserto. Por isso a peça tem uma sonda que roda na tela de
-  Configurações e diz "a entrada no Meet funciona hoje" ou "parou de funcionar".
-- **A plataforma pode proibir.** Os do Meet foram lidos (seção 2.4), e o `robots.txt` bloqueia o
-  endereço da reunião. Os do Teams e do Zoom não foram lidos. Se algum termo proibir com todas as
-  letras, a plataforma sai do canal, sem exceção.
-- **O anfitrião sempre pode negar.** O convidado espera no lobby, e isso é desejável: admitir
-  "Nome (IA)" é o primeiro consentimento.
-- **Organizações fechadas não entram.** Workspace ou tenant que bloqueiam convidado de fora ficam
-  sem o canal. A tela diz o motivo, se a plataforma disser.
+Limits of the selected approach
 
-## 4. O caminho do áudio
+- **Platform pages can change.** Interface changes at Google, Microsoft, or Zoom can break joining
+  until the component is updated. Add a probe in Settings that reports whether Meet joining
+  currently works.
+- **Platform terms can disallow it.** The team reviewed Meet terms (section 2.4) and found the
+  meeting address disallowed in `robots.txt`. Teams and Zoom terms were unreviewed. Exclude a
+  platform if its terms expressly forbid the approach.
+- **The host controls admission.** Guests wait in the lobby. Admission of “Name (AI)” gives the host
+  an opportunity to recognize who is joining and decline.
+- **Closed organizations can block entry.** A Workspace organization or tenant that blocks external
+  guests cannot use this channel. Show the platform's reason when available.
+
+<a name="4-o-caminho-do-áudio"></a>
+
+## 4. Audio path
 
 ```
-Reunião (WebRTC)  ⇄  meeting-bot (Chromium + Playwright, contêiner opcional)
-                         │  PCM16 mono 8 kHz, quadros de 20 ms, WebSocket na rede interna
+Meeting (WebRTC)  ⇄  meeting-bot (Chromium + Playwright, optional container)
+                         │  PCM16 mono 8 kHz, 20 ms frames, WebSocket over the internal network
                          ▼
-apps/voice: meeting-transport.ts (novo, implementa CallTransport)
+apps/voice: meeting-transport.ts (new, implements CallTransport)
                          ▼
-startCallSession (call-session.ts, sem mudança de contrato) → VoiceEngine, ferramentas, memória, análise
+startCallSession (call-session.ts, same contract) → VoiceEngine, tools, memory, analysis
 ```
 
-- **Na página,** um script injetado troca o microfone por uma faixa de áudio (WebAudio) alimentada
-  pela fala do agente, e mistura numa só as faixas de áudio que chegam dos outros participantes.
-- **A conversão 48 kHz ⇄ 8 kHz** acontece dentro do `meeting-bot`. A voz recebe o mesmo formato de
-  sempre. Se a medida da fatia 1 mostrar que 8 kHz piora o ouvido numa sala com várias vozes, a
-  taxa sobe num item à parte, e não neste canal.
-- **O `meeting-transport.ts`** segue o molde do `web-transport.ts`: `canTransfer: false`, sem
-  `sendDtmf` e `onDtmf`, e `onHangup` quando a reunião acaba, o agente é removido ou fica sozinho
-  na sala.
-- **A linha do tempo:** a reunião é uma linha em `calls` com `channel = 'meeting'` (migration
-  nova, que amplia o `check`), `direction = 'outbound'` e `to_e164` nulo. O `call_started` leva
-  `{ channel: "meeting", platform, joinedBy: "link" | "schedule", userId }`. O link da reunião é
-  guardado cifrado, porque ele dá acesso à sala.
-- **O custo:** o motor mede como numa ligação. Antes de entrar, o canal confere `spendCapReached`.
-  Durante a reunião valem `cost_ceiling_cents` e `max_call_seconds` do agente. Uma reunião de uma
-  hora com um motor de voz ao vivo custa o mesmo que uma ligação de uma hora, e a tela de entrada
-  mostra o teto do agente antes do clique.
-- **Quantas ao mesmo tempo:** uma reunião por organização na primeira entrega. O limite da
-  instalação sobe depois de medir CPU e memória de um Chromium por reunião (fatia 1).
+- In the web page, an injected script supplies a WebAudio track from the agent's speech as
+  microphone input and mixes incoming participant tracks into one stream.
+- In `meeting-bot`, resample from 48 kHz to 8 kHz and back. The voice process keeps its current
+  format. If the part 1 measurement shows 8 kHz impairs recognition of multiple speakers, treat a
+  higher sample rate as separate work.
+- Model `meeting-transport.ts` on `web-transport.ts`. Set `canTransfer: false`, omit `sendDtmf` and
+  `onDtmf`, and fire `onHangup` when the meeting ends, the agent is removed, or the agent is left
+  alone.
+- **Timeline.** Store the meeting in `calls` with `channel = 'meeting'` (a new migration extends the
+  `check`), `direction = 'outbound'`, and null `to_e164`. Record
+  `{ channel: "meeting", platform, joinedBy: "link" | "schedule", userId }` on `call_started`.
+  Encrypt the meeting link because it grants room access.
+- **Cost.** Meter the engine as for a phone call. Check `spendCapReached` before joining. Enforce
+  the agent's `cost_ceiling_cents` and `max_call_seconds` during the meeting. An hour using a live
+  voice engine costs the same as an hour-long call with that engine. Show the agent's ceiling before
+  the join button is clicked.
+- **Concurrency.** Limit the first release to one meeting per organization. Revisit the installation
+  limit after measuring CPU and memory per Chromium instance (part 1).
 
-### 4.1 A conversa em grupo
+<a name="41-a-conversa-em-grupo"></a>
 
-O motor responde a toda fala. Numa sala, o padrão é outro: **o agente fala quando é chamado pelo
-nome ou quando lhe fazem uma pergunta direta, e fica calado no resto.** A fatia 3 decide como:
+### 4.1 Group conversation
 
-- pelo próprio motor, com instrução de ficar em silêncio, o que é barato mas não garantido;
-- ou por uma porta antes do motor, que só deixa a vez passar quando a transcrição contém o nome do
-  agente, o que é garantido mas mais lento.
+The voice engine normally answers each caller turn. In a group, the agent speaks when addressed by
+name or asked a direct question and otherwise stays quiet. Part 3 decides how to do that.
 
-A escolha sai de uma medida em sala simulada, e não de opinião. Até a fatia 3, a fatia 2 só serve
-a reunião de duas pessoas (o operador e o cliente), onde o comportamento de ligação já serve.
+- Have the engine follow instructions to stay quiet. This is cheaper but cannot guarantee silence.
+- Gate turns before the engine, permitting a turn only when the transcript includes the agent's
+  name. This reliably gates those turns but adds latency.
 
-## 5. As duas formas de entrar
+Choose after measuring in a simulated room. Before part 3, part 2 supports only meetings with two
+humans (the operator and customer), where call behavior is sufficient.
 
-1. **Pelo link, agora (fatia 2).** Na tela de Reuniões, o operador cola o link, escolhe o agente e
-   clica em "Entrar". A plataforma é reconhecida pelo endereço: `meet.google.com`,
-   `teams.microsoft.com`/`teams.live.com` e `*.zoom.us`. Link de outro endereço é recusado antes de
-   qualquer navegação: o Chromium só abre esses três domínios, o que também impede usar a peça para
-   abrir qualquer página.
-2. **Agendada, primeiro sem conta conectada (fatia 6).** O operador cola o link e a hora. A rotina
-   (`apps/routines`) dispara a entrada na hora marcada. Nenhuma conta de plataforma é necessária.
-3. **Agendada com a conta conectada (fatia 7).** O operador conecta a agenda (Google Calendar,
-   Microsoft Graph ou Zoom) e marca, reunião por reunião, onde o agente vai.
-   - **Cada instalação registra o próprio app OAuth** (regra 5: não há app nem chave do projeto).
-     A tela guia o passo a passo e guarda o segredo com `encryptSecret`, por organização.
-   - O Google limita o app não verificado a 100 usuários de teste e mostra a tela de "app não
-     verificado". Isso não foi lido para este documento (seção 10).
-   - **O agente nunca entra sozinho numa reunião que o operador não marcou.** Conectar a agenda
-     não liga a entrada automática em tudo.
+<a name="5-as-duas-formas-de-entrar"></a>
 
-Regra 3 (disparo em massa): não há importação de lista de links, e cada entrada é um ato do
-operador (um clique ou uma reunião marcada). O agente só entra numa sala para a qual foi
-convidado, onde as pessoas o admitem.
+## 5. Joining meetings
 
-## 6. O aviso a quem está na reunião
+1. **Join by link (part 2).** In Meetings, paste a link, select an agent, and select Join. Infer the
+   platform from `meet.google.com`, `teams.microsoft.com`/`teams.live.com`, or `*.zoom.us`. Reject
+   links to any other host before Chromium navigates.
+2. **Schedule without a connected account first (part 6).** The operator provides the link and time.
+   A routine in `apps/routines` starts the join at the scheduled time. No platform account is
+   required.
+3. **Schedule with a connected account (part 7).** Connect the calendar through Google Calendar,
+   Microsoft Graph, or Zoom, and select each meeting individually.
+   - Each installation registers its own OAuth app (rule 5). The panel guides registration and
+     stores credentials with `encryptSecret`, scoped by organization. The project supplies no
+     application or key.
+   - The design assumes Google caps an unverified app at 100 test users and shows an unverified-app
+     screen. This was unverified at design time (section 10).
+   - An agent joins only meetings the operator expressly selects. Connecting a calendar does not
+     enable automatic entry.
 
-O fracasso que o dono nomeou: **agente que entra sem se identificar.** Por isso o aviso é imposto
-pelo código, e não fica como configuração que se desliga.
+Rule 3 (mass dialing). Do not support link list import. Require one operator action per meeting,
+either a join click or a selection. The agent joins only when invited and admitted.
 
-1. **O nome de exibição sempre termina com "(IA)"** (por exemplo, "Lia (IA)"). O operador escolhe
-   o nome, mas o sufixo é fixo e não sai.
-2. **Ao entrar, o agente fala o aviso** antes de qualquer outra coisa, em toda reunião, mesmo que
-   ninguém fale com ele. Hoje o aviso só é falado em ligação recebida (`call-session.ts:1561`); o
-   canal de reunião fala sempre.
-3. **Ao entrar, escreve o mesmo aviso no chat da reunião**, onde a plataforma deixar. Quem chega
-   depois lê o chat e vê o nome. A fatia 3 decide se o aviso é repetido quando entra alguém novo.
-4. **Gravação e transcrição.** A gravação segue a chave da organização (`CALL_RECORDING_SETTING`,
-   desligada de fábrica). Ligada, o aviso diz isso com todas as letras: "esta reunião está sendo
-   gravada e transcrita pela assistente". O texto do aviso é do operador, mas a frase da gravação
-   não pode faltar quando grava.
-5. **Qualquer participante pode pedir que a IA saia.** O agente tem a ferramenta `leave_meeting`
-   (nova) sempre disponível no canal, e sai sem discutir. Se a pessoa tirar o agente da sala pela
-   plataforma, a reunião acaba para ele, com o motivo `removed_by_host`.
+<a name="6-o-aviso-a-quem-está-na-reunião"></a>
 
-## 7. As fatias
+## 6. Participant disclosure
 
-Cada fatia cabe numa revisão de uma sentada. A ordem vai da mais barata de provar para a mais cara.
+The owner identified one failure to prevent: the agent joins without identifying itself. The code
+enforces the disclosure and does not offer a setting to disable it.
 
-| # | O que entrega | O que uma pessoa consegue fazer | Fracasso mesmo funcionando |
+1. **Display-name suffix.** Always use "(IA)" in the original pt-BR example ("Lia (IA)"). The
+   operator chooses the name, and the system adds the required AI marker.
+2. **Spoken disclosure.** On entry, the agent says the notice before any other speech, even if
+   nobody speaks to it. At the time, the notice applied only to inbound voice calls
+   (`call-session.ts:1561`). The meetings channel always plays it.
+3. **Chat disclosure.** On entry, post the same notice in meeting chat where supported. Late
+   arrivals can read the message and see the name. Part 3 decides whether to repeat the notice when
+   someone new arrives.
+4. **Recording and transcription.** Follow the organization setting `CALL_RECORDING_SETTING`, off by
+   default. When recording is enabled, state explicitly that the AI assistant is recording and
+   transcribing the meeting. The operator writes the notice, but it must include this disclosure
+   when recording.
+5. **Any participant can request that the AI leave.** Always offer the new `leave_meeting` tool in
+   this channel, and leave when asked. If the platform removes the agent, end its meeting with
+   `removed_by_host`.
+
+<a name="7-as-fatias"></a>
+
+## 7. Implementation parts
+
+Keep each part within one review. Order parts from the cheapest to verify to the most expensive.
+
+| # | Scope | What the operator can verify | Conditions that fail acceptance |
 |---|---|---|---|
-| 1 | **Sonda** `scripts/sonda-reuniao/` (nova; sem produto, sem tela, no molde de `scripts/sonda-sip/`). Playwright entra num Meet pelo link como convidado, toca 10 s de fala gravada, grava 30 s do que ouve, sai. Mede a admissão, CPU, memória e a qualidade do áudio. **Pedido 3 decidido A (26/11/2026):** roda uma vez, numa reunião nossa, com o dono como anfitrião; o dia e a hora o orquestrador combina com ele. A fatia 2a só sai depois de ele ver o resultado | O mantenedor roda a sonda contra uma reunião de teste e vê que o convidado entra, é ouvido e ouve | A sonda "passa" sem que um humano tenha ouvido o áudio dos dois lados |
-| 2a | Lado da voz: migration `channel = 'meeting'`, `meeting-transport.ts`, a API interna "entre neste link", o aviso fixo (seção 6), `leave_meeting`, o limite de uma por organização. Contêiner `meeting-bot` no perfil `meetings`, só com o Meet | — (entra junto com a 2b; regra 4) | Uma reunião sem `spendCapReached` conferido antes de entrar, ou com o aviso desligável |
-| 2b | Tela: ligar a peça em Configurações (pelo agente do kit, como o WaCalls), página Reuniões com "colar link e entrar", estado ao vivo ("no lobby", "na reunião", "saiu: motivo"), linha do tempo da reunião | O operador cola um link do Meet, o agente pede para entrar, é admitido, se apresenta como IA e conversa com uma pessoa | Agente que fica falando sozinho numa sala vazia (a reunião acaba quando o agente fica só) |
-| 3 | Conversa em grupo (4.1), medida em sala simulada, e a repetição do aviso para quem chega depois | Numa reunião com três pessoas, o agente só fala quando chamado | Agente que interrompe a conversa entre as pessoas |
-| 4 | Teams pelo navegador (convidado anônimo, lobby) | O mesmo da 2b, num link do Teams | — |
-| 5 | Zoom pelo cliente web, só se os termos lidos permitirem | O mesmo da 2b, num link do Zoom | Entrar contra uma proibição escrita da plataforma |
-| 6 | Agendada sem conta: link e hora, disparo pela rotina | O operador marca para as 15 h e o agente entra às 15 h | Entrada atrasada sem aviso ao operador |
-| 7 | Agenda conectada (um provedor por PR, o Google primeiro), app OAuth da própria instalação, segredo cifrado | O operador conecta a agenda e escolhe as reuniões em que o agente vai | Agente que entra numa reunião que o operador não escolheu |
+| 1 | **Probe** in the new `scripts/sonda-reuniao/`, following `scripts/sonda-sip/`, with no product or panel changes. Playwright joins a Meet link as a guest, plays 10 s of recorded speech, records 30 s of incoming audio, and leaves. Measure admission, CPU, memory, and audio quality. Under decision 3A (November 26, 2026) run it once in our own meeting with the owner as host. The roadmap coordinator agrees on the date and time with the owner. Start part 2a after the owner has seen the result. | A maintainer can run the probe against a test meeting and verify the guest joins, transmits audio, and receives audio. | Passing the probe without a person listening to both directions. |
+| 2a | Voice implementation: `channel = 'meeting'` migration, `meeting-transport.ts`, internal join-by-link API, mandatory notice (section 6), `leave_meeting`, and one meeting per organization. Add `meeting-bot` under the `meetings` profile, initially for Meet only. | Release with 2b (rule 4). | A meeting joins without checking `spendCapReached` first, or allows disabling the disclosure. |
+| 2b | Panel: enable the component via the installer agent in Settings as with WaCalls. Add a Meetings page for pasting a link and joining, live state for waiting in the lobby, joined, and left with a reason, and the meeting timeline. | The operator pastes a Meet link. The agent requests admission, enters, identifies as AI, and converses with a person. | The agent keeps speaking alone in an empty room. End the meeting when the agent is alone. |
+| 3 | Measure group conversation (4.1) in a simulated room and disclose to late arrivals. | In a meeting with three people, the agent speaks only when addressed. | The agent interrupts the conversation between participants. |
+| 4 | Teams in the browser, with anonymous guest and lobby. | Repeat 2b with a Teams link. | — |
+| 5 | Zoom web client, only if the reviewed terms allow it. | Repeat 2b with a Zoom link. | Joining despite an express platform prohibition. |
+| 6 | Schedule without an account by saving a link and time. A routine triggers the join. | The operator schedules 15:00, and the agent joins at 15:00. | Late entry without notifying the operator. |
+| 7 | Connected calendars, one provider per PR and Google first. Register an OAuth app for the installation and encrypt its secret. | The operator connects a calendar and selects the meetings the agent joins. | The agent joins a meeting the operator did not select. |
 
-As plataformas de 4 e 5 podem trocar de ordem conforme o pedido 1. A peça de terceiros (pedido 2,
-opção B) seria uma fatia à parte, depois da 3.
+Decision 1 can change the order of platform parts 4 and 5. A third-party component under option B
+for request 2 would be a separate part after part 3.
 
-## 8. Fora deste item
+<a name="8-fora-deste-item"></a>
 
-- Vídeo do agente (avatar ou câmera). O agente entra sem câmera.
-- Transcrição da reunião inteira como produto de "anotador". A transcrição existe só para a
-  conversa, como numa ligação.
-- O bot oficial do Teams (.NET/Azure), o RTMS do Zoom e qualquer app no Marketplace da Zoom em nome
-  do projeto.
-- Webex e outras plataformas.
-- Compartilhar tela.
+## 8. Out of scope
 
-## 9. Pedidos de decisão (vão à pasta do Rafael)
+- Agent video (avatar or camera). The agent joins without a camera.
+- Full-meeting transcription as a note-taking product. Transcripts support the conversation, as in
+  phone calls.
+- The official Teams bot (.NET/Azure), Zoom RTMS, and any Zoom Marketplace app published by the
+  project.
+- Webex and other platforms.
+- Screen sharing.
 
-### Pedido 1. Decisão: qual plataforma entra primeiro?
+<a name="9-pedidos-de-decisão-vão-à-pasta-do-rafael"></a>
 
-**Quem decide:** dono do projeto
-**O que está parado esperando:** a fatia 1 (a sonda) e a 2.
+## 9. Decision requests for Rafael
 
-- **A. Google Meet.** É a de entrada mais simples para um convidado (pede para entrar e o
-  anfitrião admite) e é a mais usada nas pequenas empresas brasileiras [I]. Custo: o Meet não tem
-  nenhum caminho oficial, então dependemos só da página web.
-- **B. Microsoft Teams.** Tem a entrada anônima documentada e o lobby. Custo: o Teams pessoal fica
-  de fora, e o público que usa Teams tende a estar em organização fechada.
-- **C. Zoom.** Custo: a própria Zoom diz que o SDK não aceita bot, e os termos do cliente web não
-  foram lidos. É a de maior risco de proibição.
+<a name="pedido-1-decisão-qual-plataforma-entra-primeiro"></a>
 
-**Recomendação:** A, porque é a que o operador de pequena empresa mais deve usar e a mais barata
-de provar sem conta nenhuma.
+### Request 1. Which platform comes first?
 
-**Decidido: A, pelo Rafael em 24/11/2026, 09h21 (DESA-62).**
+**Decider.** Project owner. **Waiting on this decision.** Parts 1 (the probe) and 2.
 
-**Não medido:** a fatia de mercado de cada plataforma entre quem instala o DeskVoice; os termos de
-uso das três plataformas; se o Meet admite convidado sem conta Google em reunião de conta pessoal.
+- **A. Google Meet.** A guest requests entry and waits for the host, making it the simplest join
+  flow. The team inferred that it was most common among small Brazilian companies [I]. The trade-off
+  is reliance on the web page because Meet has no official path for this.
+- **B. Microsoft Teams.** Anonymous guest entry and the lobby are documented. Personal Teams is
+  excluded, and the likely users are in more restricted organizations.
+- **C. Zoom.** Some Zoom SDK documentation says bots are unsupported. The review did not cover the
+  web client terms. The design considered it the most likely to be prohibited.
 
-### Pedido 2. Decisão: o canal usa um serviço de terceiros ou a peça própria?
+**Recommendation.** A. Small businesses are the likely operators, and it is the quickest path to
+test without an account.
 
-**Quem decide:** dono do projeto (envolve gasto do operador e licença)
-**O que está parado esperando:** a fatia 2a.
+**Decision.** Rafael chose A on November 24, 2026 at 09:21 (DESA-62).
 
-- **A. Peça própria (`meeting-bot`) na VPS, sem serviço de terceiros.** Custo: construir e manter a
-  entrada em cada plataforma. A página muda e a peça quebra até o conserto. Gasto do operador:
-  só o motor de voz e a CPU da VPS.
-- **B. A peça própria e, depois, uma peça opcional para um terceiro (Recall.ai ou MeetingBaaS),
-  com a chave do próprio operador.** A tela mostra o preço por hora (US$ 0,35 a 0,50, mais o
-  motor) antes de ligar. Custo: um adaptador a mais para manter. O operador paga a um terceiro, e
-  o áudio da reunião passa por ele.
-- **C. Usar o Attendee (ELv2) como contêiner opcional, em vez de construir a peça.** Custo: a
-  licença não é aberta e impede oferecer como serviço hospedado. Quem instala para clientes pode
-  estar fora da licença. Mudar de licença é decisão do dono.
-- **D. Não fazer o canal.** Custo: o pedido de 16/11 fica sem resposta.
+**Unmeasured at decision time.** Platform share among DeskVoice operators, terms of service for all
+three platforms, and whether a guest can join a meeting from a personal Meet account without a
+Google account.
 
-**Recomendação:** A agora, e B só se a fatia 1 mostrar que a entrada própria não se sustenta,
-porque é o único caminho que roda na VPS de quem instala sem conta, sem pagamento e sem mandar o
-áudio da reunião para fora.
+<a name="pedido-2-decisão-o-canal-usa-um-serviço-de-terceiros-ou-a-peça-própria"></a>
 
-**Decidido: A, pelo Rafael em 24/11/2026, 09h21 (DESA-62).**
+### Request 2. Use a third-party service or a self-hosted component?
 
-**Não medido:** quanto tempo a entrada própria resiste entre uma mudança e outra da página das
-plataformas; o custo real dos terceiros com áudio de saída (a página da Recall fala em bot maior,
-mas não lemos a fatura); se o Attendee aberto fala de fato (lemos só o roadmap).
+**Decider.** Project owner, because the choice affects license and operator spending. **Waiting on
+this decision.** Part 2a.
 
-### Pedido 3. Decisão: a sonda do Meet roda, mesmo com o `robots.txt` bloqueando a reunião?
+- **A. Self-host `meeting-bot` on the VPS without a third-party service.** Build and maintain the
+  join flow for each platform. A platform page change may break it until repaired. The operator pays
+  only for the voice engine and VPS CPU.
+- **B. Use our component and later add an optional third-party adapter for Recall.ai or MeetingBaaS
+  with the operator's own key.** Show the hourly price (USD 0.35 to 0.50 plus voice engine) before
+  enabling. The project maintains another adapter, and the operator pays the provider and sends it
+  meeting audio.
+- **C. Use the Attendee (ELv2) container.** The license is not open source and prohibits offering it
+  as a hosted service. Operating it on behalf of clients could be outside the license. The owner
+  decides any license change.
+- **D. Leave out the channel.** The November 16 request remains unfulfilled.
 
-Aberto em 24/11/2026 no Paperclip (DESA-441) e posto na pasta do dono pelo maestro em 26/11/2026
-("2026-11-26 — a sonda do Meet com o robots.txt bloqueando").
-- **A (recomendada):** a sonda roda uma vez, numa reunião nossa, com o dono como anfitrião. A
-  fatia 2a só sai depois de ele ver o resultado. O risco aparece na tela da peça.
-- **B:** a R15 para até haver uma leitura jurídica.
-- **C:** trocar o Meet pelo Teams (o ACS, que é pago).
-- **Decidido: A, pelo Rafael em 26/11/2026, 14h30, no chat do maestro ("pode seguir com sua
-  recomendação nos docs que me esperam").** É só a sonda, uma vez. Oferecer o canal a quem instala
-  volta à pasta do dono, com o resultado da sonda.
+**Recommendation.** A now. Consider B if part 1 shows that our join path is impractical. A is the
+only method that runs on the operator's VPS without a platform account, a meeting-service fee, or
+sending meeting audio to a third-party integration service.
 
-## 10. Não medido
+**Decision.** Rafael chose A on November 24, 2026 at 09:21 (DESA-62).
 
-- **Os termos de uso do Teams e do Zoom** sobre a automação do cliente web não foram lidos. A
-  fatia 5 (Zoom) não anda sem eles, e a fatia 4 lê os do Teams antes do PR. Os do Meet foram lidos
-  (seção 2.4), mas sem leitura jurídica.
-- **Nada da seção 4 foi rodado.** A entrada do convidado, o lobby, a troca do microfone e a mistura
-  das faixas são o que a fatia 1 vai provar, ou não.
-- **CPU e memória de um Chromium por reunião** não foram medidos. O limite de uma por organização é
-  uma trava, não uma medida.
-- **Se 8 kHz basta** para ouvir uma sala com várias vozes.
-- **Se o Meet admite convidado sem conta Google**, e se o Workspace bloqueia isso por padrão.
-- **A tela de "app não verificado" do Google** e o limite de 100 usuários de teste (fatia 7).
-- **As páginas que não abriram:** a visão geral da Meet Media API e o FAQ do OBF da Zoom (404), e
-  o fórum da Zoom, visto só pelo resumo da busca.
-- **A regra de consentimento na LGPD** para gravar participantes que não são clientes do operador.
-  O aviso falado e escrito é o mínimo do desenho. Se ele basta juridicamente, não está medido, e o
-  guia `docs/guides/conformidade-brasil.md` não foi relido para este documento.
-- **O preço por crédito do RTMS** do Zoom não estava na página de preços lida.
+**Unmeasured.** How long each join path survives platform page changes, actual outbound audio
+charges from third-party services (Recall's page describes a larger bot, but no invoice was read),
+and whether the open Attendee version can send speech (only the roadmap was read).
+
+<a name="pedido-3-decisão-a-sonda-do-meet-roda-mesmo-com-o-robotstxt-bloqueando-a-reunião"></a>
+
+### Request 3. Run the Meet probe despite the meeting rule in `robots.txt`?
+
+Opened November 24, 2026 in Paperclip (DESA-441). The coordinator sent it to the owner on November
+26 under the original title "2026-11-26 — a sonda do Meet com o robots.txt bloqueando".
+- **A (recommended).** Run the probe once in our own meeting with the owner as host. Proceed with 2a
+  only after the owner sees the result. Disclose the issue in the component's settings.
+- **B.** Pause R15 for legal review.
+- **C.** Replace Meet with Microsoft Teams using paid ACS.
+- **Decision.** Rafael chose A on November 26, 2026 at 14:30 in the roadmap coordinator chat ("pode
+  seguir com sua recomendação nos docs que me esperam"). The decision covers one probe run. Send any
+  operator-facing release back to the owner with the result.
+
+<a name="10-não-medido"></a>
+
+## 10. Unmeasured at design time
+
+- **Terms for Teams and Zoom web automation.** The design review did not cover them. Read Teams
+  terms before the part 4 PR and Zoom terms before starting part 5. The Meet terms review in section
+  2.4 did not include legal review.
+- **Implementation in section 4.** Part 1 has yet to verify guest entry, lobby behavior, microphone
+  input, and track mixing.
+- **Chromium CPU and memory per meeting.** The limit of one per organization is a design limit
+  pending measurements.
+- Whether 8 kHz is sufficient for recognition in a room with multiple speakers.
+- Whether Meet admits guests without a Google account, and whether Workspace blocks them by default.
+- The Google unverified-app screen and 100-test-user limit (part 7).
+- The Meet Media API overview and Zoom OBF FAQ returned 404. The Zoom forum was visible only in
+  search-result excerpts.
+- **LGPD consent for recording someone who is not a customer of the operator.** The design requires
+  spoken and written notice. Its legal sufficiency remains unverified, and the author did not reread
+  `docs/guides/conformidade-brasil.md` for this design.
+- The reviewed price page did not give a per-credit cost for Zoom RTMS.

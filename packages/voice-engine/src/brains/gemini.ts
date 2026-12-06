@@ -1,59 +1,62 @@
 /**
- * Cérebro Gemini (Google): os modelos de texto que a chave alcança, um pedido com saída em JSON e a
- * conversa em streaming, com ferramentas (`chat`, R5 fatia 2c).
+ * Gemini (Google) brain: lists text models available to the key, requests JSON output, and streams
+ * conversations with tools (`chat`, R5 slice 2c).
  *
- * Documentação oficial consultada em 2026-11-16 (ai.google.dev redireciona para aistudio.google.com):
- *   - https://aistudio.google.com/api-reference/models/list-models  (`GET /v1beta/models`; `pageSize`, padrão
- *     50 e máximo 1000; `pageToken` para a página seguinte; resposta com `models[]` e `nextPageToken`, que
- *     falta na última página)
- *   - https://aistudio.google.com/api-reference/models  (o recurso `Model`: `name` no formato `models/{id}`,
- *     `displayName`, `inputTokenLimit` e `supportedGenerationMethods`, com os métodos em Pascal case, como
- *     `generateContent`)
- *   - https://aistudio.google.com/api-reference/generate-content  (`POST /v1beta/models/{model}:generateContent`;
- *     `candidates[].content.parts[].text`; `usageMetadata.promptTokenCount` já inclui
- *     `cachedContentTokenCount`; `candidatesTokenCount`; `thoughtsTokenCount`, cobrado como saída)
- *   - https://aistudio.google.com/docs/api-key  (a chave se cria em aistudio.google.com/apikey; o exemplo REST
- *     manda a chave no cabeçalho `x-goog-api-key`)
- *   - https://aistudio.google.com/docs/api-errors  (401 chave ausente, inválida ou vencida; 402 crédito
- *     pré-pago esgotado; 403 sem permissão; 404 modelo inexistente; 429 limite; 5xx do lado do Google)
- *   - https://aistudio.google.com/docs/pricing  (preços, camada paga "Standard")
+ * Official documentation consulted on 2026-11-16 (ai.google.dev redirects to aistudio.google.com):
+ * - https://aistudio.google.com/api-reference/models/list-models: `GET /v1beta/models`. `pageSize`
+ *   defaults to 50 and has a maximum of 1000. Use `pageToken` for the next page. Response includes
+ *   `models[]` and `nextPageToken`, which is absent on the last page.
+ * - https://aistudio.google.com/api-reference/models: a `Model` has `name` in `models/{id}` form,
+ *   `displayName`, `inputTokenLimit`, and `supportedGenerationMethods`, including `generateContent`.
+ * - https://aistudio.google.com/api-reference/generate-content: `POST /v1beta/models/{model}:generateContent`.
+ *   Text is `candidates[].content.parts[].text`. `usageMetadata.promptTokenCount` includes
+ *   `cachedContentTokenCount`. Output includes `candidatesTokenCount` and `thoughtsTokenCount`, with
+ *   thinking billed as output.
+ * - https://aistudio.google.com/docs/api-key: create a key at aistudio.google.com/apikey. The REST
+ *   example sends it in the `x-goog-api-key` header.
+ * - https://aistudio.google.com/docs/api-errors: 401 missing, invalid, or expired key, 402 prepaid
+ *   credit exhausted, 403 permission, 404 unknown model, 429 rate limit, 5xx Google-side errors.
+ * - https://aistudio.google.com/docs/pricing: paid "Standard" rates.
  *
- * A chave vai só no cabeçalho `x-goog-api-key`, nunca na URL: o exemplo da página de lista põe
- * `?key=` na URL, e URL cai em log de proxy. O `pageToken` vai na URL, mas não é segredo.
+ * Send the key only in `x-goog-api-key`. The list example uses `?key=`, which would expose it in
+ * proxy logs. The nonsecret `pageToken` goes in the URL.
  *
- * O pedido usa `responseMimeType` e `responseSchema` com a forma `google` de `analysis.ts` e `outcome.ts`,
- * como o motor `gemini-live.ts` já faz. A página de saída estruturada desta data só fala da API nova
- * (`/v1beta/interactions`); a referência de `generateContent` ainda descreve o `generationConfig`.
+ * The request uses `responseMimeType` and `responseSchema` with the `google` variants from
+ * `analysis.ts` and `outcome.ts`, like `gemini-live.ts`. The structured output page on the date above
+ * describes the newer `/v1beta/interactions` API. The `generateContent` reference still documents
+ * `generationConfig`.
  *
- * Para `chat`, conferidas em 2026-11-17:
- *   - https://aistudio.google.com/docs/text-generation.md?generate-content=true  (o exemplo REST de streaming:
- *     `POST .../v1beta/models/{model}:streamGenerateContent?alt=sse`, com a chave em `x-goog-api-key`; cada
- *     pedaço é um `GenerateContentResponse`, com `candidates[0].content.parts[]` e `usageMetadata`. A página
- *     não descreve erro no meio do streaming)
- *   - https://aistudio.google.com/api-reference/generate-content  (`streamGenerateContent`; `systemInstruction`;
- *     a parte com `text`, `thought`, `thoughtSignature`, `functionCall { id, name, args }` e
- *     `functionResponse { id, name, response }`, com `response` "in JSON object format";
- *     `FunctionDeclaration.parametersJsonSchema`, "the parameters to the function in JSON Schema format",
- *     exclusivo com `parameters` (que é o `Schema` do OpenAPI), e por isso o `ToolSpec` entra em
- *     `parametersJsonSchema`, sem a forma `google`; a lista de `FinishReason`; `promptFeedback.blockReason`)
- *   - https://aistudio.google.com/docs/thought-signatures.md?generate-content=true  (a assinatura é obrigatória
- *     na primeira `functionCall` de cada passo do turno atual, senão 400; nas paralelas, só a primeira traz;
- *     volta "exactly as received", na mesma parte; as respostas das paralelas vêm juntas, depois das
- *     chamadas; a assinatura fictícia, na FAQ; no streaming, a assinatura pode vir numa parte de texto vazio)
- *   - https://aistudio.google.com/docs/function-calling.md?generate-content=true  ("Gemini 3 now always
- *     returns a unique `id` with every `functionCall`", e o `id` volta na `functionResponse`, numa mensagem
- *     `role: "user"`)
+ * Streaming `chat` sources consulted on 2026-11-17:
+ * - https://aistudio.google.com/docs/text-generation.md?generate-content=true: REST streaming uses
+ *   `POST .../v1beta/models/{model}:streamGenerateContent?alt=sse` with `x-goog-api-key`. Each chunk
+ *   is a `GenerateContentResponse` with `candidates[0].content.parts[]` and `usageMetadata`. It does
+ *   not describe midstream errors.
+ * - https://aistudio.google.com/api-reference/generate-content: `streamGenerateContent`,
+ *   `systemInstruction`, parts with `text`, `thought`, `thoughtSignature`, `functionCall { id, name, args }`,
+ *   and `functionResponse { id, name, response }` with `response` "in JSON object format".
+ *   `FunctionDeclaration.parametersJsonSchema` describes "the parameters to the function in JSON
+ *   Schema format" and is exclusive with `parameters`, the OpenAPI `Schema`. Put `ToolSpec` in
+ *   `parametersJsonSchema` without converting it to the `google` form. Also documents `FinishReason`
+ *   and `promptFeedback.blockReason`.
+ * - https://aistudio.google.com/docs/thought-signatures.md?generate-content=true: first `functionCall`
+ *   in each step of the current turn needs a signature or returns 400. Only the first parallel call
+ *   carries one. Send it back "exactly as received" in the same part. Group parallel responses after
+ *   the calls. The FAQ describes a placeholder signature. Streaming can carry a signature in an
+ *   empty text part.
+ * - https://aistudio.google.com/docs/function-calling.md?generate-content=true: "Gemini 3 now always
+ *   returns a unique `id` with every `functionCall`". Return the `id` in `functionResponse` in a
+ *   `role: "user"` message.
  *
- * Não confirmado contra o servidor real (nenhuma chamada com chave foi feita):
- *   - o código de uma chave inválida na lista: a página de erros diz 401, e a forma antiga da API
- *     respondia 400 com `API_KEY_INVALID`; as duas são chave recusada, como no motor;
- *   - se o cache implícito cobra só a leitura (o preço "context caching") e nada de armazenamento;
- *   - se `responseSchema` continua aceito em todos os modelos novos (Gemini 4);
- *   - em `chat`: a forma do erro no meio do SSE (a referência não descreve; aqui se lê só `error.code`);
- *     se o último pedaço sempre traz `usageMetadata` junto do `finishReason` (a leitura para no
- *     `finishReason`, e um consumo que viesse depois dele ficaria estimado); se `parametersJsonSchema` e a
- *     assinatura fictícia são aceitos pelos modelos 2.5; se a assinatura de uma `functionCall` pode chegar
- *     numa parte separada dela no streaming (a página só fala disso para texto).
+ * The initial review made no authenticated live requests. It left the following unverified:
+ * - Invalid-key status on the list route. Documentation says 401. The old API returned 400 with
+ *   `API_KEY_INVALID`. Both mean rejected key, as in the voice engine.
+ * - Whether implicit caching charges for reads only and whether `responseSchema` works across new
+ *   models (Gemini 4).
+ * - For `chat`, the shape of an SSE error (the reference omits it, so read only `error.code`),
+ *   whether `usageMetadata` always arrives with `finishReason` (parsing stops there and would
+ *   estimate usage if it arrives afterward), whether Gemini 2.5 accepts `parametersJsonSchema` and
+ *   the placeholder signature, and whether streaming can separate a `functionCall` from its
+ *   signature (the documentation only shows it for text).
  */
 import { z } from "zod";
 import type { Brain, BrainChatMessage, BrainChatRequest, BrainFailure, BrainModel, BrainPrice } from "../brain";
@@ -67,8 +70,8 @@ const PAGE_SIZE = 1000;
 const MAX_PAGES = 20;
 
 /**
- * Famílias que declaram `generateContent` mas não devolvem texto: voz (`-tts`), imagem e embedding.
- * O pedido delas nunca traria o JSON.
+ * Model families that advertise `generateContent` without returning text: speech (`-tts`), image,
+ * and embedding. Requests to these models cannot return the required JSON.
  */
 const NOT_TEXT = ["-tts", "image", "embedding"];
 
@@ -81,15 +84,13 @@ const price = (input: number, cachedInput: number, output: number): BrainPrice =
 });
 
 /**
- * Preço por modelo, em centavos por milhão de tokens (entrada de texto, leitura de cache, saída com o
- * raciocínio), lido em 2026-11-16 na camada paga "Standard". É dado de preço, não a lista de modelos.
- *
- * Ficaram de fora, de propósito:
- *   - os que mudam de preço acima de 200 mil tokens (`gemini-3.1-pro-preview`, `gemini-2.5-pro`);
- *   - os que já têm troca de preço marcada (`gemini-4-carbon` e `gemini-4-argon` em 2026-12-01;
- *     `gemini-3.8-flash`, `gemini-3.6-flash` e `gemini-robotics-er-2-preview` em 2027-01-01;
- *     `gemini-2.5-flash`, que passa a ser cobrado como outro modelo em 2026-12-01). Um preço com data
- *     para acabar viraria custo errado sem ninguém notar.
+ * Prices by model in cents per million tokens for text input, cache reads, and output including
+ * reasoning. Read from the paid "Standard" tier on 2026-11-16. The table does not determine the
+ * model list. It deliberately omits models whose price changes above 200,000 tokens
+ * (`gemini-3.1-pro-preview`, `gemini-2.5-pro`) and models with scheduled changes: `gemini-4-carbon`
+ * and `gemini-4-argon` on 2026-12-01, `gemini-3.8-flash`, `gemini-3.6-flash`, and
+ * `gemini-robotics-er-2-preview` on 2027-01-01, and `gemini-2.5-flash`, billed as another model
+ * from 2026-12-01. A price with an expiry date would silently start producing incorrect costs.
  */
 const PRICES = new Map<string, BrainPrice>([
   ["gemini-4-hydrogen", price(150, 7.5, 750)],
@@ -99,7 +100,7 @@ const PRICES = new Map<string, BrainPrice>([
   ["gemini-2.5-flash-lite", price(10, 1, 40)],
 ]);
 
-/** O preço do modelo pela tabela, só com o id exato. */
+/** Table price for an exact model ID. */
 export const priceOf = (id: string): BrainPrice | undefined => PRICES.get(id);
 
 export const isTextModel = (id: string, methods: readonly string[]): boolean => {
@@ -120,7 +121,7 @@ const readModel = (item: unknown): BrainModel | null => {
   const parsed = modelItem.safeParse(item);
   if (!parsed.success) return null;
   const { name, displayName, inputTokenLimit, supportedGenerationMethods } = parsed.data;
-  // O id do pedido é o nome sem o prefixo `models/`.
+  // Use the name without the `models/` prefix as the request ID.
   const id = name.slice("models/".length);
   if (!isTextModel(id, supportedGenerationMethods)) return null;
   const known = priceOf(id);
@@ -144,7 +145,7 @@ const generateUsage = z.object({
   }),
 });
 
-/** O consumo de `:generateContent`: o cache sai do total de entrada, e o raciocínio é cobrado como saída. */
+/** `:generateContent` usage. Subtract cache reads from total input and bill reasoning as output. */
 export function usageOf(body: unknown): Usage {
   const usage = generateUsage.safeParse(body).data?.usageMetadata;
   if (!usage) return {};
@@ -156,40 +157,42 @@ export function usageOf(body: unknown): Usage {
   };
 }
 
-// A forma antiga da API recusava a chave com 400 e o motivo `API_KEY_INVALID` nos detalhes.
+// The old API returned 400 for a rejected key and included `API_KEY_INVALID` in the details.
 const errorDetails = z.object({ error: z.object({ details: z.array(z.unknown()) }) });
 const invalidKeyDetail = z.object({ reason: z.literal("API_KEY_INVALID") });
 const saysInvalidKey = (body: unknown): boolean =>
   errorDetails.safeParse(body).data?.error.details.some((detail) => invalidKeyDetail.safeParse(detail).success) ?? false;
 
-/** O código do erro pelo status e pelo motivo; o texto (`error.message`) nunca é lido. */
+/** Read the error code from status and reason. Never read `error.message`. */
 const failureOf = (status: number, body: unknown): BrainFailure => (status === 400 && saysInvalidKey(body) ? "rejected" : brainFailureByStatus(status));
 
-/** No pedido, 403 e 404 não são a chave: a chave já foi provada pela lista, e o modelo veio dela. */
+/**
+ * For this request, 403 and 404 do not mean a bad key. The model came from the list that already
+ * verified the key.
+ */
 const completionFailureOf = (status: number, body: unknown): BrainFailure =>
   status === 403 || status === 404 ? "unexpected_response" : failureOf(status, body);
 
-// ---------------------------------------------------------------------------------------------
-// A conversa em streaming (R5, fatia 2c): `POST /v1beta/models/{model}:streamGenerateContent?alt=sse`.
-// O transporte é o comum (`chatTransport`); aqui fica só o formato do `generateContent`. Fontes no topo.
-// ---------------------------------------------------------------------------------------------
+// Streaming conversation (R5, slice 2c):
+// `POST /v1beta/models/{model}:streamGenerateContent?alt=sse`. `chatTransport` supplies the common
+// transport. This section handles the `generateContent` format. Sources appear above.
 
 /**
- * A assinatura fictícia, para `functionCall` que não veio do Gemini (histórico de outro cérebro, troca de
- * cérebro no meio da ligação). Sem assinatura na primeira `functionCall` de um passo do turno atual, o
- * Gemini 3 e o 4 recusam o pedido com 400. A FAQ de
- * https://aistudio.google.com/docs/thought-signatures.md?generate-content=true (lida em 2026-11-17) diz:
- * "While injecting custom function call blocks into the request is strongly discouraged", "in cases where
- * it can't be avoided", "you can set the following dummy signatures of either
+ * Placeholder signature for a `functionCall` that did not come from Gemini, such as history from
+ * another brain or from switching brains during a call. Gemini 3 and 4 return 400 when the first
+ * `functionCall` of a step in the current turn lacks a signature. The FAQ at
+ * https://aistudio.google.com/docs/thought-signatures.md?generate-content=true (read on 2026-11-17)
+ * says: "While injecting custom function call blocks into the request is strongly discouraged", "in
+ * cases where it can't be avoided", "you can set the following dummy signatures of either
  * `"context_engineering_is_the_way_to_go"` or `"skip_thought_signature_validator"` in the thought
- * signature field to skip validation". Por isso ela vai só onde a validação olha (a primeira
- * `functionCall` de cada passo), e nunca no lugar de uma assinatura de verdade.
+ * signature field to skip validation". Use the placeholder only where validation checks, on the
+ * first `functionCall` of each step, and never replace a real signature.
  */
 export const SKIP_SIGNATURE = "skip_thought_signature_validator";
 
 /**
- * O começo do id gerado aqui quando a `functionCall` veio sem `id`. Esse id é só nosso: serve para o
- * `tool` achar a chamada, e nunca volta ao Gemini como `id`.
+ * Prefix for IDs generated when `functionCall` arrives without an `id`. The ID is local, so a
+ * `tool` result can locate the call. It never goes back to Gemini as an `id`.
  */
 export const LOCAL_ID_PREFIX = "deskvoice-local-";
 const isLocalId = (id: string): boolean => id.startsWith(LOCAL_ID_PREFIX);
@@ -197,7 +200,10 @@ const isLocalId = (id: string): boolean => id.startsWith(LOCAL_ID_PREFIX);
 type WirePart = Record<string, unknown>;
 type WireContent = { role: "user" | "model"; parts: WirePart[] };
 
-/** O `args` de uma volta anterior, de volta a objeto. Fora de um objeto JSON, é erro de quem chama: `null`. */
+/**
+ * Parses earlier `args` back into an object. A non-object JSON value is a caller error and returns
+ * `null`.
+ */
 const argsOf = (args: string): Record<string, unknown> | null => {
   let value: unknown;
   try {
@@ -209,32 +215,35 @@ const argsOf = (args: string): Record<string, unknown> | null => {
 };
 
 /**
- * O `response` de uma `functionResponse`, que a API pede em objeto JSON: o `content` do `tool` parseado,
- * se for um objeto JSON; senão (texto solto, lista, número, JSON quebrado), `{ result: content }`.
+ * The API requires a JSON object in `functionResponse` under `response`. Use the parsed `tool`
+ * message `content` if it is an object. Otherwise, whether plain text, an array, a number, or
+ * malformed JSON, wrap it in `{ result: content }`.
  */
 export const responseOf = (content: string): Record<string, unknown> => argsOf(content) ?? { result: content };
 
 /**
- * As mensagens na forma do `generateContent`:
- * - `system` sai para `systemInstruction`, uma parte por mensagem, na ordem;
- * - `assistant` vira `role: "model"`, com o texto e uma parte `functionCall` por chamada. O `providerState`
- *   volta como `thoughtSignature` **na mesma parte** da `functionCall`. A primeira `functionCall` de um
- *   passo do turno atual sem `providerState` leva `SKIP_SIGNATURE` (ver lá o porquê);
- * - os `tool` seguidos viram uma só mensagem `role: "user"` com uma `functionResponse` cada, na ordem das
- *   chamadas do `assistant` anterior, de onde sai o `name`.
- * `null` se algum `args` não é um objeto JSON, ou se um `toolCallId` não está no `assistant` anterior.
+ * `generateContent` message shape.
+ * - `system`: move to `systemInstruction`, one part per message in order.
+ * - `assistant`: change to `role: "model"` with the text and one `functionCall` part for each
+ *   call. Replay `providerState` as `thoughtSignature` in the same part as `functionCall`. For the
+ *   first `functionCall` of a step in the current turn without `providerState`, use
+ *   `SKIP_SIGNATURE` (see its definition). - Consecutive `tool` messages form one `role: "user"`
+ *   message with one `functionResponse` per result, ordered by the preceding `assistant` calls,
+ *   which also supply `name`. Return `null` if an `args` value is not a JSON object or a
+ *   `toolCallId` is missing from the preceding `assistant` message.
  */
 export function geminiContents(messages: BrainChatMessage[]): { system: string[]; contents: WireContent[] } | null {
   const system: string[] = [];
   const contents: WireContent[] = [];
-  // O turno atual começa na última fala de quem liga (`user`); a validação da assinatura olha só ele.
+  // The current turn begins at the caller's latest `user` message. Signature validation checks this
+  // turn only.
   let turnStart = -1;
   messages.forEach((message, index) => {
     if (message.role === "user") turnStart = index;
   });
   let previousCalls: NonNullable<BrainChatMessage["toolCalls"]> = [];
   let pending: { order: number; part: WirePart }[] = [];
-  // As respostas juntas, depois de todas as chamadas: intercalar chamada e resposta dá 400.
+  // Group all responses after the calls. Interleaving calls with responses yields 400.
   const flush = (): void => {
     if (pending.length === 0) return;
     contents.push({ role: "user", parts: pending.sort((a, b) => a.order - b.order).map((item) => item.part) });
@@ -277,7 +286,7 @@ export function geminiContents(messages: BrainChatMessage[]): { system: string[]
   return { system, contents };
 }
 
-// Leniente de propósito: campo novo do provedor não derruba a conversa.
+// Intentionally tolerates new provider fields so they do not break a conversation.
 const streamPart = z.object({
   text: z.string().nullish(),
   thought: z.boolean().nullish(),
@@ -288,32 +297,35 @@ const streamChunk = z.object({
   candidates: z.array(z.object({ content: z.object({ parts: z.array(streamPart).nullish() }).nullish(), finishReason: z.string().nullish() })).nullish(),
   usageMetadata: z.unknown().optional(),
   promptFeedback: z.object({ blockReason: z.string().nullish() }).nullish(),
-  // Erro depois do 200 já enviado. A referência não descreve um; se vier, na forma do erro HTTP do
-  // Google (`{ error: { code, status, message } }`), lê só o `code`, nunca o `message`.
+  // Error after a 200 response was sent. The reference does not describe this case. If the error
+  // uses Google's HTTP shape (`{ error: { code, status, message } }`), read only `code` and ignore
+  // `message`.
   error: z.object({ code: z.number().int().nullish() }).nullish(),
 });
 
 /**
- * O fim normal da resposta. `MAX_TOKENS` é a volta cortada pelo teto, que termina como as outras (como o
- * `finish_reason: "length"` no `/chat/completions`). Todo o resto da lista de `FinishReason` da referência
- * (`SAFETY`, `RECITATION`, `LANGUAGE`, `BLOCKLIST`, `PROHIBITED_CONTENT`, `SPII`, `MALFORMED_FUNCTION_CALL`,
+ * Normal end of a response. `MAX_TOKENS` means the output cap cut the turn and still ends normally,
+ * like `finish_reason: "length"` in `/chat/completions`. Other documented `FinishReason` values
+ * indicate a block or failure and map to `unexpected_response`: `SAFETY`, `RECITATION`, `LANGUAGE`,
+ * `BLOCKLIST`, `PROHIBITED_CONTENT`, `SPII`, `MALFORMED_FUNCTION_CALL`,
  * `MISSING_THOUGHT_SIGNATURE`, `UNEXPECTED_TOOL_CALL`, `TOO_MANY_TOOL_CALLS`, `MALFORMED_RESPONSE`,
- * `ESCALATION`, `PUP_LIMITED_DISABLED`, `CONTINUATION`, `OTHER`, os de imagem e o que vier de novo) é
- * bloqueio ou falha: `unexpected_response`.
+ * `ESCALATION`, `PUP_LIMITED_DISABLED`, `CONTINUATION`, `OTHER`, image-related reasons, and new
+ * reasons.
  */
 const NORMAL_END = new Set(["STOP", "MAX_TOKENS"]);
 
 const BAD: ChatStep = { failure: "unexpected_response" };
 
 /**
- * O formato `streamGenerateContent` do Gemini, para o transporte comum. Leitura:
- * - `parts[].text` não vazio vira `text`; parte com `thought: true` não vira `text`, mas conta na saída
- *   estimada; parte de texto vazio (a que traz só a assinatura) não vira evento;
- * - `functionCall` vira `toolCall` com `args = JSON.stringify(args)`: é a única exceção a "args como veio",
- *   porque o Gemini manda objeto, não texto. O `providerState` é a `thoughtSignature` da mesma parte. O
- *   `id` é o `functionCall.id`; sem ele, um id local (`LOCAL_ID_PREFIX`), que não volta ao Gemini;
- * - lê até o `finishReason`, sem parar na primeira `functionCall`;
- * - o `usageMetadata` pode vir em vários pedaços: vale o último, nunca a soma.
+ * Gemini `streamGenerateContent` for the common transport. - Nonempty `parts[].text` becomes
+ * `text`. A part with `thought: true` contributes to estimated output without emitting `text`. An
+ * empty text part, such as a signature-only part, emits nothing.
+ * - `functionCall` becomes `toolCall` with `args = JSON.stringify(args)`. This is the only
+ *   exception to using arguments as received, since Gemini sends an object. `providerState` is
+ *   `thoughtSignature` from the same part. Use `functionCall.id` for `id`, or a local ID
+ *   (`LOCAL_ID_PREFIX`) that does not go back to Gemini. - Read to `finishReason` rather than
+ *   stopping at the first `functionCall`. - If `usageMetadata` appears in several chunks, keep the
+ *   last value without summing it.
  */
 function generateFormat(apiKey: string, request: BrainChatRequest): ChatFormat {
   const wire = geminiContents(request.messages);
@@ -321,9 +333,9 @@ function generateFormat(apiKey: string, request: BrainChatRequest): ChatFormat {
   const tools = declarations.length > 0 ? [{ functionDeclarations: declarations }] : null;
   const systemInstruction = wire && wire.system.length > 0 ? { parts: wire.system.map((text) => ({ text })) } : null;
   return {
-    // A chave só no cabeçalho, como no `completeJson`: nunca na URL.
+    // Send the key only in the header, as in `completeJson`. Never put it in the URL.
     headers: { "x-goog-api-key": apiKey },
-    // Sem `cachedContent`: o cache explícito fica fora (desenho, fatia 2c).
+    // Omit `cachedContent` to keep explicit caching out of scope (design, slice 2c).
     request:
       wire === null
         ? null
@@ -332,7 +344,8 @@ function generateFormat(apiKey: string, request: BrainChatRequest): ChatFormat {
               contents: wire.contents,
               ...(systemInstruction === null ? {} : { systemInstruction }),
               ...(tools === null ? {} : { tools }),
-              // O teto de saída do pedido (desenho do pipeline, seção 3.3): o pensamento também conta nele.
+              // Request output cap (pipeline design, section 3.3). Thinking tokens count toward it
+              // too.
               generationConfig: { maxOutputTokens: request.maxTokens },
             },
             // A estimativa da entrada: o que foi enviado em `systemInstruction`, `contents` e `tools`, um token por byte.
@@ -361,9 +374,9 @@ function generateFormat(apiKey: string, request: BrainChatRequest): ChatFormat {
           const usage = usageOf(json);
           if (usage.outputTokens !== undefined) sink.declare(usage);
         }
-        // Pedido bloqueado: não vem candidato.
+        // A blocked request has no candidate.
         if (chunk.data.promptFeedback?.blockReason) return BAD;
-        // Só um candidato é pedido (sem `candidateCount`).
+        // Request one candidate by omitting `candidateCount`.
         const candidate = chunk.data.candidates?.[0];
         for (const part of candidate?.content?.parts ?? []) {
           if (part.thought === true) {
@@ -411,7 +424,7 @@ const brain: Brain = {
       }
       const parsed = modelPage.safeParse(response.body);
       if (!parsed.success) return { ok: false, failure: "unexpected_response", status: response.status };
-      // Página sem nome novo é o servidor repetindo a lista: para aqui, como no OpenRouter.
+      // A page without a new name means the server is repeating results. Stop as in OpenRouter.
       const fresh = (parsed.data.models ?? []).filter((item) => {
         const name = withName.safeParse(item).data?.name;
         if (name === undefined || seen.has(name)) return false;
@@ -445,7 +458,7 @@ const brain: Brain = {
       const failure = response.status === null ? "unreachable" : completionFailureOf(response.status, response.body);
       return { ok: false, failure, status: response.status, model, usage: {} };
     }
-    // Um 200 fora da forma (pedido bloqueado, sem candidato) também pode ter sido cobrado.
+    // A malformed 200, such as a blocked request without candidates, may still incur charges.
     const usage = usageOf(response.body);
     const parts = generateBody.safeParse(response.body).data?.candidates[0]?.content.parts;
     const text = parts?.map((part) => part.text ?? "").join("");

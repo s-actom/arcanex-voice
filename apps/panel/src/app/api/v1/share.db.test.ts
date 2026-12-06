@@ -11,7 +11,7 @@ import { DELETE as revoke, GET as list, POST as share } from "./calls/[id]/share
 const panel = startPanel();
 afterAll(() => panel.close());
 
-// Um WAV de mentira, maior que um bloco de leitura do disco (64 KiB): o fluxo precisa juntar vários.
+// A fake WAV larger than one disk read block (64 KiB), so the stream has to combine several reads.
 const AUDIO = Buffer.concat([Buffer.from("RIFF....WAVE"), Buffer.alloc(200_000, 7)]);
 
 async function seed(org: string, options: { withAudio?: boolean } = {}): Promise<string> {
@@ -26,19 +26,19 @@ const create = (cookie: string, id: string, body: unknown = {}, origin?: string)
 const remove = (cookie: string, id: string) => call(revoke, { method: "DELETE", cookie, params: { id } });
 const tokenOf = (url: string): string => url.split("/s/")[1] ?? "";
 const fetchAudio = (token: string): Promise<Response> => download(new Request(`https://panel.test/s/${token}/audio`), { params: Promise.resolve({ token }) });
-/** O que a página pública entrega à tela: `null` é a página de "não vale mais". */
+/** What the public page sends to the panel. `null` means the "não vale mais" page. */
 const page = async (token: string): Promise<PublicShare | null> => {
   const element = await SharePage({ params: Promise.resolve({ token }) });
   return (element.props as { share: PublicShare | null }).share;
 };
-/** O limite de usos só muda no banco: a API não aceita outro. */
+/** The usage limit can change only in the database. API does not accept a replacement. */
 const limitTo = (org: string, callId: string, maxUses: number) => withOrg(panel.app, org, (q) => q.exec("update share_links set max_uses = $2 where call_id = $1", [callId, maxUses]));
 const usesOf = (org: string, callId: string) => withOrg(panel.app, org, (q) => q.many<{ uses: number }>("select uses from share_links where call_id = $1", [callId]));
 const eventsOf = (org: string, kind: string) =>
   withOrg(panel.app, org, (q) => q.many<{ payload: Record<string, unknown> }>("select payload from organization_events where kind = $1 order by at, id", [kind]));
 
-describe("link de quem ligou", () => {
-  it("o endereço vem do endereço público da instalação, e não de por onde o pedido chegou", async () => {
+describe("Caller link", () => {
+  it("Uses the installation's public address regardless of the incoming request address", async () => {
     const org = await createOrganization(panel.app, "share address");
     const owner = await createUser(panel.app, org, "owner");
     const callId = await seed(org);
@@ -51,7 +51,7 @@ describe("link de quem ligou", () => {
     expect(data.expiresAt).toBe(new Date(NOW.getTime() + 72 * 3_600_000).toISOString());
     expect((await eventsOf(org, "share_created"))[0]?.payload).toMatchObject({ callId, maxUses: 10 });
 
-    // Prazo e usos são os do registro 0019: um corpo que tente mudá-los é recusado, e nada é criado.
+    // Expiry and uses come from record 0019. Reject overrides in the request body and create nothing.
     for (const body of [{ ttlHours: 720 }, { maxUses: 100 }]) {
       const refused = await create(owner.cookie, callId, body);
       expect([refused.status, refused.code]).toEqual([400, "validation_error"]);
@@ -59,13 +59,13 @@ describe("link de quem ligou", () => {
     expect(await usesOf(org, callId)).toHaveLength(1);
   });
 
-  it("abrir a página não gasta download; cada download gasta um, sai em fluxo e fica registrado", async () => {
+  it("Opening the page consumes no download. Each download streams, consumes one use, and is recorded", async () => {
     const org = await createOrganization(panel.app, "share happy");
     const owner = await createUser(panel.app, org, "owner");
     const callId = await seed(org);
     const token = tokenOf((((await create(owner.cookie, callId)).data) as { url: string }).url);
 
-    // Três aberturas (a prévia do aplicativo de mensagem, o titular, um recarregar): nada gasto.
+    // Open three times: messaging preview, data subject, and reload. No uses are consumed.
     for (let i = 0; i < 3; i++) expect((await page(token))?.left).toBe(10);
     expect(await usesOf(org, callId)).toEqual([{ uses: 0 }]);
 
@@ -80,12 +80,12 @@ describe("link de quem ligou", () => {
     expect((await page(token))?.left).toBe(9);
     expect((await eventsOf(org, "share_downloaded")).map((event) => event.payload)).toEqual([{ callId, linkId: expect.any(String), use: 1, maxUses: 10 }]);
 
-    // HEAD não é download: o Next o atenderia com o GET, e uma sondagem gastaria um uso.
+    // HEAD is not a download. Next would serve it with GET, and a probe would consume a use.
     expect(probe().status).toBe(405);
     expect(await usesOf(org, callId)).toEqual([{ uses: 1 }]);
   });
 
-  it("o limite de downloads vale com pedidos simultâneos", async () => {
+  it("Enforces the download limit for concurrent requests", async () => {
     const org = await createOrganization(panel.app, "share race");
     const owner = await createUser(panel.app, org, "owner");
     const callId = await seed(org);
@@ -101,14 +101,14 @@ describe("link de quem ligou", () => {
     expect(await page(token)).toBeNull();
   });
 
-  it("inventado, vencido, revogado, esgotado, de chamada apagada e sem áudio respondem igual", async () => {
+  it("Unknown, expired, revoked, exhausted, erased-call, and missing-audio links return the same response", async () => {
     const org = await createOrganization(panel.app, "share gone");
     const owner = await createUser(panel.app, org, "owner");
     const linkFor = async (callId: string): Promise<string> => tokenOf((((await create(owner.cookie, callId)).data) as { url: string }).url);
     const gone = async (token: string): Promise<void> => {
       expect(await page(token)).toBeNull();
       const response = await fetchAudio(token);
-      // De volta para a página, que diz que o link não vale mais; nunca o motivo.
+      // Return to the page, which says the link no longer works without disclosing the reason.
       expect([response.status, response.headers.get("location")]).toEqual([303, `/s/${token}`]);
     };
 
@@ -137,7 +137,7 @@ describe("link de quem ligou", () => {
     await gone(erased);
     expect([(await create(owner.cookie, erasedCall)).status, (await create(owner.cookie, erasedCall)).code]).toEqual([409, "call_erased"]);
 
-    // A gravação saiu pelo prazo de guarda depois de o link ser criado.
+    // Retention removed the recording after the link was created.
     const purgedCall = await seed(org);
     const purged = await linkFor(purgedCall);
     await rm(recordingPath(panel.deps.recordingsDir, org, purgedCall));
@@ -145,7 +145,7 @@ describe("link de quem ligou", () => {
     expect(await usesOf(org, purgedCall)).toEqual([{ uses: 0 }]);
   });
 
-  it("a tela vê os links vivos, sem o endereço, e sem gravação não há link", async () => {
+  it("The panel shows active links without their addresses. A call without a recording has no link", async () => {
     const org = await createOrganization(panel.app, "share list");
     const owner = await createUser(panel.app, org, "owner");
     const callId = await seed(org);
@@ -169,7 +169,7 @@ describe("link de quem ligou", () => {
     expect([result.status, result.code]).toEqual([409, "no_recording"]);
   });
 
-  it("o operador não vê, não cria e não revoga", async () => {
+  it("Operators cannot see, create, or revoke links", async () => {
     const org = await createOrganization(panel.app, "share operator");
     const operator = await createUser(panel.app, org, "operator");
     const callId = await seed(org);

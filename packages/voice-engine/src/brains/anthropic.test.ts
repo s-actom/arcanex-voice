@@ -9,7 +9,7 @@ import { ANALYSIS_SCHEMA } from "../analysis";
 import { OUTCOME_GUESS_SCHEMA } from "../outcome";
 import { estimateCostMicrocents } from "../pricing";
 
-// Inventada: não tem a forma de uma chave real, e o teste procura por ela onde não pode aparecer.
+// Use an invented string that lacks a real key’s format and verify it never appears in output.
 const KEY = "chave-inventada-do-teste-anthropic";
 const TODAY = "2026-11-16";
 
@@ -47,8 +47,7 @@ const model = (id: string, extra: Record<string, unknown> = {}) => ({
   ...extra,
 });
 
-// Resposta gravada na forma de `GET /v1/models` (documentação de 2026-11-16), com ids inventados
-// misturados aos reais.
+// Response fixture follows `GET /v1/models` as documented November 16, 2026 and mixes invented and real IDs.
 const MODELS = {
   data: [
     model("claude-opus-5-5"),
@@ -56,7 +55,7 @@ const MODELS = {
     model("claude-sem-saida-estruturada", { capabilities: { structured_outputs: { supported: false } } }),
     model("claude-sem-capacidades", { capabilities: null, display_name: "", max_input_tokens: null }),
     model("claude-aposentado", { lifecycle: "retired" }),
-    // Fora da forma: sem id, tipo errado, não é objeto. Saem, e a lista continua.
+    // Drop entries with missing IDs, wrong types, or nonobject values and keep the remaining list.
     { type: "model", display_name: "sem id" },
     { type: "file", id: "claude-tipo-errado" },
     "texto solto",
@@ -70,7 +69,7 @@ const SCHEMA = { name: "desfecho", strict: OUTCOME_GUESS_SCHEMA, google: { type:
 const REQUEST = { model: "claude-opus-5-5", prompt: "Leia a ligação.", schema: SCHEMA, timeoutMs: 30_000 };
 
 describe("brains/anthropic: lista de modelos", () => {
-  it("lê a lista da API com a chave no cabeçalho, descartando o que sai da forma ou não atende o pedido", async () => {
+  it("reads API models using a header key and drops malformed or unrelated results", async () => {
     const { fetch, sent } = fakeFetch({ status: 200, body: MODELS });
     const result = await brain.listModels(KEY, { fetch, today: TODAY });
     if (!result.ok) throw new Error("lista falhou");
@@ -82,7 +81,7 @@ describe("brains/anthropic: lista de modelos", () => {
     expect(sent[0]?.headers["anthropic-version"]).toBe("2026-10-21");
   });
 
-  it("usa o nome publicado e a janela de contexto; sem nome, o id", async () => {
+  it("uses the published name and context window, falling back to the ID when no name is supplied", async () => {
     const { fetch } = fakeFetch({ status: 200, body: MODELS });
     const result = await brain.listModels(KEY, { fetch, today: TODAY });
     if (!result.ok) throw new Error("lista falhou");
@@ -90,7 +89,7 @@ describe("brains/anthropic: lista de modelos", () => {
     expect(result.models.find((m) => m.id === "claude-opus-5-5")).toMatchObject({ label: "Nome de claude-opus-5-5", contextTokens: 1_000_000 });
   });
 
-  it("modelo que a tabela não conhece vem sem preço, nunca com zero", async () => {
+  it("omits pricing for an unknown model rather than showing zero", async () => {
     const { fetch } = fakeFetch({ status: 200, body: MODELS });
     const result = await brain.listModels(KEY, { fetch, today: TODAY });
     if (!result.ok) throw new Error("lista falhou");
@@ -105,18 +104,18 @@ describe("brains/anthropic: lista de modelos", () => {
     });
   });
 
-  it("o modelo com preço por faixa de tamanho fica sem preço", () => {
+  it("omits pricing for models with length-tiered rates", () => {
     expect(priceOf("claude-haiku-5-5")).toBeUndefined();
     expect(priceOf("claude-haiku-4-5-20251001")).toBeDefined();
     expect(priceOf("claude-haiku-4-5")).toBeUndefined();
   });
 
-  it("a tabela de preço não faz modelo aparecer: lista vazia da API é lista vazia", async () => {
+  it("pricing does not add models when the API returns an empty list", async () => {
     const { fetch } = fakeFetch({ status: 200, body: { data: [], has_more: false, first_id: null, last_id: null } });
     expect(await brain.listModels(KEY, { fetch, today: TODAY })).toEqual({ ok: true, models: [] });
   });
 
-  it("pagina por after_id até has_more falso", async () => {
+  it("paginates with after_id until has_more is false", async () => {
     const pages: Record<string, unknown> = {
       "": { data: [model("claude-a")], has_more: true, last_id: "claude-a" },
       "claude-a": { data: [model("claude-b")], has_more: true, last_id: "claude-b" },
@@ -128,7 +127,7 @@ describe("brains/anthropic: lista de modelos", () => {
     expect(sent.map((s) => new URL(s.url).searchParams.get("after_id"))).toEqual([null, "claude-a", "claude-b"]);
   });
 
-  it("para no teto de 20 páginas, e na página que não traz id novo", async () => {
+  it("stops at 20 pages or when a page adds no new ID", async () => {
     let n = 0;
     const endless = fakeFetch(() => {
       n += 1;
@@ -144,7 +143,7 @@ describe("brains/anthropic: lista de modelos", () => {
     expect(repeated.ok && repeated.models.map((m) => m.id)).toEqual(["claude-a"]);
   });
 
-  it("corpo fora da forma é unexpected_response com o status", async () => {
+  it("malformed body yields unexpected_response with status", async () => {
     const { fetch } = fakeFetch({ status: 200, body: { data: "não é lista" } });
     expect(await brain.listModels(KEY, { fetch, today: TODAY })).toEqual({ ok: false, failure: "unexpected_response", status: 200 });
     const naoJson = fakeFetch({ status: 200, body: "<html>proxy</html>" });
@@ -161,16 +160,17 @@ describe("brains/anthropic: lista de modelos", () => {
     [529, { type: "error", error: { type: "overloaded_error" } }, "provider_error"],
     [404, { type: "error", error: { type: "not_found_error" } }, "unexpected_response"],
     [400, { type: "error", error: { type: "invalid_request_error" } }, "unexpected_response"],
-    // A resposta real de uma conta sem saldo (01/12/2026): 400, e só o texto diz que é crédito.
+    // Actual depleted-balance response from December 1, 2026: 400, with only the message identifying a
+    // credit problem.
     [400, { type: "error", error: { type: "invalid_request_error", message: "Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits." } }, "no_credit"],
     [400, { type: "error", error: { type: "invalid_request_error", message: "max_tokens: field required" } }, "unexpected_response"],
     [429, { type: "error", error: { type: "rate_limit_error", message: "Your credit balance is too low" } }, "rate_limited"],
-  ] as const)("status %i com %j é %s", async (status, body, failure) => {
+  ] as const)("status %i with %j yields %s", async (status, body, failure) => {
     const { fetch } = fakeFetch({ status, body });
     expect(await brain.listModels(KEY, { fetch, today: TODAY })).toEqual({ ok: false, failure, status });
   });
 
-  it("sem resposta é unreachable, com status nulo", async () => {
+  it("missing response yields unreachable with null status", async () => {
     const fetch = (async () => {
       throw new Error(`conexão recusada ${KEY}`);
     }) as unknown as typeof globalThis.fetch;
@@ -192,7 +192,7 @@ describe("brains/anthropic: pedido em JSON", () => {
     usage: { input_tokens: 700, cache_read_input_tokens: 300, cache_creation_input_tokens: 0, output_tokens: 200 },
   };
 
-  it("pede saída estruturada em /v1/messages e devolve o texto e o consumo", async () => {
+  it("requests structured output at /v1/messages and returns text and usage", async () => {
     const { fetch, sent } = fakeFetch({ status: 200, body: ok });
     const result = await brain.completeJson(KEY, REQUEST, { fetch });
     expect(result).toEqual({
@@ -212,7 +212,7 @@ describe("brains/anthropic: pedido em JSON", () => {
     });
   });
 
-  it("o schema enviado não leva os limites que a Anthropic recusa, e mantém o resto", () => {
+  it("removes schema limits Anthropic rejects and preserves the remaining schema", () => {
     for (const schema of [OUTCOME_GUESS_SCHEMA, ANALYSIS_SCHEMA]) {
       const sent = JSON.stringify(anthropicSchema(schema));
       for (const word of ["minimum", "maximum", "minLength", "maxLength", "maxItems"]) expect(sent).not.toContain(`"${word}"`);
@@ -225,22 +225,22 @@ describe("brains/anthropic: pedido em JSON", () => {
     expect(anthropicSchema({ type: "array", minItems: 1, items: { type: "string", maxLength: 9 } })).toEqual({ type: "array", minItems: 1, items: { type: "string" } });
   });
 
-  it("o consumo entra no custo pelo preço da tabela", async () => {
+  it("calculates usage cost using table pricing", async () => {
     const { fetch } = fakeFetch({ status: 200, body: ok });
     const result = await brain.completeJson(KEY, REQUEST, { fetch });
     const price = priceOf("claude-opus-5-5");
     if (!price) throw new Error("sem preço");
-    // 700 × 400 + 300 × 20 + 200 × 2000 centavos por milhão = 0,686 centavo.
+    // 700 × 400 + 300 × 20 + 200 × 2000 cents per million = 0.686 cents.
     expect(estimateCostMicrocents(price, result.usage)).toBe(686_000);
   });
 
-  it("escrita em cache, que o preço não cobre, deixa o consumo vazio: custo desconhecido, nunca menor", () => {
+  it("unpriced cache writes omit usage so cost stays unknown rather than understated", () => {
     expect(usageOf({ usage: { input_tokens: 10, cache_creation_input_tokens: 5, output_tokens: 1 } })).toEqual({});
     expect(usageOf({ usage: { input_tokens: 10, output_tokens: 1 } })).toEqual({ inputTokens: 10, cachedInputTokens: 0, outputTokens: 1 });
     expect(usageOf({ usage: "errado" })).toEqual({});
   });
 
-  it("200 fora da forma, cortado ou recusado é unexpected_response, com o consumo que foi cobrado", async () => {
+  it("malformed, truncated, or refused 200 is unexpected_response with billed usage", async () => {
     const usage = { inputTokens: 700, cachedInputTokens: 300, outputTokens: 200 };
     for (const body of [
       { ...ok, stop_reason: "max_tokens" },
@@ -262,12 +262,12 @@ describe("brains/anthropic: pedido em JSON", () => {
     [429, "rate_limit_error", "rate_limited"],
     [529, "overloaded_error", "provider_error"],
     [400, "invalid_request_error", "unexpected_response"],
-  ] as const)("status %i (%s) é %s", async (status, type, failure) => {
+  ] as const)("status %i (%s) yields %s", async (status, type, failure) => {
     const { fetch } = fakeFetch({ status, body: { type: "error", error: { type, message: `chave ${KEY} recusada` } } });
     expect(await brain.completeJson(KEY, REQUEST, { fetch })).toEqual({ ok: false, failure, status, model: "claude-opus-5-5", usage: {} });
   });
 
-  it("a chave nunca vai na URL nem no resultado, e o texto do provedor não sai", async () => {
+  it("keeps the key out of the URL and result and omits provider text", async () => {
     const providerText = `invalid x-api-key: ${KEY}`;
     for (const status of [200, 401, 429, 500]) {
       const body = status === 200 ? { data: providerText, content: providerText } : { type: "error", error: { type: "authentication_error", message: providerText } };
@@ -283,7 +283,7 @@ describe("brains/anthropic: pedido em JSON", () => {
   });
 });
 
-// ---- chat (R5, fatia 2b): a API de mensagens em streaming, contra um servidor falso ----
+// Streaming Messages API chat (R5 slice 2b) against a stub server.
 
 const CHAT_KEY = "chave-inventada-do-teste-chat-anthropic";
 const CHAT_TOOLS: ToolSpec[] = [
@@ -340,7 +340,7 @@ afterEach(async () => {
   await Promise.all(chatServers.splice(0).map((server) => server.stop()));
 });
 
-/** Servidor falso; o `fetch` devolvido leva o pedido da URL real da Anthropic para ele, e guarda a URL. */
+/** The returned `fetch` forwards the actual Anthropic request URL to the stub and records the original URL. */
 async function chatServer(handler: Handler): Promise<ChatFake> {
   const bodies: Record<string, unknown>[] = [];
   const headers: IncomingMessage["headers"][] = [];
@@ -389,7 +389,7 @@ async function chatServer(handler: Handler): Promise<ChatFake> {
   return fake;
 }
 
-/** Escreve os eventos um por vez, cada um num giro do laço, e termina (ou não). */
+/** Write events one per event-loop turn, optionally ending the stream. */
 function sseReply(res: ServerResponse, pieces: string[], options: { end?: boolean } = {}): void {
   res.writeHead(200, { "content-type": "text/event-stream" });
   let i = 0;
@@ -444,7 +444,7 @@ const settleChat = async (): Promise<void> => {
 };
 
 describe("brains/anthropic: chat em streaming", () => {
-  it("9. o corpo: system no topo, tool_use com input objeto, dois tool numa só user, ferramentas com input_schema, sem chave no corpo", async () => {
+  it("9. body uses top-level system, object input for tool_use, two tool results in one user message, and input_schema without a key", async () => {
     const fake = await chatServer((_req, res) => sseReply(res, [START, messageDelta({ output_tokens: 1 }), MESSAGE_STOP]));
     await collectChat(openChat(fake)).ended;
 
@@ -478,7 +478,7 @@ describe("brains/anthropic: chat em streaming", () => {
     expect(JSON.stringify(body)).not.toContain(CHAT_KEY);
   });
 
-  it("9b. sem system nem ferramentas, os campos não vão; args que não é objeto JSON é erro de quem chama, sem envio e sem usage", async () => {
+  it("9b. omits empty system and tools, and rejects nonobject JSON args before sending or recording usage", async () => {
     const fake = await chatServer((_req, res) => sseReply(res, [START, messageDelta({ output_tokens: 1 }), MESSAGE_STOP]));
     await collectChat(openChat(fake, { messages: [{ role: "user", content: "Oi" }], tools: [] })).ended;
     expect(fake.bodies[0]).not.toHaveProperty("system");
@@ -497,7 +497,7 @@ describe("brains/anthropic: chat em streaming", () => {
     expect(fake.bodies).toHaveLength(1);
   });
 
-  it("1 e 3. vários text_delta viram vários text, na ordem; entrada do message_start e saída do último message_delta", async () => {
+  it("1 and 3. emits a text event for each text_delta in order, and uses input from message_start and output from the last message_delta", async () => {
     const fake = await chatServer((_req, res) =>
       sseReply(res, [
         START,
@@ -518,13 +518,13 @@ describe("brains/anthropic: chat em streaming", () => {
       ["text", "Bom "],
       ["text", "dia, "],
       ["text", "tudo bem?"],
-      // Cumulativo: 15, nunca 5 + 15.
+      // Cumulative usage is 15, not 5 + 15.
       ["usage", { inputTokens: 472, cachedInputTokens: 0, outputTokens: 15 }, false],
       ["done"],
     ]);
   });
 
-  it("3b. a entrada do message_delta, quando vem, vale por cima da do message_start, com a leitura de cache", async () => {
+  it("3b. input usage from message_delta overrides message_start when present and includes cache reads", async () => {
     const fake = await chatServer((_req, res) =>
       sseReply(res, [START, textStart(0), textDelta(0, "Oi"), stop(0), messageDelta({ input_tokens: 500, cache_read_input_tokens: 100, output_tokens: 7 }), MESSAGE_STOP]),
     );
@@ -533,7 +533,7 @@ describe("brains/anthropic: chat em streaming", () => {
     expect(got.events.at(-2)).toEqual(["usage", { inputTokens: 500, cachedInputTokens: 100, outputTokens: 7 }, false]);
   });
 
-  it("2. tool_use em três input_json_delta vira um toolCall com args igual à concatenação, em texto; dois tool_use depois de um texto viram dois", async () => {
+  it("2. joins three input_json_delta values into text args for one toolCall, and emits both tool_use blocks after text", async () => {
     const fake = await chatServer((_req, res) =>
       sseReply(res, [
         START,
@@ -557,7 +557,7 @@ describe("brains/anthropic: chat em streaming", () => {
     await got.ended;
     expect(got.events).toEqual([
       ["text", "Vou ver."],
-      // Sem parse e sem reformatação: o espaço depois dos dois-pontos fica.
+      // Do not parse or reformat the text. Keep the space after the colon.
       ["toolCall", { id: "toolu_a", name: "agendar", args: '{"dia": "terça"}' }],
       ["toolCall", { id: "toolu_b", name: "consultar_preco", args: '{"exame":"sangue"}' }],
       ["usage", { inputTokens: 472, cachedInputTokens: 0, outputTokens: 89 }, false],
@@ -566,7 +566,7 @@ describe("brains/anthropic: chat em streaming", () => {
     for (const [, value] of got.events.filter(([name]) => name === "toolCall")) expect(typeof (value as { args: unknown }).args).toBe("string");
   });
 
-  it("2b. tool_use sem input_json_delta vira args \"{}\"; o toolCall sai no content_block_stop, antes do fim", async () => {
+  it("2b. tool_use without input_json_delta uses args \"{}\" and emits toolCall at content_block_stop before the end", async () => {
     let more: () => void = () => undefined;
     const fake = await chatServer((_req, res) => {
       res.writeHead(200, { "content-type": "text/event-stream" });
@@ -581,7 +581,7 @@ describe("brains/anthropic: chat em streaming", () => {
     expect(got.events.at(-1)).toEqual(["done"]);
   });
 
-  it("2c. raciocínio não vira text, mas conta na saída estimada", async () => {
+  it("2c. reasoning does not become text but counts toward estimated output", async () => {
     const fake = await chatServer((_req, res) =>
       sseReply(res, [
         START,
@@ -594,7 +594,7 @@ describe("brains/anthropic: chat em streaming", () => {
         textStart(2),
         textDelta(2, "Oi"),
         stop(2),
-        // Sem `message_delta` com consumo: o fim leva a estimativa.
+        // Without usage in `message_delta`, finish with an estimate.
         ev("message_delta", { delta: { stop_reason: "end_turn" } }),
         MESSAGE_STOP,
       ]),
@@ -608,7 +608,7 @@ describe("brains/anthropic: chat em streaming", () => {
     ]);
   });
 
-  it("4. cortado depois do message_start e antes do message_delta: usage estimado, entrada > 0, e unexpected_response", async () => {
+  it("4. truncation after message_start and before message_delta yields estimated usage with positive input and unexpected_response", async () => {
     const fake = await chatServer((_req, res) => sseReply(res, [START, textStart(0), textDelta(0, "Meia frase")]));
     const got = collectChat(openChat(fake));
     await got.ended;
@@ -621,7 +621,7 @@ describe("brains/anthropic: chat em streaming", () => {
     expect(got.events.at(-1)).toEqual(["error", "unexpected_response", 200]);
   });
 
-  it("5. cancel no meio: o servidor vê o corte, não chega mais texto, e chega um usage estimado", async () => {
+  it("5. mid-stream cancel closes the server connection, stops text, and emits estimated usage", async () => {
     let more: () => void = () => undefined;
     const fake = await chatServer((_req, res) => {
       res.writeHead(200, { "content-type": "text/event-stream" });
@@ -645,7 +645,7 @@ describe("brains/anthropic: chat em streaming", () => {
     expect(usage.inputTokens).toBeGreaterThan(0);
   });
 
-  it("6. prazo estourado no meio vira error(unreachable, null), depois do usage estimado", async () => {
+  it("6. timeout mid-stream emits estimated usage then error(unreachable, null)", async () => {
     const fake = await chatServer((_req, res) => sseReply(res, [START, textStart(0), textDelta(0, "Começo")], { end: false }));
     const got = collectChat(openChat(fake, { timeoutMs: 100 }));
     await got.ended;
@@ -665,7 +665,7 @@ describe("brains/anthropic: chat em streaming", () => {
     [529, "overloaded_error", "provider_error"],
     [500, "api_error", "provider_error"],
     [404, "not_found_error", "unexpected_response"],
-  ])("7. HTTP %i (%s) vira %s, como no completeJson; a recusa vem sem custo", async (status, type, failure) => {
+  ])("7. HTTP %i (%s) maps to %s as in completeJson, with no usage on rejection", async (status, type, failure) => {
     const fake = await chatServer((_req, res) => res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify({ type: "error", error: { type, message: `segredo ${CHAT_KEY}` } })));
     const got = collectChat(openChat(fake));
     await got.ended;
@@ -676,7 +676,7 @@ describe("brains/anthropic: chat em streaming", () => {
     expect(JSON.stringify(got.events)).not.toContain(CHAT_KEY);
   });
 
-  it("7b. a conta sem saldo (400 invalid_request_error, só o texto diz) vira no_credit, como na ligação de 01/12", async () => {
+  it("7b. depleted balance returns no_credit for a 400 invalid_request_error with the matching message, as seen on December 1", async () => {
     const fake = await chatServer((_req, res) => res.writeHead(400, { "content-type": "application/json" }).end(JSON.stringify({ type: "error", error: { type: "invalid_request_error", message: "Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits." } })));
     const got = collectChat(openChat(fake));
     await got.ended;
@@ -686,7 +686,7 @@ describe("brains/anthropic: chat em streaming", () => {
     ]);
   });
 
-  it("8. SSE quebrado vira error(unexpected_response, 200), sem lançar", async () => {
+  it("8. malformed SSE emits error(unexpected_response, 200) without throwing", async () => {
     const fake = await chatServer((_req, res) => sseReply(res, [START, textStart(0), textDelta(0, "Antes"), 'data: {"type": "content_block_delta", quebrado\n\n', textDelta(0, "depois"), MESSAGE_STOP]));
     const got = collectChat(openChat(fake));
     await got.ended;
@@ -702,7 +702,7 @@ describe("brains/anthropic: chat em streaming", () => {
     ["billing_error", "no_credit"],
     ["api_error", "provider_error"],
     ["tipo_novo", "unexpected_response"],
-  ])("o evento error (%s) no meio do SSE vira %s, pelo tipo, nunca pelo texto", async (type, failure) => {
+  ])("mid-SSE error event (%s) maps to %s by type rather than message", async (type, failure) => {
     const fake = await chatServer((_req, res) => sseReply(res, [START, textStart(0), textDelta(0, "Oi"), `event: error\ndata: ${JSON.stringify({ type: "error", error: { type, message: "Overloaded" } })}\n\n`, MESSAGE_STOP]));
     const got = collectChat(openChat(fake));
     await got.ended;
@@ -713,7 +713,7 @@ describe("brains/anthropic: chat em streaming", () => {
     ]);
   });
 
-  it("10. toolCall seguido de evento error: os dois chegam, e um só usage", async () => {
+  it("10. emits toolCall and the following error, with one usage event", async () => {
     const fake = await chatServer((_req, res) =>
       sseReply(res, [START, toolStart(0, "toolu_a", "agendar"), jsonDelta(0, '{"dia":"terça"}'), stop(0), ev("error", { error: { type: "overloaded_error", message: "Overloaded" } }), MESSAGE_STOP]),
     );
@@ -727,7 +727,7 @@ describe("brains/anthropic: chat em streaming", () => {
     ]);
   });
 
-  it("11. escrita em cache no consumo vira usage({}, false): custo desconhecido, nunca zero", async () => {
+  it("11. cache writes produce usage({}, false), leaving cost unknown", async () => {
     const fake = await chatServer((_req, res) =>
       sseReply(res, [
         ev("message_start", { message: { content: [], usage: { input_tokens: 10, cache_creation_input_tokens: 2000, output_tokens: 1 } } }),
@@ -744,9 +744,9 @@ describe("brains/anthropic: chat em streaming", () => {
   });
 
   /**
-   * A leitura do consumo que o contrato `BrainChatEvents.usage` manda fazer: `{}` com `false` só vale
-   * custo zero quando o fim é `error` com status fora de 2xx (recusa); em qualquer outro fim, é custo
-   * não medido. É a leitura que o `meter` da fatia 3 faz; o teste prende os dois lados dela.
+   * Under `BrainChatEvents.usage`, `{}` with `false` means zero cost only for a terminal `error` with a
+   * non-2xx rejection status. Every other outcome is unmeasured. The slice 3 `meter` uses this rule, so test
+   * both cases.
    */
   function costOf(events: ChatEvent[]): "zero" | "not_measured" | "declared" | "estimated" {
     const usages = events.filter(([name]) => name === "usage");
@@ -759,7 +759,7 @@ describe("brains/anthropic: chat em streaming", () => {
     return refused ? "zero" : "not_measured";
   }
 
-  it("contrato: usage({}, false) só vale zero junto de error fora de 2xx; a escrita em cache é não medida", async () => {
+  it("contract: usage({}, false) means zero only with a non-2xx error, while cache writes remain unmeasured", async () => {
     const cache = await chatServer((_req, res) =>
       sseReply(res, [
         ev("message_start", { message: { content: [], usage: { input_tokens: 10, cache_creation_input_tokens: 2000, output_tokens: 1 } } }),
@@ -789,7 +789,7 @@ describe("brains/anthropic: chat em streaming", () => {
     expect(costOf(refused.events)).toBe("zero");
   });
 
-  it("ferramenta aberta no message_stop e pedaço de ferramenta sem bloco aberto são resposta quebrada", async () => {
+  it("an open tool at message_stop or a tool delta without an open block is an invalid response", async () => {
     for (const pieces of [
       [START, toolStart(0, "toolu_a", "agendar"), jsonDelta(0, "{}"), messageDelta({ output_tokens: 1 }), MESSAGE_STOP],
       [START, jsonDelta(3, "{}"), MESSAGE_STOP],

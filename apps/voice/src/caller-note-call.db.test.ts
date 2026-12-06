@@ -1,6 +1,6 @@
-// A nota nascida numa ligação de verdade (sessão, motor nas mãos do teste, banco real): o telefone vem
-// da chamada, e o texto que o modelo mandou não fica na linha do tempo, nem quando a ferramenta não
-// está habilitada para o agente (fatia 3 do desenho de 13/11).
+// An agent note created in a real call with a test-controlled engine and real database. The number comes
+// from the call. The text the model sends stays out of the timeline even if the agent has not enabled the
+// tool (slice 3 of 13/11).
 import { withSystem } from "@deskvoice/core";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 import { openTestDbs } from "../../../packages/core/test/helpers";
@@ -41,8 +41,8 @@ async function scene(label: string, tools: string[]) {
 
 const notesOf = (organizationId: string) => withSystem(app, (q) => q.many("select call_id, caller_e164, text from caller_notes where organization_id = $1", [organizationId]));
 
-describe("remember_caller_note numa ligação", { timeout: 120_000 }, () => {
-  it("guarda a nota com o telefone de quem ligou, e o tool_called não leva o texto", async () => {
+describe("remember_caller_note during a call", { timeout: 120_000 }, () => {
+  it("saves the note with the caller number and keeps its text out of tool_called", async () => {
     const { organizationId, callId, result, events, offered } = await scene("note-call", ["remember_caller_note"]);
 
     expect(offered).toContain("remember_caller_note");
@@ -52,7 +52,7 @@ describe("remember_caller_note numa ligação", { timeout: 120_000 }, () => {
     expect(JSON.stringify(events)).not.toMatch(/manhã|PED-4471-Q/);
   });
 
-  it("com a ferramenta fora da lista do agente: não a oferece, recusa, não grava, e o tool_called também não leva o texto", async () => {
+  it("when the agent has no tool, does not offer it, rejects the request, saves nothing, and keeps text out of tool_called", async () => {
     const { organizationId, result, events, offered } = await scene("note-call-disabled", []);
 
     expect(offered).not.toContain("remember_caller_note");

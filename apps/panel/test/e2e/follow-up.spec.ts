@@ -5,7 +5,7 @@ import followUps from "../../src/i18n/en/follow-ups";
 import timeline from "../../src/i18n/en/timeline";
 import { signIn, unique } from "./session";
 
-// O título que o roteiro da chamada simulada manda para create_task (apps/voice/src/demo-script.ts).
+// Title passed to create_task by the simulated call script (apps/voice/src/demo-script.ts).
 const SCRIPTED_TITLE = "Confirm Marina Duarte’s new facial appointment";
 
 test("shows a call follow-up in My follow-ups and displays its closing note on the call", async ({ page }) => {
@@ -15,9 +15,9 @@ test("shows a call follow-up in My follow-ups and displays its closing note on t
   expect(created.status()).toBe(200);
   const agentId = ((await created.json()) as { data: { id: string } }).data.id;
 
-  // O dono das pendências se escolhe na tela do agente; o modelo nunca escolhe a pessoa.
+  // Choose the follow-up owner on the agent page. The model never chooses the person.
   await page.goto(`/agents/${agentId}`);
-  // O dono das pendências fica na aba Depois da ligação (desenho 2026-11-26, fatia 1).
+  // Follow-up owner is on the After call tab (design 2026-11-26, slice 1).
   await page.getByRole("tab", { name: agents.tabs.depois }).click();
   await page.getByLabel(agents.followUpOwner).selectOption({ label: me.data.name });
   await page.getByRole("button", { name: common.actions.save, exact: true }).click();
@@ -29,7 +29,7 @@ test("shows a call follow-up in My follow-ups and displays its closing note on t
 
   await page.goto("/follow-ups");
   await page.getByRole("button", { name: followUps.views.mine, exact: true }).click();
-  // Cada teste cria o que usa: a pendência é a desta ligação, achada pelo link dela.
+  // Each test creates the follow-up it uses and finds it through the call link.
   const item = page.getByRole("listitem").filter({ has: page.locator(`a[href="/calls/${callId}"]`) });
   await expect(item.getByRole("heading", { name: SCRIPTED_TITLE })).toBeVisible({ timeout: 45_000 });
 

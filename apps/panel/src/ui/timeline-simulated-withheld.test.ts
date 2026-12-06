@@ -9,7 +9,7 @@ import ptBR from "../i18n/pt-BR/timeline";
 import type { CallEvent } from "./types";
 import { Timeline } from "./timeline";
 
-/** O aviso e o pedido de aprovação de uma chamada simulada, como `notify_human` e `askApproval` os gravam. */
+/** Notification and approval requests in a simulated call, as recorded by `notify_human` and `askApproval`. */
 const events = (withheld?: string[]): CallEvent[] =>
   [
     { id: "1", kind: "human_notified", at: "2026-11-27T12:00:00.000Z", payload: { message: "Retornar para Ana", urgency: "normal", channels: ["panel"], ...(withheld && { withheld }) } },
@@ -19,15 +19,15 @@ const events = (withheld?: string[]): CallEvent[] =>
 const visible = (locale: "pt-BR" | "en" | "es", list: CallEvent[]): string =>
   renderToStaticMarkup(createElement(LocaleProvider, { locale, children: createElement(Timeline, { events: list, live: false, agentName: "Ana" }) })).replace(/<[^>]+>/g, " ");
 
-describe("linha do tempo: o que a chamada simulada segurou", () => {
-  it("o aviso e o pedido de aprovação dizem que o WhatsApp não saiu, nos três idiomas", () => {
+describe("Timeline: what a simulated call withheld", () => {
+  it("The notice and approval request say WhatsApp was not sent, in all three languages", () => {
     for (const [locale, dict] of [["pt-BR", ptBR], ["en", en], ["es", es]] as const) {
       const line = fill(dict.events.withheld, { channels: "WhatsApp" });
       expect(visible(locale, events(["whatsapp"])).split(line)).toHaveLength(3);
     }
   });
 
-  it("sem `withheld` (a ligação de verdade) a linha não aparece", () => {
+  it("Without `withheld`, as for a real call, the line is hidden", () => {
     expect(visible("pt-BR", events())).not.toContain(fill(ptBR.events.withheld, { channels: "WhatsApp" }));
   });
 });

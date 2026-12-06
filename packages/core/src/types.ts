@@ -1,21 +1,24 @@
 import type { Pool, QueryResultRow } from "pg";
 
-/** Relógio injetável. Código de produto nunca chama `new Date()` direto: recebe um `Clock`. */
+/** Injectable clock. Product code gets a `Clock` instead of calling `new Date()` directly. */
 export interface Clock {
   now(): Date;
 }
 
 export interface Db {
-  /** Pool do papel de aplicação (`deskvoice_app`), sujeito a RLS. */
+  /** Pool for the application role (`deskvoice_app`), subject to RLS. */
   pool: Pool;
-  /** Pool do papel de sistema (`deskvoice_system`), que atravessa organizações. Só `withSystem` usa. */
+  /**
+   * Pool for the system role (`deskvoice_system`), which spans organizations. Only `withSystem`
+   * uses it.
+   */
   systemPool?: Pool;
   close(): Promise<void>;
 }
 
 /**
- * Consulta presa a uma organização. Só existe dentro de `withOrg` (ou de `withSystem`,
- * para o punhado de operações que atravessam organizações: login, fila, roteamento de chamada).
+ * Organization-scoped query, available in `withOrg`, or in `withSystem` for the few
+ * cross-organization operations such as sign-in, the queue, and call routing.
  */
 export interface OrgQuery {
   organizationId: string;
@@ -30,8 +33,8 @@ export const CALL_EVENT_KINDS = [
   "recording_notice",
   "transcript_user",
   "transcript_agent",
-  // A transcrição de quem ligou repetia o vocabulário do agente e saiu da conversa: `{ reason, words }`,
-  // sem o texto (DESA-588).
+  // The caller's transcript repeated the agent's vocabulary and was removed from the conversation.
+  // Record `{ reason, words }` without text (DESA-588).
   "transcript_discarded",
   "transcription_failed",
   "tool_called",
@@ -43,14 +46,14 @@ export const CALL_EVENT_KINDS = [
   "dtmf_sent",
   "transfer_started",
   "transfer_completed",
-  // Ninguém atendeu a transferência e a ligação voltou para o agente (Vapi · fatia 5a).
+  // Nobody answered the transfer, and the call returned to the agent (Vapi, slice 5a).
   "transfer_returned",
   "agent_handoff",
   "engine_failed",
   "engine_resumed",
   "turn_latency",
   "call_refused",
-  // A ligação pelo WhatsApp passou 10 s conectada sem nenhuma amostra diferente de zero de quem ligou (DESA-591).
+  // A WhatsApp call spent 10 s connected without a nonzero audio sample from the caller (DESA-591).
   "caller_audio_missing",
   "voicemail_left",
   "voicemail_failed",
@@ -86,43 +89,46 @@ export const CALL_EVENT_KINDS = [
   "webhook_failed",
   "crm_note_sent",
   "crm_note_failed",
-  // O conector deixou de ser o `deskcomm` com o CRM: a opção vale como desligada, e nada foi enviado.
+  // The connector is no longer `deskcomm` with a CRM, so the setting counts as disabled and nothing
+  // was sent.
   "crm_note_skipped",
   "transcriber_failed",
-  // Uma peça do motor pipeline (R5) falhou sem encerrar a ligação: o cérebro num pedido, ou o aviso da transcrição.
+  // A pipeline engine component (R5) failed without ending the call, either a brain request or a
+  // transcription warning.
   "pipeline_turn_failed",
-  // O tempo de um turno respondido pelo motor pipeline (R5, fatia 3c-1): um por turno, só números.
+  // Time for a turn the pipeline engine answered (R5, slice 3c-1). One entry per turn, with numeric
+  // values only.
   "pipeline_turn_latency",
 ] as const;
 
 export type CallEventKind = (typeof CALL_EVENT_KINDS)[number];
 
 /**
- * A vez aberta no instante em que quem ligou desligou, gravada em `call_ended.openTurn` só no fim
- * por `caller_hangup` (desenho do follow-up da ligação que caiu, seção 3.1). `null` é a vez fechada:
- * o "obrigado, tchau" seguido do desligar.
+ * Which turn was open when the caller hung up. Write to `call_ended.openTurn` only for
+ * `caller_hangup` (dropped-call follow-up design, section 3.1). `null` means the turn was closed,
+ * as when someone says goodbye and hangs up.
  */
 export const OPEN_TURNS = ["agent_speaking", "caller_waiting", "tool_running"] as const;
 export type OpenTurn = (typeof OPEN_TURNS)[number];
 
 /**
- * O que acontece quando a ligação cai, por agente (`agents.drop_follow_up`). O banco já aceita os
- * quatro; `whatsapp` vale desde a fatia 2 do desenho, e `call_back` só nas fatias 3 e 4: até lá a rota
- * o recusa.
+ * What to do when a call drops, per agent (`agents.drop_follow_up`). The database accepts all four
+ * modes. The design introduced `whatsapp` in slice 2 and reserved `call_back` for slices 3 and 4.
+ * The route refused it until those slices were available.
  */
 export const DROP_FOLLOW_UP_MODES = ["off", "task", "whatsapp", "call_back"] as const;
 export type DropFollowUpMode = (typeof DROP_FOLLOW_UP_MODES)[number];
 
 /**
- * A quem o aviso se dirige (`notifications.audience`): à equipe, como todo aviso de antes, ou a quem
- * ligou, que é a mensagem do modo `whatsapp` quando a ligação cai. O apagamento a pedido do titular
- * anula o `target` do aviso `caller`.
+ * Notification recipient (`notifications.audience`): the team, as before, or the caller for a
+ * dropped-call message in `whatsapp` mode. Deletion at the data subject's request clears `target`
+ * for `caller` notifications.
  */
 export type NotificationAudience = "team" | "caller";
 
 /**
- * O que acontece na organização fora de uma chamada e precisa ficar registrado
- * (`organization_events`). Fechado como o da chamada: acontecimento novo entra aqui.
+ * Audited organization actions outside calls (`organization_events`). Like call event types, this
+ * list is closed. Add new types here.
  */
 export const ORG_EVENT_KINDS = ["transcript_retention_changed", "transcripts_purged", "caller_data_exported", "call_recording_changed", "caller_data_erased", "caller_recordings_erased", "share_created", "share_downloaded", "share_revoked", "caller_notes_purged", "caller_notes_retention_changed", "caller_notes_deleted", "caller_memory_changed", "analyst_provider_confirmed", "organization_created", "organization_renamed", "decision_model_provider_confirmed", "synthesizer_provider_confirmed", "transcriber_provider_confirmed", "organization_suspended", "organization_reactivated", "support_access_started", "support_access_ended"] as const;
 
@@ -143,9 +149,9 @@ export interface ClaimedTask {
 
 export interface Config {
   databaseUrl: string;
-  /** Conexão do papel de sistema (`deskvoice_system`); alimenta `withSystem` e a fila. */
+  /** System-role connection (`deskvoice_system`) for `withSystem` and the queue. */
   systemDatabaseUrl: string;
-  /** Conexão do dono do schema; só o comando de migrations a recebe. */
+  /** Schema-owner connection, supplied only to the migration command. */
   migrationDatabaseUrl?: string;
   secretKey: Buffer;
   publicUrl: string;

@@ -23,10 +23,10 @@ export const PATCH = handle({ support: false, body: agentPatch, configure: true 
   return updateAgent(q, params.id ?? "", { ...current, ...fields }, deps.clock.now(), { analysisBrain: fields.analysisBrain !== undefined, pipeline: fields.pipeline !== undefined });
 });
 
-// O agente que é a ação de uma tecla do menu por teclas não sai (a chave é `on delete restrict`): o
-// erro diz quais menus, para trocar a tecla antes. Se alguém puser o agente numa tecla entre a
-// conferência e o apagamento, a chave recusa; o ponto de salvamento deixa a transação viva para
-// responder a mesma recusa, com o nome do menu, em vez de um erro cru.
+// An agent assigned to a keypad menu key cannot be deleted (the constraint is `on delete restrict`). The
+// error lists which menus need to be updated first. If a key starts using the agent between the check and
+// deletion, the constraint rejects the deletion. The savepoint keeps the transaction open so the same error
+// still names the menu.
 const menusUsing = async (q: OrgQuery, agentId: string | undefined): Promise<ApiError | null> => {
   const menus = await q.many<{ name: string }>("select distinct m.name from ivr_options o join ivr_menus m on m.id = o.menu_id where o.agent_id = $1 order by m.name", [agentId]);
   return menus.length > 0 ? new ApiError(409, "agent_in_ivr_menu", menus.map((menu) => menu.name).join(", ")) : null;

@@ -14,8 +14,8 @@ job decides what to run based on changed paths, so a documentation-only PR can s
 and image builds.
 
 ```bash
-gh pr checks <número>            # todos
-gh pr checks <número> --watch    # acompanha até terminar
+gh pr checks <number>            # all checks
+gh pr checks <number> --watch    # watch until complete
 gh run view <id-do-run> --log-failed
 ```
 

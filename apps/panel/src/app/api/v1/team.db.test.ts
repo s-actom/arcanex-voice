@@ -32,8 +32,8 @@ const signIn = (email: string, password: string) => call(login, { method: "POST"
 const refusal = (result: { status: number; code: string | undefined }) => [result.status, result.code];
 const stored = (org: string, sql: string, params: unknown[]) => withOrg(panel.app, org, (q) => q.one(sql, params));
 
-// E-mail único por execução: `users.email` é único na instalação inteira e o banco pode ficar de pé
-// entre execuções (`pnpm db:test:up`), então contador — que recomeça em 1 a cada processo — colide.
+// Use a unique email per run. `users.email` is unique across the installation and the database can persist
+// between runs (`pnpm db:test:up`), so a counter that resets to 1 on every process would collide.
 async function newInvite(cookie: string, role = "operator", email = `invited-${randomUUID()}@example.test`) {
   const result = await call(invite, { method: "POST", cookie, body: { email, name: "Pessoa Convidada", role } });
   const data = result.data as { id: string; link: string } | undefined;
@@ -111,14 +111,14 @@ describe("there is always an active owner", () => {
     const { org, owner } = await newOrg("two owners");
     const second = await createUser(panel.app, org, "owner");
 
-    // Dois ativos: um rebaixa o outro.
+    // One active owner demotes the other while both are active.
     expect((await patch(owner.cookie, second.id, { role: "admin" })).data).toMatchObject({ role: "admin" });
-    // Sobrou um: ele não sai de jeito nenhum.
+    // The last remaining active owner cannot leave.
     expect(refusal(await patch(owner.cookie, owner.id, { disabled: true }))).toEqual([409, "last_owner"]);
 
     await patch(owner.cookie, second.id, { role: "owner" });
     await patch(owner.cookie, second.id, { disabled: true });
-    // O segundo é dono, mas está desativado: o primeiro continua sendo o último ativo.
+    // The second owner is deactivated, so the first still counts as the last active owner.
     expect(refusal(await patch(owner.cookie, owner.id, { disabled: true }))).toEqual([409, "last_owner"]);
     expect(refusal(await remove(owner.cookie, owner.id))).toEqual([409, "last_owner"]);
 
@@ -134,7 +134,7 @@ describe("there is always an active owner", () => {
     const results = await Promise.all([patch(owner.cookie, second.id, { disabled: true }), patch(second.cookie, owner.id, { disabled: true })]);
     const active = await withOrg(panel.app, org, (q) => q.many("select id from users where role = 'owner' and disabled_at is null"));
     expect(active).toHaveLength(1);
-    // O que perde recebe a recusa da regra, não um erro de servidor por espera cruzada no banco.
+    // The losing request gets the business rule refusal rather than a database deadlock error.
     expect(results.map((result) => [result.status, result.code ?? "ok"]).sort()).toEqual([[200, "ok"], [409, "last_owner"]]);
   });
 });
@@ -329,7 +329,7 @@ describe("an invite does not outlive the role of whoever created it", () => {
     expect([await alive(forAdmin.token), await alive(forOperator.token), await alive(fromOther.token)]).toEqual([false, false, true]);
     expect([await revoked(org, forAdmin.id), await revoked(org, forOperator.id)]).toEqual([true, true]);
 
-    // Promover de volta não ressuscita o que foi revogado.
+    // Restoring a role does not restore revoked invitations.
     await patch(owner.cookie, second.id, { role: "owner" });
     expect([await alive(forOwner.token), await alive(forAdmin.token), await alive(forOperator.token)]).toEqual([false, false, false]);
   });
@@ -363,7 +363,7 @@ describe("re-inviting follows the same rule as every other change", () => {
     expect(again.result.status).toBe(200);
     expect((await call(readInvite, { params: { token: forOwner.token } })).status).toBe(404);
     expect((await call(readInvite, { params: { token: again.token } })).data).toMatchObject({ role: "operator" });
-    // Sobre um convite que ele pode gerir, o administrador reconvida normalmente.
+    // An admin can reissue an invitation they are allowed to manage.
     expect((await newInvite(admin.cookie, "admin", forOwner.email)).result.status).toBe(200);
   });
 });
@@ -376,7 +376,7 @@ describe("disabling a person", () => {
 
     expect((await patch(owner.cookie, person.id, { disabled: true })).data).toMatchObject({ active: false });
     expect((await call(me, { cookie: person.cookie })).status).toBe(401);
-    // Mesmo uma sessão criada depois não vale: a conta é conferida a cada requisição.
+    // Even a session created later is rejected because the account is checked on every request.
     const sneaky = await openSession(panel.app, org, person.id);
     expect((await call(me, { cookie: sneaky })).status).toBe(401);
 
@@ -455,8 +455,9 @@ describe("removing a person frees the e-mail", () => {
     const { org, owner } = await newOrg("team remove keeps account");
     const other = await createOrganization(panel.app, "team remove keeps account, other");
     const operator = await createUser(panel.app, org, "operator");
-    // Dois vínculos da mesma conta só nascem pelo produto na fatia 3; aqui, por SQL. `users.email` é
-    // único na instalação até lá, então o segundo vínculo leva outro e-mail na linha do vínculo.
+    // The product only supports two memberships for one account from slice 3 onward. Use SQL here. Until
+    // that slice, `users.email` is unique across the installation, so give the second membership row another
+    // email.
     const accountId = (await stored(org, "select account_id from users where id = $1", [operator.id])) as { account_id: string };
     await withOrg(panel.app, other, (q) =>
       q.exec("insert into users (organization_id, account_id, email, name, role) values ($1, $2, $3, 'Outro vínculo', 'operator')", [other, accountId.account_id, `link-${randomUUID()}@example.test`]),
@@ -464,7 +465,7 @@ describe("removing a person frees the e-mail", () => {
 
     expect((await remove(owner.cookie, operator.id)).status).toBe(200);
     expect(await accountsWith(operator.email)).toHaveLength(1);
-    // O login segue para o vínculo que sobrou.
+    // Sign-in enters the remaining membership.
     expect((await signIn(operator.email, PASSWORD)).status).toBe(200);
   });
 });

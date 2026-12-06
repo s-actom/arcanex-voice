@@ -4,21 +4,25 @@ import { enqueueTask } from "./queue";
 import type { OrgQuery } from "./types";
 
 /**
- * Pendências com dono, prazo e fecho: o único ponto de escrita de `follow_ups`. Toda mudança vira
- * um evento na linha do tempo da ligação de origem, com o id, o dono, o prazo e o estado, e nunca
- * com texto livre: título, detalhes e nota de fechamento moram só na pendência, onde o prazo de
- * guarda os alcança (registro 0014).
+ * Follow-ups with an owner, deadline, and closure. This is the only write path for `follow_ups`.
+ * Each change adds an event to the originating call timeline with the ID, owner, due date, and
+ * state. Free text such as titles, details, and closure notes stays inside the follow-up, where
+ * retention covers it (decision 0014).
  */
 
 export type FollowUpStatus = "open" | "done" | "canceled";
-/** `due`: o lembrete na hora marcada. `overdue`: o aviso único de pendência ainda aberta um dia depois. */
+/**
+ * `due`: reminder at the scheduled time. `overdue`: a single notice for a follow-up that is still
+ * open a day later.
+ */
 export type FollowUpStage = "due" | "overdue";
 
-/** A tarefa da fila que lembra o dono (`apps/routines/src/routines/follow_up.ts`). */
+/** Queue task that reminds the owner (`apps/routines/src/routines/follow_up.ts`). */
 export const FOLLOW_UP_TASK = "follow_up";
 /**
- * "Vencida" tem uma definição só: aberta um dia depois do prazo. Antes disso, passado o prazo, ela é
- * "para agora". A rotina avisa a vencida com esta constante, e a tela marca e filtra com ela.
+ * A follow-up becomes "overdue" when it is still open one day after the deadline. After the
+ * deadline but before that point, it is "due now". The routine uses this constant to send the
+ * notice, and the panel uses it for labels and filtering.
  */
 export const FOLLOW_UP_OVERDUE_AFTER_MS = 24 * 60 * 60 * 1000;
 export const FOLLOW_UP_TITLE_MAX = 200;
@@ -40,17 +44,18 @@ const eventOf = (id: string, row: Snapshot, extra: object = {}): object => ({
 });
 
 /**
- * A pessoa da equipe (`member`, nunca o vínculo de suporte), se está ativa; senão `null`. `for share` segura a linha até o fim da transação: a
- * desativação, que grava na mesma linha, espera, e depois dela `returnFollowUpsToTeam` devolve a
- * pendência. Se a desativação veio antes, a releitura já vê a pessoa desativada.
+ * Finds an active team `member` and excludes support links. Returns `null` otherwise. `for share`
+ * holds the row to commit so a concurrent deactivation on that row waits and
+ * `returnFollowUpsToTeam` returns the follow-up to the team afterward. If deactivation happened
+ * first, the read already sees it.
  */
 async function activePerson(q: OrgQuery, userId: string): Promise<string | null> {
   return (await q.one<{ id: string }>("select id from users where id = $1 and kind = 'member' and disabled_at is null for share", [userId]))?.id ?? null;
 }
 
 /**
- * Quem abriu a pendência, quando não foi a ferramenta `create_task`: o supervisor de regras fixas
- * (`review_call`), com o caso que ele achou. Vai na coluna `source` e no evento, nunca em texto livre.
+ * Identifies the fixed-rule supervisor (`review_call`) and its reason when it opens a follow-up
+ * instead of the `create_task` tool. Goes into `source` and the event, without free text.
  */
 export interface FollowUpOrigin {
   source: "review_call";
@@ -58,9 +63,9 @@ export interface FollowUpOrigin {
 }
 
 /**
- * Cria a pendência nascida numa ligação e marca o lembrete na fila para `dueAt`. O dono vem da
- * configuração do agente ("Dono das pendências"), nunca do modelo; sem dono, ou com o dono
- * desativado, a pendência é da equipe. O telefone é o de quem está do outro lado da linha.
+ * Creates a follow-up from a call and queues the reminder for `dueAt`. The owner comes from the
+ * agent's "Follow-up owner" setting. The model never chooses the owner. If absent or inactive,
+ * assign the follow-up to the team. Use the phone number on the remote side of the call.
  */
 export async function createFollowUp(
   q: OrgQuery,
@@ -89,7 +94,10 @@ export async function createFollowUp(
 
 export type AssignResult = "assigned" | "not_found" | "closed" | "owner_unavailable";
 
-/** Troca o dono de uma pendência aberta. `null` devolve à equipe. Só pessoa ativa da organização recebe. */
+/**
+ * Reassigns an open follow-up. `null` returns it to the team. An assignee must be active in the
+ * organization.
+ */
 export async function assignFollowUp(q: OrgQuery, id: string, ownerUserId: string | null, now: Date): Promise<AssignResult> {
   if (ownerUserId !== null && (await activePerson(q, ownerUserId)) === null) return "owner_unavailable";
   const row = await q.one<Snapshot>(
@@ -103,7 +111,7 @@ export async function assignFollowUp(q: OrgQuery, id: string, ownerUserId: strin
 
 export type CloseResult = "closed" | "not_found" | "already_closed";
 
-/** Fecha uma pendência aberta: `done` (feita) ou `canceled`, com a nota de quem fechou. */
+/** Closes an open follow-up as `done` or `canceled` with the closer's note. */
 export async function closeFollowUp(
   q: OrgQuery,
   id: string,
@@ -111,8 +119,8 @@ export async function closeFollowUp(
   now: Date,
 ): Promise<CloseResult> {
   const row = await q.one<Snapshot>(
-    // Pendência apagada a pedido do titular fecha sem nota: um novo pedido não a acharia mais (sem
-    // telefone, e a chamada dela já apagada), então texto escrito agora ficaria para sempre.
+    // Close a follow-up erased at the data subject's request without a note. With no phone number
+    // and an erased call, a later erasure request could not find new text on it.
     `update follow_ups set status = $2, closing_note = case when title = $6 then null else $3 end, closed_by = $4, closed_at = $5
       where id = $1 and status = 'open' returning call_id, owner_user_id, due_at, status`,
     [id, close.status, close.note, close.closedBy, now, ERASED_TEXT],
@@ -122,7 +130,7 @@ export async function closeFollowUp(
   return "closed";
 }
 
-/** Pessoa desativada: as pendências abertas dela voltam para a equipe, e a linha do tempo diz por quê. */
+/** On deactivation, return the person's open follow-ups to the team and record why on the timeline. */
 export async function returnFollowUpsToTeam(q: OrgQuery, userId: string, now: Date): Promise<number> {
   const rows = await q.many<{ id: string } & Snapshot>(
     "update follow_ups set owner_user_id = null where owner_user_id = $1 and status = 'open' returning id, call_id, owner_user_id, due_at, status",
@@ -135,9 +143,10 @@ export async function returnFollowUpsToTeam(q: OrgQuery, userId: string, now: Da
 }
 
 /**
- * Apaga as pendências FECHADAS antes de `before` (pelo fecho, `closed_at`), e devolve quantas. A
- * aberta nunca sai pelo prazo: é obrigação em curso. Os avisos dela saem junto (cascata). Só
- * dentro de `withOrg`: numa transação de sistema, o mesmo `delete` alcançaria todas as organizações.
+ * Deletes follow-ups closed before `before` based on `closed_at` and returns the count. Retention
+ * keeps open follow-ups because they are ongoing commitments. Their associated notifications
+ * cascade when deleting closed follow-ups. Use only inside `withOrg` because the same `delete` in a
+ * system transaction would reach every organization.
  */
 export async function purgeFollowUps(q: OrgQuery, before: Date): Promise<number> {
   if (q.organizationId === "") throw new Error("purgeFollowUps runs inside withOrg, never withSystem: it would reach every organization");

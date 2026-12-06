@@ -1,20 +1,20 @@
-// Sonda do Meet (R15, fatia 1 do desenho docs/specs/2026-11-23-canal-de-reunioes.md).
+// Meet probe (R15, design slice 1 in docs/specs/2026-11-23-canal-de-reunioes.md).
 //
-// Um Chromium sem tela entra numa reunião do Google Meet pelo link, como convidado "Nome (IA)",
-// espera o anfitrião admitir, toca 10 s de fala gravada, grava 30 s do que ouve e sai. Mede a
-// admissão, a CPU e a memória do Chromium e o nível do áudio nos dois sentidos.
+// Headless Chromium joins Google Meet through its link as guest “Nome (IA)”, waits for the host to
+// admit it, plays 10 s of recorded speech, records 30 s of incoming audio, and leaves. Measure
+// admission, Chromium CPU and memory, and audio levels in both directions.
 //
-// Decisão do dono (pedido 3, 26/11/2026): roda UMA vez, numa reunião nossa, com o dono como
-// anfitrião. Não é para rodar em reunião de outra pessoa: o robots.txt do Meet bloqueia o endereço
-// da reunião (seção 2.4 do desenho). Por isso a sonda só anda com `--anfitriao-presente`.
+// Owner decision (request 3, November 26, 2026): run once in a meeting we control with the owner as
+// host. Meet’s robots.txt blocks the meeting URL (design section 2.4). Require
+// `--anfitriao-presente` and do not run in anyone else’s meeting.
 //
-// Uso (Linux, para medir CPU e memória; no macOS mede o resto):
-//   pnpm --filter ./apps/panel exec playwright install chromium   # uma vez
+// Usage (Linux can measure CPU and memory. macOS measures the remaining metrics):
+//   pnpm --filter ./apps/panel exec playwright install chromium   # once
 //   pnpm exec tsx scripts/sonda-reuniao/sonda.ts https://meet.google.com/abc-defg-hij --anfitriao-presente \
 //     [--nome Sonda] [--fala a.wav --fala b.wav] [--espera-lobby 300] [--saida /tmp/pasta-nova] [--com-tela]
 //
-// A sonda não diz "passou". Ela diz o que mediu, e o resultado só vale com o ouvido humano dos
-// dois lados (o fracasso nomeado no desenho é a sonda "passar" sem ninguém ter ouvido).
+// Report measurements. Establish the audio result by listening at both ends because the named
+// design failure is reporting success when nobody heard audio.
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -39,7 +39,7 @@ export interface ProbeOptions {
   hostPresent: boolean;
   speech: string[];
   lobbyWaitSeconds: number;
-  /** O caminho pedido em --saida (precisa não existir). Sem ele, uma pasta nova no TMPDIR. */
+  /** The `--saida` path must not already exist. Without it, create a directory under TMPDIR. */
   outDir?: string;
   headed: boolean;
 }
@@ -70,7 +70,10 @@ export function parseOptions(argv: string[]): ProbeOptions {
   };
 }
 
-/** Recusa antes de abrir qualquer navegador. Devolve o motivo, ou null quando pode seguir. */
+/**
+ * Reject invalid input before opening a browser. Return the reason, or null when the probe can
+ * proceed.
+ */
 export function refusal(options: ProbeOptions): string | null {
   if (!meetingCode(options.link)) return "Enter a Google Meet room URL, such as https://meet.google.com/abc-defg-hij.";
   if (!options.hostPresent) return "--anfitriao-presente is required. Run the probe only in an authorized meeting with the host present to admit it.";

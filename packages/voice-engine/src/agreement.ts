@@ -1,28 +1,26 @@
 /**
- * A concordância curta de quem ligou ("aham", "sim", "tá"), dita só para mostrar que está ouvindo
- * (desenho do pipeline, fatia 6, "Pendência antes da ligação real", regra R-lista; nota da revisora no
- * #573). Enquanto a resposta do cérebro sai, o trecho que só tem palavras desta lista não corta o agente.
- *
- * A regra: o texto em minúsculas, sem pontuação e sem acento, partido em palavras, precisa ser coberto
- * inteiro por termos da lista do idioma do agente (um termo pode ter mais de uma palavra, como "got it").
- * Uma palavra de fora ("não", "mas", um número) e o trecho deixa de ser concordância: a parcial que
- * cresce ("sim, mas...") corta na primeira palavra fora da lista. "Não", "no", "espera" e "wait" nunca
- * entram na lista. Idioma sem lista: nada é concordância, e tudo corta, como antes desta regra.
- *
- * **Não medido:** quantas concordâncias de verdade ainda cortam (o transcritor pode escrever "Ahã" ou
- * "Hum hum"), e quantas interrupções de verdade a lista engole. O número de falsos cortes sai da bancada
- * da R12 (40 concordâncias e 40 interrupções por idioma). As listas de en e es não foram revistas por
- * falante nativo.
+ * Short acknowledgments such as "aham", "sim", and "tá" usually mean the caller is listening
+ * (pipeline design, slice 6, "Pendência antes da ligação real", R-lista rule, and reviewer note in
+ * #573). While the brain is responding, text made entirely of listed terms does not interrupt the
+ * agent. Lowercase the text, strip punctuation and accents, and split it into words. The list for
+ * the agent's language must cover every word, including phrases such as "got it". An unlisted word
+ * such as "não", "mas", or a number makes the text an interruption. A growing partial such as "sim,
+ * mas..." interrupts at its first unlisted word. The lists never include "Não", "no", "espera", or
+ * "wait". With no list for the language, nothing counts as an acknowledgment and everything
+ * interrupts, as before. The false interruption rate and missed interruption rate are unmeasured.
+ * The transcription engine can return "Ahã" or "Hum hum". The R12 bench measures false
+ * interruptions with 40 acknowledgments and 40 interruptions per language. Native speakers have not
+ * reviewed the English or Spanish lists.
  */
 
-/** As listas por idioma, na forma do desenho. Hífen vira espaço na comparação ("uh-huh" é "uh huh"). */
+/** Language-specific lists from the design. Compare hyphens as spaces ("uh-huh" becomes "uh huh"). */
 export const AGREEMENT_TERMS: Readonly<Record<string, readonly string[]>> = {
   pt: ["aham", "uhum", "hum", "hã", "sim", "é", "tá", "certo", "ok", "isso", "entendi", "sei"],
   en: ["uh-huh", "mhm", "hmm", "yeah", "yes", "ok", "okay", "right", "sure", "got it", "i see"],
   es: ["ajá", "mhm", "sí", "vale", "claro", "ok", "entiendo", "ya"],
 };
 
-/** Minúsculas, sem acento, e só letras e dígitos separados por espaço. */
+/** Lowercase, without accents, with only space-separated letters and digits. */
 const words = (text: string): string[] =>
   text
     .normalize("NFD")
@@ -33,19 +31,19 @@ const words = (text: string): string[] =>
 
 const lists = new Map(Object.entries(AGREEMENT_TERMS).map(([language, terms]) => [language, terms.map(words)]));
 
-/** A lista do idioma do agente (`pt-BR` usa `pt`), ou nenhuma. */
+/** The list for the agent's language (`pt-BR` uses `pt`), if one exists. */
 const termsOf = (language: string): string[][] | undefined => lists.get(language.toLowerCase().split(/[-_]/)[0] ?? "");
 
 /**
- * Verdadeiro quando o texto tem palavra e todas elas são concordância no idioma do agente. O texto vazio
- * (o trecho sem palavra) não é concordância: ele já não corta nada por outra regra.
+ * True when the text contains words and all of them form acknowledgments in the agent's language.
+ * Empty text contains no acknowledgment and a separate rule already keeps it from interrupting.
  */
 export function isAgreementOnly(text: string, language: string): boolean {
   const terms = termsOf(language);
   if (!terms) return false;
   const said = words(text);
   if (said.length === 0) return false;
-  // Cobertura da esquerda para a direita, tentando o termo mais longo primeiro: "got it" antes de "got".
+  // Match from left to right, trying the longest term first: "got it" before "got".
   const covered = new Array<boolean>(said.length + 1).fill(false);
   covered[0] = true;
   for (let at = 0; at < said.length; at++) {

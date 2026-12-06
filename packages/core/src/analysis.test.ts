@@ -33,14 +33,14 @@ const draft = (overrides: Partial<CallAnalysisDraft> = {}): CallAnalysisDraft =>
 });
 
 describe("scoreOf", () => {
-  it("soma 2 por cumprido, 1 por cumprido em parte e 0 por não cumprido", () => {
+  it("scores 2 for met, 1 for partially met, and 0 for unmet", () => {
     expect(scoreOf(criteria("met", "met", "met", "met", "met"))).toBe(10);
     expect(scoreOf(criteria("missed", "missed", "missed", "missed", "missed"))).toBe(0);
     expect(scoreOf(criteria("met", "partial", "missed", "partial", "met"))).toBe(6);
     expect(scoreOf(criteria("partial", "partial", "partial", "partial", "partial"))).toBe(5);
   });
 
-  it("a régua tem cinco critérios de 2 pontos, então a nota vai de 0 a 10", () => {
+  it("scores five criteria worth 2 points each, from 0 to 10", () => {
     expect(RUBRIC.map((criterion) => criterion.id)).toEqual(["opening", "discovery", "objections", "accuracy", "closing"]);
     expect(RUBRIC.reduce((sum, criterion) => sum + criterion.points, 0)).toBe(10);
   });
@@ -49,19 +49,19 @@ describe("scoreOf", () => {
 describe("verifyAgainstTranscript", () => {
   const objection = (quote: string) => ({ objection: "Preço", quote, response: "Ofereceu parcelamento.", handled: "addressed" as const });
 
-  it("mantém a objeção com a citação literal de quem ligou", () => {
+  it("keeps the objection with the caller's exact quote", () => {
     const result = verifyAgainstTranscript(draft({ objections: [objection("achei o preço caro demais")] }), transcript);
     expect(result.objections).toHaveLength(1);
     expect(result.droppedObjections).toBe(0);
   });
 
-  it("mantém a citação com acento, maiúscula ou pontuação diferente", () => {
+  it("keeps a quote despite differences in accents, case, or punctuation", () => {
     const result = verifyAgainstTranscript(draft({ objections: [objection("Achei o PRECO, caro demais!"), objection("caro demais sabe")] }), transcript);
     expect(result.objections).toHaveLength(2);
     expect(result.droppedObjections).toBe(0);
   });
 
-  it("descarta a objeção inventada e a conta em droppedObjections", () => {
+  it("discards an invented objection and counts it in droppedObjections", () => {
     const result = verifyAgainstTranscript(
       draft({ objections: [objection("achei o preço caro demais"), objection("não confio em clínica"), objection("")] }),
       transcript,
@@ -70,17 +70,17 @@ describe("verifyAgainstTranscript", () => {
     expect(result.droppedObjections).toBe(2);
   });
 
-  it("descarta a objeção cuja citação é fala do agente, e não de quem ligou", () => {
+  it("discards an objection when the quote came from the agent", () => {
     const result = verifyAgainstTranscript(draft({ objections: [objection("Temos parcelamento em três vezes")] }), transcript);
     expect(result.objections).toEqual([]);
     expect(result.droppedObjections).toBe(1);
   });
 
-  it("não aceita pedaço de palavra como citação", () => {
+  it("rejects partial words as quotes", () => {
     expect(verifyAgainstTranscript(draft({ objections: [objection("aro dema")] }), transcript).droppedObjections).toBe(1);
   });
 
-  it("apaga a evidência de critério que não está na transcrição e mantém o status; aceita fala de qualquer lado", () => {
+  it("clears criterion evidence missing from the transcript, keeps the status, and accepts speech from either side", () => {
     const base = draft();
     const result = verifyAgainstTranscript(
       draft({
@@ -96,17 +96,17 @@ describe("verifyAgainstTranscript", () => {
     );
     expect(result.criteria.find((criterion) => criterion.id === "opening")?.evidence).toBe("Boa tarde, aqui é a Clinica Exemplo");
     expect(result.criteria.find((criterion) => criterion.id === "closing")).toEqual({ id: "closing", status: "partial", evidence: "" });
-    // A nota não muda com a checagem: o status fica.
+    // Checking the note leaves its status unchanged.
     expect(scoreOf(result.criteria)).toBe(9);
   });
 
-  it("descarta a objeção de citação com menos de três palavras, mesmo que ela esteja na fala", () => {
+  it("discards an objection supported by a quote of fewer than three words, even if it appears in the transcript", () => {
     const result = verifyAgainstTranscript(draft({ objections: [objection("sabe?"), objection("caro demais"), objection("caro demais, sabe")] }), transcript);
     expect(result.objections.map((kept) => kept.quote)).toEqual(["caro demais, sabe"]);
     expect(result.droppedObjections).toBe(2);
   });
 
-  it("fala de quem ligou feita só de pontuação não sustenta citação vazia nem só de pontuação", () => {
+  it("caller speech consisting solely of punctuation cannot support an empty or punctuation-only quote", () => {
     const pontuacao: TranscriptTurn[] = [
       { speaker: "user", text: "..." },
       { speaker: "user", text: "?!" },
@@ -125,7 +125,7 @@ describe("verifyAgainstTranscript", () => {
     expect(result.criteria.every((criterion) => criterion.evidence === "")).toBe(true);
   });
 
-  it("devolve uma análise que passa no schema de gravação", () => {
+  it("returns an analysis that conforms to the storage schema", () => {
     expect(callAnalysisSchema.safeParse(verifyAgainstTranscript(draft({ objections: [objection("inventada")] }), transcript)).success).toBe(true);
   });
 });
@@ -141,24 +141,24 @@ describe("storedCallAnalysisSchema", () => {
     purged: true,
   };
 
-  it("lê as duas formas", () => {
+  it("reads both formats", () => {
     expect(storedCallAnalysisSchema.parse(full)).toEqual(full);
     expect(storedCallAnalysisSchema.parse(purged)).toEqual(purged);
   });
 
-  it("recusa a expurgada com texto e a inteira marcada como expurgada", () => {
+  it("rejects a purged record with text and a complete record marked as purged", () => {
     expect(purgedCallAnalysisSchema.safeParse({ ...purged, criteria: full.criteria }).success).toBe(false);
     expect(purgedCallAnalysisSchema.safeParse({ ...purged, nextStep: "Ligar amanhã." }).success).toBe(false);
     expect(storedCallAnalysisSchema.safeParse({ ...full, purged: true }).success).toBe(false);
   });
 
-  it("recusa critério fora da régua, repetido ou fora de ordem", () => {
+  it("rejects criteria outside the rubric, repeated criteria, and criteria out of order", () => {
     expect(callAnalysisSchema.safeParse({ ...full, criteria: full.criteria.slice(1) }).success).toBe(false);
     expect(callAnalysisSchema.safeParse({ ...full, criteria: [...full.criteria].reverse() }).success).toBe(false);
     expect(callAnalysisSchema.safeParse({ ...full, criteria: full.criteria.map((criterion) => ({ ...criterion, id: "opening" })) }).success).toBe(false);
   });
 
-  it("segura os limites de tamanho do desenho", () => {
+  it("enforces the design’s size limits", () => {
     expect(callAnalysisSchema.safeParse({ ...full, strengths: ["a", "b", "c", "d"] }).success).toBe(false);
     expect(callAnalysisSchema.safeParse({ ...full, weaknesses: ["x".repeat(201)] }).success).toBe(false);
     expect(callAnalysisSchema.safeParse({ ...full, nextStep: "x".repeat(281) }).success).toBe(false);

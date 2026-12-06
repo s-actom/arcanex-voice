@@ -1,5 +1,5 @@
-// Troncos aplicados a partir do banco, situação lida da ARI, ligação de saída e chamada simulada
-// pela API interna.
+// Load trunks from the database, read status through ARI, and make outbound and simulated calls through the
+// internal API.
 import { randomInt } from "node:crypto";
 import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -54,7 +54,7 @@ const trunkRow = (id: string) => withSystem(app, (q) => q.one<{ status: string; 
 const allowedRow = (id: string) =>
   withSystem(app, (q) => q.one<{ inbound_allowed: string[]; inbound_resolved_at: Date | null }>("select inbound_allowed, inbound_resolved_at from trunks where id = $1", [id]));
 
-/** O DNS dos testes: todo nome resolve para um endereço de documentação, salvo o que o caso pedir. */
+/** Test DNS resolves every hostname to a documentation address unless the case overrides it. */
 const anyName: ResolveName = async () => ["192.0.2.53"];
 
 function trunksDeps(ari: FakeAri, file: string, clock = fakeClock(), resolve: ResolveName = anyName): TrunksDeps {
@@ -62,7 +62,7 @@ function trunksDeps(ari: FakeAri, file: string, clock = fakeClock(), resolve: Re
 }
 
 describe("troncos", { timeout: 120_000 }, () => {
-  it("gera o arquivo com as linhas do banco (senha decifrada, IP da organização), recarrega o PJSIP e deixa de fora a linha maliciosa", async () => {
+  it("renders the database lines with decrypted password and organization IP, reloads PJSIP, and omits the malicious line", async () => {
     const organizationId = await createOrganization(app, "trunks-apply");
     const good = await createTrunk(app, organizationId, { host: "sip.boa.example", username: "conta100", password: "s3nha-boa" });
     const evil = await createTrunk(app, organizationId, { host: "sip.ma.example\n[hacker]\ntype=endpoint", username: "conta200", password: "x" });
@@ -88,12 +88,13 @@ describe("troncos", { timeout: 120_000 }, () => {
     expect((await trunkRow(good))?.status).toBe("unverified");
   });
 
-  it("escreve todos os blocos de uma linha; nome na entrada e bloco largo demais ficam de fora com o motivo", async () => {
+  it("writes every range for the line and reports rejected incoming hostnames and oversized ranges", async () => {
     const organizationId = await createOrganization(app, "trunks-blocks");
     const options = { username: null, password: null, authMode: "ip" as const };
     const blocks = ["54.171.127.192/30", "35.156.191.128/30"];
     const twilio = await createTrunk(app, organizationId, { ...options, host: blocks[0] ?? "", matchExtra: [blocks[1] ?? ""], outboundHost: "conta.pstn.twilio.com" });
-    // Linhas gravadas antes da recusa na tela: o arquivo não as escreve, e a tela da linha mostra o motivo.
+    // Trunks saved before the panel rejected them are omitted from the configuration file. The panel shows
+    // the reason for each trunk.
     const named = await createTrunk(app, organizationId, { ...options, host: "54.65.63.192/30", matchExtra: ["blocos.operadora.example"] });
     const wide = await createTrunk(app, organizationId, { ...options, host: "10.0.0.0/8" });
 
@@ -101,7 +102,7 @@ describe("troncos", { timeout: 120_000 }, () => {
     const ari = fakeAri();
     ari.loadsFile = file;
     const result = await applyTrunks(trunksDeps(ari, file));
-    // O banco é o mesmo do arquivo inteiro: as linhas de outros casos não importam aqui, só as três.
+    // The whole file shares one database. Only the three trunks in this case matter here.
     expect(result.applied).toBe(true);
     expect(result.skipped.filter((entry) => [twilio, named, wide].includes(entry.id))).toEqual([
       { id: named, reason: extraNameReason(1) },
@@ -119,16 +120,16 @@ describe("troncos", { timeout: 120_000 }, () => {
     expect(await trunkRow(named)).toMatchObject({ status: "fail", last_error: expect.stringContaining(extraNameReason(1)) });
   });
 
-  it("endereço repetido: entre organizações ninguém em modo ip é emitido; dentro da mesma organização, só o de menor id; e nada de estado ao lado do arquivo", async () => {
+  it("for a shared address, emits no cross-organization IP-mode entries and only the lowest ID within one organization, without an adjacent state file", async () => {
     const first = await createOrganization(app, "trunks-shared-a");
     const second = await createOrganization(app, "trunks-shared-b");
     const options = { username: null, password: null, authMode: "ip" as const };
     const mine = await createTrunk(app, first, { ...options, host: "198.51.100.99" });
-    // Outra organização, o mesmo endereço em outra grafia.
+    // Same address with different spelling in another organization.
     const theirs = await createTrunk(app, second, { ...options, host: "198.051.100.099:5080" });
-    // Na mesma organização, duas linhas no mesmo endereço.
+    // Two trunks at the same address in one organization.
     const twins = [await createTrunk(app, first, { ...options, host: "198.51.100.98" }), await createTrunk(app, first, { ...options, host: "198.51.100.98" })].sort();
-    // Registro de uma organização no endereço da linha por IP de outra.
+    // One organization's registration overlaps another organization's IP trunk address.
     const registered = await createTrunk(app, first, { host: "198.51.100.96" });
     const ipOnRegistered = await createTrunk(app, second, { ...options, host: "198.51.100.96" });
 
@@ -160,16 +161,17 @@ describe("troncos", { timeout: 120_000 }, () => {
     expect(conf).not.toContain(ipOnRegistered);
     expect((await trunkRow(ipOnRegistered))?.status).toBe("fail");
 
-    // A conferência de saúde mantém o motivo, em vez de trocar por "não carregada".
+    // Health preserves the reason rather than replacing it with "não carregada".
     const health = (await checkTrunks(deps)).find((trunk) => trunk.id === mine);
     expect(health).toMatchObject({ status: "fail", detail: expect.stringContaining("already used by another line") });
   });
 
-  it("recarregou mas o Asterisk não lista a linha (arquivo ilegível ou com erro): não diz que aplicou, e a linha fica com a causa provável", async () => {
+  it("when Asterisk reloads but cannot list the line, records the likely configuration error without claiming it was applied", async () => {
     const organizationId = await createOrganization(app, "trunks-unreadable");
     const trunk = await createTrunk(app, organizationId, { host: "198.51.100.90" });
-    const ari = fakeAri(); // recarrega com sucesso, mas não lista endpoint nenhum
-    // Confere algumas vezes antes de desistir (o Asterisk leva um instante para listar); aqui, sem esperar.
+    const ari = fakeAri(); // reloads successfully but lists no endpoints
+    // Check a few times before giving up because Asterisk needs a moment to list endpoints. Skip the wait
+    // here.
     const waits: number[] = [];
     const deps: TrunksDeps = { ...trunksDeps(ari, path.join(scratch, "unreadable", "pjsip_trunks.conf")), schedule: (fn, delayMs) => (waits.push(delayMs), setImmediate(fn), () => undefined) };
     const result = await applyTrunks(deps);
@@ -179,12 +181,12 @@ describe("troncos", { timeout: 120_000 }, () => {
     expect(await readFile(deps.file, "utf8")).toContain(`[trunk-${trunk}]`);
     expect(await trunkRow(trunk)).toMatchObject({ status: "fail", last_error: expect.stringMatching(/does not list this line.*owner or permissions/) });
 
-    // Quando o Asterisk passa a ler o arquivo, a mesma aplicação diz que carregou.
+    // When Asterisk starts reading the file, the same apply operation reports it loaded.
     ari.loadsFile = deps.file;
     expect(await applyTrunks(deps)).toMatchObject({ applied: true });
   });
 
-  it("sem Asterisk no ar o arquivo é escrito mesmo assim e o resultado diz que falta recarregar", async () => {
+  it("writes the file even when Asterisk is down and reports that reload is still pending", async () => {
     const ari = fakeAri();
     ari.failing = true;
     const file = path.join(scratch, "down", "pjsip_trunks.conf");
@@ -193,7 +195,7 @@ describe("troncos", { timeout: 120_000 }, () => {
     expect(await readFile(file, "utf8")).toContain("Generated by Arcanex Voice");
   });
 
-  it("lê da ARI a situação de cada linha e grava em trunks", async () => {
+  it("reads each line's state from ARI and saves it in trunks", async () => {
     const organizationId = await createOrganization(app, "trunks-check");
     const [online, offline, unknown, missing] = await Promise.all([1, 2, 3, 4].map(() => createTrunk(app, organizationId)));
     const ari = fakeAri();
@@ -215,16 +217,16 @@ describe("troncos", { timeout: 120_000 }, () => {
   });
 });
 
-// R14, fatia 1: o conjunto liberado de cada linha, gravado pelo processo de voz para a tela mostrar.
-describe("endereços liberados por linha", { timeout: 120_000 }, () => {
+// R14, slice 1: voice stores each trunk's allowlist for the panel to show.
+describe("allowed addresses per line", { timeout: 120_000 }, () => {
   const NAME = "sip.conjunto.example";
 
-  it("grava o conjunto de cada formato de linha; a linha deixada de fora fica vazia; e o arquivo não muda", async () => {
+  it("saves addresses for each line type, clears an omitted line's addresses, and leaves the config file alone", async () => {
     const organizationId = await createOrganization(app, "allowed-formats");
-    // Endereços próprios desta rodada: uma linha por IP de rodada anterior no mesmo banco (outra
-    // organização) tiraria a deste caso do arquivo pela regra de endereço compartilhado.
-    // Fora de 100.64/16: o rules.db.test.ts do painel grava uma linha 100.64.0.0/16 no mesmo banco, e
-    // a sobreposição tiraria a linha deste caso do arquivo (falhou assim no CI em 18/11, 1 vez em 64).
+    // Use addresses unique to this run. A IP trunk from an earlier run in the same database but another
+    // organization would cause a shared-address conflict and remove this trunk from the file. Stay outside
+    // 100.64/16 because the panel's rules.db.test.ts writes a 100.64.0.0/16 trunk in the same database. Its
+    // overlap excluded this trunk in CI on 18/11, 1 time in 64.
     const net = `100.${randomInt(65, 128)}.${randomInt(0, 256)}`;
     const v6 = `2001:db8:${randomInt(1, 0xffff).toString(16)}::140`;
     const ip = { username: null, password: null, authMode: "ip" as const };
@@ -233,7 +235,7 @@ describe("endereços liberados por linha", { timeout: 120_000 }, () => {
     const registerIp = await createTrunk(app, organizationId, { host: "203.0.113.140:5080" });
     const registerName = await createTrunk(app, organizationId, { host: `${NAME}:5060`, matchExtra: ["198.51.100.150"] });
     const leftOut = await createTrunk(app, organizationId, { ...ip, host: "10.0.0.0/8" });
-    // De fora por outro motivo, com um endereço que serviria: mesmo assim, vazio.
+    // A trunk excluded for another reason keeps its allowlist empty even with a usable address.
     const leftOutWithAddress = await createTrunk(app, organizationId, { ...ip, host: `${net}.170`, matchExtra: ["nome.example"] });
     const resolve: ResolveName = async (name) => (name === NAME ? ["203.0.113.152", "203.0.113.151"] : anyName(name));
     const ari = fakeAri();
@@ -249,14 +251,15 @@ describe("endereços liberados por linha", { timeout: 120_000 }, () => {
     expect(await allowedRow(leftOutWithAddress)).toEqual({ inbound_allowed: [], inbound_resolved_at: null });
     expect((await allowedRow(registerName))?.inbound_resolved_at).toEqual(deps.clock.now());
 
-    // O extra da linha por registro não vira `identify`: só entra no filtro do endpoint dela (fatia 2).
+    // The registration trunk's extra address goes in its endpoint filter only and does not become `identify`
+    // (slice 2).
     const conf = await readFile(deps.file, "utf8");
     expect(conf).not.toContain(`[trunk-${registerName}-identify]`);
     expect(conf).not.toContain("match=198.51.100.150");
     expect(conf.split("\n").filter((line) => line.endsWith("198.51.100.150"))).toEqual(["permit=198.51.100.150"]);
   });
 
-  it("só grava quando o conjunto muda; nome que não resolve mantém o conjunto e deixa a linha 'warn'; voltando, o aviso sai", async () => {
+  it("saves only address set changes, keeps prior addresses with 'warn' on unresolved DNS, and clears the warning after recovery", async () => {
     const organizationId = await createOrganization(app, "allowed-dns");
     const name = "sip.instavel.example";
     const line = await createTrunk(app, organizationId, { host: name });
@@ -274,23 +277,23 @@ describe("endereços liberados por linha", { timeout: 120_000 }, () => {
     const first = await allowedRow(line);
     expect(first?.inbound_allowed).toEqual(["203.0.113.160"]);
 
-    // A mesma resposta não regrava a hora.
+    // An unchanged answer does not rewrite the timestamp.
     clock.advance(60_000);
     expect(await refreshAllowed(deps)).toBe(false);
     expect(await allowedRow(line)).toEqual(first);
 
-    // O DNS cai: o conjunto fica, e a linha pede atenção com o motivo.
+    // When DNS goes down, preserve the allowlist and show a warning with the reason.
     answer = Object.assign(new Error(`queryA ESERVFAIL ${name}`), { code: "ESERVFAIL" });
     clock.advance(60_000);
     expect(await refreshAllowed(deps)).toBe(false);
     expect(await allowedRow(line)).toEqual(first);
     expect(await trunkRow(line)).toMatchObject({ status: "warn", last_error: expect.stringMatching(/^The provider name could not be resolved \(sip\.instavel\.example: .*ESERVFAIL.*keeps the addresses it had/) });
-    // Aplicar de novo (salvar a linha na tela) também não esvazia.
+    // Reapplying by saving the line again also preserves its addresses.
     await applyTrunks(deps);
     expect(await allowedRow(line)).toEqual(first);
-    // A conferência de saúde não apaga o aviso enquanto o provedor responde.
+    // Health retains the warning even while the provider responds.
     const healthOnline = async () => {
-      // A conferência lê a situação da ARI; aqui, o provedor da linha responde.
+      // Health reads ARI status. The provider answers in this case.
       ari.loadsFile = undefined;
       ari.endpoints = [{ resource: `trunk-${line}`, state: "online" }];
       const health = (await checkTrunks(deps)).find((trunk) => trunk.id === line);
@@ -299,8 +302,8 @@ describe("endereços liberados por linha", { timeout: 120_000 }, () => {
     };
     expect(await healthOnline()).toMatchObject({ status: "warn", detail: expect.stringContaining("could not be resolved") });
 
-    // Volta a resolver, para outro endereço: grava o novo conjunto com a hora, aplica de novo e tira o
-    // aviso. O endereço anterior, visto há minutos, continua na janela de 24 horas (R14, fatia 2).
+    // Once the hostname resolves to a new address, save the new set and time, reapply, and clear the
+    // warning. Keep the previous address seen minutes ago for the 24-hour window (R14, slice 2).
     answer = ["203.0.113.161"];
     clock.advance(60_000);
     ari.log.length = 0;
@@ -309,15 +312,15 @@ describe("endereços liberados por linha", { timeout: 120_000 }, () => {
     expect(await allowedRow(line)).toEqual({ inbound_allowed: ["203.0.113.160", "203.0.113.161"], inbound_resolved_at: clock.now() });
     expect(await trunkRow(line)).toMatchObject({ status: "unverified", last_error: null });
     expect(await healthOnline()).toMatchObject({ status: "ok" });
-    // Passadas 24 horas sem o nome devolver o anterior, ele sai.
+    // Remove the previous address after 24 hours without another answer containing it.
     clock.advance(24 * 3_600_000);
     expect(await refreshAllowed(deps)).toBe(true);
     expect(await allowedRow(line)).toEqual({ inbound_allowed: ["203.0.113.161"], inbound_resolved_at: clock.now() });
   });
 });
 
-describe("a linha da organização com lápide (R8, fatia 9b)", { timeout: 120_000 }, () => {
-  it("sai do arquivo no relógio de 5 minutos, sem ninguém salvar nada: o conjunto de linhas mudou, e o relógio aplica de novo", async () => {
+describe("line for an organization marked for deletion (R8, slice 9b)", { timeout: 120_000 }, () => {
+  it("drops the line on the 5-minute tick without a save because a change in line set triggers another apply", async () => {
     const keeps = await createOrganization(app, "trunks-deleting-keeps");
     const leaving = await createOrganization(app, "trunks-deleting");
     const kept = await createTrunk(app, keeps, { host: "sip.fica.example", username: "conta-fica", password: "s3nha" });
@@ -328,12 +331,12 @@ describe("a linha da organização com lápide (R8, fatia 9b)", { timeout: 120_0
     await applyTrunks(deps);
     expect(await readFile(deps.file, "utf8")).toContain(`[trunk-${gone}]`);
 
-    // Nada mudou: o relógio não aplica.
+    // When nothing changes, the timer does not reapply configuration.
     ari.log.length = 0;
     expect(await refreshAllowed(deps)).toBe(false);
     expect(ari.log).toEqual([]);
 
-    // A lápide: os endereços das linhas que ficam são os mesmos, só o conjunto de linhas mudou.
+    // The tombstone case: remaining trunks keep their addresses, but the list of trunks changed.
     await withSystem(app, (q) => q.exec("update organizations set suspended_at = now(), suspended_reason = 'teste da lápide', deleting_at = now() where id = $1", [leaving]));
     expect(await refreshAllowed(deps)).toBe(true);
     expect(ari.log).toEqual(["reload res_pjsip.so"]);
@@ -341,7 +344,7 @@ describe("a linha da organização com lápide (R8, fatia 9b)", { timeout: 120_0
     expect(conf).not.toContain(gone);
     expect(conf).toContain(`[trunk-${kept}]`);
 
-    // Aplicado, o próximo relógio volta a não aplicar.
+    // After applying, the next timer stops reapplying.
     ari.log.length = 0;
     expect(await refreshAllowed(deps)).toBe(false);
     expect(ari.log).toEqual([]);
@@ -349,8 +352,8 @@ describe("a linha da organização com lápide (R8, fatia 9b)", { timeout: 120_0
   });
 });
 
-describe("o filtro de entrada por linha (R14, fatia 2)", { timeout: 120_000 }, () => {
-  /** As regras `deny`/`permit` da seção `type=endpoint` de uma linha, como o arquivo gerado as tem. */
+describe("per-line inbound filter (R14, slice 2)", { timeout: 120_000 }, () => {
+  /** The `deny`/`permit` rules in a trunk's `type=endpoint` section as generated in the file. */
   const aclOf = (conf: string, id: string): string[] =>
     (conf.split("\n\n").find((block) => block.startsWith(`[trunk-${id}]\ntype=endpoint`)) ?? "").split("\n").filter((line) => /^(deny|permit)=/.test(line));
   const permitsOf = (conf: string, id: string): string[] => aclOf(conf, id).flatMap((line) => (line.startsWith("permit=") ? [line.slice("permit=".length)] : []));
@@ -362,11 +365,11 @@ describe("o filtro de entrada por linha (R14, fatia 2)", { timeout: 120_000 }, (
     throw Object.assign(new Error(`queryA ESERVFAIL ${name}`), { code: "ESERVFAIL" });
   };
 
-  it("isolamento: duas organizações, o mesmo nome de operadora resolvido em horas diferentes; nenhum endereço de uma no endpoint da outra", async () => {
+  it("keeps the endpoints for two organizations isolated when the same carrier hostname resolves at different times", async () => {
     const name = `sip.${randomInt(1, 1_000_000)}.compartilhado.example`;
     const first = await createOrganization(app, "filter-iso-a");
     const second = await createOrganization(app, "filter-iso-b");
-    // Fora de 100.64/16, pelo mesmo motivo do caso dos endereços liberados.
+    // Stay outside 100.64/16 for the same reason as the allowlist case.
     const net = `100.${randomInt(65, 128)}.${randomInt(0, 256)}`;
     const mine = await createTrunk(app, first, { host: name, username: "conta-a" });
     const mineIp = await createTrunk(app, first, { host: `${net}.10`, username: null, password: null, authMode: "ip" });
@@ -379,9 +382,9 @@ describe("o filtro de entrada por linha (R14, fatia 2)", { timeout: 120_000 }, (
 
     expect(await fromNameOf(mine)).toEqual(["203.0.113.21"]);
 
-    // Mais tarde, a outra organização cadastra a linha dela no mesmo nome, que agora resolve outro
-    // endereço; e na aplicação seguinte o DNS está fora. Cada linha fica com o que o nome DELA
-    // resolveu da última vez (a segunda, gravada como se tivesse resolvido nessa outra hora).
+    // Later, the other organization creates its trunk with the same hostname after it resolves to another
+    // address. On the next apply, DNS is down. Keep the last address that the hostname DELA resolved to for
+    // each trunk, with the second saved as if resolved at the later time.
     answer = ["198.51.100.21"];
     const theirs = await createTrunk(app, second, { host: name, username: "conta-b" });
     const theirsIp = await createTrunk(app, second, { host: `${net}.11`, username: null, password: null, authMode: "ip" });
@@ -400,7 +403,7 @@ describe("o filtro de entrada por linha (R14, fatia 2)", { timeout: 120_000 }, (
     expect(conf).not.toContain("type=acl");
   });
 
-  it("DNS fora: o permit é o inbound_allowed gravado; extra removido sai, extra mudado mantém a parte do nome", async () => {
+  it("during DNS failure, uses saved inbound_allowed for permit, removes deleted extras, and retains resolved host addresses when extras change", async () => {
     const organizationId = await createOrganization(app, "filter-dns");
     const name = `sip.${randomInt(1, 1_000_000)}.fora.example`;
     const line = await createTrunk(app, organizationId, { host: name, matchExtra: ["198.51.100.31"] });
@@ -425,21 +428,21 @@ describe("o filtro de entrada por linha (R14, fatia 2)", { timeout: 120_000 }, (
     expect(permitsOf(await readFile(file, "utf8"), line)).toEqual(["203.0.113.31"]);
     expect((await allowedRow(line))?.inbound_allowed).toEqual(["203.0.113.31"]);
 
-    // Extra mudado, DNS ainda fora: entra o novo, e a parte do nome fica.
+    // With DNS still down, changing an extra address replaces it and preserves hostname results.
     await withSystem(app, (q) => q.exec("update trunks set match_extra = '{198.51.100.32}' where id = $1", [line]));
     await applyTrunks(deps());
     expect(permitsOf(await readFile(file, "utf8"), line)).toEqual(["203.0.113.31", "198.51.100.32"]);
     expect(await fromNameOf(line)).toEqual(["203.0.113.31"]);
   });
 
-  it("o conjunto do destino antigo não volta: a gravação do processo de voz só vale se o host e o modo lidos ainda são os da linha", async () => {
+  it("only writes voice process DNS results if the saved host and mode still match the line, so the former target's addresses cannot return", async () => {
     const organizationId = await createOrganization(app, "filter-race");
     const name = `sip.${randomInt(1, 1_000_000)}.antigo.example`;
     const line = await createTrunk(app, organizationId, { host: name });
     const ari = fakeAri();
     const file = path.join(scratch, "filter-race", "pjsip_trunks.conf");
     ari.loadsFile = file;
-    // O nome é resolvido, e no meio a tela troca o host (e zera as colunas, como faz o painel).
+    // While the hostname is resolving, change the host and clear the associated columns as the panel does.
     const resolve: ResolveName = async (asked) => {
       if (asked === name) {
         await withSystem(app, (q) => q.exec("update trunks set host = 'sip.novo.example', inbound_from_name = '{}', inbound_from_name_seen = '{}', inbound_allowed = '{}', inbound_resolved_at = null where id = $1", [line]));
@@ -453,7 +456,7 @@ describe("o filtro de entrada por linha (R14, fatia 2)", { timeout: 120_000 }, (
     expect(await allowedRow(line)).toEqual({ inbound_allowed: [], inbound_resolved_at: null });
   });
 
-  it("DNS em rodízio: a parte do nome junta as respostas de 24 horas, gravada com a hora de cada endereço; o que não volta em 24 horas sai", async () => {
+  it("tracks a timestamp for each round-robin DNS address across 24 hours and drops addresses that have not reappeared in that window", async () => {
     const organizationId = await createOrganization(app, "filter-window");
     const name = `sip.${randomInt(1, 1_000_000)}.rodizio.example`;
     const line = await createTrunk(app, organizationId, { host: name, matchExtra: ["198.51.100.61"] });
@@ -468,7 +471,7 @@ describe("o filtro de entrada por linha (R14, fatia 2)", { timeout: 120_000 }, (
     const first = clock.now().toISOString();
     expect(await seenOf(line)).toEqual({ "203.0.113.61": first, "203.0.113.62": first });
 
-    // Uma hora depois o DNS devolve a outra metade: as duas ficam liberadas.
+    // An hour later, DNS returns the other half. Both halves remain allowed.
     clock.advance(3_600_000);
     answer = ["203.0.113.63"];
     await applyTrunks(deps());
@@ -477,15 +480,14 @@ describe("o filtro de entrada por linha (R14, fatia 2)", { timeout: 120_000 }, (
     expect(await seenOf(line)).toEqual({ "203.0.113.61": first, "203.0.113.62": first, "203.0.113.63": clock.now().toISOString() });
     expect((await allowedRow(line))?.inbound_allowed).toEqual(["203.0.113.61", "203.0.113.62", "203.0.113.63", "198.51.100.61"]);
 
-    // 24 horas depois da primeira resposta e mais um pouco: só o que voltou na janela fica.
+    // Just over 24 hours after the initial answer, allow only the addresses returned within the window.
     clock.advance(23.5 * 3_600_000);
     await applyTrunks(deps());
     expect(permitsOf(await readFile(file, "utf8"), line)).toEqual(["203.0.113.63", "198.51.100.61"]);
     expect(await seenOf(line)).toEqual({ "203.0.113.63": clock.now().toISOString() });
 
-    // A mesma resposta de novo, 23 horas depois: a lista não muda, mas a hora sim (é gravada), e
-    // por isso o endereço segue liberado 24 horas a partir de agora, mesmo quando o nome passa a
-    // devolver outro.
+    // Repeat the same answer 23 hours later. Only the timestamp changes and is saved. The address stays
+    // allowed for 24 hours from this point even when the hostname starts returning a different one.
     clock.advance(23 * 3_600_000);
     await applyTrunks(deps());
     expect(await seenOf(line)).toEqual({ "203.0.113.63": clock.now().toISOString() });
@@ -495,7 +497,7 @@ describe("o filtro de entrada por linha (R14, fatia 2)", { timeout: 120_000 }, (
     expect(permitsOf(await readFile(file, "utf8"), line)).toEqual(["203.0.113.63", "203.0.113.64", "198.51.100.61"]);
   });
 
-  it("nome que nunca resolveu, com extras: a linha sai SEM filtro e fica 'warn'; quando o nome resolve, o filtro liga com o nome e os extras", async () => {
+  it("an unresolved hostname applies NO filter and shows 'warn' even if extras exist; after resolution it filters on both the hostname addresses and extras", async () => {
     const organizationId = await createOrganization(app, "filter-extras-only");
     const name = `sip.${randomInt(1, 1_000_000)}.so-extras.example`;
     const line = await createTrunk(app, organizationId, { host: name, matchExtra: ["198.51.100.71"] });
@@ -514,7 +516,7 @@ describe("o filtro de entrada por linha (R14, fatia 2)", { timeout: 120_000 }, (
     expect(aclOf(await readFile(file, "utf8"), line)).toEqual(["deny=0.0.0.0/0.0.0.0", "deny=::/0", "permit=203.0.113.71", "permit=198.51.100.71"]);
   });
 
-  it("conjunto vazio de linha ativa: sem deny, e a linha fica 'warn'; o nome resolve, o deny e o permit entram e o aviso sai", async () => {
+  it("an active line with an empty set has no deny and reports 'warn'; successful DNS resolution adds deny and permit and clears the warning", async () => {
     const organizationId = await createOrganization(app, "filter-empty");
     const name = `sip.${randomInt(1, 1_000_000)}.nunca.example`;
     const line = await createTrunk(app, organizationId, { host: name });
@@ -536,7 +538,7 @@ describe("o filtro de entrada por linha (R14, fatia 2)", { timeout: 120_000 }, (
     expect(await trunkRow(line)).toMatchObject({ status: "unverified", last_error: null });
   });
 
-  it("filtro desligado na linha (contrato 11): o conjunto é calculado e gravado para a tela, mas o endpoint sai sem deny e a linha não fica 'warn'; ligado, o filtro entra", async () => {
+  it("with filtering off (contract 11), saves the address set for the dashboard without deny or 'warn'; enabling filtering applies the filter", async () => {
     const organizationId = await createOrganization(app, "filter-switched-off");
     const name = `sip.${randomInt(1, 1_000_000)}.desligado.example`;
     const line = await createTrunk(app, organizationId, { host: name, matchExtra: ["198.51.100.71"] });
@@ -558,7 +560,7 @@ describe("o filtro de entrada por linha (R14, fatia 2)", { timeout: 120_000 }, (
     expect(aclOf(await readFile(file, "utf8"), line)).toEqual(["deny=0.0.0.0/0.0.0.0", "deny=::/0", "permit=203.0.113.71", "permit=198.51.100.71"]);
   });
 
-  it("a linha por registro com o filtro desligado que passa a IP filtra na hora: o filtro efetivo ignora a coluna (contrato 11)", async () => {
+  it("a registration line with filtering off starts filtering immediately when switched to IP mode, regardless of the stored flag (contract 11)", async () => {
     const organizationId = await createOrganization(app, "filter-off-to-ip");
     const name = `sip.${randomInt(1, 1_000_000)}.vira-ip.example`;
     const line = await createTrunk(app, organizationId, { host: name });
@@ -570,8 +572,8 @@ describe("o filtro de entrada por linha (R14, fatia 2)", { timeout: 120_000 }, (
     expect(await applyTrunks(deps())).toMatchObject({ applied: true });
     expect(aclOf(await readFile(file, "utf8"), line)).toEqual([]);
 
-    // A troca de modo como o painel grava: zera o conjunto e NÃO mexe em `inbound_filter`. Endereço
-    // sorteado, para não cair no grupo de outra linha deste banco.
+    // Change mode as the panel does: clear the allowlist and leave `inbound_filter` alone. Randomize the
+    // address to avoid grouping with other database fixtures.
     const ip = `100.${randomInt(65, 128)}.${randomInt(0, 256)}.${randomInt(1, 255)}`;
     await withSystem(app, (q) =>
       q.exec("update trunks set auth_mode = 'ip', host = $2, username = null, secret_enc = null, inbound_allowed = '{}', inbound_from_name = '{}', inbound_resolved_at = null where id = $1", [line, ip]),
@@ -582,7 +584,7 @@ describe("o filtro de entrada por linha (R14, fatia 2)", { timeout: 120_000 }, (
   });
 });
 
-describe("ligação de saída", { timeout: 120_000 }, () => {
+describe("outbound call", { timeout: 120_000 }, () => {
   async function scene(label: string, policy: "on" | "off", line: { outboundHost?: string } = {}) {
     const organizationId = await createOrganization(app, label);
     const agentId = await createAgent(app, organizationId);
@@ -605,7 +607,7 @@ describe("ligação de saída", { timeout: 120_000 }, () => {
     return { organizationId, agentId, trunkId, ari, expected, dial };
   }
 
-  it("com a política desligada (o padrão) não origina nada, e a recusa fica auditável", async () => {
+  it("when the outbound policy is disabled by default, originates no call and records the refusal for audit", async () => {
     const { organizationId, ari, expected, dial } = await scene("outbound-off", "off");
     expect(await dial("(31) 99999-8888")).toEqual({ code: "outbound_disabled", message: expect.any(String) });
     expect(ari.originated).toEqual([]);
@@ -615,7 +617,7 @@ describe("ligação de saída", { timeout: 120_000 }, () => {
     expect(await eventsOf(app, calls[0]?.id ?? "")).toEqual([{ kind: "call_refused", payload: { reason: "outbound_disabled", message: expect.any(String), to: "+5531999998888" } }]);
   });
 
-  it("permitida: cria a chamada e origina pelo tronco do agente, com o id da chamada como canal e UUID do áudio", async () => {
+  it("when permitted, creates the call and originates on the agent trunk using the call ID as channel ID and audio UUID", async () => {
     const { organizationId, agentId, trunkId, ari, expected, dial } = await scene("outbound-on", "on");
     const result = await dial("(31) 99999-8888");
     const calls = await callsOf(app, organizationId);
@@ -628,16 +630,16 @@ describe("ligação de saída", { timeout: 120_000 }, () => {
     expect(expected).toEqual([{ callId, channelId: callId, organizationId, agentId, trunkId }]);
   });
 
-  it("linha com endereço de saída (Twilio): o número vai com o + do E.164, que a Twilio exige (#675)", async () => {
+  it("an outbound address line for Twilio keeps the + in E.164 as required by Twilio (#675)", async () => {
     const { organizationId, trunkId, ari, dial } = await scene("outbound-plus", "on", { outboundHost: "conta.pstn.twilio.example" });
     await dial("+5541999990000");
     const callId = (await callsOf(app, organizationId))[0]?.id ?? "";
     expect(ari.originated).toEqual([expect.objectContaining({ endpoint: `PJSIP/+5541999990000@trunk-${trunkId}`, channelId: callId })]);
   });
 
-  // Corrida: sem a trava na política, as duas transações contam zero e as duas ligam.
+  // Concurrent dialing would let both transactions count zero and dial without the policy lock.
   for (const [limit, code] of [["daily_cap_per_line", "daily_cap_reached"], ["max_attempts_per_contact", "attempts_exhausted"]] as const) {
-    it(`duas ligações em paralelo com ${limit} = 1: exatamente uma sai, a outra recebe ${code}`, async () => {
+    it(`two concurrent calls with ${limit} = 1: exactly one dials and the other receives ${code}`, async () => {
       for (let round = 0; round < 5; round++) {
         const { organizationId, ari, dial } = await scene(`outbound-race-${limit}-${round}`, "on");
         await withSystem(app, (q) => q.exec(`update outbound_policy set ${limit} = 1 where organization_id = $1`, [organizationId]));
@@ -650,7 +652,7 @@ describe("ligação de saída", { timeout: 120_000 }, () => {
     });
   }
 
-  it("ligação que o Asterisk não consegue originar fica como falha e conta como tentativa", async () => {
+  it("a call Asterisk cannot originate is failed and counted as an attempt", async () => {
     const { organizationId, ari, dial } = await scene("outbound-failed-counts", "on");
     await withSystem(app, (q) => q.exec("update outbound_policy set max_attempts_per_contact = 1 where organization_id = $1", [organizationId]));
     ari.failing = true;
@@ -660,7 +662,7 @@ describe("ligação de saída", { timeout: 120_000 }, () => {
     expect(ari.originated).toEqual([]);
   });
 
-  it("número inválido, agente de outra organização e Asterisk fora do ar devolvem código, sem originar", async () => {
+  it("invalid number, agent from another organization, or unavailable Asterisk returns a code without originating", async () => {
     const { organizationId, agentId, ari, dial } = await scene("outbound-errors", "on");
     expect(await dial("abc")).toMatchObject({ code: "invalid_number" });
     const other = await createOrganization(app, "outbound-errors-other");
@@ -674,20 +676,21 @@ describe("ligação de saída", { timeout: 120_000 }, () => {
     expect(ari.originated).toEqual([]);
     const failed = await callsOf(app, organizationId);
     expect(failed).toMatchObject([{ status: "failed", end_reason: "no_answer" }]);
-    // O fim sem áudio não passa por `finish`: a revisão é enfileirada ali mesmo (a religação depende dela).
+    // Finishing without audio bypasses `finish`. Queue the review immediately because callback depends on
+    // it.
     expect(await kindsOf(app, failed[0]?.id ?? "")).toEqual(["call_ended", "task_queued"]);
   });
 });
 
-describe("chamada simulada pela API interna", { timeout: 120_000 }, () => {
-  it("responde logo com o callId e roda o roteiro de demonstração em segundo plano, esperando a aprovação do painel", async () => {
+describe("simulated call through the internal API", { timeout: 120_000 }, () => {
+  it("returns callId immediately and runs the demo in the background while waiting for dashboard approval", async () => {
     const organizationId = await createOrganization(app, "simulate-api");
-    // O agente usa um motor com chave e não tem as ferramentas do roteiro: a simulação troca os dois.
+    // The agent uses a keyed engine and lacks the script's tools. The simulation replaces both.
     const agentId = await createAgent(app, organizationId, { engine: "openai-realtime", transferTo: "+5531988887777", greeting: "Clínica Bem Viver, bom dia." });
     const timers = testSchedule();
     const clock = fakeClock();
     const ari = fakeAri();
-    ari.failing = true; // sem Asterisk: a simulação não depende dele
+    ari.failing = true; // simulation can run without Asterisk
     server = await startVoiceServer({
       db: app, clock, engines: new Map([["simulated", createSimulatedEngine()]]), tools: await loadTools(), ari, secretKey,
       audioSocketPort: 0, internalPort: 0, webPort: 0, internalToken: "token-de-teste", trunksFile: path.join(scratch, "simulate.conf"), publicIp: null, host: "127.0.0.1",
@@ -710,14 +713,14 @@ describe("chamada simulada pela API interna", { timeout: 120_000 }, () => {
     expect(kinds.filter((kind) => !kind.startsWith("transcript"))).toEqual([
       "call_started", "call_answered", "recording_notice", "tool_called", "follow_up_created", "tool_result", "tool_called", "human_notified", "tool_result",
       "tool_called", "approval_requested", "approval_decided", "tool_result", "tool_called", "transfer_started", "tool_result",
-      // A fala de quem ligou no roteiro é respondida pelo agente: um turno medido, gravado antes do fim.
+      // The agent answers the caller's scripted utterance. Record the measured turn before the call ends.
       "turn_latency", "call_ended", "task_queued", "task_queued",
     ]);
     expect(kinds.filter((kind) => kind === "transcript_user")).toHaveLength(1);
     expect(await callOf(app, callId)).toMatchObject({ status: "transferred", end_reason: "transferred", engine: "simulated" });
     expect((await tasksOf(app, organizationId)).filter((task) => task.kind === "summarize_call")).toHaveLength(1);
 
-    // Agente que não existe nesta organização: recusa com código.
+    // An agent missing from this organization receives a refusal code.
     const refused = await post({ organizationId: await createOrganization(app, "simulate-api-other"), agentId });
     expect(refused.status).toBe(409);
     expect(await refused.json()).toMatchObject({ code: "agent_not_found" });

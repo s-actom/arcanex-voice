@@ -1,72 +1,64 @@
-# O passo do Rafael: as amostras de voz e a medida do transcritor da OpenAI
+# Voice samples and OpenAI transcription benchmark
 
-Dois comandos, no Mac, com a chave da sua conta. Nada aqui pede a chave a ninguém, e ela não vai
-para arquivo, tarefa nem comentário. O que está aqui segue a **proposta** da DESA-398, que espera o
-seu sim: D1 = A (amostra estática versionada), D2 = B (o transcritor da OpenAI como peça
-provisória, só se ficar dentro de 700 ms) e o teto de US$ 2 das amostras. Nada disso está decidido.
+DESA-398 proposed versioned voice samples (D1 = A), using OpenAI as an interim transcriber if its
+p95 stays within 700 ms (D2 = B), and a US$ 2 sample budget. This guide records the proposed steps
+for Rafael. Both commands are manual and run outside CI and the product image. Use only your own
+account keys and keep them out of files, tasks, and comments.
 
-Os dois scripts são manuais, fora do CI e da imagem, e não acrescentam dependência ao
-`package.json`.
+## Set up the Mac
 
-## Antes, uma vez
-
-Na raiz do repositório, com o Node e o pnpm que o projeto usa:
+Run from the repository root with the project's Node and pnpm versions.
 
 ```bash
 pnpm install
-brew install ffmpeg          # o MP3 das amostras (o script confere o libmp3lame antes de gastar)
+brew install ffmpeg          # The sample script checks for libmp3lame before making requests.
 ```
 
-As chaves entram só nesta janela do terminal, e saem quando ela fecha. Cada script lê **a própria**
-variável, e nunca a `OPENAI_API_KEY` de outro programa:
+Read keys into variables for this terminal window. The scripts use dedicated variables, including
+a separate `BANCADA_OPENAI_API_KEY` for the benchmark.
 
 ```bash
 read -rs AMOSTRAS_OPENAI_API_KEY && export AMOSTRAS_OPENAI_API_KEY
 read -rs AMOSTRAS_GEMINI_API_KEY && export AMOSTRAS_GEMINI_API_KEY
 ```
 
-(o `read -rs` não mostra o que você cola nem o grava no histórico; cole a chave e aperte Enter.)
+Paste a key and press Enter. `read -rs` keeps it off the display and out of shell history.
 
-## (a) Gerar as amostras: no máximo US$ 2
+## Generate samples within US$ 2
 
 ```bash
 pnpm exec tsx scripts/amostras-de-voz/gerar.ts --teto-usd 2
 ```
 
-- Para cada voz de cada motor (30 do Gemini Live e 10 do OpenAI Realtime), nos três idiomas, abre
-  uma sessão do próprio motor, o mesmo modelo da ligação, e pede a frase fixa (`FONTES.md`).
-- Grava `apps/panel/public/voice-samples/<motor>/<voz>.<idioma>.mp3` e o `manifesto.json` na mesma
-  pasta. Para gravar em outro lugar: `--saida <pasta>`.
-- **O teto fica dentro do script.** Antes de cada pedido, ele reserva o pior caso daquele pedido
-  (US$ 0,22 no OpenAI e US$ 0,04 no Gemini: até 20 s de fala, com folga de tokens). Se o gasto até
-  ali mais essa reserva passar de US$ 2, o pedido não sai, nem os seguintes, e a lista do que ficou
-  de fora sai no fim. Somadas, as reservas dos 120 pedidos dariam US$ 10,26, mas a reserva vira o
-  custo real (o `usage` do provedor) assim que o pedido fecha. Se a resposta não terminou
-  (cortada, sem fala ou falhou), fica o pior caso, porque o `usage` pode ter vindo pela metade. A conta que espero é de uns US$ 0,60
-  no total, sem medida (veja "Não medido").
-- No fim: o gasto total, o de cada provedor, e o trecho de `sample` de cada motor, pronto para a
-  fatia 1c colar.
-- Provedor sem chave sai como "não gerado: chave não entregue", sem gastar, e o outro segue. Você
-  pode gerar um provedor só.
-- O arquivo em que o motor falou outra coisa vai como `<voz>.<idioma>.divergente.mp3`, fica marcado
-  `divergente` no manifesto e não entra no `sample`. Ouça, se quiser, mas não o mande.
+- Each of the 30 Gemini Live and 10 OpenAI Realtime voices gets one request in each of the three
+  languages. It uses the engine's default call model and the fixed phrase from [FONTES.md](FONTES.md).
+- The outputs are MP3 files at `apps/panel/public/voice-samples/<engine>/<voice>.<language>.mp3` and
+  `manifesto.json` at the root of that directory. Use `--saida <directory>` to change the destination.
+- The script reserves the worst case before each request (US$ 0.22 for OpenAI and US$ 0.04 for
+  Gemini, allowing up to 20 seconds of speech plus token headroom). The 120 reservations would total
+  US$ 10.26, but each reservation is replaced by the provider's actual `usage` when the request
+  closes. An incomplete response retains the worst-case estimate because reported usage may be
+  partial. The script skips the first request that exceeds the remaining budget and all following
+  requests. The estimated total of US$ 0.60 was unmeasured when this procedure was prepared.
+- The terminal report gives total spend, spend per provider, skipped requests, and a `sample` snippet
+  for each engine. A provider with an unset key reports "Not generated. API key missing" and makes
+  no requests. The other provider can still run.
+- A transcript mismatch gets a `<voice>.<language>.divergente.mp3` filename and status `divergente`
+  in the manifest. The `sample` snippet excludes it.
 
-**Repetir uma parte** (o que parou no teto, ou um divergente): `--motores openai-realtime` e
-`--vozes marin,cedar`. O manifesto guarda as outras amostras. O teto de US$ 2 é das amostras
-inteiras: na segunda rodada, passe `--teto-usd` com **US$ 2 menos o "Gasto total" da primeira**.
+To retry one engine or voice, use `--motores openai-realtime` or `--vozes marin,cedar`. The manifest
+keeps other samples. The US$ 2 cap is shared by all sample runs. Pass `--teto-usd` the difference
+between US$ 2 and the first run's "Total spend" on a retry.
 
-## (b) Medir o transcritor da OpenAI na bancada
+## Measure OpenAI's transcriber
 
-A bancada da R12 (`scripts/bancada-de-voz/README.md`) mede o transcritor lateral do motor da
-OpenAI de hoje (`gpt-4o-mini-transcribe`, dentro da sessão do `gpt-realtime-2.1`), em tempo real,
-pela linha estreita (8 kHz, a do telefone).
+The [R12 benchmark](../bancada-de-voz/README.md) measures `gpt-4o-mini-transcribe` in a
+`gpt-realtime-2.1` narrowband session (8 kHz) at real-time delivery speed.
 
-### Montar o ambiente no Mac (uma vez, fora do repositório)
+### Install the Piper voices on the Mac
 
-O README da bancada está escrito para a VPS. No Mac só falta o Piper (a voz sintética que fala as
-frases) e as quatro vozes dele. O faster-whisper e o Laya não entram nesta medida.
-
-O bloco começa na raiz do repositório e termina nela:
+This measurement uses Piper and four voices. The faster-whisper and Laya setup is optional for
+other measurements. Start in the repository root.
 
 ```bash
 RAIZ=$(pwd)
@@ -80,12 +72,12 @@ for v in cadu/medium jeff/medium faber/medium edresson/low; do
     curl -sLO "https://huggingface.co/rhasspy/piper-voices/resolve/main/pt/pt_BR/$v/$n.$e"
   done
 done
-cd "$RAIZ"    # volte para a raiz do repositório
+cd "$RAIZ"
 ```
 
-### Rodar
+### Run
 
-A bancada lê `BANCADA_OPENAI_API_KEY`. Use a mesma chave, só nesta janela:
+Use the same OpenAI key in the benchmark's environment variable for this terminal session.
 
 ```bash
 export BANCADA_PIPER=~/bancada-env/venv/bin/piper
@@ -95,61 +87,55 @@ export BANCADA_OPENAI_API_KEY="$AMOSTRAS_OPENAI_API_KEY"
 pnpm exec tsx scripts/bancada-de-voz/medir.ts --teto-usd 2.5 --servicos openai-hoje --linhas estreita
 ```
 
-**A conta do teto.** São 87 casos (24 frases; as 6 de sotaque em quatro vozes; as 5 de ruído em
-obra, música e conversa, a 15, 5 e 0 dB), cada um com 0,5 s antes da fala, a fala (uns 3 s) e 3 s
-depois: uns 9,7 min de áudio. A bancada mede com e sem vocabulário, e isso dobra: uns 19,5 min. Ao
-pior caso da bancada para este serviço, US$ 0,10 por minuto enviado, dá **uns US$ 1,95**. O teto de
-US$ 2,50 deixa folga para a fala mais longa que a estimada. Se mesmo assim não couber, a bancada
-para antes de passar, e a seção "Não medido" diz onde parou.
+The budget estimate uses 87 cases. There are 24 utterances, with six voice cases each rendered by
+four voices and five noise cases each mixed with construction noise, music, and conversation at
+15, 5, and 0 dB. Each has 0.5 seconds before speech, about 3 seconds of speech, and 3 seconds after
+speech. This gives about 9.7 minutes of audio, or 19.5 minutes with and without vocabulary. At the
+benchmark's worst case of US$ 0.10 per minute, the estimate is US$ 1.95. The US$ 2.50 cap allows
+longer utterances. If it runs out, "Not measured" gives the stopping point.
 
-### O número que decide
+### Check the p95
 
-Na tabela, a linha **`openai-hoje` · `estreita` · caso `todos`**, coluna **"Final p50/p95 (ms)"**:
-o **p95** precisa ficar **em 700 ms ou menos**. Acima disso, o transcritor da OpenAI não entra
-como peça provisória (D2 = B). A tabela traz essa linha duas vezes, com e sem vocabulário: devolva
-as duas, e se uma passar e a outra não, a escolha é do Arquiteto. As colunas "Sem final" e "Fora do
-ritmo" dizem quantos casos ficaram fora da conta: se "Fora do ritmo" passar de um punhado, o Mac
-estava ocupado com outra coisa, e vale rodar de novo.
+Use `openai-hoje`, line `estreita`, case `todos`, in the "Final p50/p95 (ms)" column. The p95 must
+be 700 ms or lower for D2 = B. Return both rows, with and without vocabulary. If only one meets
+the target, the architect decides. The "No final result" and "Off schedule" columns show excluded
+cases. If many cases are off schedule, close other workloads before running again.
 
-## (c) O que você devolve, e por onde
+## Share the results
 
-Num PR seu contra `main` (o caminho preferido), ou anexado à tarefa da DESA-397:
+Use a PR against `main` or attach these items to DESA-397.
 
-1. **Os MP3** de `apps/panel/public/voice-samples/<motor>/`, **sem** os `*.divergente.mp3`;
-2. o **`manifesto.json`** da mesma pasta;
-3. o que a bancada imprimiu: a **tabela agregada**, o gasto e o "Não medido". O texto bruto de cada
-   frase fica em `resultados.json`, na pasta temporária que a bancada indica, e não precisa vir.
+1. MP3s under `apps/panel/public/voice-samples/<engine>/`, excluding `*.divergente.mp3`.
+2. The directory's `manifesto.json`.
+3. The aggregate benchmark table, spend, and "Not measured" section. Raw transcripts stay in the
+   temporary `resultados.json` printed by the benchmark.
 
-**Nunca a chave.** Nenhum dos três contém a chave: os dois scripts trocam o valor de toda variável
-`*_API_KEY` do ambiente por `***` em tudo o que escrevem. Mesmo assim, antes de mandar, confira:
+Both scripts redact `*_API_KEY` values as `***`. Check the sample output before sharing it.
 
 ```bash
 for k in "$AMOSTRAS_OPENAI_API_KEY" "$AMOSTRAS_GEMINI_API_KEY"; do
-  [ -n "$k" ] && grep -rlF -- "$k" apps/panel/public/voice-samples && echo "PARE: a chave apareceu"
+  [ -n "$k" ] && grep -rlF -- "$k" apps/panel/public/voice-samples && echo "STOP: API key found in the output"
 done
 ```
 
-No fim, feche a janela do terminal (as variáveis somem com ela).
+Close the terminal window to clear its environment variables.
 
-## Testes
+## Tests
 
-`amostras.test.ts` (motor falso) e `motores.test.ts` (os dois motores de verdade contra o provedor
-falso de `packages/voice-engine`) rodam no `pnpm verify`, sem rede e sem chave: o teto para antes de
-passar, o provedor sem chave sai 0 com "não gerado", a chave não sai em erro, na tela nem no
-manifesto, o divergente e o cortado ficam fora do mapa, e o modelo é o padrão do motor.
+`amostras.test.ts` uses a simulated voice engine. `motores.test.ts` connects both product engines
+to simulated providers from `packages/voice-engine`. Both run in `pnpm verify` without live
+credentials or providers. The tests cover the budget cap, missing keys, redaction, exclusion of
+mismatched and cut-off samples from the snippet, and engine default models.
 
-## Não medido
+## Measurement limits at the time of the proposal
 
-- **Nenhum pedido pago saiu.** O custo esperado (uns US$ 0,60 nas amostras) é conta minha, e não
-  medida: supõe uns 4 s de fala por amostra e o preço de tabela do motor.
-- **Tokens de áudio por segundo.** O pior caso supõe 100 por segundo de fala, sem conferir contra a
-  fatura. Se o custo real de um pedido passar do pior caso reservado, o script não abre pedido
-  novo e diz quanto passou.
-- **O que o provedor cobra depois do corte.** Fala de mais de 20 s fecha a sessão; se o provedor
-  cobra o que ainda geraria, não sei. Sem `usage` a tempo, o custo conta como o pior caso inteiro.
-- **A duração das frases da bancada.** Os 19,5 min saem da média de palavras do conjunto, e não do
-  áudio do Piper, que não gerei para esta conta.
-- **O ambiente da bancada no Mac.** O `pip install piper-tts` foi provado na VPS (Linux), e não num
-  Mac. Nenhum dos dois comandos foi rodado num Mac.
-- **Se o motor obedece à frase.** O pedido de fala literal é o da ligação; quantas vozes saem
-  `divergente` só a rodada dirá.
+- The US$ 0.60 sample estimate assumes about four seconds of speech per sample at the listed model
+  rates. No paid request was sent for this estimate.
+- The worst-case budget assumes 100 audio tokens per second of speech. It was not checked against
+  a bill. If actual usage exceeds a reservation, the script stops new requests and reports the
+  excess.
+- The script closes the session after 20 seconds of speech. Charges after closure are unmeasured.
+  Without timely usage, the script accounts for the full worst case.
+- The estimated 19.5 minutes of benchmark audio came from text length rather than generated Piper
+  clips. Piper installation was tested on a Linux VPS. The two commands had not run on a Mac.
+- Compliance with the exact-utterance request and the number of `divergente` results were unknown.

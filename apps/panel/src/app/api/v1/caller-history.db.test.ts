@@ -4,7 +4,7 @@ import { NOW, call, createCall, createOrganization, createUser, insert, startPan
 import { GET as callerHistory } from "./calls/[id]/caller-history/route";
 import { POST as simulate } from "./calls/simulate/route";
 
-/** O bloco "Este número" da tela da chamada, pela API: o número do outro lado, só desta organização. */
+/** Call page's "Este número" section through API. Read only the other party's number within this organization. */
 const panel = startPanel();
 afterAll(() => panel.close());
 
@@ -12,7 +12,7 @@ const PHONE = "+5531933332222";
 const setFrom = (callId: string, phone: string) => withSystem(panel.app, (q) => q.exec("update calls set from_e164 = $2 where id = $1", [callId, phone]));
 
 describe("GET /calls/:id/caller-history", () => {
-  it("devolve as ligações anteriores e as pendências abertas do mesmo número, e nada da outra organização", async () => {
+  it("Returns previous calls and open follow-up tasks for the same number within the current organization", async () => {
     const mine = await createOrganization(panel.app, "historico minha");
     const theirs = await createOrganization(panel.app, "historico deles");
     const { cookie } = await createUser(panel.app, mine, "operator");
@@ -30,7 +30,7 @@ describe("GET /calls/:id/caller-history", () => {
     expect(result.text).not.toContain("Deles");
   });
 
-  it("chamada sem número responde phone: null, e a tela não mostra o bloco", async () => {
+  it("A call without a number returns phone: null and the panel hides the block", async () => {
     const org = await createOrganization(panel.app, "historico sem numero");
     const { cookie } = await createUser(panel.app, org, "operator");
     const anonymous = await createCall(panel.app, org, NOW);
@@ -38,8 +38,8 @@ describe("GET /calls/:id/caller-history", () => {
   });
 });
 
-describe("POST /calls/simulate com o número de quem liga", () => {
-  it("normaliza o número e o repassa ao processo de voz; número inválido é recusado antes", async () => {
+describe("POST /calls/simulate with the caller's number", () => {
+  it("Normalizes the number and forwards it to the voice process. Invalid numbers are rejected first", async () => {
     const org = await createOrganization(panel.app, "simulada com numero");
     const { cookie } = await createUser(panel.app, org, "operator");
     const agent = await insert(panel.app, org, "insert into agents (organization_id, name, engine) values ($1, 'Recepção', 'simulated') returning id", [org]);

@@ -7,8 +7,8 @@ import { NOW, call, createOrganization, createUser, insert, startPanel } from ".
 import { POST } from "./calls/[id]/transcription/route";
 
 /**
- * O que o processo leu do disco. A rota mede a gravação com `stat` e recusa antes do `readFile`;
- * sem esta lista não haveria como provar que o arquivo grande não foi carregado na memória.
+ * Record every file read. The route checks size using `stat` and rejects before `readFile`. This list proves
+ * it did not load the oversized file into memory.
  */
 const reads = vi.hoisted(() => [] as string[]);
 vi.mock("node:fs/promises", async (importOriginal) => {
@@ -28,7 +28,7 @@ const AGENT = "Claro, posso remarcar para sexta às dez.";
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
 
-/** WAV PCM16 estéreo a 8 kHz, como o gravador escreve: esquerdo é quem ligou, direito é o agente. */
+/** Stereo WAV PCM16 at 8 kHz, as written by the recorder. Left is caller, right is agent. */
 function stereoWav(options: { seconds?: number; caller?: boolean; agent?: boolean } = {}): Buffer {
   const frames = Math.round((options.seconds ?? 1) * 8000);
   const data = Buffer.alloc(frames * 4);
@@ -99,7 +99,7 @@ const transcripts = (org: string, callId: string) =>
     q.many<{ kind: string; at: Date; payload: Record<string, unknown> }>("select kind, at, payload from call_events where call_id = $1 and kind in ('transcript_user', 'transcript_agent') order by id", [callId]),
   );
 
-/** O provedor da OpenAI responde um lado por pedido, na ordem: quem ligou, depois o agente. */
+/** Mock OpenAI transcribing one side per request, caller first and agent second. */
 function openaiAnswers(): void {
   const texts = [CALLER, AGENT];
   panel.voice.respond = async () =>
@@ -118,8 +118,8 @@ async function owner(label: string): Promise<{ org: string; cookie: string }> {
   return { org, cookie: (await createUser(panel.app, org, "owner")).cookie };
 }
 
-describe("transcrição da gravação", () => {
-  it("transcreve cada lado com o seu dono, cobra no extrato e no custo da chamada, e não chama o provedor duas vezes", async () => {
+describe("Recording transcription", () => {
+  it("Transcribes each side with the correct speaker, records usage in both ledger and call cost, and calls the provider once", async () => {
     const { org, cookie } = await owner("transcribe both sides");
     const callId = await seed(org);
     openaiAnswers();
@@ -134,7 +134,7 @@ describe("transcrição da gravação", () => {
       ["transcript_user", CALLER, "stt", "gpt-4o-mini-transcribe"],
       ["transcript_agent", AGENT, "stt", "gpt-4o-mini-transcribe"],
     ]);
-    // O horário é o do fim da chamada: o prazo de guarda alcança este texto junto com o resto dela.
+    // Use the call end time so retention reaches this text along with the rest of the call.
     expect(events[0]?.at.getTime()).toBe(NOW.getTime() - HOUR_MS + 60_000);
 
     // Por lado: 100 mil tokens de entrada a US$ 1,25/M (12,5 ¢) e 20 mil de saída a US$ 5/M (10 ¢) = 23 ¢.
@@ -142,7 +142,7 @@ describe("transcrição da gravação", () => {
     expect(ledger).toEqual([{ engine: "openai-realtime", input_tokens: 200_000, output_tokens: 40_000, cost_cents: 46 }]);
     const cost = await withOrg(panel.app, org, (q) => q.one<{ cost_cents: number }>("select cost_cents from calls where id = $1", [callId]));
     expect(cost?.cost_cents).toBe(46);
-    // O resumo, feito sem fala nenhuma, é refeito com o texto novo.
+    // Regenerate the summary, originally made without utterances, using the new transcript.
     const queued = await withOrg(panel.app, org, (q) => q.many("select 1 from tasks where call_id = $1 and kind = 'summarize_call'", [callId]));
     expect(queued).toHaveLength(1);
 
@@ -151,7 +151,7 @@ describe("transcrição da gravação", () => {
     expect(panel.voice.requests).toHaveLength(2);
   });
 
-  it("dois pedidos ao mesmo tempo gravam o texto uma vez só: o segundo devolve o do primeiro", async () => {
+  it("Concurrent requests save one transcript and return the first result to the second request", async () => {
     const { org, cookie } = await owner("transcribe twice at once");
     const callId = await seed(org, { audio: stereoWav({ agent: false }) });
     panel.voice.respond = async () => Response.json({ text: CALLER });
@@ -161,7 +161,7 @@ describe("transcrição da gravação", () => {
     expect((await transcripts(org, callId)).map((event) => event.payload.text)).toEqual([CALLER]);
   });
 
-  it("no Gemini, a chave vai no cabeçalho x-goog-api-key, nunca na URL, e o lado em silêncio não vai ao provedor", async () => {
+  it("For Gemini, sends the key in x-goog-api-key instead of URL and skips the silent side", async () => {
     const { org, cookie } = await owner("transcribe gemini");
     const callId = await seed(org, { engine: "gemini-live", audio: stereoWav({ agent: false }) });
     const seen: Array<{ url: string; headers: Headers }> = [];
@@ -181,7 +181,7 @@ describe("transcrição da gravação", () => {
     expect((await transcripts(org, callId)).map((event) => [event.kind, event.payload.text, event.payload.source])).toEqual([["transcript_user", CALLER, "stt"]]);
   });
 
-  it("desligada na tela, recusa com 409 e não chama o provedor", async () => {
+  it("When disabled in the panel, returns 409 without calling the provider", async () => {
     const { org, cookie } = await owner("transcribe disabled");
     const callId = await seed(org, { enabled: false });
     const result = await post(cookie, callId);
@@ -189,7 +189,7 @@ describe("transcrição da gravação", () => {
     expect(panel.voice.requests).toHaveLength(0);
   });
 
-  it("só dono e administrador pedem: o operador recebe 403", async () => {
+  it("only owners and admins can request transcription, and an operator gets 403", async () => {
     const org = await createOrganization(panel.app, "transcribe operator");
     const operator = await createUser(panel.app, org, "operator");
     const callId = await seed(org);
@@ -198,7 +198,7 @@ describe("transcrição da gravação", () => {
     expect(panel.voice.requests).toHaveLength(0);
   });
 
-  it("chamada que já tem texto recusa com 409", async () => {
+  it("A call with an existing transcript returns 409", async () => {
     const { org, cookie } = await owner("transcribe has text");
     const callId = await seed(org);
     await withOrg(panel.app, org, (q) => q.exec("insert into call_events (organization_id, call_id, at, kind, payload) values ($1, $2, $3, 'transcript_agent', $4)", [org, callId, NOW, JSON.stringify({ text: "Bom dia." })]));
@@ -207,7 +207,7 @@ describe("transcrição da gravação", () => {
     expect(panel.voice.requests).toHaveLength(0);
   });
 
-  it("gravação ainda guardada de uma chamada mais antiga que o prazo da transcrição não ganha texto", async () => {
+  it("A retained recording from before the transcription retention window gets no transcript", async () => {
     const { org, cookie } = await owner("transcribe outside retention");
     const callId = await seed(org, { startedAt: new Date(NOW.getTime() - 31 * DAY_MS) });
     await withOrg(panel.app, org, (q) => q.exec("insert into settings (organization_id, key, value) values ($1, 'transcripts.retention_days', '30')", [org]));
@@ -217,7 +217,7 @@ describe("transcrição da gravação", () => {
     expect(await transcripts(org, callId)).toEqual([]);
   });
 
-  it("chamada apagada a pedido do titular recusa com 409", async () => {
+  it("A call erased at the data subject's request returns 409", async () => {
     const { org, cookie } = await owner("transcribe erased");
     const callId = await seed(org);
     await withOrg(panel.app, org, (q) => q.exec("update calls set erased_at = $2 where id = $1", [callId, NOW]));
@@ -226,7 +226,7 @@ describe("transcrição da gravação", () => {
     expect(panel.voice.requests).toHaveLength(0);
   });
 
-  it("apagamento que confirma enquanto o provedor responde alcança a escrita: nenhum texto, e o gasto fica no extrato", async () => {
+  it("An erasure confirmed while the provider responds prevents saving the transcript and leaves its cost in the ledger", async () => {
     const { org, cookie } = await owner("transcribe erased midway");
     const callId = await seed(org, { audio: stereoWav({ agent: false }) });
     panel.voice.respond = async () => {
@@ -240,7 +240,7 @@ describe("transcrição da gravação", () => {
     expect(ledger).toEqual([{ cost_cents: 23 }]);
   });
 
-  it("organização no teto de gasto do mês: recusa com o motivo, sem chamar o provedor e sem cobrar; com folga, transcreve", async () => {
+  it("At the monthly spending cap, returns the reason without calling or charging the provider. Below the cap, transcribes", async () => {
     const teto = (org: string, centavos: number) =>
       withSystem(panel.app, (q) =>
         q.exec("insert into organization_limits (organization_id, monthly_spend_cap_cents) values ($1, $2) on conflict (organization_id) do update set monthly_spend_cap_cents = excluded.monthly_spend_cap_cents", [org, centavos]),
@@ -261,7 +261,7 @@ describe("transcrição da gravação", () => {
     expect((await post(folga.cookie, outraId)).status).toBe(200);
   });
 
-  it("chamada que já atingiu o teto de custo do agente recusa sem chamar o provedor", async () => {
+  it("A call at the agent's cost ceiling is refused without calling the provider", async () => {
     const { org, cookie } = await owner("transcribe ceiling");
     const callId = await seed(org, { costCents: 500, ceilingCents: 500 });
     const result = await post(cookie, callId);
@@ -269,7 +269,7 @@ describe("transcrição da gravação", () => {
     expect(panel.voice.requests).toHaveLength(0);
   });
 
-  it("gravação mais longa que o provedor aceita num pedido recusa com 409, sem enviar nada", async () => {
+  it("A recording longer than the provider's per-request limit returns 409 without uploading", async () => {
     const { org, cookie } = await owner("transcribe too long");
     // Gemini aceita cerca de 14,9 MB por lado (20 MB por pedido, em base64): 16 minutos passam do limite.
     const callId = await seed(org, { engine: "gemini-live", audio: stereoWav({ seconds: 16 * 60, caller: false, agent: false }) });
@@ -278,10 +278,10 @@ describe("transcrição da gravação", () => {
     expect(panel.voice.requests).toHaveLength(0);
   });
 
-  it("gravação acima do limite é recusada pelo tamanho, sem o corpo ser lido", async () => {
+  it("Rejects a recording above the size limit without reading the body", async () => {
     const { org, cookie } = await owner("transcribe too long without reading");
-    // 16 minutos a 8 kHz, como o gravador escreve, mas sem WAV válido dentro: se a rota lesse o
-    // arquivo antes de medir, a recusa seria `transcription_unreadable` (422), e não a do tamanho.
+    // 16 minutes at 8 kHz, matching the recorder's dimensions but without valid WAV inside. Reading before
+    // measuring would incorrectly produce `transcription_unreadable` (422) rather than the size refusal.
     const callId = await seed(org, { engine: "gemini-live", audio: Buffer.alloc(4 * 8_000 * 16 * 60, 7) });
     reads.length = 0;
 
@@ -292,7 +292,7 @@ describe("transcrição da gravação", () => {
     expect(panel.voice.requests).toHaveLength(0);
   });
 
-  it("sem chave do motor, recusa dizendo o que falta", async () => {
+  it("Without an engine key, returns a refusal stating what is missing", async () => {
     const { org, cookie } = await owner("transcribe no key");
     const callId = await seed(org, { withKey: false });
     const result = await post(cookie, callId);
@@ -300,14 +300,14 @@ describe("transcrição da gravação", () => {
     expect(panel.voice.requests).toHaveLength(0);
   });
 
-  it("sem gravação, 404 com código próprio", async () => {
+  it("Without a recording, returns 404 with a distinct code", async () => {
     const { org, cookie } = await owner("transcribe no audio");
     const callId = await seed(org, { audio: null });
     const result = await post(cookie, callId);
     expect([result.status, result.code]).toEqual([404, "transcription_no_recording"]);
   });
 
-  it("provedor que recusa vira 502, com o motivo na linha do tempo e sem texto", async () => {
+  it("Provider rejection becomes 502, with the reason in the timeline and no transcript", async () => {
     const { org, cookie } = await owner("transcribe provider down");
     const callId = await seed(org, { audio: stereoWav({ agent: false }) });
     panel.voice.respond = async () => Response.json({ error: { message: "boom" } }, { status: 500 });
@@ -321,11 +321,11 @@ describe("transcrição da gravação", () => {
     expect(events.map((event) => [event.kind, event.payload.reason, event.payload.status, event.payload.engine, event.payload.model])).toEqual([
       ["transcription_failed", "provider_error", 500, "openai-realtime", "gpt-4o-mini-transcribe"],
     ]);
-    // O horário é o do pedido, quando a falha aconteceu, e não o do fim da chamada.
+    // Time of the request, when the failure occurred, rather than when the call ended.
     expect(events[0]?.at.getTime()).toBe(NOW.getTime());
   });
 
-  it("falha do provedor não grava evento em chamada apagada a pedido do titular", async () => {
+  it("A provider failure creates no event for a call erased at the data subject's request", async () => {
     const { org, cookie } = await owner("transcribe provider down erased");
     const callId = await seed(org, { audio: stereoWav({ agent: false }) });
     panel.voice.respond = async () => {

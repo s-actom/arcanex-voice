@@ -3,10 +3,10 @@ import common from "../../src/i18n/en/common";
 import line from "../../src/i18n/en/line";
 import { signIn, unique } from "./session";
 
-// R8, fatia 10: a API recusa com `trunk_overlap_unconfirmed` a linha cuja faixa cruza a de outra
-// organização (o teste de banco `trunk-overlap.db.test.ts` prova a recusa de verdade, com duas
-// organizações). Aqui a resposta é simulada na primeira ida, e o teste prova a TELA: a caixa aparece
-// antes de salvar, Voltar não grava nem diz "Salvo.", e "Salvar mesmo assim" reenvia com a confirmação.
+// R8, slice 10. API returns `trunk_overlap_unconfirmed` if a line's range overlaps another organization's
+// line. Database test `trunk-overlap.db.test.ts` verifies the real refusal with two organizations. Here mock
+// the first response and check TELA: prompt before saving, cancel without writing or showing "Salvo.", and
+// retry with confirmation through "Salvar mesmo assim".
 
 const label = (text: string): RegExp => new RegExp(`^${text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`);
 const section = (page: Page, name: string) => page.locator("section").filter({ has: page.getByRole("heading", { level: 2, name, exact: true }) });
@@ -26,7 +26,7 @@ test("confirms an overlapping network range before saving and lets the user canc
     if (request.method() !== "POST") return route.continue();
     const body = request.postDataJSON() as Record<string, unknown>;
     sent.push(body);
-    // Sem a confirmação, a API recusaria: a gravação nunca chega ao servidor.
+    // Without confirmation, API would refuse the write. It never reaches the server.
     if (body.confirmOverlap !== true) return route.fulfill({ status: 409, contentType: "application/json", body: JSON.stringify(OVERLAP) });
     return route.continue();
   });
@@ -39,21 +39,21 @@ test("confirms an overlapping network range before saving and lets the user canc
   await form.getByLabel(label(line.authMode)).selectOption({ label: line.authIp });
   await form.getByRole("button", { name: line.saveLine }).click();
 
-  // A caixa, com a frase fixa: nada de nome, endereço ou organização da outra linha.
+  // Show the fixed confirmation, without naming the other line, its address, or its organization.
   const warning = form.getByRole("alert");
   await expect(warning).toHaveText(line.overlapWarning);
   expect(sent).toHaveLength(1);
   expect(sent[0]).not.toHaveProperty("confirmOverlap");
   await expect(form.getByText(common.actions.saved, { exact: true })).toHaveCount(0);
 
-  // Voltar: a caixa some, nada foi gravado, e a tela não diz "Salvo.".
+  // Going back closes the dialog without saving or showing "Salvo.".
   await form.getByRole("button", { name: line.overlapBack, exact: true }).click();
   await expect(warning).toHaveCount(0);
   await expect(form.getByText(common.actions.saved, { exact: true })).toHaveCount(0);
   await expect(section(page, name)).toHaveCount(0);
   expect(sent).toHaveLength(1);
 
-  // De novo, e agora Salvar mesmo assim: reenvia a mesma linha com a confirmação, e ela é gravada.
+  // Try again and choose Save anyway. Resend the same line with confirmation and verify it is saved.
   await form.getByRole("button", { name: line.saveLine }).click();
   await expect(warning).toHaveText(line.overlapWarning);
   await form.getByRole("button", { name: line.overlapSave, exact: true }).click();
@@ -61,7 +61,7 @@ test("confirms an overlapping network range before saving and lets the user canc
   expect(sent).toHaveLength(3);
   expect(sent[2]).toMatchObject({ name, host: "192.0.2.77", authMode: "ip", confirmOverlap: true });
 
-  // Limpa: a linha não fica para os testes de tela seguintes.
+  // Remove this test line so later browser tests do not see it.
   const listed = (await (await page.request.get("/api/v1/trunks")).json()) as { data: Array<{ id: string; name: string }> };
   const created = listed.data.find((trunk) => trunk.name === name);
   expect(created).toBeDefined();
@@ -89,19 +89,19 @@ test("T12: changing the address dismisses the confirmation and the new range is 
   const warning = form.getByRole("alert");
   await expect(warning).toHaveText(line.overlapWarning);
 
-  // O formulário mudou com a caixa aberta: a caixa fecha, e "Salvar mesmo assim" some com ela.
+  // Editing the form with the dialog open closes it and clears "Salvar mesmo assim".
   await form.getByLabel(label(line.host)).fill("192.0.2.79");
   await expect(warning).toHaveCount(0);
   await expect(form.getByRole("button", { name: line.overlapSave, exact: true })).toHaveCount(0);
 
-  // Salvar de novo confere o endereço novo: o pedido sai sem a confirmação.
+  // Saving again checks the new address without confirmation on the request.
   await form.getByRole("button", { name: line.saveLine }).click();
   await expect(warning).toHaveText(line.overlapWarning);
   expect(sent).toHaveLength(2);
   expect(sent[1]).toMatchObject({ host: "192.0.2.79" });
   expect(sent[1]).not.toHaveProperty("confirmOverlap");
 
-  // "Salvar mesmo assim" reenvia exatamente o corpo que recebeu o 409, com a confirmação.
+  // "Salvar mesmo assim" resends the exact body that received 409, adding the confirmation.
   await form.getByRole("button", { name: line.overlapSave, exact: true }).click();
   await expect(section(page, name)).toBeVisible();
   expect(sent).toHaveLength(3);

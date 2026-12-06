@@ -4,13 +4,13 @@ import type { Metadata } from "next";
 import { serverDeps } from "../../../server/context";
 import { ShareView } from "./share-view";
 
-// O endereço carrega o token: nada de índice de busca, nem de mandá-lo adiante como referência.
+// The URL contains the token. Keep it out of search indexes and referrer headers.
 export const metadata: Metadata = { robots: { index: false, follow: false }, referrer: "no-referrer" };
 
 /**
- * A página pública do link de quem ligou. Abrir não gasta download: só o botão de baixar gasta.
- * Link inválido, vencido, revogado, esgotado, de chamada apagada ou sem o áudio no disco mostram a
- * mesma página de "não vale mais".
+ * Public page for the caller's link. Opening the page does not consume a download, but using the download
+ * button does. Invalid, expired, revoked, exhausted links, deleted calls, and missing audio all render the
+ * same "não vale mais" page.
  */
 export default async function SharePage({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;

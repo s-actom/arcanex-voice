@@ -27,12 +27,12 @@ done
 case "$keep" in ''|*[!0-9]*|0) die "The retention count must be at least 1 (received '$keep')." "Example: bash install/backup.sh --keep 14" ;; esac
 require_install
 
-# O backup tem o banco inteiro e os arquivos de ambiente: só o dono lê.
+# The backup contains the entire database and environment files. Only the owner can read it.
 umask 077
 mkdir -p "$BACKUP_DIR"
 chmod 700 "$BACKUP_DIR" 2>/dev/null || warn "Could not restrict access to $BACKUP_DIR. The backup files themselves still have restricted permissions."
 
-# ── Trava: dois backups ao mesmo tempo disputariam o banco de rascunho ──
+# Lock the backup so two runs cannot contend for the scratch database.
 lock="$BACKUP_DIR/.lock"
 if ! mkdir "$lock" 2>/dev/null; then
   other="$(cat "$lock/pid" 2>/dev/null || true)"
@@ -44,7 +44,7 @@ fi
 echo $$ > "$lock/pid"
 
 stamp="$(date +%Y%m%d-%H%M%S)"
-# Dois backups no mesmo segundo teriam o mesmo nome: espera o relógio virar.
+# Wait until the next second to avoid two backups sharing the same name.
 while [ -e "$BACKUP_DIR/$stamp" ]; do sleep 1; stamp="$(date +%Y%m%d-%H%M%S)"; done
 dest="$BACKUP_DIR/$stamp"
 partial="$BACKUP_DIR/.partial-$stamp"
@@ -52,7 +52,7 @@ scratch="deskvoice_verify_$$"
 finished=0
 cleanup() {
   dc exec -T postgres dropdb -U "$DB_USER" --if-exists "$scratch" >/dev/null 2>&1 || true
-  # Caminhos montados neste script, a partir de BACKUP_DIR conferido acima.
+  # These paths come from BACKUP_DIR, which was checked above.
   if [ "$finished" = 0 ] && [ -n "$partial" ] && [ -d "$partial" ]; then rm -rf "$partial"; fi
   rm -f "$lock/pid"; rmdir "$lock" 2>/dev/null || true
 }
@@ -96,7 +96,7 @@ if [ -f "$PROXY_OVERRIDE" ]; then cp "$PROXY_OVERRIDE" "$partial/"; fi
 mv "$partial" "$dest"
 finished=1
 
-# ── Rotação: só pastas com cara de backup nosso, dentro de BACKUP_DIR ──
+# Rotate only directories with the expected backup names under BACKUP_DIR.
 removed=0
 for old in $(cd "$BACKUP_DIR" && ls -1d [0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9] 2>/dev/null | sort -r | tail -n +"$((keep + 1))"); do
   if [ -n "$old" ] && [ -f "$BACKUP_DIR/$old/manifest.txt" ]; then rm -rf "${BACKUP_DIR:?}/$old"; removed=$((removed + 1)); fi
@@ -104,5 +104,5 @@ done
 [ "$removed" -gt 0 ] && info "Removed $removed older backup(s) and kept the latest $keep."
 
 ok "Backup completed and verified: $dest"
-# A última linha é o caminho: o update.sh lê daqui.
+# The updater reads the backup path from the last line.
 echo "$dest"

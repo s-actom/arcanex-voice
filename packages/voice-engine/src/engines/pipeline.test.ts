@@ -23,12 +23,12 @@ import {
   type VoiceSessionConfig,
 } from "../types";
 
-// ---- o cérebro num servidor falso: a OpenAI de verdade (`brains/openai`), com o `fetch` apontado para cá ----
+// Run the actual OpenAI brain (`brains/openai`) with `fetch` redirected to a local stub.
 
 type Step = { data: unknown } | { hold: Promise<void> };
 type Reply = { status: number; body: string } | Step[];
 
-/** Servidor HTTP falso, porta 0, que responde SSE em pedaços. `hold` segura o resto até o teste soltar. */
+/** The HTTP stub uses port 0 and responds with SSE chunks. `hold` keeps later chunks pending until the test releases them. */
 async function startFakeBrain() {
   const replies: Reply[] = [];
   const requests: Array<{ messages: Array<Record<string, unknown>>; tools: unknown[]; maxCompletionTokens: unknown }> = [];
@@ -85,7 +85,7 @@ const gate = () => {
 
 // ---- a voz: a simulada, contada ----
 
-/** A voz simulada, com o registro do que a sessão pediu: cada `speak`, cada texto e cada `end`. */
+/** The simulated voice records every `speak`, text submission, and `end` requested by the session. */
 function countedVoice(base: SpeechSynthesizer = createSimulatedSynthesizer()) {
   const log: string[] = [];
   const speeches: Speech[] = [];
@@ -120,7 +120,7 @@ function countedVoice(base: SpeechSynthesizer = createSimulatedSynthesizer()) {
   return { synthesizer, log, opens: () => speeches.length, keyChecks: () => keyChecks };
 }
 
-// ---- a sessão ----
+// Pipeline session helpers.
 
 const ORG = "org-a";
 const FRAME = Buffer.alloc(320); // 20 ms de PCM16 a 8 kHz
@@ -130,7 +130,7 @@ const config: VoiceSessionConfig = {
   tools: [{ name: "agendar", description: "Marca um horário.", parameters: { type: "object", properties: { dia: { type: "string" } } } }],
 };
 
-/** Espera o que vem pela rede e pelo `setImmediate`, sem relógio: no máximo 2000 voltas do laço. */
+/** Wait for loopback network events and `setImmediate` without host time, up to 2000 event-loop turns. */
 async function until(condition: () => boolean, what: string): Promise<void> {
   for (let turn = 0; turn < 2000; turn++) {
     if (condition()) return;
@@ -166,13 +166,13 @@ function record(session: VoiceSession) {
   return { events, pieceUsage, errors, toolCalls, audio, audioBytes: () => audioBytes };
 }
 
-/** Faz a transcrição simulada emitir um evento fora do roteiro (o `error` sozinho, o `closed` sozinho). */
+/** Emit an unscripted event from the transcriber, such as a standalone `error` or `closed`. */
 function emitOn(session: SimulatedTranscription | undefined, event: "error" | "closed", value: unknown): void {
   if (!session) throw new Error("a transcrição não abriu");
   (session as unknown as { emit(event: string, value: unknown): void }).emit(event, value);
 }
 
-/** Manda `ms` de áudio de quem ligou, em quadros de 20 ms. */
+/** Send `ms` of caller audio in 20 ms frames. */
 function speak(session: VoiceSession, ms: number): void {
   for (let sent = 0; sent < ms; sent += 20) session.sendAudio(FRAME);
 }
@@ -206,8 +206,8 @@ const THREE_TURNS: SimulatedTranscriptScript = [
   { afterAudioMs: 600, text: "Obrigado, tchau.", final: true },
 ];
 
-describe("motor pipeline (fatia 3a): o aceite", () => {
-  it("três turnos com uma ferramenta no meio: cada texto do cérebro vira áudio antes de a resposta chegar inteira, e cada peça emite o seu pieceUsage", async () => {
+describe("pipeline acceptance (slice 3a)", () => {
+  it("streams three turns with a tool in the middle, produces audio before the whole brain reply arrives, and emits pieceUsage for every component", async () => {
     brain = await startFakeBrain();
     const voice = countedVoice();
     const first = gate();
@@ -220,19 +220,19 @@ describe("motor pipeline (fatia 3a): o aceite", () => {
       [text("Até logo! "), last.hold, text("Obrigado pela ligação."), usage(70, 5)],
     );
     const { session, log } = await open(piecesOf(voice.synthesizer, THREE_TURNS));
-    const fixedOpens = voice.opens(); // a fala de falha, preparada no connect
+    const fixedOpens = voice.opens(); // Prepared failure prompt from connect.
 
-    // Turno 1: o parcial é atividade; o final vai ao cérebro.
+    // Turn 1: the partial signals activity and the final reaches the brain.
     speak(session, 200);
     await until(() => voice.opens() > fixedOpens, "a voz abrir no primeiro texto do cérebro");
     await until(() => log.audioBytes() > 0, "o primeiro áudio");
-    // O cérebro ainda está preso no meio da resposta, e o áudio da primeira frase já saiu.
+    // The brain has paused mid-response, but first-sentence audio has already played.
     expect(log.audioBytes()).toBe(toneFor([..."Bom dia! "].length).length);
     expect(log.events).not.toContain("agent: Bom dia! Como posso ajudar?");
     first.release();
     await until(() => log.events.includes("agent: Bom dia! Como posso ajudar?"), "o fim da resposta 1");
 
-    // Turno 2: o cérebro pede a ferramenta; o resultado reabre o cérebro.
+    // Turn 2: the brain requests a tool and its result starts another brain request.
     speak(session, 200);
     await until(() => log.toolCalls.length === 1, "a ferramenta");
     expect(log.toolCalls[0]).toEqual({ id: "c1", name: "agendar", args: { dia: "terça" } });
@@ -251,7 +251,7 @@ describe("motor pipeline (fatia 3a): o aceite", () => {
     last.release();
     await until(() => log.events.includes("agent: Até logo! Obrigado pela ligação."), "o fim da resposta 3");
     await until(() => log.pieceUsage.filter((line) => line.piece === "brain").length === 4, "o consumo dos 4 pedidos");
-    // Cada pedaço com flush vira o tom dele; a ligação só desliga depois de a última fala tocar inteira.
+    // Every flushed chunk becomes its test tone. Hang up only after the final utterance plays fully.
     const chunks = ["Bom dia! ", "Como posso ajudar?", "Marquei para terça. ", "Mais alguma coisa?", "Até logo! ", "Obrigado pela ligação."];
     const allAudio = chunks.reduce((sum, chunk) => sum + toneFor([...chunk].length).length, 0);
     await until(() => log.audioBytes() === allAudio, "o áudio inteiro das três respostas");
@@ -273,7 +273,7 @@ describe("motor pipeline (fatia 3a): o aceite", () => {
     ]);
     expect(log.errors).toEqual([]);
 
-    // O histórico que o cérebro recebeu: instruções, falas, a ferramenta pedida e o resultado dela.
+    // History sent to the brain: instructions, utterances, requested tool, and tool result.
     expect(brain.requests).toHaveLength(4);
     expect(brain.requests[3]?.messages).toEqual([
       { role: "system", content: config.instructions },
@@ -287,7 +287,7 @@ describe("motor pipeline (fatia 3a): o aceite", () => {
     ]);
     expect(brain.requests[0]?.tools).toHaveLength(1);
 
-    // Cada peça emitiu o seu consumo, com o preço dela.
+    // Each component emits its own usage with its own pricing.
     const brainLines = log.pieceUsage.filter((line) => line.piece === "brain");
     expect(brainLines[0]).toEqual({ piece: "brain", id: "openai", model: "gpt-5-nano", usage: { inputTokens: 30, cachedInputTokens: 0, outputTokens: 6 }, costMicrocents: 390, estimated: false });
     const voiceLines = log.pieceUsage.filter((line) => line.piece === "synthesizer");
@@ -296,7 +296,8 @@ describe("motor pipeline (fatia 3a): o aceite", () => {
     expect(voiceLines.slice(1).reduce((sum, line) => sum + (line.characters ?? 0), 0)).toBe([...spoken].length);
     expect(log.pieceUsage.filter((line) => line.piece === "transcriber")).toEqual([{ piece: "transcriber", id: "simulated", usage: { seconds: 0.6 }, costMicrocents: 0, estimated: false }]);
 
-    // A voz recebeu cada pedaço na hora, com flush no fim de frase, e cada resposta abriu e fechou a fala dela.
+    // The voice receives each text chunk promptly, flushes at sentence ends, and opens and closes speech for
+    // each response.
     expect(voice.log.filter((line) => !line.startsWith("push 1") && !line.startsWith("open 1") && !line.startsWith("end 1"))).toEqual([
       "open 2",
       'push 2 "Bom dia! " flush',
@@ -314,8 +315,8 @@ describe("motor pipeline (fatia 3a): o aceite", () => {
   });
 });
 
-describe("motor pipeline: a fala aberta e parada (inactivity_timeout)", () => {
-  it("a fala só abre no primeiro texto do cérebro, fecha no fim dele, e nunca fica aberta na ferramenta", async () => {
+describe("pipeline: an open synthesis session becomes idle (inactivity_timeout)", () => {
+  it("opens speech on the first brain text, closes it at the end, and keeps no speech open during a tool call", async () => {
     brain = await startFakeBrain();
     const voice = countedVoice();
     const slow = gate();
@@ -324,25 +325,25 @@ describe("motor pipeline: a fala aberta e parada (inactivity_timeout)", () => {
     const fixedOpens = voice.opens();
     speak(session, 20);
     await until(() => brain?.requests.length === 1, "o pedido ao cérebro");
-    // O cérebro está pensando: nenhuma fala aberta esperando por ele.
+    // The brain is still thinking, with no voice session open while it waits.
     for (let turn = 0; turn < 50; turn++) await new Promise((resolve) => setImmediate(resolve));
     expect(voice.opens()).toBe(fixedOpens);
     slow.release();
     await until(() => voice.log.includes(`end ${fixedOpens + 1}`), "a fala fechar no fim da resposta");
     expect(voice.opens()).toBe(fixedOpens + 1);
 
-    // Uma volta só de ferramenta não abre fala nenhuma, e a ferramenta roda sem fala aberta.
+    // A tool-only round opens no speech. The tool runs with no synthesis active.
     speak(session, 20);
     await until(() => log.toolCalls.length === 1, "a ferramenta");
     expect(voice.opens()).toBe(fixedOpens + 1);
-    // O prazo do cérebro cai antes dos 20 s de inatividade da ElevenLabs.
+    // The brain deadline expires before ElevenLabs’s 20 s idle timeout.
     expect(BRAIN_TIMEOUT_MS).toBeLessThan(20_000);
     await session.close();
   });
 });
 
-describe("motor pipeline: say, guide e o fim do turno pela guarda", () => {
-  it("`say` vai direto à voz, sem pedir ao cérebro; a fala fixa toca sem abrir a voz", async () => {
+describe("pipeline say, guide, and guard-driven turn end", () => {
+  it("`say` sends directly to the voice, and a cached fixed utterance plays without opening synthesis", async () => {
     brain = await startFakeBrain();
     const voice = countedVoice();
     const farewell = "Preciso encerrar esta ligação agora.";
@@ -363,7 +364,7 @@ describe("motor pipeline: say, guide e o fim do turno pela guarda", () => {
     await session.close();
   });
 
-  it("`guide` entra como mensagem system no próximo pedido, e não vira fala", async () => {
+  it("`guide` adds a system message to the next request without speaking it", async () => {
     brain = await startFakeBrain();
     const voice = countedVoice();
     brain.reply([text("Certo."), usage(10, 2)]);
@@ -381,7 +382,7 @@ describe("motor pipeline: say, guide e o fim do turno pela guarda", () => {
     await session.close();
   });
 
-  it("`closeCallerTurn` usa o último parcial quando a peça não manda o final, e o final atrasado igual a ele não vira outro turno", async () => {
+  it("`closeCallerTurn` uses the last partial when no final arrived and ignores an identical late final as a duplicate turn", async () => {
     brain = await startFakeBrain();
     const voice = countedVoice();
     brain.reply([text("Pois não."), usage(10, 2)]);
@@ -398,7 +399,7 @@ describe("motor pipeline: say, guide e o fim do turno pela guarda", () => {
     await session.close();
   });
 
-  it("o final atrasado que estende o parcial que `closeCallerTurn` usou: só o resto vira turno, e nada se perde", async () => {
+  it("when a late final extends the partial used by `closeCallerTurn`, turns only the remaining text into a new request without losing words", async () => {
     brain = await startFakeBrain();
     const voice = countedVoice();
     brain.reply([text("Pois não."), usage(10, 2)], [text("Vou chamar a Ana."), usage(12, 3)]);
@@ -414,7 +415,7 @@ describe("motor pipeline: say, guide e o fim do turno pela guarda", () => {
     await session.close();
   });
 
-  it("o parcial que `closeCallerTurn` usou cortou uma palavra: o resto vai da palavra inteira, nunca meia palavra ao cérebro", async () => {
+  it("if the partial used by `closeCallerTurn` ends inside a word, sends the remainder from the word’s beginning", async () => {
     brain = await startFakeBrain();
     const voice = countedVoice();
     brain.reply([text("Pois não."), usage(10, 2)], [text("Vou chamar a Ana."), usage(12, 3)]);
@@ -429,8 +430,8 @@ describe("motor pipeline: say, guide e o fim do turno pela guarda", () => {
     await session.close();
   });
 
-  it("`restAfterPartial`: o resto começa numa fronteira de palavra, com acento, número, hífen e apóstrofo", () => {
-    // Cortado no meio da palavra: volta ao começo dela.
+  it("`restAfterPartial` starts at a word boundary across accents, digits, hyphens, and apostrophes", () => {
+    // If the cut was mid-word, resume from that word’s beginning.
     expect(restAfterPartial("Quero falar co", "Quero falar com a Ana.")).toBe("com a Ana.");
     expect(restAfterPartial("Quero falar com a Jo", "Quero falar com a Joana, por favor.")).toBe("Joana, por favor.");
     expect(restAfterPartial("É sobre a ligaç", "É sobre a ligação de ontem.")).toBe("ligação de ontem.");
@@ -438,9 +439,9 @@ describe("motor pipeline: say, guide e o fim do turno pela guarda", () => {
     expect(restAfterPartial("Esqueci o guarda", "Esqueci o guarda-chuva aqui.")).toBe("guarda-chuva aqui.");
     expect(restAfterPartial("Esqueci o guarda-", "Esqueci o guarda-chuva aqui.")).toBe("guarda-chuva aqui.");
     expect(restAfterPartial("Um copo d", "Um copo d'água gelada.")).toBe("d'água gelada.");
-    // O acento que vem à parte (NFD) é da letra de antes.
+    // A combining accent in NFD belongs to the preceding letter.
     expect(restAfterPartial("Falar com o Jose", "Falar com o Jose\u0301 agora.")).toBe("Jose\u0301 agora.");
-    // Cortado numa fronteira: espaço ou pontuação dos dois lados.
+    // At a word boundary, accept spaces or punctuation on either side.
     expect(restAfterPartial("Quero falar com", "Quero falar com a Ana.")).toBe("a Ana.");
     expect(restAfterPartial("Quero falar com", "Quero falar com, por favor, a Ana.")).toBe("por favor, a Ana.");
     expect(restAfterPartial("Sim", "Sim. ¿Y usted?")).toBe("¿Y usted?");
@@ -449,7 +450,7 @@ describe("motor pipeline: say, guide e o fim do turno pela guarda", () => {
     expect(restAfterPartial("Quero falar com", "Quero falar com")).toBe("");
   });
 
-  it("`restAfterPartial`: o final que só completa a palavra cortada não vira turno, com ou sem pontuação", () => {
+  it("`restAfterPartial` treats a final that only completes a cut word as no new turn with or without punctuation", () => {
     expect(restAfterPartial("Quero marca", "Quero marcar.")).toBe("");
     expect(restAfterPartial("Quero com", "Quero comprar.")).toBe("");
     expect(restAfterPartial("Quero marca", "Quero marcar")).toBe("");
@@ -458,11 +459,11 @@ describe("motor pipeline: say, guide e o fim do turno pela guarda", () => {
     expect(restAfterPartial("Esqueci o guarda", "Esqueci o guarda-chuva.")).toBe("");
     expect(restAfterPartial("Um copo d", "Um copo d'água…")).toBe("");
     expect(restAfterPartial("Falar com o Jose", "Falar com o Jose\u0301.")).toBe("");
-    // Mais uma palavra depois da completada já é fala nova.
+    // Another word after the completed one is new speech.
     expect(restAfterPartial("Quero marca", "Quero marcar hoje.")).toBe("marcar hoje.");
   });
 
-  it("o final que só completa a palavra que `closeCallerTurn` cortou não vira um segundo turno", async () => {
+  it("a final that only completes the word truncated by `closeCallerTurn` does not start a second turn", async () => {
     brain = await startFakeBrain();
     const voice = countedVoice();
     brain.reply([text("Pois não."), usage(10, 2)]);
@@ -479,8 +480,8 @@ describe("motor pipeline: say, guide e o fim do turno pela guarda", () => {
   });
 });
 
-describe("motor pipeline: o cache das falas fixas não atravessa organizações", () => {
-  it("duas organizações com o mesmo voiceId sintetizam cada uma a sua, e cada uma paga; a segunda ligação da mesma organização não paga", async () => {
+describe("pipeline fixed-utterance cache is isolated by organization", () => {
+  it("organizations sharing a voiceId synthesize and pay separately, while a second call within an organization reuses its cache", async () => {
     brain = await startFakeBrain();
     const voice = countedVoice();
     const cache = new FixedSpeechCache();
@@ -497,16 +498,17 @@ describe("motor pipeline: o cache das falas fixas não atravessa organizações"
     expect(voice.opens()).toBe(2);
     expect(await connect("org-b")).toBe(paid);
     expect(voice.opens()).toBe(4);
-    // A mesma organização de novo: do cache, sem fala nova e sem custo, mas com a chave conferida.
+    // A repeat call for the same organization uses cached audio without new synthesis or cost, while still
+    // checking the key.
     expect(await connect("org-a")).toBe(0);
     expect(voice.opens()).toBe(4);
     expect(voice.keyChecks()).toBe(1);
   });
 
-  it("a fala de uma organização nunca toca na outra: o áudio que cada uma ouve é o da voz dela", async () => {
+  it("neither organization plays the other’s cached utterance and each hears its own voice", async () => {
     brain = await startFakeBrain();
     const cache = new FixedSpeechCache();
-    // A mesma voz (`voiceId`) nas duas contas, mas cada conta devolve um áudio diferente.
+    // Both accounts use the same `voiceId`, but each returns different audio.
     const voiceOf = (fill: number): SpeechSynthesizer => {
       const base = createSimulatedSynthesizer();
       return {
@@ -537,20 +539,20 @@ describe("motor pipeline: o cache das falas fixas não atravessa organizações"
   });
 });
 
-describe("motor pipeline: a falha (3.4) nunca deixa a sessão muda", () => {
-  it("a transcrição que cai no meio (error e closed) toca a fala de falha pronta e vira error com a peça", async () => {
+describe("pipeline Failure behavior (3.4) keeps callers from hearing silence", () => {
+  it("mid-call transcription error and closure plays the prepared failure prompt and identifies the failing component", async () => {
     brain = await startFakeBrain();
     const voice = countedVoice();
     const { session, log } = await open(piecesOf(voice.synthesizer, [{ afterAudioMs: 20, fail: "o serviço caiu" }]));
     speak(session, 20);
     await until(() => log.events.includes("closed failed"), "o fim");
-    // O `error` sozinho é aviso; o `closed` logo depois é que derruba, com o motivo dele.
+    // Standalone `error` warns. A subsequent `closed` ends the call and supplies the reason.
     expect(log.events).toEqual(["error transcriber unreachable segue", `agent: ${PIPELINE_FAILURE_SPEECH["pt-BR"]}`, "error transcriber unreachable fatal", "closed failed"]);
     expect(log.audioBytes()).toBe(toneFor([...PIPELINE_FAILURE_SPEECH["pt-BR"]].length).length);
     expect(log.errors[1]).toMatchObject({ piece: "transcriber", pieceId: "simulated", fatal: true });
   });
 
-  it("o error da transcrição sem closed não derruba a ligação: vira aviso, e a conversa segue", async () => {
+  it("transcription error without closed emits a warning and keeps the conversation going", async () => {
     brain = await startFakeBrain();
     brain.reply([text("Pois não."), usage(10, 2)]);
     const voice = countedVoice();
@@ -566,7 +568,7 @@ describe("motor pipeline: a falha (3.4) nunca deixa a sessão muda", () => {
     await session.close();
   });
 
-  it("o final que a transcrição descartou (o eco do vocabulário) não vira turno nem fim de vez: sai `transcriptDiscarded`, e a fala real seguinte vira turno (DESA-588)", async () => {
+  it("a discarded final vocabulary echo emits `transcriptDiscarded` without a turn boundary, and subsequent real speech starts a turn (DESA-588)", async () => {
     brain = await startFakeBrain();
     brain.reply([text("Pois não."), usage(10, 2)]);
     const voice = countedVoice();
@@ -589,7 +591,7 @@ describe("motor pipeline: a falha (3.4) nunca deixa a sessão muda", () => {
     await session.close();
   });
 
-  it("depois do final descartado, o parcial do eco não fica para a guarda: `closeCallerTurn()` não acha o que fechar e o cérebro não é chamado (DESA-588, C4)", async () => {
+  it("after discarding an echoed final, `closeCallerTurn()` has no pending partial to close and does not call the brain (DESA-588, C4)", async () => {
     brain = await startFakeBrain();
     brain.reply([text("Pois não."), usage(10, 2)]);
     const voice = countedVoice();
@@ -606,7 +608,7 @@ describe("motor pipeline: a falha (3.4) nunca deixa a sessão muda", () => {
     await session.close();
   });
 
-  it("o motivo tipado do error (TranscriberOpenError) no meio da ligação é o motivo do closed que vem depois", async () => {
+  it("a mid-call typed TranscriberOpenError sets the reason on the following closed event", async () => {
     brain = await startFakeBrain();
     const voice = countedVoice();
     let heard: SimulatedTranscription | undefined;
@@ -616,11 +618,11 @@ describe("motor pipeline: a falha (3.4) nunca deixa a sessão muda", () => {
     emitOn(heard, "closed", "failed");
     await until(() => log.events.includes("closed failed"), "o fim");
     expect(log.events).toEqual(["error transcriber no_credit segue", `agent: ${PIPELINE_FAILURE_SPEECH["pt-BR"]}`, "error transcriber no_credit fatal", "closed failed"]);
-    // O texto do provedor fica só na mensagem, para o log.
+    // Keep the provider text only in the log message.
     expect(log.errors[1]?.message).toContain("quota exceeded");
   });
 
-  it("o closed sem error antes é fatal, com o motivo unreachable", async () => {
+  it("closed without an earlier error is fatal with reason unreachable", async () => {
     brain = await startFakeBrain();
     const voice = countedVoice();
     let heard: SimulatedTranscription | undefined;
@@ -631,9 +633,9 @@ describe("motor pipeline: a falha (3.4) nunca deixa a sessão muda", () => {
     expect(log.events).toEqual([`agent: ${PIPELINE_FAILURE_SPEECH["pt-BR"]}`, "error transcriber unreachable fatal", "closed failed"]);
   });
 
-  it("a voz que cai no meio da fala toca a fala de falha pronta, que não depende dela", async () => {
+  it("voice failure during speech plays the prepared prompt without live synthesis", async () => {
     brain = await startFakeBrain();
-    // O cérebro fica preso no meio da resposta: a voz cai enquanto ele ainda fala.
+    // The brain stalls mid-response and the voice fails while the brain is still speaking.
     const stuck = gate();
     brain.reply([text("Vou ver isso. "), stuck.hold, text("Um instante."), usage(10, 4)]);
     const base = createSimulatedSynthesizer();
@@ -643,7 +645,7 @@ describe("motor pipeline: a falha (3.4) nunca deixa a sessão muda", () => {
       async speak(c, k, o) {
         const speech = await base.speak(c, k, o);
         opened += 1;
-        if (opened === 1) return speech; // a fala de falha, preparada no connect
+        if (opened === 1) return speech; // Prepared failure prompt from connect.
         const handlers: Array<(error: Error) => void> = [];
         return {
           on: (event, handler) => (event === "error" ? handlers.push(handler as (error: Error) => void) : speech.on(event, handler)),
@@ -661,7 +663,7 @@ describe("motor pipeline: a falha (3.4) nunca deixa a sessão muda", () => {
     expect(log.errors[0]?.message).not.toContain("chave");
   });
 
-  it("a voz que cai: o consumo da transcrição sai antes do `closed`, mesmo quando o close() da peça só entrega depois", async () => {
+  it("after voice failure, emits transcription usage before `closed`, even if the component returns usage asynchronously after close()", async () => {
     brain = await startFakeBrain();
     brain.reply([text("Oi!"), usage(10, 1)]);
     const base = createSimulatedSynthesizer();
@@ -670,11 +672,11 @@ describe("motor pipeline: a falha (3.4) nunca deixa a sessão muda", () => {
       ...base,
       async speak(c, k, o) {
         opened += 1;
-        if (opened === 1) return base.speak(c, k, o); // a fala de falha, preparada no connect
+        if (opened === 1) return base.speak(c, k, o); // Prepared failure prompt from connect.
         throw new SynthesizerOpenError("no_credit", "elevenlabs: quota_exceeded");
       },
     };
-    // A peça de verdade fecha pela rede: o último consumo chega depois de o close() ser chamado.
+    // A real component closes over the network, so final usage can arrive after calling close().
     const transcriber = createSimulatedTranscriber({
       script: [{ afterAudioMs: 20, text: "Oi.", final: true }],
       onSession: (session) => {
@@ -695,7 +697,7 @@ describe("motor pipeline: a falha (3.4) nunca deixa a sessão muda", () => {
     expect(log.pieceUsage.find((line) => line.piece === "transcriber")?.usage.seconds).toBeCloseTo(0.02);
   });
 
-  it("a voz que cai e a transcrição que não fecha: o `closed` sai no prazo, e a sessão não fica presa", async () => {
+  it("voice failure with a transcriber that never closes emits `closed` on deadline instead of hanging", async () => {
     brain = await startFakeBrain();
     brain.reply([text("Oi!"), usage(10, 1)]);
     const base = createSimulatedSynthesizer();
@@ -715,14 +717,14 @@ describe("motor pipeline: a falha (3.4) nunca deixa a sessão muda", () => {
     const { session, log } = await open(piecesOf(breaking, [], { transcriber: { piece: transcriber, apiKey: "" } }));
     speak(session, 20);
     await until(() => log.events.includes("error synthesizer no_credit fatal"), "a falha");
-    // O `closed` espera a transcrição fechar, e ela não fecha: só o prazo solta.
+    // `closed` waits for transcription shutdown. When shutdown hangs, only the deadline releases it.
     for (let turn = 0; turn < 20; turn++) await new Promise((resolve) => setImmediate(resolve));
     expect(log.events).not.toContain("closed failed");
     await new Promise((resolve) => setTimeout(resolve, TRANSCRIBER_CLOSE_MS + 200));
     expect(log.events).toContain("closed failed");
   });
 
-  it("a voz que não abre no meio da ligação também toca a fala de falha", async () => {
+  it("failure to open a live synthesis session also plays the prepared prompt", async () => {
     brain = await startFakeBrain();
     brain.reply([text("Oi!"), usage(10, 1)]);
     const base = createSimulatedSynthesizer();
@@ -742,7 +744,7 @@ describe("motor pipeline: a falha (3.4) nunca deixa a sessão muda", () => {
     expect(log.audioBytes()).toBe(toneFor([...PIPELINE_FAILURE_SPEECH["pt-BR"]].length).length);
   });
 
-  it("o cérebro que falha uma vez pede para repetir e a conversa segue; duas vezes seguidas, a fala de falha", async () => {
+  it("one brain failure asks the caller to repeat and continues, while two consecutive failures play the failure prompt", async () => {
     brain = await startFakeBrain();
     const voice = countedVoice();
     brain.reply({ status: 500, body: "{}" }, { status: 503, body: "{}" });
@@ -755,14 +757,14 @@ describe("motor pipeline: a falha (3.4) nunca deixa a sessão muda", () => {
     speak(session, 20);
     await until(() => log.events.includes("closed failed"), "o fim");
     expect(log.events.slice(-3)).toEqual([`agent: ${PIPELINE_FAILURE_SPEECH["pt-BR"]}`, "error brain provider_error fatal", "closed failed"]);
-    // A recusa HTTP não foi cobrada: o zero dela é medido.
+    // The provider did not charge for HTTP rejection, so zero is a measured cost.
     expect(log.pieceUsage.filter((line) => line.piece === "brain")).toEqual([
       { piece: "brain", id: "openai", model: "gpt-5-nano", usage: {}, costMicrocents: 0, estimated: false },
       { piece: "brain", id: "openai", model: "gpt-5-nano", usage: {}, costMicrocents: 0, estimated: false },
     ]);
   });
 
-  it("um sucesso entre duas falhas do cérebro zera a conta: só falhas seguidas encerram", async () => {
+  it("a success resets consecutive brain failures, so only consecutive failures end the call", async () => {
     brain = await startFakeBrain();
     const voice = countedVoice();
     brain.reply({ status: 500, body: "{}" }, [text("Agora sim."), usage(10, 2)], { status: 500, body: "{}" });
@@ -777,7 +779,7 @@ describe("motor pipeline: a falha (3.4) nunca deixa a sessão muda", () => {
     await session.close();
   });
 
-  it("cérebro sem preço conhecido: a linha sai sem custo, nunca zero", async () => {
+  it("a brain without known pricing emits usage without a cost instead of reporting zero", async () => {
     brain = await startFakeBrain();
     const voice = countedVoice();
     brain.reply([text("Oi."), usage(10, 2)]);
@@ -791,10 +793,10 @@ describe("motor pipeline: a falha (3.4) nunca deixa a sessão muda", () => {
     await session.close();
   });
 
-  it("consumo não declarado ({}) num pedido que terminou, com preço conhecido: a linha sai estimada pelos bytes, nunca zero", async () => {
+  it("a completed call that reports {} with known pricing estimates from request and response bytes", async () => {
     brain = await startFakeBrain();
     const voice = countedVoice();
-    // Um cérebro que termina sem declarar consumo, como a Anthropic com escrita em cache.
+    // A brain finishes without reporting usage, as Anthropic can with cache writes.
     const silent: Brain = {
       ...openai,
       chat() {
@@ -821,14 +823,14 @@ describe("motor pipeline: a falha (3.4) nunca deixa a sessão muda", () => {
 });
 
 describe("motor pipeline: a abertura", () => {
-  it("sem as peças, recusa abrir: o pipeline não tem peça padrão", async () => {
+  it("refuses to open without components because pipeline has no default components", async () => {
     const engine = createPipelineEngine();
     await expect(engine.connect(config, "")).rejects.toThrow(/PipelineConnectOptions/);
     expect(engine.id).toBe("pipeline");
     expect(await engine.checkKey("")).toEqual({ result: "not_needed" });
   });
 
-  it("a voz que recusa abrir na abertura é recusa de abertura, e a transcrição já aberta é fechada", async () => {
+  it("voice setup refusal fails opening and closes the transcriber if already open", async () => {
     brain = await startFakeBrain();
     const base = createSimulatedSynthesizer();
     const refusing: SpeechSynthesizer = { ...base, speak: async () => Promise.reject(new SynthesizerOpenError("rejected", "elevenlabs: 401")) };
@@ -841,7 +843,7 @@ describe("motor pipeline: a abertura", () => {
     expect(closed).toEqual(["client"]);
   });
 
-  it("a transcrição que recusa abrir é recusa de abertura, e o custo das falas fixas já sintetizadas vai junto", async () => {
+  it("transcriber setup refusal fails opening and reports the cost of already synthesized fixed prompts", async () => {
     brain = await startFakeBrain();
     const voice = countedVoice();
     const pieces = piecesOf(voice.synthesizer, [], { transcriber: { piece: createSimulatedTranscriber({ refuse: "no_credit" }), apiKey: "" } });
@@ -853,7 +855,7 @@ describe("motor pipeline: a abertura", () => {
     expect(error.message).not.toContain("chave");
   });
 
-  it("a saudação sai pela voz, sem pedir ao cérebro", async () => {
+  it("plays the greeting through the voice without calling the brain", async () => {
     brain = await startFakeBrain();
     const voice = countedVoice();
     const engine = createPipelineEngine({ fetch: brain.fetch, fixedSpeechCache: new FixedSpeechCache() });
@@ -866,19 +868,19 @@ describe("motor pipeline: a abertura", () => {
   });
 });
 
-describe("motor pipeline (fatia 3b-2): o pior caso antes de cada pedido ao cérebro", () => {
+describe("pipeline worst-case cost checks for each brain request (slice 3b-2)", () => {
   const FAREWELL = "Preciso encerrar esta ligação agora.";
-  /** O pior caso do primeiro pedido: a entrada (instruções e a fala, mais as ferramentas, um token por byte) e os 4 096 de saída, a 5 e 40 ¢/M. */
+  /** First-request worst case: instructions, caller text, and tools as input at one token per byte, plus 4,096 output tokens, priced at 5 and 40 cents per million. */
   const firstWorst = (heard: string): number => {
     const input =
       Buffer.byteLength(JSON.stringify([{ role: "system", content: config.instructions }, { role: "user", content: heard }]), "utf8") +
       Buffer.byteLength(JSON.stringify(config.tools), "utf8");
     return input * 5 + PIPELINE_BRAIN_MAX_TOKENS * 40;
   };
-  /** Um teto que quem abre controla: o que sobra, e quem pediu a despedida (que toca por `say`, como o `reachCeiling`). */
+  /** The session opener controls remaining budget and records who requested the goodbye. Play it through `say`, like `reachCeiling`. */
   const ceilingOf = (remaining: () => number | undefined, onReached: (worst: number | undefined) => void) => ({ remainingMicrocents: remaining, reached: onReached });
 
-  it("o pedido leva o teto de saída do motor (`max_completion_tokens` = 4 096 na OpenAI)", async () => {
+  it("sends the engine output cap as `max_completion_tokens` = 4,096 to OpenAI", async () => {
     brain = await startFakeBrain();
     brain.reply([text("Oi."), usage(10, 2)]);
     const { session, log } = await open(piecesOf(countedVoice().synthesizer, [{ afterAudioMs: 20, text: "Oi.", final: true }]));
@@ -888,12 +890,12 @@ describe("motor pipeline (fatia 3b-2): o pior caso antes de cada pedido ao cére
     await session.close();
   });
 
-  it("pior caso acima do que sobra do teto: o pedido não sai, e a despedida toca pronta, sem síntese nova", async () => {
+  it("if worst-case cost exceeds the remaining budget, skips the request and plays the prepared goodbye without new synthesis", async () => {
     brain = await startFakeBrain();
     const voice = countedVoice();
     const worst = firstWorst("Oi.");
     const reached: Array<number | undefined> = [];
-    // A despedida toca pela própria sessão, como o `reachCeiling` da sessão de ligação faz.
+    // Play the goodbye through the session as the call session’s `reachCeiling` does.
     const holder: { session?: VoiceSession } = {};
     const opened = await open(piecesOf(voice.synthesizer, [{ afterAudioMs: 20, text: "Oi.", final: true }]), {
       fixedSpeech: [FAREWELL],
@@ -919,7 +921,7 @@ describe("motor pipeline (fatia 3b-2): o pior caso antes de cada pedido ao cére
     await session.close();
   });
 
-  it("pior caso igual ao que sobra: o pedido sai", async () => {
+  it("sends the request when worst-case cost exactly matches the remaining budget", async () => {
     brain = await startFakeBrain();
     brain.reply([text("Oi."), usage(10, 2)]);
     const worst = firstWorst("Oi.");
@@ -934,7 +936,7 @@ describe("motor pipeline (fatia 3b-2): o pior caso antes de cada pedido ao cére
     await session.close();
   });
 
-  it("a volta da ferramenta também confere: o teto que acabou no meio não deixa o segundo pedido sair", async () => {
+  it("after a tool result, checks the cap again and prevents a second request if the budget ran out mid-turn", async () => {
     brain = await startFakeBrain();
     brain.reply([tool("c1", "agendar", '{"dia":"terça"}'), usage(10, 2)]);
     let remaining = Number.MAX_SAFE_INTEGER;
@@ -952,7 +954,7 @@ describe("motor pipeline (fatia 3b-2): o pior caso antes de cada pedido ao cére
     await session.close();
   });
 
-  it("com teto e sem preço do cérebro, o pior caso não tem conta: o pedido não sai", async () => {
+  it("with a cap and no brain price, cannot estimate the request and does not send it", async () => {
     brain = await startFakeBrain();
     const reached: Array<number | undefined> = [];
     const pieces = piecesOf(countedVoice().synthesizer, [{ afterAudioMs: 20, text: "Oi.", final: true }]);
@@ -964,7 +966,7 @@ describe("motor pipeline (fatia 3b-2): o pior caso antes de cada pedido ao cére
     await session.close();
   });
 
-  it("sem teto (`remainingMicrocents` indefinido), nada é conferido, e o pedido sai", async () => {
+  it("without a cap (`remainingMicrocents` undefined), sends without checking cost", async () => {
     brain = await startFakeBrain();
     brain.reply([text("Oi."), usage(10, 2)]);
     const reached: Array<number | undefined> = [];
@@ -978,23 +980,23 @@ describe("motor pipeline (fatia 3b-2): o pior caso antes de cada pedido ao cére
     await session.close();
   });
 
-  it("o motivo da peça sem preço (`pipeline_piece_unpriced`) fica fora do vocabulário da chave", () => {
+  it("unpriced component reason `pipeline_piece_unpriced` stays out of the key error vocabulary", () => {
     expect(KEY_CHECK_RESULTS).not.toContain("pipeline_piece_unpriced");
     expect(KEY_CHECK_RESULTS).toHaveLength(10);
   });
 });
 
-// ---- 3c-1: a latência por turno e a nota da abertura, pelo relógio de quem abre ----
+// Slice 3c-1: per-turn latency and startup notes measured using the caller-supplied clock.
 
-/** O relógio falso da sessão (convenção 10): só anda quando o teste manda. */
+/** Stub session clock (convention 10) advances only when the test requests it. */
 function manualClock(start = Date.UTC(2026, 10, 24, 12, 0, 0)) {
   let now = start;
   return { clock: { now: () => new Date(now) }, advance: (ms: number) => void (now += ms), at: () => now - start };
 }
 
 /**
- * As peças com atrasos conhecidos: a voz anda `voiceMs` no relógio antes do primeiro áudio de cada
- * fala armada, e a transcrição é manual (o teste emite o trecho, com ou sem `endMs`).
+ * Components use known delays. The voice advances the clock by `voiceMs` before the first audio of each
+ * configured utterance. The test emits transcription segments manually, with or without `endMs`.
  */
 function timedPieces(clock: ReturnType<typeof manualClock>, options: { voiceMs: number }) {
   const armed = { voice: false };
@@ -1025,19 +1027,19 @@ function latencies(session: VoiceSession) {
   return seen;
 }
 
-describe("motor pipeline (fatia 3c-1): a latência por turno, no relógio da sessão", () => {
-  it("os números exatos com atrasos conhecidos: 300 ms até o trecho final, 500 ms do cérebro, 200 ms da voz", async () => {
+describe("pipeline per-turn latency using the session clock (slice 3c-1)", () => {
+  it("measures exact known delays of 300 ms to the final segment, 500 ms for the brain, and 200 ms for the voice", async () => {
     brain = await startFakeBrain();
     const clock = manualClock();
     const pieces = timedPieces(clock, { voiceMs: 200 });
     const thinking = gate();
-    // Dois pedaços de texto, dois pedaços de áudio: só o primeiro fecha o turno.
+    // Two text chunks and two audio chunks. Only the first completes the turn’s timing.
     brain.reply([thinking.hold, text("Bom dia, "), text("pois não."), usage(10, 4)]);
     const { session, log } = await open(piecesOf(pieces.voice.synthesizer, [], { transcriber: { piece: pieces.transcriber, apiKey: "" } }), { clock: clock.clock });
     const seen = latencies(session);
-    // O zero do fluxo é o primeiro áudio mandado à transcrição.
+    // The stream starts at the first audio sent to transcription.
     speak(session, 20);
-    // A fala acabou aos 100 ms do fluxo; o trecho final chega 300 ms depois.
+    // Speech ended 100 ms into the stream. The final segment arrives 300 ms later.
     clock.advance(400);
     pieces.heard({ text: "Oi, bom dia.", final: true, endMs: 100 });
     await until(() => brain?.requests.length === 1, "o pedido ao cérebro");
@@ -1046,7 +1048,7 @@ describe("motor pipeline (fatia 3c-1): a latência por turno, no relógio da ses
     thinking.release();
     await until(() => seen.length === 1, "a latência do turno");
     expect(seen).toEqual([{ endpointMs: 300, brainFirstTextMs: 500, voiceFirstAudioMs: 200, totalMs: 1000, endFromArrival: false, tool: false }]);
-    // Sai uma vez por turno: o resto do áudio da mesma resposta não emite de novo.
+    // Emit once per turn, regardless of later audio chunks in the same response.
     await until(() => log.events.includes("agent: Bom dia, pois não."), "o fim da resposta");
     await until(() => log.audio.length === 2, "os dois pedaços de áudio da resposta");
     for (let turn = 0; turn < 20; turn++) await new Promise((resolve) => setImmediate(resolve));
@@ -1054,7 +1056,7 @@ describe("motor pipeline (fatia 3c-1): a latência por turno, no relógio da ses
     await session.close();
   });
 
-  it("sem `endMs`, o fim da fala é a chegada do trecho: endpointMs 0 e endFromArrival; com `endMs`, nunca a marca", async () => {
+  it("without `endMs`, uses segment arrival as speech end with endpointMs 0 and endFromArrival, while `endMs` avoids the marker", async () => {
     brain = await startFakeBrain();
     const clock = manualClock();
     const pieces = timedPieces(clock, { voiceMs: 200 });
@@ -1071,12 +1073,13 @@ describe("motor pipeline (fatia 3c-1): a latência por turno, no relógio da ses
     pieces.armVoice();
     pieces.heard({ text: "Quero marcar.", final: true, endMs: 1300 });
     await until(() => seen.length === 2, "a latência do turno 2");
-    // O fluxo começou no zero; o relógio está em 1 600 ms (400 + 200 da voz + 1 000): 1 300 ms do fluxo é 300 ms antes da chegada.
+    // The stream began at zero. At 1,600 ms on the clock (400 + 200 for voice + 1,000), stream time 1,300 ms
+    // is 300 ms before arrival.
     expect(seen[1]).toEqual({ endpointMs: 300, brainFirstTextMs: 0, voiceFirstAudioMs: 200, totalMs: 500, endFromArrival: false, tool: false });
     await session.close();
   });
 
-  it("o `endMs` que cairia depois da chegada (relógio do serviço adiantado) não dá número negativo: vale a chegada", async () => {
+  it("if `endMs` falls after arrival due to provider clock skew, uses arrival to avoid negative latency", async () => {
     brain = await startFakeBrain();
     const clock = manualClock();
     const pieces = timedPieces(clock, { voiceMs: 0 });
@@ -1091,7 +1094,7 @@ describe("motor pipeline (fatia 3c-1): a latência por turno, no relógio da ses
     await session.close();
   });
 
-  it("o turno com ferramenta sai uma vez, com o tempo até o primeiro áudio da resposta, e `tool: true`", async () => {
+  it("a tool turn emits once with `tool: true` and time to the first response audio", async () => {
     brain = await startFakeBrain();
     const clock = manualClock();
     const pieces = timedPieces(clock, { voiceMs: 200 });
@@ -1103,7 +1106,7 @@ describe("motor pipeline (fatia 3c-1): a latência por turno, no relógio da ses
     clock.advance(400);
     pieces.heard({ text: "Quero marcar para terça.", final: true, endMs: 100 });
     await until(() => log.toolCalls.length === 1, "a ferramenta");
-    // A ferramenta leva 1 000 ms; o segundo pedido, 500 até o primeiro texto; a voz, 200.
+    // The tool takes 1,000 ms, the second brain request takes 500 ms to first text, and voice takes 200 ms.
     clock.advance(1000);
     session.sendToolResult("c1", { ok: true });
     await until(() => brain?.requests.length === 2, "o pedido depois da ferramenta");
@@ -1117,7 +1120,7 @@ describe("motor pipeline (fatia 3c-1): a latência por turno, no relógio da ses
     await session.close();
   });
 
-  it("o turno que não toca a resposta não emite: o cérebro que falhou (o pedido de repetir não é resposta), o teto, a resposta vazia e a ligação que acabou", async () => {
+  it("emits no latency if no reply audio played because of brain failure, a cap, empty output, or call closure", async () => {
     brain = await startFakeBrain();
     const clock = manualClock();
     const pieces = timedPieces(clock, { voiceMs: 200 });
@@ -1130,10 +1133,10 @@ describe("motor pipeline (fatia 3c-1): a latência por turno, no relógio da ses
     pieces.heard({ text: "Oi.", final: true, endMs: 100 });
     await until(() => log.events.includes(`agent: ${PIPELINE_BRAIN_RETRY_SPEECH["pt-BR"]}`), "o pedido de repetir");
     await until(() => log.audioBytes() === toneFor([...PIPELINE_BRAIN_RETRY_SPEECH["pt-BR"]].length).length, "o áudio do pedido de repetir");
-    // A resposta vazia: o pedido termina sem texto, e nada toca.
+    // The empty reply finishes without text or playback.
     pieces.heard({ text: "Oi?", final: true, endMs: 200 });
     await until(() => log.pieceUsage.filter((line) => line.piece === "brain").length === 2, "a resposta vazia");
-    // A ligação que acaba com o cérebro no meio.
+    // The call ends while the brain is still producing a response.
     pieces.heard({ text: "Alô?", final: true, endMs: 300 });
     await until(() => brain?.requests.length === 3, "o terceiro pedido");
     await session.close();
@@ -1142,7 +1145,7 @@ describe("motor pipeline (fatia 3c-1): a latência por turno, no relógio da ses
     expect(seen).toEqual([]);
   });
 
-  it("o teto que barra o pedido: nenhum número, e a despedida pronta não é resposta", async () => {
+  it("if the cap blocks the request, emits no latency and excludes the prepared goodbye as a reply", async () => {
     brain = await startFakeBrain();
     const clock = manualClock();
     const pieces = timedPieces(clock, { voiceMs: 200 });
@@ -1163,7 +1166,7 @@ describe("motor pipeline (fatia 3c-1): a latência por turno, no relógio da ses
     await opened.session.close();
   });
 
-  it("sem relógio, o motor não mede: nenhum evento de latência e nenhuma nota da abertura", async () => {
+  it("without a session clock, records neither latency events nor startup notes", async () => {
     brain = await startFakeBrain();
     brain.reply([text("Oi."), usage(10, 2)]);
     const { session, log } = await open(piecesOf(countedVoice().synthesizer, [{ afterAudioMs: 20, text: "Oi.", final: true }]));
@@ -1177,8 +1180,8 @@ describe("motor pipeline (fatia 3c-1): a latência por turno, no relógio da ses
   });
 });
 
-describe("motor pipeline (fatia 3c-1): a nota da abertura", () => {
-  it("sem cache, a síntese prova a chave da voz (sem conferência à parte); com cache, a conferência roda, e o tempo dela aparece", async () => {
+describe("pipeline startup timing note (slice 3c-1)", () => {
+  it("without a cache hit, synthesis verifies the voice key implicitly, while a hit runs and times a separate check", async () => {
     brain = await startFakeBrain();
     const clock = manualClock();
     const armed = { voice: false };
@@ -1199,7 +1202,7 @@ describe("motor pipeline (fatia 3c-1): a nota da abertura", () => {
         return base.checkKey(apiKey, options);
       },
     });
-    // A transcrição abre quando o teste solta, depois de o relógio andar.
+    // Open transcription when the test releases it after advancing the clock.
     let release = (): void => undefined;
     const ear = createSimulatedTranscriber({ script: [] });
     const transcriber = { ...ear, connect: async (...args: Parameters<typeof ear.connect>) => (await new Promise<void>((resolve) => (release = resolve)), ear.connect(...args)) };
@@ -1207,7 +1210,7 @@ describe("motor pipeline (fatia 3c-1): a nota da abertura", () => {
     const engine = createPipelineEngine({ fetch: brain.fetch, fixedSpeechCache: cache });
     const connect = async (transcriberAfterMs: number) => {
       const connecting = engine.connect(config, "", { pieces: piecesOf(voice.synthesizer, [], { transcriber: { piece: transcriber, apiKey: "" } }), organizationId: ORG, fixedSpeech: ["Tchau."], clock: clock.clock });
-      // As falas prontas acabam primeiro; a transcrição abre `transcriberAfterMs` depois do começo.
+      // Prepared prompts finish first. Transcription opens `transcriberAfterMs` after startup begins.
       for (let turn = 0; turn < 30; turn++) await new Promise((resolve) => setImmediate(resolve));
       clock.advance(transcriberAfterMs - clock.at());
       release();
@@ -1228,15 +1231,15 @@ describe("motor pipeline (fatia 3c-1): a nota da abertura", () => {
   });
 });
 
-// ---- 3c-2: a marca `tool` pela origem do texto, e a fala de transferência pronta ----
+// Slice 3c-2: `tool` flag based on text origin and the prepared transfer prompt.
 
-describe("motor pipeline (fatia 3c-2): a marca `tool` sai da origem do texto que deu o primeiro áudio", () => {
-  it("nas duas ordens, com o relógio falso: a fala antes da ferramenta é `tool: false` mesmo com o áudio depois da rodada; a ferramenta antes da fala é `tool: true`, com a ferramenta no total", async () => {
+describe("pipeline `tool` latency flag tracks the source of the text that produced first audio (slice 3c-2)", () => {
+  it("with the stub clock, text before a tool stays `tool: false` even if audio arrives later, while tool-first audio has `tool: true` and includes tool time", async () => {
     brain = await startFakeBrain();
     const clock = manualClock();
 
-    // 1. O cérebro fala e depois pede a ferramenta. O áudio dessa fala fica preso até a ferramenta ter
-    // sido pedida (a rodada acabou): a ordem que, antes, virava `tool: true`.
+    // Case 1: the brain speaks and then asks for a tool. Delay that speech’s audio until after the tool
+    // request ends the round. This order previously yielded `tool: true` by mistake.
     const held: Array<() => void> = [];
     const gateVoice = { closed: false };
     const voice = countedVoice(createSimulatedSynthesizer((task) => (gateVoice.closed ? held.push(task) : setImmediate(task))));
@@ -1255,13 +1258,13 @@ describe("motor pipeline (fatia 3c-2): a marca `tool` sai da origem do texto que
     thinking.release();
     await until(() => first.log.toolCalls.length === 1, "a ferramenta pedida");
     expect(seenFirst).toEqual([]);
-    // O áudio da fala de antes da ferramenta chega 200 ms depois do primeiro texto, e já com a rodada acabada.
+    // Audio for speech before the tool arrives 200 ms after first text, after the tool round finishes.
     clock.advance(200);
     gateVoice.closed = false;
     for (const task of held.splice(0)) setImmediate(task);
     await until(() => seenFirst.length === 1, "a latência do turno com a fala antes da ferramenta");
     expect(seenFirst).toEqual([{ endpointMs: 300, brainFirstTextMs: 500, voiceFirstAudioMs: 200, totalMs: 1000, endFromArrival: false, tool: false }]);
-    // A resposta depois da ferramenta é o mesmo turno: não emite de novo.
+    // A post-tool reply belongs to the same turn and does not emit another metric.
     clock.advance(1000);
     first.session.sendToolResult("c1", { ok: true });
     await until(() => first.log.events.includes("agent: Marquei para terça."), "a resposta depois da ferramenta");
@@ -1269,7 +1272,8 @@ describe("motor pipeline (fatia 3c-2): a marca `tool` sai da origem do texto que
     expect(seenFirst).toHaveLength(1);
     await first.session.close();
 
-    // 2. A ferramenta antes de qualquer fala: o primeiro áudio vem do pedido que reabriu o cérebro.
+    // Case 2: the tool precedes any speech. First audio comes from the brain request made after the tool
+    // result.
     const pieces = timedPieces(clock, { voiceMs: 200 });
     const answering = gate();
     brain.reply([tool("c2", "agendar", '{"dia":"quarta"}'), usage(40, 5)], [answering.hold, text("Marquei para quarta."), usage(60, 7)]);
@@ -1286,14 +1290,14 @@ describe("motor pipeline (fatia 3c-2): a marca `tool` sai da origem do texto que
     pieces.armVoice();
     answering.release();
     await until(() => seenSecond.length === 1, "a latência do turno com a ferramenta antes da fala");
-    // O total vai do fim da fala ao primeiro áudio: 300 + 1 000 da ferramenta + 500 + 200.
+    // Total latency from speech end to first audio is 300 + 1,000 for the tool + 500 + 200.
     expect(seenSecond).toEqual([{ endpointMs: 300, brainFirstTextMs: 500, voiceFirstAudioMs: 200, totalMs: 2000, endFromArrival: false, tool: true }]);
     await second.session.close();
   });
 });
 
-describe("motor pipeline (fatia 3c-2): a fala de transferência pronta", () => {
-  it("com `transferOnFailure`, a fala de transferência fica pronta no lugar da de falha e toca na queda; sem, nada muda e ela nunca é sintetizada", async () => {
+describe("pipeline prepared transfer prompt (slice 3c-2)", () => {
+  it("with `transferOnFailure`, prepares and plays the transfer prompt on failure instead of the failure prompt, and otherwise never synthesizes it", async () => {
     brain = await startFakeBrain();
     const run = async (transferOnFailure: boolean | undefined) => {
       const voice = countedVoice();
@@ -1303,7 +1307,7 @@ describe("motor pipeline (fatia 3c-2): a fala de transferência pronta", () => {
       const opensAtOpen = voice.opens();
       speak(session, 20);
       await until(() => log.events.includes("closed failed"), "o fim");
-      // A queda não pede nada à voz: a fala já estava pronta.
+      // Failure uses the prepared prompt without asking the voice for more audio.
       expect(voice.opens()).toBe(opensAtOpen);
       const charged = log.pieceUsage.filter((line) => line.piece === "synthesizer").reduce((sum, line) => sum + (line.characters ?? 0), 0);
       return { events: log.events, audioBytes: log.audioBytes(), pushedAtOpen, opensAtOpen, charged };
@@ -1312,7 +1316,7 @@ describe("motor pipeline (fatia 3c-2): a fala de transferência pronta", () => {
     expect(transfers.events).toEqual(["error transcriber unreachable segue", `agent: ${PIPELINE_TRANSFER_SPEECH["pt-BR"]}`, "error transcriber unreachable fatal", "closed failed"]);
     expect(transfers.audioBytes).toBe(toneFor([...PIPELINE_TRANSFER_SPEECH["pt-BR"]].length).length);
     expect(transfers.pushedAtOpen).toEqual([`push 1 ${JSON.stringify(PIPELINE_TRANSFER_SPEECH["pt-BR"])} flush`]);
-    // O custo dela entra no consumo da voz, como o das outras falas prontas.
+    // Include transfer prompt cost in voice usage like other prepared prompts.
     expect(transfers.charged).toBe([...PIPELINE_TRANSFER_SPEECH["pt-BR"]].length);
     for (const without of [await run(false), await run(undefined)]) {
       expect(without.events).toEqual(["error transcriber unreachable segue", `agent: ${PIPELINE_FAILURE_SPEECH["pt-BR"]}`, "error transcriber unreachable fatal", "closed failed"]);
@@ -1322,7 +1326,7 @@ describe("motor pipeline (fatia 3c-2): a fala de transferência pronta", () => {
     }
   });
 
-  it("o cache da fala de transferência é por organização: a segunda ligação da mesma organização não paga, a de outra paga", async () => {
+  it("caches the transfer prompt by organization, so only another organization pays again", async () => {
     brain = await startFakeBrain();
     const voice = countedVoice();
     const engine = createPipelineEngine({ fetch: brain.fetch, fixedSpeechCache: new FixedSpeechCache() });
@@ -1340,19 +1344,20 @@ describe("motor pipeline (fatia 3c-2): a fala de transferência pronta", () => {
     expect(voice.opens()).toBe(1);
     expect(await connect("org-b")).toBe(paid);
     expect(voice.opens()).toBe(2);
-    // A fala de falha da mesma organização não vem do cache da de transferência: são textos diferentes.
+    // The same organization’s failure prompt cannot reuse its transfer prompt cache because the texts
+    // differ.
     const plain = await engine.connect(config, "", { pieces: piecesOf(voice.synthesizer, []), organizationId: "org-a" });
     await plain.close();
     expect(voice.opens()).toBe(3);
   });
 });
 
-describe("motor pipeline (fatia 4, ponta 2 da 3c-2): a abertura que ninguém usou também é cobrada", () => {
-  it("a sessão fechada antes do primeiro ciclo emite o custo das falas prontas antes do `closed`, uma vez; a que segue na linha o emite no primeiro ciclo, uma vez", async () => {
+describe("pipeline bills setup even if the session is unused (slice 4, item 2 of slice 3c-2)", () => {
+  it("a session closed before its first cycle emits prepared prompt cost once before `closed`; an active session emits it once on the first cycle", async () => {
     brain = await startFakeBrain();
     const engine = createPipelineEngine({ fetch: brain.fetch, fixedSpeechCache: new FixedSpeechCache() });
     const paid = [...PIPELINE_FAILURE_SPEECH["pt-BR"]].length;
-    // Fechada no mesmo ciclo da abertura (o fim da ligação durante ou logo depois dela): o custo sai no `close`.
+    // Close in the startup cycle, as when a call ends during or just after setup. Bill usage on `close`.
     const unused = await engine.connect(config, "", { pieces: piecesOf(countedVoice().synthesizer, []), organizationId: "org-a" });
     const seen: string[] = [];
     unused.on("pieceUsage", (line) => seen.push(`${line.piece} ${line.characters ?? 0}`));
@@ -1361,7 +1366,7 @@ describe("motor pipeline (fatia 4, ponta 2 da 3c-2): a abertura que ninguém uso
     await new Promise((resolve) => setImmediate(resolve));
     expect(seen.filter((entry) => entry.startsWith("synthesizer"))).toEqual([`synthesizer ${paid}`]);
     expect(seen.at(-1)).toBe("closed");
-    // Usada: sai no primeiro ciclo, e o `close` depois não cobra de novo.
+    // An active call bills startup on the first cycle. Later `close` does not bill twice.
     const used = await engine.connect(config, "", { pieces: piecesOf(countedVoice().synthesizer, []), organizationId: "org-b" });
     const log = record(used);
     await new Promise((resolve) => setImmediate(resolve));
@@ -1369,7 +1374,7 @@ describe("motor pipeline (fatia 4, ponta 2 da 3c-2): a abertura que ninguém uso
     expect(log.pieceUsage.filter((line) => line.piece === "synthesizer").map((line) => line.characters)).toEqual([paid]);
   });
 
-  it("a peça que cai antes do primeiro ciclo: o custo das falas prontas sai na falha, antes do `closed`, uma vez (lacuna da DESA-433)", async () => {
+  it("a component dropping before the first cycle emits prepared prompt cost once before `closed` (DESA-433)", async () => {
     brain = await startFakeBrain();
     const engine = createPipelineEngine({ fetch: brain.fetch, fixedSpeechCache: new FixedSpeechCache() });
     const paid = [...PIPELINE_FAILURE_SPEECH["pt-BR"]].length;
@@ -1379,7 +1384,7 @@ describe("motor pipeline (fatia 4, ponta 2 da 3c-2): a abertura que ninguém uso
     const seen: string[] = [];
     session.on("pieceUsage", (line) => seen.push(`${line.piece} ${line.characters ?? 0}`));
     session.on("closed", (reason) => seen.push(`closed ${reason}`));
-    // A transcrição cai no mesmo ciclo da abertura: o primeiro ciclo (que cobraria a abertura) nunca roda.
+    // Transcription fails in the startup cycle, before the first cycle can report setup usage.
     emitOn(heard, "closed", "failed");
     await new Promise((resolve) => setImmediate(resolve));
     await session.close();
@@ -1388,12 +1393,12 @@ describe("motor pipeline (fatia 4, ponta 2 da 3c-2): a abertura que ninguém uso
   });
 });
 
-// ---- fatia 4: a interrupção ----
+// Slice 4: interruption.
 
 /**
- * A voz simulada com o agendador nas mãos do teste: aberta, o áudio sai pelo `setImmediate`; presa
- * (`hold`), cada pedaço de áudio (com o `spoken` dele) e o `done` esperam `step`. `holdOpening` segura a
- * abertura da próxima fala até `releaseOpening`.
+ * The test drives the simulated voice scheduler. When released, audio emits via `setImmediate`. With `hold`,
+ * each audio chunk and its `spoken` text, plus `done`, await `step`. `holdOpening` keeps the next utterance
+ * pending until `releaseOpening`.
  */
 function gatedVoice() {
   const tasks: Array<() => void> = [];
@@ -1417,7 +1422,7 @@ function gatedVoice() {
     synthesizer,
     hold: () => void (flowing = false),
     step: () => tasks.shift()?.(),
-    /** Roda o pedaço `index` da fila, fora da ordem (o áudio de uma fala de trás antes do `done` da da frente). */
+    /** Run chunk `index` out of order to deliver audio from a later utterance before the earlier `done`. */
     stepAt: (index: number) => tasks.splice(index, 1)[0]?.(),
     pending: () => tasks.length,
     holdOpening: () => void (openingHeld = new Promise<void>((resolve) => (releaseOpening = resolve))),
@@ -1425,7 +1430,7 @@ function gatedVoice() {
   };
 }
 
-/** Os eventos da sessão com a interrupção junto, e o consumo da voz somado em caracteres. */
+/** Capture session events with interruption and total voice usage measured in characters. */
 function recordWithInterruption(session: VoiceSession) {
   const log = record(session);
   session.on("interrupted", () => log.events.push("interrupted"));
@@ -1438,12 +1443,12 @@ async function openRecorded(pieces: PipelinePieces, extra: Partial<PipelineConne
   const engine = createPipelineEngine({ fetch: brain.fetch, fixedSpeechCache: new FixedSpeechCache() });
   const session = await engine.connect(sessionConfig, "", { pieces, organizationId: ORG, ...extra });
   const log = recordWithInterruption(session);
-  // O custo da abertura sai no primeiro ciclo: a conta da voz abaixo começa depois dele.
+  // Startup cost emits on the first cycle. Count only later voice charges below.
   await new Promise((resolve) => setImmediate(resolve));
   return { session, log, openingCharacters: log.voiceCharacters() };
 }
 
-/** As mensagens do pedido `n` ao cérebro, só papel e texto (e as ferramentas do assistente). */
+/** Messages in brain request `n`: role, text, and assistant tool calls. */
 const messagesOf = (n: number) =>
   (brain?.requests[n]?.messages ?? []).map((message) => ({
     role: message.role,
@@ -1454,8 +1459,8 @@ const messagesOf = (n: number) =>
 const FIRST = "Claro, posso ajudar. ";
 const SECOND = "Qual é o seu nome completo?";
 
-describe("motor pipeline (fatia 4): a interrupção", () => {
-  it("o aceite: quem ligou fala por cima, a voz e o cérebro param, a fala fica cortada no que saiu (transcrição e histórico), e o próximo pedido segue do que a pessoa disse", async () => {
+describe("pipeline interruption (slice 4)", () => {
+  it("caller barge-in stops voice and brain, keeps only played speech in transcript and history, and starts the next request from new caller speech", async () => {
     brain = await startFakeBrain();
     const voice = gatedVoice();
     const script: SimulatedTranscriptScript = [
@@ -1463,22 +1468,24 @@ describe("motor pipeline (fatia 4): a interrupção", () => {
       { afterAudioMs: 200, text: "Espera" },
       { afterAudioMs: 300, text: "Espera, quero remarcar.", final: true },
     ];
-    // O cérebro manda a primeira frase e segura o resto: o pedido está aberto quando quem ligou interrompe.
+    // The brain sends the first sentence and holds the rest, so its request stays open when the caller
+    // interrupts.
     const rest = gate();
     brain.reply([text(FIRST), rest.hold, text(SECOND), usage(30, 12)], [text("Claro, para quando?"), usage(40, 5)]);
     const { session, log, openingCharacters } = await openRecorded(piecesOf(voice.synthesizer, script));
     voice.hold();
     speak(session, 100);
-    // A primeira frase foi à voz (enviada e cobrada) e só o áudio dela saiu.
+    // The first sentence was sent to synthesis and billed, and only its audio played.
     await until(() => voice.pending() === 1, "a primeira frase gerar");
     voice.step();
     expect(log.audioBytes()).toBe(toneFor([...FIRST].length).length);
     speak(session, 100);
     await until(() => log.events.includes("interrupted"), "a interrupção");
-    // A fala do agente vai à transcrição cortada no que saiu, antes da fala nova de quem ligou.
+    // Write only the played portion of agent speech to the transcript before the new caller utterance.
     expect(log.events).toEqual(["activity", "turn ended (transcript)", "user: Oi.", "activity", "interrupted", "agent: Claro, posso ajudar."]);
     expect(voice.log.filter((line) => line.startsWith("cancel"))).toEqual(["cancel 2"]);
-    // O resto do cérebro chega depois da interrupção: não vai à voz, não é cobrado da voz, não vira fala.
+    // The rest of the brain response arrives after interruption. It reaches no voice session, incurs no
+    // voice charge, and never plays.
     rest.release();
     const audioAtInterruption = log.audioBytes();
     while (voice.pending() > 0) voice.step();
@@ -1486,20 +1493,20 @@ describe("motor pipeline (fatia 4): a interrupção", () => {
     await until(() => brain?.requests.length === 2, "o próximo pedido");
     expect(log.audioBytes()).toBe(audioAtInterruption);
     expect(voice.log.some((line) => line.includes(SECOND))).toBe(false);
-    // O próximo pedido leva a fala cortada, e não a inteira, e depois o que quem ligou disse.
+    // The next request contains the truncated agent reply followed by the new caller utterance.
     expect(messagesOf(1).slice(-3)).toEqual([
       { role: "user", content: "Oi." },
       { role: "assistant", content: "Claro, posso ajudar." },
       { role: "user", content: "Espera, quero remarcar." },
     ]);
-    // A voz cobrou o que foi enviado a ela (a primeira frase), e o cérebro cancelado emitiu o consumo dele.
+    // The voice billed only the first sentence that it received. The canceled brain also emitted its usage.
     expect(log.voiceCharacters() - openingCharacters).toBe([...FIRST].length);
     await until(() => log.pieceUsage.filter((line) => line.piece === "brain").length >= 1, "o consumo do pedido cancelado");
     expect(log.pieceUsage.find((line) => line.piece === "brain")?.estimated).toBe(true);
     await session.close();
   });
 
-  it("o texto que esperava a voz abrir não foi enviado: não é cobrado, e a fala que abre tarde é cancelada sem receber nada", async () => {
+  it("text queued before the voice opens is unbilled and unsent, and late-opened speech cancels without receiving text", async () => {
     brain = await startFakeBrain();
     const voice = gatedVoice();
     brain.reply([text(FIRST), text(SECOND), usage(30, 12)]);
@@ -1512,7 +1519,7 @@ describe("motor pipeline (fatia 4): a interrupção", () => {
     speak(session, 100);
     await until(() => log.events.includes("user: Oi."), "o turno");
     await until(() => brain?.requests.length === 1, "o pedido");
-    // A resposta inteira chegou, e a voz ainda não abriu.
+    // The complete brain reply arrived while the voice session was still opening.
     await new Promise((resolve) => setTimeout(resolve, 50));
     speak(session, 100);
     await until(() => log.events.includes("interrupted"), "a interrupção");
@@ -1520,7 +1527,7 @@ describe("motor pipeline (fatia 4): a interrupção", () => {
     await until(() => voice.log.includes("cancel 2"), "a fala que abriu tarde ser cancelada");
     expect(voice.log.filter((line) => line.startsWith("push 2"))).toEqual([]);
     expect(log.voiceCharacters()).toBe(openingCharacters);
-    // Nada saiu: nenhuma fala do agente na transcrição, e nenhuma mensagem do assistente (nem vazia) no histórico.
+    // No audio played, so there is no agent transcript or assistant history message, even empty.
     expect(log.events.filter((event) => event.startsWith("agent:"))).toEqual([]);
     brain.reply([text("Pois não."), usage(20, 2)]);
     speak(session, 100);
@@ -1532,7 +1539,7 @@ describe("motor pipeline (fatia 4): a interrupção", () => {
     await session.close();
   });
 
-  it("com `listeningEnvironment: \"noisy\"`, o trecho sem palavra não interrompe; o trecho com texto interrompe", async () => {
+  it("with `listeningEnvironment: \"noisy\"`, nonverbal audio does not interrupt but a nonempty transcript does", async () => {
     brain = await startFakeBrain();
     const voice = gatedVoice();
     brain.reply([text(FIRST), text(SECOND), usage(30, 12)]);
@@ -1550,7 +1557,7 @@ describe("motor pipeline (fatia 4): a interrupção", () => {
     speak(session, 100);
     await until(() => voice.pending() >= 1, "a resposta gerar");
     voice.step();
-    // O ruído (trecho sem palavra) não corta o agente.
+    // A noise segment without words does not interrupt the agent.
     speak(session, 200);
     for (let turn = 0; turn < 20; turn++) await new Promise((resolve) => setImmediate(resolve));
     expect(log.events).not.toContain("interrupted");
@@ -1561,7 +1568,7 @@ describe("motor pipeline (fatia 4): a interrupção", () => {
     await session.close();
   });
 
-  it("durante a ferramenta: a fala de antes dela é cortada, o resultado entra no histórico, e o próximo pedido é o da fala nova, com a fala cortada", async () => {
+  it("during a tool call, truncates earlier speech, keeps the tool result in history, and starts the next request from new caller speech with truncated history", async () => {
     brain = await startFakeBrain();
     const voice = gatedVoice();
     brain.reply([text("Vou verificar a agenda. "), tool("c1", "agendar", JSON.stringify({ dia: "terça" })), usage(30, 12)], [text("Quarta às dez está livre."), usage(50, 6)]);
@@ -1575,12 +1582,12 @@ describe("motor pipeline (fatia 4): a interrupção", () => {
     voice.hold();
     speak(session, 100);
     await until(() => log.toolCalls.length === 1, "a ferramenta");
-    // Nada da fala de antes da ferramenta saiu ainda: quem ligou interrompe e depois termina de falar.
+    // The caller interrupts and finishes speaking before any of the pre-tool speech plays.
     speak(session, 200);
     await until(() => log.events.includes("user: Não, espera, é quarta."), "a fala nova");
     expect(log.events).toContain("interrupted");
     expect(log.events.filter((event) => event.startsWith("agent:"))).toEqual([]);
-    // Com a ferramenta em curso, a fala nova espera o resultado; o resultado não reabre o cérebro sozinho.
+    // New caller speech waits for the in-flight tool. The tool result alone does not reopen the brain.
     expect(brain.requests).toHaveLength(1);
     session.sendToolResult("c1", { ok: true });
     await until(() => brain?.requests.length === 2, "o pedido com a fala nova");
@@ -1593,7 +1600,7 @@ describe("motor pipeline (fatia 4): a interrupção", () => {
     await session.close();
   });
 
-  it("a fala pronta e o `say` não se interrompem: a despedida pronta na fila atrás da resposta cortada sai inteira, sem fala nova", async () => {
+  it("prepared prompts and `say` do not interrupt, so a queued prepared goodbye still plays fully after truncating the reply, with no new synthesis", async () => {
     brain = await startFakeBrain();
     const voice = gatedVoice();
     const farewell = "Preciso encerrar agora. Obrigado.";
@@ -1609,23 +1616,24 @@ describe("motor pipeline (fatia 4): a interrupção", () => {
     voice.hold();
     speak(session, 100);
     await until(() => voice.pending() >= 1, "a resposta gerar");
-    // A despedida pronta entra na fila atrás da resposta que ainda fala.
+    // Queue the prepared goodbye behind the ongoing response.
     session.say(farewell);
     const opens = voice.opens();
     speak(session, 100);
     await until(() => log.events.includes("interrupted"), "a interrupção");
-    // A resposta foi cortada (nada dela saiu), e a despedida saiu inteira, pronta, sem abrir a voz.
+    // No response audio plays after interruption. The prepared goodbye plays fully without opening
+    // synthesis.
     expect(log.audioBytes()).toBe(toneFor([...farewell].length).length);
     expect(voice.opens()).toBe(opens);
     expect(log.events.filter((event) => event.startsWith("agent:"))).toEqual([`agent: ${farewell}`]);
-    // Com só a fala pronta tocando, quem ligou não interrompe nada.
+    // The caller cannot interrupt when only the prepared prompt is playing.
     speak(session, 100);
     await until(() => log.events.filter((event) => event === "activity").length === 3, "a fala por cima da despedida");
     expect(log.events.filter((event) => event === "interrupted")).toHaveLength(1);
     await session.close();
   });
 
-  it("a resposta que sai inteira vai à transcrição inteira quando acaba de sair, e o histórico fica como o cérebro a disse", async () => {
+  it("a fully played reply enters the transcript when playback finishes, with history matching the brain output", async () => {
     brain = await startFakeBrain();
     const voice = gatedVoice();
     brain.reply([text(FIRST), text(SECOND), usage(30, 12)], [text("Anotado."), usage(40, 2)]);
@@ -1638,7 +1646,7 @@ describe("motor pipeline (fatia 4): a interrupção", () => {
     voice.hold();
     speak(session, 100);
     await until(() => voice.pending() >= 2, "a resposta gerar");
-    // Gerada, mas ainda não saiu inteira: nada na transcrição.
+    // The reply was synthesized but has not played fully, so the transcript remains empty.
     expect(log.events.filter((event) => event.startsWith("agent:"))).toEqual([]);
     while (voice.pending() > 0) voice.step();
     await until(() => log.events.includes(`agent: ${FIRST}${SECOND}`), "a fala inteira na transcrição");
@@ -1652,7 +1660,7 @@ describe("motor pipeline (fatia 4): a interrupção", () => {
     await session.close();
   });
 
-  it("o áudio da resposta que espera atrás de um `say` não foi ouvido: no fim, nada dela vai à transcrição", async () => {
+  it("reply audio queued behind `say` never played and is omitted from the final transcript", async () => {
     brain = await startFakeBrain();
     const voice = gatedVoice();
     brain.reply([text(FIRST), usage(30, 6)]);
@@ -1662,17 +1670,18 @@ describe("motor pipeline (fatia 4): a interrupção", () => {
     await until(() => voice.pending() === 2, "o say gerar");
     speak(session, 100);
     await until(() => voice.pending() >= 3, "a resposta gerar");
-    // O áudio da resposta (e o `spoken` dele) chega com o `say` ainda na frente: ele espera, e não saiu.
+    // Reply audio and its `spoken` text arrive while `say` still precedes them in the queue, so no reply
+    // audio has played yet.
     voice.stepAt(2);
     expect(log.audioBytes()).toBe(0);
     await session.close();
     expect(log.events.filter((event) => event.startsWith("agent:"))).toEqual(["agent: Um momento, por favor."]);
   });
 
-  it("a fala cortada que avisa erro depois do `cancel` não derruba a ligação", async () => {
+  it("a truncated utterance reporting an error after `cancel` does not drop the call", async () => {
     brain = await startFakeBrain();
     const gated = gatedVoice();
-    // A voz que, ao ser cancelada, ainda avisa um erro (o provedor que fecha o socket da fala cortada).
+    // The canceled synthesis emits a late error when the provider closes its socket.
     const synthesizer: SpeechSynthesizer = {
       ...gated.synthesizer,
       async speak(...args) {
@@ -1706,7 +1715,7 @@ describe("motor pipeline (fatia 4): a interrupção", () => {
     await session.close();
   });
 
-  it("o fim no meio da resposta: a fala vai à transcrição cortada no que saiu antes do `closed`, e nada sai depois dele", async () => {
+  it("on close during playback, records only the part played before `closed` and emits nothing later", async () => {
     brain = await startFakeBrain();
     const voice = gatedVoice();
     brain.reply([text(FIRST), text(SECOND), usage(30, 12)]);
@@ -1724,8 +1733,8 @@ describe("motor pipeline (fatia 4): a interrupção", () => {
   });
 });
 
-describe("motor pipeline (fatia 6): a concordância (\"aham\", \"sim\") não corta o agente", () => {
-  /** Abre com a voz segura, faz a primeira frase da resposta sair, e devolve com a resposta ainda saindo. */
+describe("pipeline acknowledgment (slice 6): \"aham\" and \"sim\" do not interrupt the agent", () => {
+  /** Open the session with the voice held, release the first reply sentence, and return with the reply still playing. */
   async function speaking(script: SimulatedTranscriptScript, sessionConfig: VoiceSessionConfig = config) {
     brain = await startFakeBrain();
     const voice = gatedVoice();
@@ -1742,7 +1751,7 @@ describe("motor pipeline (fatia 6): a concordância (\"aham\", \"sim\") não cor
     for (let turn = 0; turn < 30; turn++) await new Promise((resolve) => setImmediate(resolve));
   };
 
-  it("o aceite: \"aham\" com a resposta saindo não corta, entra na transcrição e no próximo pedido, e não abre pedido sozinho", async () => {
+  it("\"aham\" during a reply does not interrupt, appears in transcript and later context, and opens no request by itself", async () => {
     const { session, log, voice, rest } = await speaking([
       { afterAudioMs: 100, text: "Oi.", final: true },
       { afterAudioMs: 200, text: "Aham" },
@@ -1754,7 +1763,7 @@ describe("motor pipeline (fatia 6): a concordância (\"aham\", \"sim\") não cor
     await settle();
     expect(log.events).not.toContain("interrupted");
     expect(voice.log.some((line) => line.startsWith("cancel"))).toBe(false);
-    // A resposta sai inteira, e a concordância não abriu pedido.
+    // The whole reply plays and the acknowledgment starts no request.
     rest.release();
     while (voice.pending() > 0 || !log.events.some((event) => event.startsWith("agent:"))) {
       voice.step();
@@ -1764,7 +1773,7 @@ describe("motor pipeline (fatia 6): a concordância (\"aham\", \"sim\") não cor
     expect(brain?.requests.length).toBe(1);
     expect(log.events.filter((event) => event.startsWith("turn ended"))).toEqual(["turn ended (transcript)"]);
     expect(log.events).toContain(`agent: ${(FIRST + SECOND).trim()}`);
-    // O próximo pedido, o da fala nova, leva a concordância no lugar onde ela foi dita.
+    // The next request for new caller speech includes the acknowledgment in its original position.
     brain?.reply([text("Claro, para quando?"), usage(40, 5)]);
     speak(session, 100);
     await until(() => brain?.requests.length === 2, "o próximo pedido");
@@ -1777,9 +1786,9 @@ describe("motor pipeline (fatia 6): a concordância (\"aham\", \"sim\") não cor
     await session.close();
   });
 
-  it("o trecho começado antes da resposta e fechado com ela saindo (o `final` igual ao parcial) também é concordância", async () => {
-    // O parcial chega com o cérebro ainda calado; o `final`, idêntico, já com a resposta saindo. Sem texto
-    // novo no `final`, só a resposta saindo diz que ele é concordância.
+  it("a segment that starts before the reply and finalizes unchanged during playback counts as acknowledgment", async () => {
+    // The partial arrives while the brain is silent. The identical `final` arrives during agent playback.
+    // With no new text, playback is what identifies it as acknowledgment.
     brain = await startFakeBrain();
     const voice = gatedVoice();
     const first = gate();
@@ -1811,7 +1820,7 @@ describe("motor pipeline (fatia 6): a concordância (\"aham\", \"sim\") não cor
     await session.close();
   });
 
-  it("\"sim, mas\": a parcial que cresce corta na primeira palavra fora da lista", async () => {
+  it("\"sim, mas\": an extending partial interrupts on the first unlisted word", async () => {
     const { session, log, voice } = await speaking([
       { afterAudioMs: 100, text: "Oi.", final: true },
       { afterAudioMs: 200, text: "Sim," },
@@ -1826,7 +1835,7 @@ describe("motor pipeline (fatia 6): a concordância (\"aham\", \"sim\") não cor
     await session.close();
   });
 
-  it("\"não\" corta, como antes", async () => {
+  it("\"não\" still interrupts", async () => {
     const { session, log } = await speaking([
       { afterAudioMs: 100, text: "Oi.", final: true },
       { afterAudioMs: 200, text: "Não" },
@@ -1836,7 +1845,7 @@ describe("motor pipeline (fatia 6): a concordância (\"aham\", \"sim\") não cor
     await session.close();
   });
 
-  it("a lista é a do idioma do agente: \"uh-huh\" não corta em inglês; \"aham\" em inglês corta", async () => {
+  it("uses the agent’s language list: \"uh-huh\" does not interrupt in English but \"aham\" does", async () => {
     const english = { ...config, language: "en-US" };
     const first = await speaking([
       { afterAudioMs: 100, text: "Hi.", final: true },
@@ -1857,7 +1866,7 @@ describe("motor pipeline (fatia 6): a concordância (\"aham\", \"sim\") não cor
     await second.session.close();
   });
 
-  it("fora da resposta, \"sim\" é resposta: vira turno e abre pedido", async () => {
+  it("outside agent playback, \"sim\" starts a caller turn and requests a reply", async () => {
     brain = await startFakeBrain();
     brain.reply([text("Posso confirmar?"), usage(20, 3)], [text("Confirmado."), usage(30, 2)]);
     const { session, log } = await openRecorded(piecesOf(createSimulatedSynthesizer(), [
@@ -1872,7 +1881,7 @@ describe("motor pipeline (fatia 6): a concordância (\"aham\", \"sim\") não cor
     await session.close();
   });
 
-  it("a guarda que fecha a concordância pelo parcial não abre pedido, e o `final` dela não vira turno", async () => {
+  it("when the guard closes an acknowledgment from a partial, neither it nor its final starts a request", async () => {
     const { session, log, voice, rest } = await speaking([
       { afterAudioMs: 100, text: "Oi.", final: true },
       { afterAudioMs: 200, text: "Uhum" },
@@ -1894,7 +1903,7 @@ describe("motor pipeline (fatia 6): a concordância (\"aham\", \"sim\") não cor
     await session.close();
   });
 
-  /** Deixa a resposta em curso sair inteira: a síntese acaba, e ela vai à transcrição. */
+  /** Let synthesis and playback of the active response finish so it enters the transcript. */
   async function finishReply(voice: ReturnType<typeof gatedVoice>, rest: ReturnType<typeof gate>, log: { events: string[] }) {
     rest.release();
     while (voice.pending() > 0 || !log.events.some((event) => event.startsWith("agent:"))) {
@@ -1904,9 +1913,9 @@ describe("motor pipeline (fatia 6): a concordância (\"aham\", \"sim\") não cor
     await settle();
   }
 
-  it("o \"aham\" começado com a resposta saindo e com o `final` depois de ela acabar: não vira turno, nem abre pedido", async () => {
-    // O caso mais comum: a janela da resposta é a síntese, que acaba antes do áudio; o `final` do "aham"
-    // chega com ela já fora. Só a marca do trecho (`agreementSegment`) diz que ele é concordância.
+  it("\"aham\" starting during a reply with a `final` after playback neither starts a turn nor requests a reply", async () => {
+    // The response window follows synthesis, which ends before playback. The `final` for "aham" arrives
+    // after synthesis, so only `agreementSegment` identifies it as acknowledgment.
     const { session, log, voice, rest } = await speaking([
       { afterAudioMs: 100, text: "Oi.", final: true },
       { afterAudioMs: 200, text: "Aham" },
@@ -1925,8 +1934,8 @@ describe("motor pipeline (fatia 6): a concordância (\"aham\", \"sim\") não cor
     await session.close();
   });
 
-  it("depois desse `final`, o \"sim\" dito fora da resposta é resposta: vira turno e abre pedido", async () => {
-    // A marca zera no `final`: sem isso, todo "sim" dali em diante seria engolido como concordância.
+  it("after that `final`, \"sim\" outside agent playback starts a turn and requests a reply", async () => {
+    // Clear the marker on `final` so a later "sim" is not swallowed as acknowledgment.
     const { session, log, voice, rest } = await speaking([
       { afterAudioMs: 100, text: "Oi.", final: true },
       { afterAudioMs: 200, text: "Aham" },
@@ -1952,7 +1961,7 @@ describe("motor pipeline (fatia 6): a concordância (\"aham\", \"sim\") não cor
     await session.close();
   });
 
-  it("a guarda fecha a concordância pelo parcial, e o `final` estende ela: o resto também é concordância, e não abre pedido", async () => {
+  it("the guard closes acknowledgment from a partial and the extended `final` remains acknowledgment without a request", async () => {
     const { session, log, voice, rest } = await speaking([
       { afterAudioMs: 100, text: "Oi.", final: true },
       { afterAudioMs: 200, text: "Uhum" },
@@ -1972,12 +1981,12 @@ describe("motor pipeline (fatia 6): a concordância (\"aham\", \"sim\") não cor
   });
 });
 
-describe("motor pipeline: as três falas do motor no idioma do agente (DESA-517)", () => {
-  // O texto entregue à voz simulada: o `push` de cada fala, que é o que a voz lê.
+describe("pipeline’s three fixed prompts follow the agent language (DESA-517)", () => {
+  // The stub voice receives text through the `push` for each utterance.
   const pushed = (voice: ReturnType<typeof countedVoice>): string[] => voice.log.filter((line) => line.startsWith("push"));
 
   for (const [language, spoken] of [["en-US", "en"], ["es-MX", "es"], ["pt-BR", "pt-BR"], ["fr-FR", "en"]] as const) {
-    it(`${language}: a fala de falha e a de transferência ficam prontas em ${spoken}, e é ela que toca na queda`, async () => {
+    it(`${language}: prepares failure and transfer prompts in ${spoken} and plays the correct prompt on failure`, async () => {
       brain = await startFakeBrain();
       for (const [transferOnFailure, table] of [[false, PIPELINE_FAILURE_SPEECH], [true, PIPELINE_TRANSFER_SPEECH]] as const) {
         const voice = countedVoice();
@@ -1990,7 +1999,7 @@ describe("motor pipeline: as três falas do motor no idioma do agente (DESA-517)
       }
     });
 
-    it(`${language}: o cérebro que falha uma vez pede para repetir em ${spoken}`, async () => {
+    it(`${language}: one brain failure asks the caller to repeat in ${spoken}`, async () => {
       brain = await startFakeBrain();
       const voice = countedVoice();
       brain.reply({ status: 500, body: "{}" });
@@ -2002,7 +2011,7 @@ describe("motor pipeline: as três falas do motor no idioma do agente (DESA-517)
     });
   }
 
-  it("o pt-BR das três é o de sempre, byte a byte", () => {
+  it("keeps all three pt-BR prompts byte for byte", () => {
     expect(PIPELINE_FAILURE_SPEECH["pt-BR"]).toBe("Estou com um problema técnico e não vou conseguir continuar. Se puder, ligue de novo em alguns minutos. Obrigado.");
     expect(PIPELINE_TRANSFER_SPEECH["pt-BR"]).toBe("Estou com um problema técnico e não vou conseguir continuar. Vou transferir você para uma pessoa da equipe. Um instante, por favor.");
     expect(PIPELINE_BRAIN_RETRY_SPEECH["pt-BR"]).toBe("Desculpe, não consegui responder agora. Pode repetir, por favor?");

@@ -10,9 +10,9 @@ export const voiceHealthSchema = z.object({
 export type VoiceHealth = z.infer<typeof voiceHealthSchema>;
 
 /**
- * O que o processo de voz diz das linhas, só com as da organização da transação. O processo de voz
- * confere todas as linhas da instalação (`checkTrunks`) e não sabe de organização: a tela de saúde e
- * a visão geral da instalação filtram por aqui, pelos `id` que a organização enxerga em `trunks`.
+ * Voice process line status, limited to the transaction's organization. Voice checks all installation lines
+ * (`checkTrunks`) without knowing their organizations. The Health and installation overview pages filter
+ * here by the `id` visible to the organization through `trunks`.
  */
 export async function organizationTrunks(q: OrgQuery, voice: VoiceHealth): Promise<VoiceHealth> {
   const own = new Set((await q.many<{ id: string }>("select id from trunks")).map((row) => row.id));
@@ -26,8 +26,8 @@ const refusal = z.object({ code: z.string(), message: z.string() });
 const TIMEOUT_MS = 5000;
 
 /**
- * Fala com o processo de voz pela rede interna. Se ele não responde, o erro é `voice_unavailable`;
- * se ele recusa (política de saída, agente sem motor), o código da recusa segue até a tela.
+ * Call the voice process over the internal network. Return `voice_unavailable` if it is unresponsive. Pass
+ * refusal codes, such as outbound policy or an agent without an engine, through to the panel.
  */
 export async function voiceRequest<T>(deps: ServerDeps, method: "GET" | "POST", path: string, schema: ZodType<T>, body?: object): Promise<T> {
   let response: Response;
@@ -56,10 +56,9 @@ export async function voiceRequest<T>(deps: ServerDeps, method: "GET" | "POST", 
 export const webCallSchema = z.object({ callId: z.string(), token: z.string().min(1) });
 
 /**
- * Onde o navegador conecta o áudio da chamada: sempre este caminho, no MESMO endereço em que a
- * pessoa abriu o painel. A entrada única da instalação (o Caddy do Arcanex Voice) encaminha o caminho
- * ao processo de voz em todo modo de instalação. Não existe segunda porta: uma capacidade que
- * pede outra porta publicada cria um passo a mais em cada túnel, proxy e firewall, e cada um
- * deles falha em silêncio.
+ * The browser connects call audio at this path on the MESMO address used to open the panel. The
+ * installation's only entrance, Arcanex Voice's Caddy, proxies it to the voice process in every installation
+ * mode. Using a second published port would require configuring every tunnel, proxy, and firewall, where
+ * omission can fail silently.
  */
 export const VOICE_SOCKET_PATH = "/voice-ws";

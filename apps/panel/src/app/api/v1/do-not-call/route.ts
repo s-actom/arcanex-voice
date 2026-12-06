@@ -7,8 +7,8 @@ export const GET = handle({}, ({ q }) => q.many(`select e164, reason, created_at
 
 const add = z.object({ numbers: z.array(z.string()).min(1).max(500), reason: z.string().trim().max(200).nullable().optional() });
 
-// Vários de uma vez (colados da planilha). Um inválido reprova o lote inteiro e a resposta diz
-// quais: melhor que gravar metade e deixar a pessoa achando que todos estão protegidos.
+// Accept a batch pasted from a spreadsheet. Reject the entire batch if any entry is invalid, and report
+// which entries failed. A partial write could leave the operator thinking all numbers are protected.
 export const POST = handle({ body: add, configure: true }, async ({ q, body }) => {
   const normalized = body.numbers.map((raw) => ({ raw, e164: toE164(raw) }));
   const invalid = normalized.filter((entry) => entry.e164 === null).map((entry) => entry.raw);

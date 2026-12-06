@@ -1,6 +1,6 @@
 ---
 trigger: always_on
-description: When to use each DeskVoice assistant guide
+description: When to use each Arcanex Voice assistant guide
 ---
 
 The repository ships guides in `.agents/skills/` for recurring tasks. Load the matching skill before acting.

@@ -1,279 +1,253 @@
-# A central de configuração: o menu em grupos e Configurações em cartões
+<a name="a-central-de-configuração-o-menu-em-grupos-e-configurações-em-cartões"></a>
 
-- **Estado:** desenho. As partes 1 e 2 podem começar. As partes 7 e 8 esperam a decisão do dono
-  (seção 6).
-- **Data:** 2026-11-20
-- **Quem pediu:** o dono, em 20/11: "está bem bagunçada, sem organização e sem hierarquia de
-  informações. Reorganizar os menus laterais, a parte de configurações está muito sobrecarregada de
-  abas e funções". Entre três caminhos propostos, ele escolheu o C: "Pode seguir com c".
-- **Base medida:** `origin/main` em `b46e626`. Arquivos, linhas e nomes citados foram conferidos
-  nesse commit, salvo os marcados como **novo**.
-- **Segue:** [`docs/design/direcao-do-painel.md`](../design/direcao-do-painel.md). Nenhuma cor,
-  fonte ou token novo. Os componentes são os de `ui/kit.tsx` (`Panel`, `Badge`, `Notice`,
-  `PageHeader`).
+# Settings hub and grouped sidebar navigation
 
-## 1. Problema
+- **Status:** Design. Parts 1 and 2 can start. Parts 7 and 8 require the owner decisions in section 6.
+- **Date:** November 20, 2026
+- **Request:** The original owner reported "está bem bagunçada, sem organização e sem hierarquia de informações. Reorganizar os menus laterais, a parte de configurações está muito sobrecarregada de abas e funções". They chose option C of the three proposals: "Pode seguir com c".
+- **Baseline:** `origin/main` at `b46e626`. The author checked referenced files, lines, and names at that commit unless marked **new**.
+- **Design:** Follow the [panel design](../design/direcao-do-painel.md). Use the existing colors, fonts, and tokens and the `Panel`, `Badge`, `Notice`, and `PageHeader` components in `ui/kit.tsx`.
 
-O painel cresceu por acréscimo, e a configuração não tem hierarquia:
+<a name="1-problema"></a>
 
-- `settings/layout.tsx:28-40` desenha **11 abas do mesmo peso**. No celular, "Sua conta" fica fora
-  da faixa visível.
-- A chave de provedor é pedida em cinco telas: `settings/page.tsx`, `settings/brains`,
-  `settings/voice/card.tsx` e `settings/speech-filter`, além dos tokens de `whatsapp` e
-  `integrations`.
-- `settings/page.tsx` (471 linhas) mistura a chave do motor, que é coisa do primeiro dia, com
-  Desfecho, Análise e Transcrição, que são opcionais e têm custo.
-- O WhatsApp aparece em quatro lugares, e a gravação em três: o aviso em Ligações, a gravação em
-  Privacidade e a transcrição em IA.
-- `privacy-panel.tsx` (556 linhas) junta 8 painéis.
-- O menu lateral (`ui/shell.tsx:33-43`) tem 9 itens soltos, sem grupo.
-- A atualização mora em dois lugares, e quem decide qual é o `installationExplicit` (`ui/me.tsx:25-28`,
-  `settings/system/page.tsx`).
+## 1. Problem
 
-Quem configura não sabe por onde começar, nem o que já está pronto.
+Settings grew without a clear hierarchy:
 
-## 2. A forma
+- `settings/layout.tsx:28-40` shows 11 tabs with equal weight. **Your account** can be off-screen on mobile.
+- Provider credentials appear across settings screens including `settings/page.tsx`, `settings/brains`, `settings/voice/card.tsx`, and `settings/speech-filter`. `whatsapp` and `integrations` also collect tokens.
+- The 471-line `settings/page.tsx` mixes first-use voice engine keys with optional, billable outcome classification, analysis, and transcription.
+- WhatsApp appears in four places. Recording-related settings appear in three: notice under Calls, audio recording in Privacy, and transcription in AI.
+- `privacy-panel.tsx` has 556 lines and eight panels.
+- The sidebar at `ui/shell.tsx:33-43` has nine ungrouped items.
+- Updates are in two places, selected by `installationExplicit` in `ui/me.tsx:25-28` and `settings/system/page.tsx`.
 
-**O menu lateral ganha títulos de grupo.** Nenhuma rota muda.
+Operators cannot see where to start or what is already configured.
 
-| Grupo | Itens |
+<a name="2-a-forma"></a>
+
+## 2. Layout
+
+Add group titles to the sidebar and keep current routes:
+
+| Group | Items |
 |---|---|
-| Atendimento | Chamadas, Aprovações, Pendências |
-| Montar | Agentes, Linha telefônica, Ligações de saída |
-| Acompanhar | Custos |
-| Organização | Equipe, Configurações |
-| (bloco da conta, no fim) | Minha conta, tema, idioma, "Administrar a instalação" |
+| Calls and requests | Calls, Approvals, Follow-ups |
+| Set up | Agents, Phone line, Outbound calls |
+| Monitor | Costs |
+| Organization | Team, Settings |
+| Account block at the bottom | My account, theme, language, and Administer the installation |
 
-**`/settings` vira uma central de cartões.** Cada cartão diz o estado da área e abre a tela que já
-existe. Ordem:
+Use cards as the entry point at `/settings`. Each card opens an existing settings screen and
+shows its status. Use this order:
 
-1. **Primeiros passos.** Some quando tudo estiver pronto.
-2. **Inteligência artificial:** Motores de voz, Cérebros, Voz, Filtro de fala.
-3. **Durante e depois da ligação:** Analistas; Desfecho, análise e transcrição.
-4. **Canais:** WhatsApp, Webhooks.
-5. **Regras das ligações.**
-6. **Privacidade e dados.**
+1. **First steps.** Hide it when setup is complete.
+2. **Artificial intelligence:** Voice engines, Brains, Voice, Speech filter.
+3. **During and after the call:** Analysts, and Call outcome, analysis, and transcription.
+4. **Channels:** WhatsApp, Webhooks.
+5. **Call rules.**
+6. **Privacy and data.**
 
-As subtelas perdem a barra de abas e ganham "← Configurações". O técnico e o raro ficam num
-`<details>` nativo, "Avançado", fechado por padrão.
+Replace tabs within settings pages with **← Settings**. Keep rare and technical controls inside
+a native `<details>` disclosure labelled **Advanced**, collapsed by default.
 
-**Respostas padrão** (o dono não respondeu; valem estas):
+The original design recorded these defaults pending an owner response:
 
-- O operador continua vendo os grupos "Montar" e "Organização" como hoje. Só "Equipe" continua
-  escondido para ele.
-- A aba "Voz" continua, dentro de "Avançado", com o aviso que já existe.
-- A ligação pelo WhatsApp fica onde está até a parte 7.
+- Operators still see the setup and organization groups. They continue to have no Team item.
+- The Voice section remains under **Advanced**, with its existing warning.
+- WhatsApp calls stay where they are until part 7.
 
-**A rota de IA é `/settings/ai`**, e não `/settings/ia` como no pedido. As outras dez rotas de
-Configurações têm nome em inglês (`brains`, `speech-filter`, `privacy`), e a chave da seção no
-dicionário já é `ai`.
+Use `/settings/ai` as the route, rather than the requested `/settings/ia`. The other ten route
+names are English, such as `brains`, `speech-filter`, and `privacy`. The dictionary key is `ai`.
 
-## 3. As partes
+<a name="3-as-partes"></a>
 
-Cada parte é um PR que se revisa numa sentada e pode entrar sozinho. **Nenhuma rota antiga
-quebra:** um favorito em qualquer `/settings/*` continua chegando a uma tela que funciona.
+## 3. Implementation parts
 
-### Parte 1: títulos de grupo no menu lateral (pequena)
+Each part can merge as its own reviewable PR. Every existing bookmark under `/settings/*` must
+still reach a working page.
 
-- **Contrato:** `NAV` em `ui/shell.tsx` vira uma lista de grupos, e cada grupo tem uma chave e os
-  seus itens. Os títulos ficam em `i18n/*/common.ts` (**novo**: `navGroups.attend`, `build`,
-  `follow`, `organization`), nos três idiomas. A ordem dos itens é a da tabela da seção 2. O filtro
-  de "Equipe" para o operador continua igual, e um grupo sem itens visíveis não mostra o título. No
-  celular, o título vira um separador discreto: uma linha `border-line` ou o texto `text-muted` em
-  tamanho menor. Nenhum token novo.
-- **Aceite:** quem abre o painel vê os 9 itens nos 4 grupos, na ordem da tabela, nos três idiomas.
-  O operador vê "Organização" só com "Configurações". Os mesmos `href` de hoje. O e2e que clica no
-  menu continua passando.
-- **Fracasso mesmo funcionando:** o título de grupo aparece como link ou recebe foco de teclado. Ou
-  o menu do celular fica mais alto que a tela num aparelho de 640 px.
-- **Fora:** o bloco da conta (parte 4).
+<a name="parte-1-títulos-de-grupo-no-menu-lateral-pequena"></a>
 
-### Parte 2: o conteúdo de `/settings` vai para `/settings/ai` (pequena)
+### Part 1: Group headings in the sidebar (small)
 
-- **Contrato:** o arquivo atual `settings/page.tsx` muda de lugar para `settings/ai/page.tsx`
-  (**novo**), sem mudar o conteúdo além dos caminhos de importação. `settings/page.tsx` passa a
-  chamar `redirect("/settings/ai")`. A primeira entrada de `SECTIONS` em `settings/layout.tsx`
-  aponta para `/settings/ai`. Os links que mandam cadastrar a chave passam a apontar para
-  `/settings/ai`:
-  - `calls/page.tsx:71`;
-  - `calls/talk/page.tsx:127` e `:209`;
+- **Contract.** Change `NAV` in `ui/shell.tsx` to groups, each with a key and items. Add
+  `navGroups.attend`, `build`, `follow`, and `organization` to `i18n/*/common.ts` in all three
+  locales. Follow the order in section 2. Keep the existing Team restriction for operators.
+  Omit titles when a group has no visible items. On mobile, use a small `text-muted` heading or
+  a `border-line` divider. Use existing tokens.
+- **Acceptance.** The nine items appear in four groups in the documented order in every locale.
+  Operators see Settings under Organization without Team. Existing `href` values and sidebar
+  navigation e2e tests still work.
+- **Failure conditions.** A group title becomes a link or focus target, or the mobile menu is
+  taller than a 640 px screen.
+- **Deferred.** Account block, part 4.
+
+<a name="parte-2-o-conteúdo-de-settings-vai-para-settingsai-pequena"></a>
+
+### Part 2: Move the previous `/settings` page to `/settings/ai` (small)
+
+- **Contract.** Move `settings/page.tsx` to the new `settings/ai/page.tsx`, changing only imports.
+  Replace `settings/page.tsx` with `redirect("/settings/ai")`. Point the first `SECTIONS` entry
+  in `settings/layout.tsx` to `/settings/ai`. Change the links that send operators to key setup:
+  - `calls/page.tsx:71`.
+  - `calls/talk/page.tsx:127` and `:209`.
   - `agents/[id]/page.tsx:353`.
 
-  Antes de abrir o PR, um `git grep '"/settings"'` em `apps/panel/src` não pode achar link de
-  chave.
-- **Aceite:**
-  - `/settings` abre a tela de IA de hoje, com a mesma aba marcada;
-  - os quatro links caem em `/settings/ai`;
-  - `settings.spec.ts` passa;
-  - `config-de-seguranca.test.ts` continua achando `/settings`.
-- **Fracasso mesmo funcionando:** o redirecionamento passa por uma tela intermediária visível, ou
-  perde o `?` e o `#` de quem chegou com eles.
-- **Fora:** a central (parte 3).
+  Run `git grep '"/settings"'` in `apps/panel/src` before opening the PR. No key-setup link should remain.
+- **Acceptance.** `/settings` opens the same AI settings with its tab selected, the four key
+  links point to `/settings/ai`, `settings.spec.ts` passes, and `config-de-seguranca.test.ts`
+  still finds `/settings`.
+- **Failure conditions.** A visible intermediate screen or loss of the incoming query or fragment.
+- **Deferred.** Cards, part 3.
 
-### Parte 3: a central em `/settings` (média)
+<a name="parte-3-a-central-em-settings-média"></a>
 
-- **Contrato:** `settings/page.tsx` deixa de redirecionar e desenha os cartões da seção 2, cada um
-  com:
-  - o título;
-  - uma frase do que a área faz;
-  - um `Badge` de estado (pronto, falta algo, desligado), lido das rotas `GET` que as telas já
-    chamam.
+### Part 3: Cards at `/settings` (medium)
 
-  **Nenhuma rota de API nova.** Uma área sem leitura barata de estado fica sem `Badge`, e não ganha
-  rota nesta parte.
+- **Contract.** Replace the redirect in `settings/page.tsx` with the cards in section 2. Give
+  each card a title, one sentence about its purpose, and, where inexpensive to obtain, a state
+  `Badge` based on a `GET` request the destination already uses. Valid statuses are ready,
+  incomplete, and disabled. A card without an inexpensive status read has no badge. Add no API
+  route.
 
-  "Primeiros passos" reaproveita a lista de `calls/page.tsx:68-72`, que passa para um módulo
-  comum (**novo**, por exemplo `ui/first-steps.ts`) usado pelas duas telas. O cartão some quando
-  os três passos estão feitos. Os textos novos vão em `i18n/*/settings.ts`. Nesta parte, a barra
-  de abas continua nas subtelas. Na própria central, a barra não mostra aba marcada.
-- **Aceite:**
-  - numa organização nova, a central mostra "Primeiros passos" com os três passos pendentes;
-  - com agente, linha e chave, o cartão some;
-  - cada cartão abre a tela que já existe;
-  - o operador vê a central só para ler;
-  - um e2e novo em `settings.spec.ts` cobre o cartão que some.
-- **Fracasso mesmo funcionando:** o `Badge` diz "pronto" para uma área que não funciona. Exemplo:
-  WhatsApp "pronto" com a sessão desconectada. Ou a central dispara mais de uma leitura por área.
-  Na dúvida, sem `Badge`.
-- **Fora:** tirar a barra de abas (parte 4) e separar os opcionais (parte 5).
+  Move first steps from `calls/page.tsx:68-72` into a shared module, for example the new
+  `ui/first-steps.ts`, used by both pages. Hide the card when all three steps are complete.
+  Add copy to `i18n/*/settings.ts`. Keep tabs in the subpages for this part. The hub itself
+  has no selected tab.
+- **Acceptance.** A new organization sees all three pending steps. With an agent, line, and
+  key, the card disappears. Each card opens the existing screen. Operators see the hub read-only.
+  Add a `settings.spec.ts` e2e test for the disappearing card.
+- **Failure conditions.** A badge says ready when a service is unavailable, such as disconnected
+  WhatsApp, or the hub makes more than one status request per area. Omit a badge if its state is
+  untrustworthy.
+- **Deferred.** Removing tabs and separating paid options, parts 4 and 5.
 
-### Parte 4: "← Configurações" no lugar da barra de 11 abas (média)
+<a name="parte-4--configurações-no-lugar-da-barra-de-11-abas-média"></a>
 
-- **Contrato:** `settings/layout.tsx` deixa de desenhar `SECTIONS`. Fora de `/settings`, ele
-  desenha um link "← Configurações" acima do `PageHeader` da subtela. O `ReadOnlyNotice` e o
-  `LimitsNotice` continuam como estão. "Sua conta" entra no bloco da conta de `ui/shell.tsx` como
-  "Minha conta", e `/settings/account` continua sendo a rota. A barra de `installation/nav.tsx`
-  não muda.
-- **Aceite:**
-  - nenhuma subtela mostra a barra;
-  - toda subtela de `/settings/*` tem o link de volta, e só elas;
-  - "Minha conta" está no bloco da conta, nos três idiomas, inclusive no celular;
-  - os e2e tocados passam.
-- **Fracasso mesmo funcionando:** uma tela de configuração fica sem caminho de chegada pela
-  central, ou seja, órfã. Conferir as 11 entradas de `SECTIONS`, uma a uma, contra os cartões da
-  parte 3.
-- **Fora:** juntar as barras de `settings` e `installation` num componente só. Depois desta
-  parte, a de `settings` deixa de existir.
+### Part 4: Replace the 11 tabs with a back link (medium)
 
-### Parte 5: separar o primeiro dia do opcional na tela de IA (média)
+- **Contract.** Stop rendering `SECTIONS` in `settings/layout.tsx`. On `/settings/*` pages,
+  render **← Settings** above the `PageHeader`. Keep `ReadOnlyNotice` and `LimitsNotice`.
+  Move **My account** into the account block in `ui/shell.tsx`. Keep `/settings/account` and
+  leave `installation/nav.tsx` intact.
+- **Acceptance.** Settings subpages have no tab bar and all have a back link. Other routes
+  have no such link. My account appears in the account block in all three languages and on
+  mobile. Existing affected e2e tests pass.
+- **Failure condition.** A settings screen has no route from the hub. Check the original 11
+  `SECTIONS` entries against the part 3 cards.
+- **Deferred.** Sharing navigation between settings and installation. The settings tabs are
+  removed in this part.
 
-- **Contrato:** `/settings/ai` fica só com as chaves dos motores (`EngineKey`). Desfecho, Análise e
-  Transcrição vão para uma subtela nova, `/settings/after-call` (**novo**), que o cartão "Durante
-  e depois da ligação" abre junto com Analistas. Os componentes mudam de arquivo e o comportamento
-  fica igual. As chaves de configuração e as rotas de API não mudam.
-- **Aceite:**
-  - quem ligava um opcional em `/settings` o encontra pelo cartão "Durante e depois da ligação",
-    com o mesmo valor salvo;
-  - `/settings/ai` não mostra mais nenhum opcional com custo;
-  - os testes de componente que existem passam sem mudar o que conferem.
-- **Fracasso mesmo funcionando:** um opcional ligado aparece desligado na tela nova, ou seja, lido
-  de outra chave.
-- **Fora:** juntar as chaves de cérebro, voz e filtro numa tela só. As cinco telas de chave
-  continuam cinco: só o ponto de entrada muda.
+<a name="parte-5-separar-o-primeiro-dia-do-opcional-na-tela-de-ia-média"></a>
 
-### Parte 6: "Avançado" fechado por padrão (pequena)
+### Part 5: Separate first-use AI settings from optional work (medium)
 
-- **Contrato:** um `<details>` nativo, com o rótulo "Avançado" em `i18n/*/settings.ts`, envolve
-  quatro itens:
-  - o endpoint de classificação (`ClassifyTarget`, hoje em `settings/page.tsx:47`);
-  - o conector externo do WhatsApp (`whatsapp-panel.tsx`);
-  - "Confiar no número exibido na ligação" (`settings/whatsapp/page.tsx:119-123`);
-  - exportar, esquecer e apagar, em `privacy-panel.tsx`.
+- **Contract.** Keep engine keys (`EngineKey`) at `/settings/ai`. Move outcome, analysis, and
+  transcription to the new `/settings/after-call`, linked from **During and after the call**
+  beside Analysts. Move components without changing behavior, API routes, or keys.
+- **Acceptance.** An operator finds the same stored optional values through the new card.
+  `/settings/ai` has no paid optional switches. Existing component tests verify the same behavior.
+- **Failure condition.** A previously enabled feature appears disabled because the new screen
+  reads a different key.
+- **Deferred.** Combining provider keys for brains, voices, and filters. Keep the five key
+  screens and change only how operators reach them.
 
-  Abre sozinho quando o endereço traz a âncora dele (`#avancado`). O aviso do agente
-  (`dropFollowUpNotTrusted`) e o erro `drop_follow_up_caller_id_not_trusted` mandam para
-  "Confiar no número". Por isso, o link que leva a ele aponta para a âncora.
-- **Aceite:**
-  - os quatro itens estão fechados ao abrir a tela;
-  - o link do aviso do agente abre a tela com "Avançado" aberto;
-  - `forget-caller.spec.ts` e `drop-follow-up-whatsapp.spec.ts` passam, abrindo o `<details>`
-    quando preciso.
-- **Fracasso mesmo funcionando:** quem segue o aviso "ligue Confiar no número" chega e não acha a
-  chave.
-- **Fora:** mudar o comportamento de qualquer um dos quatro.
+<a name="parte-6-avançado-fechado-por-padrão-pequena"></a>
 
-### Parte 7: a ligação pelo WhatsApp e o aviso de gravação (média, espera decisão)
+### Part 6: Collapse Advanced controls by default (small)
 
-A proposta tem duas mudanças:
+- **Contract.** In `i18n/*/settings.ts`, add the Advanced label for a native `<details>` around:
+  - Classification endpoint, `ClassifyTarget` at `settings/page.tsx:47` in the baseline.
+  - External WhatsApp connector in `whatsapp-panel.tsx`.
+  - Trust displayed caller number in `settings/whatsapp/page.tsx:119-123`.
+  - Export, forget, and erasure in `privacy-panel.tsx`.
 
-- o painel da ligação pelo WhatsApp (`whatsapp-calls-panel.tsx`, hoje dentro de
-  `settings/whatsapp/page.tsx:18`) vai para perto da Linha (`/line`);
-- o aviso de gravação, hoje em `settings/calls/page.tsx:134`, e a gravação em `privacy-panel.tsx`
-  ganham um só lugar, que é Privacidade.
+  Open the disclosure when the URL has its `#avancado` anchor. The agent's
+  `dropFollowUpNotTrusted` warning and `drop_follow_up_caller_id_not_trusted` error direct the
+  operator to the trust setting. Update that link to include the anchor.
+- **Acceptance.** Controls are initially collapsed. Following the warning link opens Advanced.
+  `forget-caller.spec.ts` and `drop-follow-up-whatsapp.spec.ts` pass after opening the
+  disclosure when needed.
+- **Failure condition.** An operator following the trust-number warning cannot find the toggle.
+- **Deferred.** Changing the behavior of any control.
 
-As duas mudam o lugar de coisas que quem já usa conhece. Por isso, a parte não se constrói antes
-da decisão (seção 6).
+<a name="parte-7-a-ligação-pelo-whatsapp-e-o-aviso-de-gravação-média-espera-decisão"></a>
 
-**Quando o "mudou para…" sai** (acrescentado em 23/11, depois do merge do #520 em `c9398a3`): o
-aviso nos dois lugares antigos (`movedWhatsAppCalls` em `settings/whatsapp/page.tsx` e
-`movedRecordingNotice` em `settings/calls/page.tsx`) vai **só na 0.46.0** (`b41c3eb`, 23/11), a
-primeira versão cortada com o #520, e sai **antes do corte seguinte à 0.46.0**, seja ele 0.46.1 ou
-0.47.0. O número vem da seção do `CHANGELOG.md` que traz o título do fragmento ("A ligação pelo
-WhatsApp passa para a tela…"). O corpo do #520 dizia "até o corte seguinte à 0.42.0", mas o número
-estava errado: a 0.42.1 e as versões até a 0.45.0 saíram sem ele.
-A cerca `moved-notice-leaves-after-one-version` prende a saída. Quando o `CHANGELOG.md` tiver uma
-versão mais nova que a 0.46.0 e as chaves ainda existirem no painel, ela reprova. Quem a vê
-vermelha é o PR da versão seguinte, então o PR que tira o aviso entra antes dele. O que a cerca não
-pega: o título trocado à mão no `CHANGELOG.md` (o arquivo diz "não edite à mão"), e o aviso que
-volta com outra chave.
-O aviso saiu antes do corte da 0.47.0 (DESA-394): as duas telas, as três chaves nos três idiomas
-(`movedWhatsAppCalls`, `movedRecordingNotice`, `movedLink`) e os testes de tela. A entrada em
-`MOVED_NOTICES` fica: ela reprova a volta dessas chaves.
+### Part 7: Move WhatsApp calling and the recording notice (medium, owner decision)
 
-### Parte 8: a atualização só na área da instalação (pequena, espera decisão)
+Move `whatsapp-calls-panel.tsx` from `settings/whatsapp/page.tsx:18` to the Phone line screen
+at `/line`. Move the recording notice at `settings/calls/page.tsx:134` alongside audio recording
+in `privacy-panel.tsx`. Both changes affect established operator workflows, so wait for the
+owner decision in section 6.
 
-A proposta é que `settings/system/page.tsx` sempre redirecione. Quem administra a instalação vai
-para `/installation/update`, e quem não administra vai para `/settings`. `updatePath` em
-`ui/me.tsx` passa a depender só de `installationAdmin`.
+**Removal of transition notices.** After #520 merged at `c9398a3`, the November 23 update recorded
+that `movedWhatsAppCalls` in `settings/whatsapp/page.tsx` and `movedRecordingNotice` in
+`settings/calls/page.tsx` ship only in 0.46.0 (`b41c3eb`, November 23). Remove them before the next
+release, whether 0.46.1 or 0.47.0. Identify the version from the changelog fragment titled "A ligação pelo WhatsApp passa para a tela…".
+PR #520's body said the next release after 0.42.0, but 0.42.1 through 0.45.0 shipped without the change.
 
-`isInstallationAdmin` (`packages/core/src/accounts.ts:253`) já conta o dono e o administrador da
-organização fundadora enquanto a lista não é explícita. São as mesmas pessoas que hoje podem
-atualizar.
+`moved-notice-leaves-after-one-version` fails if the historical `CHANGELOG.md` lists a release
+newer than 0.46.0 while the old keys remain. The next release PR will fail unless the removal
+lands first. The check cannot catch a manually edited changelog title or a notice reintroduced
+under a different key. DESA-394 removed the notices from both screens, the three keys in all
+languages (`movedWhatsAppCalls`, `movedRecordingNotice`, and `movedLink`), and the interface tests
+before 0.47.0. Keep the `MOVED_NOTICES` entry to prevent those keys returning.
 
-A tela de atualizar é caminho sensível: a parte espera a decisão (seção 6). Ela também espera o
-#496, que mexe em `ui/types.ts`.
+<a name="parte-8-a-atualização-só-na-área-da-instalação-pequena-espera-decisão"></a>
 
-## 4. Distribuição
+### Part 8: Keep updates in the installation area (small, owner decision)
 
-| Trilha | Ordem | Arquivos |
+Make `settings/system/page.tsx` always redirect. Installation administrators go to
+`/installation/update`. Everyone else goes to `/settings`. Base `updatePath` in `ui/me.tsx`
+only on `installationAdmin`.
+
+`isInstallationAdmin` in `packages/core/src/accounts.ts:253` includes founding organization
+owners and administrators before the explicit list exists. They already have update access.
+This path requires the decision in section 6 and waits for #496, which changes `ui/types.ts`.
+
+<a name="4-distribuição"></a>
+
+## 4. Work split
+
+| Track | Order | Files |
 |---|---|---|
-| A (Desenvolvedor) | Parte 1, depois a 4 | `ui/shell.tsx`, `i18n/*/common.ts`; depois `settings/layout.tsx` |
-| B (Desenvolvedor 2) | Parte 2, depois 3, 5 e 6 | `settings/page.tsx`, `settings/ai/`, `calls/`, `agents/[id]/page.tsx:353`, `i18n/*/settings.ts` |
+| A (developer) | Part 1, then part 4 | `ui/shell.tsx`, `i18n/*/common.ts`, then `settings/layout.tsx` |
+| B (second developer) | Parts 2, 3, 5, then 6 | `settings/page.tsx`, `settings/ai/`, `calls/`, `agents/[id]/page.tsx:353`, `i18n/*/settings.ts` |
 
-A parte 4 começa depois que as partes 1 e 3 entram. As partes 7 e 8 entram em quem estiver livre,
-depois da decisão.
+Start part 4 after parts 1 and 3 merge. Assign parts 7 and 8 after the decisions.
 
-**Conflito com o R8 em andamento:**
+**Overlap with R8.** #495 and #496 modify `installation/*`, `ui/types.ts`, and lines 18, 115,
+and 137 of `agents/[id]/page.tsx`. #487 modifies line 360 of that agent page. Part 2 touches
+only line 353 there and has no other overlap. Part 8 is the sole dependency on R8 and waits for #496.
 
-- #495 e #496 mexem em `installation/*`, `ui/types.ts` e `agents/[id]/page.tsx`, nas linhas 18,
-  115 e 137;
-- #487 mexe em `agents/[id]/page.tsx`, na linha 360.
+<a name="5-o-que-fica-de-fora"></a>
 
-A parte 2 muda só a linha 353 desse arquivo, fora dos trechos deles, e o resto não se cruza. A
-parte 8 é a única que encosta no R8: espera o #496.
+## 5. Outside scope
 
-## 5. O que fica de fora
+- New API routes or changes to settings behavior.
+- Combining the five credential screens.
+- Installation-area changes beyond part 8.
+- New colors, fonts, or tokens.
 
-- Rota de API nova.
-- Mudança de comportamento de qualquer configuração.
-- Unir as cinco telas de chave.
-- Mexer na área da instalação, além da parte 8.
-- Cor, fonte ou token novo.
+<a name="6-pedidos-de-decisão-partes-7-e-8"></a>
 
-## 6. Pedidos de decisão (partes 7 e 8)
+## 6. Decisions requested for parts 7 and 8
 
-Vão ao lote do Líder antes de construir, com a recomendação:
+Send the two requests for approval before implementation:
 
-- **Parte 7:** a recomendação é A, mover, com um aviso de uma linha no lugar antigo por uma
-  versão. Padrão se ninguém responder: não mover, porque é reversível.
-- **Parte 8:** a recomendação é A, redirecionar sempre, porque as mesmas pessoas chegam à mesma
-  tela. Padrão: não mudar.
+- **Part 7, recommend A.** Move the settings and retain a one-line transition notice in each
+  former location for one release. Keep them where they are if no one replies.
+- **Part 8, recommend A.** Redirect permanently because eligible operators reach the same
+  update screen. Leave the existing behavior if no one replies.
 
-## Não medido
+<a name="não-medido"></a>
 
-- A página da proposta do designer (o artefato em claude.ai) não foi aberta. Este desenho parte do
-  resumo da tarefa, conferido contra o código.
-- Não medi o custo das leituras de estado da parte 3, nem se cada área tem uma leitura `GET`
-  barata. A regra da parte 3 ("sem leitura barata, sem `Badge`") cobre o caso.
-- Não abri os quatro e2e citados: quais asserções quebram em cada parte fica para quem constrói.
-- Não conferi o menu do celular num aparelho de verdade.
+## Unverified items
+
+- The author did not open the original design artifact on claude.ai. This design comes from
+  the task summary checked against the code.
+- The cost and availability of status `GET` requests for part 3 were unmeasured. Use no badge
+  when the existing status read is expensive or absent.
+- The four referenced e2e tests were not opened to see which assertions each part changes.
+- The mobile sidebar had not been tested on a physical device.

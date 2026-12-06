@@ -3,16 +3,16 @@ import { z } from "zod";
 import { handleInstallation } from "../../handle";
 
 /**
- * O fuso e o idioma com que uma organização nova nasce (seção 3.5 do desenho do R8, fatia 8a), ao lado
- * dos limites padrão (`installation/defaults/limits`). Só quem administra a instalação, e nunca pela
- * sessão de suporte. Valem só para as organizações criadas daqui em diante: a nova recebe uma CÓPIA
- * (o fuso em `outbound_policy.timezone`, o idioma em `organizations.language`), e mudar o padrão não
- * mexe em nenhuma que já existe. `null`: sem padrão, a nova nasce como sempre.
+ * Default time zone and language for a new organization (section 3.5 of the R8 design, slice 8a), alongside
+ * default limits (`installation/defaults/limits`). Installation admins only, outside support sessions. Each
+ * new organization gets a copy, with the time zone in `outbound_policy.timezone` and language in
+ * `organizations.language`, and later changes to the defaults leave it alone. `null` means an organization
+ * is created as usual without defaults.
  */
 export const GET = handleInstallation({ support: false }, async ({ deps }) => readOrganizationDefaults(deps.db));
 
-// O fuso passa pelo mesmo validador do fuso da política de saída; o idioma, pela lista do painel (o
-// mesmo `check` da coluna). Campo ausente fica como está; `null` tira o padrão. Campo desconhecido é recusado.
+// Use the outbound policy's time zone validator and the panel's language list (the same `check` as the
+// column). Omit a field to keep its value or use `null` to clear the default. Reject unknown fields.
 const body = z
   .object({
     timezone: z.string().refine(isKnownTimeZone, "unknown time zone").nullable().optional(),
@@ -21,5 +21,5 @@ const body = z
   .strict()
   .refine((change) => change.timezone !== undefined || change.language !== undefined, "timezone or language is required");
 
-/** Grava o padrão e um `installation_setting_changed` por campo que mudou. */
+/** Save the default and one `installation_setting_changed` per changed field. */
 export const PUT = handleInstallation({ support: false, body }, async ({ body, accountId, deps }) => setOrganizationDefaults(deps.db, body, accountId, deps.clock.now()));

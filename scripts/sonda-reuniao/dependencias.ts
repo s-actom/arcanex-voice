@@ -1,15 +1,15 @@
 /**
- * O Playwright da sonda vem do painel (`apps/panel`, `@playwright/test`), que já o usa nos testes
- * de tela. Assim nenhuma dependência nova entra no `package.json` da raiz e o lockfile não muda,
- * como na bancada de voz (`scripts/bancada-de-voz/dependencias.ts`).
+ * Use the panel’s Playwright dependency (`apps/panel`, `@playwright/test`), which already supports
+ * browser tests. This keeps the root `package.json` and lockfile unchanged, as in
+ * `scripts/bancada-de-voz/dependencias.ts`.
  */
 import { createRequire } from "node:module";
-// Os tipos vêm pelo caminho que o pnpm deixa na raiz: pelo link do painel, o TypeScript não acha o
-// `playwright/test` que o `@playwright/test` reexporta.
+// Import types from pnpm’s root path. TypeScript cannot find the `playwright/test` re-export in
+// `@playwright/test` through the panel’s symlink.
 import type * as Playwright from "../../node_modules/.pnpm/node_modules/@playwright/test";
 
 const doPainel = createRequire(new URL("../../apps/panel/package.json", import.meta.url));
 
-/** Carregado só quando a sonda roda: os testes de unidade não abrem navegador. */
+/** Load Playwright only when the probe runs. Unit tests do not open a browser. */
 export const loadPlaywright = (): typeof Playwright => doPainel("@playwright/test") as typeof Playwright;
 export type Page = Playwright.Page;

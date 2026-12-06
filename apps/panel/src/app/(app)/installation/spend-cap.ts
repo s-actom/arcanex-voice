@@ -1,6 +1,6 @@
-// O teto do mês é digitado em dólares (vírgula ou ponto, até dois decimais) e vai em centavos. Vazio é
-// sem teto. O que não for um valor assim não vai: `Number` daria `NaN`, e o JSON o mandaria como `null`,
-// que tira o teto.
+// Enter the monthly cap in dollars with up to two decimals and a comma or period. Send cents, with an empty
+// value meaning no cap. Skip invalid values because `Number` would produce `NaN` and JSON would send that as
+// `null`, clearing the cap.
 const SPEND_CAP_FIELD = /^\d+(?:[.,]\d{1,2})?$/;
 export const spendCapField = (cents: number | null): string => (cents === null ? "" : (cents / 100).toFixed(2));
 export function spendCapValue(field: string): { ok: true; cents: number | null } | { ok: false } {

@@ -10,17 +10,17 @@ import { limitReachedText } from "./limit-reached";
 import { Notice } from "./kit";
 import { useCanConfigure } from "./me";
 
-// Códigos cuja mensagem da API traz o detalhe que a pessoa precisa (qual campo, quais números).
+// Codes whose API messages carry details the operator needs, such as field names or counts.
 const WITH_DETAIL = new Set(["validation_error", "invalid_numbers", "ivr_menu_in_use", "agent_in_ivr_menu"]);
 
 /**
- * As recusas do Pipeline ao salvar o agente (`requirePipeline`, fatia 6b) dizem qual peça, pelo
- * `detail.piece`: a frase troca `{piece}` pelo nome dela no idioma da tela. Sem peça conhecida, "a peça".
+ * Pipeline refusals when saving an agent (`requirePipeline`, slice 6b) identify the component through
+ * `detail.piece`. Replace `{piece}` with its localized display name. For an unknown component, use "a peça".
  */
 export const withPiece = (text: string, error: ApiFailure, pieces: Record<string, string>): string =>
   text.replace("{piece}", (typeof error.detail?.piece === "string" ? pieces[error.detail.piece] : undefined) ?? pieces.piece ?? "");
 
-/** Traduz uma falha da API para a frase da tela: o que aconteceu e o que fazer. */
+/** Translate a API failure into a panel message describing what happened and what to do. */
 export function useErrorText(): (error: unknown) => string {
   const common = useDict(ptBR, en, es);
   const t = common.errors;
@@ -38,11 +38,11 @@ export interface Action {
   busy: boolean;
   error: string;
   done: boolean;
-  /** Roda a ação; devolve `true` se deu certo. O erro fica em `error`, já na frase da tela. */
+  /** Run the action. Return `true` on success. Store any error in `error` as localized panel text. */
   run(task: () => Promise<unknown>): Promise<boolean>;
 }
 
-/** Estado de um botão que salva: ocupado, erro e "salvo". */
+/** Save-button state: busy, error, and "salvo". */
 export function useAction(): Action {
   const errorText = useErrorText();
   const [state, setState] = useState({ busy: false, error: "", done: false });
@@ -60,7 +60,7 @@ export function useAction(): Action {
   return { ...state, run };
 }
 
-/** O que aconteceu com a última ação: o erro, ou um "Salvo." sóbrio. */
+/** Outcome of the latest action: its error or a restrained "Salvo.". */
 export function ActionStatus({ action }: { action: Action }) {
   const t = useDict(ptBR, en, es);
   if (action.error) return <Notice tone="fail">{action.error}</Notice>;
@@ -71,7 +71,7 @@ export function ActionStatus({ action }: { action: Action }) {
   ) : null;
 }
 
-/** Aviso para o operador nas telas de configuração. */
+/** Operator notice for settings pages. */
 export function ReadOnlyNotice() {
   const t = useDict(ptBR, en, es);
   return useCanConfigure() ? null : <Notice>{t.readOnly}</Notice>;

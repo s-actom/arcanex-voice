@@ -1,23 +1,22 @@
-// As linhas de teste de uma organização, uma por tabela com `organization_id`. Saíram de
-// `isolation.db.test.ts` para o teste da cascata (`organization-cascade.db.test.ts`) montar as
-// mesmas linhas. A regra continua lá: tabela nova sem fábrica reprova o teste de isolamento, e a
-// fábrica dela passa a valer também para a cascata.
+// Use one test row per `organization_id` table. Move factories here from `isolation.db.test.ts` so
+// `organization-cascade.db.test.ts` can build the same rows. A new table without a factory still fails the
+// isolation test and is covered in cascade testing once its factory is added.
 import { randomUUID } from "node:crypto";
 import { createAccount } from "../src/accounts";
 import type { Db, OrgQuery } from "../src/types";
 import { withSystem } from "../src/with-org";
 
 export type Row = Record<string, unknown>;
-/** Monta uma linha válida da tabela para a organização, apontando para linhas já criadas dela. */
+/** Build a valid row for the organization using its existing related rows. */
 export type Factory = (organizationId: string, parents: Record<string, Row>) => Row;
 
 const at = new Date("2026-01-15T12:00:00Z");
 const unique = (prefix: string): string => `${prefix}-${randomUUID()}`;
 
 /**
- * A conta não pertence a organização nenhuma e só o papel de sistema a cria: a fábrica de `users`
- * pega uma destas, feitas antes. Cada vínculo precisa de uma conta própria (`users_one_membership_idx`
- * e o e-mail único).
+ * Only the system role creates accounts because accounts belong to no organization. The `users` factory uses
+ * a pre-created account. Each membership needs a distinct account (`users_one_membership_idx` and the unique
+ * email constraint).
  */
 export async function spareAccounts(app: Db, count: number, file: string): Promise<() => string> {
   const ids: string[] = [];
@@ -34,14 +33,15 @@ export async function spareAccounts(app: Db, count: number, file: string): Promi
 }
 
 /**
- * Uma fábrica por tabela com `organization_id`, em ordem de dependência. Tabela nova sem fábrica
- * reprova `isolation.db.test.ts`: é assim que ela é obrigada a entrar no teste de isolamento.
+ * Provide one factory per table with `organization_id`, in dependency order. A table added without a factory
+ * fails `isolation.db.test.ts`, making isolation coverage mandatory.
  */
 export function organizationFactories(nextAccount: () => string): Record<string, Factory> {
   return {
     users: (organization_id) => ({ organization_id, account_id: nextAccount(), email: `${unique("user")}@example.com`, name: "User", role: "owner" }),
     sessions: (organization_id, p) => ({ organization_id, user_id: p.users?.id, account_id: p.users?.account_id, token_hash: unique("token"), expires_at: at }),
-    // O vínculo de suporte de verdade nasce por `startSupportAccess`; aqui basta um vínculo da organização.
+    // Actual support access starts with `startSupportAccess`. A membership row is sufficient for these
+    // fixtures.
     support_accesses: (organization_id, p) => ({
       organization_id,
       user_id: p.users?.id,
@@ -62,13 +62,13 @@ export function organizationFactories(nextAccount: () => string): Record<string,
       updated_at: at,
     }),
     agents: (organization_id, p) => ({ organization_id, name: "Agent", engine: "simulated", analyst_id: p.analysts?.id }),
-    // Os testes do agente (item 7, fatia 7a): o teste e uma rodada dele.
+    // Agent tests (item 7, slice 7a): add a test and a completed run.
     agent_tests: (organization_id, p) => ({ organization_id, agent_id: p.agents?.id, name: "Teste", turns: JSON.stringify([{ user: "Oi" }]) }),
     agent_test_runs: (organization_id, p) => ({ organization_id, test_id: p.agent_tests?.id, status: "passed", engine: "simulated", config_hash: "x", started_at: at, finished_at: at }),
-    // O menu por teclas (#223). O anúncio vai junto: é o `bytea` que a RLS tem de esconder da outra organização.
+    // Keypad menu (#223), with the announcement `bytea` that RLS hides from another organization.
     ivr_menus: (organization_id) => ({ organization_id, name: "Menu", prompt_audio: Buffer.alloc(16), prompt_audio_ms: 1, created_at: at, updated_at: at }),
-    // O número atende o menu (`mode = 'ivr'`): a chave dele para `ivr_menus` é `on delete restrict`, e a
-    // cascata da exclusão de organização tem de passar por ela (nota da revisora no #480).
+    // The number serves an IVR menu (`mode = 'ivr'`). Its foreign key to `ivr_menus` uses
+    // `on delete restrict`, which organization deletion must still handle (reviewer note on #480).
     phone_numbers: (organization_id, p) => ({
       organization_id,
       trunk_id: p.trunks?.id,
@@ -89,7 +89,8 @@ export function organizationFactories(nextAccount: () => string): Record<string,
     outbound_policy: (organization_id) => ({ organization_id }),
     do_not_call: (organization_id) => ({ organization_id, e164: `+55${Math.floor(1e10 + Math.random() * 9e10)}` }),
     usage_ledger: (organization_id, p) => ({ organization_id, call_id: p.calls?.id, engine: "simulated", at }),
-    // Encerrado de propósito: só cabe um pedido ABERTO na instalação inteira, e aqui há duas organizações.
+    // Close this request deliberately. The installation permits only one open request and the fixture has
+    // two organizations.
     update_requests: (organization_id, p) => ({ organization_id, requested_by: p.users?.id, status: "succeeded", from_version: "0.1.0", target_version: "0.2.0" }),
     update_agent_status: (organization_id) => ({ organization_id, last_seen_at: at, announced_version: "0.1.0" }),
     whatsapp_sessions: (organization_id) => ({ organization_id, session_name: unique("session") }),
@@ -105,7 +106,7 @@ export function organizationFactories(nextAccount: () => string): Record<string,
       created_by: p.users?.id,
       created_at: at,
     }),
-    // Inserida pelo papel de sistema: a organização não escreve aqui (`SYSTEM_WRITTEN_TABLES`).
+    // Insert as system role because the organization cannot write here (`SYSTEM_WRITTEN_TABLES`).
     organization_limits: (organization_id) => ({ organization_id, max_trunks: 2, max_agents: 5 }),
   };
 }

@@ -39,8 +39,8 @@ export interface InboundDeps {
   calls: AsteriskCalls;
   log: Logger;
   /**
-   * Recebe a gravação de onde a ligação veio (`inbound-seen.ts`), que corre por fora da ligação e
-   * nunca lança. O teste a usa para esperar a gravação terminar; em produção ninguém espera.
+   * Receives the asynchronous origin write from `inbound-seen.ts`, which never throws. Tests await
+   * it to inspect the row. Production lets the call proceed.
    */
   background?: (task: Promise<void>) => void;
 }
@@ -51,20 +51,20 @@ const TRUNK_CHANNEL = /^PJSIP\/trunk-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-
 type Refusal = "no_agent" | "agent_disabled" | "inbound_limit_reached";
 
 /**
- * Os motivos em que a chamada não tem quem atenda e o recado pode entrar. O teto de conversas
- * simultâneas fica de fora: lá há agente, e o problema é quantidade de chamadas.
+ * Refusal reasons that leave no answering agent and can use voicemail. The conversation concurrency
+ * cap does not qualify because an agent is available and the issue is call volume.
  */
 const VOICEMAIL_REASONS: ReadonlyArray<VoicemailReason> = ["no_agent", "agent_disabled"];
 const acceptsVoicemail = (refusal: Refusal | null): refusal is VoicemailReason => refusal !== null && (VOICEMAIL_REASONS as readonly string[]).includes(refusal);
 
-// Estourar o teto costuma vir em rajada: um aviso por janela basta. Cada recusa continua no histórico.
+// Limit bursts generate one notice per window. Every refusal is still retained in call history.
 const LIMIT_NOTICE_EVERY_MS = 10 * 60 * 1000;
-// Folga sobre o tempo máximo de chamada antes de considerar presa uma linha "em andamento".
+// Grace period beyond the longest call duration before treating an active row as stuck.
 const STUCK_CALL_SLACK_SECONDS = 120;
 
 /**
- * O aviso do teto de gasto do mês (fatia 7c), igual pela operadora e pelo WhatsApp. O teto e o gasto
- * são em dólar, a moeda do extrato (`usage_ledger`), como na tela de Custos.
+ * Monthly spending cap notice (slice 7c), shared by carrier and WhatsApp paths. The cap and spend
+ * use US dollars like the ledger (`usage_ledger`) and Costs screen.
  */
 export const SPEND_CAP_NOTICE = (dialed: string, capCents: number): string =>
   `A call to ${dialed} was refused because the organization reached its monthly spending limit of US$${(capCents / 100).toFixed(2)}. Monthly spend includes estimates and excludes unmeasured costs. An installation administrator can change the limit. Other refusals for this reason over the next 10 minutes appear only in Calls.`;
@@ -72,14 +72,14 @@ export const SPEND_CAP_NOTICE = (dialed: string, capCents: number): string =>
 const VOICEMAIL_LIMIT_NOTICE = (dialed: string, limit: number): string =>
   `A call to ${dialed} received a busy signal because ${limit} voicemail messages were already being recorded, the concurrent call limit under Settings → Calls. Other refusals for this reason over the next 10 minutes appear only in Calls.`;
 
-// O teto de uma extensão no Asterisk: o destino que não é número vai no aviso cortado aqui.
+// Asterisk extension length limit used to truncate nonnumeric destinations in notices.
 const DIALED_TEXT_MAX = 80;
 
 /**
- * O destino que não se lê como telefone, como texto para o aviso: o que a operadora mandou no lugar
- * do número ("abc", "*123"), entre aspas e cortado no teto do Asterisk. É texto de terceiros: o
- * painel o mostra como texto, nunca como HTML. O "s" (o tronco não mandou destino) e o vazio ficam
- * com a frase de sempre.
+ * Show the nonnumeric destination supplied by the carrier, such as "abc" or "*123", quoted and
+ * truncated to the Asterisk limit. Treat it as third-party text and render as text in the dashboard
+ * without interpreting it as HTML. The missing destination literal "s" and empty value still use
+ * the standard message.
  */
 function dialedTextOf(exten: string): string {
   if (exten === "s" || exten === "") return "a number the trunk did not report";
@@ -94,28 +94,22 @@ const NOTICE: Record<Refusal, (dialed: string, limit: number) => string> = {
 };
 
 /**
- * Confere o teto de ligações recebidas, dentro da transação de quem vai criar a chamada. Vale para
- * as que chegam pela operadora e pelo WhatsApp: as duas contam juntas, no mesmo teto.
- *
- * Conversas e recados contam cada um no seu (decisão 0018, escolha 3A): o recado não gasta IA e não
- * tira a vaga de uma conversa, e os recados ao mesmo tempo têm o mesmo número como limite próprio,
- * para uma rajada para um número sem agente não abrir um canal de áudio e um arquivo por chamada.
+ * Checks inbound concurrency in the call creation transaction. Both carrier and WhatsApp calls
+ * count toward the same cap. Conversations and voicemail use separate caps under decision 0018,
+ * choice 3A. Voicemail uses no AI or conversation slot. Its matching cap prevents a burst to an
+ * agentless number from opening unlimited recordings and audio channels.
  */
 export async function inboundLimitReached(q: OrgQuery, clock: Clock, kind: "conversation" | "voicemail" = "conversation"): Promise<{ reached: boolean; limit: number }> {
-  // Tranca a linha da organização até a transação confirmar: duas ligações que chegam juntas
-  // contam e gravam uma de cada vez, e o teto não é furado por corrida. `no key update` não
-  // segura quem só cria linhas apontando para a organização.
+  // Lock the organization until commit so simultaneous inbound calls count and insert sequentially.
+  // `no key update` lets other inserts reference that organization.
   await q.one("select 1 as locked from organizations where id = $1 for no key update", [q.organizationId]);
   const stored = await q.one<{ value: unknown }>("select value from settings where organization_id = $1 and key = $2", [q.organizationId, INBOUND_LIMIT_SETTING]);
   const limit = inboundLimitOf(stored?.value);
-  // Só as recebidas pela operadora e pelo WhatsApp: a chamada pelo navegador também é `inbound`,
-  // mas nasce sem número de destino e tem o teto dela (`web-calls.ts`).
-  // E só as que ainda podem estar vivas: nenhuma chamada dura mais que o maior tempo máximo dos
-  // agentes da organização. Linha mais velha que isso ficou presa (o processo caiu no meio, ou
-  // o fim do canal não chegou) e não pode segurar vaga, senão cinco linhas presas dariam
-  // ocupado a toda ligação até alguém reiniciar o processo de voz.
-  // O recado não tem agente que o limite: a vida dele vem do próprio recado, o atendimento e o aviso
-  // mais o maior tempo máximo que o operador pode gravar.
+  // Count only carrier and WhatsApp inbound calls. Browser calls are also `inbound` but have no
+  // destination number and use their own cap (`web-calls.ts`). Ignore rows older than the maximum
+  // duration across the organization's agents. They may outlive a crash or missed channel end and
+  // should not block all new calls until restart. Voicemail has its own age limit from answer
+  // setup, prompt playback, and the maximum configurable duration.
   const longest =
     kind === "voicemail"
       ? BEFORE_MESSAGE_MS / 1000 + MAX_VOICEMAIL_SECONDS
@@ -129,8 +123,8 @@ export async function inboundLimitReached(q: OrgQuery, clock: Clock, kind: "conv
 }
 
 /**
- * Já houve aviso de teto atingido nos últimos 10 minutos: estourar o teto costuma vir em rajada. Cada
- * teto conta pelo `end_reason` dele: o aviso de um não cala o do outro.
+ * A notice in the past 10 minutes suppresses duplicates during a burst. Count each limit by its own
+ * `end_reason` so one kind of notice does not suppress another.
  */
 export async function limitNoticedLately(q: OrgQuery, clock: Clock, reason: "inbound_limit_reached" | typeof SPEND_CAP_REACHED = "inbound_limit_reached"): Promise<boolean> {
   const hit = await q.one(
@@ -169,8 +163,8 @@ export async function handleInbound(deps: InboundDeps, channel: AriChannel): Pro
   const { db, ari, clock, log } = deps;
   const trunkId = TRUNK_CHANNEL.exec(channel.name ?? "")?.[1]?.toLowerCase();
   const exten = channel.dialplan?.exten ?? "s";
-  // Tronco de um número só manda o literal "s" no lugar dos dígitos; o que não dá para ler como
-  // telefone é tratado do mesmo jeito, e a rota só sai se o tronco tiver um único número.
+  // A single-number trunk may report "s" instead of a number. For that or another nonnumeric
+  // destination, route only if the trunk has one number.
   const dialed = exten === "s" ? null : toE164(exten);
   const from = channel.caller?.number ? toE164(channel.caller.number) : null;
 
@@ -181,9 +175,9 @@ export async function handleInbound(deps: InboundDeps, channel: AriChannel): Pro
     return;
   }
 
-  // Na linha por registro, de onde a ligação veio (B1, B2): sem `await`, para não atrasar nem
-  // derrubar a ligação. Começa já, antes da recusa desligar o canal, porque a ligação recusada
-  // também conta: o que importa é a central ter aceitado de lá.
+  // Record the source address for registration lines (B1, B2) without `await`, so it never delays
+  // or disrupts the call. Start before hanging up a refused call because the PBX still accepted it
+  // from that address.
   if (route.authMode === "register") {
     const seen = recordInboundSeen(deps, route, channel.id);
     deps.background?.(seen);
@@ -196,15 +190,15 @@ export async function handleInbound(deps: InboundDeps, channel: AriChannel): Pro
     if (await organizationSuspended(q)) return refuseUnavailable(q, clock, route, from, number?.e164 ?? dialed, exten, "organization_suspended");
     const cap = await spendCapReached(q, clock.now());
     if (cap.reached) return refuseUnavailable(q, clock, route, from, number?.e164 ?? dialed, exten, SPEND_CAP_REACHED, cap.capCents);
-    // O menu por teclas atende no lugar do agente: lido aqui, dentro da organização, de uma vez.
+    // The keypad menu answers in place of the agent. Load it here within the organization.
     const menu = number?.mode === "ivr" && number.ivr_menu_id ? await loadIvrMenu(q, number.ivr_menu_id) : null;
     const ivr: IvrJob | null = menu ? { menu } : null;
     const agent = !ivr && route.agentId ? await q.one<{ enabled: boolean }>("select enabled from agents where id = $1", [route.agentId]) : null;
     const to = number?.e164 ?? dialed;
     let refusal: Refusal | null = ivr ? null : !agent ? "no_agent" : !agent.enabled ? "agent_disabled" : null;
     let limit = 0;
-    // A caixa postal só entra onde não há quem atenda, e só com ela e a gravação da organização
-    // ligadas (escolha 5A). Os recados têm o teto próprio: no teto, ocupado, como a conversa.
+    // Voicemail is available only when nobody can answer and the organization enabled both
+    // voicemail and recording (choice 5A). At the separate voicemail cap, return busy.
     let voicemail: VoicemailJob | null = null;
     let voicemailOverLimit = false;
     if (acceptsVoicemail(refusal)) {
@@ -261,7 +255,7 @@ export async function handleInbound(deps: InboundDeps, channel: AriChannel): Pro
 
   if (outcome.refusal && !outcome.voicemail) {
     log("info", "inbound call refused", { callId: outcome.callId, reason: outcome.refusal });
-    // No teto, quem ligou recebe ocupado: é o que aconteceu, e ele sabe que pode tentar de novo.
+    // At the concurrency limit, return a busy tone so the caller can try again.
     await ari.hangup(channel.id, outcome.refusal === "inbound_limit_reached" ? "busy" : undefined);
     return;
   }
@@ -278,12 +272,12 @@ export async function handleInbound(deps: InboundDeps, channel: AriChannel): Pro
     ...(outcome.ivr && { ivr: outcome.ivr }),
   });
   try {
-    // O dialplan abre o AudioSocket com este UUID: é ele que liga a conexão de áudio à chamada.
+    // The dialplan uses this UUID to connect AudioSocket audio to the call.
     await ari.setVariable(channel.id, "AUDIOSOCKET_UUID", outcome.callId);
     await ari.continueDialplan(channel.id, "deskvoice-audio", "s");
   } catch (error) {
     log("error", "could not send the inbound channel to the audio context", { callId: outcome.callId, error: messageOf(error) });
-    // O canal some sem áudio: `channelDestroyed` fecha a chamada como falha.
+    // If the channel disappears before audio connects, `channelDestroyed` marks the call failed.
     await ari.hangup(channel.id);
   }
 }
@@ -291,12 +285,10 @@ export async function handleInbound(deps: InboundDeps, channel: AriChannel): Pro
 type UnavailableReason = "organization_suspended" | typeof SPEND_CAP_REACHED;
 
 /**
- * A recusa com a fala de indisponível: organização suspensa, ou teto de gasto do mês atingido. A
- * chamada nasce `refused`, com o evento, e leva o idioma da fala, o do agente do número (ou o padrão).
- * O agente só é lido pelo idioma: ligado ou não, não atende.
- *
- * Suspensa, sem aviso no painel: quem olharia o painel da organização suspensa é quem a suspensão tirou
- * dele. No teto, um aviso por janela de 10 minutos, com o teto (`capCents`).
+ * For suspension or monthly cap, create the call as `refused`, add the event, and play the
+ * unavailable prompt in the number agent's language or default. The agent is read only for
+ * language. Suspension produces no dashboard notice because the suspended users cannot access it.
+ * At the cap, send one notice per 10-minute window including `capCents`.
  */
 async function refuseUnavailable(
   q: OrgQuery,

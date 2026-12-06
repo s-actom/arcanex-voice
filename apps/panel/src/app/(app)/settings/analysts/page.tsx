@@ -31,7 +31,7 @@ interface Draft {
   objections: AnalystObjection[];
 }
 
-/** Os erros desta tela que têm frase própria; o resto vai pela frase comum. */
+/** Use dedicated dictionary messages for this screen's errors and the shared message for the rest. */
 const OWN_ERRORS = { provider_confirmation_required: "confirmRequired", already_exists: "nameTaken" } as const;
 
 function useAction(t: AnalystsDictionary) {
@@ -52,14 +52,14 @@ function useAction(t: AnalystsDictionary) {
   return { ...state, run, fail: (error: string) => setState({ busy: false, error }) };
 }
 
-/** Quem confirmou o envio ao fornecedor, e quando. */
+/** Who confirmed sending data to the provider and when. */
 function ConfirmedBy({ analyst, t }: { analyst: Analyst; t: AnalystsDictionary }) {
   const locale = useLocale();
   if (!analyst.providerConfirmedAt) return null;
   return <p className="text-sm text-muted">{fill(t.confirmedBy, { who: analyst.providerConfirmedByName ?? t.confirmedByGone, when: formatDateTime(analyst.providerConfirmedAt, locale) })}</p>;
 }
 
-/** Criar ou editar um analista: o nome, o modelo, a temperatura e as objeções com a orientação. */
+/** Create or edit an analyst's name, model, temperature, and objection guidance. */
 function Editor({ editing, models, t, onDone }: { editing: Analyst | null; models: DecisionModelView[]; t: AnalystsDictionary; onDone(saved: boolean): void }) {
   const filterT = useDict(speechFilterPtBR, speechFilterEn, speechFilterEs);
   const offered = offeredModels(models, editing?.decisionModel ?? null);
@@ -85,9 +85,9 @@ function Editor({ editing, models, t, onDone }: { editing: Analyst | null; model
         className="grid max-w-2xl gap-4"
         onSubmit={(event) => {
           event.preventDefault();
-          // Sem a confirmação, não salva: a rota recusaria do mesmo jeito.
+          // Skip saving without confirmation because the route would reject it.
           if (asking && !confirmed) return save.fail(t.confirmRequired);
-          // A chave nasce do rótulo uma vez, ao salvar a objeção nova; a já gravada não muda.
+          // Generate the key from the label when first saving a new objection. Keep existing keys.
           const keys: string[] = [];
           const objections = draft.objections.map((objection) => {
             const key = objection.key || objectionKeyFor(objection.label, [...keys, ...draft.objections.map((each) => each.key).filter(Boolean)]);
@@ -149,7 +149,7 @@ function Editor({ editing, models, t, onDone }: { editing: Analyst | null; model
           {draft.objections.length === 0 ? <p className="text-sm text-muted">{t.objectionsNone}</p> : null}
           <ol className="grid gap-3">
             {draft.objections.map((objection, index) => (
-              // A chave é a identidade da objeção gravada; a nova, ainda sem chave, fica pela posição.
+              // Identify a saved objection by key and an unsaved objection by its position.
               <li key={objection.key || `new-${index}`} className="grid gap-2 rounded-sm border border-line px-4 py-3">
                 <Field label={t.objectionLabel} hint={t.objectionLabelHint}>
                   <TextInput value={objection.label} maxLength={ANALYST_LABEL_MAX} required onChange={(event) => setObjection(index, { label: event.target.value })} />
@@ -196,7 +196,7 @@ function Editor({ editing, models, t, onDone }: { editing: Analyst | null; model
   );
 }
 
-/** Um analista na lista: o resumo, quem confirmou, os agentes que o usam, e apagar nomeando o alvo. */
+/** An analyst row shows its summary, confirmer, and agents using it. Deletion names the target. */
 function AnalystCard({ analyst, models, users, t, onEdit, onDeleted }: { analyst: Analyst; models: DecisionModelView[]; users: Agent[]; t: AnalystsDictionary; onEdit(): void; onDeleted(unlinked: number): void }) {
   const canConfigure = useCanConfigure();
   const remove = useAction(t);
@@ -227,7 +227,7 @@ function AnalystCard({ analyst, models, users, t, onEdit, onDeleted }: { analyst
       {confirming ? (
         <Notice tone="fail">
           <p>{fill(t.deleteConfirm, { name: analyst.name })}</p>
-          {/* O que vai junto: os agentes que ficam sem analista, pelo nome. */}
+          {/* Name the agents that will lose their analyst. */}
           <p>{users.length > 0 ? fill(t.deleteAgents, { agents: names }) : t.deleteNoAgents}</p>
           <p>{t.deleteTimeline}</p>
           <div className="mt-1 flex flex-wrap gap-2">
@@ -259,8 +259,8 @@ export default function AnalystsSettings() {
   const errorText = useErrorText();
   const canConfigure = useCanConfigure();
   const analysts = useApi<Analyst[]>("/analysts");
-  // Os modelos e se cada um tem chave vêm da tela do filtro: a chave é a mesma (desenho R6, seção 3.1),
-  // e é gravada lá. Esta tela só lê se ela existe.
+  // Read available models and whether they have a key from the filter page, which saves the shared key
+  // (design R6, section 3.1). This page reads only whether the key exists.
   const filter = useApi<{ models: DecisionModelView[] }>("/speech-filter");
   const agents = useApi<Agent[]>("/agents");
   const [editing, setEditing] = useState<Analyst | "new" | null>(null);

@@ -5,8 +5,8 @@ import type { Db, OrgQuery } from "./types";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
- * Roda `fn` numa transação presa à organização: as policies de RLS só deixam ver e gravar
- * linhas dela. Confirma se `fn` devolver, desfaz se lançar.
+ * Runs `fn` in an organization-scoped transaction. RLS policies restrict reads and writes to that
+ * organization's rows. Commit if `fn` returns and roll back if it throws.
  */
 export function withOrg<T>(db: Db, organizationId: string, fn: (q: OrgQuery) => Promise<T>): Promise<T> {
   if (!UUID.test(organizationId)) return Promise.reject(new Error(`withOrg: invalid organization id ${JSON.stringify(organizationId)}`));
@@ -14,10 +14,10 @@ export function withOrg<T>(db: Db, organizationId: string, fn: (q: OrgQuery) => 
 }
 
 /**
- * Transação que atravessa organizações, pelo papel de sistema (`db.systemPool`). Só para o que
- * não tem como saber a organização antes de consultar: login por e-mail, fila de tarefas,
- * roteamento da chamada pelo número discado. Nunca passe para dentro dela SQL montado com texto
- * de fora. `q.organizationId` vem vazio; toda gravação precisa informar a organização da linha.
+ * Cross-organization transaction through the system role (`db.systemPool`). Use only when the
+ * organization cannot be known before querying, such as sign-in by email, queue processing, or
+ * routing a call by dialed number. Never pass SQL built from external text. `q.organizationId` is
+ * empty, so every write must specify the row's organization.
  */
 export function withSystem<T>(db: Db, fn: (q: OrgQuery) => Promise<T>): Promise<T> {
   if (!db.systemPool) {
@@ -31,7 +31,8 @@ async function transaction<T>(pool: Pool, organizationId: string, fn: (q: OrgQue
   let broken: Error | undefined;
   try {
     await client.query("begin");
-    // Terceiro argumento `true`: vale só nesta transação, então não vaza para o próximo uso da conexão.
+    // Third argument `true` scopes the setting to the transaction so it cannot leak to the next use
+    // of the connection.
     if (organizationId !== "") await client.query("select set_config('app.organization_id', $1, true)", [organizationId]);
     const result = await fn(orgQuery(client, organizationId));
     await client.query("commit");
@@ -40,7 +41,8 @@ async function transaction<T>(pool: Pool, organizationId: string, fn: (q: OrgQue
     try {
       await client.query("rollback");
     } catch (rollbackError) {
-      // Sem rollback a conexão não pode voltar ao pool com a transação aberta: é descartada.
+      // If rollback fails, discard the connection so the pool never receives it with an open
+      // transaction.
       broken = rollbackError instanceof Error ? rollbackError : new Error(String(rollbackError));
     }
     throw error;
@@ -50,8 +52,8 @@ async function transaction<T>(pool: Pool, organizationId: string, fn: (q: OrgQue
 }
 
 /**
- * As três formas de consultar dentro da transação. Todo parâmetro passa pelo `storableParam` antes
- * do driver: o texto com `U+0000`, que o Postgres recusa, chega sem ele, e a escrita não cai.
+ * Three ways to query inside the transaction. Every parameter goes through `storableParam` before
+ * reaching the driver. This removes `U+0000`, which Postgres rejects, before writing.
  */
 function orgQuery(client: PoolClient, organizationId: string): OrgQuery {
   const query = <T extends QueryResultRow>(sql: string, params?: unknown[]) => client.query<T>(sql, params?.map(storableParam));

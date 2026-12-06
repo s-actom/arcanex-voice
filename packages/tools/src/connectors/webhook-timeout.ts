@@ -1,8 +1,9 @@
-// Sem dependência nenhuma: a tela do painel importa estes números, e o navegador não leva a rede junto.
+// Dependency-free so the panel can import these values in the browser without pulling in networking
+// code.
 
-/** Quanto se espera a resposta de um webhook sem prazo gravado: o de sempre. */
+/** How long to wait for a webhook with no stored timeout. Keeps the existing default. */
 export const WEBHOOK_DEFAULT_TIMEOUT_SECONDS = 10;
-/** O menor prazo que o operador grava. */
+/** Shortest timeout the operator can save. */
 export const WEBHOOK_MIN_TIMEOUT_SECONDS = 1;
-/** O teto: durante a ligação, a pessoa fica na linha esperando a resposta. */
+/** Upper limit while the caller waits on the line for the webhook response. */
 export const WEBHOOK_MAX_TIMEOUT_SECONDS = 30;

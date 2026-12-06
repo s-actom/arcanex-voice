@@ -4,8 +4,9 @@ import { requireAgentTest, segmentId } from "../../../../../../../../server/agen
 import { requireActiveOrganization } from "../../../../../../../../server/shapes";
 import { voiceRequest } from "../../../../../../../../server/voice";
 
-// Rodar um teste: o painel só pede. As recusas de antes de começar (teto do mês, outra rodada em
-// curso, motor sem teste ou sem chave) são do processo de voz, e o código dele segue até a tela.
+// The panel requests the test run. The voice process rejects runs before they start if the monthly cap has
+// been reached, another run is in progress, or the engine is untested or lacks a key. The panel receives its
+// error code.
 export const POST = handle(
   {
     configure: true,

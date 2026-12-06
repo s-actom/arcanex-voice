@@ -39,10 +39,9 @@ const line = (turn: CallDigest["turns"][number]): string => {
 };
 
 /**
- * Resumo extrativo e determinístico: desfecho, primeiras e últimas falas, ferramentas usadas.
- *
- * Ponto de extensão: um resumo escrito por LLM entra aqui, como outra função `(digest) => texto`
- * escolhida por configuração da organização. O `CallDigest` já é a entrada que ela precisa.
+ * Deterministic extractive summary of the outcome, opening and closing utterances, and used tools.
+ * To add an LLM-written summary, select a separate `(digest) => text` function from organization
+ * configuration. `CallDigest` already contains its inputs.
  */
 export function extractiveSummary(digest: CallDigest): string {
   const parts = [`Outcome: ${OUTCOME[digest.status]}${digest.endReason ? ` (${digest.endReason})` : ""}.`];
@@ -58,7 +57,10 @@ export function extractiveSummary(digest: CallDigest): string {
   return parts.join("\n");
 }
 
-/** Quem recebe o resumo: o dono, ou o primeiro admin, com WhatsApp cadastrado. Nunca o vínculo de suporte. */
+/**
+ * The owner or first admin with a saved WhatsApp number can receive the summary. A support
+ * membership cannot.
+ */
 async function ownerToNotify(q: OrgQuery): Promise<string | null> {
   const row = await q.one<{ whatsapp_e164: string }>(
     `select whatsapp_e164 from users
@@ -69,21 +71,18 @@ async function ownerToNotify(q: OrgQuery): Promise<string | null> {
   return row?.whatsapp_e164 ?? null;
 }
 
-// Liga o aviso em Configurações → WhatsApp. Ausente vale desligado.
+// Enables the notification in Settings → WhatsApp. It is off when the setting is absent.
 export const OWNER_NOTICE_SETTING = "whatsapp.notify_owner_on_call_end";
-// O WhatsApp é um canal fora da instalação: corpo fixo, sem fala e sem número de quem ligou (a mesma
-// regra do `WHATSAPP_BODY` de `follow_up.ts`). O resumo fica no painel.
+// WhatsApp is external to the installation. Use a fixed body without caller speech or number, like
+// `WHATSAPP_BODY` in `follow_up.ts` . The summary stays in the dashboard.
 export const OWNER_NOTICE_BODY = "A call ended. Read the summary in Arcanex Voice.";
 
 /**
- * Avisa pelo WhatsApp quem opera a instalação de que uma ligação terminou.
- *
- * Só avisa com o aviso ligado na tela, conector de WhatsApp configurado e alguém com número
- * cadastrado. Faltando qualquer um, nada acontece: o resumo fica só no painel.
- *
- * `owner_notified_at` é o cadeado: a fila reexecuta `summarize_call`, e quem ganha o
- * `update` condicional é quem cria o aviso. Sem ele, um retry vira mensagem repetida no
- * WhatsApp do dono — e o WhatsApp não tem desfazer.
+ * Notifies the operator on WhatsApp that a call ended. Requires the dashboard setting to be on, a
+ * configured connector, and a recipient with a saved number. Otherwise the summary stays in the
+ * dashboard. The conditional `update` of `owner_notified_at` lets only its winner create the
+ * notification when the queue reruns `summarize_call` . A duplicate WhatsApp message cannot be
+ * undone.
  */
 async function notifyOwner(q: OrgQuery, callId: string, now: Date): Promise<void> {
   const enabled = await q.one<{ value: unknown }>("select value from settings where key = $1", [OWNER_NOTICE_SETTING]);
@@ -118,23 +117,23 @@ const routine: Routine = {
       );
       const toolsUsed = [...new Set(events.flatMap((event) => (event.kind === "tool_called" && event.name ? [event.name] : [])))];
       const summary = extractiveSummary({ status: call.status, endReason: call.end_reason, turns, toolsUsed });
-      // Chamada apagada a pedido do titular não recebe resumo, aviso nem desfecho. O `update` trava a
-      // linha: se o apagamento confirmou depois da leitura das falas acima, nada é escrito.
+      // A call erased at the data subject's request gets no summary, notification, or outcome. The
+      // `update` locks the row, so it writes nothing if erasure committed after the transcript was
+      // read.
       const written = await q.exec("update calls set summary = $2 where id = $1 and erased_at is null", [callId, summary]);
       if (written === 0) return;
       const settings = await q.many<{ key: string; value: unknown }>("select key, value from settings where key = any($1)", [
         [OUTCOME_SETTING, ANALYSIS_SETTING, TRANSCRIPTION_SETTING, AUTO_TRANSCRIPTION_SETTING],
       ]);
       const valueOf = (key: string): unknown => settings.find((row) => row.key === key)?.value;
-      // A chamada terminou sem fala nenhuma e a transcrição automática está ligada (ela e a licença do
-      // áudio sair, `calls.transcription_enabled`): a gravação vai para a fila agora, e o desfecho
-      // espera, com o aviso ao dono. É a transcrição quem enfileira este resumo de novo, com o texto no
-      // lugar do vazio, e os dois saem dessa segunda passada: classificar antes pagaria por uma
-      // conversa vazia, e avisar antes mandaria o dono a um resumo sem fala.
-      // A existência da própria tarefa é a marca de "já pedi": sem isso, chamada sem fala nenhuma
-      // faria o resumo e a transcrição se reenfileirarem sem fim. A marca dura enquanto a tarefa está
-      // na tabela (a completed sai na faxina de 7 dias do runner), e só a transcrição volta a pedir
-      // este resumo: depois da faxina, ninguém o pede de novo.
+      // If the call ended with no speech and automatic transcription is enabled, with permission
+      // for audio to leave (`calls.transcription_enabled`), queue the recording now. Outcome
+      // classification and notification wait. Transcription enqueues this summary again so both
+      // happen on the second pass with the text. Classifying now would pay for an empty
+      // conversation. Notifying now would send the owner to an empty summary. The existing
+      // transcription task marks that the recording was already requested and prevents an endless
+      // queue cycle. The mark lasts until the runner's 7-day cleanup removes the completed task.
+      // Only transcription requests this summary again, so nothing asks for it after cleanup.
       if (transcriptionEnabledOf(valueOf(TRANSCRIPTION_SETTING)) && autoTranscriptionEnabledOf(valueOf(AUTO_TRANSCRIPTION_SETTING))) {
         const asked = await q.one<{ n: number }>("select count(*)::int as n from tasks where call_id = $1 and kind = 'transcribe_call'", [callId]);
         if ((asked?.n ?? 0) === 0 && !(await hasSpeech(q, callId))) {
@@ -143,14 +142,15 @@ const routine: Routine = {
         }
       }
       await notifyOwner(q, callId, deps.clock.now());
-      // O resumo como nota no CRM, quando a organização ligou essa opção. Não espera a leitura: só leva o resumo.
+      // Creates the CRM note when enabled by the organization. It includes the summary and can be
+      // queued before analysis.
       await enqueueCrmNote(q, callId, deps.clock.now());
-      // O desfecho comercial e a análise são do motor do agente, na mesma rotina e na mesma chamada
-      // paga: vão para a fila em separado, para o resumo não depender de provedor nenhum para ficar
-      // pronto. As duas desligadas (de fábrica), nem entra na fila.
+      // The agent engine processes outcome classification and analysis in one paid request. Queue
+      // the routine separately so summarization can finish without a provider. Nothing queues if
+      // both settings are off, which is the default.
       const outcomeOn = outcomeEnabledOf(valueOf(OUTCOME_SETTING));
       const analysisOn = analysisEnabledOf(valueOf(ANALYSIS_SETTING));
-      // O relatório aos webhooks que o pedem sai depois da leitura; sem leitura, sai daqui.
+      // Webhook reports are queued after analysis if it runs, or from here if it does not.
       if (outcomeOn || analysisOn) await enqueueTask(q, { kind: "classify_call_outcome", payload: {}, callId });
       else await enqueueCallReports(q, callId, deps.clock.now());
     });

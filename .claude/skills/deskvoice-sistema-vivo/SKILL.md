@@ -61,8 +61,8 @@ the evidence from Step 2. Mark each inapplicable item with the reason.
 ## Checks
 
 ```bash
-pnpm fences     # as cercas que cobram parte destas respostas
-pnpm verify     # lint, tipos, cercas e testes
+pnpm fences     # repository checks that enforce some of these rules
+pnpm verify     # lint, type checks, repository checks, and tests
 ```
 
 Human review covers the reason for the change, hand-offs, and what callers hear on failures.

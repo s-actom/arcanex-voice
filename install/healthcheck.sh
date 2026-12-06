@@ -24,21 +24,21 @@ for arg in "$@"; do
 done
 require_install
 
-# Os módulos PJSIP sem os quais uma ligação não passa, ou uma linha não registra, ou o NAT não vale.
-# A linha "SIP modules" reprova se um deles falta ou está parado.
+# PJSIP modules required for calls, registration, and NAT.
+# The "SIP modules" check fails if any of them is missing or stopped.
 SIP_ESSENTIAL_MODULES="res_pjsip chan_pjsip res_pjsip_session res_pjsip_sdp_rtp res_pjsip_nat res_pjsip_outbound_registration res_pjsip_authenticator_digest res_pjsip_outbound_authenticator_digest res_pjsip_endpoint_identifier_ip res_pjsip_endpoint_identifier_user res_pjsip_endpoint_identifier_anonymous res_pjsip_registrar res_pjsip_refer res_pjsip_pubsub"
 
-# A partir deste tamanho a pasta de log do Asterisk vira aviso (ver a linha "Asterisk log").
+# Warn when the Asterisk log directory reaches this size.
 ASTERISK_LOG_WARN_MB=1024
 
-RESULTS=""   # linhas `id|nome|essencial|estado|detalhe`
+RESULTS=""   # rows in id|name|essential|status|detail order
 add() { RESULTS="$RESULTS$1|$2|$3|$4|$(printf '%s' "$5" | tr '\n|' '  ')"$'\n'; }
 
 running() { [ -n "$(dc ps -q --status running "$1" 2>/dev/null)" ]; }
-# Pergunta de DENTRO do contêiner: a rota não é publicada sem passar pelo proxy.
-# Com prazo: painel que aceita a conexão e não responde não pode travar a checagem.
-# Linha que falta numa resposta 200 é aviso, não falha: é um painel de versão anterior à linha
-# (a checagem de uma versão rodando contra o painel de outra, numa volta sem git), e não defeito.
+# Query from inside the container. The proxy does not expose this route directly.
+# Set a deadline so an unresponsive dashboard cannot stall the health check.
+# A missing row on HTTP 200 is a warning. A rollback without Git can leave the check at a newer
+# version than the dashboard.
 probe_js() {
   cat <<JS
 fetch('$1',{signal:AbortSignal.timeout(8000)}).then(async r=>{const j=await r.json().catch(()=>null);const d=(j&&j.data)||{};
@@ -46,13 +46,12 @@ for(const k of [$2]){const p=d[k]||{};const old=r.ok&&j&&!p.status;console.log(k
 }).catch(e=>{console.log('unreachable|fail|'+String(e.message).replace(/[\\n|]/g,' '))})
 JS
 }
-# Pede ao Caddy, de dentro da rede, o painel e o /voice-ws. Devolve `panel|<HTTP>` e
-# `voice|<HTTP>`; em erro de conexão, `erro <motivo>` no lugar do número. O serviço de voz
-# responde 426 a quem chega sem WebSocket: é a prova de que o caminho vai até ele.
-# Devolve também `agent|<HTTP>|<bytes do corpo>` para a rota do agente de atualização: quem a
-# recusa tem de ser o Caddy (404 de corpo vazio). Se o 404 vem com corpo, quem respondeu foi o
-# painel: o Caddy está rodando um Caddyfile antigo, sem a regra.
-#   entry_probe_js <http|https> <porta> <nome do site>
+# Query the dashboard and /voice-ws through Caddy from within the Docker network. Return
+# `panel|<HTTP>` and `voice|<HTTP>`, or the existing `erro <reason>` marker for connection errors.
+# HTTP 426 from the voice service confirms the route accepts a WebSocket upgrade request.
+# Also return `agent|<HTTP>|<body bytes>`. Caddy itself should return an empty 404 for this route.
+# A 404 with a body comes from the dashboard, which indicates Caddy is using an outdated Caddyfile.
+#   entry_probe_js <http|https> <port> <site name>
 entry_probe_js() {
   cat <<JS
 const m=require('$1');
@@ -63,7 +62,7 @@ JS
 }
 label() { case "$1" in ok) echo ok ;; warn) echo aviso ;; *) echo falha ;; esac; }
 
-# ── Banco ──
+# Database
 if ! running postgres; then
   add database "Database" 1 falha "The Postgres container is stopped. Check docker compose -f deploy/docker-compose.yml logs --tail 50 postgres"
 elif dc exec -T postgres pg_isready -q -U "$DB_USER" -d "$DB_NAME" >/dev/null 2>&1; then
@@ -77,16 +76,14 @@ if ! running asterisk; then
   add asterisk "Asterisk" 1 falha "The Asterisk container is stopped. Check docker compose -f deploy/docker-compose.yml logs --tail 50 asterisk"
 elif uptime="$(dc exec -T asterisk asterisk -rx 'core show uptime' 2>/dev/null | head -n 1)" && [ -n "$uptime" ]; then
   add asterisk "Asterisk" 1 ok "$uptime"
-  # ── Módulos SIP: o teto de módulos do pjproject estoura na partida ("Too many modules
-  #    registered") e o último módulo PJSIP a registrar fica parado, sem que o Asterisk deixe de
-  #    responder. Qual perde a vaga depende da ordem de leitura do diretório de módulos, que muda de
-  #    máquina para máquina: na imagem fixada, numa máquina era o res_pjsip_nat (force_rport e
-  #    rewrite_contact das linhas sem efeito), noutra pode ser outro. Por isso a linha reprova em
-  #    qualquer ordem: um essencial ausente ou parado, QUALQUER módulo PJSIP "Not Running", ou o
-  #    estouro no log da partida atual (desde o State.StartedAt: uma partida antiga não conta).
-  #    Essencial: o install.sh e a volta da atualização esperam por ela. ──
+  # If pjproject hits its module limit at startup ("Too many modules registered"), Asterisk can
+  # still answer commands even though its last PJSIP module stopped. Directory order varies by
+  # host. On one host the pinned image lost res_pjsip_nat, which disabled force_rport and
+  # rewrite_contact for trunks. Fail for a missing or stopped required module, any PJSIP module
+  # reporting "Not Running", or the registration limit appearing in logs since State.StartedAt.
+  # The installer and update rollback rely on this essential check.
   sip_list="$(dc exec -T asterisk asterisk -rx 'module show like pjsip' 2>/dev/null || true)"
-  # `rodando <módulo>` ou `parado <módulo>`, sem o .so. "Not Running" contém "Running": vem antes.
+  # Keep the existing rodando/parado tokens and strip .so. Match "Not Running" first.
   sip_state="$(printf '%s\n' "$sip_list" | awk '$1 ~ /\.so$/ { m = $1; sub(/\.so$/, "", m); if (/ Not Running/) print "parado " m; else if (/ Running/) print "rodando " m; else print "outro " m }')"
   sip_running=0; sip_stopped=""; sip_missing=""
   while read -r st m; do
@@ -126,15 +123,15 @@ else
   add asterisk "Asterisk" 1 falha "Asterisk is running but does not respond to commands"
 fi
 
-# ── Painel (e, por ele, as ligações painel → banco e rotinas → fila, a linha telefônica e o motor
-#    de voz). A rota responde essas linhas sem sessão. ──
+# The dashboard health route also reports database access, the routines queue, the phone line,
+# and the voice engine without a dashboard session.
 panel_lines=""
 if running panel; then
   panel_lines="$(dc exec -T panel node -e "$(probe_js http://127.0.0.1:3000/api/v1/system/health "'panel','database','routines','trunk','engine'")" 2>/dev/null || true)"
 fi
 piece() { printf '%s\n' "$panel_lines" | awk -F'|' -v k="$1" -v f="$2" '$1 == k { print $f; exit }'; }
-# Uma linha que quem sabe é o painel. Sem resposta dele, aviso: a linha "Dashboard" já acusa a falha.
-#   from_panel <id> <nome> <essencial: 0|1> <chave na rota de saúde>
+# If the dashboard does not respond, warn here. The "Dashboard" row already reports the failure.
+#   from_panel <id> <name> <essential: 0|1> <health route key>
 from_panel() {
   if [ -n "$(piece "$4" 1)" ]; then add "$1" "$2" "$3" "$(label "$(piece "$4" 2)")" "$(piece "$4" 3)"
   else add "$1" "$2" "$3" aviso "The dashboard did not respond. Restore dashboard access first."; fi
@@ -146,18 +143,16 @@ elif [ -z "$panel_lines" ] || [ -n "$(piece unreachable 1)" ]; then
 else
   add panel "Dashboard" 1 "$(label "$(piece panel 2)")" "$(piece panel 3)"
 fi
-# O Postgres aceitar conexão (linha "Database") não prova que o painel entra nele: a senha do papel da
-# aplicação, que as migrations redefinem, ou a rede podem estar erradas. Sem isso não há nem login.
+# A database connection alone does not establish that the dashboard can sign in. The application
+# role password, which migrations reset, or the container network may be misconfigured.
 from_panel panel_database "Dashboard to database" 1 database
 
-# ── Login do painel ──
-# A rota de saúde responde "painel ok, banco ok" mesmo quando ninguém consegue entrar: ela lê o
-# banco por outro caminho, e uma volta de versão que trocou a coluna que o login lê passou pela
-# instalação "com todas as peças essenciais respondendo" (issue #392). Esta sonda faz o pedido de
-# login de verdade, de dentro do contêiner, com uma credencial que não existe: o certo é 401, e um
-# 5xx é o defeito. Não cria usuário nem guarda senha, e o e-mail é novo a cada execução para não
-# gastar o limite de tentativas do login (5 por par e-mail+endereço, 50 por e-mail). Uma tentativa
-# só: a checagem não repete.
+# Dashboard sign-in
+# The health route can report success when the sign-in query fails, as it did after a rollback
+# changed a column used by sign-in (#392). Run one sign-in request inside the container with
+# nonexistent credentials. Expect 401 and treat 5xx as a failure. The check creates no user or
+# password and changes the test email each run to stay within the sign-in limits (five per
+# email/address pair and 50 per email).
 login_js() {
   cat <<JS
 const t=require('crypto').randomUUID();
@@ -175,10 +170,10 @@ else
   login_why="$(printf '%s\n' "$login_line" | awk -F'|' '$1 == "login" { print $3; exit }')"
   case "$login_code" in
     401) add login "Dashboard sign-in" 1 ok "The sign-in endpoint responded and rejected nonexistent credentials (HTTP $login_code)" ;;
-    # 400 sai da leitura do corpo, antes de qualquer consulta ao banco: não prova o login. Aviso, e
-    # não falha, para uma sonda desatualizada não fazer o update.sh voltar uma atualização boa.
+    # HTTP 400 happens during body parsing before a database query. Warn so an outdated probe
+    # does not roll back a working update.
     400) add login "Dashboard sign-in" 1 aviso "The sign-in endpoint rejected the probe request (HTTP 400) before querying the database. Update the install kit and try again." ;;
-    # Limite de tentativas: não é erro de servidor, e também não prova que o login chega ao banco.
+    # Rate limiting neither indicates a server error nor confirms that sign-in reaches the database.
     429) add login "Dashboard sign-in" 1 aviso "Sign-in is rate-limited (HTTP 429), so database access could not be verified. Run this check again in a few minutes." ;;
     2[0-9][0-9]) add login "Dashboard sign-in" 1 falha "The sign-in endpoint accepted nonexistent credentials (HTTP $login_code), which indicates unauthorized access. Run bash install/diagnose.sh" ;;
     5[0-9][0-9]) add login "Dashboard sign-in" 1 falha "The sign-in endpoint returned a server error (HTTP $login_code), even though the dashboard and database respond. Check docker compose -f deploy/docker-compose.yml logs --tail 50 panel" ;;
@@ -188,13 +183,12 @@ else
   esac
 fi
 
-# ── Worker de voz e rotinas ──
+# Voice worker and routines
 if ! running voice; then
   add voice "Voice worker" 1 falha "The voice container is stopped, so calls are unanswered. Check docker compose -f deploy/docker-compose.yml logs --tail 50 voice"
 elif voice_line="$(dc exec -T voice node -e "fetch('http://127.0.0.1:8090/health',{signal:AbortSignal.timeout(8000)}).then(async r=>{if(!r.ok)process.exit(1);const j=await r.json().catch(()=>({}));const a=j.asterisk||{};console.log('asterisk|'+(a.status||'fail')+'|'+String(a.detail||'no detail').replace(/[\\n|]/g,' '))}).catch(()=>process.exit(1))" 2>/dev/null)"; then
   add voice "Voice worker" 1 ok "Responding"
-  # O Asterisk responder a comandos não basta: é por esta conexão que a ligação chega ao agente.
-  # Sem ela o Asterisk fica de pé e nenhuma chamada é atendida.
+  # Calls reach the agent through this connection. Asterisk can answer commands without it.
   ari_status="$(printf '%s\n' "$voice_line" | awk -F'|' '$1 == "asterisk" { print $2; exit }')"
   ari_detail="$(printf '%s\n' "$voice_line" | awk -F'|' '$1 == "asterisk" { print $3; exit }')"
   if [ "$ari_status" = ok ]; then
@@ -209,20 +203,17 @@ if running routines; then add routines "Routines" 1 ok "Process running"
 else add routines "Routines" 1 falha "The routines container is stopped. Post-call summaries and notifications will wait."; fi
 
 if [ "$only_essential" = 0 ]; then
-  # ── Rotinas → fila: o processo de rotinas escuta a fila no banco, e a fila anda. Não é essencial
-  #    (e por isso não provoca a volta da atualização): sem ele as ligações seguem sendo atendidas,
-  #    e o que ele faria (resumos, avisos) espera na fila, gravada no banco, até ele voltar. A volta
-  #    restauraria o banco do backup, perdendo o que entrou durante a tentativa, para um defeito que
-  #    pode ser anterior à atualização: a fila atrasada mede o que esperou, de antes dela também.
-  #    O processo de rotinas parado continua sendo falha essencial, na linha "Routines". ──
+  # Routines queue. Calls continue while summaries and notifications wait in the persisted queue.
+  # A backlog may predate the update. Rolling back would restore the backup and lose changes made
+  # during the update, so this check does not trigger rollback. A stopped process still fails
+  # the essential "Routines" check.
   from_panel routines_queue "Routines queue" 0 routines
-  # ── Linha telefônica e motor de voz: quem sabe é o painel ──
+  # Read phone line and voice engine status from the dashboard.
   from_panel trunk "Phone line" 0 trunk
   from_panel engine "Voice engine" 0 engine
 
-  # ── Entrada única: painel e voz do navegador pelo mesmo endereço ──
-  # Pergunta de dentro da rede, ao Caddy, pelos dois caminhos. É a ligação que faltava:
-  # "o painel abre e a voz não conecta" tem que aparecer aqui, não na tela de quem ligou.
+  # Query both Caddy routes from within the network. The dashboard may load while browser audio
+  # cannot connect, so verify both paths.
   entry_at="$(entry_target)"; entry_lines=""
   entry_ports="$(sed -n 's/^ *- "\(.*\)"$/\1/p' "$PROXY_OVERRIDE" 2>/dev/null | tr '\n' ' ' || true)"
   if [ -f "$PROXY_OVERRIDE" ] && grep -q ':3000"' "$PROXY_OVERRIDE"; then
@@ -235,7 +226,7 @@ if [ "$only_essential" = 0 ]; then
     add entry "Web entry point" 0 aviso "The dashboard is stopped. Start it before checking the web entry point."
   else
     entry_scheme="${entry_at%% *}"; entry_site="${entry_at##* }"
-    # shellcheck disable=SC2086  # entry_target devolve três palavras, de propósito
+    # shellcheck disable=SC2086  # entry_target deliberately returns three words
     entry_lines="$(dc exec -T panel node -e "$(entry_probe_js $entry_at)" 2>/dev/null || true)"
     entry_panel="$(printf '%s\n' "$entry_lines" | awk -F'|' '$1 == "panel" { print $2; exit }')"
     entry_voice="$(printf '%s\n' "$entry_lines" | awk -F'|' '$1 == "voice" { print $2; exit }')"
@@ -255,14 +246,12 @@ if [ "$only_essential" = 0 ]; then
     esac
   fi
 
-  # ── Rede do proxy: a ligação declarada sobrevive ao recreate; a manual, não ──
-  # Instalação anterior à 0.11.0 ligava o Caddy à rede do outro sistema com `docker network connect`.
-  # Essa ligação não fica em arquivo nenhum: o contêiner recriado (atualização, volta, restauração ou
-  # reinício da máquina) nasce fora da rede, e o domínio do painel passa a responder 502 sem que nada
-  # aqui dentro pareça errado. Aviso, não falha: o produto funciona; o que se perde é a publicação.
-  # Só a rede existir não prova a ligação à mão: o guia também documenta o proxy do CRM entrando na
-  # deskvoice_internal, e ali a _caddy-sites existe sem precisar ser gravada. Por isso o aviso diz o
-  # que viu e traz a consequência como condição.
+  # Before 0.11.0, installations used docker network connect to join another proxy network.
+  # That manual connection disappears when a container is recreated, so the public dashboard can
+  # return 502 after an update, rollback, restore, or reboot even though internal checks pass.
+  # A network's existence alone does not establish a dependency. The CRM proxy can join
+  # deskvoice_internal while _caddy-sites still exists. Report the observed network and warn
+  # conditionally about external access.
   proxy_declared="$(proxy_network)"
   proxy_missing="$(missing_proxy_network)"
   proxy_found="$(redes_de_proxy | tr '\n' ' ' | sed 's/ *$//')"
@@ -278,10 +267,8 @@ if [ "$only_essential" = 0 ]; then
     add proxy "Proxy network" 0 aviso "Proxy networks exist ($proxy_found) but none are saved. If one hosts the dashboard proxy, save it with DESKVOICE_PROXY_NETWORK=<network> bash install/install.sh"
   fi
 
-  # ── WhatsApp por QR Code: o serviço, que só existe na instalação que o pediu pela tela ──
-  # "Não instalado" é o estado normal, nunca falha. Instalado, é perguntado a partir do painel,
-  # que é quem fala com ele; qualquer resposta HTTP abaixo de 500 conta. Se há um número conectado,
-  # só a tela diz.
+  # WhatsApp QR service is optional. When installed, query it from the dashboard, which is its
+  # client. Any HTTP response below 500 establishes reachability. Pairing status is on the dashboard.
   if ! whatsapp_enabled; then
     add whatsapp "WhatsApp" 0 ok "Not installed. To connect a number, install the service in Settings → WhatsApp."
   elif ! running waha; then
@@ -296,9 +283,8 @@ if [ "$only_essential" = 0 ]; then
     add whatsapp "WhatsApp" 0 falha "The WhatsApp service (WAHA) is running but does not respond to the dashboard. Check docker compose -f deploy/docker-compose.yml --profile whatsapp logs --tail 50 waha"
   fi
 
-  # ── Ligação pelo WhatsApp (WaCalls): o mesmo molde ──
-  # Perguntado a partir do processo de voz, que é o único que fala com ele. `/healthz` é a rota sem
-  # token do WaCalls. Se há um número conectado, e qual, só a tela diz.
+  # For WhatsApp calls (WaCalls), query /healthz without a token from the voice process, its only
+  # client. The dashboard handles number and pairing status.
   if ! whatsapp_calls_enabled; then
     add whatsapp_calls "WhatsApp calls" 0 ok "Not installed. To connect a number, install the service in Settings → WhatsApp."
   elif ! running wacalls; then
@@ -313,7 +299,7 @@ if [ "$only_essential" = 0 ]; then
     add whatsapp_calls "WhatsApp calls" 0 falha "WhatsApp calls (WaCalls) is running but does not respond to the voice process. Check docker compose -f deploy/docker-compose.yml --profile whatsapp-calls logs --tail 50 wacalls"
   fi
 
-  # ── Portas UDP na máquina ──
+  # Local UDP ports
   rtp_start="$(env_get "$ENV_FILE" RTP_START)"; rtp_end="$(env_get "$ENV_FILE" RTP_END)"
   conf_start="$(sed -n 's/^rtpstart=//p' "$GENERATED_DIR/rtp.conf" 2>/dev/null || true)"
   conf_end="$(sed -n 's/^rtpend=//p' "$GENERATED_DIR/rtp.conf" 2>/dev/null || true)"
@@ -327,18 +313,18 @@ if [ "$only_essential" = 0 ]; then
     add udp "Local UDP ports" 0 falha "5060/udp is closed locally, so the carrier cannot deliver calls"
   fi
 
-  # ── Agente de atualização: é ele que deixa o painel oferecer "atualizar" ──
-  # Nunca é falha: sem ele a instalação funciona inteira, e a atualização continua pelo terminal.
+  # The update agent lets the dashboard offer updates. Without it, terminal updates still work,
+  # so its absence does not cause a health check failure.
   agent_sched=""
   case "$(agent_scheduler)" in
     systemd) if [ -f "$SYSTEMD_DIR/$AGENT_UNIT.timer" ] && systemctl is-enabled --quiet "$AGENT_UNIT.timer" 2>/dev/null; then agent_sched="systemd timer"; fi ;;
     cron) if [ -f "$CRON_DIR/$AGENT_UNIT" ]; then agent_sched="cron"; fi ;;
   esac
   agent_last="$(cat "$AGENT_STATE_DIR/last-ok" 2>/dev/null || true)"
-  # Pela entrada, a rota do agente tem de ser recusada pelo Caddy: 404 sem corpo.
+  # The public entry point must return Caddy's empty HTTP 404 for the agent route.
   agent_route="$(printf '%s\n' "$entry_lines" | awk -F'|' '$1 == "agent" { print $2 "|" $3; exit }')"
   case "$agent_route" in
-    ""|"404|0"|erro*) agent_layer="" ;;   # sem resposta da entrada não há o que dizer aqui: a linha "Web entry point" já acusa
+    ""|"404|0"|erro*) agent_layer="" ;;   # the "Web entry point" row reports an unresponsive endpoint
     "404|"*) agent_layer="The dashboard rejected the agent route instead of Caddy. Caddy is still using the pre-update Caddyfile, which it reads at startup. Run docker restart deskvoice-caddy-1" ;;
     *) agent_layer="The agent route returned HTTP ${agent_route%%|*} instead of 404. Caddy is not applying the rule that blocks external access. Run docker restart deskvoice-caddy-1 and, if it persists, bash install/diagnose.sh" ;;
   esac
@@ -354,17 +340,15 @@ if [ "$only_essential" = 0 ]; then
     add agent "Update agent" 0 aviso "Scheduled ($agent_sched), but it has not reached the dashboard yet. Wait one minute and check deploy/agent/agent.log if this persists."
   fi
 
-  # ── Disco ──
+  # Disk
   free_mb="$(free_disk_mb "$DEPLOY_DIR")"
   if [ "$free_mb" -lt 1024 ]; then add disk "Disk" 0 falha "Only ${free_mb} MB free. The database may stop writing. Remove old backups from backups/ or add disk space."
   elif [ "$free_mb" -lt 5120 ]; then add disk "Disk" 0 aviso "${free_mb} MB free. Backups and updates may run out of space."
   else add disk "Disk" 0 ok "$((free_mb / 1024)) GB free"; fi
 
-  # ── Log do Asterisk: as versões sem deploy/asterisk/logger.conf gravavam
-  #    /var/log/asterisk/messages.log sem teto (20 GB numa instalação). A partir dele o log vai só
-  #    para a saída do contêiner, que o Docker limita, mas o arquivo antigo fica no volume do
-  #    contêiner: a atualização não apaga dado. Mede de dentro do contêiner, porque o volume é
-  #    anônimo e, no disco da VPS, só o root o lê. ──
+  # Before deploy/asterisk/logger.conf, messages.log could grow without a cap. One installation
+  # reached 20 GB. Docker now limits container output. Retain the old log during updates and
+  # measure its anonymous volume inside the container because the host path requires root access.
   if ! running asterisk; then
     add asterisk_log "Asterisk log" 0 aviso "Asterisk is stopped. Start it before checking its log directory."
   else
@@ -374,8 +358,8 @@ if [ "$only_essential" = 0 ]; then
       *) if [ "$log_mb" -ge "$ASTERISK_LOG_WARN_MB" ]; then
            add asterisk_log "Asterisk log" 0 aviso "The Asterisk log directory uses ${log_mb} MB. Older releases wrote an uncapped messages.log. This release reports through docker compose -f deploy/docker-compose.yml logs asterisk. To reclaim space by clearing the old log, run docker compose -f deploy/docker-compose.yml exec asterisk truncate -s 0 /var/log/asterisk/messages.log"
          else
-           # Desde quando a saída do contêiner guarda: o carimbo da primeira linha que o Docker
-           # ainda tem. A leitura para na primeira linha. Sem carimbo legível, o ok fica sem ele.
+           # Use the first retained Docker log entry to report the retention start. Omit the
+           # timestamp when this entry has no readable timestamp.
            log_cid="$(dc ps -q asterisk 2>/dev/null | head -n 1 || true)"
            log_since=""
            if [ -n "$log_cid" ]; then
@@ -386,28 +370,24 @@ if [ "$only_essential" = 0 ]; then
     esac
   fi
 
-  # ── Firewall: a regra que decide o que entra nas portas que o Docker publica ──
-  # A cadeia DOCKER-USER nasce vazia no boot, e quem a repõe é a unit que o `docker-user.sh apply`
-  # grava. Por isso "a regra sumiu com a unit ligada" é desvio, e não "instalação sem firewall" — é
-  # exatamente o caso em que a porta volta a aceitar de fora sem ninguém notar (medido em
-  # 28/11/2026: a unit some, a regra some com o reboot, e nada reclamava). Quem fechou as portas à
-  # mão, sem a unit, recebe o comando que fecha e persiste. Não é essencial: o sistema no ar com um
-  # firewall aberto é código 2, e não a volta da atualização.
+  # The unit created by docker-user.sh apply restores DOCKER-USER rules at boot. An enabled unit
+  # with a missing rule is configuration drift. On 2026-11-28, a missing unit allowed a reboot
+  # to remove the rule silently. Manual rules without the unit get guidance to persist them.
+  # Report an open firewall with exit code 2, which does not trigger rollback.
   fw_unit="deskvoice-docker-user.service"
-  # As portas do comando que fecha: as que a unit grava, se ela existe; senão, as do SIP e do áudio.
+  # Use the ports recorded by the unit when present. Otherwise use the SIP and audio ports.
   fw_ports="$(docker_user_unit_specs)"; fw_apply="bash install/docker-user.sh apply ${fw_ports:-5060/udp 10000:10200/udp}"
   fw_root=1; [ "$(id -u 2>/dev/null || echo 0)" = 0 ] || fw_root=0
   if ! command -v iptables >/dev/null 2>&1; then
-    # No Debian o iptables mora em /usr/sbin, que só entra no PATH do administrador: sem root, não
-    # achar o comando não quer dizer que ele não está instalado.
+    # On Debian, iptables can exist in /usr/sbin even when the current user's PATH omits it.
     if [ "$fw_root" = 0 ]; then
       add firewall "Firewall" 0 aviso "iptables is missing from this user's PATH. On Debian it is in /usr/sbin/iptables, usually only on the administrator PATH. Run sudo bash install/healthcheck.sh"
     else
       add firewall "Firewall" 0 aviso "iptables is unavailable, so rules for published ports could not be read"
     fi
   elif ! fw_chain="$(iptables -w 5 -S DOCKER-USER 2>/dev/null)"; then
-    # Quem decide se pode ler é o próprio iptables, não o uid: usuário sem permissão e cadeia
-    # ausente (Docker parado) falham no mesmo comando, e a mensagem é o que os separa.
+    # Use the iptables diagnostic to distinguish permission errors from a missing chain, for
+    # example when Docker is stopped.
     if [ "$fw_root" = 0 ]; then
       add firewall "Firewall" 0 aviso "Permission denied reading rules for published ports. Run sudo bash install/healthcheck.sh"
     else
@@ -415,14 +395,14 @@ if [ "$only_essential" = 0 ]; then
     fi
   else
     fw_rules="$(printf '%s\n' "$fw_chain" | grep -c -- '--ctorigdstport' || true)"
-    # A forma de antes do #426 (--dport, sem conntrack) fecha a porta, mas barra também a resposta de
-    # áudio de uma ligação que o Asterisk abriu. O apply troca só a forma exata que a documentação
-    # ensinava; a que tem interface ou outro filtro (como -i eth0) o show mostra e manda tirar à mão.
+    # The pre-#426 rule used --dport without conntrack. It also blocked audio replies to calls
+    # originated by Asterisk. Apply only replaces the exact documented rule. Show reports
+    # variants with an interface or another filter so they can be handled manually.
     fw_dport="$(printf '%s\n' "$fw_chain" | grep -- '--dport' | grep -v -- '--ctorigdstport' | grep -cE -- '-j (DROP|REJECT)' || true)"
     fw_fix="The apply command ($fw_apply) replaces only the exact old rule without an interface (-p udp -m udp --dport <port> -j DROP). For other rules, run bash install/docker-user.sh show"
     fw_old="only the old --dport rule, which blocks the port and also blocks return audio, causing one-way audio. $fw_fix"
-    # Ao lado da regra do kit, a antiga continua descartando a resposta de áudio: a porta está fechada,
-    # mas não está certa. Medido no #653 numa instalação viva, com a voz chegando só de um lado.
+    # The old rule still discards audio replies alongside the kit rule. #653 observed one-way
+    # audio on a running installation.
     fw_also=""; [ "${fw_dport:-0}" -gt 0 ] && fw_also=". The chain also contains the old --dport rule, which blocks return audio and causes one-way audio. $fw_fix"
     if [ "${fw_rules:-0}" -eq 1 ]; then fw_word=rule; else fw_word=rules; fi
     if systemctl is-enabled "$fw_unit" >/dev/null 2>&1; then
@@ -436,14 +416,14 @@ if [ "$only_essential" = 0 ]; then
         add firewall "Firewall" 0 falha "$fw_unit is enabled, but the DOCKER-USER chain is missing the install kit rule. Published ports are reachable externally. Run $fw_apply"
       fi
     elif [ "${fw_rules:-0}" -gt 0 ]; then
-      # A regra ainda está na cadeia, e some no próximo boot: até lá, a porta está fechada.
+      # The rule remains active until the next reboot.
       if [ -f "$DOCKER_USER_UNIT_FILE" ]; then
         add firewall "Firewall" 0 aviso "Published ports are currently blocked by $fw_rules $fw_word, but $fw_unit is disabled. To keep them blocked at boot, run sudo systemctl enable --now $fw_unit$fw_also"
       else
         add firewall "Firewall" 0 aviso "Published ports are currently blocked by $fw_rules $fw_word, but $fw_unit is missing. To keep them blocked at boot, run $fw_apply$fw_also"
       fi
     elif [ -f "$DOCKER_USER_UNIT_FILE" ]; then
-      # A unit foi gravada pelo apply e desligada depois: a instalação fechou as portas um dia.
+      # Apply installed the unit, which was later disabled.
       if [ "${fw_dport:-0}" -gt 0 ]; then
         add firewall "Firewall" 0 aviso "$fw_unit is installed but disabled, and the DOCKER-USER chain contains $fw_old"
       else
@@ -457,7 +437,7 @@ if [ "$only_essential" = 0 ]; then
   fi
 fi
 
-# ── Saída ──
+# Output
 exit_code=0
 while IFS='|' read -r _ _ essential state _; do
   [ "$state" = falha ] || continue

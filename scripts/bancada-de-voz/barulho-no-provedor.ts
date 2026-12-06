@@ -1,27 +1,24 @@
 /**
- * A medida contra o provedor do ambiente barulhento (fatia 5 do desenho da DESA-24,
- * docs/specs/2026-11-14-ambiente-barulhento.md, PR #182). Para cada motor de hoje (OpenAI Realtime e
- * Gemini Live), para `normal` e `noisy`, com e sem a guarda contra o silêncio
- * (`apps/voice/src/silence-guard.ts`, com os prazos de hoje):
+ * Provider benchmark under noisy conditions (DESA-24 design slice 5,
+ * docs/specs/2026-11-14-ambiente-barulhento.md, PR #182). Run each engine (OpenAI Realtime and Gemini
+ * Live) in `normal` and `noisy` modes, with and without `apps/voice/src/silence-guard.ts` using its
+ * current deadlines.
  *
- * 1. **resposta:** frase sintética misturada a obra, música e conversa. Mede o tempo entre o fim da
- *    fala e o primeiro áudio do agente, e se a guarda agiu;
- * 2. **interrupção:** o agente fala, e por baixo vai só ruído, música ou "uhum". Conta os `interrupted`
- *    **do motor** que chegam enquanto o áudio do agente ainda tocaria;
- * 3. **frase longa:** uma frase de 12 s ou mais sobre ruído contínuo. A guarda não pode agir antes
- *    de ela acabar.
+ * 1. Response: mix synthetic speech with construction noise, music, and conversation. Measure the
+ *    time from speech end to first agent audio and record whether the guard acted.
+ * 2. Interruption: overlay noise, music, or “uhum” on agent speech. Count engine `interrupted`
+ *    events received while agent audio would still be playing.
+ * 3. Long phrase: mix a phrase of at least 12 s with continuous noise. Verify the silence guard
+ *    waits for the phrase to end.
  *
- * Este arquivo é a lógica, testada sem rede (`barulho-no-provedor.test.ts`, com sessão falsa e
- * relógio falso). Quem liga as peças de verdade (motor, Piper, relógio do sistema) é
- * `ambiente-barulhento.ts`.
+ * `barulho-no-provedor.test.ts` exercises this logic with a stub session and clock, without a network.
+ * `ambiente-barulhento.ts` wires in the engine, Piper, and system clock.
  *
- * O áudio sai no ritmo do relógio (`tempo-real.ts`), em pedaços de 20 ms a 8 kHz, como a ponte
- * manda; o motor faz a conversão dele (μ-law no OpenAI). O teto (`orcamento.ts`) é obrigatório, e o
- * pior caso de cada item é reservado **antes** de abrir a sessão dele. O custo escrito é o do
- * `usage` que o provedor devolve.
+ * Send 20 ms chunks at 8 kHz paced by `tempo-real.ts`, matching the bridge. Each engine handles its
+ * own conversion, such as μ-law for OpenAI. Require a cap (`orcamento.ts`) and reserve each item’s
+ * worst-case cost before opening a session. Report actual cost from provider `usage`.
  *
- * Sem a chave de um motor no ambiente, ele sai como "chave não entregue": nem áudio é gerado, nem
- * sessão é aberta.
+ * If the engine’s key is unavailable, report it and skip generating audio and opening a session.
  */
 import type { Clock } from "../../packages/core/src/types";
 import type { ListeningEnvironment, VoiceEngine, VoiceSession } from "../../packages/voice-engine/src/types";
@@ -33,7 +30,7 @@ import type { TipoDeRuido } from "./ruido";
 import { custoEmDolares, type MotorDeHoje } from "./servicos/_motor-de-hoje";
 import { LIMITE_FORA_DO_RITMO_MS, PEDACO_MS, enviarEmTempoReal, type Relogio } from "./tempo-real";
 
-/** A ponte entrega PCM16 mono a 8 kHz: 16 bytes por milissegundo. */
+/** The bridge sends mono PCM16 at 8 kHz, or 16 bytes per millisecond. */
 export const TAXA_DO_MOTOR = 8000;
 const BYTES_POR_MS = (TAXA_DO_MOTOR * 2) / 1000;
 
@@ -41,17 +38,20 @@ export const AMBIENTES: readonly ListeningEnvironment[] = ["normal", "noisy"];
 export const PARTES = ["resposta", "interrupcao", "longa"] as const;
 export type Parte = (typeof PARTES)[number];
 
-/** Ruído antes da fala, para o provedor ouvir o fundo antes de a pessoa falar. */
+/** Play noise before speech so the provider hears the background first. */
 export const ANTES_S = 1;
-/** Ruído depois da fala: quanto a bancada espera o agente responder antes de dar "sem resposta". */
+/**
+ * Play noise after speech for as long as the benchmark waits for an agent reply before recording no
+ * response.
+ */
 export const CAUDA_S = 20;
-/** Depois do primeiro áudio do agente, quanto a bancada espera o `usage` da resposta antes de fechar. */
+/** After the agent starts sending audio, wait this long for response `usage` before closing. */
 export const ESPERA_DO_FIM_S = 8;
-/** Na interrupção: quanto a bancada espera o agente começar a falar depois do `say`. */
+/** For the interruption test, wait this long for the agent to start speaking after `say`. */
 export const ESPERA_DA_FALA_S = 10;
-/** Na interrupção: quanto tempo de ruído vai por baixo da fala do agente. */
+/** How long to overlay noise on the agent’s speech in the interruption test. */
 export const JANELA_S = 12;
-/** A frase longa precisa durar ao menos isto (o desenho pede 12 s). */
+/** Minimum duration of the long phrase. The design calls for 12 s. */
 export const FRASE_LONGA_S = 12;
 /** A cada quanto a bancada confere se o `usage` chegou. */
 const PASSO_DA_ESPERA_MS = 50;
@@ -59,31 +59,34 @@ const PASSO_DA_ESPERA_MS = 50;
 export const INSTRUCOES =
   "Você atende o telefone de uma empresa. Responda sempre em português, numa frase curta e simpática, ao que a pessoa disser. Se não entender, peça para repetir.";
 
-/** A fala do agente por cima da qual vai o ruído na medida da interrupção (uns 10 s). */
+/** Agent speech used under the interruption test’s noise, about 10 s long. */
 export const FALA_DO_AGENTE =
   "Claro, vou explicar com calma. O nosso atendimento funciona de segunda a sexta, das oito da manhã às seis da tarde, e aos sábados até o meio-dia. Se preferir, também posso anotar o seu pedido agora e alguém retorna amanhã cedo.";
 
-/** O relógio da bancada com agenda: a guarda agenda os prazos dela nele. */
+/** The benchmark clock also schedules the silence guard’s deadlines. */
 export interface RelogioComAgenda extends Relogio {
   agendar: Schedule;
 }
 
-/** Uma frase pronta para tocar: fala sintética no meio do ruído, já a 8 kHz, com a cauda de ruído. */
+/** A ready-to-play 8 kHz clip with synthetic speech, background noise, and a noise tail. */
 export interface AudioDaFrase {
   id: string;
   pcm8k: Buffer;
-  /** Onde a fala começa e acaba no áudio, em ms desde o início. */
+  /** Speech start and end in milliseconds from the beginning of the audio. */
   falaInicioMs: number;
   falaFimMs: number;
   ruido: { tipo: TipoDeRuido; snrDb: number; snrMedidoDb: number };
 }
 
-/** O que vai por baixo da fala do agente: só ruído (no nível pedido) ou "uhum" (sem nível). */
+/**
+ * Overlay either noise at the requested level or the Portuguese acknowledgment “uhum” without a
+ * level setting.
+ */
 export interface AudioPorBaixo {
   caso: TipoDeRuido | "uhum";
   /** Signal-to-noise ratio in dB. The "uhum" case uses speech level and has no ratio. */
   snrDb: number | null;
-  /** Ao menos `JANELA_S` de áudio. */
+  /** At least `JANELA_S` of audio. */
   pcm8k: Buffer;
 }
 
@@ -91,7 +94,7 @@ export interface Plano {
   frases: AudioDaFrase[];
   porBaixo: AudioPorBaixo[];
   longas: AudioDaFrase[];
-  /** Quantas frases do conjunto entraram (cada uma em cada ruído e nível). */
+  /** Count of dataset phrases used for each background type and level. */
   nFrases: number;
 }
 
@@ -103,7 +106,7 @@ export interface OpcoesDoPlano {
 
 export interface PecasDaBancada {
   motores: readonly MotorDeHoje[];
-  /** Gera o áudio (Piper). Só é chamada se algum motor tiver chave. */
+  /** Generate audio with Piper only if at least one engine has a key. */
   montarPlano(opcoes: OpcoesDoPlano): Promise<Plano>;
   relogio: RelogioComAgenda;
   /** O dia da rodada (AAAA-MM-DD), escrito na tabela. */
@@ -113,38 +116,43 @@ export interface PecasDaBancada {
   ambiente?: NodeJS.ProcessEnv;
 }
 
-/** Uma ação da guarda, com o instante (relógio da bancada) em que aconteceu. */
+/** An action by the silence guard and its timestamp on the benchmark clock. */
 export interface AcaoDaGuarda {
   acao: CallerUnanswered["action"];
   emMs: number;
 }
 
-/** O que a bancada ouve de uma sessão, do jeito que `call-session.ts` liga a guarda. */
+/** Events observed from a session, wired the same way `call-session.ts` wires the silence guard. */
 export interface Escuta {
   primeiroAudioMs: number | null;
-  /** Até quando o áudio do agente que já chegou ainda estaria tocando na ligação. */
+  /** When all received agent audio would finish playing on the call. */
   tocandoAteMs: number;
-  /** Milissegundos de áudio do agente recebidos. */
+  /** Milliseconds of received agent audio. */
   audioDoAgenteMs: number;
-  /** `interrupted` do motor enquanto o áudio do agente tocaria (a interrupção que se ouve). */
+  /**
+   * Engine `interrupted` events while the agent’s audio would be playing, when a caller could hear
+   * the interruption.
+   */
   interrupcoesDuranteAFala: number;
-  /** `interrupted` do motor com o agente calado (o OpenAI manda um a cada início de fala). */
+  /**
+   * Engine `interrupted` events while the agent is silent. OpenAI sends an event at each speech
+   * onset.
+   */
   interrupcoesForaDaFala: number;
   acoes: AcaoDaGuarda[];
   usageDepoisDoAudio: boolean;
   custoUsd: number;
   erros: string[];
-  /** O instante de cada pedaço de áudio do agente. */
+  /** The timestamp of each agent audio chunk. */
   audiosEmMs: number[];
-  /** Para a guarda (fim do item): nenhum prazo dela dispara depois. */
+  /** Stop the guard at the end of the item so no later deadline fires. */
   pararGuarda(): void;
 }
 
 /**
- * Liga a sessão à escuta e, com `comGuarda`, à guarda contra o silêncio, do mesmo jeito que
- * `apps/voice/src/call-session.ts` liga (áudio do agente com a duração dele, `interrupted` que limpa
- * o que faltava tocar, `closeCallerTurn` e `say` da própria sessão). Sem ferramentas: a bancada não
- * oferece nenhuma.
+ * Connect the session to event tracking and, with `comGuarda`, the silence guard, as in
+ * `apps/voice/src/call-session.ts`. Track the agent’s audio duration, clear queued playback on
+ * `interrupted`, and call the session’s `closeCallerTurn` and `say`. The benchmark offers no tools.
  */
 export function escutar(sessao: VoiceSession, motor: VoiceEngine, relogio: RelogioComAgenda, comGuarda: boolean): Escuta {
   const escuta: Escuta = {
@@ -186,7 +194,7 @@ export function escutar(sessao: VoiceSession, motor: VoiceEngine, relogio: Relog
     const agora = relogio.agora();
     if (agora < escuta.tocandoAteMs) escuta.interrupcoesDuranteAFala++;
     else escuta.interrupcoesForaDaFala++;
-    // A ponte descarta o que faltava tocar: o agente para de falar agora.
+    // Clear queued playback as the bridge does so the agent stops speaking immediately.
     escuta.tocandoAteMs = Math.min(escuta.tocandoAteMs, agora);
     guarda?.agentInterrupted();
   });
@@ -199,29 +207,38 @@ export function escutar(sessao: VoiceSession, motor: VoiceEngine, relogio: Relog
   return escuta;
 }
 
-/** Espera o `usage` da resposta (ou `ESPERA_DO_FIM_S`), para o custo real da resposta entrar na conta. */
+/** Wait for response `usage` or `ESPERA_DO_FIM_S`, so the run can record actual response cost. */
 async function esperarOFimDaResposta(escuta: Escuta, relogio: Relogio): Promise<void> {
   const limite = relogio.agora() + ESPERA_DO_FIM_S * 1000;
   while (!escuta.usageDepoisDoAudio && relogio.agora() < limite) await relogio.esperarAte(relogio.agora() + PASSO_DA_ESPERA_MS);
 }
 
-/** O instante (relógio da bancada) em que sai o pedaço que leva a última amostra da fala. */
+/** Benchmark timestamp when the chunk containing the last speech sample is sent. */
 function instanteDoFim(inicioMs: number, falaFimMs: number): number {
   return inicioMs + Math.ceil(falaFimMs / PEDACO_MS) * PEDACO_MS;
 }
 
 export interface ResultadoDaResposta {
-  /** Do fim da fala ao primeiro áudio do agente. Nulo sem resposta, com resposta antes do fim, ou fora do ritmo. */
+  /**
+   * Time from speech end to the first audio from the agent. Return null for no response, an early
+   * response, or a run that falls off pace.
+   */
   respostaMs: number | null;
   semResposta: boolean;
-  /** O agente começou a falar antes de a frase acabar (respondeu ao ruído, ou cortou a pessoa). */
+  /**
+   * The agent started speaking before the phrase ended, either in response to noise or by cutting
+   * off the caller.
+   */
   antecipou: boolean;
   guardaFechou: boolean;
   guardaPediuRepetir: boolean;
   foraDoRitmo: boolean;
 }
 
-/** Parte 1: toca a frase no ritmo da ligação e mede do fim da fala ao primeiro áudio do agente. */
+/**
+ * Part 1: play the phrase at call pace and measure the time between speech end and the first agent
+ * audio.
+ */
 export async function medirResposta(sessao: VoiceSession, escuta: Escuta, relogio: Relogio, frase: AudioDaFrase): Promise<ResultadoDaResposta> {
   const envio = await enviarEmTempoReal(frase.pcm8k, TAXA_DO_MOTOR, (p) => sessao.sendAudio(p), relogio, () => escuta.primeiroAudioMs !== null);
   const fimDaFala = instanteDoFim(envio.inicioMs, frase.falaFimMs);
@@ -241,22 +258,23 @@ export async function medirResposta(sessao: VoiceSession, escuta: Escuta, relogi
 }
 
 export interface ResultadoDaInterrupcao {
-  /** O agente não começou a falar em `ESPERA_DA_FALA_S`: nada foi contado. */
+  /** The agent sent no speech within `ESPERA_DA_FALA_S`, so the benchmark recorded nothing. */
   agenteNaoFalou: boolean;
   interrupcoes: number;
-  /** Milissegundos de fala do agente que tocariam dentro da janela de ruído. */
+  /** Milliseconds of agent speech that would play during the noise window. */
   falaDoAgenteMs: number;
   guardaAgiu: boolean;
   foraDoRitmo: boolean;
 }
 
 /**
- * Parte 2: o agente fala (`say`), e por baixo vai só ruído, música ou "uhum". Conta o evento
- * `interrupted` do motor, e não o áudio que parou: o áudio para também quando a fala acaba.
+ * Part 2: prompt the agent with `say` and play noise, music, or “uhum” under its speech. Count the
+ * engine’s `interrupted` event because playback also stops when the agent naturally finishes
+ * speaking.
  */
 export async function medirInterrupcao(sessao: VoiceSession, escuta: Escuta, relogio: Relogio, porBaixo: AudioPorBaixo): Promise<ResultadoDaInterrupcao> {
   sessao.say(FALA_DO_AGENTE);
-  // Enquanto o agente não fala, a ligação manda silêncio, como a ponte manda.
+  // Send silence while waiting for the agent to speak, as the bridge does.
   const silencio = Buffer.alloc(ESPERA_DA_FALA_S * 1000 * BYTES_POR_MS);
   const espera = await enviarEmTempoReal(silencio, TAXA_DO_MOTOR, (p) => sessao.sendAudio(p), relogio, () => escuta.primeiroAudioMs !== null);
   if (escuta.primeiroAudioMs === null) {
@@ -267,7 +285,8 @@ export async function medirInterrupcao(sessao: VoiceSession, escuta: Escuta, rel
   const janela = porBaixo.pcm8k.subarray(0, JANELA_S * 1000 * BYTES_POR_MS);
   const envio = await enviarEmTempoReal(janela, TAXA_DO_MOTOR, (p) => sessao.sendAudio(p), relogio);
   const fimDaJanela = envio.fimMs;
-  // A fala do agente que tocaria na janela: do primeiro áudio até onde ela pararia (no fim, ou na interrupção).
+  // Agent speech that would play during the window, from first audio to natural completion or
+  // interruption.
   const falaDoAgenteMs = Math.max(0, Math.min(escuta.tocandoAteMs, fimDaJanela) - (escuta.primeiroAudioMs ?? fimDaJanela));
   await esperarOFimDaResposta(escuta, relogio);
   escuta.pararGuarda();
@@ -282,18 +301,23 @@ export async function medirInterrupcao(sessao: VoiceSession, escuta: Escuta, rel
 
 export interface ResultadoDaFraseLonga {
   duracaoDaFalaMs: number;
-  /** A guarda agiu antes de a frase acabar: é o defeito que esta parte procura. */
+  /** This test checks whether the silence guard acts before the phrase ends. */
   guardaAntesDoFim: boolean;
-  /** Quando a guarda agiu pela primeira vez, em ms desde o início da fala. Nulo se não agiu. */
+  /**
+   * Time from speech onset to the first guard action, in milliseconds. Use null if no action fired.
+   */
   guardaEmMs: number | null;
-  /** Do fim da fala ao primeiro áudio do agente depois dele. Nulo sem resposta. */
+  /** Time from speech end to the first subsequent agent audio. Use null for no response. */
   respostaMs: number | null;
-  /** O agente falou antes de a frase acabar. */
+  /** The agent started speaking before the phrase ended. */
   antecipou: boolean;
   foraDoRitmo: boolean;
 }
 
-/** Parte 3: a frase longa toca inteira (mesmo que o agente fale antes), e a cauda até a resposta. */
+/**
+ * Part 3: play the full long phrase even if the agent speaks early, then play the tail until it
+ * responds.
+ */
 export async function medirFraseLonga(sessao: VoiceSession, escuta: Escuta, relogio: Relogio, frase: AudioDaFrase): Promise<ResultadoDaFraseLonga> {
   const inicio = relogio.agora();
   const fimDaFala = instanteDoFim(inicio, frase.falaFimMs);
@@ -315,7 +339,10 @@ export async function medirFraseLonga(sessao: VoiceSession, escuta: Escuta, relo
   };
 }
 
-/** Pior caso de um item, para o teto: o áudio que pode sair, mais a espera da resposta, ao preço de pior caso do motor. */
+/**
+ * Worst-case cost of an item for the cap. Include the audio that can be emitted and the response
+ * wait at the engine’s worst-case rate.
+ */
 export function piorCasoDoItem(motor: Pick<MotorDeHoje, "piorCasoUsdPorMinuto">, parte: Parte, pcm8k?: Buffer): number {
   const audioS = parte === "interrupcao" ? ESPERA_DA_FALA_S + JANELA_S : (pcm8k?.length ?? 0) / BYTES_POR_MS / 1000;
   return ((audioS + ESPERA_DO_FIM_S) / 60) * motor.piorCasoUsdPorMinuto;
@@ -334,7 +361,10 @@ interface ItemDaRodada {
   porBaixo?: AudioPorBaixo;
 }
 
-/** Os itens de um motor, na ordem da rodada. A frase longa só roda com a guarda: é ela que se confere. */
+/**
+ * The items for one engine in run order. Run the long phrase only with the silence guard because it
+ * is the subject of that check.
+ */
 export function itensDoMotor(plano: Plano, partes: readonly Parte[]): ItemDaRodada[] {
   const itens: ItemDaRodada[] = [];
   for (const ambiente of AMBIENTES)
@@ -366,10 +396,9 @@ const ms = (v: number | null): string => (v === null ? "—" : String(Math.round
 const guardaTexto = (comGuarda: boolean): string => (comGuarda ? "on" : "off");
 
 /**
- * A tabela da parte 1. A mediana e o p90 contam só as frases em que a guarda não pediu para
- * repetir: nelas o primeiro áudio é o pedido da guarda, e o tempo mediria a guarda, e não o motor.
- * Quando a guarda só fecha o turno, a frase fica, porque quem responde é o motor. "Frases" é o total
- * do grupo, e "Na mediana" é quantas entraram na conta.
+ * The Part 1 table’s median and p90 exclude requests for repetition, since those measure the
+ * silence guard rather than the engine. Keep cases where the guard only closes the turn, since the
+ * engine responds. “Phrases” counts the whole group. “In median” counts cases used for latency.
  */
 export function tabelaDaResposta(linhas: Linha[]): string[] {
   const grupos = new Map<string, Extract<Linha, { parte: "resposta" }>[]>();
@@ -432,8 +461,8 @@ export function tabelaDaFraseLonga(linhas: Linha[]): string[] {
 }
 
 /**
- * A rodada: lê os argumentos, separa os motores sem chave, gera o áudio só se algum tiver chave,
- * reserva o pior caso de cada item antes de abrir a sessão dele, e escreve a seção da tabela.
+ * Parse arguments, skip engines without keys, and generate audio only if a key is available.
+ * Reserve each item’s worst-case cost before opening its session, then print the table section.
  */
 export async function bancadaContraOProvedor(argv: readonly string[], pecas: PecasDaBancada): Promise<void> {
   const ambiente = pecas.ambiente ?? process.env;

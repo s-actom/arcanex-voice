@@ -6,8 +6,7 @@ import type { ToolContext } from "../src/types";
 
 export const secretKey = randomBytes(32);
 
-// As ferramentas vivem em 2030: as tarefas que enfileiram nunca ficam elegíveis para os testes da
-// fila e do runner, que rodam com relógios falsos no passado.
+// Tool tests use 2030 so their queued work stays ineligible for queue and runner tests using earlier clocks.
 export const t0 = new Date("2030-05-10T12:00:00Z");
 
 export interface FakeContext extends ToolContext {
@@ -15,7 +14,7 @@ export interface FakeContext extends ToolContext {
   transfers: string[];
   hangups: number;
   waits: { approvalId: string; timeoutMs: number }[];
-  /** Avança o relógio falso. */
+  /** Advance the stub clock. */
   advance(ms: number): void;
 }
 
@@ -27,7 +26,7 @@ export async function createAgent(app: Db, organizationId: string, transferTo: s
   return id;
 }
 
-/** Organização, agente e chamada novos, com um `ToolContext` falso por cima do banco de verdade. */
+/** A new organization, agent, and call with a stub `ToolContext` backed by the real database. */
 export async function createFixture(
   app: Db,
   label: string,
@@ -114,7 +113,7 @@ export interface RecordedRequest {
   body: unknown;
 }
 
-/** `fetch` falso que grava cada requisição e responde o que o teste mandar. */
+/** A stub `fetch` recording requests and returning the response supplied by the test. */
 export function fakeFetch(respond: (request: RecordedRequest) => Response = () => new Response("ok")): { fetch: typeof fetch; requests: RecordedRequest[] } {
   const requests: RecordedRequest[] = [];
   const fake: typeof fetch = async (input, init) => {
@@ -130,16 +129,16 @@ export function fakeFetch(respond: (request: RecordedRequest) => Response = () =
   return { fetch: fake, requests };
 }
 
-/** Resolvedor falso: todo nome é público, salvo os listados. */
+/** The stub resolver returns public addresses except for the listed names. */
 export const fakeLookup =
   (table: Record<string, string[]> = {}) =>
   async (host: string): Promise<string[]> =>
     table[host] ?? ["93.184.216.34"];
 
 /**
- * Dá à chamada da fixture um número e uma história: `calls` ligações anteriores do mesmo número e
- * uma pendência aberta para cada título. Para os testes da linha "Este número já ligou…".
- * `simulatedCalls`: simuladas com o mesmo número, que a linha não conta como ligação.
+ * Give the fixture call a number and history with `calls` earlier calls and one open follow-up per title.
+ * Use it to test the prior-call notice. `simulatedCalls` adds simulations for the same number without
+ * counting them as earlier calls.
  */
 export async function seedCallerHistory(
   app: Db,
@@ -158,7 +157,7 @@ export async function seedCallerHistory(
       );
       ids.push(id);
     }
-    // A pendência e a nota de simulada nascem na primeira simulada (#291).
+    // Create the simulated follow-up and note on the first simulated call (#291).
     const simulatedIds: string[] = [];
     for (let index = 0; index < (history.simulatedCalls ?? 0); index += 1) {
       const id = randomUUID();
@@ -181,7 +180,7 @@ export async function seedCallerHistory(
       q.exec("insert into caller_notes (organization_id, call_id, caller_e164, text, created_at) values ($1, $2, $3, $4, $5)", [ctx.organizationId, callId, phone, text, t0]);
     for (const text of history.notes ?? []) await note(ids[0] ?? ctx.callId, text);
     for (const text of history.simulatedNotes ?? []) await note(simulatedIds[0], text);
-    // Prazos em sequência: a linha cita as pendências na ordem do prazo.
+    // Use sequential due dates so the notice lists follow-ups in deadline order.
     for (const [index, title] of history.openFollowUps.entries()) {
       await q.exec("insert into follow_ups (organization_id, call_id, caller_e164, title, due_at, created_at) values ($1, $2, $3, $4, $5, $6)", [
         ctx.organizationId,

@@ -5,14 +5,12 @@ import { fill } from "../../src/i18n/locales";
 import mcp from "../../src/i18n/en/mcp";
 import { signIn, unique } from "./session";
 
-// Servidores de ferramentas (MCP) em Configurações → Integrações, e as caixas deles na tela do agente
-// (item 8, fatia 8b, spec 2026-11-22 seção 5.6).
-//
-// O servidor MCP é falso, e fica na frente das rotas `mcp-servers/**` do navegador: a instalação de
-// verdade não alcança um servidor de teste local, porque a `safeFetch` recusa endereço que não é
-// público (e essa guarda não se afrouxa para o teste). A busca no servidor, a impressão digital e o
-// segredo têm prova nas rotas, em `mcp-servers.db.test.ts`. Aqui a prova é a tela: descobrir,
-// marcar, salvar e ver as caixas no agente, que grava de verdade.
+// Tool servers (MCP) in Settings → Integrations and their checkboxes on the agent page (item 8, slice 8b,
+// spec 2026-11-22 section 5.6).
+// Mock the MCP server in browser `mcp-servers/**` routes. The real installation cannot reach a local test
+// server because `safeFetch` rejects nonpublic addresses. Keep that guard enabled. `mcp-servers.db.test.ts`
+// covers actual discovery, fingerprints, and secrets at the route level. This test covers the panel:
+// discovery, tool selection, saving, and checking the agent's boxes, with a real agent save.
 
 const fingerprint = (seed: string): string => seed.repeat(64).slice(0, 64);
 const LOOKUP = {
@@ -32,7 +30,7 @@ interface SavedBody {
   tools: Array<{ name: string; fingerprint: string; allowed: boolean; writes: boolean; needsApproval: boolean }>;
 }
 
-/** O servidor falso: a descoberta devolve o retrato, e o `PUT` guarda o que a tela mandou. */
+/** The mocked server returns the snapshot for discovery and records what the panel sent to `PUT`. */
 async function fakeServer(page: Page, slug: string) {
   const state: { saved: SavedBody | null; discovered: unknown[] } = { saved: null, discovered: [] };
   const ok = (route: Route, data: unknown) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, data }) });
@@ -82,15 +80,15 @@ test("discovers and saves MCP tools and groups them by server on the agent scree
   await section.getByRole("button", { name: mcp.look, exact: true }).click();
   expect(server.discovered).toEqual([{ url: "https://mcp.example.com/mcp", headerName: "Authorization", secret: "Bearer s3cret", timeoutSeconds: 10, slug }]);
 
-  // Nada vem liberado; "escreve" vem marcado; a aprovação humana vem desligada (8c); a dica do
-  // servidor só aparece como dica.
+  // Nothing is allowed yet. "escreve" is checked and human approval is off (8c). The server hint appears
+  // only as a hint.
   const consult = section.getByTestId("mcp-tool-consultar_pedido");
   const cancel = section.getByTestId("mcp-tool-cancelar_pedido");
   await expect(consult.getByRole("checkbox", { name: mcp.allowed })).not.toBeChecked();
   await expect(consult.getByRole("checkbox", { name: mcp.writes })).toBeChecked();
   for (const row of [consult, cancel]) await expect(row.getByRole("checkbox", { name: mcp.needsApproval })).not.toBeChecked();
   await expect(consult.getByText(mcp.readOnlyHint)).toBeVisible();
-  // A ferramenta fora do subconjunto não tem caixa para marcar.
+  // A tool outside the enabled subset has no checkbox.
   const weird = section.getByTestId("mcp-tool-estranha");
   await expect(weird.getByText(mcp.unsupported)).toBeVisible();
   await expect(weird.getByRole("checkbox")).toHaveCount(0);
@@ -107,7 +105,7 @@ test("discovers and saves MCP tools and groups them by server on the agent scree
     { name: "estranha", fingerprint: fingerprint("c"), allowed: false, writes: true, needsApproval: false },
   ]);
 
-  // A tela do agente: as duas liberadas, sob o nome do servidor, nenhuma marcada.
+  // The agent page shows both allowed tools under the server's name, with neither selected.
   const created = await page.request.post("/api/v1/agents", { data: { engine: "simulated", name: `Recepção ${suffix}` } });
   expect(created.status()).toBe(200);
   const agentId = ((await created.json()) as { data: { id: string } }).data.id;
@@ -119,7 +117,7 @@ test("discovers and saves MCP tools and groups them by server on the agent scree
   for (const box of await group.getByRole("checkbox").all()) await expect(box).not.toBeChecked();
   await expect(group.getByText("estranha")).toHaveCount(0);
 
-  // Marcar e salvar grava o nome `<slug>__<ferramenta>` no agente, de verdade.
+  // Selecting and saving writes the `<slug>__<ferramenta>` name to the real agent.
   await group.getByRole("checkbox", { name: /consultar_pedido/ }).check();
   const patch = page.waitForRequest((request) => request.method() === "PATCH" && request.url().endsWith(`/api/v1/agents/${agentId}`));
   await page.getByRole("button", { name: common.actions.save, exact: true }).click();

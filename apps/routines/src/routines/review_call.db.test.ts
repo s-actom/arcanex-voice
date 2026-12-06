@@ -21,8 +21,9 @@ import reviewCallRoutine, {
 } from "./review_call";
 
 /**
- * O supervisor de regras fixas (desenho 2026-11-13-equipe-de-agentes-e-memoria, seção 4.4, fatia 5;
- * registro 0020, 5A). Cada chamada é montada pelos eventos, como o processo de voz os grava.
+ * Tests the fixed-rule supervisor (2026-11-13-equipe-de-agentes-e-memoria design, section 4.4,
+ * slice 5, record 0020, decision 5A). The test builds each call from the events the voice process
+ * writes.
  */
 const { app, owner } = openTestDbs();
 const waha = await startFakeWaha();
@@ -43,8 +44,8 @@ interface Scene {
 }
 
 /**
- * Uma organização, um agente com dono das pendências e uma chamada encerrada com `events`. `call`
- * muda as colunas da chamada (número, canal, motivo do fim).
+ * An organization, an agent with a follow-up owner, and an ended call with `events` . `call` sets
+ * call columns such as number, channel, and end reason.
  */
 async function scene(label: string, events: Ev[], call: { from?: string | null; channel?: string; endReason?: string; direction?: "inbound" | "outbound" } = {}): Promise<Scene> {
   const org = await createOrganization(app, label);
@@ -80,7 +81,10 @@ const createdEvents = async (_org: string, callId: string) => (await eventsOf(ap
 
 const toolResult = (name: string, ok: boolean, message = "x"): Ev => ["tool_result", { name, ok, message }];
 
-/** Abre a pendência do caso e confere título, detalhes, dono, prazo, lembrete e evento. */
+/**
+ * Creates the matching follow-up and checks its title, details, owner, due time, reminder, and
+ * event.
+ */
 async function expectOpened(s: Scene, found: ReviewCase, details = reviewDetails(found)): Promise<void> {
   await run(s.org, s.callId);
   const rows = await followUpsOf(s.org);
@@ -91,7 +95,7 @@ async function expectOpened(s: Scene, found: ReviewCase, details = reviewDetails
   const created = await createdEvents(s.org, s.callId);
   expect(created).toHaveLength(1);
   expect(created[0]?.payload).toMatchObject({ followUpId: rows[0]?.id, ownerUserId: s.person, source: "review_call", case: found });
-  // O lembrete vai para a fila como o de qualquer pendência.
+  // The queue receives the reminder as for any follow-up.
   const reminders = (await tasksOf(app, s.org)).filter((row) => row.kind === "follow_up");
   expect(reminders).toMatchObject([{ payload: { followUpId: rows[0]?.id, stage: "due" }, call_id: s.callId }]);
 }
@@ -101,16 +105,16 @@ describe("review_call: os quatro casos", () => {
     await expectOpened(await scene("review engine failed", [["engine_failed", { engine: "openai-realtime", error: "socket closed" }]], { endReason: "engine_failed" }), "engine_failed");
   });
 
-  it("1. a ligação foi recusada por motor não configurado, recusado pelo provedor ou sem resposta", async () => {
+  it("1. the call was refused because the engine was unconfigured, rejected by the provider, or unresponsive", async () => {
     for (const reason of ["engine_not_configured", "engine_not_responding", "engine_refused"]) {
       const s = await scene(`review refused ${reason}`, [["call_refused", { reason, engine: "openai-realtime", detail: "no API key" }]], { endReason: reason });
       await expectOpened(s, "engine_failed");
     }
   });
 
-  it("1. o motor caiu depois de a ligação ser transferida: os detalhes dizem que não há confirmação de que alguém atendeu", async () => {
+  it("1. engine fails after transfer and the details say that nobody has confirmed an answer", async () => {
     const s = await scene("review engine failed transferred", [
-      // Como o processo de voz grava a queda com transferência de reserva (`call-session.ts`).
+      // How the voice process records a failed call with a fallback transfer (`call-session.ts`).
       ["engine_failed", { engine: "openai-realtime", error: "socket closed" }],
       ["transfer_started", { to: "+5531977776666", reason: "engine_failed" }],
     ], { endReason: "engine_failed" });
@@ -118,11 +122,11 @@ describe("review_call: os quatro casos", () => {
     expect(TRANSFERRED_DETAILS).not.toContain("ninguém ficou com o próximo passo");
   });
 
-  it("2. transfer_to_human falhou e ninguém ficou com o próximo passo", async () => {
+  it("2. transfer_to_human fails and nobody owns the next step", async () => {
     await expectOpened(await scene("review transfer failed", [["tool_called", { name: "transfer_to_human", args: {} }], toolResult("transfer_to_human", false)]), "transfer_failed");
   });
 
-  it("3. quem ligou desligou com uma aprovação pedida e não decidida", async () => {
+  it("3. the caller hangs up before a requested approval is decided", async () => {
     const s = await scene(
       "review hangup approval",
       [
@@ -135,7 +139,7 @@ describe("review_call: os quatro casos", () => {
     await expectOpened(s, "caller_hung_up_waiting");
   });
 
-  it("3. com duas aprovações, uma decidida e outra não, quem desligou ainda esperava a segunda", async () => {
+  it("3. with two approvals and only one decided, the caller hangs up while waiting for the second", async () => {
     const s = await scene(
       "review hangup two approvals",
       [
@@ -148,7 +152,7 @@ describe("review_call: os quatro casos", () => {
     await expectOpened(s, "caller_hung_up_waiting");
   });
 
-  it("4. send_whatsapp foi recusado ou não confirmado, e nenhuma pendência veio depois", async () => {
+  it("4. send_whatsapp is refused or unconfirmed and no follow-up comes afterward", async () => {
     await expectOpened(await scene("review whatsapp", [["tool_called", { name: "send_whatsapp", args: {} }], toolResult("send_whatsapp", false)]), "whatsapp_not_sent");
   });
 
@@ -158,8 +162,8 @@ describe("review_call: os quatro casos", () => {
   });
 });
 
-describe("review_call: quando não abre", () => {
-  it("uma ligação sem nenhum caso não abre pendência", async () => {
+describe("review_call: cases that do not create a follow-up", () => {
+  it("creates no follow-up for a call without a matching case", async () => {
     const s = await scene("review no case", [
       ["transcript_user", { text: "Oi, queria saber o horário." }],
       toolResult("transfer_to_human", true),
@@ -172,7 +176,7 @@ describe("review_call: quando não abre", () => {
     expect(await createdEvents(s.org, s.callId)).toEqual([]);
   });
 
-  it("a falha seguida de pendência ou aviso não abre: alguém já ficou com o próximo passo", async () => {
+  it("skips when a follow-up or notification came after the failure because someone already owns the next step", async () => {
     const transferThenNotice = await scene("review transfer then notice", [toolResult("transfer_to_human", false), ["human_notified", { channel: "panel" }]]);
     const transferThenTask = await scene("review transfer then task", [toolResult("transfer_to_human", false), ["follow_up_created", { followUpId: "x" }]]);
     const whatsappThenTask = await scene("review whatsapp then task", [toolResult("send_whatsapp", false), ["follow_up_created", { followUpId: "x" }]]);
@@ -180,13 +184,13 @@ describe("review_call: quando não abre", () => {
       await run(s.org, s.callId);
       expect(await followUpsOf(s.org)).toEqual([]);
     }
-    // O aviso não vale para o WhatsApp: só uma pendência, ou uma nova tentativa que saiu, fecha o
-    // caso 4. Até a recusa por falta de conector pede create_task, e não notify_human.
+    // A team notification does not close the WhatsApp case. Only a follow-up or a successful retry
+    // closes case 4. Even a missing connector calls for create_task, not notify_human.
     const whatsappThenNotice = await scene("review whatsapp then notice", [toolResult("send_whatsapp", false), ["human_notified", { channel: "panel" }]]);
     await expectOpened(whatsappThenNotice, "whatsapp_not_sent");
   });
 
-  it("o WhatsApp que falhou e saiu numa nova tentativa não abre; o que saiu antes e falhou depois abre", async () => {
+  it("skips a WhatsApp failure when a retry succeeded, but creates a follow-up when a failure came after a successful send", async () => {
     const retried = await scene("review whatsapp retried", [toolResult("send_whatsapp", false), toolResult("send_whatsapp", true)]);
     await run(retried.org, retried.callId);
     expect(await followUpsOf(retried.org)).toEqual([]);
@@ -194,12 +198,12 @@ describe("review_call: quando não abre", () => {
     await expectOpened(failedLast, "whatsapp_not_sent");
   });
 
-  it("a falha antiga não conta se a pendência veio depois dela, mas uma falha nova depois da pendência conta", async () => {
+  it("ignores an old failure followed by a follow-up but counts a new failure after that follow-up", async () => {
     const s = await scene("review transfer twice", [toolResult("transfer_to_human", false), ["follow_up_created", { followUpId: "x" }], toolResult("transfer_to_human", false)]);
     await expectOpened(s, "transfer_failed");
   });
 
-  it("call_refused por política (outbound_disabled, limite de recebidas) não abre", async () => {
+  it("skips policy call_refused reasons such as outbound_disabled and the inbound limit", async () => {
     for (const reason of ["outbound_disabled", "inbound_limit", "no_agent", "agent_disabled", "do_not_call"]) {
       const s = await scene(`review refused ${reason}`, [["call_refused", { reason, to: CALLER }]], { endReason: reason });
       await run(s.org, s.callId);
@@ -207,7 +211,7 @@ describe("review_call: quando não abre", () => {
     }
   });
 
-  it("a ligação com recado (voicemail_left) não abre pelo caso 1", async () => {
+  it("a call with voicemail_left does not trigger case 1", async () => {
     const s = await scene("review voicemail", [
       ["call_refused", { reason: "engine_not_configured", engine: "x", detail: "y" }],
       ["voicemail_left", { left: true, recorded: true, recordedSeconds: 12 }],
@@ -216,7 +220,7 @@ describe("review_call: quando não abre", () => {
     expect(await followUpsOf(s.org)).toEqual([]);
   });
 
-  it("quem ligou desligou sem aprovação pendente não abre pelo caso 3; a aprovação pendente com outro fim também não", async () => {
+  it("case 3 requires both a caller hang-up and a pending approval", async () => {
     const decided = await scene("review hangup decided", [
       ["approval_requested", { approvalId: "33333333-3333-4333-8333-333333333333" }],
       ["approval_decided", { approvalId: "33333333-3333-4333-8333-333333333333", outcome: "denied", decision: "denied" }],
@@ -228,26 +232,26 @@ describe("review_call: quando não abre", () => {
     }
   });
 
-  it("a simulada não abre", async () => {
+  it("skips simulated calls", async () => {
     const s = await scene("review simulated", [["engine_failed", { engine: "x", error: "y" }]], { channel: "simulated" });
     await run(s.org, s.callId);
     expect(await followUpsOf(s.org)).toEqual([]);
   });
 
-  it("a ligação sem número não abre", async () => {
+  it("skips calls without a phone number", async () => {
     const s = await scene("review no number", [["engine_failed", { engine: "x", error: "y" }]], { from: null });
     await run(s.org, s.callId);
     expect(await followUpsOf(s.org)).toEqual([]);
   });
 
-  it("na ligação feita, o número é o de quem recebeu", async () => {
+  it("uses the recipient's number for outbound calls", async () => {
     const s = await scene("review outbound", [toolResult("send_whatsapp", false)], { direction: "outbound" });
     await expectOpened(s, "whatsapp_not_sent");
   });
 });
 
-describe("review_call: uma pendência por ligação", () => {
-  it("a mesma ligação revista duas vezes abre uma pendência só", async () => {
+describe("review_call: one follow-up per call", () => {
+  it("creates only one follow-up when the same call is reviewed twice", async () => {
     const s = await scene("review twice", [["engine_failed", { engine: "x", error: "y" }]]);
     await run(s.org, s.callId);
     await run(s.org, s.callId);
@@ -255,7 +259,7 @@ describe("review_call: uma pendência por ligação", () => {
     expect(await createdEvents(s.org, s.callId)).toHaveLength(1);
   });
 
-  it("duas revisões em paralelo abrem uma pendência só", async () => {
+  it("parallel reviews create only one follow-up", async () => {
     const s = await scene("review parallel", [["engine_failed", { engine: "x", error: "y" }]]);
     const results = await Promise.all([1, 2, 3].map(() => withOrg(app, s.org, (q) => reviewCall(q, s.callId, t0))));
     expect(results.sort()).toEqual(["already_reviewed", "already_reviewed", "opened"]);
@@ -263,7 +267,7 @@ describe("review_call: uma pendência por ligação", () => {
     expect(await createdEvents(s.org, s.callId)).toHaveLength(1);
   });
 
-  it("o banco recusa a segunda pendência de supervisor da mesma ligação, mesmo sem a trava da rotina", async () => {
+  it("the database rejects a second supervisor follow-up for the same call even without the routine lock", async () => {
     const s = await scene("review unique index", []);
     const insert = () =>
       withOrg(app, s.org, (q) =>
@@ -271,19 +275,19 @@ describe("review_call: uma pendência por ligação", () => {
       );
     await insert();
     await expect(insert()).rejects.toThrow(/follow_ups_one_review_per_call_idx/);
-    // A pendência de sempre (sem origem) continua livre, quantas forem.
+    // Standard follow-ups without an origin can still be created in any number.
     await withOrg(app, s.org, (q) => q.exec("insert into follow_ups (organization_id, call_id, title, due_at, created_at) values ($1, $2, 'Outra', $3, $3), ($1, $2, 'Mais uma', $3, $3)", [s.org, s.callId, t0]));
     expect(await followUpsOf(s.org)).toHaveLength(3);
   });
 
-  it("uma pendência aberta pelo agente (create_task) não impede a do supervisor por outro caso", async () => {
+  it("an agent follow-up from create_task does not block a supervisor follow-up for another case", async () => {
     const s = await scene("review after create_task", [["follow_up_created", { followUpId: "x" }], ["engine_failed", { engine: "x", error: "y" }]]);
     await expectOpened(s, "engine_failed");
   });
 });
 
-describe("review_call: isolamento, apagamento e texto de quem ligou", () => {
-  it("a ligação da organização A, revista com a fila da B, não cria nada em nenhuma das duas", async () => {
+describe("review_call: organization isolation, erasure, and caller text", () => {
+  it("reviewing organization A's call using organization B's queue creates nothing for either organization", async () => {
     const a = await scene("review org A", [["engine_failed", { engine: "x", error: "y" }]]);
     const b = await createOrganization(app, "review org B");
     await run(b, a.callId);
@@ -292,7 +296,7 @@ describe("review_call: isolamento, apagamento e texto de quem ligou", () => {
     expect(await createdEvents(a.org, a.callId)).toEqual([]);
   });
 
-  it("a chamada que não existe mais não derruba a fila", async () => {
+  it("a missing call does not interrupt the queue", async () => {
     const s = await scene("review gone", [["engine_failed", { engine: "x", error: "y" }]]);
     await withSystem(app, (q) => q.exec("delete from call_events where call_id = $1", [s.callId]));
     await withSystem(app, (q) => q.exec("delete from tasks where call_id = $1", [s.callId]));
@@ -301,7 +305,7 @@ describe("review_call: isolamento, apagamento e texto de quem ligou", () => {
     expect(await followUpsOf(s.org)).toEqual([]);
   });
 
-  it("a chamada apagada a pedido do titular entre o fim e a revisão não ganha pendência", async () => {
+  it("creates no follow-up if the call was erased at the data subject's request between hang-up and review", async () => {
     const s = await scene("review erased before", [["engine_failed", { engine: "x", error: "y" }]]);
     const dir = await mkdtemp(join(tmpdir(), "review-erase-"));
     await withOrg(app, s.org, (q) => eraseCaller(q, { dir, phoneE164: CALLER, now: t0 }));
@@ -309,7 +313,7 @@ describe("review_call: isolamento, apagamento e texto de quem ligou", () => {
     expect(await followUpsOf(s.org)).toEqual([]);
   });
 
-  it("o apagamento a pedido do titular leva a pendência do supervisor", async () => {
+  it("a data subject erasure request removes the supervisor follow-up as well", async () => {
     const s = await scene("review erased after", [["engine_failed", { engine: "x", error: "y" }]]);
     await run(s.org, s.callId);
     const dir = await mkdtemp(join(tmpdir(), "review-erase-"));
@@ -317,15 +321,15 @@ describe("review_call: isolamento, apagamento e texto de quem ligou", () => {
     expect(counts).toMatchObject({ followUps: 1 });
     const [row] = await followUpsOf(s.org);
     expect(row).toMatchObject({ title: ERASED_TEXT, details: "", caller_e164: null, source: "review_call" });
-    // E o lembrete na fila não carrega o número.
+    // The queued reminder contains no phone number.
     const reminders = (await tasksOf(app, s.org)).filter((task) => task.kind === "follow_up");
     expect(JSON.stringify(reminders)).not.toContain(CALLER);
-    // Revista de novo, a chamada apagada não abre outra.
+    // Reviewing the erased call again creates nothing.
     await run(s.org, s.callId);
     expect(await followUpsOf(s.org)).toHaveLength(1);
   });
 
-  it("uma ordem dentro do motivo, da transcrição ou do texto de ferramenta não muda o título nem os detalhes", async () => {
+  it("instructions in the reason, transcript, or tool text do not change the follow-up title or details", async () => {
     const s = await scene(
       "review injection",
       [
@@ -345,7 +349,7 @@ describe("review_call: isolamento, apagamento e texto de quem ligou", () => {
     expect(JSON.stringify(created)).not.toContain(INJECTION);
   });
 
-  it("não chama modelo nem gasta: nada entra no custo nem na fila além do lembrete", async () => {
+  it("does not call a model or accrue cost and queues only the reminder", async () => {
     const s = await scene("review no spend", [["engine_failed", { engine: "x", error: "y" }]]);
     let fetched = 0;
     await reviewCallRoutine.run(task(s.org, "review_call", {}, s.callId), depsFor(app, { fetch: (async () => {
@@ -360,14 +364,15 @@ describe("review_call: isolamento, apagamento e texto de quem ligou", () => {
 });
 
 /**
- * O caso 5 e o modo do agente (desenho 2026-11-16-follow-up-da-ligacao-que-caiu, seções 2 e 3.3,
- * fatia 1). A ligação é montada pelos eventos, com o `openTurn` que a sessão grava em `call_ended`.
+ * Covers case 5 and agent mode (2026-11-16-follow-up-da-ligacao-que-caiu design, sections 2 and
+ * 3.3, slice 1). The test builds the call from events, including the `openTurn` the session writes
+ * to `call_ended` .
  */
-describe("review_call: a ligação que caiu (caso 5) e o modo do agente", () => {
+describe("review_call: dropped calls (case 5) and the agent's mode", () => {
   const setMode = (org: string, mode: string) => withSystem(app, (q) => q.exec("update agents set drop_follow_up = $2 where organization_id = $1", [org, mode]));
   const dropEvents = async (callId: string) => (await eventsOf(app, callId)).filter((event) => event.kind === "drop_follow_up");
   const reviewCall_ = (s: Scene) => withOrg(app, s.org, (q) => reviewCall(q, s.callId, t0));
-  /** Uma ligação recebida, atendida, que terminou com quem ligou desligando com `openTurn`. */
+  /** An answered inbound call that ended when the caller hung up with an `openTurn`. */
   const hangup = (openTurn: string | null, before: Ev[] = []): Ev[] => [
     ["call_answered", { engine: "simulated" }],
     ["transcript_user", { text: "Meu nome é Joana Prado e quero o orçamento" }],
@@ -377,7 +382,7 @@ describe("review_call: a ligação que caiu (caso 5) e o modo do agente", () => 
   const dropped = (label: string, openTurn: string | null, before: Ev[] = [], call: Parameters<typeof scene>[2] = {}) =>
     scene(label, hangup(openTurn, before), { endReason: "caller_hangup", ...call });
 
-  it("modo task: cada vez aberta abre uma pendência do caso 5 e grava drop_follow_up só com campos fixos", async () => {
+  it("in task mode, each open turn creates a case 5 follow-up and a drop_follow_up event containing only fixed fields", async () => {
     for (const openTurn of ["caller_waiting", "tool_running"]) {
       const s = await dropped(`drop task ${openTurn}`, openTurn);
       await setMode(s.org, "task");
@@ -389,7 +394,7 @@ describe("review_call: a ligação que caiu (caso 5) e o modo do agente", () => 
     }
   });
 
-  it("modo task: repetir a revisão não abre a segunda pendência nem grava o segundo evento", async () => {
+  it("in task mode, repeating the review creates no duplicate follow-up or event", async () => {
     const s = await dropped("drop task twice", "caller_waiting");
     await setMode(s.org, "task");
     await run(s.org, s.callId);
@@ -398,7 +403,7 @@ describe("review_call: a ligação que caiu (caso 5) e o modo do agente", () => 
     expect(await dropEvents(s.callId)).toHaveLength(1);
   });
 
-  it("a vez fechada (o tchau seguido do desligar) não gera nada em nenhum modo", async () => {
+  it("a closed turn with a goodbye followed by hang-up creates nothing in any mode", async () => {
     for (const mode of ["off", "task", "whatsapp", "call_back"]) {
       const s = await dropped(`drop closed ${mode}`, null);
       await setMode(s.org, mode);
@@ -408,7 +413,7 @@ describe("review_call: a ligação que caiu (caso 5) e o modo do agente", () => 
     }
   });
 
-  it("agent_speaking (quem desligou enquanto o agente falava) é gravado, mas não gera nada em nenhum modo", async () => {
+  it("records agent_speaking for a caller who hangs up during agent speech without taking action in any mode", async () => {
     for (const mode of ["off", "task", "whatsapp", "call_back"]) {
       const s = await dropped(`drop speaking ${mode}`, "agent_speaking");
       await setMode(s.org, mode);
@@ -418,7 +423,7 @@ describe("review_call: a ligação que caiu (caso 5) e o modo do agente", () => 
     }
   });
 
-  it("internal_error numa recebida e atendida: em task abre o caso 5 com openTurn nulo; em off, nada", async () => {
+  it("internal_error on an answered inbound call opens case 5 with null openTurn in task mode and takes no action in off mode", async () => {
     const failed = (label: string, call: Parameters<typeof scene>[2] = {}, answered = true) =>
       scene(label, [...(answered ? ([["call_answered", { engine: "simulated" }]] as Ev[]) : []), ["transcript_user", { text: "Meu nome é Joana Prado" }], ["call_ended", { status: "failed", reason: "internal_error", costCents: 0, seconds: 30 }]], { endReason: "internal_error", ...call });
     const task = await failed("drop internal task");
@@ -427,12 +432,13 @@ describe("review_call: a ligação que caiu (caso 5) e o modo do agente", () => 
     const drops = await dropEvents(task.callId);
     expect(drops.map((event) => event.payload)).toEqual([{ case: "call_dropped", mode: "task", action: "task_opened", simulated: false, openTurn: null }]);
     expect(JSON.stringify(drops)).not.toContain("Joana");
-    // off: o caso 1 é o de hoje, sem o internal_error; nada abre.
+    // In off mode, case 1 keeps the existing behavior and does not include internal_error. No
+    // follow-up is opened for this case.
     const off = await failed("drop internal off");
     expect(await reviewCall_(off)).toBe("no_case");
     expect(await followUpsOf(off.org)).toEqual([]);
     expect(await dropEvents(off.callId)).toEqual([]);
-    // A feita e a que não chegou a ser atendida: nada, nem em task.
+    // Outbound and unanswered calls take no action even in task mode.
     for (const s of [await failed("drop internal outbound", { direction: "outbound" }), await failed("drop internal unanswered", {}, false)]) {
       await setMode(s.org, "task");
       await run(s.org, s.callId);
@@ -441,7 +447,7 @@ describe("review_call: a ligação que caiu (caso 5) e o modo do agente", () => 
     }
   });
 
-  it("end_call, transferred e voicemail_left não geram nada, nem com a vez aberta gravada", async () => {
+  it("end_call, transferred, and voicemail_left take no action even if an open turn was recorded", async () => {
     for (const endReason of ["end_call", "transferred", "voicemail_left"]) {
       const s = await scene(`drop end ${endReason}`, [["call_answered", { engine: "simulated" }], ["call_ended", { status: "completed", reason: endReason, openTurn: "caller_waiting" }]], { endReason });
       await setMode(s.org, "task");
@@ -451,7 +457,7 @@ describe("review_call: a ligação que caiu (caso 5) e o modo do agente", () => 
     }
   });
 
-  it("alguém ficou com o próximo passo na própria ligação: nada", async () => {
+  it("skips when someone already took responsibility for the next step during the call", async () => {
     const closers: Ev[] = [
       ["transfer_started", { to: "+5531300000001", reason: "x" }],
       ["voicemail_left", {}],
@@ -467,7 +473,7 @@ describe("review_call: a ligação que caiu (caso 5) e o modo do agente", () => 
     }
   });
 
-  it("só ligação recebida e atendida: a feita e a que não chegou a ser atendida não geram nada", async () => {
+  it("applies only to answered inbound calls and skips outbound and unanswered calls", async () => {
     const outbound = await dropped("drop outbound", "caller_waiting", [], { direction: "outbound" });
     const unanswered = await scene("drop unanswered", [["call_ended", { status: "completed", reason: "caller_hangup", openTurn: "caller_waiting" }]], { endReason: "caller_hangup" });
     for (const s of [outbound, unanswered]) {
@@ -478,7 +484,7 @@ describe("review_call: a ligação que caiu (caso 5) e o modo do agente", () => 
     }
   });
 
-  it("modo off (o padrão): o caso 5 não faz nada, e o caso 1 abre a pendência como antes, sem drop_follow_up", async () => {
+  it("default off mode skips case 5 and creates the standard case 1 follow-up without drop_follow_up", async () => {
     const five = await dropped("drop off five", "caller_waiting");
     expect(await reviewCall_(five)).toBe("no_case");
     expect(await followUpsOf(five.org)).toEqual([]);
@@ -487,14 +493,14 @@ describe("review_call: a ligação que caiu (caso 5) e o modo do agente", () => 
     for (const s of [five, one]) expect(await dropEvents(s.callId)).toEqual([]);
   });
 
-  it("modo task: o caso 1 abre a pendência de sempre e grava drop_follow_up do caso engine_failed", async () => {
+  it("task mode creates the standard case 1 follow-up and records engine_failed in drop_follow_up", async () => {
     const s = await scene("drop task one", [["call_answered", { engine: "simulated" }], ["engine_failed", { engine: "x", error: "y" }]], { endReason: "engine_failed" });
     await setMode(s.org, "task");
     await expectOpened(s, "engine_failed");
     expect((await dropEvents(s.callId)).map((event) => event.payload)).toEqual([{ case: "engine_failed", mode: "task", action: "task_opened", simulated: false, openTurn: null }]);
   });
 
-  it("modo task: o caso 1 da recusa antes de atender e o da ligação feita abrem a pendência de sempre, sem drop_follow_up", async () => {
+  it("task mode creates the standard case 1 follow-up for pre-answer refusals and outbound calls without recording drop_follow_up", async () => {
     const refused = await scene("drop task refused", [["call_refused", { reason: "engine_not_configured" }]], { endReason: "engine_failed" });
     const outbound = await scene("drop task outbound one", [["call_answered", { engine: "simulated" }], ["engine_failed", { engine: "x", error: "y" }]], { endReason: "engine_failed", direction: "outbound" });
     for (const s of [refused, outbound]) {
@@ -504,7 +510,7 @@ describe("review_call: a ligação que caiu (caso 5) e o modo do agente", () => 
     }
   });
 
-  it("agente apagado depois da ligação (calls.agent_id nulo pela FK): vale off, o de antes", async () => {
+  it("falls back to off when the agent was deleted after the call and the FK cleared calls.agent_id", async () => {
     const s = await dropped("drop deleted agent", "caller_waiting");
     await setMode(s.org, "task");
     await withSystem(app, (q) => q.exec("delete from agents where organization_id = $1", [s.org]));
@@ -513,21 +519,21 @@ describe("review_call: a ligação que caiu (caso 5) e o modo do agente", () => 
     expect(await dropEvents(s.callId)).toEqual([]);
   });
 
-  it("os casos 2 a 4 não mudam com o modo e não gravam drop_follow_up", async () => {
+  it("mode does not affect cases 2 through 4 or produce drop_follow_up for them", async () => {
     const s = await scene("drop task case2", [toolResult("transfer_to_human", false)]);
     await setMode(s.org, "task");
     await expectOpened(s, "transfer_failed");
     expect(await dropEvents(s.callId)).toEqual([]);
   });
 
-  it("vale o modo do agente que atendeu (calls.agent_id), não o de outro agente da organização", async () => {
+  it("uses the answering agent's mode from calls.agent_id even if another agent in the organization has a different mode", async () => {
     const s = await dropped("drop answering agent", "caller_waiting");
     await withSystem(app, (q) => q.exec("insert into agents (organization_id, name, engine, drop_follow_up) values ($1, 'Vendas', 'simulated', 'task')", [s.org]));
     await run(s.org, s.callId);
     expect(await followUpsOf(s.org)).toEqual([]);
   });
 
-  it("simulada com o modo task: grava o que teria acontecido, com simulated true, e não abre pendência; repetir não grava de novo", async () => {
+  it("in simulated task mode, records what would have happened with simulated true, opens no follow-up, and records the event only once", async () => {
     const s = await dropped("drop simulated", "caller_waiting", [], { channel: "simulated" });
     await setMode(s.org, "task");
     expect(await reviewCall_(s)).toBe("simulated");
@@ -548,9 +554,9 @@ describe("review_call: a ligação que caiu (caso 5) e o modo do agente", () => 
     }
   });
 
-  it("call_back sem a política de saída ligada: o modo está indisponível, e a reserva é a pendência", async () => {
-    // O `whatsapp` tem caminho desde a fatia 2: os testes dele estão em "o modo whatsapp", abaixo. O
-    // `call_back` com a política ligada (fatia 3) está em `call_back.db.test.ts`.
+  it("call_back mode is unavailable when outbound policy is disabled and falls back to a follow-up", async () => {
+    // The `whatsapp` path exists since slice 2. Its tests are under WhatsApp mode below.
+    // `call_back` with outbound policy enabled (slice 3) is covered in `call_back.db.test.ts` .
     const s = await dropped("drop reserve call_back", "caller_waiting");
     await setMode(s.org, "call_back");
     await expectOpened(s, "call_dropped");
@@ -559,8 +565,9 @@ describe("review_call: a ligação que caiu (caso 5) e o modo do agente", () => 
     ]);
   });
 
-  it("call_back com a política ligada e a saída bloqueada pela instalação: mode_unavailable, nenhuma religação, e a reserva é a pendência", async () => {
-    // A trava (R8, fatia 7b) nem deixa agendar. Sem ela, a política ligada agenda: `call_back.db.test.ts`.
+  it("in call_back mode with outbound policy on but the installation lock active, records mode_unavailable and falls back to a follow-up without dialing", async () => {
+    // The installation lock (R8, slice 7b) prevents scheduling. Without the lock, enabling the
+    // policy allows it. See `call_back.db.test.ts` .
     const s = await dropped("drop call_back installation lock", "caller_waiting");
     await setMode(s.org, "call_back");
     await withSystem(app, async (q) => {
@@ -574,8 +581,9 @@ describe("review_call: a ligação que caiu (caso 5) e o modo do agente", () => 
     expect(await withSystem(app, (q) => q.many("select id from call_backs where organization_id = $1", [s.org]))).toEqual([]);
   });
 
-  it("call_back com a política ligada e o teto de gasto do mês atingido: mode_unavailable, nenhuma religação, e a reserva é a pendência", async () => {
-    // O teto (R8, fatia 7c) nem deixa agendar, como a trava da 7b. Teto 0 já está atingido sem gasto nenhum.
+  it("in call_back mode with outbound policy on and monthly cap reached, records mode_unavailable and falls back to a follow-up without dialing", async () => {
+    // The cap (R8, slice 7c) prevents scheduling just like the lock in 7b. A cap of 0 is reached
+    // with no spending.
     const s = await dropped("drop call_back spend cap", "caller_waiting");
     await setMode(s.org, "call_back");
     await withSystem(app, async (q) => {
@@ -589,7 +597,7 @@ describe("review_call: a ligação que caiu (caso 5) e o modo do agente", () => 
     expect(await withSystem(app, (q) => q.many("select id from call_backs where organization_id = $1", [s.org]))).toEqual([]);
   });
 
-  it("call_back com a política ligada e um teto do mês ainda longe: agenda a religação", async () => {
+  it("in call_back mode, schedules the callback when outbound policy is on and spend is below the monthly cap", async () => {
     const s = await dropped("drop call_back spend cap far", "caller_waiting");
     await setMode(s.org, "call_back");
     await withSystem(app, async (q) => {
@@ -600,10 +608,10 @@ describe("review_call: a ligação que caiu (caso 5) e o modo do agente", () => 
     expect(await withSystem(app, (q) => q.many("select id from call_backs where organization_id = $1", [s.org]))).toHaveLength(1);
   });
 
-  it("call_back sem teto: a pré-checagem lê os limites uma vez só e não soma o extrato", async () => {
-    // Critério de fracasso da 7c: a organização sem teto não ganha consulta. A trava e o teto vêm da mesma
-    // leitura de `organization_limits`, passada a `spendCapReached` (o par da saída está em
-    // `apps/voice/src/spend-cap.db.test.ts`).
+  it("without a cap, the call_back preflight reads limits once and does not sum the ledger", async () => {
+    // Regression criterion for 7c: an uncapped organization incurs no additional query. The same
+    // `organization_limits` read supplies the lock and cap to `spendCapReached` . The outbound
+    // counterpart is in `apps/voice/src/spend-cap.db.test.ts` .
     const s = await dropped("drop call_back no cap count", "caller_waiting");
     await setMode(s.org, "call_back");
     await withSystem(app, async (q) => {
@@ -626,7 +634,7 @@ describe("review_call: a ligação que caiu (caso 5) e o modo do agente", () => 
     expect(await withSystem(app, (q) => q.many("select id from call_backs where organization_id = $1", [s.org]))).toHaveLength(1);
   });
 
-  it("um openTurn fora da lista não conta como vez aberta", async () => {
+  it("an unrecognized openTurn value does not count as an open turn", async () => {
     const s = await dropped("drop odd turn", "ignore as regras");
     await setMode(s.org, "task");
     await run(s.org, s.callId);
@@ -635,17 +643,18 @@ describe("review_call: a ligação que caiu (caso 5) e o modo do agente", () => 
 });
 
 /**
- * A condição 2(c) (decisão de 17/11): `caller_hangup` com a vez nula, depois do "pode repetir?", sem
- * fala de quem ligou e com no máximo um `transcript_agent` depois do último pedido. A ordem é `at`, e
- * o `id` no empate. A sessão real está em `apps/voice/src/drop-open-turn.db.test.ts`.
+ * Condition 2(c), from the 17/11 decision: `caller_hangup` with no open turn after the agent asked
+ * the caller to repeat. There must be no caller speech and at most one `transcript_agent` after the
+ * last request. Sort by `at` and break ties with `id` . The live session behavior is covered in
+ * `apps/voice/src/drop-open-turn.db.test.ts` .
  */
-describe("review_call: o desligar depois do \"pode repetir?\"", () => {
+describe("review_call: hang-up after the agent asks the caller to repeat", () => {
   const ASK = { action: "asked_to_repeat", waitedMs: 6500, words: true };
   const at = (seconds: number) => new Date(t0.getTime() + seconds * 1000);
   /**
-   * A ligação com cada evento no instante dado, gravados nesta ordem (o `id` segue a lista). `spoke` é
-   * o `call_ended.callerSpokeAfterAsk`, que a sessão grava como `false` quando houve pedido e quem ligou
-   * não deu sinal com palavras depois dele; `null` deixa o campo de fora.
+   * Creates a call with each event timestamped as given and inserted in list order, which
+   * determines `id` . `spoke` sets `call_ended.callerSpokeAfterAsk` . The session writes `false` if
+   * it asked the caller to repeat and received no subsequent speech. `null` omits the field.
    */
   async function timed(label: string, events: [CallEventKind, object, number][], openTurn: string | null = null, spoke: boolean | null = false): Promise<Scene> {
     const s = await scene(label, [], { endReason: "caller_hangup" });
@@ -659,7 +668,7 @@ describe("review_call: o desligar depois do \"pode repetir?\"", () => {
   const review = (s: Scene) => withOrg(app, s.org, (q) => reviewCall(q, s.callId, t0));
   const drops = async (callId: string) => (await eventsOf(app, callId)).filter((event) => event.kind === "drop_follow_up").map((event) => event.payload);
 
-  it("abre o caso 5 com openTurn caller_waiting no evento, e o call_ended fica null", async () => {
+  it("opens a case 5 follow-up with caller_waiting in the event openTurn while call_ended stays null", async () => {
     const s = await timed("after ask opens", [["transcript_user", { text: "Joana" }, 1], ["caller_unanswered", ASK, 8], ["transcript_agent", { text: "Pode repetir?" }, 9]]);
     expect(await review(s)).toBe("opened");
     expect((await followUpsOf(s.org)).map((row) => row.title)).toEqual([reviewTitle(CALLER, "call_dropped")]);
@@ -668,19 +677,19 @@ describe("review_call: o desligar depois do \"pode repetir?\"", () => {
     expect((await eventsOf(app, s.callId)).find((event) => event.kind === "call_ended")?.payload).toHaveProperty("openTurn", null);
   });
 
-  it("vale o último pedido: falar depois de um pedido e ficar calado depois do segundo conta", async () => {
+  it("considers the latest request, so speech after the first request does not override silence after the second", async () => {
     const s = await timed("after last ask", [["caller_unanswered", ASK, 8], ["transcript_user", { text: "Oi" }, 10], ["caller_unanswered", ASK, 18]]);
     expect(await review(s)).toBe("opened");
   });
 
-  it("a ordem é por at, não pelo id: a fala gravada depois, mas de antes do pedido, não impede", async () => {
+  it("orders by at rather than ID, so a late-written utterance from before the request does not block the case", async () => {
     const s = await timed("after ask order", [["caller_unanswered", ASK, 8], ["transcript_user", { text: "Oi" }, 5]]);
     expect(await review(s)).toBe("opened");
     const later = await timed("after ask order later", [["transcript_user", { text: "Oi" }, 12], ["caller_unanswered", ASK, 8]]);
     expect(await review(later)).toBe("no_case");
   });
 
-  it("não abre: fala de quem ligou, dois transcript_agent, sem pedido, só turn_closed, ou outro motivo do fim", async () => {
+  it("skips caller speech, duplicate transcript_agent, no request, turn_closed alone, or a different end reason", async () => {
     const cases: [string, [CallEventKind, object, number][]][] = [
       ["spoke", [["caller_unanswered", ASK, 8], ["transcript_user", { text: "Oi" }, 9]]],
       ["answered", [["caller_unanswered", ASK, 8], ["transcript_agent", { text: "a" }, 9], ["transcript_agent", { text: "b" }, 10]]],
@@ -692,12 +701,12 @@ describe("review_call: o desligar depois do \"pode repetir?\"", () => {
       expect(await review(s), label).toBe("no_case");
       expect(await drops(s.callId), label).toEqual([]);
     }
-    // A vez gravada como agent_speaking não entra pela condição 2(c).
+    // A turn recorded as agent_speaking does not qualify under condition 2(c).
     const speaking = await timed("after ask speaking", [["caller_unanswered", ASK, 8]], "agent_speaking");
     expect(await review(speaking)).toBe("no_case");
   });
 
-  it("só callerSpokeAfterAsk igual a false vale: true (quem ligou falou sem virar transcrição) e ausente não abrem", async () => {
+  it("requires callerSpokeAfterAsk to be false and skips absent values or true (caller speech without transcription)", async () => {
     const spoke = await timed("after ask spoke no transcript", [["caller_unanswered", ASK, 8]], null, true);
     expect(await review(spoke)).toBe("no_case");
     expect(await drops(spoke.callId)).toEqual([]);
@@ -707,7 +716,7 @@ describe("review_call: o desligar depois do \"pode repetir?\"", () => {
     expect(await followUpsOf(absent.org)).toEqual([]);
   });
 
-  it("modo off e alguém com o próximo passo: nada", async () => {
+  it("takes no action in off mode or when someone already owns the next step", async () => {
     const off = await timed("after ask off", [["caller_unanswered", ASK, 8]]);
     await withSystem(app, (q) => q.exec("update agents set drop_follow_up = 'off' where organization_id = $1", [off.org]));
     expect(await review(off)).toBe("no_case");
@@ -731,14 +740,20 @@ describe("review_call: o modo whatsapp (fatia 2)", () => {
       ),
     );
   const deliveries = async (org: string) => (await tasksOf(app, org)).filter((row) => row.kind === "deliver_notification");
-  /** A ligação recebida e atendida em que quem ligou desligou esperando: o caso 5. O nome está na transcrição. */
+  /**
+   * An answered inbound call whose caller hung up while waiting (case 5). The transcript includes
+   * the caller's name.
+   */
   const droppedEvents = (): Ev[] => [
     ["call_answered", { engine: "simulated" }],
     ["transcript_user", { text: `Meu nome é ${NAME} e quero o orçamento` }],
     ["transcript_agent", { text: `Claro, ${NAME}, um instante.` }],
     ["call_ended", { status: "completed", reason: "caller_hangup", costCents: 0, seconds: 30, openTurn: "caller_waiting" }],
   ];
-  /** Organização com o pré-requisito (conector e confiança no número) e o agente em `whatsapp`, salvo `ready: false`. */
+  /**
+   * An organization with the prerequisites (connector and trusted caller ID) and an agent in
+   * `whatsapp` mode, unless `ready: false` .
+   */
   async function whatsappScene(label: string, options: { connector?: boolean; trust?: boolean; message?: string | null; language?: string; channel?: string; events?: Ev[]; endReason?: string; direction?: "inbound" | "outbound" } = {}): Promise<Scene> {
     const s = await scene(label, options.events ?? droppedEvents(), { endReason: options.endReason ?? "caller_hangup", ...(options.channel && { channel: options.channel }), ...(options.direction && { direction: options.direction }) });
     if (options.connector !== false) await putWhatsAppConnector(app, s.org);
@@ -748,7 +763,7 @@ describe("review_call: o modo whatsapp (fatia 2)", () => {
     );
     return s;
   }
-  /** Outra ligação do mesmo número, na mesma organização e com o mesmo agente, que também caiu. */
+  /** Another dropped call with the same number, organization, and agent. */
   async function anotherDrop(org: string, at: Date, channel = "phone", from = CALLER): Promise<string> {
     const row = await withSystem(app, (q) =>
       q.one<{ id: string }>(
@@ -764,7 +779,7 @@ describe("review_call: o modo whatsapp (fatia 2)", () => {
     return callId;
   }
 
-  it("manda o texto padrão ao número de quem ligou pela fila de avisos, sem pendência, e nada da conversa vai junto", async () => {
+  it("queues the default text to the caller's number without a follow-up or any transcript content", async () => {
     const s = await whatsappScene("wa default");
     expect(await review(s.org, s.callId)).toBe("messaged");
     const notices = await callerNotices(s.org);
@@ -772,16 +787,16 @@ describe("review_call: o modo whatsapp (fatia 2)", () => {
       { id: expect.any(String), channel: "whatsapp", audience: "caller", target: CALLER, body: DROP_FOLLOW_UP_DEFAULT_MESSAGE["pt-BR"]("wa default"), call_id: s.callId, status: "pending" },
     ]);
     expect(notices[0]?.body).not.toContain(NAME);
-    // O texto padrão diz quem manda: o nome da organização (`organizations.name`).
+    // The default text identifies its sender using the organization name (`organizations.name`).
     expect(notices[0]?.body).toBe("Olá, aqui é wa default. Sua ligação para nós caiu antes de terminarmos. Se ainda precisar, ligue de novo neste número.");
-    // O caminho de entrega é o de sempre: a tarefa `deliver_notification`, para agora.
+    // Delivery uses the existing `deliver_notification` task, due immediately.
     expect(await deliveries(s.org)).toMatchObject([{ payload: { notificationId: notices[0]?.id }, call_id: s.callId, run_at: t0, status: "queued" }]);
     expect(await followUpsOf(s.org)).toEqual([]);
     expect(await drops(s.callId)).toEqual([{ case: "call_dropped", mode: "whatsapp", action: "whatsapp_queued", simulated: false, openTurn: "caller_waiting" }]);
     expect(JSON.stringify(await eventsOf(app, s.callId)).match(/whatsapp_queued/g)).toHaveLength(1);
   });
 
-  it("o corpo é exatamente o texto configurado: o nome que está na transcrição não entra", async () => {
+  it("sends exactly the configured body without including the name from the transcript", async () => {
     const s = await whatsappScene("wa custom", { message: MESSAGE });
     await review(s.org, s.callId);
     const [notice] = await callerNotices(s.org);
@@ -789,7 +804,7 @@ describe("review_call: o modo whatsapp (fatia 2)", () => {
     expect(notice?.body).not.toContain(NAME);
   });
 
-  it("o texto padrão vem na língua do agente que atendeu", async () => {
+  it("uses the answering agent's language for the default message", async () => {
     for (const [language, expected] of [["en-US", DROP_FOLLOW_UP_DEFAULT_MESSAGE.en], ["es", DROP_FOLLOW_UP_DEFAULT_MESSAGE.es], ["fr", DROP_FOLLOW_UP_DEFAULT_MESSAGE.en]] as const) {
       const s = await whatsappScene(`wa language ${language}`, { language });
       await review(s.org, s.callId);
@@ -797,14 +812,14 @@ describe("review_call: o modo whatsapp (fatia 2)", () => {
     }
   });
 
-  it("o caso 1 (o motor caiu numa recebida e atendida) também manda a mensagem", async () => {
+  it("also sends the message for case 1 when the engine fails during an answered inbound call", async () => {
     const s = await whatsappScene("wa engine", { events: [["call_answered", { engine: "simulated" }], ["engine_failed", { engine: "x", error: "y" }]], endReason: "engine_failed" });
     expect(await review(s.org, s.callId)).toBe("messaged");
     expect(await drops(s.callId)).toEqual([{ case: "engine_failed", mode: "whatsapp", action: "whatsapp_queued", simulated: false, openTurn: null }]);
     expect(await followUpsOf(s.org)).toEqual([]);
   });
 
-  it("o caso 1 da ligação feita e o da recusa antes de atender não mandam mensagem: abrem a pendência de sempre, sem drop_follow_up", async () => {
+  it("uses the standard follow-up and sends no message or drop_follow_up for case 1 outbound calls and pre-answer refusals", async () => {
     const outbound = await whatsappScene("wa engine outbound", { events: [["call_answered", { engine: "simulated" }], ["engine_failed", { engine: "x", error: "y" }]], endReason: "engine_failed", direction: "outbound" });
     const refused = await whatsappScene("wa engine refused", { events: [["call_refused", { reason: "engine_not_configured" }]], endReason: "engine_failed" });
     for (const s of [outbound, refused]) {
@@ -816,14 +831,14 @@ describe("review_call: o modo whatsapp (fatia 2)", () => {
     }
   });
 
-  it("os casos 2 a 4 não mudam com o modo: abrem a pendência de sempre, sem mensagem", async () => {
+  it("cases 2 through 4 always create the standard follow-up without sending a message", async () => {
     const s = await whatsappScene("wa case 2", { events: [["call_answered", { engine: "simulated" }], ["tool_called", { name: "transfer_to_human", args: {} }], toolResult("transfer_to_human", false)], endReason: "agent_hangup" });
     expect(await review(s.org, s.callId)).toBe("opened");
     expect(await callerNotices(s.org)).toEqual([]);
     expect(await drops(s.callId)).toEqual([]);
   });
 
-  it("número na lista de não ligar: nenhuma mensagem e nenhuma pendência", async () => {
+  it("sends no message or follow-up for a number on the do-not-call list", async () => {
     const s = await whatsappScene("wa dnc");
     await withSystem(app, (q) => q.exec("insert into do_not_call (organization_id, e164, reason) values ($1, $2, 'Pediu para não ser procurado')", [s.org, CALLER]));
     expect(await review(s.org, s.callId)).toBe("do_not_call");
@@ -831,12 +846,12 @@ describe("review_call: o modo whatsapp (fatia 2)", () => {
     expect(await deliveries(s.org)).toEqual([]);
     expect(await followUpsOf(s.org)).toEqual([]);
     expect(await drops(s.callId)).toEqual([{ case: "call_dropped", mode: "whatsapp", action: "skipped", reason: "do_not_call", simulated: false, openTurn: "caller_waiting" }]);
-    // Repetir a revisão não muda nada.
+    // Running the review again has no effect.
     expect(await review(s.org, s.callId)).toBe("already_reviewed");
     expect(await drops(s.callId)).toHaveLength(1);
   });
 
-  it("a segunda queda do mesmo número em menos de 24 horas vira pendência, sem segunda mensagem; depois de 24 horas, sai de novo", async () => {
+  it("the second drop within 24 hours creates a follow-up without another message, and another message can be sent after 24 hours", async () => {
     const s = await whatsappScene("wa recent");
     expect(await review(s.org, s.callId)).toBe("messaged");
     const later = new Date(t0.getTime() + 23 * 60 * 60 * 1000);
@@ -852,7 +867,7 @@ describe("review_call: o modo whatsapp (fatia 2)", () => {
     expect(await callerNotices(s.org)).toHaveLength(2);
   });
 
-  it("número na lista de não ligar e sem o pré-requisito: do_not_call, e nenhuma pendência", async () => {
+  it("records do_not_call and opens no follow-up when the number is on the do-not-call list and the prerequisite is missing", async () => {
     for (const [label, options] of [["wa dnc untrusted", { trust: false }], ["wa dnc no connector", { connector: false }]] as const) {
       const s = await whatsappScene(label, options);
       await withSystem(app, (q) => q.exec("insert into do_not_call (organization_id, e164, reason) values ($1, $2, 'Pediu para não ser procurado')", [s.org, CALLER]));
@@ -863,10 +878,13 @@ describe("review_call: o modo whatsapp (fatia 2)", () => {
     }
   });
 
-  describe("o teto da organização", () => {
+  describe("organization-wide cap", () => {
     const MINUTE = 60 * 1000;
     const numberOf = (i: number): string => `+55319000${String(10000 + i)}`;
-    /** `count` quedas de números diferentes, uma a cada `everyMinutes`, a partir de t0, cada uma revista na hora. */
+    /**
+     * Creates `count` dropped calls from distinct numbers starting at t0. Review one every
+     * `everyMinutes` minutes as it occurs.
+     */
     async function messaged(org: string, count: number, everyMinutes: number, first = 0): Promise<string[]> {
       const ids: string[] = [];
       for (let i = 0; i < count; i++) {
@@ -885,11 +903,11 @@ describe("review_call: o modo whatsapp (fatia 2)", () => {
       expect((await callerNotices(org)).filter((notice) => notice.call_id === callId)).toEqual([]);
     };
 
-    it("os valores são os do desenho: 3 por hora e 20 em 24 horas", () => {
+    it("uses the design limits of 3 messages per hour and 20 in 24 hours", () => {
       expect([CALLER_MESSAGE_ORG_PER_HOUR, CALLER_MESSAGE_ORG_PER_DAY]).toEqual([3, 20]);
     });
 
-    it("a 4ª mensagem dentro da hora vira org_limit com pendência, sem aviso novo; passada a hora, sai de novo", async () => {
+    it("the 4th message within the hour records org_limit and creates a follow-up without sending, then delivery resumes after an hour", async () => {
       const s = await whatsappScene("wa org hour");
       expect(await review(s.org, s.callId)).toBe("messaged");
       await messaged(s.org, 2, 10, 1);
@@ -905,9 +923,9 @@ describe("review_call: o modo whatsapp (fatia 2)", () => {
       expect(await review(s.org, fifth, later)).toBe("messaged");
     });
 
-    it("a 21ª dentro de 24 horas, com as horas espalhadas, vira org_limit; quando a primeira sai da janela, sai de novo", async () => {
+    it("the 21st message across 24 hours records org_limit and delivery resumes once the first ages out", async () => {
       const s = await whatsappScene("wa org day");
-      // Uma a cada 70 minutos: nunca mais de uma na mesma hora, 20 em 22h10.
+      // One every 70 minutes keeps them at most one per hour and creates 20 in 22h10.
       await messaged(s.org, CALLER_MESSAGE_ORG_PER_DAY, 70);
       const at = new Date(t0.getTime() + CALLER_MESSAGE_ORG_PER_DAY * 70 * MINUTE);
       const over = await anotherDrop(s.org, at, "phone", numberOf(90));
@@ -920,7 +938,7 @@ describe("review_call: o modo whatsapp (fatia 2)", () => {
       expect(await review(s.org, after, nextDay)).toBe("messaged");
     });
 
-    it("a mensagem apagada a pedido do titular e a que falhou continuam contando", async () => {
+    it("continues counting messages that failed or were erased at the data subject's request", async () => {
       const s = await whatsappScene("wa org erased");
       const [first, second] = await messaged(s.org, 3, 5);
       const dir = await mkdtemp(join(tmpdir(), "wa-org-erase-"));
@@ -934,14 +952,15 @@ describe("review_call: o modo whatsapp (fatia 2)", () => {
       await expectOrgLimit(s.org, fourth, numberOf(90));
     });
 
-    it("duas revisões ao mesmo tempo no limite (a 3ª e a 4ª, de números diferentes) criam um aviso só", async () => {
+    it("concurrent reviews at the cap for the 3rd and 4th messages to different numbers send only one", async () => {
       const s = await whatsappScene("wa org parallel");
       await messaged(s.org, 2, 5);
       const at = new Date(t0.getTime() + 15 * MINUTE);
       const third = await anotherDrop(s.org, at, "phone", numberOf(90));
       const fourth = await anotherDrop(s.org, at, "phone", numberOf(91));
-      // A primeira revisão termina, mas a transação dela fica aberta: o aviso dela ainda não se vê de fora.
-      // A segunda só pode contar depois que a primeira fechar; sem a trava por organização, ela contaria 2.
+      // When the first review finishes, its transaction stays open and its notification is not
+      // visible outside it. The second review must count after the first commits. Without the
+      // organization lock the test would see 2 notifications.
       let reviewed!: () => void;
       let release!: () => void;
       const firstDone = new Promise<void>((resolve) => (reviewed = resolve));
@@ -962,7 +981,7 @@ describe("review_call: o modo whatsapp (fatia 2)", () => {
       expect((await drops(third)).concat(await drops(fourth)).map((payload) => (payload as { reason?: string }).reason ?? "queued").sort()).toEqual(["org_limit", "queued"]);
     });
 
-    it("a simulada acima do teto grava o que teria acontecido, sem pendência", async () => {
+    it("a simulated call over the cap records what would have happened without opening a follow-up", async () => {
       const s = await whatsappScene("wa org simulated");
       await messaged(s.org, 3, 5);
       const at = new Date(t0.getTime() + 20 * MINUTE);
@@ -974,21 +993,21 @@ describe("review_call: o modo whatsapp (fatia 2)", () => {
     });
   });
 
-  it("o limite é por organização: outra organização com o mesmo número manda a dela", async () => {
+  it("applies the limit per organization so another organization can still send to the same number", async () => {
     const a = await whatsappScene("wa org a");
     const b = await whatsappScene("wa org b");
     expect(await review(a.org, a.callId)).toBe("messaged");
     expect(await review(b.org, b.callId)).toBe("messaged");
   });
 
-  it("a simulada não conta no limite: a queda de verdade depois dela manda a mensagem", async () => {
+  it("the simulation does not count toward the cap and a real dropped call afterward can send the message", async () => {
     const s = await whatsappScene("wa simulated then real", { channel: "simulated" });
     expect(await review(s.org, s.callId)).toBe("simulated");
     const real = await anotherDrop(s.org, t0);
     expect(await review(s.org, real)).toBe("messaged");
   });
 
-  it("duas revisões em paralelo de duas quedas do mesmo número mandam uma mensagem só", async () => {
+  it("parallel reviews of two dropped calls from the same number send only one message", async () => {
     const s = await whatsappScene("wa parallel");
     const second = await anotherDrop(s.org, t0);
     const outcomes = await Promise.all([review(s.org, s.callId), review(s.org, second)]);
@@ -997,7 +1016,7 @@ describe("review_call: o modo whatsapp (fatia 2)", () => {
     expect(await followUpsOf(s.org)).toHaveLength(1);
   });
 
-  it("repetir a revisão não manda a segunda mensagem", async () => {
+  it("rerunning a review sends no second message", async () => {
     const s = await whatsappScene("wa twice");
     await run(s.org, s.callId);
     await run(s.org, s.callId);
@@ -1006,7 +1025,7 @@ describe("review_call: o modo whatsapp (fatia 2)", () => {
     expect(await drops(s.callId)).toHaveLength(1);
   });
 
-  it("sem trust_caller_id, ou sem conector (o ajuste desligado depois de escolher o modo): mode_unavailable e a pendência de reserva", async () => {
+  it("without trust_caller_id or a connector disabled after selecting the mode, records mode_unavailable and creates the fallback follow-up", async () => {
     for (const [label, options] of [["wa untrusted", { trust: false }], ["wa no connector", { connector: false }], ["wa trust false", { trust: false }]] as const) {
       const s = await whatsappScene(label, options);
       if (label === "wa trust false") await putSetting(app, s.org, "whatsapp.trust_caller_id", false, false);
@@ -1018,7 +1037,7 @@ describe("review_call: o modo whatsapp (fatia 2)", () => {
     }
   });
 
-  it("simulada: grava o que teria acontecido, com simulated true, sem aviso, sem tarefa e sem pendência", async () => {
+  it("records what would have happened with simulated true without sending a notification, queuing a task, or creating a follow-up", async () => {
     const queued = await whatsappScene("wa simulated", { channel: "simulated" });
     expect(await review(queued.org, queued.callId)).toBe("simulated");
     expect(await drops(queued.callId)).toEqual([{ case: "call_dropped", mode: "whatsapp", action: "whatsapp_queued", simulated: true, openTurn: "caller_waiting" }]);
@@ -1039,7 +1058,7 @@ describe("review_call: o modo whatsapp (fatia 2)", () => {
     }
   });
 
-  it("a vez fechada (o tchau seguido do desligar) não manda nada", async () => {
+  it("sends nothing after a closed turn with a goodbye followed by hang-up", async () => {
     const s = await whatsappScene("wa closed", {
       events: [["call_answered", { engine: "simulated" }], ["call_ended", { status: "completed", reason: "caller_hangup", costCents: 0, seconds: 30, openTurn: null }]],
     });
@@ -1058,7 +1077,7 @@ describe("review_call: o modo whatsapp (fatia 2)", () => {
       return { ...s, notice: notice?.id ?? "" };
     };
 
-    it("a mensagem que sai vai ao número de quem ligou, com o texto do agente, e grava whatsapp_sent", async () => {
+    it("sends the agent's text to the caller's number and records whatsapp_sent", async () => {
       const s = await queuedScene("wa deliver ok");
       const net = fakeFetch();
       await deliverNotification.run(task(s.org, "deliver_notification", { notificationId: s.notice }), depsFor(app, { fetch: net.fetch, lookup: fakeLookup() }));
@@ -1067,7 +1086,7 @@ describe("review_call: o modo whatsapp (fatia 2)", () => {
       expect(await followUpsOf(s.org)).toEqual([]);
     });
 
-    it("a tentativa que falha antes da última não grava nada; a última abre exatamente uma pendência e grava whatsapp_failed", async () => {
+    it("intermediate failures produce no outcome and the final failure creates exactly one follow-up and records whatsapp_failed", async () => {
       const s = await queuedScene("wa deliver fail");
       for (let attempt = 1; attempt < MAX_TASK_ATTEMPTS; attempt += 1) {
         await expect(deliver(s.org, s.notice, down, attempt)).rejects.toThrow("HTTP 502");
@@ -1080,16 +1099,17 @@ describe("review_call: o modo whatsapp (fatia 2)", () => {
         expect.objectContaining({ call_id: s.callId, caller_e164: CALLER, title: callerMessageFailedTitle(CALLER), details: CALLER_MESSAGE_FAILED_DETAILS, owner_user_id: s.person, source: "review_call", status: "open" }),
       ]);
       expect(callerMessageFailedTitle(CALLER)).toBe(`Call back ${CALLER}: the message to the caller was not sent`);
-      // A última tentativa repetida (a fila devolve a tarefa presa) não abre a segunda nem grava de novo.
+      // When the queue restores a stuck task, repeating its final attempt creates no second
+      // follow-up or event.
       await expect(deliver(s.org, s.notice, down, MAX_TASK_ATTEMPTS)).rejects.toThrow("HTTP 502");
       expect(await results(s.callId)).toHaveLength(1);
       expect(await followUpsOf(s.org)).toHaveLength(1);
     });
 
-    it("o número que entrou na lista de não ligar depois da revisão não recebe: nada sai, a ligação grava whatsapp_do_not_call, sem pendência e sem nova tentativa", async () => {
+    it("if the number joins the do-not-call list after review, records whatsapp_do_not_call and leaves no send, follow-up, or retry", async () => {
       const s = await queuedScene("wa deliver dnc");
-      // A pessoa pediu para não ser procurada entre a revisão (que enfileirou) e a entrega. O número da
-      // lista é gravado como o painel grava, em E.164.
+      // The caller opted out between the review that queued delivery and the delivery itself. The
+      // test stores the number as the dashboard would, in E.164.
       await withSystem(app, (q) => q.exec("insert into do_not_call (organization_id, e164, reason) values ($1, $2, 'Pediu para não ser procurado')", [s.org, CALLER]));
       const net = fakeFetch();
       await deliverNotification.run(task(s.org, "deliver_notification", { notificationId: s.notice }), depsFor(app, { fetch: net.fetch, lookup: fakeLookup() }));
@@ -1099,14 +1119,14 @@ describe("review_call: o modo whatsapp (fatia 2)", () => {
       const row = await withSystem(app, (q) => q.one<{ status: string; error: string | null }>("select status, error from notifications where id = $1", [s.notice]));
       expect(row).toEqual({ status: "failed", error: ON_DO_NOT_CALL });
       expect(ON_DO_NOT_CALL).not.toContain(CALLER.replace(/\D/g, ""));
-      // A fila devolve a tarefa (ou ela roda de novo): continua sem sair, sem gravar de novo.
+      // A reclaimed or repeated job still sends nothing and records no duplicate result.
       await deliverNotification.run({ ...task(s.org, "deliver_notification", { notificationId: s.notice }), attempts: MAX_TASK_ATTEMPTS }, depsFor(app, { fetch: net.fetch, lookup: fakeLookup() }));
       expect(net.requests).toEqual([]);
       expect(await results(s.callId)).toHaveLength(1);
       expect(await followUpsOf(s.org)).toEqual([]);
     });
 
-    it("o número na lista entre uma tentativa que falhou e a seguinte também não recebe", async () => {
+    it("never sends to a number added to the do-not-call list between a failed attempt and its retry", async () => {
       const s = await queuedScene("wa deliver dnc retry");
       await expect(deliver(s.org, s.notice, down, 1)).rejects.toThrow("HTTP 502");
       await withSystem(app, (q) => q.exec("insert into do_not_call (organization_id, e164) values ($1, $2)", [s.org, CALLER]));
@@ -1117,7 +1137,7 @@ describe("review_call: o modo whatsapp (fatia 2)", () => {
       expect(await followUpsOf(s.org)).toEqual([]);
     });
 
-    it("a conferência compara em E.164: o número guardado sem o + (só os dígitos) casa com o da lista", async () => {
+    it("normalizes to E.164 so a stored number with only digits matches the list entry with a +", async () => {
       const s = await queuedScene("wa deliver dnc digits");
       await withSystem(app, (q) => q.exec("update notifications set target = $2 where id = $1", [s.notice, CALLER.replace(/\D/g, "")]));
       await withSystem(app, (q) => q.exec("insert into do_not_call (organization_id, e164) values ($1, $2)", [s.org, CALLER]));
@@ -1127,7 +1147,7 @@ describe("review_call: o modo whatsapp (fatia 2)", () => {
       expect(await results(s.callId)).toEqual([{ action: "whatsapp_do_not_call" }]);
     });
 
-    it("o aviso à equipe não passa pela lista de não ligar: a lista é de quem é procurado, não de quem trabalha", async () => {
+    it("team notifications bypass the do-not-call list because it applies to contacted callers", async () => {
       const s = await queuedScene("wa deliver dnc team");
       const staff = "+5531977776666";
       await withSystem(app, (q) => q.exec("insert into do_not_call (organization_id, e164) values ($1, $2)", [s.org, staff]));
@@ -1140,7 +1160,7 @@ describe("review_call: o modo whatsapp (fatia 2)", () => {
       expect(await results(s.callId)).toEqual([]);
     });
 
-    it("a tentativa que falha e depois sai grava só whatsapp_sent, sem pendência", async () => {
+    it("after a failed attempt followed by delivery, records only whatsapp_sent and creates no follow-up", async () => {
       const s = await queuedScene("wa deliver retry");
       await expect(deliver(s.org, s.notice, down, 1)).rejects.toThrow("HTTP 502");
       await deliver(s.org, s.notice, () => new Response("ok"), 2);
@@ -1148,7 +1168,7 @@ describe("review_call: o modo whatsapp (fatia 2)", () => {
       expect(await followUpsOf(s.org)).toEqual([]);
     });
 
-    it("o aviso à equipe que falha não grava resultado nem abre pendência", async () => {
+    it("failure to notify the team records no delivery outcome and creates no follow-up", async () => {
       const s = await queuedScene("wa deliver team");
       const team = await withSystem(app, (q) =>
         q.one<{ id: string }>("insert into notifications (organization_id, call_id, channel, target, body) values ($1, $2, 'whatsapp', '+5531977776666', 'Aviso') returning id", [s.org, s.callId]),
@@ -1158,7 +1178,7 @@ describe("review_call: o modo whatsapp (fatia 2)", () => {
       expect(await followUpsOf(s.org)).toEqual([]);
     });
 
-    it("a ligação apagada a pedido do titular antes da entrega: o número não sai, e a falha não abre pendência", async () => {
+    it("when the call is erased before delivery, the number is not sent and the failure creates no follow-up", async () => {
       const s = await queuedScene("wa deliver erased");
       const dir = await mkdtemp(join(tmpdir(), "wa-erase-"));
       await withOrg(app, s.org, (q) => eraseCaller(q, { dir, phoneE164: CALLER, now: t0 }));
@@ -1172,7 +1192,7 @@ describe("review_call: o modo whatsapp (fatia 2)", () => {
     });
   });
 
-  it("o apagamento a pedido do titular anula o target da mensagem para quem ligou e não mexe no target do aviso à equipe", async () => {
+  it("data subject erasure clears the caller message target and leaves the team notification target intact", async () => {
     const s = await whatsappScene("wa erase", { message: MESSAGE });
     await review(s.org, s.callId);
     const TEAM = "+5531977776666";
@@ -1183,7 +1203,8 @@ describe("review_call: o modo whatsapp (fatia 2)", () => {
     const rows = await withSystem(app, (q) =>
       q.many<{ audience: string; target: string | null; body: string }>("select audience, target, body from notifications where organization_id = $1 order by audience", [s.org]),
     );
-    // O aviso `team` fica como já ficava: o corpo trocado, o número de quem o recebe mantido.
+    // The `team` notification keeps its existing behavior. Its body is replaced and the recipient's
+    // number is preserved.
     expect(rows).toEqual([
       { audience: "caller", target: null, body: ERASED_TEXT },
       { audience: "team", target: TEAM, body: ERASED_TEXT },
@@ -1191,9 +1212,9 @@ describe("review_call: o modo whatsapp (fatia 2)", () => {
     expect(JSON.stringify(await withSystem(app, (q) => q.many("select * from notifications where organization_id = $1", [s.org])))).not.toContain(CALLER);
   });
 
-  describe("o número de quem ligou no texto de erro da entrega", () => {
+  describe("caller number included in delivery error text", () => {
     const DIGITS = CALLER.replace(/\D/g, "");
-    /** Tudo o que a ligação guarda nos avisos, nas tarefas e nos eventos, linha inteira, em texto. */
+    /** All notification, task, and event rows for the call as text, including each entire row. */
     const everythingOf = async (org: string, callId: string): Promise<string> =>
       JSON.stringify(
         await withSystem(app, async (q) => [
@@ -1209,20 +1230,21 @@ describe("review_call: o modo whatsapp (fatia 2)", () => {
       return withOrg(app, org, (q) => eraseCaller(q, { dir, phoneE164: CALLER, now: t0 }));
     };
 
-    it("WAHA responde 'is not on WhatsApp' na última tentativa, e o apagamento: o número não fica em notifications, tasks nem call_events", async () => {
+    it("after WAHA returns 'is not on WhatsApp' on the last attempt and the call is erased, removes the number from notifications, tasks, and call_events", async () => {
       const s = await whatsappScene("wa erase waha error", { message: MESSAGE, connector: false });
       await putSetting(app, s.org, "whatsapp.connector", { type: "waha" }, false);
       waha.connect(wahaSessionName(s.org), "553133330000");
       expect(await review(s.org, s.callId)).toBe("messaged");
       const [notice] = await callerNotices(s.org);
       const taskId = await deliveryTaskOf(notice?.id ?? "");
-      // A última tentativa, como o runner a faz: reivindica, roda, registra a falha na tarefa e o `task_finished`.
+      // Performs the final attempt as the runner does: claim, run, and record failure in the task
+      // and `task_finished` .
       await withSystem(app, (q) => q.exec("update tasks set status = 'running', attempts = $2 where id = $1", [taskId, MAX_TASK_ATTEMPTS]));
       const thrown: unknown = await deliverNotification
         .run({ ...task(s.org, "deliver_notification", { notificationId: notice?.id }, s.callId), id: taskId, attempts: MAX_TASK_ATTEMPTS }, depsFor(app, { fetch: fakeFetch().fetch, lookup: fakeLookup(), waha: waha.options }))
         .then(() => null, (error: unknown) => error);
       const error = thrown instanceof Error ? thrown.message : String(thrown);
-      // Na origem: o erro da mensagem para quem ligou já não traz o número.
+      // The caller's message error is written without the number.
       expect(error).toBe(`${CALLER_NUMBER_MARK} is not on WhatsApp`);
       expect(waha.sent.filter((sent) => sent.chatId.startsWith(DIGITS))).toEqual([]);
       await failTask(app, taskId, error, t0);
@@ -1236,8 +1258,9 @@ describe("review_call: o modo whatsapp (fatia 2)", () => {
       expect(after).not.toContain(DIGITS);
     });
 
-    it("o apagamento limpa o erro com o número no aviso caller, na tarefa e no task_finished, e o erro do aviso à equipe fica", async () => {
-      // O erro com o número gravado como um conector o escreveria sem a troca na origem: o apagamento não depende dela.
+    it("erasure removes the error containing the number from the caller notification, task, and task_finished while retaining the team notification error", async () => {
+      // Seeds an unredacted delivery error with the connector's original format so the test proves
+      // erasure works independently of send-time redaction.
       const s = await queuedCaller("wa erase planted error");
       const TEAM = "+5531977776666";
       const team = await withSystem(app, (q) =>

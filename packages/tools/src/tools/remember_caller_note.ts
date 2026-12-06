@@ -3,10 +3,10 @@ import { z } from "zod";
 import { defineTool } from "../define-tool";
 
 /**
- * Guarda uma nota sobre quem está na linha, para a equipe ver na próxima ligação do mesmo número
- * (fatia 3 do desenho de 13/11, registro 0020). O telefone vem da chamada, nunca do modelo; o texto
- * mora só em `caller_notes`, onde o prazo da memória, o prazo de guarda e o apagamento a pedido do
- * titular o alcançam. O resultado devolvido ao modelo não repete a nota.
+ * Saves a note about the person on the line for the team to see on the next call from the same
+ * number (13/11 design, slice 3, decision 0020). The phone number comes from the call. Text lives
+ * only in `caller_notes`, which is covered by memory retention, transcript retention, and deletion
+ * at the data subject's request. The model result does not repeat the note.
  */
 export default defineTool({
   name: "remember_caller_note",
@@ -15,9 +15,10 @@ export default defineTool({
   inputSchema: z.object({
     text: z.string().trim().min(1).max(CALLER_NOTE_MAX).describe(`The note in one or two sentences, up to ${CALLER_NOTE_MAX} characters.`),
   }),
-  // A nota fala de quem ligou: fica só em `caller_notes`, e não nos argumentos gravados na linha do tempo.
+  // The note contains personal text about the caller. Store it only in `caller_notes` and keep it
+  // out of the timeline's recorded arguments.
   personalTextArgs: true,
-  // Vem desligada: o agente só a tem quando alguém a marca na tela dele (registro 0020, 1A).
+  // Disabled by default. A person must enable it in the agent settings (decision 0020, 1A).
   offByDefault: true,
   async run(input, ctx) {
     const saved = await saveCallerNote(ctx.q, { callId: ctx.callId, text: input.text }, ctx.clock.now());

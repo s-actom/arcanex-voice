@@ -1,22 +1,21 @@
-// As abas da tela do agente (desenho docs/specs/2026-11-26-construtor-de-agentes-abas.md, seção 4,
-// fatia 1). A aba vive no endereço (`?aba=`), e as quatro do formulário são pedaços do mesmo `<form>`.
-// A aba Ligações entra na fatia 5: até lá, ela não aparece.
+// Agent page tabs (docs/specs/2026-11-26-construtor-de-agentes-abas.md, section 4, slice 1). The URL selects
+// the tab (`?aba=`), and the four form tabs share one `<form>`. The Calls tab is hidden until slice 5.
 
 export const AGENT_TABS = ["agente", "ferramentas", "depois", "testes", "avancado"] as const;
 export type AgentTab = (typeof AGENT_TABS)[number];
 
-/** As abas que só existem com o agente salvo: elas leem dados que dependem do id. */
+/** These tabs require a saved agent because their reads use its ID. */
 const SAVED_ONLY: readonly AgentTab[] = ["testes"];
 
-/** As abas que fazem parte do formulário: nelas, o rodapé com o Salvar aparece. */
+/** These tabs share the form and show its Save footer. */
 export const FORM_TABS: readonly AgentTab[] = ["agente", "ferramentas", "depois", "avancado"];
 
 export const agentTabs = (isNew: boolean): readonly AgentTab[] => (isNew ? AGENT_TABS.filter((tab) => !SAVED_ONLY.includes(tab)) : AGENT_TABS);
 
-/** A aba do endereço. Sem `aba`, com um valor desconhecido, ou com uma aba que o agente novo não tem, abre Agente. */
+/** Select the tab from the URL. If `aba` is missing, unrecognized, or unavailable for a new agent, open Agent. */
 export const parseAgentTab = (value: string | null | undefined, isNew: boolean): AgentTab => agentTabs(isNew).find((tab) => tab === value) ?? "agente";
 
-/** Em qual aba fica cada campo do rascunho (a tabela 4.1, fatia 1). */
+/** Maps each draft field to a tab (table 4.1, slice 1). */
 export const DRAFT_TAB = {
   name: "agente",
   roleLabel: "agente",
@@ -28,10 +27,12 @@ export const DRAFT_TAB = {
   engine: "agente",
   voiceId: "agente",
   listeningEnvironment: "agente",
-  // O Pipeline (fatia 6b) fica com o Motor, na aba Agente, até a fatia 2 separar Ouvido, Cérebro e Voz.
+  // Pipeline (slice 6b) stays with Engine on the Agent tab until slice 2 separates Listening, Brain, and
+  // Voice.
   pipelineOn: "agente",
   pieces: "agente",
-  // "Cérebros deste agente" fica inteiro na aba Agente na fatia 1; quem lê a ligação muda de aba na fatia 2.
+  // "Cérebros deste agente" stays on the Agent tab in slice 1. The call analysis choice moves to another tab
+  // in slice 2.
   analysis: "agente",
   tools: "ferramentas",
   transferTo: "ferramentas",
@@ -46,14 +47,14 @@ export const DRAFT_TAB = {
   callerIdleGuard: "avancado",
 } as const satisfies Record<string, AgentTab>;
 
-/** As abas onde o rascunho difere do que está gravado, na ordem das abas. `tabOf` diz a aba de cada campo. */
+/** Tabs with unsaved edits, in tab order. `tabOf` identifies each field's tab. */
 export function changedTabs<D extends object>(draft: D, saved: D, tabOf: Record<keyof D, AgentTab>): AgentTab[] {
   const keys = Object.keys(tabOf) as (keyof D)[];
   const changed = new Set(keys.filter((key) => JSON.stringify(draft[key]) !== JSON.stringify(saved[key])).map((key) => tabOf[key]));
   return AGENT_TABS.filter((tab) => changed.has(tab));
 }
 
-/** A aba fechada que esconde um campo: a do `tabpanel` dele. `null` quando o campo está à vista. */
+/** Return the `tabpanel` that hides the field, or `null` if the field is visible. */
 export function hiddenTabOf(field: Element | null): AgentTab | null {
   const panel = field?.closest<HTMLElement>('[role="tabpanel"]');
   if (!panel?.hidden) return null;

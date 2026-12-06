@@ -21,13 +21,12 @@ export const GET = handle({}, async (args) => {
 interface Saved {
   key: string;
   value: unknown;
-  /** Chave de motor recém-gravada (cifrada): é testada depois da gravação, e nunca vai na resposta. */
+  /** Test the encrypted engine key after saving it. The response never includes the key. */
   test?: { engine: VoiceEngine; stored: string };
 }
 
-// `value: null` apaga a configuração (é como se remove uma chave de IA).
-// Chave de motor gravada é testada em seguida, fora da transação; o teste nunca impede a gravação,
-// e `check: null` diz que o limite de testes adiou o teste.
+// `value: null` clears the setting, including a key in IA. Test a saved engine key outside the transaction
+// after saving. Test failures do not block saving. `check: null` means the test limit deferred testing.
 export const PUT = handle(
   {
     support: false,
@@ -41,7 +40,7 @@ export const PUT = handle(
     const { q, body, deps } = args;
     const previous = await q.one<{ value: unknown }>("select value from settings where key = $1", [key]);
     definition.guard?.(previous?.value ?? null);
-    // O teste da chave anterior não fala da que entra (nem da ausência dela).
+    // The previous key's result does not apply to a new or removed key.
     if (definition.engine) await q.exec("delete from settings where key = $1", [keyCheckSetting(definition.engine.id)]);
     if (body.value === null || body.value === undefined) {
       await q.exec("delete from settings where key = $1", [key]);

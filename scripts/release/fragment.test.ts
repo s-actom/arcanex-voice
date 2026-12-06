@@ -16,7 +16,7 @@ describe("parseFragment", () => {
     });
   });
 
-  it("lê um fragmento válido", () => {
+  it("parses a valid fragment", () => {
     expect(parseFragment("a.md", fragment(VALID, "Agora dá para transferir.\nCrédito: @maria."))).toEqual({
       file: "a.md",
       impact: "new_capability",
@@ -27,7 +27,7 @@ describe("parseFragment", () => {
     });
   });
 
-  it("separa o bloco de atenção do corpo", () => {
+  it("separates the attention block from the body", () => {
     const parsed = parseFragment(
       "a.md",
       fragment(VALID.replace("new_capability", "operator_action"), "Mudou a porta. Crédito: @maria.\n\n## Requer atenção\n\nLibere a porta 9093 no firewall."),
@@ -36,7 +36,7 @@ describe("parseFragment", () => {
     expect(parsed.attention).toBe("Libere a porta 9093 no firewall.");
   });
 
-  it("mantém aspas e `#` que fazem parte do título", () => {
+  it("preserves quotes and hash characters in titles", () => {
     const text = fragment('impact: nothing_changes\nsection: fixed\ntitle: "Alô" deixa de cortar a ligação #12', "Texto. Crédito: @maria.");
     expect(parseFragment("a.md", text).title).toBe('"Alô" deixa de cortar a ligação #12');
     expect(parseFragment("a.md", fragment('impact: nothing_changes\nsection: fixed\ntitle: "Entre aspas"', "T. Crédito: @m.")).title).toBe("Entre aspas");

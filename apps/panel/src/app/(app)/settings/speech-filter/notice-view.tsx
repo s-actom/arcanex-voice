@@ -5,8 +5,8 @@ import type { SpeechFilterDictionary } from "../../../../i18n/en/speech-filter";
 import { noticeOf, type NoticeModel } from "./notice";
 
 /**
- * O aviso de para onde vai o texto: só o que a fonte do fornecedor diz, com a página e a data. O mesmo
- * aviso serve ao filtro de fala e ao analista (desenho R6, seção 2.1: as mesmas condições).
+ * Explain where text goes using only the provider's source and cite its page and date. The speech filter and
+ * analyst share the notice because the conditions match (design R6, section 2.1).
  */
 export function WhereTheTextGoes({ model, t }: { model: NoticeModel; t: SpeechFilterDictionary }) {
   const locale = useLocale();

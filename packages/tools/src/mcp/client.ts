@@ -15,30 +15,30 @@ import {
 import { MCP_DEFAULT_HEADER, type RegisteredMcpServer } from "./servers";
 
 /**
- * Cliente MCP mínimo, por Streamable HTTP: `initialize`, `notifications/initialized`, `tools/list`
- * e `tools/call`, e mais nada. Cada chamada abre a própria sessão, e a sessão inteira cabe num prazo
- * só (o `timeoutSeconds` do servidor), conexão, cabeçalhos e leitura do corpo incluídos. Todo pedido
- * sai pela `safeFetch`, sem seguir redirecionamento, com teto de tamanho.
+ * Minimal MCP client over Streamable HTTP. Supports `initialize`, `notifications/initialized`,
+ * `tools/list`, and `tools/call`. Each call opens its own session. The server's `timeoutSeconds`
+ * covers the session, including connection, headers, and body reads. Each request uses `safeFetch`
+ * with a size cap and without following redirects.
  */
 
-/** O servidor como o cliente o usa. */
+/** Server settings used by the client. */
 export type McpEndpoint = Pick<RegisteredMcpServer, "slug" | "url" | "headerName" | "secret" | "timeoutSeconds">;
 
-/** O que o cliente aceita de fora: em teste, `fetch`, `lookup` e o prazo falsos. */
+/** Injected dependencies. Tests fake `fetch`, `lookup`, and the timeout. */
 export type McpNet = Pick<SafeFetchOptions, "fetch" | "lookup" | "timeoutMs">;
 
-/** O teto de bytes de `tools/list`, somado em todas as páginas. */
+/** Byte limit for `tools/list` across all pages. */
 export const MCP_LIST_MAX_BYTES = 256 * 1024;
-/** Quantas ferramentas entram no retrato; da seguinte em diante, só a contagem. */
+/** Number of tools included in the snapshot. Additional tools only count toward the total. */
 export const MCP_LIST_MAX_TOOLS = 100;
-/** Quantas páginas de `tools/list` são lidas. */
+/** Maximum number of `tools/list` pages to read. */
 export const MCP_LIST_MAX_PAGES = 5;
-/** Até quanto da descrição de uma ferramenta entra no retrato. */
+/** Maximum length of a tool description in the snapshot. */
 export const MCP_TOOL_DESCRIPTION_MAX = 1000;
 
 /**
- * O servidor respondeu fora do protocolo: JSON inválido ou fora da forma, resposta cortada pelo
- * teto, erro JSON-RPC, ou um pedido de outro endereço (`location`, quando veio).
+ * The server returned a protocol error: invalid or malformed JSON, a response cut off at the size
+ * limit, a JSON-RPC error, or a request to use another address (`location` if present).
  */
 export class McpProtocolError extends Error {
   override name = "McpProtocolError";
@@ -50,7 +50,7 @@ export class McpProtocolError extends Error {
   }
 }
 
-/** O servidor respondeu com HTTP de erro. */
+/** The server returned an HTTP error. */
 export class McpHttpError extends Error {
   override name = "McpHttpError";
   constructor(readonly status: number) {
@@ -58,24 +58,27 @@ export class McpHttpError extends Error {
   }
 }
 
-/** Uma ferramenta como a busca a encontrou, antes das marcas do operador. */
+/** A tool as discovered, before the operator selects it. */
 export interface DiscoveredTool {
   name: string;
   /** Cortada em `MCP_TOOL_DESCRIPTION_MAX`. */
   description: string;
   inputSchema: Record<string, unknown>;
   fingerprint: string;
-  /** `false`: o esquema ou o nome saem do subconjunto, e a ferramenta não pode ser marcada. */
+  /**
+   * `false` means the schema or name falls outside the supported subset, so the operator cannot
+   * enable the tool.
+   */
   supported: boolean;
-  /** A dica `readOnlyHint` do servidor, só para a tela mostrar. Nunca decide `writes`. */
+  /** The server's `readOnlyHint` is for display in the panel. It never sets `writes`. */
   readOnlyHint?: boolean;
 }
 
 export interface McpToolList {
   tools: DiscoveredTool[];
-  /** Ferramentas listadas além de `MCP_LIST_MAX_TOOLS`, que não entraram. */
+  /** Listed tools omitted after reaching `MCP_LIST_MAX_TOOLS`. */
   omitted: number;
-  /** Havia página depois da última lida (`MCP_LIST_MAX_PAGES`). */
+  /** More pages remained after `MCP_LIST_MAX_PAGES`. */
   incomplete: boolean;
 }
 
@@ -83,18 +86,18 @@ export interface McpCallResult {
   isError: boolean;
   /** Os itens `text` do `content`, juntos por quebra de linha. */
   text: string;
-  /** Itens do `content` que não são texto, descartados. */
+  /** Count of discarded non-text items in `content`. */
   dropped: number;
 }
 
-/** A impressão digital de uma ferramenta: o sha256 do JSON canônico de `{ name, description, inputSchema }`. */
+/** Tool fingerprint: the sha256 of the canonical JSON for `{ name, description, inputSchema }`. */
 export function mcpToolFingerprint(tool: Pick<DiscoveredTool, "name" | "description" | "inputSchema">): string {
   return createHash("sha256").update(canonicalJson({ name: tool.name, description: tool.description, inputSchema: tool.inputSchema })).digest("hex");
 }
 
 type Rpc = { id: number | string; result: Record<string, unknown> } | { id: number | string | null; error: { code: number; message: string } };
 
-/** O JSON de uma mensagem SSE, ou `undefined` se ela não é JSON. */
+/** The JSON of an SSE message, or `undefined` if it is not JSON. */
 function eventData(event: string): unknown {
   const data = event
     .split("\n")
@@ -110,9 +113,9 @@ function eventData(event: string): unknown {
 }
 
 /**
- * A resposta ao pedido `id` dentro de um fluxo SSE. Só conta evento completo (fechado por linha em
- * branco); com `ended`, o último também vale, mesmo sem a linha em branco. Notificação, `ping` e
- * pedido do servidor ficam de fora.
+ * Response to request `id` in an SSE stream. Process only complete events ending with a blank line.
+ * When `ended` is set, the last event can omit the blank line. Ignore notifications, `ping`, and
+ * server requests.
  */
 function findSseResponse(body: string, id: number, ended: boolean): unknown {
   const events = body.replace(/\r\n?/g, "\n").split("\n\n");
@@ -124,7 +127,7 @@ function findSseResponse(body: string, id: number, ended: boolean): unknown {
   return undefined;
 }
 
-/** O corpo é SSE, e não JSON: o JSON começa por `{` ou `[`. */
+/** The body is SSE if it does not start with the JSON delimiters `{` or `[`. */
 const looksLikeSse = (body: string): boolean => !/^﻿?\s*[[{]/.test(body) && body.trim() !== "";
 
 const SESSION_ID = /^[\x21-\x7E]{1,256}$/;
@@ -146,7 +149,8 @@ class Session {
   }
 
   private headers(): Record<string, string> {
-    // Os cabeçalhos de quem chama vêm antes: nenhum deles troca o segredo, a sessão ou o protocolo.
+    // Caller-supplied headers come first so they cannot override the secret, session, or protocol
+    // headers.
     return {
       ...this.extraHeaders,
       "Content-Type": "application/json",
@@ -157,7 +161,7 @@ class Session {
     };
   }
 
-  /** O que sobra do prazo da sessão. Acabou: tempo esgotado, como na `safeFetch`. */
+  /** Time left in the session. If none remains, signal a timeout as in `safeFetch`. */
   private remainingMs(): number {
     const remaining = Math.ceil(this.deadline - performance.now());
     if (remaining <= 0) throw new SafeFetchTimeoutError(`MCP server did not answer within the timeout (${this.timeoutMs} ms)`);
@@ -189,7 +193,7 @@ class Session {
     const id = this.nextId++;
     const response = await this.post({ id, method, params }, maxBytes, id);
     if (!response.ok) throw new McpHttpError(response.status);
-    // Nunca se lê JSON pela metade.
+    // Never read partial JSON.
     if (response.truncated) throw new McpProtocolError(`MCP response to ${method} is larger than the limit`);
     const sse = (response.headers?.["content-type"] ?? "").toLowerCase().startsWith("text/event-stream");
     let raw: unknown;
@@ -211,7 +215,7 @@ class Session {
     return { result: rpc.result, bytes: Buffer.byteLength(response.body), sessionId: response.headers?.["mcp-session-id"] };
   }
 
-  /** `initialize` e `notifications/initialized`: a sessão fica pronta para o pedido. */
+  /** `initialize` and `notifications/initialized` prepare the session for the request. */
   async open(): Promise<void> {
     const { result, sessionId } = await this.request("initialize", {
       protocolVersion: MCP_PROTOCOL_VERSIONS[0],
@@ -229,8 +233,9 @@ class Session {
 }
 
 /**
- * Lista as ferramentas do servidor: até `MCP_LIST_MAX_PAGES` páginas e `MCP_LIST_MAX_BYTES` somados,
- * no mesmo prazo. Guarda até `MCP_LIST_MAX_TOOLS`, com a impressão digital e se cabe no subconjunto.
+ * Lists server tools within one deadline, up to `MCP_LIST_MAX_PAGES` pages and `MCP_LIST_MAX_BYTES`
+ * total. Keeps up to `MCP_LIST_MAX_TOOLS`, with fingerprints and whether they fit the supported
+ * subset.
  */
 export async function listTools(server: McpEndpoint, net: McpNet = {}): Promise<McpToolList> {
   const session = new Session(server, net);
@@ -271,8 +276,8 @@ export async function listTools(server: McpEndpoint, net: McpNet = {}): Promise<
 }
 
 /**
- * Chama uma ferramenta do servidor numa sessão nova. `headers` vão em todos os pedidos da sessão (a
- * `Idempotency-Key` de uma marcação) e não trocam os que o cliente põe.
+ * Calls a server tool in a new session. Sends `headers` with every request in the session, for
+ * example a booking's `Idempotency-Key`, without overriding client headers.
  */
 export async function callTool(
   server: McpEndpoint,

@@ -1,22 +1,19 @@
 /**
- * Bancada do cérebro do pipeline (R5, fatias 2, 2b e 2c): o tempo do pedido ao primeiro `text` de `Brain.chat`.
- * Fora do CI; só roda com as chaves que a R4 já usa, entregues por canal privado.
+ * Benchmark pipeline brain latency to the first `text` from `Brain.chat` (R5, slices 2, 2b, and 2c).
+ * Run outside CI using the same privately supplied keys as R4.
  *
  *   # export BANCADA_OPENAI_API_KEY=...  BANCADA_OPENROUTER_API_KEY=...  BANCADA_DEEPSEEK_API_KEY=...
  *   # export BANCADA_ANTHROPIC_API_KEY=...  BANCADA_GEMINI_API_KEY=...
  *   pnpm exec tsx scripts/bancada-de-voz/cerebro-primeiro-texto.ts [--modelo openai=gpt-4.1-mini] [--limite 30]
  *
- * O que ela mede, e como:
- * - **Pedido → primeiro texto:** 30 pedidos curtos, um de cada vez, com texto sintético (uma fala de
- *   quem liga, inventada) e sem ferramenta, como o orçamento da seção 3.5 do desenho. O relógio começa
- *   na chamada de `chat` e para no primeiro `text` não vazio. Sai p50 e p95 pelo vizinho mais próximo
- *   (`percentil` de `metricas.ts`). Assim que o primeiro texto chega, o pedido é cancelado: o resto da
- *   resposta não interessa à medida e não precisa ser gerado.
- * - **Consumo:** o `usage` que o próprio `chat` emite. Como o pedido é cancelado, ele vem quase sempre
- *   estimado (um token por byte); a bancada soma e diz quantos vieram estimados. Não compara com a conta.
+ * - Time to first text: make 30 sequential requests with invented caller phrases and no tools,
+ *   following the design budget in section 3.5. Time from `chat` to the first nonempty `text`, then
+ *   cancel the request. Report nearest-rank p50 and p95 (`percentil` in `metricas.ts`).
+ * - Usage: use `usage` from `chat`. Cancellation usually leaves an estimate of one token per byte.
+ *   Sum these estimates, count how many were estimated, and leave invoice comparison out.
  *
- * A brain with no key is reported as "not measured (API key missing: VAR)" and exits 0.
- * A chave nunca aparece na saída.
+ * A brain with no key is reported as "not measured (API key missing: VAR)" and exits 0. Redact keys
+ * from all output.
  */
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
@@ -30,20 +27,24 @@ import { PIPELINE_BRAIN_MAX_TOKENS } from "../../packages/voice-engine/src/engin
 import type { Usage } from "../../packages/voice-engine/src/types";
 import { percentil } from "./metricas";
 
-/** Os cérebros que conversam nesta fatia, a variável da chave e o modelo padrão (barato e rápido). */
+/**
+ * Conversation models in this slice, with their credential variables and inexpensive, fast
+ * defaults.
+ */
 export const CEREBROS: readonly { brain: Brain; variavel: string; modelo: string }[] = [
   { brain: openai, variavel: "BANCADA_OPENAI_API_KEY", modelo: "gpt-4.1-mini" },
   { brain: openrouter, variavel: "BANCADA_OPENROUTER_API_KEY", modelo: "openai/gpt-4.1-mini" },
   { brain: deepseek, variavel: "BANCADA_DEEPSEEK_API_KEY", modelo: "deepseek-chat" },
-  // O mais barato da tabela `PRICES` de `brains/anthropic.ts` (US$ 1 e US$ 5 por milhão).
+  // The least expensive model in `PRICES` from `brains/anthropic.ts` (US$ 1 and US$ 5 per million
+  // tokens).
   { brain: anthropic, variavel: "BANCADA_ANTHROPIC_API_KEY", modelo: "claude-haiku-4-5-20251001" },
-  // O mais barato da tabela `PRICES` de `brains/gemini.ts` (US$ 0,10 e US$ 0,40 por milhão).
+  // The least expensive model in `PRICES` from `brains/gemini.ts` (US$ 0.10 and US$ 0.40 per million tokens).
   { brain: gemini, variavel: "BANCADA_GEMINI_API_KEY", modelo: "gemini-2.5-flash-lite" },
 ];
 
 export const INSTRUCAO = "Você atende o telefone de uma clínica. Responda em uma frase curta, em português.";
 
-/** Falas curtas de quem liga. Inventadas: sem nome de pessoa real nem dado pessoal. */
+/** Invented short caller phrases without real names or personal information. */
 export const PEDIDOS: readonly string[] = [
   "Bom dia, queria marcar uma consulta.",
   "Vocês atendem no sábado?",
@@ -78,7 +79,7 @@ export const PEDIDOS: readonly string[] = [
 ];
 
 export interface MedidaDoCerebro {
-  /** Do `chat` ao primeiro `text` não vazio. Nulo se não veio texto. */
+  /** Time from `chat` to the first nonempty `text`. Null if no text arrived. */
   primeiroTextoMs: number | null;
   usage: Usage | null;
   estimado: boolean;
@@ -92,7 +93,10 @@ export interface ResumoDoCerebro {
   primeiroTextoP95Ms: number | null;
   tokensDeEntrada: number;
   tokensDeSaida: number;
-  /** Quantos consumos vieram estimados (o pedido cancelado não recebe o consumo declarado). */
+  /**
+   * Count estimated usage records because a canceled request never receives provider-reported
+   * usage.
+   */
   consumosEstimados: number;
   erros: string[];
 }
@@ -117,10 +121,10 @@ export interface Relogio {
 }
 const RELOGIO_REAL: Relogio = { agora: () => performance.now() };
 
-/** Prazo de cada pedido: o primeiro texto que não veio em 15 s não vem. */
+/** The per-request deadline is 15 s for the first text. */
 export const PRAZO_MS = 15_000;
 
-/** Um pedido: mede até o primeiro texto, cancela, e espera o consumo (ou o fim com falha). */
+/** For each request, measure time to first text, cancel, and wait for usage or failure. */
 export function medirUm(brain: Brain, apiKey: string, modelo: string, fala: string, opcoes: { relogio?: Relogio; fetch?: typeof fetch } = {}): Promise<MedidaDoCerebro> {
   const relogio = opcoes.relogio ?? RELOGIO_REAL;
   const pedido: BrainChatRequest = {
@@ -131,7 +135,7 @@ export function medirUm(brain: Brain, apiKey: string, modelo: string, fala: stri
     ],
     tools: [],
     timeoutMs: PRAZO_MS,
-    // O mesmo teto de saída do motor pipeline: a bancada mede o pedido que a ligação manda.
+    // Use the pipeline engine’s output cap so the benchmark sends the same request as a call.
     maxTokens: PIPELINE_BRAIN_MAX_TOKENS,
   };
   return new Promise((resolve) => {
@@ -150,7 +154,7 @@ export function medirUm(brain: Brain, apiKey: string, modelo: string, fala: stri
     chat.on("usage", (usage, estimado) => {
       medida.usage = usage;
       medida.estimado = estimado;
-      // Depois do cancel, o consumo é o último evento.
+      // Usage is the last event after canceling.
       if (medida.primeiroTextoMs !== null) resolve(medida);
     });
     chat.on("done", () => resolve(medida));
@@ -158,7 +162,7 @@ export function medirUm(brain: Brain, apiKey: string, modelo: string, fala: stri
   });
 }
 
-/** A rodada inteira; devolve o texto do relatório. Sem nenhuma chave, só "não medido". */
+/** Run the benchmark and return the report. With no keys, report that it was not measured. */
 export async function rodar(
   env: Record<string, string | undefined>,
   opcoes: { modelos?: Record<string, string>; limite?: number; relogio?: Relogio; fetch?: typeof fetch; escrever?: (linha: string) => void } = {},
@@ -188,7 +192,7 @@ export async function rodar(
     );
   }
   let texto = `Request to first text from the brain (R5, slices 2, 2b and 2c)\n${linhas.join("\n")}\n`;
-  // A chave nunca sai na saída, nem dentro de uma mensagem de erro.
+  // Redact the key from every output line, including error messages.
   for (const segredo of segredos) texto = texto.split(segredo).join("***");
   return texto;
 }

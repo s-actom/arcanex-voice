@@ -1,7 +1,8 @@
-// O fuso com que uma organização nova nasce (R8, seção 3.5, fatia 8a): `defaults.timezone` em
-// `installation_settings`, COPIADO para `outbound_policy.timezone` da nova na criação. É por esse fuso
-// que se conta o mês de custo (`costTotal`). Sem padrão, a nova nasce como sempre (America/Sao_Paulo).
-// A fundadora e as que já existem não mudam, nem quando o padrão muda.
+// Default time zone for new organizations (R8, section 3.5, slice 8a). `defaults.timezone` in
+// `installation_settings`, and COPIADO to the new organization's `outbound_policy.timezone` on creation. Use
+// this zone for monthly cost (`costTotal`). Without a default, the new organization behaves as before
+// (America/Sao_Paulo). Existing organizations, including the founding one, are unaffected by changes to the
+// default.
 import { randomUUID } from "node:crypto";
 import { costTotal, organizationDays, withOrg, withSystem } from "@deskvoice/core";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
@@ -26,18 +27,18 @@ const FOUNDING_KEY = "installation.founding_organization_id";
 const accountOf = async (userId: string): Promise<string> =>
   (await withSystem(panel.app, (q) => q.one<{ id: string }>("select account_id as id from users where id = $1", [userId])))?.id ?? "";
 const system = <T>(sql: string, params: unknown[] = []): Promise<T[]> => withSystem(panel.app, (q) => q.many<T & Record<string, unknown>>(sql, params));
-/** O fuso gravado na política de saída da organização, ou `null` sem linha. */
+/** Time zone stored in the organization's outbound policy, or `null` when there is no row. */
 const zoneOf = async (org: string): Promise<string | null> => (await system<{ timezone: string }>("select timezone from outbound_policy where organization_id = $1", [org]))[0]?.timezone ?? null;
 const storedDefault = async (): Promise<unknown[]> => (await system<{ value: unknown }>("select value from installation_settings where key = 'defaults.timezone'")).map((row) => row.value);
 
-/** A fundadora, com uma pessoa dona que administra a instalação, e outra organização que já existe. */
+/** The founding organization with an owner who is an installation admin, plus another existing organization. */
 async function scene() {
   const founding = await createOrganization(panel.app, `Fundadora ${randomUUID().slice(0, 8)}`);
   await system("insert into installation_settings (key, value) values ($1, to_jsonb($2::text)) returning key", [FOUNDING_KEY, founding]);
   const admin = await createUser(panel.app, founding, "owner");
   await withSystem(panel.app, async (q) => q.exec("update accounts set installation_admin_at = now() where id = $1", [await accountOf(admin.id)]));
   const existing = await createOrganization(panel.app, `Já existe ${randomUUID().slice(0, 8)}`);
-  /** Cria pela área da instalação, confirmando a lista que a tela mostraria. */
+  /** Create through the installation area and confirm the list the panel would display. */
   const create = async (name = `Nova ${randomUUID().slice(0, 8)}`): Promise<string> => {
     const { creation } = (await call(listOrganizations, { cookie: admin.cookie })).data as { creation: { granted: { accountId: string }[]; losing: { accountId: string }[] } };
     const shown = { granted: creation.granted.map((p) => p.accountId), losing: creation.losing.map((p) => p.accountId) };
@@ -70,7 +71,8 @@ describe("the time zone a new organization starts with", () => {
     expect(await zoneOf(org)).toBe("Asia/Tokyo");
     expect(await zoneOf(await s.create())).toBe("Europe/Lisbon");
 
-    // Tirar o padrão: a próxima volta a nascer como sempre, e a que já nasceu continua no dela.
+    // Clearing the default restores the original behavior for the next organization and preserves the
+    // existing one's time zone.
     expect(await s.setDefault({ timezone: null })).toMatchObject({ status: 200, data: { timezone: null, language: null } });
     expect(await zoneOf(await s.create())).toBe("America/Sao_Paulo");
     expect(await zoneOf(org)).toBe("Asia/Tokyo");
@@ -92,7 +94,7 @@ describe("the time zone a new organization starts with", () => {
     const tokyo = await s.create();
     await s.setDefault({ timezone: null });
     const saoPaulo = await s.create();
-    // 30/11 20:00 UTC: já é 1/12 em Tóquio e ainda é 30/11 em São Paulo.
+    // 30/11 20:00 UTC is already 1/12 in Tokyo and still 30/11 in São Paulo.
     const at = new Date("2026-11-30T20:00:00.000Z");
     for (const org of [tokyo, saoPaulo]) {
       await withOrg(panel.app, org, async (q) => {
@@ -109,7 +111,8 @@ describe("the time zone a new organization starts with", () => {
     expect(await monthOf(tokyo)).toEqual({ month: "2026-12-01", december: 1_000_000 });
     expect(await monthOf(saoPaulo)).toEqual({ month: "2026-11-01", december: 0 });
 
-    // O padrão lido ao vivo moveria o mês de quem já existe. Não move.
+    // Reading the default dynamically would shift the month for existing organizations. Their month stays
+    // the same.
     await s.setDefault({ timezone: "America/Sao_Paulo" });
     expect(await monthOf(tokyo)).toEqual({ month: "2026-12-01", december: 1_000_000 });
     await s.setDefault({ timezone: "Asia/Tokyo" });
@@ -150,7 +153,7 @@ describe("the time zone a new organization starts with", () => {
     expect(await zoneOf(org)).toBe("Asia/Tokyo");
     expect(await languageOf(org)).toBe("es");
 
-    // O inverso: só o idioma não mexe no fuso.
+    // Conversely, saving only the language does not change the time zone.
     expect(await s.setDefault({ language: "en" })).toMatchObject({ status: 200, data: { timezone: "Asia/Tokyo", language: "en" } });
     expect((await call(readDefaults, { cookie: s.admin.cookie })).data).toEqual({ timezone: "Asia/Tokyo", language: "en" });
     const next = await s.create();

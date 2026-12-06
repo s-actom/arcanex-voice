@@ -2,9 +2,10 @@ import { hashToken, signOut } from "@deskvoice/core";
 import { Reply, SESSION_COOKIE, handlePublic, readCookie, sessionCookie } from "../../../../../server/context";
 
 /**
- * Sai. Não depende de a sessão ainda valer: apaga a do cookie em qualquer estado e sempre limpa o
- * cookie, mesmo sem cookie ou com token desconhecido. Na sessão de suporte da instalação, sair
- * encerra o acesso na hora (seção 3.6 do desenho do R8), com o fim nas duas auditorias.
+ * Sign-out works even after the session expires. Delete the session referenced by the cookie in any state
+ * and always clear the cookie, even if it is missing or the token is unknown. Signing out of an installation
+ * support session ends access immediately (section 3.6 of the R8 design) and records the end in both audit
+ * logs.
  */
 export const POST = handlePublic({}, async ({ request, deps }) => {
   const token = readCookie(request, SESSION_COOKIE);

@@ -1,6 +1,6 @@
-// A latência medida ao lado da escolha, no bloco Pipeline (fatia 5c): a mediana dos turnos sem ferramenta,
-// o aviso acima da meta, os turnos com ferramenta à parte e, sem turno medido, "sem medida ainda", nunca um
-// zero. Nos três idiomas.
+// Measured latency alongside the Pipeline selection (slice 5c) in all three languages. Show the no-tool
+// median, alert above target, and tool turns separately. With no measurements, show "sem medida ainda"
+// rather than a zero.
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
@@ -24,8 +24,8 @@ const LOCALES = [
   ["es", es, "1,4", "1,2", "8,0"],
 ] as const;
 
-describe("a latência no bloco Pipeline", () => {
-  it("sem turno medido (o agente novo, ou sem ligação): 'sem medida ainda', sem número", () => {
+describe("Latency in the Pipeline block", () => {
+  it("Without a measured turn, for a new agent or one with no calls, shows 'sem medida ainda' without a number", () => {
     for (const [locale, t] of LOCALES) {
       for (const latency of [null, { ...BASE, withoutTool: null, withTool: null }]) {
         const html = visible(locale, t, latency);
@@ -36,7 +36,7 @@ describe("a latência no bloco Pipeline", () => {
     }
   });
 
-  it("a mediana sem ferramenta, o aviso acima da meta, e a com ferramenta à parte", () => {
+  it("Shows median latency without a tool, a warning above target, and latency with a tool separately", () => {
     const latency: PipelineLatency = { ...BASE, withoutTool: { turns: 3, calls: 2, p50Ms: 1400 }, withTool: { turns: 2, calls: 1, p50Ms: 8000 } };
     for (const [locale, t, value, goal, tool] of LOCALES) {
       const html = visible(locale, t, latency);
@@ -46,7 +46,7 @@ describe("a latência no bloco Pipeline", () => {
     }
   });
 
-  it("dentro da meta: sem aviso; só turnos com ferramenta: a sem ferramenta diz que não tem medida, e a outra sai à parte", () => {
+  it("Shows no warning within target. When only tool turns exist, reports no measurement for turns without a tool and shows tool turns separately", () => {
     for (const [locale, t] of LOCALES) {
       const fast = visible(locale, t, { ...BASE, withoutTool: { turns: 1, calls: 1, p50Ms: 900 }, withTool: null });
       expect(fast).toContain(t.pipelineLatencyValueOne.replace("{value}", locale === "en" ? "0.9" : "0,9").replace("{turns}", "1"));

@@ -12,12 +12,12 @@ import { useCanConfigure } from "../../../ui/me";
 import type { Setting } from "../../../ui/types";
 import { put } from "./setting-api";
 
-/** A âncora do bloco: o "mudou para…" de Regras das ligações aponta para ela. */
+/** The "mudou para…" from Call Rules links to this block's anchor. */
 export const RECORDING_NOTICE_ANCHOR = "aviso-de-gravacao";
 
 /**
- * O aviso de gravação que o agente diz no começo da chamada. Quem não configura lê o texto, com o
- * campo desabilitado: por isso o bloco fica fora do `PrivacyPanel`, que some para o operador.
+ * The agent says the recording notice at the beginning of the call. Users without configuration access can
+ * read it in a disabled field, so keep it outside `PrivacyPanel`, which is hidden from operators.
  */
 export function RecordingNoticePanel() {
   const t = useDict(ptBR, en, es);

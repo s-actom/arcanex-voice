@@ -4,20 +4,21 @@ import type { Routine } from "../types";
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
- * Aplica o prazo de guarda da transcrição de UMA organização: troca o texto das falas mais antigas
- * que o prazo por um marcador, troca o resumo da chamada de mesma idade pelo marcador dele, apaga as
- * gravações de áudio da mesma idade, as notas do agente da mesma idade e as pendências fechadas há
- * mais tempo que o prazo (contado do fecho; a aberta nunca sai), e registra quantas falas e resumos saíram. Roda uma vez por dia,
- * reagendando a si mesma pela fila (`run_at`), sem timer nem polling. Quem começa a corrente é a tela,
- * ao gravar um prazo; sem prazo gravado, a corrente para e a transcrição fica para sempre, como antes.
+ * Applies transcript retention for ONE organization. It replaces expired utterance and call summary
+ * text with their retention markers, deletes expired audio and agent notes, and deletes follow-ups
+ * closed longer ago than the retention period based on their close time. Open follow-ups stay. It
+ * records counts for removed utterances and summaries. The daily task reschedules itself in the
+ * queue (`run_at`). Saving a period in the dashboard starts the chain. Without a saved period, the
+ * chain stops and transcripts are kept indefinitely.
  */
 const routine: Routine = {
   kind: PURGE_TRANSCRIPTS_TASK,
   async run(task, deps) {
     const now = deps.clock.now();
-    // A próxima passagem entra antes do expurgo, em transação própria: se o expurgo falhar até
-    // esgotar as tentativas, a de amanhã continua de pé. Já havendo uma na fila (a tela enfileira
-    // uma imediata ao gravar o prazo), não entra outra: a corrente é uma só por organização.
+    // Queues the next pass before purging in a separate transaction, so tomorrow's purge stays
+    // scheduled even if today's exhausts its retries. If a pass is already queued, such as the
+    // immediate job queued on save from the dashboard, skip creating another. Each organization has
+    // one chain.
     const days = await withOrg(deps.db, task.organizationId, async (q) => {
       const stored = await q.one<{ value: unknown }>("select value from settings where key = $1", [TRANSCRIPT_RETENTION_SETTING]);
       const retention = transcriptRetentionOf(stored?.value);
@@ -29,16 +30,18 @@ const routine: Routine = {
     if (days === null) return;
 
     const before = new Date(now.getTime() - days * DAY_MS);
-    // A gravação é a mesma conversa em áudio: sai com o mesmo prazo que o texto dela.
+    // The recording contains the same conversation as the transcript, so it shares the transcript's
+    // retention period.
     const recordings = deps.recordingsDir ? await purgeRecordings(deps.recordingsDir, task.organizationId, before) : 0;
     await withOrg(deps.db, task.organizationId, async (q) => {
       const count = await purgeTranscripts(q, before);
-      // A pendência fechada é histórico com texto sobre a pessoa: sai com o mesmo prazo, e o aviso do sino dela sai junto.
+      // A closed follow-up can contain caller text. Apply the same retention period and delete its
+      // bell notification with it.
       const followUps = await purgeFollowUps(q, before);
-      // A nota do agente é o que a pessoa disse, da mesma natureza da fala: nunca dura mais que ela.
-      // O prazo próprio da memória, que pode ser menor, é da rotina `purge_caller_notes`.
+      // An agent note records what the caller said, and cannot outlast the transcript. The memory
+      // retention period can be shorter and is enforced by `purge_caller_notes` .
       const notes = await purgeCallerNotes(q, before);
-      // Passagem sem nada a apagar não grava evento: o registro diz o que saiu, não que a rotina passou.
+      // A pass with nothing to purge emits no event. The event accounts for what was deleted.
       if (count > 0 || recordings > 0 || followUps > 0 || notes > 0) {
         await recordOrgEvent(
           q,

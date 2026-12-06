@@ -8,9 +8,9 @@ import type { CallDetail } from "../../../../ui/types";
 import { Amount } from "../../costs/amount-view";
 
 /**
- * Quanto cada peça do pipeline gastou na ligação (fatia 5c): a transcrição, o cérebro e a voz, com o
- * mesmo valor do extrato que a tela de Custos soma. A peça sem linha no extrato (`lines: 0`) e a linha
- * sem custo medido aparecem como "não medido", e nunca como zero.
+ * The call cost for each Pipeline component (slice 5c), in transcription, brain, and voice order. Use the
+ * same ledger amounts as the Costs page. A component with no ledger row (`lines: 0`) or an unmeasured entry
+ * gets "não medido" rather than a zero amount.
  */
 export function PieceCosts({ rows }: { rows: CallDetail["costByPiece"] }) {
   const t = useDict(ptBR, en, es);

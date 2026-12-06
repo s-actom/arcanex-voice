@@ -5,7 +5,7 @@ import defaultEngine, { createSimulatedEngine, setSimulatedScript, SIMULATED_PRE
 const config: VoiceSessionConfig = { instructions: "Você é a recepção.", language: "pt-BR", tools: [] };
 const audio = (ms: number): Buffer => Buffer.alloc(ms * 16);
 
-/** Agendador manual: o teste decide quando o roteiro anda, sem relógio. */
+/** Manual scheduler lets the test advance the script without a clock. */
 function manualScheduler() {
   const queue: Array<() => void> = [];
   return {
@@ -53,7 +53,7 @@ describe("simulated voice engine", () => {
     expect(log).toEqual(expect.arrayContaining([expect.stringContaining(`agent: ${speech}`)]));
   });
 
-  it("executa o roteiro completo: say, expectUserAudio, toolCall que bloqueia, fail", async () => {
+  it("runs the full script with say, expectUserAudio, a blocking toolCall, and fail", async () => {
     const scheduler = manualScheduler();
     const engine = createSimulatedEngine({ schedule: scheduler.schedule });
     setSimulatedScript([
@@ -77,7 +77,7 @@ describe("simulated voice engine", () => {
     scheduler.flush();
     expect(log.slice(2)).toEqual(["user: quero remarcar", 'tool sim-1 request_approval {"question":"pode?"}']);
 
-    // Bloqueado até o resultado com o mesmo id: mais áudio ou um id errado não destravam.
+    // Wait for the result with the matching ID. More audio or a wrong ID cannot unblock the script.
     session.sendAudio(audio(500));
     session.sendToolResult("outro-id", {});
     scheduler.flush();
@@ -93,7 +93,7 @@ describe("simulated voice engine", () => {
     expect(log.filter((line) => line.startsWith("closed"))).toEqual(["closed failed"]);
   });
 
-  it("aceita o roteiro em config.instructions e fala a saudação antes dele", async () => {
+  it("accepts the script in config.instructions and speaks the greeting first", async () => {
     const scheduler = manualScheduler();
     const engine = createSimulatedEngine({ schedule: scheduler.schedule });
     const script: SimulatedScript = [{ say: "Tchau" }, { end: true }];
@@ -106,7 +106,7 @@ describe("simulated voice engine", () => {
     expect(log.filter((line) => !line.startsWith("audio"))).toEqual(["agent: Bom dia", "agent: Tchau", "usage 0.62", "closed ended"]);
   });
 
-  it("roteiro sem end fica aberto; say() fala fora do roteiro; close() é idempotente", async () => {
+  it("without end, keeps the session open, speaks say() outside the script, and makes close() idempotent", async () => {
     const scheduler = manualScheduler();
     const engine = createSimulatedEngine({ schedule: scheduler.schedule });
     setSimulatedScript([{ say: "Oi" }]);
@@ -121,12 +121,12 @@ describe("simulated voice engine", () => {
     expect(log.filter((line) => line.startsWith("closed"))).toEqual(["closed client"]);
   });
 
-  it("recusa roteiro inválido", async () => {
+  it("rejects an invalid script", async () => {
     await expect(defaultEngine.connect({ ...config, instructions: `${SIMULATED_PREFIX}[{"dance":1}]` }, "")).rejects.toThrow();
     expect(() => setSimulatedScript([{ expectUserAudio: -5 }])).toThrow();
   });
 
-  it("com o agendador padrão anda sozinho, sem chave", async () => {
+  it("with the default scheduler, advances without any key", async () => {
     expect(defaultEngine.keyless).toBe(true);
     const session = await defaultEngine.connect({ ...config, instructions: `${SIMULATED_PREFIX}[{"say":"Oi"},{"end":true}]` }, "");
     const log = record(session);
@@ -134,7 +134,7 @@ describe("simulated voice engine", () => {
     expect(log.at(-1)).toBe("closed ended");
   });
 
-  it("quem ligou falando no roteiro vira callerActivity com palavras, e closeCallerTurn fica registrado", async () => {
+  it("scripted caller speech emits callerActivity with words and records closeCallerTurn", async () => {
     const scheduler = manualScheduler();
     const engine = createSimulatedEngine({ schedule: scheduler.schedule });
     setSimulatedScript([{ expectUserAudio: 40, text: "alô" }, { say: "Oi" }]);
@@ -145,15 +145,15 @@ describe("simulated voice engine", () => {
     session.sendAudio(audio(20));
     session.sendAudio(audio(20));
     scheduler.flush();
-    // Fora da vez de quem ligou, o áudio que chega não é fala do roteiro.
+    // Ignore incoming audio as scripted speech outside the caller’s turn.
     session.sendAudio(audio(20));
     expect(signals).toEqual([{ words: true }, { words: true }]);
 
     session.closeCallerTurn();
     expect((session as SimulatedSession).callerTurnsClosed).toBe(1);
   });
-  describe("orientação (guide e sayGuided)", () => {
-    it("sayGuided fala a versão orientada só com orientação recebida desde o passo anterior", async () => {
+  describe("guidance (guide and sayGuided)", () => {
+    it("sayGuided speaks the guided version only with guidance received since the prior step", async () => {
       const scheduler = manualScheduler();
       const engine = createSimulatedEngine({ schedule: scheduler.schedule });
       setSimulatedScript([
@@ -164,7 +164,7 @@ describe("simulated voice engine", () => {
       ]);
       const session = await engine.connect(config, "");
       const log = record(session);
-      // Quem chama orienta ao ouvir a fala de quem ligou, como fará a ligação.
+      // The caller of the engine supplies guidance upon receiving caller speech, as the real call does.
       session.on("transcript", (turn) => {
         if (turn.text === "achei caro demais") session.guide?.("Reforce o que está incluso.");
       });
@@ -177,13 +177,13 @@ describe("simulated voice engine", () => {
         "user: achei caro demais",
         "agent: Orientado",
         "user: e o prazo?",
-        // A orientação já foi usada: sem outra, o passo seguinte fala a versão livre.
+        // Guidance has been consumed. Without new guidance, the next step speaks the free version.
         "agent: Livre 2",
       ]);
       expect((session as SimulatedSession).guidance).toEqual(["Reforce o que está incluso."]);
     });
 
-    it("orientação de antes do passo anterior não conta", async () => {
+    it("ignores guidance received before the previous step", async () => {
       const scheduler = manualScheduler();
       const engine = createSimulatedEngine({ schedule: scheduler.schedule });
       setSimulatedScript([{ expectUserAudio: 20 }, { say: "Um momento" }, { sayGuided: { guided: "Orientado", unguided: "Livre" } }]);
@@ -196,7 +196,7 @@ describe("simulated voice engine", () => {
       expect(log.filter((line) => line.startsWith("agent"))).toEqual(["agent: Um momento", "agent: Livre"]);
     });
 
-    it("guide nunca vira fala: não chama say nem emite transcrição ou áudio; depois de close, nada", async () => {
+    it("guide does not call say or emit audio or transcripts, and does nothing after close", async () => {
       const scheduler = manualScheduler();
       const engine = createSimulatedEngine({ schedule: scheduler.schedule });
       setSimulatedScript([{ expectUserAudio: 1000 }]);
@@ -213,7 +213,7 @@ describe("simulated voice engine", () => {
       expect((session as SimulatedSession).guidance).toEqual(["Não ofereça desconto."]);
     });
 
-    it("recusa sayGuided sem as duas versões", () => {
+    it("rejects sayGuided without both versions", () => {
       expect(() => setSimulatedScript([{ sayGuided: { guided: "só uma" } } as never])).toThrow();
     });
   });

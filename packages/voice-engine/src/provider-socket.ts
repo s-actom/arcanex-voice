@@ -18,20 +18,23 @@ export interface ProviderSocket {
 interface ProviderSocketOptions {
   url: string;
   headers?: Record<string, string>;
-  /** Nome do provedor nas mensagens de erro. */
+  /** Provider name used in error messages. */
   label: string;
   emitter: SessionEmitter;
-  /** Recebe cada mensagem já decodificada de JSON; validar o formato é de quem chama. */
+  /** Receives JSON-decoded messages. The caller validates their shape. */
   onMessage(message: unknown): void;
-  /** Fechamento que o cliente não pediu, com o detalhe (erro, código e motivo do provedor). */
+  /**
+   * Close the client did not request, with details from the provider such as error, status code,
+   * and reason.
+   */
   onClosed?(detail: string): void;
-  /** Prazo para a conexão abrir, e o agendador dele. */
+  /** Connection startup timeout and its scheduler. */
   timeout?: Pick<ConnectOptions, "readyTimeoutMs" | "schedule">;
 }
 
 /**
- * Abre o WebSocket do provedor e garante o contrato de fechamento da sessão: fechamento que
- * ninguém pediu vira `error` + `closed`; `close()` é idempotente e emite `closed("client")`.
+ * Opens the provider WebSocket and enforces the session close contract. An unsolicited close emits
+ * `error` and `closed`. `close()` is idempotent and emits `closed("client")`.
  */
 export function openProviderSocket(options: ProviderSocketOptions): Promise<ProviderSocket> {
   const { label, emitter } = options;
@@ -40,8 +43,8 @@ export function openProviderSocket(options: ProviderSocketOptions): Promise<Prov
     let opened = false;
     let timedOut = false;
     let closedByClient = false;
-    // Sem prazo, um provedor que aceita a conexão TCP e não completa o handshake deixaria quem
-    // ligou em silêncio para sempre.
+    // Without a timeout, a provider that accepts TCP without completing the handshake could leave
+    // the caller in silence indefinitely.
     const timeoutMs = options.timeout?.readyTimeoutMs ?? READY_TIMEOUT_MS;
     const cancelTimeout = timer(options.timeout ?? {}, () => {
       if (opened) return;
@@ -55,7 +58,7 @@ export function openProviderSocket(options: ProviderSocketOptions): Promise<Prov
 
     const socket: ProviderSocket = {
       send(message) {
-        // Áudio ainda chegando da ponte depois do fechamento é esperado; não há a quem entregar.
+        // The bridge may still send audio after closing. Ignore it because there is no receiver.
         if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(message));
       },
       close() {
@@ -80,7 +83,7 @@ export function openProviderSocket(options: ProviderSocketOptions): Promise<Prov
       try {
         message = JSON.parse(data.toString());
       } catch {
-        return; // quadro que não é JSON não faz parte de nenhum dos protocolos: ignorado
+        return; // Ignore non-JSON frames because neither protocol uses them.
       }
       options.onMessage(message);
     });
@@ -105,8 +108,9 @@ export function openProviderSocket(options: ProviderSocketOptions): Promise<Prov
 }
 
 /**
- * Espera o provedor confirmar a sessão, com prazo. Se ele aceitou a conexão e ficou mudo, a
- * sessão é fechada (`error` + `closed`) e o `connect` rejeita com `EngineTimeoutError`.
+ * Waits for provider session confirmation with a deadline. If the provider accepted the connection
+ * but says nothing, close the session with `error` and `closed` and reject `connect` with
+ * `EngineTimeoutError`.
  */
 export async function awaitSessionReady(
   ready: Promise<void>,
@@ -126,7 +130,8 @@ export async function awaitSessionReady(
     throw error;
   } finally {
     cancel();
-    // A sessão que perdeu a corrida ainda pode rejeitar quando o socket fechar; já foi tratada.
+    // The session that lost the race can still reject after the socket closes. Its rejection is
+    // already handled.
     ready.catch(() => undefined);
   }
 }

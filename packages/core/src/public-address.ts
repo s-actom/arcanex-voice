@@ -1,8 +1,8 @@
 import { BlockList, isIP } from "node:net";
 
-// Tudo o que não é internet pública: rede interna, a própria máquina, link-local (onde moram os
-// metadados de nuvem, 169.254.169.254 e fd00:ec2::254), CGNAT, multicast e faixas reservadas.
-// IPv6 que embute IPv4 (::ffff:a.b.c.d) é conferido pela `BlockList` contra as regras de IPv4.
+// Addresses outside the public internet: internal networks, the local host, link-local (where cloud
+// metadata lives, 169.254.169.254 and fd00:ec2::254), CGNAT, multicast, and reserved ranges.
+// `BlockList` checks IPv4-mapped IPv6 (::ffff:a.b.c.d) against IPv4 rules.
 const blocked = new BlockList();
 for (const [network, prefix] of [
   ["0.0.0.0", 8],
@@ -27,16 +27,16 @@ for (const [network, prefix] of [
   ["fc00::", 7],
   ["fe80::", 10],
   ["ff00::", 8],
-  // 6to4 (RFC 3056) e Teredo (RFC 4380) carregam o IPv4 de destino dentro do próprio endereço.
+  // 6to4 (RFC 3056) and Teredo (RFC 4380) include an IPv4 destination inside the address.
   ["2002::", 16],
   ["2001::", 32],
-  // IPv4 traduzido (SIIT, RFC 7915): `::ffff:0:a.b.c.d` embute IPv4 como o mapeado, com um zero a
-  // mais, e não cai na conferência de IPv4 que a `BlockList` faz para `::ffff:a.b.c.d`.
+  // IPv4-translated addresses (SIIT, RFC 7915): `::ffff:0:a.b.c.d` embeds IPv4 like the mapped form
+  // but adds a zero. The IPv4 check that `BlockList` uses for `::ffff:a.b.c.d` does not cover it.
   ["::ffff:0:0:0", 96],
-  // Site-local antigo (RFC 3879): fora de uso, mas ainda roteado dentro de redes que o mantêm, e
-  // não está dentro de `fc00::/7`.
+  // Legacy site-local addresses (RFC 3879). Deprecated, but some networks still route them
+  // internally. They are outside `fc00::/7`.
   ["fec0::", 10],
-  // Prefixo de descarte (RFC 6666): nunca é um destino de verdade.
+  // Discard prefix (RFC 6666). Never a real destination.
   ["100::", 64],
 ] as const) {
   blocked.addSubnet(network, prefix, "ipv6");

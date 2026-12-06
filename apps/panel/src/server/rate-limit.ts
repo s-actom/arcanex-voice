@@ -2,19 +2,17 @@ const WINDOW_MS = 15 * 60 * 1000;
 const MAX_ATTEMPTS = 5;
 
 /**
- * Limite de tentativas por chave (no login: par e-mail + IP, IP e e-mail). Fica em memória:
- * basta nesta fundação, em que o painel é um processo só. Reiniciar o painel zera a contagem; com mais de um processo
- * ela precisa ir para o banco.
+ * Attempt limit per key. Sign-in uses email and IP pair, IP, and email. Store limits in memory while the
+ * panel is a single process. Restarting resets them. Multiple processes would need a database counter.
  *
- * A tentativa é RESERVADA antes de conferir a senha, num passo só (`take`). Conferir o limite,
- * verificar a senha (lento) e só depois contar a falha deixava N pedidos simultâneos passarem
- * todos pela conferência. Login certo devolve a reserva.
+ * Each attempt is RESERVADA before password verification in one step (`take`). Checking the limit, running
+ * the slow password check, and only then counting failures could let all concurrent requests through.
+ * Successful sign-in releases the reservation.
  */
 /**
- * A cada quantas reservas o mapa é varrido. Sem a faxina, cada combinação e-mail × endereço vira uma
- * chave que só sai quando o painel reinicia, e quem troca de e-mail a cada pedido faz a memória
- * crescer sem teto (a chave é gravada antes da recusa). A varredura apaga a chave cujo último
- * registro já saiu da maior janela em uso.
+ * How many reservations trigger a map sweep. Without cleanup, each email and address pair would remain until
+ * restart. A caller could grow the map indefinitely by changing the email on each request because the key is
+ * stored before rejection. Sweep keys whose last entry predates the largest active window.
  */
 const SWEEP_EVERY = 256;
 
@@ -30,8 +28,8 @@ export function createRateLimiter(defaultMax = MAX_ATTEMPTS, defaultWindowMs = W
   };
   return {
     /**
-     * Reserva uma tentativa. `false` quando a chave já gastou o limite da janela. Uma chave usa
-     * sempre o mesmo limite; o login passa os seus, um para cada tipo de chave.
+     * Reserve an attempt. Return `false` when the key has used up its window limit. Each key uses one stable
+     * limit, with sign-in supplying a different limit for each key type.
      */
     take(key: string, now: Date, { max = defaultMax, windowMs = defaultWindowMs } = {}): boolean {
       longestWindowMs = Math.max(longestWindowMs, windowMs);
@@ -48,13 +46,13 @@ export function createRateLimiter(defaultMax = MAX_ATTEMPTS, defaultWindowMs = W
       attempts.set(key, [...recent, now.getTime()]);
       return true;
     },
-    /** Devolve uma reserva feita em `now` (a do pedido que acabou de entrar com a senha certa). */
+    /** Release a `now` reservation, such as the current request's after a successful sign-in. */
     release(key: string, now: Date): void {
       const list = attempts.get(key) ?? [];
       const index = list.lastIndexOf(now.getTime());
       if (index >= 0) attempts.set(key, list.toSpliced(index, 1));
     },
-    /** Quantas chaves o mapa guarda agora (para teste). */
+    /** Current number of stored keys, for tests. */
     size(): number {
       return attempts.size;
     },
@@ -65,8 +63,8 @@ export function createRateLimiter(defaultMax = MAX_ATTEMPTS, defaultWindowMs = W
   };
 }
 
-// Um mapa só no processo, em `globalThis` pela mesma razão das dependências em `context.ts`: o Next
-// pode carregar este módulo mais de uma vez, e o login e o aceite de convite com a conta que já
-// existe precisam contar as falhas no mesmo lugar.
+// Keep one process-wide map on `globalThis` for the same reason as the dependencies in `context.ts`. Next
+// can load this module more than once, and sign-in and invitation acceptance for an existing account need to
+// count failures together.
 const store = globalThis as { __deskvoiceLoginLimiter?: ReturnType<typeof createRateLimiter> };
 export const loginLimiter = (store.__deskvoiceLoginLimiter ??= createRateLimiter());

@@ -2,15 +2,16 @@ import { z } from "zod";
 import type { BrainChat, BrainChatEvents, BrainChatMessage, BrainChatRequest, BrainFailure, BrainJsonResult, BrainToolCall } from "./brain";
 import type { ToolSpec, Usage } from "./types";
 
-/** Prazo da lista de modelos (desenho da R4, seção 3.1). */
+/** Timeout for listing models (R4 design, section 3.1). */
 export const LIST_TIMEOUT_MS = 10_000;
 
-/** O que voltou de um pedido: o corpo de um 2xx já lido, ou o status de outro. */
+/** Result of a request: the parsed body for 2xx or the status for any other response. */
 export type BrainHttpResponse = { ok: true; status: number; body: unknown } | { ok: false; status: number | null; body: unknown };
 
 /**
- * Um pedido com prazo. Nunca lança: sem resposta (prazo, DNS, conexão recusada) é `status: null`.
- * O corpo volta só para quem chama ler com zod; nada aqui o registra, nem a chave dos cabeçalhos.
+ * Makes a request with a timeout. It never throws. A missing response (timeout, DNS failure, or
+ * refused connection) returns `status: null`. The body goes only to the caller for zod validation.
+ * This function logs neither the body nor the key in the headers.
  */
 export async function requestJson(
   url: string,
@@ -31,14 +32,14 @@ export async function requestJson(
       });
       text = await response.text();
     } catch {
-      // Prazo, DNS, conexão recusada: para quem pediu é o mesmo "o provedor não respondeu".
+      // A timeout, DNS failure, or refused connection all mean the provider did not respond.
       return { ok: false, status: null, body: undefined };
     }
     let body: unknown;
     try {
       body = JSON.parse(text);
     } catch {
-      // Corpo que não é JSON (página de erro de um proxy, por exemplo): fica sem corpo.
+      // A non-JSON response, such as a proxy error page, leaves the body empty.
       body = undefined;
     }
     return response.ok ? { ok: true, status: response.status, body } : { ok: false, status: response.status, body };
@@ -48,8 +49,9 @@ export async function requestJson(
 }
 
 /**
- * A regra geral do status, no vocabulário do cérebro. O 404 não é `model_unavailable` aqui: a lista
- * não tem modelo, e no pedido o modelo veio da lista da própria chave, então é resposta inesperada.
+ * General HTTP status mapping to brain errors. A 404 is an unexpected response here: listing does
+ * not specify a model, and a request uses a model listed for the same key. It is not
+ * `model_unavailable`.
  */
 export function brainFailureByStatus(status: number | null): BrainFailure {
   if (status === null) return "unreachable";
@@ -62,8 +64,8 @@ export function brainFailureByStatus(status: number | null): BrainFailure {
 }
 
 /**
- * Lê uma lista item por item: o que sai da forma é descartado e o resto continua. Um item novo e
- * estranho do provedor não derruba a lista inteira. Id repetido fica com o primeiro.
+ * Parses list entries individually. Drop malformed entries so an unfamiliar provider item cannot
+ * invalidate the entire list. Keep the first entry for a duplicate ID.
  */
 export function parseEach<T extends { id: string }>(items: readonly unknown[], read: (item: unknown) => T | null): T[] {
   const seen = new Set<string>();
@@ -77,8 +79,9 @@ export function parseEach<T extends { id: string }>(items: readonly unknown[], r
   return out;
 }
 
-// `/chat/completions`, na forma da OpenAI, que o OpenRouter também segue: `choices[].message.content`
-// e `usage` com `prompt_tokens`, `completion_tokens` e `prompt_tokens_details.cached_tokens`.
+// `/chat/completions` in the OpenAI shape, which OpenRouter also uses. The body contains
+// `choices[].message.content` and `usage` with `prompt_tokens`, `completion_tokens`, and
+// `prompt_tokens_details.cached_tokens`.
 const chatBody = z.object({
   choices: z.array(z.object({ message: z.object({ content: z.string().nullish() }) })).min(1),
 });
@@ -90,7 +93,7 @@ const chatUsage = z.object({
   }),
 });
 
-/** O consumo de `/chat/completions`: a entrada em cache sai do total de entrada, para não ser cobrada duas vezes. */
+/** Usage for `/chat/completions`. Subtract cached input from total input to avoid charging it twice. */
 export function chatUsageOf(body: unknown): Usage {
   const usage = chatUsage.safeParse(body).data?.usage;
   if (!usage) return {};
@@ -99,9 +102,9 @@ export function chatUsageOf(body: unknown): Usage {
 }
 
 /**
- * Um `POST /chat/completions` com `json_schema` estrito, no formato da OpenAI. Devolve sempre o
- * consumo: um 200 fora da forma também foi cobrado. O texto devolvido é só o conteúdo pedido; a
- * leitura dele (zod de `readClassifyText`) é de quem chama.
+ * Sends `POST /chat/completions` with a strict `json_schema` in the OpenAI format. Always returns
+ * usage because a malformed 200 can still be billed. Returns only the requested content. The caller
+ * parses it using the zod validation in `readClassifyText`.
  */
 export async function chatCompletionJson(
   url: string,
@@ -133,29 +136,28 @@ export async function chatCompletionJson(
   return { ok: true, text, model, usage };
 }
 
-// ---------------------------------------------------------------------------------------------
-// A conversa em streaming (R5, fatia 2; desenho docs/specs/2026-11-17-motor-de-voz-em-pipeline.md, 3.2).
+// Streaming conversation (R5, slice 2, design docs/specs/2026-11-17-motor-de-voz-em-pipeline.md,
+// 3.2).
 //
-// Duas partes (fatia 2b). O **transporte** (`chatTransport`) é comum: o `fetch` com prazo e
-// `AbortController`, o leitor de SSE, o "pedido não saiu", a recusa HTTP sem custo, o `usage` único,
-// a estimativa pelo Jev e o "nunca lança". O **formato** (`ChatFormat`) é de cada API: monta o corpo e
-// lê cada `data:`, devolvendo texto, ferramentas, consumo declarado, fim ou falha.
+// Two parts (slice 2b). The shared transport (`chatTransport`) handles timed `fetch` with
+// `AbortController`, SSE, requests that never went out, unbilled HTTP refusals, one `usage` event,
+// Jev-style estimation, and no thrown errors. Each API supplies a `ChatFormat` that builds the
+// request body and parses each `data:` line into text, tools, reported usage, end, or failure.
 //
-// O formato `/chat/completions` (`chatStream`), na forma da OpenAI, que OpenRouter e DeepSeek seguem:
-// `POST` com `stream: true`, eventos SSE `data: {chunk}`, um por linha, terminados por `data: [DONE]`.
-// Cada pedaço traz `choices[0].delta.content` (texto) e `choices[0].delta.tool_calls[]` (ferramentas aos
-// pedaços, pelo `index`: o primeiro pedaço de cada chamada traz `id` e `function.name`, os seguintes só
-// pedaços de `function.arguments`). O consumo vem em `usage`, no último pedaço antes do `[DONE]`.
-// Linha que não começa por `data:` (comentário `: OPENROUTER PROCESSING`, `event:`, linha vazia) é
-// ignorada, como o SSE manda. Cada provedor cita a própria página no arquivo dele.
-// ---------------------------------------------------------------------------------------------
+// `/chat/completions` format (`chatStream`) used by OpenAI, OpenRouter, and DeepSeek: `POST` with
+// `stream: true`, one SSE `data: {chunk}` event per line, ending with `data: [DONE]`. Each chunk
+// carries `choices[0].delta.content` (text) and `choices[0].delta.tool_calls[]` (tool fragments
+// grouped by `index`). The first chunk for a tool call contains `id` and `function.name`; later
+// chunks add fragments of `function.arguments`. The last chunk before `[DONE]` contains `usage`.
+// SSE ignores lines that do not start with `data:`, such as `: OPENROUTER PROCESSING`, `event:`,
+// and blank lines. Each provider module cites that provider's documentation.
 
-/** Quantos bytes UTF-8 o texto tem: a contagem da estimativa, um token por byte (a regra do Jev). */
+/** UTF-8 byte length used to estimate consumption at one token per byte, following Jev's rule. */
 export const utf8Bytes = (text: string): number => Buffer.byteLength(text, "utf8");
 
 /**
- * A conexão nem abriu: o pedido não saiu e não há consumo. Os códigos são os do `cause` do `fetch`
- * do Node (undici). Qualquer outra falha antes da resposta conta como pedido que saiu.
+ * The connection never opened, so there was no request or usage. These are the `cause` codes from
+ * Node `fetch` (undici). Any other failure before the response counts as having sent the request.
  */
 const NOT_SENT = new Set(["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "EHOSTUNREACH", "ENETUNREACH", "UND_ERR_CONNECT_TIMEOUT"]);
 const codeOf = (error: unknown): unknown => {
@@ -168,31 +170,38 @@ const wasNotSent = (error: unknown): boolean => {
   return typeof code === "string" && NOT_SENT.has(code);
 };
 
-/** Para onde o formato manda o que leu. Depois do fim (ou de `cancel`), texto e ferramenta não saem mais. */
+/** Destination for parsed events. After completion or `cancel`, no more text or tool events go out. */
 export interface ChatSink {
   text(delta: string): void;
   toolCall(call: BrainToolCall): void;
-  /** Bytes recebidos que contam na saída estimada (texto, `args`, raciocínio). */
+  /** Received bytes that count toward estimated output: text, `args`, and reasoning. */
   output(bytes: number): void;
-  /** O consumo declarado pelo provedor; o último vale. Sem ele, o fim leva a estimativa. */
+  /**
+   * Usage reported by the provider. Keep the last value. On completion without a report, use
+   * estimated usage.
+   */
   declare(usage: Usage): void;
 }
 
-/** O que um `data:` deu: seguir, o fim normal, ou uma falha no vocabulário fechado (o status é o do 200). */
+/**
+ * Result of parsing `data:`: keep reading, finish normally, or report a failure from the closed
+ * vocabulary. Its status is the 200 response status.
+ */
 export type ChatStep = "more" | "end" | { failure: BrainFailure };
 
 /** O formato de uma API de conversa: o pedido e a leitura de cada `data:`. */
 export interface ChatFormat {
-  /** Cabeçalhos próprios (a chave). O transporte junta `content-type` e `accept`. */
+  /** Provider headers including the key. Transport adds `content-type` and `accept`. */
   headers: Record<string, string>;
   /**
-   * O corpo do pedido e a entrada estimada (um token por byte do que foi enviado). `null` é pedido
-   * mal formado por quem chama: vira `error("unexpected_response", null)`, sem envio e sem `usage`.
+   * Request body and estimated input at one token per byte sent. `null` means a malformed request
+   * from the caller and returns `error("unexpected_response", null)` without sending or emitting
+   * `usage`.
    */
   request: { body: unknown; inputTokens: number } | null;
-  /** A recusa de um status fora de 2xx, como o `completeJson` do mesmo cérebro. */
+  /** Rejection for a non-2xx status, as in this brain's `completeJson`. */
   failureOf: (status: number, body: unknown) => BrainFailure;
-  /** Um leitor novo por resposta: guarda o estado da leitura (ferramentas aos pedaços, consumo). */
+  /** New reader per response. Keeps parsing state for tool fragments and usage. */
   reader(): (data: string, sink: ChatSink) => ChatStep;
 }
 
@@ -213,7 +222,8 @@ const wireTool = (tool: ToolSpec): Record<string, unknown> => ({
   function: { name: tool.name, description: tool.description, parameters: tool.parameters },
 });
 
-// Leniente de propósito: campo novo do provedor não derruba a conversa. Fora disto, o pedaço é quebrado.
+// Intentionally allows new provider fields to keep the conversation running. A response chunk that
+// fails the remaining shape checks is malformed.
 const toolDelta = z.object({
   index: z.number().int().nonnegative(),
   id: z.string().nullish(),
@@ -226,8 +236,8 @@ const streamChunk = z.object({
         delta: z
           .object({
             content: z.string().nullish(),
-            // O raciocínio (DeepSeek `reasoning_content`, OpenRouter `reasoning`) é cobrado como saída e
-            // não é fala: entra só na estimativa.
+            // Reasoning (DeepSeek `reasoning_content`, OpenRouter `reasoning`) is billed as output.
+            // Include it only in the estimate, since it is not speech.
             reasoning_content: z.string().nullish(),
             reasoning: z.string().nullish(),
             tool_calls: z.array(toolDelta).nullish(),
@@ -238,21 +248,22 @@ const streamChunk = z.object({
     )
     .nullish(),
   usage: z.unknown().optional(),
-  // Erro depois do 200 já enviado (o OpenRouter documenta): vem no topo do pedaço.
+  // Error after a 200 response was sent, as documented by OpenRouter. Appears at the top level of
+  // the chunk.
   error: z.unknown().optional(),
 });
 
 export interface ChatStreamOptions {
   fetch?: typeof fetch;
-  /** A recusa de um status fora de 2xx, como o `completeJson` do mesmo cérebro. */
+  /** Rejection for a non-2xx status, as in this brain's `completeJson`. */
   failureOf: (status: number, body: unknown) => BrainFailure;
-  /** Manda `stream_options.include_usage`: só onde a documentação do provedor diz que existe. */
+  /** Send `stream_options.include_usage` only where provider documentation lists support. */
   includeUsage: boolean;
-  /** O consumo do pedaço que traz `usage`, na leitura do próprio cérebro. */
+  /** Usage from a chunk with `usage`, parsed by the brain itself. */
   usageOf: (chunk: unknown) => Usage;
   /**
-   * O nome do campo do teto de saída (`BrainChatRequest.maxTokens`) no provedor: `max_completion_tokens`
-   * na OpenAI (onde `max_tokens` está obsoleto), `max_tokens` no DeepSeek e no OpenRouter.
+   * Provider field for `BrainChatRequest.maxTokens`: OpenAI uses `max_completion_tokens`, where
+   * `max_tokens` is deprecated. DeepSeek and OpenRouter use `max_tokens`.
    */
   maxTokensField: "max_completion_tokens" | "max_tokens";
 }
@@ -266,9 +277,9 @@ function completionsFormat(apiKey: string, request: BrainChatRequest, options: C
   const body = {
     model: request.model,
     messages,
-    // Lista vazia de ferramentas é recusada por alguns provedores: sem ferramenta, o campo não vai.
+    // Some providers reject an empty tool list. Omit the field when there are no tools.
     ...(tools.length > 0 ? { tools } : {}),
-    // O teto de saída: sem ele, o pior caso do pedido não tem limite (desenho do pipeline, seção 3.3).
+    // Output cap. Without it, the request has no worst-case limit (pipeline design, section 3.3).
     [options.maxTokensField]: request.maxTokens,
     stream: true,
     ...(options.includeUsage ? { stream_options: { include_usage: true } } : {}),
@@ -284,7 +295,10 @@ function completionsFormat(apiKey: string, request: BrainChatRequest, options: C
       const calls = new Map<number, { id: string; name: string; args: string }>();
       let callsSent = false;
 
-      /** As ferramentas montadas, inteiras e na ordem do `index`, uma vez só. Falso se alguma veio sem id ou nome. */
+      /**
+       * Emit the assembled tools once, in `index` order. Return false when any tool call lacks an
+       * ID or name.
+       */
       const sendCalls = (sink: ChatSink): boolean => {
         if (callsSent) return true;
         callsSent = true;
@@ -295,7 +309,7 @@ function completionsFormat(apiKey: string, request: BrainChatRequest, options: C
       };
 
       return (data, sink) => {
-        // O `[DONE]` fecha as ferramentas que ainda não saíram.
+        // `[DONE]` closes tool calls that have not yet been emitted.
         if (data === "[DONE]") return sendCalls(sink) ? "end" : BAD;
         let json: unknown;
         try {
@@ -325,11 +339,11 @@ function completionsFormat(apiKey: string, request: BrainChatRequest, options: C
               call.args += piece.function.arguments;
               sink.output(utf8Bytes(piece.function.arguments));
             }
-            // Pedaço de ferramenta depois do fim declarado é forma que o provedor não documenta.
+            // A tool fragment after a declared end is outside the documented format.
             if (callsSent) return BAD;
             calls.set(piece.index, call);
           }
-          // O fim da escolha fecha as ferramentas: quem executa não espera o `[DONE]`.
+          // End of the choice closes its tools so the executor need not wait for `[DONE]`.
           if (choice.finish_reason && !sendCalls(sink)) return BAD;
         }
         return "more";
@@ -339,8 +353,8 @@ function completionsFormat(apiKey: string, request: BrainChatRequest, options: C
 }
 
 /**
- * A conversa em streaming no formato `/chat/completions`. Nunca lança: toda falha vira
- * `error(failure, status)`. Ver `chatTransport`.
+ * Streaming chat in `/chat/completions` format. Does not throw. Failures return
+ * `error(failure, status)`. See `chatTransport`.
  */
 export function chatStream(url: string, apiKey: string, request: BrainChatRequest, options: ChatStreamOptions): BrainChat {
   return chatTransport(url, request, completionsFormat(apiKey, request, options), { fetch: options.fetch });
@@ -349,10 +363,10 @@ export function chatStream(url: string, apiKey: string, request: BrainChatReques
 type Handlers = { [K in keyof BrainChatEvents]: BrainChatEvents[K][] };
 
 /**
- * O transporte da conversa em streaming, comum a todo formato. Nunca lança: toda falha vira
- * `error(failure, status)`. Nunca registra a chave nem o corpo do provedor. O pedido sai no giro
- * seguinte à chamada, então quem registra os ouvintes logo após `chat` não perde nenhum evento;
- * `cancel` antes disso não envia nada e não tem consumo. Ver `BrainChatEvents` para a regra do consumo.
+ * Streaming chat transport shared by all formats. Does not throw. Failures become
+ * `error(failure, status)`. Never log the key or provider body. Start the request on the next turn
+ * so listeners attached immediately after `chat` receive every event. If `cancel` runs first, there
+ * is no request or usage. See `BrainChatEvents` for the usage rule.
  */
 export function chatTransport(url: string, request: BrainChatRequest, format: ChatFormat, options: { fetch?: typeof fetch }): BrainChat {
   const handlers: Handlers = { text: [], toolCall: [], usage: [], done: [], error: [] };
@@ -361,7 +375,8 @@ export function chatTransport(url: string, request: BrainChatRequest, format: Ch
       try {
         (handler as (...values: unknown[]) => void)(...args);
       } catch {
-        // A exceção de quem escuta é de quem escuta: não derruba o pedido nem vira falha do provedor.
+        // Listener failures belong to the listener. They neither stop the request nor count as
+        // provider failures.
       }
     }
   };
@@ -379,7 +394,7 @@ export function chatTransport(url: string, request: BrainChatRequest, format: Ch
     controller.abort();
   }, request.timeoutMs);
 
-  /** O fim, uma vez só: o consumo (quando o pedido saiu) e depois o evento final. */
+  /** Finish once, emitting usage if the request went out, then the end event. */
   const finish = (usage: Usage | null, estimated: boolean, end: () => void): void => {
     if (finished) return;
     finished = true;
@@ -387,9 +402,9 @@ export function chatTransport(url: string, request: BrainChatRequest, format: Ch
     if (usage !== null) emit("usage", usage, estimated);
     end();
   };
-  /** Falha de um pedido que saiu e cujo consumo não foi lido: estimado. */
+  /** If a sent request fails before usage is read, report an estimate. */
   const fail = (failure: BrainFailure, status: number | null): void => finish(estimate(), true, () => emit("error", failure, status));
-  /** O que acontece quando a leitura parou: prazo é `unreachable`; cancelamento já fechou. */
+  /** When reading stops, a timeout is `unreachable`. Cancellation has already closed the request. */
   const stopped = (status: number): void => {
     if (cancelled || finished) return;
     fail(timedOut ? "unreachable" : "unexpected_response", timedOut ? null : status);
@@ -398,7 +413,7 @@ export function chatTransport(url: string, request: BrainChatRequest, format: Ch
   let sent = false;
   const run = async (): Promise<void> => {
     if (finished) return;
-    // Pedido mal formado por quem chama: nada sai, nada a cobrar.
+    // Malformed request from the caller. Nothing was sent or billed.
     if (format.request === null) return finish(null, false, () => emit("error", "unexpected_response", null));
     sent = true;
     let response: Response;
@@ -412,7 +427,7 @@ export function chatTransport(url: string, request: BrainChatRequest, format: Ch
     } catch (error) {
       if (cancelled || finished) return;
       if (timedOut) return fail("unreachable", null);
-      // A conexão nem abriu: nada foi enviado, nada a cobrar.
+      // The connection never opened. Nothing was sent or billed.
       if (wasNotSent(error)) return finish(null, false, () => emit("error", "unreachable", null));
       return fail("unreachable", null);
     }
@@ -426,7 +441,7 @@ export function chatTransport(url: string, request: BrainChatRequest, format: Ch
       }
       if (cancelled || finished) return;
       if (timedOut) return fail("unreachable", null);
-      // Recusa do pedido (fora de 2xx): sem custo, como no Jev (`deciders/jev.ts`).
+      // A refused request (non-2xx) has no cost, as in Jev (`deciders/jev.ts`).
       const { status } = response;
       return finish({}, false, () => emit("error", format.failureOf(status, errorBody), status));
     }
@@ -476,12 +491,12 @@ export function chatTransport(url: string, request: BrainChatRequest, format: Ch
     } catch {
       return stopped(status);
     }
-    // O corpo acabou sem o fim do formato: cortado no meio.
+    // The body ended before the format's end signal, so the stream was truncated.
     return stopped(status);
   };
 
-  // O pedido sai no giro seguinte: quem registra os ouvintes logo após `chat` não perde nem a falha
-  // de um `fetch` que explode na hora.
+  // Send on the next turn so listeners added immediately after `chat` see even an immediate `fetch`
+  // failure.
   void Promise.resolve()
     .then(run)
     .catch(() => {
@@ -498,9 +513,9 @@ export function chatTransport(url: string, request: BrainChatRequest, format: Ch
       finished = true;
       clearTimeout(timer);
       controller.abort();
-      // Cancelado antes de sair: não há pedido, nem consumo.
+      // Cancellation before sending leaves no request and no usage.
       if (!sent) return;
-      // O consumo estimado sai depois de quem cancelou voltar: nada mais chega antes dele.
+      // Emit estimated usage after `cancel` returns. No other events arrive in between.
       const usage = estimate();
       queueMicrotask(() => emit("usage", usage, true));
     },

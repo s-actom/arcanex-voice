@@ -1,19 +1,19 @@
 /**
  * Noise reduction benchmark at 8 kHz (DESA-24, slice 4,
- * docs/specs/2026-11-14-ambiente-barulhento.md, "5. Redução de ruído antes do provedor"). **Só
- * mede**: nenhum candidato entra no caminho do áudio do produto por aqui.
+ * docs/specs/2026-11-14-ambiente-barulhento.md, section 5 on noise reduction before the provider).
+ * All candidates run in the benchmark outside the product audio path.
  *
  *   pnpm exec tsx scripts/bancada-de-voz/reducao-de-ruido.ts [--candidatos rnnoise,deepfilternet-fluxo,deepfilternet] [--frases 12]
  *
- * Fatia 4b: além da fatia 4, mede a perda por quadro (o quarto mais fraco dos quadros de 20 ms com
- * fala), a fala baixa debaixo de obra, música e conversa a 15, 5 e 0 dB, e a CPU **em fluxo** (o
- * candidato recebe pedaços de 20 ms um de cada vez, e cada pedaço é cronometrado sozinho, com as
- * conversões de taxa do pedaço). O SpeexDSP saiu da disputa e só roda se pedido.
+ * Slice 4b adds per-frame loss for the quietest quarter of 20 ms speech frames, quiet speech under
+ * construction noise, music, and conversation at 15, 5, and 0 dB, and streaming CPU time. Give the
+ * candidate one 20 ms chunk at a time and time each chunk with its two sample-rate conversions.
+ * SpeexDSP is excluded unless requested explicitly.
  *
- * Fora do CI e fora do produto. Os candidatos rodam em `reducao_de_ruido.py`, num venv à parte
- * (BANCADA_REDUCAO_PYTHON), fora do repositório; o que instalar está no README desta pasta.
- * A régua das contas está em `regua-da-reducao.ts`. O áudio e o resultado bruto ficam numa pasta
- * temporária; a tela só mostra as tabelas agregadas. Esta medida não usa chave de provedor.
+ * Run `reducao_de_ruido.py` outside CI and the product in a separate virtual environment outside
+ * the repository (`BANCADA_REDUCAO_PYTHON`). Follow the README in this directory for installation.
+ * Metrics live in `regua-da-reducao.ts`. Keep audio and raw results in a temporary directory and
+ * print only the aggregate tables. The benchmark requires no provider key.
  */
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { writeFile } from "node:fs/promises";
@@ -46,13 +46,18 @@ import { TAXA_LARGA, conversaDeFundo, pastaTemporaria, sintetizar, vozPorId, VOZ
 const AJUDANTE = fileURLToPath(new URL("./reducao_de_ruido.py", import.meta.url));
 const print = (linha = ""): void => void process.stdout.write(`${linha}\n`);
 
-/** Ruído (ou silêncio) antes da fala: o primeiro segundo é a adaptação do candidato e não entra na conta. */
+/**
+ * Play noise or silence before speech. Exclude the first second because the candidate uses it to
+ * adapt.
+ */
 const ANTES_S = 2.5;
 const DEPOIS_S = 1.5;
 const ADAPTACAO_S = 1;
-/** Folga entre a fala e o trecho só de ruído, para a cauda da fala não contar como ruído. */
+/**
+ * Leave a gap between speech and the noise-only sample so the speech tail does not count as noise.
+ */
 const FOLGA_S = 0.15;
-/** O maior atraso procurado na correlação. */
+/** Maximum delay considered by the correlation search. */
 const ATRASO_MAXIMO_S = 0.2;
 
 /** Each candidate's license and source as checked on the date shown. */
@@ -84,15 +89,19 @@ const ROTULOS: Record<string, string> = {
   deepfilternet: "deepfilternet (torch, whole audio)",
   "deepfilternet-fluxo": "deepfilternet-fluxo (streaming plugin)",
 };
-/** O SpeexDSP saiu na fatia 4b (corta a sílaba fraca e tira pouco ruído); só roda se pedido. */
+/**
+ * SpeexDSP was dropped in slice 4b because it clipped weak syllables and removed little noise. Run
+ * it only on request.
+ */
 const PADRAO = ["rnnoise", "deepfilternet-fluxo", "deepfilternet"];
-/** O pedaço que a ponte manda, e que o candidato em fluxo recebe um de cada vez. */
+/** The bridge’s chunk size. A streaming candidate processes one chunk at a time. */
 const PEDACO_S = QUADRO_MS / 1000;
 
 /**
- * O lookahead do `resample` de `packages/voice-engine/src/resample.ts`, se ele rodasse em fluxo:
- * meia largura do núcleo, `ceil(4 / corte)` amostras de entrada, com corte a 45% da menor taxa.
- * Hoje ele reamostra cada pedaço isolado (sem esperar o futuro); em fluxo, cada conversão espera isso.
+ * The streaming lookahead for `resample` from `packages/voice-engine/src/resample.ts` would be half
+ * the kernel width, or `ceil(4 / corte)` input samples at a cutoff of 45% of the lower sample rate.
+ * The implementation currently resamples each chunk independently without future samples. A
+ * streaming implementation would wait that long per conversion.
  */
 function lookaheadDaConversaoMs(deHz: number, paraHz: number): number {
   const corte = (0.45 * Math.min(deHz, paraHz)) / deHz;
@@ -106,7 +115,7 @@ interface Lentidao {
 }
 const SEM_LENTIDAO: Lentidao = { avisos: 0, refeitos: 0, semPassar: 0 };
 
-/** O tempo de um pedaço de 20 ms em fluxo: o candidato e as duas conversões de taxa do pedaço. */
+/** Elapsed time for a 20 ms streaming chunk includes candidate processing and both resamples. */
 interface TempoDoPedaco {
   relogioS: number;
   cpuS: number;
@@ -115,7 +124,7 @@ interface TempoDoPedaco {
 interface Processado {
   saida: Float64Array;
   cpuS: number;
-  /** Só em fluxo: um por pedaço de 20 ms do áudio (sem o silêncio entre áudios do plugin). */
+  /** Streaming only: one result per 20 ms chunk, excluding the gap between plugin clips. */
   pedacos?: TempoDoPedaco[];
 }
 
@@ -126,13 +135,13 @@ interface Filtro {
   taxaHz: number;
   quadro: number;
   lookahead: number;
-  /** Recebe o áudio em pedaços de 20 ms, um de cada vez, com o estado guardado entre eles. */
+  /** Receive audio one 20 ms chunk at a time and preserve state between chunks. */
   fluxo: boolean;
   processar(x8k: Float64Array): Promise<Processado>;
   /**
-   * Os avisos de "processamento lento demais" do candidato até aqui. O plugin do DeepFilterNet
-   * aumenta o próprio atraso quando avisa; o áudio com aviso é refeito (`refeitos`), e
-   * `semPassar` conta os que não passaram sem aviso em nenhuma tentativa.
+   * Processing-too-slow warnings so far. DeepFilterNet’s plugin raises its own delay when warning,
+   * so retry affected audio (`refeitos`). `semPassar` counts clips that never completed an attempt
+   * without warnings.
    */
   lentidoes(): Lentidao;
   encerrar(): void;
@@ -143,7 +152,7 @@ function cpuDoNodeS(antes: NodeJS.CpuUsage): number {
   return (d.user + d.system) / 1e6;
 }
 
-/** Relógio e CPU do Node de uma chamada síncrona. */
+/** Wall and Node process CPU time of a synchronous call. */
 function cronometrar<T>(f: () => T): { valor: T; relogioS: number; cpuS: number } {
   const r0 = performance.now();
   const c0 = process.cpuUsage();
@@ -152,9 +161,8 @@ function cronometrar<T>(f: () => T): { valor: T; relogioS: number; cpuS: number 
 }
 
 /**
- * O custo das duas conversões de taxa de cada pedaço de 20 ms, como o produto faria em fluxo: o
- * `resample` do produto, um pedaço por vez (8 kHz → taxa na entrada, taxa → 8 kHz na saída).
- * Só o tempo: o sinal medido usa as conversões do áudio inteiro, como na fatia 4.
+ * Time the production `resample` conversions one 20 ms chunk at a time, from 8 kHz to candidate
+ * rate and back. Use whole-clip resampling for the measured signal, as in slice 4.
  */
 function conversoesPorPedaco(x8k: Float64Array, saidaNaTaxa: Buffer, taxaHz: number): TempoDoPedaco[] {
   const n8 = Math.round(TAXA_DA_PONTE * PEDACO_S);
@@ -170,7 +178,10 @@ function conversoesPorPedaco(x8k: Float64Array, saidaNaTaxa: Buffer, taxaHz: num
   return tempos;
 }
 
-/** Leva a 8 kHz → taxa do candidato → 8 kHz, com o `resample` do produto. A CPU das conversões entra na conta. */
+/**
+ * Resample from 8 kHz to the candidate’s rate and back to 8 kHz using the product’s `resample`.
+ * Include CPU time for the conversions.
+ */
 async function porConversoes(
   x8k: Float64Array,
   taxaHz: number,
@@ -188,7 +199,8 @@ async function porConversoes(
   const saida = amostras(descida).subarray(0, x8k.length);
   if (!r.pedacos) return { saida, cpuS: cpu };
   const conversoes = taxaHz === TAXA_DA_PONTE ? null : conversoesPorPedaco(x8k, r.pcm, taxaHz);
-  // Um áudio refeito traz os pedaços de cada tentativa em seguida; o pedaço i de cada uma soma as conversões do pedaço i.
+  // Retried audio concatenates chunks from each attempt. Add each conversion cost to the matching
+  // chunk in each attempt.
   if (conversoes && r.pedacos.length % conversoes.length !== 0) throw new Error(`chunk counts differ (${conversoes.length} conversions, ${r.pedacos.length} candidate chunks)`);
   return {
     saida,
@@ -200,7 +212,10 @@ async function porConversoes(
   };
 }
 
-/** Os dois controles: nada, e só as duas conversões de taxa (o que RNNoise e DeepFilterNet carregam junto). */
+/**
+ * Compare an untouched signal and a signal with only the two resamples required by RNNoise and
+ * DeepFilterNet.
+ */
 function controle(id: "nenhum" | "conversoes"): Filtro {
   const taxaHz = id === "nenhum" ? TAXA_DA_PONTE : 48000;
   return {
@@ -287,10 +302,10 @@ async function abrirCandidato(id: string, python: string): Promise<Filtro | { na
         lentidao.refeitos += resposta.refeitos ?? 0;
         if (resposta.sem_aviso === false) lentidao.semPassar++;
         if (resposta.id !== pedido) throw new Error(`response arrived out of order (ID ${resposta.id})`);
-        // Com áudio refeito (lentidão), vêm os pedaços de todas as tentativas, um áudio inteiro por tentativa.
+        // For a clip retried after slow processing, include every chunk from every full attempt.
         const porTentativa = Math.ceil(pcm.length / 2 / pedaco);
         if (fluxo && !(resposta.pedacos?.length && resposta.pedacos.length % porTentativa === 0)) throw new Error(`${id}: the candidate did not return per-chunk timings`);
-        // Em fluxo, a CPU do candidato é a soma dos pedaços (o silêncio entre áudios do plugin fica de fora).
+        // For streaming CPU time, sum chunk times and exclude gaps between plugin clips.
         const pedacos = resposta.pedacos?.map(([relogioS, cpuS]) => ({ relogioS, cpuS }));
         return { pcm: Buffer.from(resposta.b64, "base64"), cpuS: pedacos ? pedacos.reduce((a, p) => a + p.cpuS, 0) : resposta.cpu_s, pedacos };
       }),
@@ -303,9 +318,9 @@ interface Item {
   n: number;
   voz8k: Float64Array;
   fala: Trecho;
-  /** Por tipo e nível: a mistura e a relação medida. */
+  /** The mix and measured ratio for each noise type and level. */
   misturas: { tipo: TipoDeRuido; snrDb: number; snrMedidoDb: number; mistura: Float64Array }[];
-  /** O ruído de cada tipo, em 8 kHz, para pôr debaixo da fala baixa (fatia 4b). */
+  /** An 8 kHz noise track of each type to mix with quiet speech in slice 4b. */
   ruidos: Record<TipoDeRuido, Float64Array>;
 }
 
@@ -348,7 +363,7 @@ async function montarItens(nFrases: number, pasta: string): Promise<Item[]> {
   return itens;
 }
 
-/** Os trechos só de ruído da mistura: depois da adaptação e antes da fala, e depois da fala. */
+/** Select noise-only intervals after adaptation and before speech, and after speech ends. */
 function trechosDeRuido(item: Item): Trecho[] {
   const taxa = TAXA_DA_PONTE;
   const folga = Math.round(FOLGA_S * taxa);
@@ -369,27 +384,36 @@ interface Resultado {
   lookaheadMs?: number;
   conversoesMs?: number;
   atrasoMs?: number;
-  /** CPU de um núcleo por segundo de áudio, somada em todas as chamadas (em fluxo, pedaço a pedaço). */
+  /**
+   * Single-core CPU time per second of audio, summed across all calls (chunk by chunk for
+   * streaming).
+   */
   cpuPorSegundo?: number;
-  /** Por nível da fala baixa: a perda na frase inteira (fatia 4), média e pior frase (dB). */
+  /** Per quiet-speech level, report the mean and worst whole-phrase speech loss in dB (slice 4). */
   falaBaixa?: { picoDb: number; mediaDb: number; piorDb: number }[];
-  /** Por nível da fala baixa: a perda por quadro (fatia 4b), média das frases e pior frase (dB), e a fração dos quadros calados. */
+  /**
+   * Per quiet-speech level, report the mean and worst per-frame speech loss in dB, plus the
+   * fraction of silent frames (slice 4b).
+   */
   porQuadro?: { picoDb: number; mediaDb: number; piorDb: number; calados: number; semCaladosDb: number }[];
-  /** A régua por quadro, sem ruído: média das frases acima de 1 dB em algum nível. */
+  /** Clean per-frame benchmark threshold: mean speech loss exceeds 1 dB at some level. */
   reprova?: boolean;
-  /** Por nível da fala baixa, tipo e relação: a perda por quadro com o ruído por baixo (dB). */
+  /** Per-frame speech loss in dB for each quiet-speech level, noise type, and ratio. */
   sobRuido?: { picoDb: number; tipo: TipoDeRuido; snrDb: number; mediaDb: number; piorDb: number; calados: number; semCaladosDb: number }[];
-  /** Algum caso debaixo de ruído com média acima de 1 dB. */
+  /** Any noisy case with mean speech loss over 1 dB. */
   reprovaSobRuido?: boolean;
-  /** Por tipo e nível: redução média (dB) nos trechos só de ruído. */
+  /** Average noise reduction in dB in the noise-only intervals for each noise type and level. */
   reducao?: { tipo: TipoDeRuido; snrDb: number; reducaoDb: number }[];
-  /** Em fluxo: pedaços de 20 ms um a um, o tempo de cada (ms) e a CPU de um núcleo por segundo de áudio. */
+  /**
+   * For streaming, time each 20 ms chunk separately in milliseconds and report single-core CPU time
+   * per second of audio.
+   */
   fluxo?: { lentidao: Lentidao; pedacos: number; relogioMs: { media: number; p99: number }; cpuMs: { media: number; p99: number }; cpuPorSegundo: number };
 }
 
 const media = (v: readonly number[]): number => v.reduce((a, b) => a + b, 0) / Math.max(1, v.length);
 const mediana = (v: readonly number[]): number => [...v].sort((a, b) => a - b)[Math.floor(v.length / 2)] ?? 0;
-/** Média do que é número (a frase em que todo quadro calou não tem média dos que falam). */
+/** Average numeric results only. A fully silenced phrase has no mean over frames with speech. */
 const mediaDosNumeros = (v: readonly number[]): number => {
   const n = v.filter(Number.isFinite);
   return n.length ? media(n) : Number.NaN;
@@ -416,7 +440,7 @@ async function medir(filtro: Filtro, itens: readonly Item[]): Promise<Resultado>
   const caladosQuadro: number[][] = PICOS_DA_FALA_BAIXA_DB.map(() => []);
   const semCaladosQuadro: number[][] = PICOS_DA_FALA_BAIXA_DB.map(() => []);
   const atrasos: number[] = [];
-  /** O atraso de cada frase em cada nível, medido sem ruído, para alinhar a mesma frase com ruído. */
+  /** Measure delay for each quiet, noise-free phrase and level to align its noisy counterpart. */
   const atrasoDaFrase = new Map<string, number>();
   for (const item of itens) {
     const r = await medirPorQuadro(item.voz8k, item.fala, TAXA_DA_PONTE, processar, maximo);
@@ -451,8 +475,9 @@ async function medir(filtro: Filtro, itens: readonly Item[]): Promise<Resultado>
         for (const item of itens) {
           const vozNoNivel = escalarAoPico(item.voz8k, picoDb);
           const { ruidoNoNivel, escala } = misturar(vozNoNivel, item.ruidos[tipo], snrDb, item.fala);
-          // `misturar` baixa voz e ruído juntos se a soma estourar; aí a voz limpa não seria mais a referência.
-          // A régua também passa a voz com o ruído invertido, que não pode estourar.
+          // `misturar` lowers speech and noise together on clipping, which would invalidate clean
+          // speech as a reference. Also process speech with the noise polarity reversed, which
+          // avoids clipping.
           const estoura = vozNoNivel.some((v, i) => Math.abs(v - (ruidoNoNivel[i] ?? 0)) > 30000);
           if (escala !== 1 || estoura) throw new Error(`the mix clipped (utterance ${item.n}, ${tipo}, ${snrDb} dB)`);
           const atrasoDoItem = atrasoDaFrase.get(`${item.n}:${picoDb}`) ?? atraso;
@@ -497,7 +522,7 @@ async function medir(filtro: Filtro, itens: readonly Item[]): Promise<Resultado>
     cpuPorSegundo: cpuS / audioS,
     falaBaixa,
     porQuadro,
-    // A régua da fatia 4b: a média das frases, por quadro, em cada nível.
+    // Slice 4b reports per-frame loss averaged over phrases at each level.
     reprova: reprovaNaFalaBaixa(porQuadro.map((f) => f.mediaDb)),
     sobRuido,
     reprovaSobRuido: reprovaNaFalaBaixa(sobRuido.map((f) => f.mediaDb)),
@@ -506,7 +531,7 @@ async function medir(filtro: Filtro, itens: readonly Item[]): Promise<Resultado>
   };
 }
 
-/** Uma casa decimal, sem "-0.0". */
+/** Show one decimal place without displaying “-0.0”. */
 const dB = (v: number): string => (Number.isFinite(v) ? (Math.abs(v) < 0.05 ? 0 : v).toFixed(1) : v > 0 ? "∞" : "−∞");
 const NOME_DO_RUIDO: Record<TipoDeRuido, string> = { obra: "construction", musica: "music", conversa: "conversation" };
 
@@ -554,7 +579,10 @@ async function main(): Promise<void> {
   const instalados = resultados.filter((r) => !r.naoInstalou);
   for (const r of resultados) if (r.naoInstalou) print(`- **${r.rotulo} failed to load:** ${r.naoInstalou.replace(/\|/g, "/")}`);
   print();
-  /** Média / pior; com quadro calado (média infinita), diz quantos dos quadros fracos calaram. */
+  /**
+   * Report the mean and worst loss. If a silent frame makes the mean infinite, include the count of
+   * quiet frames that went silent.
+   */
   const par = (v?: { mediaDb: number; piorDb: number; calados?: number; semCaladosDb?: number }): string => {
     if (!v) return "—";
     const base = `${dB(v.mediaDb)} / ${dB(v.piorDb)}`;

@@ -18,7 +18,7 @@ const OTHER = "+5541977776666";
 const read = <T>(org: string, sql: string, params: unknown[] = []) => withOrg(panel.app, org, (q) => q.many<T & Record<string, unknown>>(sql, params));
 const one = async <T>(org: string, sql: string, params: unknown[] = []) => (await read<T>(org, sql, params))[0];
 
-// Cada texto que a pessoa disse ou que foi escrito sobre ela, para conferir depois que nenhum sobrou.
+// Track all text the person said or that was written about them so it can be checked after erasure.
 const SPOKEN = [
   "Quero remarcar.",
   "Claro, Helena.",
@@ -55,7 +55,7 @@ const ANALYSIS = {
   droppedObjections: 0,
 };
 
-/** Uma chamada encerrada com tudo que um dia foi dito ou escrito sobre quem ligou, em cada lugar onde a main guarda. */
+/** Ended call with everything ever said or written about the caller in every place main stores it. */
 async function seed(org: string, phone = PHONE): Promise<{ callId: string; file: string }> {
   const callId = await createCall(panel.app, org, NOW);
   await withOrg(panel.app, org, async (q) => {
@@ -89,7 +89,8 @@ async function seed(org: string, phone = PHONE): Promise<{ callId: string; file:
       JSON.stringify({ text: "Ela prefere de manhã." }),
       NOW,
     ]);
-    // Pela chamada e pelo telefone; pela chamada sem o telefone (fechada, com nota); pelo telefone sem a chamada.
+    // Cover entries linked by call and phone, by call without phone (closed, with a note), and by phone
+    // without call.
     const byPhone = await q.one<{ id: string }>(
       "insert into follow_ups (organization_id, call_id, caller_e164, title, details, due_at, created_at) values ($1, $2, $3, 'Retornar sobre a remarcação', 'Prefere de manhã.', $4, $4) returning id",
       [org, callId, phone, NOW],
@@ -111,7 +112,8 @@ async function seed(org: string, phone = PHONE): Promise<{ callId: string; file:
       NOW,
     ]);
     await q.exec("insert into do_not_call (organization_id, e164, reason) values ($1, $2, 'pediu') on conflict do nothing", [org, phone]);
-    // Notas do agente: a do número, e uma da chamada dele com outro telefone (sai pela chamada).
+    // Agent notes include one for the phone number and one for the person's call under a different phone
+    // number, which erasure finds by call ID.
     await q.exec("insert into caller_notes (organization_id, call_id, caller_e164, text, created_at) values ($1, $2, $3, 'Helena prefere ser atendida de manhã; pedido 4471.', $4)", [org, callId, phone, NOW]);
     await q.exec("insert into caller_notes (organization_id, call_id, caller_e164, text, created_at) values ($1, $2, '+5541900001111', 'Nota da chamada dela com outro telefone.', $3)", [org, callId, NOW]);
   });
@@ -124,7 +126,7 @@ async function seed(org: string, phone = PHONE): Promise<{ callId: string; file:
 const EXPECTED = { calls: 1, events: 10, followUps: 3, notifications: 2, approvals: 1, notes: 2, recordings: 1 };
 
 describe("apagar a conversa a pedido do titular", () => {
-  it("a prévia conta o que sairia e não apaga nada", async () => {
+  it("The preview counts what would be removed without deleting any data", async () => {
     const org = await createOrganization(panel.app, "erasure preview");
     const owner = await createUser(panel.app, org, "owner");
     const { callId, file } = await seed(org);
@@ -138,7 +140,7 @@ describe("apagar a conversa a pedido do titular", () => {
     await expect(access(file)).resolves.toBeUndefined();
   });
 
-  it("o operador não vê a prévia nem apaga", async () => {
+  it("Operators cannot preview or erase data", async () => {
     const org = await createOrganization(panel.app, "erasure operator");
     const operator = await createUser(panel.app, org, "operator");
     await seed(org);
@@ -149,11 +151,12 @@ describe("apagar a conversa a pedido do titular", () => {
     }
   });
 
-  it("apaga a fala e o texto em todo lugar da chamada, anonimiza o titular e mantém o registro do serviço", async () => {
+  it("Erases speech and text throughout the call, anonymizes the data subject, and keeps the service record", async () => {
     const org = await createOrganization(panel.app, "erasure executed");
     const owner = await createUser(panel.app, org, "owner");
     const { callId } = await seed(org);
-    // Outra pessoa na mesma organização e o mesmo telefone em outra organização: nada deles muda.
+    // Include another person in the same organization and the same number in another organization. Neither
+    // is affected.
     const { callId: otherCall } = await seed(org, OTHER);
     const foreign = await createOrganization(panel.app, "erasure foreign");
     const { callId: foreignCall } = await seed(foreign);
@@ -168,7 +171,7 @@ describe("apagar a conversa a pedido do titular", () => {
       [callId],
     );
     expect(row).toMatchObject({ summary: ERASED_TEXT, outcome_evidence: null, recording_pause_reason: null, from_e164: null, analysis_score: 8, outcome: "callback_requested" });
-    // O outro lado é a linha da empresa, não a pessoa; quem parou a gravação e quando são fato, não fala.
+    // The other side is the company's line. Who stopped the recording and when are facts rather than speech.
     expect(row).toMatchObject({ to_e164: LINE, cost_cents: 42, recording_paused_by: "agent" });
     expect(row?.recording_paused_at).not.toBeNull();
     expect(row?.ended_at).not.toBeNull();
@@ -204,7 +207,7 @@ describe("apagar a conversa a pedido do titular", () => {
     );
     expect(followUps).toHaveLength(3);
     for (const followUp of followUps) expect(followUp).toMatchObject({ caller_e164: null, title: ERASED_TEXT, details: "", closing_note: null });
-    // A pendência fechada continua fechada: o apagamento troca o texto, não o estado.
+    // The closed follow-up stays closed. Erasure replaces its text without changing its state.
     expect(followUps.map((followUp) => followUp.status).sort()).toEqual(["done", "open", "open"]);
 
     const notifications = await read<{ body: string; target: string | null }>(org, "select n.body, n.target from notifications n left join follow_ups f on f.id = n.follow_up_id where coalesce(n.call_id, f.call_id) = $1", [callId]);
@@ -213,20 +216,20 @@ describe("apagar a conversa a pedido do titular", () => {
     const approval = await one<{ question: string; context: unknown }>(org, "select question, context from approvals where call_id = $1", [callId]);
     expect(approval).toEqual({ question: ERASED_TEXT, context: { erased: true } });
 
-    // As notas do número e as da chamada dele saem inteiras; as da outra pessoa e da outra organização ficam.
+    // Delete notes on the person's number and calls entirely. Keep notes for other people and organizations.
     expect(await read(org, "select 1 from caller_notes where call_id = $1 or caller_e164 = $2", [callId, PHONE])).toEqual([]);
     expect(await read(org, "select 1 from caller_notes where call_id = $1", [otherCall])).toHaveLength(2);
     expect(await read(foreign, "select 1 from caller_notes where caller_e164 = $1", [PHONE])).toHaveLength(1);
 
-    // A lista de não ligar fica: é ela que impede ligar de novo para quem pediu.
+    // Keep the do-not-call entry to prevent future calls to the person who requested erasure.
     expect(await read(org, "select 1 from do_not_call where e164 = $1", [PHONE])).toHaveLength(1);
 
-    // Nenhum texto sobre a pessoa sobrou nas linhas dela.
+    // No text about the person remains in their rows.
     const leftovers = JSON.stringify([row, events, followUps, notifications, approval]);
     for (const spoken of SPOKEN) expect(leftovers).not.toContain(spoken);
     expect(leftovers).not.toContain(PHONE);
 
-    // A outra pessoa e a outra organização continuam inteiras.
+    // Records for the other person and organization stay intact.
     for (const [orgId, id] of [[org, otherCall], [foreign, foreignCall]] as const) {
       const untouched = await one<{ summary: string; erased_at: Date | null }>(orgId, "select summary, erased_at from calls where id = $1", [id]);
       expect(untouched).toEqual({ summary: "Pediu retorno.", erased_at: null });
@@ -236,7 +239,7 @@ describe("apagar a conversa a pedido do titular", () => {
     expect(await read(org, "select 1 from follow_ups where caller_e164 = $1 and title <> $2", [OTHER, ERASED_TEXT])).toHaveLength(2);
   });
 
-  it("depois de apagar, a exportação do mesmo telefone não devolve fala, resumo, análise, motivo, pendência nem aviso", async () => {
+  it("After erasure, an export for the same number returns no speech, summary, analysis, reason, follow-up task, or notice", async () => {
     const org = await createOrganization(panel.app, "erasure export");
     const owner = await createUser(panel.app, org, "owner");
     await seed(org);
@@ -247,11 +250,11 @@ describe("apagar a conversa a pedido do titular", () => {
     expect(exported.status).toBe(200);
     const { content, counts } = exported.data as { content: string; counts: Record<string, unknown> };
     for (const spoken of SPOKEN) expect(content).not.toContain(spoken);
-    // Só a lista de não ligar continua ligada ao número.
+    // Only the do-not-call entry stays linked to the phone number.
     expect(counts).toEqual({ calls: 0, events: 0, doNotCall: true, followUps: 0, notes: 0 });
   });
 
-  it("recusa enquanto houver chamada viva desse telefone, e a prévia avisa", async () => {
+  it("Rejects erasure while the number has an active call, and the preview shows a warning", async () => {
     const org = await createOrganization(panel.app, "erasure live");
     const owner = await createUser(panel.app, org, "owner");
     const { callId } = await seed(org);
@@ -268,7 +271,7 @@ describe("apagar a conversa a pedido do titular", () => {
     expect(await read(org, "select 1 from tasks where kind = $1", [ERASE_RECORDINGS_TASK])).toHaveLength(0);
   });
 
-  it("o banco confirma antes; o arquivo sai depois, pela tarefa, e o que não sai fica contado e é alcançado de novo", async () => {
+  it("Commits the database first and removes the file through a later task. A file that remains is counted and retried", async () => {
     const org = await createOrganization(panel.app, "erasure order");
     const owner = await createUser(panel.app, org, "owner");
     const { callId, file } = await seed(org);
@@ -276,11 +279,11 @@ describe("apagar a conversa a pedido do titular", () => {
     const recordingEvents = () => read<{ payload: unknown }>(org, "select payload from organization_events where kind = 'caller_recordings_erased' order by id");
 
     await call(erase, { method: "POST", cookie: owner.cookie, body: { phone: PHONE } });
-    // O painel não toca no arquivo: só a tarefa, que existe porque o banco confirmou.
+    // The panel leaves the file alone. The task exists only after the database commits.
     await expect(access(file)).resolves.toBeUndefined();
     expect((await tasks()).map((task) => task.status)).toEqual(["queued"]);
 
-    // A remoção falha (no lugar do arquivo há uma pasta): não é silenciosa.
+    // Removal fails when a directory replaces the file. The failure is visible.
     await rm(file);
     await mkdir(path.join(file, "dentro"), { recursive: true });
     const failed = await removeErasedRecordings(panel.app, { dir: panel.deps.recordingsDir, organizationId: org, now: NOW });
@@ -288,7 +291,7 @@ describe("apagar a conversa a pedido do titular", () => {
     expect(await recordingEvents()).toEqual([{ payload: { removed: 0, left: 1 } }]);
     expect(await one(org, "select erased_at is not null as erased from calls where id = $1", [callId])).toEqual({ erased: true });
 
-    // Um novo pedido não reconta o banco, mas põe outra passagem na fila, e ela alcança o arquivo que ficou.
+    // Retrying does not recount database records. It queues another attempt that reaches the remaining file.
     await rm(file, { recursive: true });
     await writeFile(file, "RIFF....WAVE");
     await withOrg(panel.app, org, (q) => q.exec("update tasks set status = 'done' where kind = $1", [ERASE_RECORDINGS_TASK]));
@@ -301,11 +304,11 @@ describe("apagar a conversa a pedido do titular", () => {
     expect((await recordingEvents()).at(-1)).toEqual({ payload: { removed: 1, left: 0 } });
   });
 
-  it("a gravação que ainda é .part quando a chamada já tem ended_at sai na mesma passagem, e o .wav nunca aparece", async () => {
+  it("A recording still in .part when the call already has ended_at is removed in the same pass, before a .wav appears", async () => {
     const org = await createOrganization(panel.app, "erasure part");
     const owner = await createUser(panel.app, org, "owner");
     const { file } = await seed(org);
-    // O processo de voz grava `ended_at` antes de trocar o `.part` pelo `.wav`.
+    // Voice writes `ended_at` before replacing `.part` with `.wav`.
     await rename(file, `${file}.part`);
 
     const seen = await call(preview, { method: "POST", cookie: owner.cookie, body: { phone: PHONE } });
@@ -314,12 +317,12 @@ describe("apagar a conversa a pedido do titular", () => {
     const swept = await removeErasedRecordings(panel.app, { dir: panel.deps.recordingsDir, organizationId: org, now: NOW });
     expect([swept.removed, swept.left]).toEqual([1, 0]);
 
-    // A troca que o processo de voz faria depois falha, e não há arquivo nenhum.
+    // The later replacement that voice would perform fails, leaving no file.
     await expect(rename(`${file}.part`, file)).rejects.toThrow();
     await expect(access(file)).rejects.toThrow();
   });
 
-  it("a pendência apagada fecha sem nota: texto escrito depois não ficaria ao alcance de um novo pedido", async () => {
+  it("Closes an erased follow-up task without a note because text written afterward would escape a new request", async () => {
     const org = await createOrganization(panel.app, "erasure close");
     const owner = await createUser(panel.app, org, "owner");
     await seed(org);
@@ -331,10 +334,10 @@ describe("apagar a conversa a pedido do titular", () => {
     expect(await one(org, "select status, closing_note from follow_ups where id = $1", [open?.id])).toEqual({ status: "done", closing_note: null });
   });
 
-  it("exportar a própria linha da empresa não devolve as chamadas de quem ligou para ela", async () => {
+  it("Exporting the company's own line excludes calls from people who dialed it", async () => {
     const org = await createOrganization(panel.app, "export own line");
     const owner = await createUser(panel.app, org, "owner");
-    // Uma linha da empresa que passa na validação de telefone.
+    // Use a company line that passes phone number validation.
     const OWN = "+554133334444";
     const { callId } = await seed(org);
     await withOrg(panel.app, org, (q) => q.exec("update calls set to_e164 = $2 where id = $1", [callId, OWN]));
@@ -345,12 +348,12 @@ describe("apagar a conversa a pedido do titular", () => {
     const { content, counts } = exported.data as { content: string; counts: Record<string, unknown> };
     expect(counts).toMatchObject({ calls: 0, events: 0 });
     for (const spoken of SPOKEN) expect(content).not.toContain(spoken);
-    // A pessoa, pelo telefone dela, continua achando a própria chamada.
+    // The person can still find their call by their own number.
     const subject = await call(exportRecord, { method: "POST", cookie: owner.cookie, body: { phone: PHONE } });
     expect((subject.data as { counts: Record<string, unknown> }).counts).toMatchObject({ calls: 1 });
   });
 
-  it("repetir o pedido não reconta nem reescreve", async () => {
+  it("Repeating the request leaves counts and stored data intact", async () => {
     const org = await createOrganization(panel.app, "erasure twice");
     const owner = await createUser(panel.app, org, "owner");
     await seed(org);
@@ -360,10 +363,10 @@ describe("apagar a conversa a pedido do titular", () => {
     expect(second.data).toEqual({ calls: 0, events: 0, followUps: 0, notifications: 0, approvals: 0, notes: 0, recordings: 0 });
   });
 
-  it("o titular é sempre o outro lado: a própria linha não alcança nada, e a ligação feita para a pessoa entra", async () => {
+  it("The data subject is the other party. The company's own line matches nothing, and a call placed to the person is included", async () => {
     const org = await createOrganization(panel.app, "erasure subject");
     const owner = await createUser(panel.app, org, "owner");
-    // Uma linha da empresa que passa na validação de telefone, para o pedido chegar ao apagamento.
+    // Use a valid company line so the request reaches erasure logic.
     const OWN = "+554133334444";
     const { callId: inbound } = await seed(org);
     const outbound = await createCall(panel.app, org, NOW);
@@ -389,7 +392,7 @@ describe("apagar a conversa a pedido do titular", () => {
     expect(placed).toEqual({ to_e164: null, from_e164: OWN });
   });
 
-  it("o recibo guarda quem pediu e as contagens, sem fala, sem motivo livre e sem o telefone em claro", async () => {
+  it("The receipt records the requester and counts while omitting speech, free-text reasons, and the plaintext number", async () => {
     const org = await createOrganization(panel.app, "erasure receipt");
     const owner = await createUser(panel.app, org, "owner");
     await seed(org);
@@ -410,10 +413,10 @@ describe("apagar a conversa a pedido do titular", () => {
     for (const spoken of SPOKEN) expect(receipt).not.toContain(spoken);
   });
 
-  // Ressalva K16b do Verificador no #295: a nota sai também pelo número, e não só pela chamada. Aqui a
-  // nota do titular mora numa chamada que o caminho das chamadas dele não alcança (o outro lado dela é
-  // outro telefone), então só o ramo `caller_e164 = $1` de `NOTES_WHERE` a apaga.
-  it("apaga a nota pelo número mesmo quando a chamada dela não é do titular", async () => {
+  // Verifier caveat K16b in #295. Remove notes by phone number as well as by call. Here the data subject's
+  // note is on a call where the other party has a different number. Only the `caller_e164 = $1` branch of
+  // `NOTES_WHERE` removes it.
+  it("Deletes a note by number even when its call does not belong to the data subject", async () => {
     const org = await createOrganization(panel.app, "erasure note by number");
     const owner = await createUser(panel.app, org, "owner");
     const callId = await createCall(panel.app, org, NOW);

@@ -16,7 +16,8 @@ const runner = await startRunner({
   routines,
   log,
   onFatal: (error) => {
-    // Sem a escuta o runner não acorda mais; sair deixa o orquestrador subir um processo são.
+    // Once the listener stops, the runner will no longer wake up. Exiting lets the orchestrator
+    // start a healthy process.
     log("error", "queue listener lost; exiting", { error: error.message });
     process.exit(1);
   },

@@ -74,8 +74,8 @@ async function followUpOf(organizationId: string, callId: string, title: string,
 
 const historyOf = (organizationId: string, callId: string) => withOrg(app, organizationId, (q) => callerHistory(q, callId));
 
-describe("callerHistory: a memória do número para a equipe", () => {
-  it("o mesmo número em duas organizações nunca mostra a ligação nem a pendência da outra", async () => {
+describe("callerHistory: the team's history for a number", () => {
+  it("the same number in two organizations never shows the other organization's call or follow-up", async () => {
     const orgA = await createOrganization(app, "memoria A");
     const orgB = await createOrganization(app, "memoria B");
     const agentA = await agentOf(orgA, "Recepção A");
@@ -96,17 +96,17 @@ describe("callerHistory: a memória do número para a equipe", () => {
     const b = await historyOf(orgB, secondB);
     expect(b).toMatchObject({ callCount: 1, openFollowUpCount: 1, calls: [{ id: firstB }], openFollowUps: [{ id: followUpB }] });
 
-    // A chamada de B pedida dentro da organização A não existe ali.
+    // Organization A cannot find B’s call by its ID.
     expect(await historyOf(orgA, secondB)).toBeNull();
   });
 
-  it("nunca roda em transação de sistema, onde a RLS não separa as organizações", async () => {
+  it("never runs inside a system transaction, where RLS does not isolate organizations", async () => {
     const orgA = await createOrganization(app, "memoria sistema");
     const callId = await callOf(orgA, { at: t(0), from: PHONE });
     await expect(withSystem(app, (q) => callerHistory(q, callId))).rejects.toThrow(/withOrg/);
   });
 
-  it("ligação sem número não lembra nem é lembrada", async () => {
+  it("a call without a number neither retrieves history nor appears in it", async () => {
     const org = await createOrganization(app, "memoria sem numero");
     const anonymous = await callOf(org, { at: t(0) });
     await callOf(org, { at: t(1) });
@@ -115,22 +115,22 @@ describe("callerHistory: a memória do número para a equipe", () => {
     expect(await historyOf(org, later)).toEqual({ phone: PHONE, callCount: 0, simulatedCallCount: 0, calls: [], openFollowUpCount: 0, simulatedOpenFollowUpCount: 0, openFollowUps: [], noteCount: 0, simulatedNoteCount: 0, notes: [] });
   });
 
-  it("usa o telefone do outro lado: o to_e164 na feita, e nunca a linha da empresa", async () => {
+  it("uses the remote party’s number, to_e164 for outbound calls, rather than the company line", async () => {
     const org = await createOrganization(app, "memoria lado");
     const line = "+5531300000000";
     const outbound = await callOf(org, { at: t(0), direction: "outbound", from: line, to: PHONE });
-    // A recebida de outra pessoa na mesma linha da empresa não é deste número.
+    // A call from another person on the same company line does not belong to this number.
     await callOf(org, { at: t(1), from: "+5531977770000", to: line });
     const current = await callOf(org, { at: t(2), from: PHONE, to: line, ended: false });
     expect(await historyOf(org, current)).toMatchObject({ callCount: 1, calls: [{ id: outbound, direction: "outbound" }] });
 
-    // E a linha da empresa como "número" não junta as ligações de todo mundo: quem liga da própria
-    // linha não vê as recebidas nela nem as feitas por ela.
+    // Looking up the company line as the caller number does not aggregate everyone’s calls. A call from that
+    // line cannot see other calls received on or placed from it.
     const fromLine = await callOf(org, { at: t(3), from: line, to: "+5531966660000", ended: false });
     expect(await historyOf(org, fromLine)).toMatchObject({ phone: line, callCount: 0, calls: [] });
   });
 
-  it("só as ligações anteriores, as mais novas primeiro; só as pendências abertas", async () => {
+  it("includes only earlier calls, newest first, and open follow-ups only", async () => {
     const org = await createOrganization(app, "memoria ordem");
     const first = await callOf(org, { at: t(0), from: PHONE });
     const second = await callOf(org, { at: t(1), from: PHONE });
@@ -146,7 +146,7 @@ describe("callerHistory: a memória do número para a equipe", () => {
     expect(history?.openFollowUpCount).toBe(1);
   });
 
-  it("acima de 10: a tela lista as 10 mais novas, e as contagens são as inteiras", async () => {
+  it("over 10 calls: the panel lists the latest 10 and the counts include all calls", async () => {
     const org = await createOrganization(app, "memoria acima de 10");
     const ids: string[] = [];
     for (let minute = 0; minute < 12; minute += 1) ids.push(await callOf(org, { at: t(minute), from: PHONE }));
@@ -159,8 +159,9 @@ describe("callerHistory: a memória do número para a equipe", () => {
     expect(history?.openFollowUps).toHaveLength(10);
   });
 
-  it("a simulada com o número de um cliente aparece marcada como simulada, e a contagem a separa", async () => {
-    // A rota de simular não pede papel: qualquer pessoa da equipe simula com o número de um cliente.
+  it("marks a simulated call to a customer's number and counts it separately", async () => {
+    // The simulation route requires no particular team role, so any team member can simulate a call with a
+    // customer number.
     const org = await createOrganization(app, "memoria simulada");
     const real = await callOf(org, { at: t(0), from: PHONE });
     const simulated = await callOf(org, { at: t(1), from: PHONE, channel: "simulated" });
@@ -174,14 +175,14 @@ describe("callerHistory: a memória do número para a equipe", () => {
     ]);
   });
 
-  it("o resumo trocado pelo prazo de guarda vem como marcado, sem o texto do marcador", async () => {
+  it("marks a summary redacted by retention without exposing the marker text", async () => {
     const org = await createOrganization(app, "memoria prazo");
     await callOf(org, { at: t(0), from: PHONE, summary: PURGED_SUMMARY_TEXT });
     const current = await callOf(org, { at: t(1), from: PHONE, ended: false });
     expect((await historyOf(org, current))?.calls).toEqual([expect.objectContaining({ summary: null, summaryPurged: true, erased: false })]);
   });
 
-  it("apagamento a pedido do titular: a ligação e a pendência apagadas não aparecem, e nada do texto delas volta", async () => {
+  it("deleting data at the data subject's request removes the call, follow-up, and their text from the history", async () => {
     const org = await createOrganization(app, "memoria apagamento");
     const dir = await mkdtemp(path.join(tmpdir(), "deskvoice-memoria-"));
     try {
@@ -190,7 +191,8 @@ describe("callerHistory: a memória do número para a equipe", () => {
       const erased = await withOrg(app, org, (q) => eraseCaller(q, { dir, phoneE164: PHONE, now: t(10) }));
       expect(erased).toMatchObject({ calls: 1, followUps: 1 });
 
-      // Ela liga de novo: a ligação apagada perdeu o telefone, e a pendência apagada (caller_e164 nulo) não volta.
+      // The customer calls again. The erased call no longer has a phone number and the erased follow-up,
+      // with caller_e164 null, stays absent.
       const again = await callOf(org, { at: t(20), from: PHONE, ended: false });
       const history = await historyOf(org, again);
       expect(history).toEqual({ phone: PHONE, callCount: 0, simulatedCallCount: 0, calls: [], openFollowUpCount: 0, simulatedOpenFollowUpCount: 0, openFollowUps: [], noteCount: 0, simulatedNoteCount: 0, notes: [] });
@@ -200,8 +202,9 @@ describe("callerHistory: a memória do número para a equipe", () => {
     }
   });
 
-  it("chamada marcada como apagada que ainda tenha o telefone aparece sem conteúdo", async () => {
-    // Defesa a mais: `eraseCaller` tira o telefone, mas se uma linha apagada o mantiver, nada do resumo sai.
+  it("a call marked as deleted that still has a phone number appears without content", async () => {
+    // `eraseCaller` normally removes the phone number. If an erased row still contains it, withhold the
+    // summary as an additional safeguard.
     const org = await createOrganization(app, "memoria apagada com numero");
     const old = await callOf(org, { at: t(0), from: PHONE, summary: "Texto que não pode sair." });
     await withSystem(app, (q) => q.exec("update calls set erased_at = $2 where id = $1", [old, t(5)]));

@@ -1,6 +1,6 @@
 ---
 name: deskvoice-verificador
-description: Independently verifies a DeskVoice specification slice for /deskvoice-fatia. Checks acceptance criteria, reruns the most decisive measurement, and returns APROVADO or REPROVADO with residual uncertainty. Reads the implementation worktree and writes evidence only outside it.
+description: Independently verifies a Arcanex Voice specification slice for /deskvoice-fatia. Checks acceptance criteria, reruns the most decisive measurement, and returns APPROVED or REJECTED with residual uncertainty. Reads the implementation worktree and writes evidence only outside it.
 tools: Read, Bash, Grep, Glob
 model: inherit
 ---
@@ -50,7 +50,7 @@ Keep the verdict tokens used by the calling command. Include measurements not ta
 the section is empty, and explain what was checked.
 
 ```
-VEREDITO: APROVADO | REPROVADO
+VERDICT: APPROVED | REJECTED
 slice: <number and specification>   main: <short SHA>   worktree: <path>
 
 ACCEPTANCE
@@ -69,9 +69,9 @@ MANUAL REVIEW
 FAILING CONTROLS
 - <attempt> :: <command> -> <output> :: <result>
 
-FINDINGS (REPROVADO only, most serious first)
+FINDINGS (REJECTED only, most serious first)
 - <path and line> :: <defect> :: <scenario>
 
-NÃO MEDIDO
+NOT MEASURED
 - <what and why>
 ```

@@ -2,21 +2,21 @@ import { storableJsonText } from "./storable";
 import { CALL_EVENT_KINDS, ORG_EVENT_KINDS, type CallEventKind, type OrgEventKind, type OrgQuery } from "./types";
 
 /**
- * Grava um evento na linha do tempo da chamada. O gatilho do banco avisa o canal `call_events`
- * com `organization_id:call_id:id` quando a transação confirma.
+ * Records an event on the call timeline. On commit, the database trigger sends
+ * `organization_id:call_id:id` on `call_events`.
  */
 export async function recordEvent(q: OrgQuery, callId: string, kind: CallEventKind, payload: object, at: Date): Promise<void> {
   await recordEventWithId(q, callId, kind, payload, at);
 }
 
 /**
- * `recordEvent`, devolvendo o id do evento, para quem precisa prender algo a ele depois (a marca do
- * filtro da fala presa à fala de quem ligou).
+ * `recordEvent` with the event ID returned, for callers that attach something later, such as a
+ * speech filter flag for a turn from the caller.
  */
 export async function recordEventWithId(q: OrgQuery, callId: string, kind: CallEventKind, payload: object, at: Date): Promise<string> {
   if (!CALL_EVENT_KINDS.includes(kind)) throw new Error(`Unknown call event kind: ${JSON.stringify(kind)}`);
-  // A organização vem da própria chamada: vale igual dentro de `withOrg` e de `withSystem`, e o
-  // evento nunca fica numa organização diferente da chamada.
+  // Use the organization from the call itself so the event always belongs to the call's
+  // organization in both `withOrg` and `withSystem`.
   const inserted = await q.one<{ id: string }>(
     "insert into call_events (organization_id, call_id, at, kind, payload) select organization_id, id, $2, $3, $4 from calls where id = $1 returning id::text",
     [callId, at, kind, storableJsonText(payload)],
@@ -25,7 +25,10 @@ export async function recordEventWithId(q: OrgQuery, callId: string, kind: CallE
   return inserted.id;
 }
 
-/** Grava um evento da organização (fora de uma chamada). `actorUserId` nulo: quem fez foi uma rotina. */
+/**
+ * Records an event for the organization outside a call. A null `actorUserId` identifies a routine
+ * as the actor.
+ */
 export async function recordOrgEvent(q: OrgQuery, kind: OrgEventKind, payload: object, at: Date, actorUserId: string | null = null): Promise<void> {
   if (!ORG_EVENT_KINDS.includes(kind)) throw new Error(`Unknown organization event kind: ${JSON.stringify(kind)}`);
   await q.exec("insert into organization_events (organization_id, at, kind, actor_user_id, payload) values ($1, $2, $3, $4, $5)", [
@@ -38,10 +41,9 @@ export async function recordOrgEvent(q: OrgQuery, kind: OrgEventKind, payload: o
 }
 
 /**
- * A forma expurgada da análise, como expressão SQL sobre a linha de `calls`, só com campos de
- * vocabulário fechado copiados um a um: o que não está nomeado aqui (evidência, objeções, pontos
- * fortes e fracos, próximo passo) não passa. O prazo de guarda e o apagamento a pedido do titular
- * usam a mesma forma.
+ * Purged analysis as a SQL expression on a `calls` row. It copies only named, closed-vocabulary
+ * fields. Unlisted fields such as evidence, objections, strengths and weaknesses, and the next step
+ * are omitted. Retention and deletion at the data subject's request use the same shape.
  */
 export const PURGED_ANALYSIS_SQL = `jsonb_build_object(
       'rubricVersion', analysis->'rubricVersion',
@@ -61,39 +63,42 @@ const PURGE_ANALYSIS_SQL = `
   update calls set analysis = ${PURGED_ANALYSIS_SQL}
    where analysis is not null and not (analysis ? 'purged') and started_at < $1`;
 
-/** O que fica no lugar do texto de uma fala expurgada: a linha do tempo diz que houve fala, sem a fala. */
+/**
+ * Replacement for purged speech. The timeline shows that someone spoke without retaining their
+ * words.
+ */
 export const PURGED_TRANSCRIPT = { purged: true } as const;
 
 /**
- * O que fica no lugar do resumo de uma chamada cuja conversa saiu pelo prazo: a tela diz que houve
- * resumo, sem o resumo. Mesma ideia do marcador da fala, num campo de texto (`calls.summary`).
+ * Replacement for the summary of a call whose conversation was removed by retention. The panel
+ * shows that a summary existed without retaining its text, just as for speech. This marker is in a
+ * text field (`calls.summary`).
  */
 export const PURGED_SUMMARY_TEXT = "[resumo apagado pelo prazo de guarda]";
 
 /**
- * Troca o texto das falas (`transcript_user`, `transcript_agent`) gravadas antes de `before` pelo
- * marcador, e devolve quantas trocou. É um dos dois caminhos que reescrevem `call_events`; o outro é o
- * apagamento a pedido do titular (`eraseCaller`). Fala já
- * expurgada não tem mais `text`, então rodar de novo não reconta. Só dentro de `withOrg`: numa
- * transação de sistema, o mesmo `update` alcançaria todas as organizações.
+ * Replaces speech text (`transcript_user`, `transcript_agent`) recorded before `before` with the
+ * marker and returns the count. One of the two ways to rewrite `call_events`, alongside erasure
+ * at the data subject's request (`eraseCaller`). Purged speech no longer has `text`, so repeats
+ * do not count it again. Use only inside `withOrg`. The same `update` from a system transaction
+ * would reach every organization.
  *
- * A fala que sustenta o desfecho (`calls.outcome_evidence`) é cópia da transcrição e sai junto, nas
- * chamadas começadas antes de `before`. O desfecho e a confiança ficam: não são fala de ninguém.
+ * `calls.outcome_evidence` quotes the transcript. Clear it for calls started before `before`.
+ * Keep the outcome and confidence because they are not anyone's speech.
  *
- * A análise (`calls.analysis`) é derivada da transcrição e, nas mesmas chamadas, vira a forma
- * expurgada de `PurgedCallAnalysis`: ficam a régua, o status de cada critério, a temperatura e a
- * contagem de objeções; sai todo texto. `analysis_score` fica. A já expurgada não é reescrita.
+ * The analysis (`calls.analysis`) also comes from the transcript. Keep only the rubric, criterion
+ * statuses, temperature, and objection count in `PurgedCallAnalysis`. Keep `analysis_score`.
+ * Do not rewrite an analysis that is already purged.
  *
- * O motivo do pedido para parar a gravação (`calls.recording_pause_reason` e o `reason` do evento
- * `recording_paused`) é fala de quem ligou e sai junto. Fica o fato: quando parou e por quem.
+ * Remove the caller's reason for stopping recording (`calls.recording_pause_reason` and the
+ * `reason` of the `recording_paused` event). Keep when it happened and who stopped it.
  *
- * O resumo (`calls.summary`) é escrito a partir das falas e guarda frases de quem ligou ("Cliente:
- * ..."): nas chamadas começadas antes de `before`, vira `PURGED_SUMMARY_TEXT` e entra na contagem
- * devolvida, junto com as falas. O resumo de chamada apagada a pedido do titular não é tocado: ele
- * já tem o marcador do apagamento, e essa linha não volta.
+ * A call summary (`calls.summary`) can contain verbatim caller speech. Replace it with
+ * `PURGED_SUMMARY_TEXT` for calls started before `before` and count it with the replaced speech.
+ * Keep summaries of calls erased at the data subject's request under their existing marker.
  *
- * O `reason` e o `summary` de `agent_handoff` (a passagem entre agentes) também são fala resumida:
- * saem dos eventos gravados antes de `before`, ficam os agentes, e entram na contagem.
+ * The `reason` and `summary` in `agent_handoff` also summarize speech. Remove them from events
+ * written before `before`, keep the agents, and include the events in the count.
  */
 export async function purgeTranscripts(q: OrgQuery, before: Date): Promise<number> {
   if (q.organizationId === "") throw new Error("purgeTranscripts runs inside withOrg, never withSystem: it would reach every organization");
@@ -105,14 +110,14 @@ export async function purgeTranscripts(q: OrgQuery, before: Date): Promise<numbe
     before,
     JSON.stringify(PURGED_TRANSCRIPT),
   ]);
-  // O resumo e o motivo de uma passagem entre agentes são a conversa resumida pelo modelo: saem com
-  // as falas, e ficam os ids e os nomes dos agentes. Entram na contagem, como o resumo da chamada.
+  // The model writes the handoff summary and reason from the conversation. Remove them with the
+  // speech and keep the agent IDs and names. Count them as with call summaries.
   const handoffs = await q.exec(
     "update call_events set payload = (payload - array['reason', 'summary']) || $2::jsonb where kind = 'agent_handoff' and payload ?| array['reason', 'summary'] and at < $1",
     [before, JSON.stringify(PURGED_TRANSCRIPT)],
   );
-  // A linha da chamada fica: sai só o texto do resumo, e o marcador já gravado não é reescrito nem
-  // recontado numa segunda passagem.
+  // Keep the call row and replace only the summary text. A second pass neither rewrites nor counts
+  // an existing marker.
   const summaries = await q.exec("update calls set summary = $2 where summary is not null and summary <> $2 and erased_at is null and started_at < $1", [
     before,
     PURGED_SUMMARY_TEXT,

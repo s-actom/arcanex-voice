@@ -1,11 +1,11 @@
 "use client";
 
-// A tela dos testes do agente (item 7 da pesquisa Vapi, fatia 7c, seção 5.6 de
-// docs/specs/2026-11-21-testes-do-agente.md). Quem pode editar o agente cria, edita, apaga e roda;
-// quem só vê o agente vê os testes e os resultados, sem os botões. Rodar é sempre um clique: nada
-// roda sozinho ao salvar as instruções, e o aviso "não rodado com a configuração atual" cobre o
-// esquecimento. Desde a fatia 1 das abas (desenho 2026-11-26), ela é a aba Testes da tela do agente, e
-// o endereço antigo (`page.tsx` ao lado) leva para lá.
+// Agent tests (item 7 from the Vapi research, slice 7c, section 5.6 of
+// docs/specs/2026-11-21-testes-do-agente.md). Agent editors can create, edit, delete, and run tests.
+// Read-only users see test definitions and results without those buttons. Running requires a click. Saving
+// instructions does not run tests, and "não rodado com a configuração atual" reminds the user. Since tab
+// slice 1 (design 2026-11-26), tests live on the agent's Tests tab, and the previous address (`page.tsx`
+// alongside this file) redirects there.
 import { useEffect, useRef, useState } from "react";
 import en from "../../../../../i18n/en/agent-tests";
 import es from "../../../../../i18n/es/agent-tests";
@@ -30,7 +30,7 @@ interface Editing {
   draft: TestDraft;
 }
 
-/** A aba Testes. O cabeçalho, o voltar e o aviso de só leitura são os da tela do agente. */
+/** The Tests tab uses the agent page's heading, back action, and read-only notice. */
 export function AgentTestsTab({ id }: { id: string }) {
   const t = useDict(ptBR, en, es);
   const locale = useLocale();
@@ -48,7 +48,7 @@ export function AgentTestsTab({ id }: { id: string }) {
   const [runs, setRuns] = useState<Record<string, { run: RunDetail; gaveUp: boolean }>>({});
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [deleting, setDeleting] = useState<ListedTest | null>(null);
-  // A página saiu: a consulta da rodada para.
+  // Stop polling the run when the page unmounts.
   const alive = useRef(true);
   useEffect(() => {
     alive.current = true;
@@ -57,7 +57,7 @@ export function AgentTestsTab({ id }: { id: string }) {
     };
   }, []);
 
-  /** Acompanha uma rodada até ela acabar, mostrando cada resposta. Devolve o fim dela. */
+  /** Follow a run to completion, display each response, and return the final state. */
   const follow = async (testId: string, runId: string): Promise<void> => {
     setOpen((current) => ({ ...current, [testId]: true }));
     const outcome = await pollRun(
@@ -77,7 +77,7 @@ export function AgentTestsTab({ id }: { id: string }) {
     await follow(test.id, runId);
   };
 
-  /** Roda os testes, um por vez e nunca em paralelo. A primeira recusa (o teto do mês, por exemplo) para a fila. */
+  /** Runs tests one at a time. Stop the queue at the first refusal, such as the monthly cap. */
   const run = async (tests: ListedTest[]): Promise<void> => {
     setBusy(true);
     setActionError("");
@@ -97,7 +97,8 @@ export function AgentTestsTab({ id }: { id: string }) {
   const toggle = (test: ListedTest): void => {
     const next = !open[test.id];
     setOpen((current) => ({ ...current, [test.id]: next }));
-    // O resultado da última rodada é lido ao abrir; rodando (em outra aba), a tela acompanha.
+    // Load the latest run when opening the tab. Follow any run in progress, even if it started in another
+    // tab.
     if (next && test.lastRun && runs[test.id]?.run.id !== test.lastRun.id) {
       follow(test.id, test.lastRun.id).catch((error: unknown) => setActionError(refusalText(error, t, errorText)));
     }

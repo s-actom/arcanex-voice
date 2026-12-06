@@ -3,23 +3,23 @@ import type { Fragment } from "./fragment";
 import { computeBump, nextVersion, requiresOperatorAction } from "./version";
 
 describe("computeBump", () => {
-  it("só conserto é patch", () => {
+  it("uses patch for fixes alone", () => {
     expect(computeBump(["nothing_changes", "nothing_changes"])).toBe("patch");
   });
 
-  it("capacidade nova é minor", () => {
+  it("uses minor for new capabilities", () => {
     expect(computeBump(["nothing_changes", "new_capability"])).toBe("minor");
   });
 
-  it("ação do operador é minor, nunca major", () => {
+  it("uses minor for operator action", () => {
     expect(computeBump(["operator_action"])).toBe("minor");
   });
 
-  it("major só por pedido explícito", () => {
+  it("requires an explicit major version request", () => {
     expect(computeBump(["nothing_changes"], true)).toBe("major");
   });
 
-  it("recusa cortar sem fragmento, mesmo com pedido de major", () => {
+  it("refuses to cut a release without fragments even when major is requested", () => {
     expect(() => computeBump([], true)).toThrow(/no fragments/);
   });
 });
@@ -34,7 +34,7 @@ describe("nextVersion", () => {
     expect(nextVersion(current, bump)).toBe(expected);
   });
 
-  it("recusa versão que não é X.Y.Z", () => {
+  it("rejects versions outside X.Y.Z", () => {
     expect(() => nextVersion("1.4", "patch")).toThrow(/X\.Y\.Z/);
   });
 });
@@ -42,7 +42,7 @@ describe("nextVersion", () => {
 describe("requiresOperatorAction", () => {
   const base: Fragment = { file: "a.md", impact: "new_capability", section: "added", title: "T", body: "B", attention: null };
 
-  it("é um campo separado do número", () => {
+  it("keeps the flag separate from the version number", () => {
     expect(requiresOperatorAction([base])).toBe(false);
     expect(requiresOperatorAction([base, { ...base, impact: "operator_action", attention: "Faça X." }])).toBe(true);
   });

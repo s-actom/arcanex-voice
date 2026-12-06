@@ -2,10 +2,10 @@ import type { AgentTestTurns } from "@deskvoice/core";
 import type { SimulatedScript } from "@deskvoice/voice-engine";
 
 /**
- * O teste da Lia que o `pnpm demo` roda depois da chamada (item 7, fatia 7a). A expectativa foi
- * escrita como um operador escreveria, a partir do pedido da cliente, e não copiada do roteiro:
- * ela confere só o que importa (a pendência fala da Marina e da sexta, a ligação termina com um
- * motivo), e o roteiro é livre no resto. Trocar a ferramenta ou o argumento no roteiro reprova.
+ * Lia's agent test, run by `pnpm demo` after the call (item 7, slice 7a). Its operator-style
+ * expectations come from the caller's request. Check that the follow-up concerns Marina and Friday
+ * and that the call ends with a reason. Other parts of the script are free to vary. Changing a
+ * checked tool or argument fails the test.
  */
 export const LIA_TEST_NAME = "Marina’s reschedule request";
 
@@ -34,9 +34,8 @@ export const LIA_TEST_TURNS: AgentTestTurns = [
 ];
 
 /**
- * O roteiro do motor simulado no teste: faz o papel do modelo. No motor simulado quem decide a
- * ferramenta é este roteiro, e não as instruções da Lia; com um motor real (fatia 7b), quem decide
- * é o modelo.
+ * The simulated engine script stands in for a model during the test. It chooses the tool
+ * independently of Lia's instructions. With a real engine (slice 7b), the model makes that choice.
  */
 export function liaTestScript(): SimulatedScript {
   return [

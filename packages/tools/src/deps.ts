@@ -2,13 +2,13 @@ import { loadConfig } from "@deskvoice/core";
 import type { AgendaClient } from "./connectors/agenda";
 import type { WhatsAppDeps } from "./connectors/whatsapp";
 
-/** O que uma ferramenta que fala com a rede recebe de fora; em teste, tudo falso. */
+/** Injected dependencies for tools that use the network. Tests use fakes for all of them. */
 export interface ToolDeps extends WhatsAppDeps {
-  /** Chave que decifra os segredos de `settings`. Padrão: a da configuração do processo. */
+  /** Key for decrypting secrets in `settings`. Defaults to the process configuration. */
   secretKey?: () => Buffer;
   /**
-   * Cliente da agenda. Sem ele, as ferramentas de agenda recusam em voz alta e nada é gravado. O do
-   * DeskcommCRM é `createDeskcommAgendaClient`; a tela e a ligação na sessão vêm na fatia 1b da #330.
+   * Calendar client. Without it, calendar tools refuse aloud and write nothing. DeskcommCRM uses
+   * `createDeskcommAgendaClient`. The panel and session wiring are in slice 1b of #330.
    */
   agenda?: AgendaClient;
 }

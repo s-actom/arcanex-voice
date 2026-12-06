@@ -11,7 +11,8 @@ import { formatPhone } from "../../../../ui/format";
 import { Button, Field, Panel, TextInput } from "../../../../ui/kit";
 import type { Me } from "../../../../ui/types";
 
-// O próprio contato e a própria senha qualquer papel edita: é para onde vão os avisos fora do painel.
+// Any role can update its own contact details and password. The contact is used for notifications outside
+// the panel.
 export default function AccountSettings() {
   const t = useDict(ptBR, en, es);
   const me = useApi<Me>("/auth/me");

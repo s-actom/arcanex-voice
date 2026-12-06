@@ -1,11 +1,10 @@
 /**
- * Modelo de decisão simulado: responde sem rede, sem chave e sem custo. Serve a testes, CI e à
- * chamada simulada. O padrão responde o neutro: a fala é de quem está na ligação, o pensamento
- * terminou pela metade da certeza, e a leitura é "nenhum" (o texto fica como está).
- *
- * `createSimulatedDecider` deixa o teste escolher a resposta e a demora. A demora corre pelo
- * agendador das opções (`schedule`), como o prazo: o teste controla o tempo, e um pedido que demora
- * mais que `timeoutMs` volta `late`, como o do Jev.
+ * Simulated decision model with no network, key, or cost. Used in tests, CI, and simulated calls.
+ * The default is neutral: speech came from the person on the call, the completed-thought decision
+ * has half confidence, and the assessment is "none", keeping the text as given.
+ * `createSimulatedDecider` lets tests set a response and delay. The delay and timeout use the
+ * injected `schedule` so tests control time. Requests longer than `timeoutMs` return `late`, as in
+ * Jev.
  */
 import { NO_TERM } from "../speech-filter";
 import type { ClassifyFailure, DecideInput, DecideResult, DecisionAnswer, DecisionModel } from "../types";
@@ -19,7 +18,7 @@ const realSchedule = (fn: () => void, delayMs: number): (() => void) => {
   return () => clearTimeout(timer);
 };
 
-/** O neutro: nenhuma marca e nenhuma sugestão. */
+/** Neutral result: no flag and no suggestion. */
 export function neutralAnswers(input: DecideInput): Record<string, DecisionAnswer> {
   const answers: Record<string, DecisionAnswer> = {};
   for (const [id, question] of Object.entries(input.questions)) {

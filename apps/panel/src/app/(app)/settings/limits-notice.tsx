@@ -12,17 +12,16 @@ import { Panel } from "../../../ui/kit";
 interface OrganizationLimits {
   maxTrunks: number | null;
   maxAgents: number | null;
-  /** O teto de gasto do mês (7c), em centavos de dólar; com ele, o gasto do mês, a soma da tela de Custos. */
+  /** Monthly spending cap in US cents (7c), alongside current spend from Costs. */
   monthlySpendCapCents: number | null;
   monthCost: { cents: number } | null;
   usage: { trunks: number; agents: number };
 }
 
 /**
- * Os limites que a administração da instalação definiu para esta organização (seção 3.4 do desenho
- * do R8), só para leitura, com a trava da saída (fatia 7b), que vem de `/outbound-policy`, e o teto de
- * gasto do mês (7c), com o gasto do mês. Sem limite nenhum e sem trava, nada aparece: quem já instalou
- * não vê diferença.
+ * Read-only limits that installation administrators set for this organization (section 3.4 of the R8
+ * design). Includes the outbound lock (slice 7b), from `/outbound-policy`, and the monthly spending cap (7c)
+ * with current spend. With no limits or lock, hide the notice so existing installations see no change.
  */
 export function LimitsNotice() {
   const t = useDict(ptBR, en, es).limits;

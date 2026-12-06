@@ -2,10 +2,10 @@
 export const RECORDED_SPEECH_SAMPLE_RATE = 8000;
 
 /**
- * Lê um WAV de fala gravada e devolve o PCM16 mono a 8 kHz de dentro dele, a forma em que a linha
- * toca. É o parser único: as falas do sistema (`readRecordedSpeech` no processo de voz) e o anúncio
- * do menu por teclas que o operador sobe pelo painel passam por aqui. Um arquivo em outro formato é
- * recusado com o motivo, e não tocado como ruído. `label` entra na mensagem de erro.
+ * Reads a recorded speech WAV and extracts 8 kHz mono PCM16, the format played on the phone line.
+ * This parser serves both system speech (`readRecordedSpeech` in the voice process) and keypad menu
+ * announcements uploaded in the panel. Refuse other formats with a reason instead of playing noise.
+ * `label` is included in the error message.
  */
 export function parseRecordedSpeech(wav: Buffer, label: string): Buffer {
   if (wav.length < 12 || wav.toString("ascii", 0, 4) !== "RIFF" || wav.toString("ascii", 8, 12) !== "WAVE") throw new Error(`${label} is not a WAV file`);
@@ -31,8 +31,8 @@ export function parseRecordedSpeech(wav: Buffer, label: string): Buffer {
 
 
 /**
- * O inverso de `parseRecordedSpeech`: embrulha o PCM16 mono a 8 kHz num WAV de 44 bytes de
- * cabeçalho. É como o painel devolve o anúncio do menu por teclas para o "Ouvir".
+ * Inverse of `parseRecordedSpeech`. Wraps 8 kHz mono PCM16 in a WAV with a 44-byte header. The
+ * panel uses this format to play the keypad menu announcement in its preview.
  */
 export function recordedSpeechWav(pcm: Buffer): Buffer {
   const header = Buffer.alloc(44);

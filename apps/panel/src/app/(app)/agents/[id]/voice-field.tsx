@@ -8,16 +8,16 @@ import { Button, Field, Select } from "../../../../ui/kit";
 import type { Engine } from "../../../../ui/types";
 import { sampleFor, selectedVoice, type VoiceSample } from "./voice-sample";
 
-/** A âncora do bloco "Pipeline" na tela do agente: a linha da ElevenLabs aponta para ele. */
+/** The "Pipeline" anchor on the agent page is the target of the ElevenLabs hint. */
 export const PIPELINE_BLOCK_ID = "pipeline";
 
-/** O nome do provedor pelo `provider` do motor; o provedor que o dicionário não conhece sai como veio. */
+/** Look up provider name from the engine's `provider`, or show an unknown provider as supplied. */
 export const voiceProviderName = (t: AgentsDictionary, provider: string): string => t.voiceProviders[provider] ?? provider;
 
 /**
- * O nome do motor ao lado do provedor, sem o provedor repetido: "Gemini Live (Google)" vira
- * "Gemini Live" quando o provedor já vem escrito antes. Só nesta tela: o `label` do motor continua o
- * mesmo nas outras (Configurações › IA, a ligação, a lista de agentes), onde ele aparece sozinho.
+ * Show the engine next to the provider without repeating it. "Gemini Live (Google)" becomes "Gemini Live"
+ * when the provider is already written. Keep the original engine `label` elsewhere (Settings › IA, call, and
+ * agent list), where it appears on its own.
  */
 export const engineNameBeside = (label: string, provider: string): string => {
   const suffix = ` (${provider})`;
@@ -25,10 +25,9 @@ export const engineNameBeside = (label: string, provider: string): string => {
 };
 
 /**
- * O campo "Voz" da tela do agente (DESA-397, fatia 1a): as vozes num grupo com o provedor e o motor,
- * o botão "Ouvir" com a amostra da voz selecionada no idioma do agente, e a linha que diz onde ficam
- * as vozes da ElevenLabs (o bloco "Pipeline", fatia 5b-1). Nenhuma voz da ElevenLabs entra na lista: o
- * motor do agente não as fala.
+ * Agent page "Voz" field (DESA-397, slice 1a). Group voices by provider and engine, play the selected voice
+ * in the agent's language with "Ouvir", and show where to find ElevenLabs voices (the "Pipeline" block,
+ * slice 5b-1). Exclude ElevenLabs voices because this engine cannot speak with them.
  */
 export function VoiceField({ t, engine, voiceId, language, onChange }: { t: AgentsDictionary; engine: Engine | undefined; voiceId: string; language: string; onChange(next: string): void }) {
   const voices = engine?.voices ?? [];
@@ -46,7 +45,8 @@ export function VoiceField({ t, engine, voiceId, language, onChange }: { t: Agen
       ))}
     </>
   );
-  // A voz que a ligação usa, inclusive o padrão do motor; a salva fora da lista não tem amostra.
+  // The voice used for calls. It can be the engine default, and a saved voice no longer listed has no
+  // sample.
   const heard = custom ? undefined : selectedVoice(voices, voiceId, defaultVoice);
   const offersVoice = voices.length > 0 || defaultVoice !== null;
   return (
@@ -58,12 +58,12 @@ export function VoiceField({ t, engine, voiceId, language, onChange }: { t: Agen
         </Select>
       </Field>
       {engine && offersVoice ? (
-        // A chave zera o "não tocou" quando a amostra muda: outra voz, outro idioma.
+        // The key resets "não tocou" when a voice or language change selects another sample.
         <Listen key={`${engine.id}/${heard?.id ?? voiceId}/${language}`} t={t} voice={heard?.id ?? voiceId} sample={sampleFor(heard, language)} />
       ) : null}
       <p className="text-[0.87rem] text-muted">
         {t.voiceElevenLabs}{" "}
-        {/* As vozes da ElevenLabs ficam no bloco "Pipeline" desta tela (fatia 5b-1), com o Ouvir. */}
+        {/* Find ElevenLabs voices in this page's "Pipeline" block (slice 5b-1) with the Listen button. */}
         <a href={`#${PIPELINE_BLOCK_ID}`} className="font-bold underline underline-offset-4">
           {t.voiceElevenLabsLink}
         </a>
@@ -73,8 +73,8 @@ export function VoiceField({ t, engine, voiceId, language, onChange }: { t: Agen
 }
 
 /**
- * Toca a amostra do começo. O `play()` recusado (o navegador que bloqueia, o endereço que não responde)
- * chama `onFailed`: o Ouvir nunca fica mudo sem dizer nada. Sem elemento, também é falha.
+ * Play the sample from the start. If `play()` rejects because the browser blocks it or the URL fails, call
+ * `onFailed` so Listen always reports the failure. A missing audio element also fails.
  */
 export async function playSample(element: Pick<HTMLAudioElement, "play" | "currentTime"> | null, onFailed: () => void): Promise<void> {
   if (!element) return onFailed();
@@ -87,8 +87,8 @@ export async function playSample(element: Pick<HTMLAudioElement, "play" | "curre
 }
 
 /**
- * "Ouvir": nada é baixado antes do clique (`preload="none"`), e o clique sempre diz alguma coisa. Serve
- * ao campo de voz do motor e às vozes da ElevenLabs no bloco "Pipeline" (`failedText` e `label` delas).
+ * "Ouvir" avoids downloading before a click (`preload="none"`) and reports the result when clicked. Used by
+ * the engine voice field and the ElevenLabs voices in "Pipeline" (their `failedText` and `label`).
  */
 export function Listen({ t, voice, sample, label, failedText }: { t: AgentsDictionary; voice: string; sample: VoiceSample | null; label?: string; failedText?: string }) {
   const audio = useRef<HTMLAudioElement>(null);

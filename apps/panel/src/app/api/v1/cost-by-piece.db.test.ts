@@ -1,8 +1,7 @@
-// O custo por peça do pipeline (fatia 5c, docs/specs/2026-11-17-motor-de-voz-em-pipeline.md): o detalhe da
-// chamada diz quanto custou a transcrição, o cérebro e a voz, e Custos soma o mesmo por peça. A linha sem
-// custo medido, e a peça sem linha nenhuma, nunca aparecem como zero. A chamada do motor direto não muda:
-// a classificação do desfecho pelo cérebro (R4) grava `brain:<id>` sem agente, em qualquer chamada, e fica
-// de fora das peças.
+// Cost per pipeline component (slice 5c, docs/specs/2026-11-17-motor-de-voz-em-pipeline.md). Call detail
+// shows transcription, brain, and voice costs. Costs totals them by component. No measured price or no
+// ledger entry never appears as zero. Direct calls stay the same. Brain outcome classification (R4) writes
+// `brain:<id>` without an agent on any call and stays outside component costs.
 import { withSystem } from "@deskvoice/core";
 import { afterAll, describe, expect, it } from "vitest";
 import { NOW, call, createOrganization, createUser, insert, startPanel } from "../../../../test/kit";
@@ -27,7 +26,7 @@ async function team(label: string) {
       "insert into calls (organization_id, agent_id, direction, channel, status, started_at, answered_at, ended_at, engine, cost_cents) values ($1, $2, 'inbound', 'phone', 'completed', $3, $3, $4, $5, 0) returning id",
       [organizationId, agentId, at(0), at(60), engine],
     );
-  /** Uma linha do extrato. `agent: false` é a linha sem trecho, como a da classificação do desfecho. */
+  /** One ledger entry. `agent: false` means an entry outside a segment, such as outcome classification. */
   const line = (callId: string, engine: string, microcents: number, options: { measured?: boolean; estimated?: boolean; model?: string; agent?: boolean; when?: number } = {}): Promise<string> =>
     insert(
       panel.app,
@@ -59,16 +58,17 @@ interface EngineRow {
   priceCheckedOn: string | null;
 }
 
-describe("o custo por peça do pipeline (fatia 5c)", () => {
-  it("o detalhe: cada peça com o custo dela, na ordem da fala; a linha não medida e a estimada marcadas; a classificação fora das peças", async () => {
+describe("Pipeline component costs (slice 5c)", () => {
+  it("Call details show each component's cost in speaking order, mark unmeasured and estimated lines, and show classification outside the component list", async () => {
     const { cookie, newCall, line } = await team("peca detalhe");
     const callId = await newCall("pipeline");
     await line(callId, "transcriber:simulated", 2 * CENT, { when: 91 });
     await line(callId, "brain:openai", 5 * CENT, { model: "gpt-5-nano", when: 92 });
-    // O pedido cancelado no fim (estimado) e o modelo sem preço (não medido), no mesmo cérebro.
+    // A request canceled late (estimated cost) and a model with no price (unmeasured cost) on the same
+    // brain.
     await line(callId, "brain:openai", 1 * CENT, { model: "gpt-5-nano", estimated: true, when: 93 });
     await line(callId, "synthesizer:elevenlabs", 0, { measured: false, model: "eleven_flash_v2_5", when: 94 });
-    // A classificação do desfecho pelo cérebro, depois da ligação e sem agente.
+    // Brain outcome classification runs after the call without an agent.
     await line(callId, "brain:openai", 3 * CENT, { model: "gpt-5-mini", agent: false, when: 200 });
 
     const detail = (await call(getCall, { cookie, params: { id: callId } })).data as { costByPiece: PieceRow[]; unmeasuredCount: number; estimatedCount: number };
@@ -77,11 +77,11 @@ describe("o custo por peça do pipeline (fatia 5c)", () => {
       { piece: "brain", id: "openai", label: "OpenAI", model: "gpt-5-nano", costCents: 6, lines: 2, unmeasuredCount: 0, estimatedCount: 1 },
       { piece: "synthesizer", id: "elevenlabs", label: expect.stringContaining("ElevenLabs"), model: "eleven_flash_v2_5", costCents: 0, lines: 1, unmeasuredCount: 1, estimatedCount: 0 },
     ]);
-    // O total da chamada continua o extrato inteiro, com a classificação.
+    // The call total continues to include the full ledger, including classification.
     expect(detail).toMatchObject({ unmeasuredCount: 1, estimatedCount: 1 });
   });
 
-  it("a peça sem linha nenhuma no extrato vem com `lines: 0`, sem id, e não some da lista", async () => {
+  it("A component with no ledger entries stays listed with `lines: 0` and no ID", async () => {
     const { cookie, newCall, line } = await team("peca sem linha");
     const callId = await newCall("pipeline");
     await line(callId, "transcriber:simulated", 2 * CENT);
@@ -94,7 +94,7 @@ describe("o custo por peça do pipeline (fatia 5c)", () => {
     ]);
   });
 
-  it("a chamada do motor direto não ganha lista de peças, mesmo com a classificação pelo cérebro no extrato", async () => {
+  it("A direct-engine call has no component list even when the ledger includes classification by a brain", async () => {
     const { cookie, newCall, line } = await team("peca motor direto");
     const callId = await newCall("gemini-live");
     await line(callId, "gemini-live", 7 * CENT);
@@ -103,7 +103,7 @@ describe("o custo por peça do pipeline (fatia 5c)", () => {
     expect(detail.costByPiece).toEqual([]);
   });
 
-  it("a chamada passada a um agente no pipeline ganha a lista, pela passagem", async () => {
+  it("A call handed to a Pipeline agent gains a component list by handoff", async () => {
     const { organizationId, cookie, newCall, line } = await team("peca passagem");
     const callId = await newCall("gemini-live");
     await line(callId, "gemini-live", 7 * CENT);
@@ -119,7 +119,7 @@ describe("o custo por peça do pipeline (fatia 5c)", () => {
     ]);
   });
 
-  it("Custos soma o mesmo por peça, com o nome dela, e a classificação pelo cérebro sai à parte, como sempre", async () => {
+  it("Costs use the same sum for each named component, with brain classification listed separately as before", async () => {
     const { cookie, newCall, line } = await team("peca custos");
     const first = await newCall("pipeline");
     await line(first, "transcriber:simulated", 2 * CENT);
@@ -135,12 +135,12 @@ describe("o custo por peça do pipeline (fatia 5c)", () => {
     expect(byKey.get("transcriber:simulated|transcriber")).toMatchObject({ label: "Simulated transcriber (no key required)", costCents: 2, unmeasuredCount: 0, estimatedCount: 0, priceCheckedOn: null });
     expect(byKey.get("brain:openai|brain")).toMatchObject({ label: "OpenAI", costCents: 9, unmeasuredCount: 0, estimatedCount: 1 });
     expect(byKey.get("synthesizer:elevenlabs|synthesizer")).toMatchObject({ costCents: 1, unmeasuredCount: 1 });
-    // A classificação: a mesma linha de antes da 5c, sem peça e com o rótulo cru.
+    // Classification uses the pre-5c row with no component and its raw label.
     expect(byKey.get("brain:openai|")).toMatchObject({ source: null, piece: null, label: "brain:openai", costCents: 3 });
     expect(read.byEngine).toHaveLength(4);
   });
 
-  it("Custos sem peça nenhuma: as linhas dos motores diretos são as de sempre, só com `piece: null`", async () => {
+  it("Without components, Costs keeps the direct-engine rows and adds only `piece: null`", async () => {
     const { cookie, newCall, line } = await team("peca custos direto");
     const callId = await newCall("simulated");
     await line(callId, "simulated", 12 * CENT);

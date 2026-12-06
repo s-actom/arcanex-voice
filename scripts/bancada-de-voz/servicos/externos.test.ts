@@ -1,7 +1,7 @@
 /**
- * Os três serviços externos contra um servidor WebSocket falso, em porta 0, sem chave de verdade.
- * Prova o que cada um manda (endereço, cabeçalho, configuração, áudio, fechamento), como lê cada
- * resposta (parcial, final, custo, erro, fora do esquema) e que o valor da chave não sai.
+ * Use local WebSocket stubs on port 0 with no real provider key. Verify endpoint, headers,
+ * configuration, audio, and close. Check partial and final results, usage, errors, invalid schema,
+ * and key redaction.
  */
 import { once } from "node:events";
 import type { AddressInfo } from "node:net";
@@ -70,7 +70,7 @@ async function servidorFalso(opcoes: { aoTexto?: (texto: string, s: ServidorFals
   return falso;
 }
 
-/** Espera uma condição que depende da rede local, sem relógio da máquina: no máximo 400 voltas de 5 ms. */
+/** Wait for loopback network state without relying on host time, up to 400 ticks of 5 ms each. */
 async function ate(condicao: () => boolean): Promise<void> {
   for (let i = 0; i < 400 && !condicao(); i++) await new Promise((r) => setTimeout(r, 5));
   expect(condicao()).toBe(true);
@@ -95,7 +95,7 @@ async function abrir(servico: ServicoMedido, linha: Linha = "estreita", vocabula
 describe("deepgram", () => {
   const resultado = (texto: string, final: boolean) => ({ type: "Results", is_final: final, speech_final: final, channel: { alternatives: [{ transcript: texto, confidence: 0.9 }] } });
 
-  it("abre com modelo, idioma, áudio, parcial e vocabulário na URL, e a chave só no cabeçalho", async () => {
+  it("opens with model, language, audio, partial results, and vocabulary in the URL and sends the key only in the header", async () => {
     const s = await servidorFalso({ aoTexto: (t, srv) => JSON.parse(t).type === "CloseStream" && (srv.mandar({ type: "Metadata", duration: 1 }), srv.fechar()) });
     const { eventos, sessao } = await abrir(criarDeepgram({ url: s.url, chave: () => CHAVE }));
     const url = new URL(s.pedido.url, "ws://x");
@@ -118,7 +118,7 @@ describe("deepgram", () => {
     expect(eventos.erros).toEqual([]);
   });
 
-  it("na linha larga pede 16 kHz, e sem vocabulário não manda keyterm", async () => {
+  it("uses 16 kHz for a wideband line and omits keyterm without vocabulary", async () => {
     const s = await servidorFalso({ aoTexto: (_t, srv) => srv.fechar() });
     const { sessao } = await abrir(criarDeepgram({ url: s.url, chave: () => CHAVE }), "larga", []);
     const url = new URL(s.pedido.url, "ws://x");
@@ -141,14 +141,14 @@ describe("deepgram", () => {
     await sessao.fechar();
   });
 
-  it("conexão recusada diz o HTTP, e o serviço sem chave não roda", async () => {
+  it("reports the HTTP error for a refused connection and skips a service with no key", async () => {
     const s = await servidorFalso({ recusar: 401 });
     await expect(criarDeepgram({ url: s.url, chave: () => CHAVE }).abrir({ idioma: "pt-BR", vocabulario: [] }, "estreita", coletor(), relogioFalso())).rejects.toThrow("deepgram: refused the connection (HTTP 401)");
     expect(criarDeepgram({ chave: () => undefined }).indisponivel()).toBe("API key missing (BANCADA_DEEPGRAM_API_KEY)");
     expect(criarDeepgram({ chave: () => CHAVE }).indisponivel()).toBeNull();
   });
 
-  it("queda no meio da sessão vira erro", async () => {
+  it("reports a mid-session disconnect as an error", async () => {
     const s = await servidorFalso();
     const { eventos, sessao } = await abrir(criarDeepgram({ url: s.url, chave: () => CHAVE }));
     s.fechar(1011);
@@ -190,7 +190,7 @@ describe("assemblyai", () => {
     expect(eventos.erros).toEqual([]);
   });
 
-  it("o serviço que ignora o modelo pedido vira erro; o erro dele chega sem a chave; sem Termination, o custo fica para a bancada estimar", async () => {
+  it("rejects a mismatched model, redacts the key from the error, and estimates cost without Termination", async () => {
     const s = await servidorFalso({ aoTexto: (_t, srv) => srv.fechar() });
     const { eventos, sessao } = await abrir(criarAssemblyAI({ url: s.url, chave: () => CHAVE }), "larga", []);
     expect(new URL(s.pedido.url, "ws://x").searchParams.has("keyterms_prompt")).toBe(false);
@@ -207,7 +207,7 @@ describe("assemblyai", () => {
     expect(await sessao.fechar()).toEqual({ custoUsd: null });
   });
 
-  it("sem chave não roda; o teto conta o triplo do preço, porque cobra a sessão", () => {
+  it("skips when the key is missing and reserves three times the price because billing uses session duration", () => {
     const servico = criarAssemblyAI({ chave: () => undefined });
     expect(servico.indisponivel()).toBe("API key missing (BANCADA_ASSEMBLYAI_API_KEY)");
     expect(servico.preco.tetoUsdPorMinuto).toBeCloseTo(3 * servico.preco.usdPorMinuto, 12);
@@ -215,7 +215,7 @@ describe("assemblyai", () => {
 });
 
 describe("soniox", () => {
-  it("a chave vai no cabeçalho e nunca na configuração; a configuração vem antes do áudio", async () => {
+  it("keeps the key in the header and sends configuration before audio", async () => {
     const s = await servidorFalso({
       aoTexto: (t, srv) => {
         if (t !== "") return;
@@ -237,12 +237,12 @@ describe("soniox", () => {
     s.mandar({ tokens: [{ text: " Mel", is_final: true }, { text: "gaço", is_final: true }, { text: "<end>", is_final: true }] });
     s.mandar({ tokens: [{ text: " tudo", is_final: true }] });
     await ate(() => eventos.finais.length === 1 && eventos.parciais.length === 3);
-    // O final sai inteiro no <end>: a palavra partida em dois tokens não vira duas.
+    // Emit the full transcript at <end> so words split between tokens are joined.
     expect(eventos.finais).toEqual(["Rafael Melgaço"]);
     expect(eventos.parciais).toEqual(["Ra", "Rafael Mel", "tudo"]);
 
     expect(await sessao.fechar()).toEqual({ custoUsd: null });
-    // O quadro de texto vazio fecha; o que estava final e sem <end> sai no fim da sessão.
+    // An empty text frame closes the connection and flushes final text that has no <end> token.
     expect(s.textos.at(-1)).toBe("");
     expect(eventos.finais).toEqual(["Rafael Melgaço", "tudo"]);
     expect(eventos.erros).toEqual([]);
@@ -264,8 +264,8 @@ describe("soniox", () => {
   });
 });
 
-describe("a chave não sai", () => {
-  it("nada do que os três escrevem na tela, nos eventos ou nos erros contém a chave", async () => {
+describe("redacts the service key", () => {
+  it("keeps all three keys out of output, events, and errors", async () => {
     const escrito: string[] = [];
     const guardar = (pedaco: string | Uint8Array): boolean => (escrito.push(String(pedaco)), true);
     vi.spyOn(process.stdout, "write").mockImplementation(guardar);
@@ -289,8 +289,8 @@ describe("a chave não sai", () => {
     for (const texto of [...visto, ...escrito]) expect(texto).not.toContain(CHAVE);
   });
 
-  it("a conexão que nem abre (porta fechada) cai pelo caminho de erro, com o prefixo do serviço e sem a chave", async () => {
-    // Uma porta que acabou de fechar: a conexão é recusada no TCP, antes de qualquer HTTP.
+  it("reports a failed connection with the service prefix and redacts its key", async () => {
+    // A just-closed local port rejects the TCP connection before HTTP.
     const livre = new ws.WebSocketServer({ port: 0, host: "127.0.0.1" });
     await once(livre, "listening");
     const porta = (livre.address() as AddressInfo).port;
@@ -301,7 +301,8 @@ describe("a chave não sai", () => {
     vi.spyOn(process.stderr, "write").mockImplementation(guardar);
     const visto: string[] = [];
     for (const [id, criar] of [["deepgram", criarDeepgram], ["assemblyai", criarAssemblyAI], ["soniox", criarSoniox]] as const) {
-      // A chave também vai no endereço, para que um erro que repita o endereço a mostre.
+      // Include a fixture key in the URL so an error echoing the endpoint would expose it without
+      // redaction.
       const falha = await criar({ url: `ws://127.0.0.1:${porta}/${CHAVE}`, chave: () => CHAVE }).abrir({ idioma: "pt-BR", vocabulario: [] }, "estreita", coletor(), relogioFalso()).catch((e: Error) => e);
       expect(falha).toBeInstanceOf(Error);
       expect((falha as Error).message).toMatch(new RegExp(`^${id}: connection failed \\(`));

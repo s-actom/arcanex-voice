@@ -1,10 +1,9 @@
 /**
- * Até quantos caracteres o modelo escreve nos campos de texto livre das ferramentas que avisam a
- * equipe, pedem aprovação, abrem pendência ou transferem. O texto vai ao banco, à linha do tempo e,
- * nos avisos, ao WhatsApp da equipe: sem teto, uma ligação enche tudo isso com um texto só.
- *
- * O excesso é recusado, nunca cortado: o modelo ouve o limite e reescreve mais curto. O registro dos
- * argumentos na linha do tempo (`tool_called`) também tem teto, `TOOL_CALLED_ARGS_MAX`.
+ * Maximum characters the model can write into free-text fields in tools that notify the team,
+ * request approval, create follow-ups, or transfer calls. This text can reach the database,
+ * timeline, and team WhatsApp. Without a cap, one input could fill all three. Reject overlong input
+ * without truncation so the model hears the limit and can rewrite. Timeline argument logging
+ * (`tool_called`) has its own cap, `TOOL_CALLED_ARGS_MAX`.
  */
 export const TEXT_MAX = {
   notifyMessage: 1000,
@@ -17,19 +16,17 @@ export const TEXT_MAX = {
 } as const;
 
 /**
- * Até quantos caracteres do `JSON.stringify` dos argumentos o `tool_called` grava. Acima disso grava
- * só a marca `{ omitted: "too_long", chars }`, sem nenhum pedaço do texto, valha a ferramenta que for
- * (inclusive a que não existe ou não está ligada).
- *
- * A regra do número: fica acima do maior argumento válido das ferramentas em que todo campo de texto
- * tem limite, contado com o pior escape do JSON (`\uXXXX`, 6 caracteres por caractere de texto). Hoje
- * o maior é o do `transfer_to_human` ((300 + 2000) × 6, perto de 13.830). Os campos que seguem sem
- * limite de propósito (`call_webhook.name` e `payload`, `send_whatsapp.to`) viram a marca quando passam
- * dele.
+ * Maximum characters of the arguments' `JSON.stringify` that `tool_called` records. Above that
+ * limit, record only `{ omitted: "too_long", chars }`, without any original text, even when the
+ * tool is unknown or disabled. Set the limit above the largest valid argument among tools that cap
+ * every text field, allowing for the worst-case JSON escape (`\uXXXX`, 6 characters for each input
+ * character). Currently the largest is `transfer_to_human` ((300 + 2000) × 6, about 13,830). Fields
+ * that intentionally have no limit (`call_webhook.name` and `payload`, `send_whatsapp.to`) get the
+ * marker when they exceed it.
  */
 export const TOOL_CALLED_ARGS_MAX = 16000;
 
-/** A recusa que o modelo ouve (dentro de "Argumentos inválidos para …" do `runTool`). */
+/** Refusal text for the model within the "Invalid arguments for …" message from `runTool`. */
 export function tooLong(max: number): string {
   return `text is too long. The maximum is ${max} characters. Nothing was done or truncated. Summarize and try again`;
 }

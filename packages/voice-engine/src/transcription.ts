@@ -1,33 +1,38 @@
 /**
- * Transcrição de áudio já gravado: a segunda passada que o motor em tempo real não fez.
- *
- * O gravador (`apps/voice/src/recording.ts`) escreve WAV PCM16 estéreo: canal esquerdo é quem
- * ligou, direito é o agente. Cada lado vai ao provedor separado, e o texto de cada um entra na linha
- * do tempo com o seu dono. Quem transcreve é o motor do agente (`VoiceEngine.transcription`).
- *
- * Nada aqui lê rede nem disco, e nada registra áudio ou texto: é dado de titular de terceiro.
+ * Transcription of existing audio as a second pass after the real-time engine. The recorder
+ * (`apps/voice/src/recording.ts`) writes stereo PCM16 WAV. The left channel is the caller and the
+ * right channel is the agent. Send them separately to the provider and attribute each transcript to
+ * its speaker on the timeline. The agent's engine handles transcription
+ * (`VoiceEngine.transcription`). This module does not read the network or disk or log audio or text
+ * belonging to a third-party data subject.
  */
 
-/** Os dois lados da gravação, cada um como WAV mono. Lado só de silêncio digital vem `null`. */
+/**
+ * Both sides of the recording as separate mono WAV files. A channel with only digital silence
+ * returns `null`.
+ */
 export interface RecordingSides {
   caller: Uint8Array | null;
   agent: Uint8Array | null;
-  /** Duração da gravação. */
+  /** Recording duration. */
   seconds: number;
-  /** Tamanho de cada lado em WAV mono (os dois têm o mesmo). */
+  /** Size of each side as mono WAV. Both sides have the same size. */
   sideBytes: number;
 }
 
-/** O WAV do gravador: 44 bytes de cabeçalho e 4 por quadro (PCM16 estéreo); cada lado sai com 44 e 2. */
+/**
+ * Recorder WAV has 44 header bytes and 4 per frame for stereo PCM16. Each side has 44 header bytes
+ * and 2 per frame.
+ */
 const HEADER_BYTES = 44;
-/** A taxa que o gravador usa, para dizer a duração antes de ler o arquivo. */
+/** Recorder sample rate, used to compute duration before reading the file. */
 const RECORDER_SAMPLE_RATE = 8000;
 
 /**
- * O tamanho de cada lado e a duração, só pelo tamanho do arquivo do gravador: dá para recusar a
- * gravação que não cabe num pedido do provedor sem carregá-la na memória. `null` quando o arquivo
- * não passa do cabeçalho. A conta exata vem depois, de `splitRecording`, para o WAV fora do formato
- * canônico do gravador.
+ * Computes channel size and duration from the recorder file size alone. Reject audio too large for
+ * one provider request without loading it into memory. Return `null` when the file contains only a
+ * header or less. `splitRecording` computes exact values later for WAV outside the recorder's
+ * canonical format.
  */
 export function recordingSideEstimate(fileBytes: number): { sideBytes: number; seconds: number } | null {
   if (fileBytes <= HEADER_BYTES) return null;
@@ -54,16 +59,16 @@ function monoWavHeader(dataBytes: number, sampleRate: number): Buffer {
 }
 
 /**
- * Separa a gravação nos dois lados. `null` quando o arquivo não é o WAV PCM16 estéreo que o
- * gravador escreve: sem os dois canais não dá para dizer quem falou, e o texto nunca é atribuído
- * a um lado por palpite.
+ * Splits the recording into both sides. Return `null` if it is not the stereo PCM16 WAV written by
+ * the recorder. Without both channels, the speaker cannot be identified and the code does not
+ * guess.
  */
 export function splitRecording(wav: Uint8Array): RecordingSides | null {
   const file = Buffer.from(wav.buffer, wav.byteOffset, wav.byteLength);
   if (file.length < HEADER_BYTES || file.toString("ascii", 0, 4) !== "RIFF" || file.toString("ascii", 8, 12) !== "WAVE") return null;
   let format: { channels: number; sampleRate: number; bits: number; pcm: boolean } | null = null;
   let data: Buffer | null = null;
-  // Percorre os blocos: o gravador escreve só `fmt ` e `data`, mas um WAV válido pode ter outros.
+  // Walk the chunks. The recorder only writes `fmt ` and `data`, but a valid WAV can have others.
   for (let at = 12; at + 8 <= file.length; ) {
     const id = file.toString("ascii", at, at + 4);
     const size = file.readUInt32LE(at + 4);
@@ -92,8 +97,9 @@ export function splitRecording(wav: Uint8Array): RecordingSides | null {
     if (left !== 0) callerSound = true;
     if (right !== 0) agentSound = true;
   }
-  // ponytail: só o silêncio digital (o buraco que o gravador preenche com zero) poupa o pedido;
-  // ruído de linha sem fala ainda vai ao provedor, que responde texto vazio.
+  // Shortcut: skip the request only for digital silence, such as a gap the recorder fills with
+  // zeros. Line noise without speech still goes to the provider, which returns empty text. Revisit
+  // if silent segments need to be skipped more broadly.
   const side = (pcm: Buffer, sound: boolean): Uint8Array | null => (sound ? new Uint8Array(Buffer.concat([monoWavHeader(pcm.length, sampleRate), pcm])) : null);
   return { caller: side(caller, callerSound), agent: side(agent, agentSound), seconds: frames / sampleRate, sideBytes: HEADER_BYTES + frames * 2 };
 }

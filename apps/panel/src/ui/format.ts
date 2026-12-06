@@ -1,6 +1,6 @@
 import type { Locale } from "../i18n/locales";
 
-/** 272 -> "4:32"; acima de uma hora, "1:04:32". */
+/** 272 becomes "4:32". Above one hour, use "1:04:32". */
 export function formatDuration(totalSeconds: number): string {
   const seconds = Math.max(0, Math.floor(totalSeconds));
   const pad = (value: number): string => String(value).padStart(2, "0");
@@ -9,19 +9,19 @@ export function formatDuration(totalSeconds: number): string {
   return hours > 0 ? `${hours}:${pad(minutes)}:${pad(seconds % 60)}` : `${minutes}:${pad(seconds % 60)}`;
 }
 
-/** O custo é medido em centavos de dólar, que é a moeda do preço dos provedores. */
+/** Costs are measured in US cents because providers price in US dollars. */
 export function formatMoney(cents: number, locale: Locale): string {
   return new Intl.NumberFormat(locale, { style: "currency", currency: "USD" }).format(cents / 100);
 }
 
-/** "+5531999998888" -> "+55 31 99999-8888". Número de outro país fica como veio. */
+/** "+5531999998888" becomes "+55 31 99999-8888". Keep numbers from other countries in their original format. */
 export function formatPhone(e164: string | null | undefined): string {
   if (!e164) return "";
   const match = /^\+55(\d{2})(\d{4,5})(\d{4})$/.exec(e164);
   return match ? `+55 ${match[1]} ${match[2]}-${match[3]}` : e164;
 }
 
-/** Quem está do outro lado: o número, ou o que a chamada é quando não há número (navegador, simulada). */
+/** The other party's number, or the call type for calls with no number (browser or simulation). */
 export function formatCaller(
   call: { direction: "inbound" | "outbound"; channel: "phone" | "web" | "whatsapp" | "simulated"; from: string | null; to: string | null },
   words: { unknownCaller: string; noNumber: { web: string; simulated: string } },
@@ -46,8 +46,8 @@ export function formatDay(day: string, locale: Locale): string {
 export const secondsBetween = (fromIso: string, to: number | string): number => (new Date(to).getTime() - new Date(fromIso).getTime()) / 1000;
 
 /**
- * "rode `x` agora" -> texto, código, texto: a crase das notas de versão vira `<code>` na tela.
- * Só texto entra e sai, nada vira HTML. Crase sem par, ou par vazio, fica como texto.
+ * Convert "rode `x` agora" into text, code, and text. Backticks in release notes become `<code>` in the
+ * panel. Input and output are text and never become HTML. An unmatched backtick or empty pair stays as text.
  */
 export function splitInlineCode(text: string): Array<{ code: boolean; text: string }> {
   const pieces: Array<{ code: boolean; text: string }> = [];

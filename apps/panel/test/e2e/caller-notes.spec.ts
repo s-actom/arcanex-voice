@@ -5,7 +5,7 @@ import common from "../../src/i18n/en/common";
 import timeline from "../../src/i18n/en/timeline";
 import { signIn, unique } from "./session";
 
-// A nota que o roteiro da simulada guarda quando o agente tem a ferramenta (apps/voice/src/demo-script.ts).
+// The note saved by the simulation script when the agent has apps/voice/src/demo-script.ts.
 const SCRIPTED_NOTE = "Prefers Friday morning appointments.";
 const phone = (): string => `(31) 9${String(randomInt(0, 100_000_000)).padStart(8, "0")}`;
 
@@ -15,9 +15,9 @@ test("shows a simulated caller note with a link to the call where it was capture
   expect(created.status()).toBe(200);
   const agentId = ((await created.json()) as { data: { id: string } }).data.id;
 
-  // 1. A ferramenta vem desligada e se liga na tela do agente.
+  // 1. The tool starts disabled. Enable it on the agent page.
   await page.goto(`/agents/${agentId}`);
-  // As ferramentas ficam na aba Ferramentas (desenho 2026-11-26, fatia 1).
+  // Tools are on the Tools tab (design 2026-11-26, slice 1).
   await page.getByRole("tab", { name: agents.tabs.ferramentas }).click();
   const tool = page.getByRole("checkbox", { name: /remember_caller_note/ });
   await expect(tool).not.toBeChecked();
@@ -25,7 +25,7 @@ test("shows a simulated caller note with a link to the call where it was capture
   await page.getByRole("button", { name: common.actions.save, exact: true }).click();
   await expect(page.getByRole("status")).toHaveText(common.actions.saved);
 
-  // 2. Uma simulada com o número de um cliente, em que o agente anota.
+  // 2. Simulate a call from a customer number and have the agent write a note.
   const from = phone();
   const simulate = async (): Promise<string> => {
     const response = await page.request.post("/api/v1/calls/simulate", { data: { agentId, from } });
@@ -40,11 +40,12 @@ test("shows a simulated caller note with a link to the call where it was capture
     }, { timeout: 45_000 })
     .toBe(1);
 
-  // 3. A segunda chamada do número mostra a nota, marcada como simulada, com o link da primeira.
+  // 3. On the second call from that number, the history shows the simulated note and links to the first
+  // call.
   const second = await simulate();
   await page.goto(`/calls/${second}`);
   const block = page.getByRole("region", { name: timeline.callerHistory.title });
-  // A segunda também anota (o mesmo roteiro): o bloco lista as notas do número, inclusive a dela.
+  // The same script writes a note on the second call. The section lists both notes for the number.
   await expect(block.getByRole("heading", { name: new RegExp(`^${timeline.callerHistory.notes.split(" (")[0]}`) })).toBeVisible();
   const origin = page.locator(`a[href="/calls/${first}"]`, { hasText: timeline.callerHistory.origin });
   const note = block.getByRole("listitem").filter({ hasText: SCRIPTED_NOTE }).filter({ has: origin });

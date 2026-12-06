@@ -5,7 +5,7 @@ import { TASK_KIND_ON_SUSPENSION } from "@deskvoice/core";
 import { afterEach, describe, expect, it } from "vitest";
 import { loadRoutines } from "./load";
 
-/** As rotinas da pasta que não escolheram lado na suspensão (`TASK_KIND_ON_SUSPENSION`). */
+/** Routines that have no suspension classification in `TASK_KIND_ON_SUSPENSION`. */
 async function unclassified(dir?: string): Promise<string[]> {
   return [...(await loadRoutines(dir)).keys()].filter((kind) => !Object.hasOwn(TASK_KIND_ON_SUSPENSION, kind));
 }
@@ -16,10 +16,11 @@ afterEach(async () => {
   dir = undefined;
 });
 
-// Seção 3.3 do desenho do R8 (fatia 4b): toda rotina de `src/routines` escolhe o lado dela quando a
-// organização é suspensa. Ou continua rodando (guarda, apagamento, vencimento de pedido: não gasta
-// nem fala com ninguém de fora), ou fica parada e é cancelada. Lê a pasta como o runner a lê.
-// Importa a árvore inteira do pacote a frio, como `load.test.ts`: passa dos 5 s padrão em máquina carregada.
+// R8 design section 3.3 (slice 4b). Every routine in `src/routines` chooses how to handle
+// suspension. Housekeeping, erasure, and expiry continue without spending or contacting anyone
+// outside. Other routines are stopped and cancelled. Load the directory as the runner does. The
+// cold import of the package tree can exceed the default 5-second timeout on a busy machine, as in
+// `load.test.ts` .
 describe("routine classification on suspension", { timeout: 30_000 }, () => {
   it("every routine in src/routines is in TASK_KIND_ON_SUSPENSION", async () => {
     expect(await unclassified()).toEqual([]);

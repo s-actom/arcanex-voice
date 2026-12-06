@@ -3,9 +3,8 @@ import { inAllowedList, inboundSeenOf, recentInboundSeen } from "@deskvoice/core
 import type { Trunk } from "./types";
 
 /**
- * O motivo gravado da última falha da linha, para a tela mostrar sem pedir um teste. Inclui a
- * linha que o processo de voz deixou de fora da configuração: ela fica "Com falha", e o motivo
- * diz o que corrigir.
+ * Display the last stored reason for a line failure without starting a test. When voice omits the line from
+ * its configuration, it remains "Com falha" and the reason explains what to fix.
  */
 export function trunkFailure(trunk: Pick<Trunk, "status" | "lastError"> | null): string | null {
   if (trunk === null || (trunk.status !== "fail" && trunk.status !== "warn")) return null;
@@ -13,16 +12,16 @@ export function trunkFailure(trunk: Pick<Trunk, "status" | "lastError"> | null):
 }
 
 /**
- * O começo do motivo da linha que o processo de voz deixou de fora do arquivo (`LEFT_OUT` em
- * `apps/voice/src/trunks.ts`; os dois mudam juntos). Só essa linha não aceita ligação nenhuma.
+ * Prefix of the reason for a line omitted from the voice configuration (`LEFT_OUT` in
+ * `apps/voice/src/trunks.ts`, which must stay in sync). Only this line accepts no calls.
  */
 const LEFT_OUT = "This line was left out of the telephony configuration";
 
 /**
- * A linha está na central, mas sem filtro de entrada (R14, contrato 8): o conjunto liberado foi
- * calculado e ficou vazio, o que só acontece com nome no `host` que ainda não resolveu. Ela pode
- * estar "Com falha" por outro motivo (o provedor não responde) e mesmo assim aceitar ligação.
- * Antes da primeira aplicação (`unverified`) e na linha deixada de fora, não.
+ * The line is configured in the switch without an inbound filter (R14, contract 8). The calculated allowlist
+ * is empty, which only happens when the hostname in `host` has never resolved. The line can be "Com falha"
+ * for another reason, such as an unresponsive provider, and still accept calls. This does not apply before
+ * initial configuration (`unverified`) or when the line was omitted.
  */
 export function filterOff(trunk: Pick<Trunk, "status" | "lastError" | "inboundAllowed">, hostIsName: boolean): boolean {
   if (!hostIsName || (trunk.inboundAllowed ?? []).length > 0) return false;
@@ -30,32 +29,31 @@ export function filterOff(trunk: Pick<Trunk, "status" | "lastError" | "inboundAl
   return !(trunk.lastError ?? "").startsWith(LEFT_OUT);
 }
 
-/** O que a caixa "Aceita ligações de" mostra: as chaves do dicionário da linha, escolhidas aqui. */
+/** This code selects the line dictionary keys for the "Aceita ligações de" section. */
 export interface AllowedView {
-  /** O rótulo antes da lista: o que a central aceita agora, ou o que o filtro aceitaria se ligado. */
+  /** Label before the list, describing what the switch accepts now or what it would accept with the filter enabled. */
   label: "allowed" | "allowedIfOn";
-  /** A lista de endereços, ou a frase no lugar dela quando a lista está vazia. */
+  /** Address list, or its replacement message when empty. */
   value: "list" | "allowedAny" | "allowedEmpty" | "allowedNone";
-  /** Se a tela diz que a central recusa os outros endereços. */
+  /** Whether to tell the operator that the switch rejects other addresses. */
   others: boolean;
-  /** O aviso em negrito da linha por registro com o filtro desligado. */
+  /** Bold warning for a registration trunk with inbound filtering turned off. */
   warning: null | "filterSwitchedOff" | "filterSwitchedOffEmpty" | "filterSwitchedOffPending";
 }
 
 /**
- * Uma frase só, e verdadeira sobre o que a central faz agora, em cada estado da linha (R14). A
- * linha por IP filtra sempre e fica nos três primeiros. Com a lista vazia, `filterOff` diz se a
- * linha está na central (nome que nunca resolveu: aceita de qualquer endereço, com o filtro ligado
- * ou desligado, porque sem endereço a central não recusa nada) ou fora dela (não aceita ligação).
+ * Show one accurate description of what the switch does in each line state (R14). A IP trunk always filters
+ * and uses only the first three states below. If the list is empty, `filterOff` distinguishes a configured
+ * line with an unresolved hostname, which accepts all addresses, from an omitted line, which accepts no
+ * calls.
  *
- * | filtro    | lista             | rótulo e valor          | aviso                    |
- * |-----------|-------------------|-------------------------|--------------------------|
- * | ligado    | com endereços     | allowed: lista + outros | nenhum                   |
- * | ligado    | vazia, na central | allowed: allowedEmpty   | nenhum                   |
- * | ligado    | vazia, fora       | allowed: allowedNone    | nenhum                   |
- * | desligado | com endereços     | allowedIfOn: lista      | filterSwitchedOff        |
- * | desligado | vazia, na central | allowed: allowedAny     | filterSwitchedOffEmpty   |
- * | desligado | vazia, fora       | allowed: allowedNone    | filterSwitchedOffPending |
+ * Filter on, list has addresses: show the allowed list and the other-address message. Filter on, empty list,
+ * configured: show allowedEmpty as allowed. Filter on, empty list, omitted: show allowedNone as allowed.
+ * None of these states shows a warning.
+ *
+ * Filter off, list has addresses: show allowedIfOn with the list and warn using filterSwitchedOff. Filter
+ * off, empty list, configured: show allowedAny as allowed and warn using filterSwitchedOffEmpty. Filter off,
+ * empty list, omitted: show allowedNone as allowed and warn using filterSwitchedOffPending.
  */
 export function allowedView(trunk: Pick<Trunk, "authMode" | "inboundFilter" | "status" | "lastError" | "inboundAllowed">, hostIsName: boolean): AllowedView {
   const on = inboundFilterOn(trunk);
@@ -67,27 +65,22 @@ export function allowedView(trunk: Pick<Trunk, "authMode" | "inboundFilter" | "s
   return inServer ? { label: "allowed", value: "allowedAny", others: false, warning: "filterSwitchedOffEmpty" } : { label: "allowed", value: "allowedNone", others: false, warning: "filterSwitchedOffPending" };
 }
 
-/** O bloco "Ligações recebidas nos últimos 30 dias, por endereço" da linha por registro. */
+/** The "Ligações recebidas nos últimos 30 dias, por endereço" section for registration trunks. */
 export interface SeenView {
-  /** Da ligação mais recente para a mais antiga, cada endereço marcado na lista do filtro ou fora dela. */
+  /** List calls from newest to oldest and mark whether each address is on the filter list. */
   rows: Array<{ address: string; calls: number; at: string; inList: boolean }>;
-  /** A frase de conclusão, só com o filtro desligado e a lista com endereços. */
+  /** Only show the conclusion with filtering off and a nonempty address list. */
   conclusion: null | { kind: "seenAllInList" } | { kind: "seenSomeOutside"; addresses: string[] } | { kind: "seenNone" };
 }
 
 /**
- * De onde vieram as ligações da linha por registro nos últimos 30 dias, conferido contra a lista
- * que o filtro aceitaria (`inboundAllowed`). A frase só sai com o filtro desligado e a lista com
- * endereços: com a lista vazia (nome que nunca resolveu) vale o aviso que a tela já mostra, e com o
- * filtro ligado a central já recusa o que vem de fora. Nenhuma frase inclui endereço sozinha.
+ * Compare the registration trunk's incoming calls over the past 30 days with the filter's hypothetical
+ * allowlist (`inboundAllowed`). Only show the conclusion with filtering off and a nonempty list. With an
+ * empty list and an unresolved name, the warning already applies. With filtering on, the switch already
+ * rejects outsiders. Do not put an address in any conclusion.
  *
- * | filtro    | lista         | ligações vistas    | frase           |
- * |-----------|---------------|--------------------|-----------------|
- * | desligado | com endereços | todas na lista (≥1)| seenAllInList   |
- * | desligado | com endereços | alguma fora        | seenSomeOutside |
- * | desligado | com endereços | nenhuma            | seenNone        |
- * | desligado | vazia         | qualquer           | nenhuma         |
- * | ligado    | qualquer      | qualquer           | nenhuma         |
+ * When filtering is off with a nonempty list, show seenAllInList if at least 1 calls all came from listed
+ * addresses, seenSomeOutside if any came from outside, or seenNone if there were no calls.
  */
 export function seenView(trunk: Pick<Trunk, "authMode" | "inboundFilter" | "inboundAllowed" | "inboundSeen">, now: Date): SeenView | null {
   if (trunk.authMode !== "register") return null;

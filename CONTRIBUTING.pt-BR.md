@@ -28,8 +28,8 @@ tamanho e ponto de entrada no código.
   `fix/<assunto>`.
 - **Nunca abra PR a partir da `main` do seu fork.** Crie um ramo com nome, a partir da `main`
   deste repositório, só com a sua mudança dentro.
-- Existe um único caminho de merge: a fila de merge. Detalhes em
-  [`GOVERNANCE.md`](GOVERNANCE.md).
+- Faça o merge por um PR aprovado, com o check `ready` concluído com sucesso e o ramo atualizado.
+  Consulte [`GOVERNANCE.md`](GOVERNANCE.md).
 
 ## Commits
 

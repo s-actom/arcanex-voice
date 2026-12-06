@@ -1,7 +1,7 @@
-// A chave e as vozes da ElevenLabs pela tela (desenho R5, fatia 1b, com a seção 9.1): gravar a chave
-// pede a confirmação nomeando o fornecedor (sem ela, 422 e nenhum recibo); cada confirmação nova grava
-// o recibo `synthesizer_provider_confirmed` na mesma transação; apagar a chave apaga a confirmação e
-// deixa o recibo; a chave nunca volta para a tela nem para o log; as vozes vêm com pt-BR primeiro.
+// ElevenLabs key and voices in the panel (design R5, slice 1b, section 9.1). Saving needs confirmation
+// naming the provider. Without it, return 422 and write no receipt. New confirmations store the
+// `synthesizer_provider_confirmed` receipt in the save transaction. Deleting the key clears confirmation
+// without deleting the receipt. The key stays out of panel responses and logs, and voices put pt-BR first.
 import type * as core from "@deskvoice/core";
 import { decryptSecret, withOrg } from "@deskvoice/core";
 import { loadSynthesizers } from "@deskvoice/voice-engine";
@@ -15,7 +15,7 @@ import { DELETE as removeKey, POST as retestKey, PUT as putKey } from "./[synthe
 import { GET as getVoices } from "./[synthesizer]/voices/route";
 import { GET as listAll } from "./route";
 
-// O recibo pode falhar de propósito, para provar que ele está na mesma transação da chave.
+// Force the receipt write to fail to prove it shares the key's transaction.
 const failReceipt = vi.hoisted(() => ({ on: false }));
 vi.mock("@deskvoice/core", async (importOriginal) => {
   const original = await importOriginal<typeof core>();
@@ -29,7 +29,7 @@ vi.mock("@deskvoice/core", async (importOriginal) => {
 const panel = startPanel();
 afterAll(() => panel.close());
 
-// Chaves inventadas, longas o bastante para aparecer onde vazassem.
+// Use invented keys long enough to make unintended output visible.
 const KEY = "chave-de-voz-inventada-nao-real-0123456789";
 const OTHER_KEY = "outra-chave-de-voz-inventada-nao-real-9876543210";
 
@@ -87,7 +87,7 @@ beforeEach(() => {
     }
     throw new Error("connect ECONNREFUSED");
   };
-  // Tudo o que o processo escreve no log durante o teste: a chave não pode estar em nenhum.
+  // Read every process log written during this test and check that none contains the key.
   written = [];
   const capture = (chunk: unknown): boolean => {
     written.push(String(chunk));
@@ -99,7 +99,7 @@ beforeEach(() => {
 });
 afterEach(() => vi.restoreAllMocks());
 
-describe("a chave da voz, com a confirmação e o recibo", () => {
+describe("Voice key, confirmation, and receipt", () => {
   it("a descoberta do painel acha as mesmas vozes que a da pasta, e a tela oferece só as que pedem chave", async () => {
     expect((await listAllSynthesizers()).map((each) => each.id).sort()).toEqual([...(await loadSynthesizers()).keys()].sort());
     const all = await call(listAll, { cookie: owner.cookie });
@@ -108,7 +108,7 @@ describe("a chave da voz, com a confirmação e o recibo", () => {
         id: "elevenlabs",
         label: "ElevenLabs",
         provider: "elevenlabs",
-        // Onde processa não tem fonte: o aviso diz "não declara".
+        // Processing location has no source, so the notice says "não declara".
         processingLocation: { kind: "undeclared" },
         keyUrl: "https://elevenlabs.io/app/settings/api-keys",
         configured: false,
@@ -118,7 +118,7 @@ describe("a chave da voz, com a confirmação e o recibo", () => {
     ]);
   });
 
-  it("sem a confirmação, ou nomeando outro fornecedor: 422, nada gravado e nenhum recibo", async () => {
+  it("Missing confirmation or the wrong provider returns 422 without saving a key or receipt", async () => {
     for (const extra of [{}, { confirmedProvider: "openai" }]) {
       const refused = await save(owner.cookie, { apiKey: KEY, ...extra });
       expect(refused.status).toBe(422);
@@ -129,7 +129,7 @@ describe("a chave da voz, com a confirmação e o recibo", () => {
     expect(providerRequests).toEqual([]);
   });
 
-  it("se o recibo falha, a chave e a confirmação também não ficam: estão na mesma transação", async () => {
+  it("If writing the receipt fails, the transaction also rolls back the key and confirmation", async () => {
     failReceipt.on = true;
     try {
       expect((await save(owner.cookie, { apiKey: KEY, ...confirmed })).status).toBe(500);
@@ -140,16 +140,16 @@ describe("a chave da voz, com a confirmação e o recibo", () => {
     expect(await receipts(org)).toEqual([]);
   });
 
-  it("quem não configura não grava a chave", async () => {
+  it("Users without configuration access cannot save the key", async () => {
     expect((await save(operator.cookie, { apiKey: KEY, ...confirmed })).status).toBe(403);
     expect(await settingsOf(org)).toEqual([]);
   });
 
-  it("confirmar grava a chave cifrada, a confirmação e 1 recibo com o nome, sem e-mail; a chave testa e nunca volta", async () => {
+  it("Confirmation saves the encrypted key, the confirmation, and 1 receipt with the name and no email. The key is tested and omitted from the response", async () => {
     panel.clock.at = new Date("2026-03-01T16:30:00.000Z");
     const saved = await save(admin.cookie, { apiKey: KEY, ...confirmed });
     expect([saved.status, saved.data]).toEqual([200, { configured: true, check: { result: "accepted", model: "eleven_flash_v2_5", checkedAt: "2026-03-01T16:30:00.000Z" } }]);
-    // A chave foi à ElevenLabs pelo cabeçalho, e só a ela, no teste que não gasta caractere.
+    // The character-free test sends the key only to ElevenLabs and only in the header.
     expect(providerRequests.map((request) => [request.url, request.key])).toEqual([["https://api.elevenlabs.io/v2/voices?page_size=1", KEY]]);
 
     const rows = await settingsOf(org);
@@ -184,19 +184,19 @@ describe("a chave da voz, com a confirmação e o recibo", () => {
     expect(written.join("\n")).not.toContain(KEY);
   });
 
-  it("testar de novo a mesma chave, pelo botão ou colando-a de novo, não pede confirmação nem grava outro recibo", async () => {
+  it("Retesting the same key with the button or by pasting it again needs no new confirmation or receipt", async () => {
     panel.clock.at = new Date("2026-03-02T09:00:00.000Z");
     const retested = await call(retestKey, { method: "POST", cookie: owner.cookie, params: { synthesizer: "elevenlabs" } });
     expect([retested.status, retested.data]).toEqual([200, { configured: true, check: { result: "accepted", model: "eleven_flash_v2_5", checkedAt: "2026-03-02T09:00:00.000Z" } }]);
     expect((await save(owner.cookie, { apiKey: KEY })).status).toBe(200);
     expect((await save(owner.cookie, { apiKey: KEY, ...confirmed })).status).toBe(200);
     expect(await receipts(org)).toHaveLength(1);
-    // A confirmação vigente continua a primeira: quem e quando batem com o recibo.
+    // The first confirmation is still current. The actor and timestamp match the receipt.
     expect((await settingsOf(org)).find((row) => row.key === "synthesizer.elevenlabs.consent")?.value).toEqual({ userId: admin.id, confirmedAt: "2026-03-01T16:30:00.000Z" });
     expect(written.join("\n")).not.toContain(KEY);
   });
 
-  it("uma chave nova pede confirmação nova; sem ela, 422 e a chave antiga fica", async () => {
+  it("A new key needs fresh confirmation. Without it, returns 422 and keeps the old key", async () => {
     const refused = await save(owner.cookie, { apiKey: OTHER_KEY });
     expect([refused.status, refused.code]).toEqual([422, "provider_confirmation_required"]);
     const rows = await settingsOf(org);
@@ -211,7 +211,7 @@ describe("a chave da voz, com a confirmação e o recibo", () => {
     ]);
   });
 
-  it("as vozes vêm da conta, pt-BR primeiro, só com amostra https, e nada é guardado", async () => {
+  it("Lists voices from the account with pt-BR first, includes only HTTPS samples, and stores nothing", async () => {
     const before = await settingsOf(org);
     const voices = await call(getVoices, { cookie: owner.cookie, params: { synthesizer: "elevenlabs" } });
     expect(voices.status).toBe(200);
@@ -223,25 +223,25 @@ describe("a chave da voz, com a confirmação e o recibo", () => {
         { id: "v-ze", name: "Zé", languages: ["pt-BR"], previewUrl: "https://storage.example.test/ze.mp3" },
         { id: "v-joana", name: "Joana", languages: ["pt-PT"], previewUrl: "https://storage.example.test/joana.mp3" },
         { id: "v-adam", name: "Adam", languages: ["en-US"], previewUrl: "https://storage.example.test/adam.mp3" },
-        // Amostra fora de https não vai para a tela.
+        // A sample with a URL other than HTTPS must not reach the panel.
         { id: "v-sem", name: "Sem idioma", languages: [] },
       ],
     });
     expect(providerRequests.map((request) => [request.url, request.key])).toEqual([["https://api.elevenlabs.io/v2/voices?page_size=100", OTHER_KEY]]);
-    // Sem lista nem áudio no banco: a leitura não muda a `settings`.
+    // The database stores neither list nor audio. Reading leaves `settings` unchanged.
     expect(await settingsOf(org)).toEqual(before);
     expect(voices.text).not.toContain(OTHER_KEY);
   });
 
-  it("a falha ao ler as vozes volta no vocabulário fechado, sem o texto do fornecedor", async () => {
+  it("A voice list failure returns a fixed reason and omits the provider's raw text", async () => {
     elevenlabs = { status: 401, body: null };
     const voices = await call(getVoices, { cookie: owner.cookie, params: { synthesizer: "elevenlabs" } });
     expect(voices.data).toEqual({ configured: true, voices: [], failure: { result: "rejected", status: 401 } });
     expect(voices.text).not.toContain("nope");
   });
 
-  it("o 502 da ElevenLabs no /v2/voices é erro do fornecedor (provider_error), e a tela não manda conferir a internet", async () => {
-    // O caso de 18/11: o fornecedor respondeu 502 com página de proxy, e a tela dizia que ele não foi alcançado.
+  it("502 from ElevenLabs on /v2/voices is a provider error (provider_error) and the panel does not suggest checking internet access", async () => {
+    // 18/11 scenario: the provider returned 502 with a proxy page and the panel said it was unreachable.
     panel.clock.at = new Date("2026-03-04T08:00:00.000Z");
     elevenlabs = { status: 502, body: null };
     const retested = await call(retestKey, { method: "POST", cookie: owner.cookie, params: { synthesizer: "elevenlabs" } });
@@ -250,29 +250,29 @@ describe("a chave da voz, com a confirmação e o recibo", () => {
     const all = await call(listAll, { cookie: owner.cookie });
     const keyCheck = (all.data as Array<{ keyCheck: { result: keyof typeof voiceText.results } | null }>)[0]?.keyCheck;
     expect(keyCheck?.result).toBe("provider_error");
-    // A frase que o cartão da voz escreve para esse resultado (`t.results[check.result]`).
+    // Wording displayed by the voice card for this result (`t.results[check.result]`).
     expect(voiceText.results[keyCheck?.result ?? "unreachable"]).toBe("o fornecedor respondeu com erro do lado dele. Costuma passar sozinho: tente de novo em alguns minutos.");
 
     const voices = await call(getVoices, { cookie: owner.cookie, params: { synthesizer: "elevenlabs" } });
     expect(voices.data).toEqual({ configured: true, voices: [], failure: { result: "provider_error", status: 502 } });
   });
 
-  it("apagar a chave apaga a confirmação e o teste, e deixa os recibos", async () => {
+  it("Deleting the key clears confirmation and test results but keeps receipts", async () => {
     const removed = await call(removeKey, { method: "DELETE", cookie: owner.cookie, params: { synthesizer: "elevenlabs" } });
     expect([removed.status, removed.data]).toEqual([200, { configured: false }]);
     expect(await settingsOf(org)).toEqual([]);
     expect(await receipts(org)).toHaveLength(2);
-    // Sem chave, nada sai: nem a lista de vozes, nem o teste.
+    // Without a key, send no request for voices or key validation.
     providerRequests.length = 0;
     expect((await call(getVoices, { cookie: owner.cookie, params: { synthesizer: "elevenlabs" } })).data).toEqual({ configured: false, voices: [], failure: null });
     expect((await call(retestKey, { method: "POST", cookie: owner.cookie, params: { synthesizer: "elevenlabs" } })).status).toBe(409);
     expect(providerRequests).toEqual([]);
-    // A mesma chave de antes, depois de apagada, é chave nova: pede confirmação de novo.
+    // Saving the same key after deleting it counts as a new key and requires confirmation again.
     expect((await save(owner.cookie, { apiKey: OTHER_KEY })).status).toBe(422);
     expect(await receipts(org)).toHaveLength(2);
   });
 
-  it("quem confirmou sai da equipe: o recibo fica com o nome, e a tela diz que a pessoa saiu", async () => {
+  it("When the confirmer leaves the team, the receipt retains the name and the panel says they left", async () => {
     const leaving = await createUser(panel.app, org, "admin");
     expect((await save(leaving.cookie, { apiKey: KEY, ...confirmed })).status).toBe(200);
     expect((await call(removeMember, { method: "DELETE", cookie: owner.cookie, params: { id: leaving.id } })).status).toBe(200);
@@ -282,7 +282,7 @@ describe("a chave da voz, com a confirmação e o recibo", () => {
     expect(all.data).toEqual([expect.objectContaining({ configured: true, consent: { name: null, at: NOW.toISOString() } })]);
   });
 
-  it("o recibo aparece no Registro da privacidade, e outra organização não o vê", async () => {
+  it("The receipt appears in the privacy log and is hidden from other organizations", async () => {
     const mine = await call(getPrivacy, { cookie: owner.cookie });
     const shown = (mine.data as { history: Array<{ kind: string; payload: Record<string, unknown> }> }).history.filter((entry) => entry.kind === "synthesizer_provider_confirmed");
     expect(shown).toHaveLength(3);

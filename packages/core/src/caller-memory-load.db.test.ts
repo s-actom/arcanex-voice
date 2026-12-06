@@ -20,9 +20,9 @@ import { TRANSCRIPT_RETENTION_SETTING } from "./retention";
 import { withOrg, withSystem } from "./with-org";
 
 /**
- * O que o agente recebe sobre o número (fatia 6 do desenho de 13/11, registro 0020, item 4): as notas
- * dentro do prazo e os títulos das pendências abertas, sem simulada, sem resumo nem fala, no teto de
- * 1 500 caracteres, e nunca de outra organização.
+ * The agent receives unexpired notes and titles of open follow-ups for that number (November 13 design,
+ * slice 6, record 0020 item 4). Exclude simulated calls, summaries, speech, and all other organizations.
+ * Limit the result to 1,500 characters.
  */
 const { app, owner } = openTestDbs();
 afterAll(async () => {
@@ -75,8 +75,8 @@ const setting = (organizationId: string, key: string, value: unknown) =>
   withSystem(app, (q) => q.exec("insert into settings (organization_id, key, value, secret, updated_at) values ($1, $2, $3, false, $4)", [organizationId, key, JSON.stringify(value), NOW]));
 const load = (organizationId: string, callId: string) => withOrg(app, organizationId, (q) => loadCallerMemory(q, { callId, now: NOW }));
 
-describe("loadCallerMemory: o número e o que entra", () => {
-  it("a recebida usa from_e164 e a de saída usa to_e164: o mesmo bloco nas duas direções", async () => {
+describe("loadCallerMemory: the number and the content it includes", () => {
+  it("uses from_e164 for inbound calls and to_e164 for outbound calls, returning the same block in both directions", async () => {
     const org = await createOrganization(app, "load direcoes");
     const old = await callOf(org, { at: daysAgo(3), from: PHONE, to: LINE });
     const note = await noteOf(org, old, "Prefere de manhã.", daysAgo(3));
@@ -101,12 +101,12 @@ describe("loadCallerMemory: o número e o que entra", () => {
     expect(await load(org, inbound)).toEqual(expected);
     expect(await load(org, outbound)).toEqual(expected);
 
-    // A linha da empresa não é o número de quem ligou: a de saída para outro número não traz nada.
+    // Company line and caller number differ. An outbound call to another number contributes nothing.
     const other = await callOf(org, { at: NOW, direction: "outbound", from: PHONE, to: "+5531911110000" });
     expect(await load(org, other)).toBeNull();
   });
 
-  it("sem número, ou sem nota nem pendência aberta, não há bloco", async () => {
+  it("returns no block without a number or without a note or open follow-up", async () => {
     const org = await createOrganization(app, "load vazio");
     const old = await callOf(org, { at: daysAgo(1), from: PHONE });
     await followUpOf(org, old, "Já resolvido", daysAgo(1), { status: "done" });
@@ -114,7 +114,7 @@ describe("loadCallerMemory: o número e o que entra", () => {
     expect(await load(org, await callOf(org, { at: NOW, from: PHONE }))).toBeNull();
   });
 
-  it("nunca traz resumo, fala, detalhes da pendência nem pendência fechada", async () => {
+  it("excludes summaries, speech, follow-up details, and closed follow-ups", async () => {
     const org = await createOrganization(app, "load sem resumo");
     const old = await callOf(org, { at: daysAgo(2), from: PHONE, summary: "RESUMO-SECRETO do exame alterado" });
     await withSystem(app, (q) => q.exec("insert into call_events (organization_id, call_id, kind, payload, at) values ($1, $2, 'transcript_user', $3, $4)", [org, old, { text: "FALA-SECRETA" }, daysAgo(2)]));
@@ -125,7 +125,7 @@ describe("loadCallerMemory: o número e o que entra", () => {
     expect(JSON.stringify(memory)).not.toMatch(/SECRET/);
   });
 
-  it("a nota e a pendência nascidas numa chamada simulada nunca entram; a pendência sem chamada entra", async () => {
+  it("excludes notes and follow-ups created during a simulated call, but includes follow-ups without a call", async () => {
     const org = await createOrganization(app, "load simulada");
     const simulated = await callOf(org, { at: daysAgo(1), from: PHONE, channel: "simulated" });
     await noteOf(org, simulated, "NOTA-SIMULADA", daysAgo(1));
@@ -137,10 +137,11 @@ describe("loadCallerMemory: o número e o que entra", () => {
     expect(memory?.noteIds).toEqual([]);
   });
 
-  it("o número sai do título da pendência que o supervisor abriu: o da ligação vira `este número`, outro vira `[number]`", async () => {
+  it("masks numbers in the supervisor's follow-up title as `this number` for the caller and `[number]` for other numbers", async () => {
     const org = await createOrganization(app, "load sem numero no titulo");
     const old = await callOf(org, { at: daysAgo(1), from: PHONE });
-    // O formato de `reviewTitle` (apps/routines/src/routines/review_call.ts): `Retornar para <número>: <o caso>`.
+    // Match the `reviewTitle` format in apps/routines/src/routines/review_call.ts:
+    // `Retornar para <número>: <o caso>`.
     const own = await followUpOf(org, old, `Retornar para ${PHONE}: a ligação caiu antes do fim`, daysAgo(1));
     const other = await followUpOf(org, old, "Avisar +5531900001111 do retorno", daysAgo(1, 1));
     const memory = await load(org, await callOf(org, { at: NOW, from: PHONE }));
@@ -152,12 +153,12 @@ describe("loadCallerMemory: o número e o que entra", () => {
     expect(JSON.stringify(memory)).not.toContain(PHONE);
     expect(JSON.stringify(memory)).not.toContain("+5531900001111");
     expect(memory?.chars).toBe(rememberedBlock(memory?.items ?? []).length);
-    // A tabela continua com o número: o dono precisa dele na tela.
+    // Keep the number in the table for the owner’s screen.
     const stored = await withSystem(app, (q) => q.one<{ title: string }>("select title from follow_ups where id = $1", [own]));
     expect(stored?.title).toBe(`Retornar para ${PHONE}: a ligação caiu antes do fim`);
   });
 
-  it("até 10 notas e 5 pendências, as mais novas, com as notas da mais nova para a mais velha", async () => {
+  it("keeps the latest 10 notes and 5 follow-ups, with notes ordered newest first", async () => {
     const org = await createOrganization(app, "load limites");
     const old = await callOf(org, { at: daysAgo(20), from: PHONE });
     for (let i = 0; i < CALLER_MEMORY_MAX_NOTES + 2; i += 1) await noteOf(org, old, `n${i}`, daysAgo(20 - i));
@@ -168,7 +169,7 @@ describe("loadCallerMemory: o número e o que entra", () => {
 });
 
 describe("loadCallerMemory: isolamento, prazo e apagamento", () => {
-  it("o mesmo número em duas organizações nunca mostra a nota nem a pendência da outra", async () => {
+  it("the same number in two organizations never shows the other organization's note or follow-up", async () => {
     const a = await createOrganization(app, "load isolamento a");
     const b = await createOrganization(app, "load isolamento b");
     await noteOf(a, await callOf(a, { at: daysAgo(1), from: PHONE }), "NOTA-DA-A", daysAgo(1));
@@ -177,11 +178,11 @@ describe("loadCallerMemory: isolamento, prazo e apagamento", () => {
     const memory = await load(b, await callOf(b, { at: NOW, from: PHONE }));
     expect(memory?.items).toEqual([{ label: "note", text: "Nota da B" }]);
     expect(JSON.stringify(memory)).not.toMatch(/DA-A/);
-    // Em transação de sistema a RLS não vale: a função recusa.
+    // Reject system transactions because RLS does not constrain them.
     await expect(withSystem(app, (q) => loadCallerMemory(q, { callId: randomUUID(), now: NOW }))).rejects.toThrow(/withOrg/);
   });
 
-  it("a nota vencida pelo prazo nunca entra, mesmo antes de a rotina rodar; vale o menor prazo", async () => {
+  it("excludes expired notes before cleanup runs and uses the shorter retention period", async () => {
     const org = await createOrganization(app, "load prazo");
     const old = await callOf(org, { at: daysAgo(100), from: PHONE });
     await noteOf(org, old, "VENCIDA-DE-FABRICA", daysAgo(90, -1));
@@ -189,18 +190,18 @@ describe("loadCallerMemory: isolamento, prazo e apagamento", () => {
     const current = await callOf(org, { at: NOW, from: PHONE });
     expect((await load(org, current))?.items.map((item) => item.text)).toEqual(["Dentro dos 90"]);
 
-    // A transcrição guarda por 30 dias: o prazo efetivo cai para 30, sem esperar a rotina.
+    // Transcript retention is 30 days, so the effective limit is 30 days without waiting for the routine.
     await setting(org, TRANSCRIPT_RETENTION_SETTING, 30);
     await noteOf(org, old, "Dentro dos 30", daysAgo(30, 1));
     expect((await load(org, current))?.items.map((item) => item.text)).toEqual(["Dentro dos 30"]);
 
-    // O prazo da memória gravado, menor que o da transcrição, também vale.
+    // Honor a stored memory retention period shorter than the transcript retention period.
     await withSystem(app, (q) => q.exec("delete from settings where organization_id = $1", [org]));
     await setting(org, CALLER_NOTES_RETENTION_SETTING, 30);
     expect((await load(org, current))?.items.map((item) => item.text)).toEqual(["Dentro dos 30"]);
   });
 
-  it("a nota apagada pela tela, pelo \"Esquecer este número\" ou a pedido do titular nunca entra", async () => {
+  it("excludes notes deleted in the panel, through \"Forget this number\", or at the data subject's request", async () => {
     const org = await createOrganization(app, "load apagamento");
     const old = await callOf(org, { at: daysAgo(1), from: PHONE });
     const deleted = await noteOf(org, old, "APAGADA-PELA-TELA", daysAgo(1));
@@ -216,7 +217,7 @@ describe("loadCallerMemory: isolamento, prazo e apagamento", () => {
     await followUpOf(org, old, "PENDENCIA-APAGADA-A-PEDIDO", daysAgo(1));
     const dir = await mkdtemp(path.join(tmpdir(), "deskvoice-memoria-agente-"));
     try {
-      // O titular pede o apagamento; depois liga de novo.
+      // The data subject requests erasure and then calls again.
       expect(await withOrg(app, org, (q) => eraseCaller(q, { dir, phoneE164: PHONE, now: NOW }))).toMatchObject({ notes: 1 });
       const again = await callOf(org, { at: NOW, from: PHONE });
       expect(await load(org, again)).toBeNull();
@@ -226,18 +227,19 @@ describe("loadCallerMemory: isolamento, prazo e apagamento", () => {
   });
 });
 
-describe("o teto de 1 500 caracteres", () => {
+describe("the 1,500-character cap", () => {
   const notes = (count: number, text: (i: number) => string) => Array.from({ length: count }, (_, i) => ({ id: `n${i}`, text: text(i) }));
   const followUps = (count: number, title: (i: number) => string) => Array.from({ length: count }, (_, i) => ({ id: `p${i}`, title: title(i) }));
 
-  it("corta a nota mais velha primeiro, depois o título mais velho, contando os literais escapados", async () => {
-    // Notas da mais nova para a mais velha, como `loadCallerMemory` lê.
+  it("drops the oldest note first, then the oldest title, counting escaped literals", async () => {
+    // Order notes newest first, as `loadCallerMemory` reads them.
     const allNotes = notes(10, (i) => `${i}`.padEnd(300, "x"));
     const allFollowUps = followUps(5, (i) => `${i}`.padEnd(60, "y"));
     const fitted = fitCallerMemory(allNotes, allFollowUps);
     expect(fitted?.chars).toBeLessThanOrEqual(CALLER_MEMORY_MAX_CHARS);
     expect(fitted?.chars).toBe(rememberedBlock(fitted?.items ?? []).length);
-    // Ficaram as notas mais novas, e mais uma não caberia; os títulos ficaram todos, porque o corte começa pelas notas.
+    // Keep the newest notes and every title. Another note would exceed the cap, and pruning starts with
+    // notes.
     const kept = fitted?.noteIds.length ?? 0;
     expect(kept).toBeGreaterThan(0);
     expect(kept).toBeLessThan(10);
@@ -246,7 +248,8 @@ describe("o teto de 1 500 caracteres", () => {
     const oneMore = [...allNotes.slice(0, kept + 1).map((note) => ({ label: "note", text: note.text })), ...allFollowUps.map((item) => ({ label: "follow-up", text: item.title }))];
     expect(rememberedBlock(oneMore).length).toBeGreaterThan(CALLER_MEMORY_MAX_CHARS);
 
-    // `<` vira `<` (6 caracteres): uma nota de 300 deles passa sozinha do teto e sai; os títulos depois dela também são cortados do mais velho.
+    // Each escaped `<` takes six characters. A note with 300 such characters exceeds the cap on its own and
+    // is removed. Prune titles afterward, oldest first.
     const escaped = fitCallerMemory(notes(1, () => "<".repeat(300)), followUps(5, (i) => `${i}`.padEnd(80, "<")));
     expect(escaped?.noteIds).toEqual([]);
     expect(escaped?.followUpIds.length).toBeGreaterThan(0);
@@ -255,7 +258,7 @@ describe("o teto de 1 500 caracteres", () => {
     expect(escaped?.chars).toBeLessThanOrEqual(CALLER_MEMORY_MAX_CHARS);
   });
 
-  it("nada cabe: não há bloco", async () => {
+  it("returns no block if nothing fits", async () => {
     expect(fitCallerMemory(notes(1, () => "<".repeat(300)), [])).toBeNull();
   });
 });

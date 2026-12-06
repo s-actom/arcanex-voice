@@ -21,7 +21,7 @@ const record = (callId: string, events: [CallEventKind, object][]): Promise<void
 const summaryOf = async (callId: string): Promise<string | null> => (await withSystem(app, (q) => q.one<{ summary: string | null }>("select summary from calls where id = $1", [callId])))?.summary ?? null;
 
 describe("summarize_call", () => {
-  it("grava em calls.summary o desfecho, as falas e as ferramentas usadas", async () => {
+  it("stores the outcome, utterances, and used tools in calls.summary", async () => {
     const callId = await createCall(app, org, t0);
     await withSystem(app, (q) => q.exec("update calls set status = 'transferred', end_reason = 'pediu atendente' where id = $1", [callId]));
     await record(callId, [
@@ -47,7 +47,7 @@ describe("summarize_call", () => {
     );
   });
 
-  it("é repetível: rodar de novo dá o mesmo resumo", async () => {
+  it("rerunning produces the same summary", async () => {
     const callId = await createCall(app, org, t0);
     await record(callId, [["transcript_user", { text: "Alô?" }]]);
     await summarizeCall.run(task(org, "summarize_call", {}, callId), depsFor(app));
@@ -56,7 +56,7 @@ describe("summarize_call", () => {
     expect(await summaryOf(callId)).toBe(first);
   });
 
-  it("só deixa o desfecho na fila quando o dono ligou a classificação ou a análise", async () => {
+  it("queues outcome classification only when the owner enabled classification or analysis", async () => {
     const desligada = await createOrganization(app, "summarize outcome off");
     const ligada = await createOrganization(app, "summarize outcome on");
     const analise = await createOrganization(app, "summarize analysis on");
@@ -76,7 +76,7 @@ describe("summarize_call", () => {
     expect((await tasksOf(app, desligadaDeVolta)).map((queued) => queued.kind)).toEqual([]);
   });
 
-  it("transcrição automática: só a chamada sem fala nenhuma vai à transcrição, e o desfecho espera por ela", async () => {
+  it("automatic transcription queues only calls without speech and outcome classification waits for it", async () => {
     const ligada = await createOrganization(app, "summarize auto transcription on");
     const soManual = await createOrganization(app, "summarize manual transcription only");
     for (const organization of [ligada, soManual]) {
@@ -87,26 +87,27 @@ describe("summarize_call", () => {
     const kinds = async (organization: string, callId: string): Promise<string[]> =>
       (await tasksOf(app, organization)).filter((queued) => queued.call_id === callId).map((queued) => queued.kind).sort();
 
-    // Conversa transcrita em tempo real: a sessão de voz grava só o texto, sem `source`.
+    // For real-time transcription, the voice session stores only speech text without `source` .
     const comFala = await createCall(app, ligada, t0);
     await withOrg(app, ligada, (q) => recordEvent(q, comFala, "transcript_user", { text: "Quero remarcar." }, t0));
     await summarizeCall.run(task(ligada, "summarize_call", {}, comFala), depsFor(app));
     expect(await kinds(ligada, comFala)).toEqual(["classify_call_outcome"]);
 
-    // Sem fala nenhuma: a transcrição primeiro; o desfecho sai da segunda passada, que ela enfileira.
+    // If there is no speech, transcribe first. Transcription queues a second summarization pass,
+    // which queues the outcome.
     const semFala = await createCall(app, ligada, t0);
     await summarizeCall.run(task(ligada, "summarize_call", {}, semFala), depsFor(app));
     expect(await kinds(ligada, semFala)).toEqual(["transcribe_call"]);
     await summarizeCall.run(task(ligada, "summarize_call", {}, semFala), depsFor(app));
     expect(await kinds(ligada, semFala)).toEqual(["classify_call_outcome", "transcribe_call"]);
 
-    // Só a transcrição a pedido ligada: nada vai à transcrição sozinho.
+    // On-demand transcription alone schedules no automatic transcription.
     const manual = await createCall(app, soManual, t0);
     await summarizeCall.run(task(soManual, "summarize_call", {}, manual), depsFor(app));
     expect(await kinds(soManual, manual)).toEqual(["classify_call_outcome"]);
   });
 
-  it("chamada apagada a pedido do titular não recebe resumo nem entra na fila do desfecho", async () => {
+  it("a call erased at the data subject's request gets no summary and no outcome task", async () => {
     const apagada = await createOrganization(app, "summarize erased");
     await putSetting(app, apagada, OUTCOME_SETTING, true, false);
     const callId = await createCall(app, apagada, t0);
@@ -118,7 +119,7 @@ describe("summarize_call", () => {
     expect(await tasksOf(app, apagada)).toEqual([]);
   });
 
-  it("falha com mensagem clara sem chamada ou com chamada de outra organização", async () => {
+  it("gives a clear error for a missing call or call belonging to another organization", async () => {
     await expect(summarizeCall.run(task(org, "summarize_call"), depsFor(app))).rejects.toThrow(/needs a task with callId/);
     const other = await createOrganization(app, "summarize other");
     const foreign = await createCall(app, other, t0);
@@ -128,12 +129,11 @@ describe("summarize_call", () => {
 });
 
 /**
- * O resumo não serve de nada se só quem já abriu o painel o encontra. Estes casos guardam o
- * aviso pelo WhatsApp: nasce desligado, sai com corpo fixo (nada do que foi dito nem o número de
- * quem ligou deixa a instalação) e tem cadeado contra mensagem repetida, porque a fila reexecuta
- * `summarize_call` e o dono não pode receber o mesmo aviso duas vezes.
+ * Covers WhatsApp notification so the summary can be discovered without opening the dashboard
+ * first. It starts disabled, uses a fixed body without speech or caller number, and guards against
+ * duplicate messages when the queue reruns `summarize_call` .
  */
-describe("o dono recebe o aviso de fim de ligação pelo WhatsApp", () => {
+describe("sends the owner a WhatsApp notification when the call ends", () => {
   const DONO = "+5511999990000";
   const QUEM_LIGOU = "+5521988887777";
   const ligar = (organizationId: string): Promise<void> => putSetting(app, organizationId, OWNER_NOTICE_SETTING, true, false);
@@ -141,8 +141,8 @@ describe("o dono recebe o aviso de fim de ligação pelo WhatsApp", () => {
     withOrg(app, organizationId, async (q) => {
       for (const [kind, payload] of events) await recordEvent(q, callId, kind, payload, t0);
     });
-  // `createOrganization` cria a organização sem gente dentro: quem atende é criado aqui,
-  // como dono, porque é ele que recebe o resumo. `createUser` do kit cria operador — não serve.
+  // `createOrganization` starts with no people. This test creates the recipient as an owner so they
+  // can receive the summary. The fixture `createUser` would create an operator instead.
   const dono = (organizationId: string, e164: string | null): Promise<number> =>
     withSystem(app, async (q) =>
       q.exec("insert into users (organization_id, account_id, email, name, role, whatsapp_e164) values ($1, $2, $3, 'Dono', 'owner', $4)", [
@@ -162,7 +162,7 @@ describe("o dono recebe o aviso de fim de ligação pelo WhatsApp", () => {
   const entregasDe = (organizationId: string): Promise<number> =>
     withSystem(app, async (q) => (await q.many("select id from tasks where organization_id = $1 and kind = 'deliver_notification'", [organizationId])).length);
 
-  it("desligado de fábrica: com conector e número do dono, não cria aviso nem tarefa", async () => {
+  it("leaves notification and delivery task absent by default even with a connector and owner number", async () => {
     const org = await createOrganization(app, "aviso desligado");
     await putWhatsAppConnector(app, org);
     await dono(org, DONO);
@@ -176,7 +176,7 @@ describe("o dono recebe o aviso de fim de ligação pelo WhatsApp", () => {
     expect(await summaryOf(callId)).toContain("Outcome:");
   });
 
-  it("ligado, com conector e número do dono: um aviso de corpo fixo, sem fala e sem telefone, e uma entrega", async () => {
+  it("with the setting enabled, connector, and owner number, creates one delivery and one fixed notification without speech or a phone number", async () => {
     const org = await createOrganization(app, "resumo no whatsapp");
     await putWhatsAppConnector(app, org);
     await ligar(org);
@@ -200,7 +200,7 @@ describe("o dono recebe o aviso de fim de ligação pelo WhatsApp", () => {
     expect(await entregasDe(org)).toBe(1);
   });
 
-  it("a reexecução da tarefa não manda o resumo de novo", async () => {
+  it("rerunning the task does not send the summary twice", async () => {
     const org = await createOrganization(app, "resumo sem repetir");
     await putWhatsAppConnector(app, org);
     await ligar(org);
@@ -215,7 +215,7 @@ describe("o dono recebe o aviso de fim de ligação pelo WhatsApp", () => {
     expect(await entregasDe(org)).toBe(1);
   });
 
-  it("sem conector configurado o resumo fica só no painel", async () => {
+  it("keeps the summary in the dashboard when no connector is configured", async () => {
     const org = await createOrganization(app, "resumo sem conector");
     await ligar(org);
     await dono(org, DONO);
@@ -228,7 +228,7 @@ describe("o dono recebe o aviso de fim de ligação pelo WhatsApp", () => {
     expect(await summaryOf(callId)).toContain("Outcome:");
   });
 
-  it("sem número do dono o resumo fica só no painel", async () => {
+  it("keeps the summary in the dashboard when the owner has no phone number", async () => {
     const org = await createOrganization(app, "resumo sem numero");
     await putWhatsAppConnector(app, org);
     await ligar(org);
@@ -246,13 +246,13 @@ describe("o dono recebe o aviso de fim de ligação pelo WhatsApp", () => {
 describe("extractiveSummary", () => {
   const turns = Array.from({ length: 8 }, (_, index) => ({ speaker: index % 2 === 0 ? ("agent" as const) : ("user" as const), text: `fala ${index + 1}` }));
 
-  it("em conversa longa mostra só as três primeiras e as três últimas falas", () => {
+  it("shows only the first three and last three utterances of a long call", () => {
     expect(extractiveSummary({ status: "completed", endReason: null, turns, toolsUsed: [] })).toBe(
       ["Outcome: completed.", "Beginning of the conversation:", "Agent: fala 1", "Caller: fala 2", "Agent: fala 3", "End of the conversation (8 turns total):", "Caller: fala 6", "Agent: fala 7", "Caller: fala 8"].join("\n"),
     );
   });
 
-  it("diz quando não há transcrição e corta fala longa", () => {
+  it("reports when no transcript is available and truncates long utterances", () => {
     expect(extractiveSummary({ status: "failed", endReason: "engine_failed", turns: [], toolsUsed: [] })).toBe("Outcome: failed (engine_failed).\nNo speech was transcribed.");
     const long = extractiveSummary({ status: "completed", endReason: null, turns: [{ speaker: "user", text: "a".repeat(500) }], toolsUsed: [] });
     expect(long).toContain(`Caller: ${"a".repeat(200)}…`);

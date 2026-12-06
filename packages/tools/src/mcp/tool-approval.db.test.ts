@@ -11,7 +11,7 @@ import { mcpToolFingerprint } from "./client";
 import { loadMcpServers, MCP_SERVERS_KEY, type McpToolSnapshot } from "./servers";
 import { MAX_MCP_APPROVALS_PER_CALL, MAX_MCP_WRITES_PER_CALL, MCP_APPROVAL_BUDGET, MCP_APPROVAL_CAP_LINES, MCP_APPROVAL_TIMEOUT_SECONDS, MCP_APPROVAL_WAIT_LINES, mcpTools } from "./tool";
 
-// Fatia 8c do item 8: a aprovação humana opcional por ferramenta MCP (spec 2026-11-22, 5.5).
+// Item 8, slice 8c: optional human approval per MCP tool (November 22, 2026 spec, section 5.5).
 
 const { app, owner } = openTestDbs();
 afterAll(async () => {
@@ -34,7 +34,8 @@ const server = {
     snapshot("abrir_chamado", { needsApproval: true }),
     snapshot("consultar_pedido"),
     snapshot("ver_estoque", { writes: false, needsApproval: true }),
-    // Um servidor pode ter um campo com o mesmo nome do ajuste: o modelo o preenche, e ele chega ao `run`.
+    // A server may define an input with the same name as the setting. The model supplies the input and `run`
+    // receives it.
     snapshot("agendar", {
       needsApproval: true,
       inputSchema: { type: "object", properties: { pedido: { type: "string" }, default_on_timeout: { type: "string" }, defaultOnTimeout: { type: "string" } }, required: ["pedido"] },
@@ -42,12 +43,12 @@ const server = {
   ],
 };
 
-/** Um segundo servidor com aprovação: o teto de pedidos soma todos. */
+/** Add another server with approval enabled to prove the request cap spans servers. */
 const crm = { ...server, slug: "crm", label: "CRM da loja", tools: [snapshot("criar_lead", { needsApproval: true })] };
 
 type Wait = (approvalId: string, ctx: FakeContext) => Promise<ApprovalOutcome>;
 
-/** Um humano decide pelo painel enquanto a ferramenta espera. */
+/** An operator decides in the panel while the tool waits. */
 const humanDecides =
   (decision: "approved" | "denied"): Wait =>
   async (approvalId, ctx) => {
@@ -55,7 +56,7 @@ const humanDecides =
     await withSystem(app, (q) => q.exec("update approvals set status = $2, decided_at = $3 where id = $1", [approvalId, decision, ctx.clock.now()]));
     return decision;
   };
-/** Ninguém responde: o prazo passa. */
+/** The deadline expires without a human response. */
 const nobodyAnswers: Wait = async (_approvalId, ctx) => {
   ctx.advance(MCP_APPROVAL_TIMEOUT_SECONDS * 1000);
   return "expired";
@@ -86,8 +87,8 @@ async function lastResult(ctx: FakeContext): Promise<Record<string, unknown>> {
 const approvalRow = (id: string) =>
   withSystem(app, (q) => q.one<{ status: string; question: string; default_on_timeout: string; expires_at: Date }>("select status, question, default_on_timeout, expires_at from approvals where id = $1", [id]));
 
-describe("ferramenta MCP com aprovação ligada", () => {
-  it("negada: noEffect, a vaga volta, o servidor não recebe tools/call e há frase para quem está na linha", async () => {
+describe("MCP tool with approval enabled", () => {
+  it("denial returns noEffect, restores the slot, skips tools/call, and gives the caller a spoken response", async () => {
     const { ctx, fake, get } = await setup("mcp aprov negada", humanDecides("denied"));
     const result = await runTool(get("erp__abrir_chamado"), { pedido: "1234" }, ctx);
 
@@ -99,11 +100,11 @@ describe("ferramenta MCP com aprovação ligada", () => {
     expect(fake.requests).toHaveLength(0);
     expect(await lastResult(ctx)).toMatchObject({ name: "erp__abrir_chamado", ok: false, budget: "mcp:erp" });
     expect(await lastResult(ctx)).not.toHaveProperty("spent");
-    // Enquanto espera, a linha não fica muda.
+    // The caller hears a response while waiting.
     expect(ctx.said).toEqual([MCP_APPROVAL_WAIT_LINES["pt-BR"]]);
   });
 
-  it("o pedido nomeia a ferramenta como <slug>__<nome>, mostra os dados e não leva o endereço do servidor", async () => {
+  it("names the tool as <slug>__<name>, shows the inputs, and omits the server address", async () => {
     const { ctx, get } = await setup("mcp aprov pedido", humanDecides("denied"));
     await runTool(get("erp__abrir_chamado"), { pedido: "1234" }, ctx);
 
@@ -118,7 +119,7 @@ describe("ferramenta MCP com aprovação ligada", () => {
     expect(ctx.waits[0]?.timeoutMs).toBe(MCP_APPROVAL_TIMEOUT_SECONDS * 1000);
   });
 
-  it("aprovada: o servidor recebe o tools/call e a vaga é gasta", async () => {
+  it("approval calls tools/call on the server and consumes the slot", async () => {
     const { ctx, fake, get } = await setup("mcp aprov aprovada", humanDecides("approved"));
     const result = await runTool(get("erp__abrir_chamado"), { pedido: "1234" }, ctx);
 
@@ -127,7 +128,7 @@ describe("ferramenta MCP com aprovação ligada", () => {
     expect(await lastResult(ctx)).toMatchObject({ ok: true, spent: true, budget: "mcp:erp" });
   });
 
-  it("vencida sem ajuste do operador: vale negar, noEffect, e o servidor não recebe tools/call", async () => {
+  it("on timeout without an operator default, denies with noEffect without sending tools/call", async () => {
     const { ctx, fake, get } = await setup("mcp aprov vencida sem ajuste", nobodyAnswers);
     const result = await runTool(get("erp__abrir_chamado"), { pedido: "1234" }, ctx);
 
@@ -139,12 +140,12 @@ describe("ferramenta MCP com aprovação ligada", () => {
     expect(await approvalRow(ctx.waits[0]?.approvalId ?? "")).toMatchObject({ status: "expired", default_on_timeout: "denied" });
   });
 
-  // A fonte do padrão é o `approvals.default_on_timeout` do operador. Os dois sentidos juntos quebram
-  // com qualquer outra fonte: um valor fixo erra um deles.
+  // Read the operator default from `approvals.default_on_timeout`. Testing approve and deny catches any
+  // fixed default.
   it.each([
     ["denied", "denied", 0],
     ["approved", "approved", 1],
-  ] as const)("vencida com o operador em %s: vale %s", async (operatorDefault, decision, served) => {
+  ] as const)("on timeout with the operator default %s, applies %s", async (operatorDefault, decision, served) => {
     const { ctx, fake, get } = await setup(`mcp aprov vencida operador ${operatorDefault}`, nobodyAnswers, operatorDefault);
     const result = await runTool(get("erp__abrir_chamado"), { pedido: "1234" }, ctx);
 
@@ -156,7 +157,7 @@ describe("ferramenta MCP com aprovação ligada", () => {
     expect(await approvalRow(ctx.waits[0]?.approvalId ?? "")).toMatchObject({ status: "expired", default_on_timeout: operatorDefault });
   });
 
-  it("o modelo não escolhe o padrão: um argumento pedindo aprovar não muda o negar do operador", async () => {
+  it("does not let a model argument override the operator’s default denial", async () => {
     const { ctx, fake, get } = await setup("mcp aprov modelo", nobodyAnswers, "denied");
     const result = await runTool(get("erp__agendar"), { pedido: "1234", default_on_timeout: "approved", defaultOnTimeout: "approved" }, ctx);
 
@@ -164,18 +165,18 @@ describe("ferramenta MCP com aprovação ligada", () => {
     expect(calls(fake)).toBe(0);
   });
 
-  it("a negativa devolve a vaga de chamadas do servidor: negadas e aprovadas dentro do teto de pedidos chegam ao servidor", async () => {
+  it("denial restores the server call slot so approved requests still reach the server within the request cap", async () => {
     const answers: ("approved" | "denied")[] = ["denied", "approved", "approved"];
     const { ctx, fake, get } = await setup("mcp aprov vaga do servidor", (approvalId, current) => humanDecides(answers.shift() ?? "denied")(approvalId, current));
     expect(await runTool(get("erp__abrir_chamado"), { pedido: "0" }, ctx)).toMatchObject({ noEffect: true });
     for (let i = 1; i < MAX_MCP_APPROVALS_PER_CALL; i += 1) expect(await runTool(get("erp__abrir_chamado"), { pedido: String(i) }, ctx)).toMatchObject({ ok: true });
     expect(calls(fake)).toBe(MAX_MCP_APPROVALS_PER_CALL - 1);
-    // Só as aprovadas gastaram a vaga do servidor.
+    // Only approved requests consumed server slots.
     const results = (await eventsOf(app, ctx.callId)).filter((event) => event.kind === "tool_result").map((event) => event.payload);
     expect(results.filter((payload) => payload.spent === true)).toHaveLength(MAX_MCP_APPROVALS_PER_CALL - 1);
   });
 
-  it("vale também para a que só lê", async () => {
+  it("also requires approval for read-only tools", async () => {
     const { ctx, fake, get } = await setup("mcp aprov leitura", humanDecides("denied"));
     expect(await runTool(get("erp__ver_estoque"), { pedido: "1" }, ctx)).toMatchObject({ ok: false, noEffect: true });
     expect(calls(fake)).toBe(0);
@@ -186,16 +187,16 @@ describe("ferramenta MCP com aprovação ligada", () => {
   it.each([
     ["en-US", "en"],
     ["es", "es"],
-  ] as const)("a frase de espera sai no idioma do agente (%s)", async (language, spoken) => {
+  ] as const)("the wait prompt uses the agent’s language (%s)", async (language, spoken) => {
     const { ctx, get } = await setup(`mcp aprov idioma ${language}`, humanDecides("denied"), undefined, language);
     await runTool(get("erp__abrir_chamado"), { pedido: "1" }, ctx);
     expect(ctx.said).toEqual([MCP_APPROVAL_WAIT_LINES[spoken]]);
   });
 });
 
-describe("ferramenta MCP com aprovação desligada", () => {
-  it("needsApproval: false não pergunta a ninguém e chama o servidor, como na 8a", async () => {
-    // Sem `onWait`, o contexto falso lança se alguém esperar aprovação.
+describe("MCP tool with approval disabled", () => {
+  it("needsApproval: false calls the server without asking for approval, as in slice 8a", async () => {
+    // Without `onWait`, the stub context throws if anyone waits for approval.
     const { ctx, fake, get } = await setup("mcp sem aprov", undefined, "denied");
     const result = await runTool(get("erp__consultar_pedido"), { pedido: "1234" }, ctx);
 
@@ -207,10 +208,10 @@ describe("ferramenta MCP com aprovação desligada", () => {
   });
 });
 
-describe("o teto de pedidos de aprovação das MCP (decisão B de 29/11)", () => {
+describe("MCP approval request cap (decision B, November 29)", () => {
   const requestedOf = async (ctx: FakeContext) => (await eventsOf(app, ctx.callId)).filter((event) => event.kind === "approval_requested");
 
-  it("negar gasta o teto: depois de 3 pedidos negados, o 4º não pergunta a ninguém, não chama o servidor e devolve noEffect com a frase", async () => {
+  it("counts denied requests toward the cap, so the fourth after 3 denials asks nobody, skips the server, and returns noEffect with spoken feedback", async () => {
     const { ctx, fake, get } = await setup("mcp teto negadas", humanDecides("denied"));
     for (let i = 0; i < MAX_MCP_APPROVALS_PER_CALL; i += 1) expect(await runTool(get("erp__abrir_chamado"), { pedido: String(i) }, ctx)).toMatchObject({ noEffect: true, data: { outcome: "denied" } });
     const notices = (await notificationsOf(app, ctx.organizationId)).length;
@@ -227,11 +228,11 @@ describe("o teto de pedidos de aprovação das MCP (decisão B de 29/11)", () =>
     const requested = await requestedOf(ctx);
     expect(requested).toHaveLength(MAX_MCP_APPROVALS_PER_CALL);
     expect(requested.map((event) => event.payload.budget)).toEqual(Array(MAX_MCP_APPROVALS_PER_CALL).fill(MCP_APPROVAL_BUDGET));
-    // A recusa do teto não gasta a vaga de chamadas do servidor.
+    // Denying a request at the cap does not consume a server call slot.
     expect(await lastResult(ctx)).not.toHaveProperty("spent");
   });
 
-  it("o pedido aprovado também gasta o teto, e o vencido também", async () => {
+  it("counts approved and expired requests toward the cap too", async () => {
     const answers: Wait[] = [humanDecides("approved"), nobodyAnswers, humanDecides("approved")];
     const { ctx, fake, get } = await setup("mcp teto aprovadas", (approvalId, current) => (answers.shift() ?? humanDecides("approved"))(approvalId, current));
     for (let i = 0; i < MAX_MCP_APPROVALS_PER_CALL; i += 1) await runTool(get("erp__abrir_chamado"), { pedido: String(i) }, ctx);
@@ -241,7 +242,7 @@ describe("o teto de pedidos de aprovação das MCP (decisão B de 29/11)", () =>
     expect(calls(fake)).toBe(2);
   });
 
-  it("soma todas as ferramentas e todos os servidores: a que escreve, a que só lê e a de outro servidor dividem as 3 vagas", async () => {
+  it("shares the 3 slots across read, write, and other-server tools", async () => {
     const { ctx, fake, get } = await setup("mcp teto soma", humanDecides("denied"), undefined, "pt-BR", [server, crm]);
     await runTool(get("erp__abrir_chamado"), { pedido: "1" }, ctx);
     await runTool(get("erp__ver_estoque"), { pedido: "1" }, ctx);
@@ -254,21 +255,21 @@ describe("o teto de pedidos de aprovação das MCP (decisão B de 29/11)", () =>
     expect(calls(fake)).toBe(0);
   });
 
-  it("as 5 vagas de escrita do servidor seguem intactas para uma ferramenta sem aprovação do mesmo servidor", async () => {
+  it("keeps all 5 server write slots available for a tool on the same server without approval enabled", async () => {
     const { ctx, fake, get } = await setup("mcp teto escritas intactas", humanDecides("denied"));
     for (let i = 0; i <= MAX_MCP_APPROVALS_PER_CALL; i += 1) expect(await runTool(get("erp__abrir_chamado"), { pedido: String(i) }, ctx)).toMatchObject({ noEffect: true });
     expect(calls(fake)).toBe(0);
 
     for (let i = 0; i < MAX_MCP_WRITES_PER_CALL; i += 1) expect(await runTool(get("erp__consultar_pedido"), { pedido: String(i) }, ctx)).toMatchObject({ ok: true });
     expect(calls(fake)).toBe(MAX_MCP_WRITES_PER_CALL);
-    // A 6ª escrita esbarra no teto do servidor, e não no de pedidos.
+    // The sixth write hits the server limit rather than the approval request cap.
     const sixth = await runTool(get("erp__consultar_pedido"), { pedido: "6" }, ctx);
     expect(sixth.ok).toBe(false);
     expect(sixth.message).not.toContain(MCP_APPROVAL_CAP_LINES["pt-BR"]);
     expect(calls(fake)).toBe(MAX_MCP_WRITES_PER_CALL);
   });
 
-  it("pedidos em paralelo não passam juntos: de 5 ao mesmo tempo, exatamente 3 perguntam", async () => {
+  it("with 5 parallel requests, asks for approval on exactly 3", async () => {
     const { ctx, fake, get } = await setup("mcp teto paralelo", humanDecides("denied"));
     const results = await Promise.all([0, 1, 2, 3, 4].map((i) => runTool(get(i % 2 === 0 ? "erp__abrir_chamado" : "erp__agendar"), { pedido: String(i) }, ctx)));
 
@@ -278,8 +279,9 @@ describe("o teto de pedidos de aprovação das MCP (decisão B de 29/11)", () =>
     expect(calls(fake)).toBe(0);
   });
 
-  // A entrada em memória de uma ligação parada é esquecida quando outra ligação reserva um pedido. A
-  // que volta a pedir conta pelo banco, e não do zero: a sondagem do Verificador 2 (DESA-578).
+  // Another call reserving approval flushes an inactive call from memory. When the original call requests
+  // approval again, derive its count from the database instead of starting from zero (Verifier 2 probe,
+  // DESA-578).
   async function forgotten(label: string) {
     const x = await setup(`${label} x`, humanDecides("denied"));
     for (let i = 0; i < MAX_MCP_APPROVALS_PER_CALL - 1; i += 1) await runTool(x.get("erp__abrir_chamado"), { pedido: String(i) }, x.ctx);
@@ -290,21 +292,21 @@ describe("o teto de pedidos de aprovação das MCP (decisão B de 29/11)", () =>
     return x;
   }
 
-  it("a ligação esquecida na memória volta contando pelo banco: só cabe 1 pedido", async () => {
+  it("counts prior approvals from the database after dropping the call from memory, leaving only 1 slot", async () => {
     const { ctx, get } = await forgotten("mcp teto esquecida");
     expect(await runTool(get("erp__abrir_chamado"), { pedido: "8" }, ctx)).toMatchObject({ noEffect: true, data: { outcome: "denied" } });
     expect((await runTool(get("erp__abrir_chamado"), { pedido: "9" }, ctx)).message).toContain(MCP_APPROVAL_CAP_LINES["pt-BR"]);
     expect(ctx.waits).toHaveLength(MAX_MCP_APPROVALS_PER_CALL);
   });
 
-  it("a ligação esquecida na memória, com 2 pedidos em paralelo: só 1 pergunta", async () => {
+  it("asks only once when 2 requests race after the call was removed from memory", async () => {
     const { ctx, get } = await forgotten("mcp teto esquecida paralelo");
     const results = await Promise.all([8, 9].map((i) => runTool(get("erp__abrir_chamado"), { pedido: String(i) }, ctx)));
     expect(ctx.waits).toHaveLength(MAX_MCP_APPROVALS_PER_CALL);
     expect(results.filter((result) => result.message.includes(MCP_APPROVAL_CAP_LINES["pt-BR"]))).toHaveLength(1);
   });
 
-  it("à parte do request_approval: 3 pedidos dele não tiram vaga das MCP, nem as MCP tiram a dele", async () => {
+  it("counts MCP and request_approval separately so 3 requests in one do not consume the other’s slots", async () => {
     const { ctx, get } = await setup("mcp teto request_approval", humanDecides("denied"));
     for (let i = 0; i < MAX_MCP_APPROVALS_PER_CALL; i += 1) await runTool(get("erp__abrir_chamado"), { pedido: String(i) }, ctx);
     expect(await runTool(requestApproval, { question: "Posso dar desconto?", context: "Cliente antigo." }, ctx)).toMatchObject({ ok: true });
@@ -319,7 +321,7 @@ describe("o teto de pedidos de aprovação das MCP (decisão B de 29/11)", () =>
   it.each([
     ["en-US", "en"],
     ["es", "es"],
-  ] as const)("a frase do teto sai no idioma do agente (%s)", async (language, spoken) => {
+  ] as const)("the cap prompt uses the agent’s language (%s)", async (language, spoken) => {
     const { ctx, get } = await setup(`mcp teto idioma ${language}`, humanDecides("denied"), undefined, language);
     for (let i = 0; i < MAX_MCP_APPROVALS_PER_CALL; i += 1) await runTool(get("erp__abrir_chamado"), { pedido: String(i) }, ctx);
     const extra = await runTool(get("erp__abrir_chamado"), { pedido: "4" }, ctx);

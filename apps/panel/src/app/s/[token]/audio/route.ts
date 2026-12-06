@@ -4,14 +4,14 @@ import { consumeShareUse, findLiveShare, recordOrgEvent, recordingPath, withOrg 
 import { serverDeps } from "../../../../server/context";
 
 /**
- * O download da gravação pelo link de quem ligou, sem sessão. Cada download gasta um uso.
+ * The caller can download the recording from their link without signing in. Each download consumes one use.
  *
- * Inválido, vencido, revogado, esgotado, chamada apagada e áudio que saiu pelo prazo respondem
- * **igual**: voltam para a página do link, que diz que ele não vale mais. Descobrir qual dos casos
- * foi já é informação sobre o acervo.
+ * Invalid, expired, revoked, or exhausted links, deleted calls, and audio removed by retention all redirect
+ * to the same invalid-link page. Revealing which condition applied would expose information about the
+ * recordings.
  *
- * O arquivo é aberto antes de gastar o uso (download que falharia não gasta) e sai em fluxo do
- * disco, com o tamanho no cabeçalho: uma chamada longa não vai inteira para a memória do painel.
+ * Open the file before consuming a use so a failed download does not count. Stream from disk and send the
+ * size in the header to keep long recordings out of panel memory.
  */
 const NO_TRACE = { "cache-control": "private, no-store", "referrer-policy": "no-referrer", "x-robots-tag": "noindex" };
 
@@ -36,7 +36,7 @@ export async function GET(_request: Request, context: { params: Promise<{ token:
       await file.close();
       return back();
     }
-    // O fluxo fecha o arquivo ao terminar, ou quando quem baixa desiste no meio.
+    // The stream closes the file when it finishes or when the caller cancels the download.
     return new Response(Readable.toWeb(file.createReadStream()) as ReadableStream<Uint8Array>, {
       headers: {
         ...NO_TRACE,
@@ -51,7 +51,7 @@ export async function GET(_request: Request, context: { params: Promise<{ token:
   }
 }
 
-/** Sem isto o Next responde HEAD chamando o GET, e uma sondagem gastaria um download. */
+/** Handle HEAD explicitly. Next would otherwise invoke GET and consume a download for a probe. */
 export function HEAD(): Response {
   return new Response(null, { status: 405, headers: { ...NO_TRACE, allow: "GET" } });
 }

@@ -1,5 +1,5 @@
-// A ligação pelo WhatsApp na exclusão de organização (R8, fatia 9b2), do lado do processo de voz:
-// banco real e o WaCalls falso. A organização viva é comparada pelo retrato da linha (`to_jsonb`).
+// Voice handling for WhatsApp calls during organization deletion (R8, slice 9b2), with a real database and a
+// fake WaCalls. Compare the active organization using its line snapshot (`to_jsonb`).
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { withSystem } from "@deskvoice/core";
@@ -12,12 +12,12 @@ import { wacallsSessionName, type WacallsOptions } from "./wacalls-client";
 import { unpairDeletingOrganizations } from "./whatsapp-calls-deletion";
 
 const { app, owner } = openTestDbs();
-/** Pelo papel de sistema: o teste atravessa organizações para preparar e conferir. */
+/** Use the system role to prepare and inspect data across organizations. */
 const sql = <T extends Record<string, unknown>>(text: string, params: unknown[] = []): Promise<T[]> => withSystem(app, (q) => q.many<T>(text, params));
 const wacalls = await startFakeWacalls();
 const now = new Date("2026-11-19T12:00:00Z");
 
-// Uma porta onde ninguém escuta: o WaCalls fora do ar.
+// Use a port with no listener to represent WaCalls down.
 const closedPort = await new Promise<number>((resolve) => {
   const server = createServer();
   server.listen(0, "127.0.0.1", () => {
@@ -28,7 +28,7 @@ const closedPort = await new Promise<number>((resolve) => {
 const unreachable: WacallsOptions = { ...wacalls.options, baseUrl: `http://127.0.0.1:${closedPort}` };
 
 const created: string[] = [];
-// As linhas que outro arquivo deixou com `service_wanted`: desligadas aqui, e de volta no fim.
+// Disable lines another file left in `service_wanted` and restore them at the end.
 let wantedElsewhere: string[] = [];
 
 beforeEach(async () => {
@@ -41,7 +41,7 @@ beforeEach(async () => {
   );
 });
 afterEach(async () => {
-  // Nenhuma lápide fica para trás: o processo de outro arquivo a desfaria.
+  // Leave no tombstone for a different test process to act on.
   await sql("delete from organizations where id = any($1::uuid[])", [created.splice(0)]);
   await sql("update whatsapp_call_sessions set service_wanted = true where organization_id = any($1::uuid[])", [wantedElsewhere]);
 });
@@ -54,9 +54,9 @@ afterAll(async () => {
 const run = (options: WacallsOptions = wacalls.options): Promise<void> => unpairDeletingOrganizations({ db: app, options, log: silentLogger, now: () => now });
 
 /**
- * Uma organização com a linha da ligação pelo WhatsApp e, no falso, a sessão dela: `paired`, em
- * pareamento (`pairing`) ou nenhuma (`none`, desconectada antes por fora). `tombstone`: suspensa e
- * com lápide, como a deixa `requestOrganizationDeletion`.
+ * An organization with a WhatsApp calling line and a fake service session that is `paired`, pairing
+ * (`pairing`), or absent after external disconnect (`none`). For `tombstone`, suspend and leave a tombstone
+ * as `requestOrganizationDeletion` does.
  */
 async function organization(label: string, options: { tombstone: boolean; session: "paired" | "pairing" | "none"; wanted?: boolean }) {
   const id = await createOrganization(app, label);
@@ -93,7 +93,7 @@ const rowOf = async (organizationId: string) =>
   )[0];
 const snapshotOf = async (organizationId: string): Promise<string | undefined> =>
   (await sql<{ row: string }>("select to_jsonb(s)::text as row from whatsapp_call_sessions s where organization_id = $1", [organizationId]))[0]?.row;
-/** Os pedidos ao falso sobre a sessão, em ordem: `POST logout`, `DELETE`. */
+/** Requests to the fake session in order: `POST logout`, `DELETE`. */
 const sessionCalls = (sessionId: string): string[] =>
   wacalls.requests.filter((request) => request.path.startsWith(`/api/sessions/${sessionId}`)).map((request) => `${request.method} ${request.path.split("/")[4] ?? "session"}`);
 const cleared = { wacalls_session_id: null, status: "disconnected", phone_e164: null, connected_at: null, failure: null };
@@ -104,7 +104,7 @@ describe("unpairDeletingOrganizations", { timeout: 30_000 }, () => {
     await run();
     expect(sessionCalls(a.sessionId)).toEqual(["POST logout", "DELETE session"]);
     expect(wacalls.sessions.has(a.sessionId)).toBe(false);
-    // `service_wanted` fica: a cascata o leva junto.
+    // Keep `service_wanted` until cascading deletion removes it.
     expect(await rowOf(a.id)).toEqual({ ...cleared, service_wanted: true });
   });
 
@@ -202,7 +202,7 @@ describe("unpairDeletingOrganizations", { timeout: 30_000 }, () => {
     const a = await organization("9b2 D9b A", { tombstone: true, session: "paired" });
     const b = await organization("9b2 D9b B", { tombstone: true, session: "paired" });
     const before = await snapshotOf(a.id);
-    // O logout da A recebe 500 do WaCalls; o da B passa.
+    // A's logout gets 500 from WaCalls, while B's succeeds.
     const failing: typeof fetch = (input, init) =>
       String(input).endsWith(`/api/sessions/${a.sessionId}/logout`) ? Promise.resolve(new Response("boom", { status: 500 })) : fetch(input, init);
     await run({ ...wacalls.options, fetch: failing });

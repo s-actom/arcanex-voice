@@ -1,3 +1,3 @@
-// A leitura do host de uma linha mora em `packages/core` (R8, fatia 10): o painel usa a mesma
-// comparação para avisar, antes de salvar, que uma faixa cruza a de outra organização.
+// The trunk host parser lives in `packages/core` (R8 slice 10). The dashboard uses the same overlap
+// comparison to warn before saving a range overlapping another organization.
 export { hostsOverlap, isBlockTooWide, parseTrunkHost, type TrunkHost } from "@deskvoice/core";

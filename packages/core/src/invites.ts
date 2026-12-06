@@ -7,9 +7,9 @@ export const TEAM_ROLES = ["owner", "admin", "operator"] as const;
 export type TeamRole = (typeof TEAM_ROLES)[number];
 
 /**
- * Quem gere quem na equipe: a única fonte dessa regra. Dono gere todos; administrador gere
- * administrador e operador; operador não gere ninguém. "Gerir" vale para convidar, alterar,
- * desativar e remover, e também para manter vivo um convite já criado.
+ * Single rule for who can manage whom on the team. Owners manage everyone. Admins manage admins and
+ * operators. Operators manage nobody. Managing includes inviting, editing, deactivating, and
+ * removing, and determines whether an existing invitation remains valid.
  */
 export function canManageRole(actor: TeamRole, target: TeamRole): boolean {
   return actor === "owner" || (actor === "admin" && target !== "owner");
@@ -22,56 +22,53 @@ export interface InviteSummary {
   name: string;
   role: TeamRole;
   /**
-   * Se o e-mail do convite já tem conta, e a página pede a senha dela em vez de uma nova. Só existe
-   * quando o token vale: quem não tem um convite válido não aprende nada sobre quem tem conta. A
-   * conta sem nenhum vínculo (a órfã que a remoção de um membro não conseguiu apagar) conta como
-   * sem conta.
+   * Whether the invited email already has an account and the page asks for its existing password.
+   * Only reveal this for a valid invitation. An orphaned account with no links, left behind by a
+   * removal that could not clean it up, counts as no account.
    */
   existingAccount: boolean;
 }
 
 /**
- * Como aceitar: com a conta nova (a senha nova, já em resumo) ou com a conta que o e-mail já tem
- * (a senha dela, conferida aqui por `verify`, sem que o resumo saia deste pacote).
+ * Accept with a new account and its hashed password, or with the existing account for that email.
+ * `verify` checks the existing password without exposing its hash outside this package.
  */
 export type AcceptInviteInput =
   | { account: "new"; name: string; passwordHash: string }
   | { account: "existing"; name: string; password: string; verify: (password: string, stored: string) => Promise<boolean> };
 
 /**
- * `invalid`: o token não vale. `existing_account`: o e-mail ganhou conta e a pessoa precisa entrar
- * com a senha dela. `no_account`: a conta deixou de existir (ou ficou sem vínculo) e a pessoa
- * define uma senha nova. `invalid_credentials`: a senha da conta não confere. `already_member`: a
- * conta já tem vínculo nesta organização, ativo ou desativado. Em todas, o convite não é gasto.
+ * `invalid`: invalid token. `existing_account`: the email gained an account and the person must use
+ * its password. `no_account`: the account is gone or has no links and the person must set a new
+ * password. `invalid_credentials`: the password does not match. `already_member`: the account has
+ * an active or inactive link to this organization. None of these consumes the invitation.
  */
 export type AcceptInviteResult =
   | { ok: true; userId: string; organizationId: string; accountId: string }
   | { ok: false; reason: "invalid" | "existing_account" | "no_account" | "invalid_credentials" | "already_member" };
 
-// Quem aceita um convite ainda não tem sessão: a organização só se descobre pelo token. Por isso
-// estas duas funções atravessam organizações (papel de sistema) e moram aqui, com teste, em vez
-// de espalhadas no painel. A busca é sempre pelo resumo do token; o token em claro só existe no link.
+// Someone accepting an invite has no session. The token determines the organization, so these two
+// functions span organizations under the system role and stay here with tests. Look up only the
+// token hash. The cleartext token exists only in the link.
 //
-// Um convite só vale enquanto quem o criou está ativo na equipe, num vínculo da equipe (`kind = 'member'`). Sem isso, a pessoa cria um
-// convite para si mesma, é desativada e volta pelo link. O painel já revoga os convites ao
-// desativar ou remover alguém; a condição aqui é a defesa que vale mesmo se um caminho novo
-// esquecer de revogar. Criador removido deixa `created_by` nulo, e nulo também não vale.
+// An invite is valid while its creator is active under `kind = 'member'`. Otherwise someone could
+// invite themselves and use the link after deactivation. The panel revokes invites on deactivation
+// or removal, and this condition still applies if a future path omits revocation. Removing a
+// creator sets `created_by` to null, which also invalidates the invite.
 //
-// E só vale enquanto o papel ATUAL do criador ainda gere o papel do convite: um dono que convidou
-// outro dono e foi rebaixado não deixa para trás um convite que hoje não poderia emitir.
-// A expressão abaixo é `canManageRole` escrita em SQL; o teste dos nove pares de papel compara as
-// duas, para que nunca divirjam.
+// An invitation remains valid only while the creator's current role can manage the invited role. A
+// demoted owner who invited another owner cannot leave a valid link they could no longer issue. The
+// expression below implements `canManageRole` in SQL. A test compares all nine role pairs to keep
+// them in sync.
 //
-// A exceção é o convite do primeiro dono, gerado pela administração da instalação (seção 3.3 do
-// desenho do R8), que não tem vínculo na organização e por isso não tem criador NELA. Ele guarda a
-// conta que o gerou (`created_by_account`) e vale só enquanto:
-// - a organização não tem nenhum vínculo `member` (o primeiro aceite o encerra, e o de qualquer
-//   outro convite da administração também);
-// - essa conta ainda administra a instalação, pela mesma regra de `isInstallationAdmin`. Conta que
-//   saiu da lista, ou que foi apagada (a coluna fica nula), não deixa link vivo para trás.
-// Ele é marcado por coluna própria, e não pelo `created_by` nulo, que continua querendo dizer "o
-// criador saiu da equipe". Os dois ramos são exclusivos: o da equipe exige que não haja a marca, e o
-// banco recusa a marca junto com um criador da equipe.
+// An exception covers the first owner invitation issued by installation administration (R8 design,
+// section 3.3). The issuer has no link to this organization, so store its account
+// (`created_by_account`). The invite is valid while the organization has no `member` link and the
+// account still administers the installation under `isInstallationAdmin`. The first accepted
+// installation invite closes this path. Removing the account from the list or deleting it (the
+// column becomes null) invalidates the link. A dedicated column marks this path. Null `created_by`
+// still means the creator left the team. The two paths are exclusive: team invitations lack the
+// mark and the database refuses the mark alongside a team creator.
 const CREATOR_STILL_MANAGES = `((not i.installation_invite and exists (select from users c
    where c.organization_id = i.organization_id and c.id = i.created_by and c.kind = 'member' and c.disabled_at is null
      and (c.role = 'owner' or (c.role = 'admin' and i.role <> 'owner'))))
@@ -80,9 +77,8 @@ const CREATOR_STILL_MANAGES = `((not i.installation_invite and exists (select fr
        and not exists (select from users m where m.organization_id = i.organization_id and m.kind = 'member')))`;
 
 /**
- * O convite que este token abre, ou `null`. Inexistente, vencido, já aceito, revogado e de
- * criador que saiu da equipe dão a mesma resposta: quem tenta adivinhar um token não aprende
- * nada sobre o que existe.
+ * Invitation opened by this token, or `null`. A missing, expired, accepted, or revoked invitation,
+ * or one whose creator left the team, returns the same result so token guesses reveal nothing.
  */
 export function findInviteByToken(db: Db, token: string, now: Date): Promise<InviteSummary | null> {
   return withSystem(db, (q) =>
@@ -96,12 +92,18 @@ export function findInviteByToken(db: Db, token: string, now: Date): Promise<Inv
   );
 }
 
-/** A conta tem pelo menos um vínculo, de qualquer `kind`. Sem nenhum, ela é a órfã e conta como sem conta. */
+/**
+ * Whether the account has any link of any `kind`. A linkless account is orphaned and counts as
+ * absent.
+ */
 const HAS_LINK = (account: string): string => `exists (select from users u where u.account_id = ${account})`;
 
 const PENDING = `token_hash = $1 and accepted_at is null and revoked_at is null and expires_at > $2 and ${CREATOR_STILL_MANAGES}`;
 
-/** Desfaz a transação do aceite (e a marca de aceito) e diz por quê: o convite continua valendo. */
+/**
+ * Rolls back acceptance and removes the accepted marker, leaving the invite valid. Reports the
+ * reason.
+ */
 class Refused extends Error {
   constructor(readonly reason: Exclude<AcceptInviteResult, { ok: true }>["reason"]) {
     super(reason);
@@ -109,22 +111,18 @@ class Refused extends Error {
 }
 
 /**
- * Aceita o convite e gasta o token, tudo numa transação. De dois aceites simultâneos do mesmo token
- * só um vence: marcar o convite como aceito é uma atualização condicional, e a segunda já não
- * encontra convite pendente.
- *
- * - **Conta nova** (o e-mail não tem conta, ou só tem a órfã): cria a conta e o vínculo `member`.
- *   A órfã é apagada antes, pela regra de `deleteAccountIfOrphan`, e a marca de quem administra a
- *   instalação, se ela tinha, vai junto para a auditoria (`orphan_on_invite`). Nada da órfã passa
- *   para a conta nova. Se o e-mail ganhou uma conta com vínculo desde que a página abriu, nada é
- *   gravado e a resposta é `existing_account`.
- * - **Conta que já existe:** confere a senha dela FORA da transação (é lenta de propósito) e,
- *   dentro, confere de novo que é a mesma conta, com a mesma senha e ainda com vínculo. Cria só o
- *   vínculo `member`, sem tocar a senha. A conta que já tem vínculo nesta organização dá
- *   `already_member`. O limite de tentativas é de quem chama: o mesmo do login.
- *
- * Nos dois casos `last_organization_id` passa a ser a organização do convite: a sessão que nasce
- * do aceite está nela, e o próximo login volta para ela.
+ * Accepts the invitation and consumes its token in one transaction. If two accept the same token
+ * concurrently, conditional acceptance lets only one find a pending invite.
+ * - **New account**: if there is no account or an orphan only, create an account and a `member`
+ *   link. `deleteAccountIfOrphan` clears an orphan before creation, and audits any removal of its
+ *   installation administrator flag as `orphan_on_invite`. Nothing carries over. If the email
+ *   gained a linked account since the page loaded, write nothing and return `existing_account`.
+ * - **Existing account**: verify its deliberately slow password outside the transaction. Inside,
+ *   check that it is the same account with the same password and at least one link. Add only the
+ *   `member` link and keep the password. An existing link in this organization returns
+ *   `already_member`. The caller enforces the same attempt limit as login. In either case
+ *   `last_organization_id` becomes the invited organization so the new session and next login start
+ *   there.
  */
 export async function acceptInvite(db: Db, token: string, input: AcceptInviteInput, now: Date): Promise<AcceptInviteResult> {
   let verified: { accountId: string; passwordHash: string } | null = null;
@@ -151,8 +149,8 @@ export async function acceptInvite(db: Db, token: string, input: AcceptInviteInp
       );
       if (!invite) return { ok: false, reason: "invalid" };
 
-      // A conta do e-mail, travada até o fim: um vínculo novo para ela (que pede `key share` nesta
-      // linha) espera esta transação, e a conferência abaixo não fica velha antes do fim.
+      // Locks the email's account through the transaction. A new link requires `key share` on this
+      // row and waits, so the check below stays current through commit.
       const account = await q.one<{ id: string; passwordHash: string; linked: boolean }>(
         `select a.id, a.password_hash as "passwordHash", ${HAS_LINK("a.id")} as linked from accounts a where a.email = $1 for update`,
         [invite.email],
@@ -162,7 +160,8 @@ export async function acceptInvite(db: Db, token: string, input: AcceptInviteInp
       let userId: string;
       if (verified) {
         if (!account?.linked) throw new Refused("no_account");
-        // Outra conta com o mesmo e-mail, ou a senha trocada desde a conferência: a senha conferida já não vale.
+        // If this is another account with the same email, or the password changed after
+        // verification, the earlier password check no longer applies.
         if (account.id !== verified.accountId || account.passwordHash !== verified.passwordHash) throw new Refused("invalid_credentials");
         if (await q.one("select 1 from users where organization_id = $1 and account_id = $2", [invite.organizationId, account.id])) throw new Refused("already_member");
         accountId = account.id;
@@ -172,7 +171,7 @@ export async function acceptInvite(db: Db, token: string, input: AcceptInviteInp
         if (account?.linked) throw new Refused("existing_account");
         if (account) await deleteOrphanAccount(q, account.id, now, { organizationId: invite.organizationId, source: "orphan_on_invite" });
         const member = await createMember(q, { organizationId: invite.organizationId, email: invite.email, name: input.name, passwordHash: input.passwordHash, role: invite.role });
-        // Outro aceite criou a conta deste e-mail ao mesmo tempo: agora ela existe, com vínculo.
+        // Another concurrent acceptance created a linked account for this email.
         if (!member) throw new Refused("existing_account");
         ({ accountId, userId } = member);
       }

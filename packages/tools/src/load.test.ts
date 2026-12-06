@@ -21,9 +21,9 @@ export default {
 };
 `;
 
-// Estes testes importam a árvore inteira do pacote a frio; em máquina carregada isso passa dos 5 s padrão.
+// These tests import the entire package from cold. A busy host can exceed the default 5 s timeout.
 describe("loadTools", { timeout: 30_000 }, () => {
-  it("descobre as ferramentas da pasta, cada uma com o nome do próprio arquivo", async () => {
+  it("discovers tools from their directory and uses each filename as the tool name", async () => {
     const tools = await loadTools();
     expect([...tools.keys()].sort()).toEqual([
       "agenda_horarios_livres",
@@ -53,15 +53,15 @@ describe("loadTools", { timeout: 30_000 }, () => {
     }
   });
 
-  it("campo opcional ou com padrão não é obrigatório para o modelo", async () => {
+  it("does not require optional fields or fields with defaults from the model", async () => {
     const approval = (await loadTools()).get("request_approval");
     expect(approval?.parameters.required).toEqual(["question", "context"]);
-    // O que vale sem resposta é do operador: o modelo nem enxerga esse campo.
+    // The operator configures the outcome when nobody answers. The model never sees that field.
     expect(Object.keys(approval?.parameters.properties as object)).toEqual(["question", "context", "timeout_seconds"]);
     expect((await loadTools()).get("notify_human")?.parameters.required).toEqual(["message"]);
   });
 
-  it("ferramenta nova é só um arquivo novo na pasta; arquivo de teste é ignorado", async () => {
+  it("discovers a new tool file and skips test files", async () => {
     dir = await mkdtemp(join(tmpdir(), "deskvoice-tools-"));
     await writeFile(join(dir, "fixture.ts"), fixtureTool("fixture"));
     await writeFile(join(dir, "fixture.test.ts"), "throw new Error('arquivo de teste não pode ser importado');");
@@ -71,7 +71,7 @@ describe("loadTools", { timeout: 30_000 }, () => {
     expect(await tools.get("fixture")?.run({}, {} as never)).toEqual({ ok: true, message: "fixture" });
   });
 
-  it("recusa arquivo sem ferramenta no export default e nome repetido", async () => {
+  it("rejects files without a default tool export and rejects duplicate names", async () => {
     dir = await mkdtemp(join(tmpdir(), "deskvoice-tools-"));
     await writeFile(join(dir, "broken.ts"), "export default { name: 'broken' };");
     await expect(loadTools(dir)).rejects.toThrow(/broken\.ts: the default export is not a Tool/);

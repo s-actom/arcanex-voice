@@ -36,24 +36,21 @@ export interface ExpectedCall {
   /** Canal do Asterisk que carrega a chamada. */
   channelId: string;
   organizationId: string;
-  /** Nulo quando a chamada não tem agente e vai para o recado (`voicemail`). */
+  /** Null when no agent can take the call and it goes to `voicemail`. */
   agentId: string | null;
-  /** Tronco por onde a chamada chegou ou saiu; a transferência sai por ele. */
+  /** Trunk for this incoming or outgoing call. Transfers use the same trunk. */
   trunkId: string;
-  /**
-   * A chamada não tem quem atenda: quem conecta o áudio atende a caixa postal em vez de abrir uma
-   * conversa com o motor de voz.
-   */
+  /** If no agent can answer, the audio handler starts voicemail instead of a voice conversation. */
   voicemail?: VoicemailJob;
   /**
-   * A organização está suspensa: quem conecta o áudio toca a fala de indisponível e desliga, sem
-   * abrir o motor de voz (`unavailable.ts`). A chamada já está `refused`.
+   * The organization is suspended. The audio handler plays the unavailable prompt and hangs up
+   * without opening the engine (`unavailable.ts`). The call is already `refused`.
    */
   unavailable?: UnavailableJob;
   /**
-   * O número atende pelo menu por teclas (`mode = 'ivr'`): quem conecta o áudio abre a URA
-   * (`ivr-session.ts`) com o menu já lido, em vez da conversa. A chamada nasce sem agente; a opção
-   * `agent` grava o dela.
+   * This number uses a keypad menu (`mode = 'ivr'`). The audio handler opens the loaded menu in IVR
+   * (`ivr-session.ts`) instead of a conversation. The call starts without an agent. The `agent`
+   * option sets one.
    */
   ivr?: IvrJob;
 }
@@ -63,27 +60,36 @@ interface TrackedCall extends ExpectedCall {
   transferTo?: string;
   transferReported?: boolean;
   transferAnswered?: boolean;
-  /** A ligação terminou no `ANSWER` do `Dial` (`transferDialed`): o `ChannelDestroyed` depois não grava nem entrega nada. */
+  /**
+   * This call was finalized on `Dial` `ANSWER` (`transferDialed`). A later `ChannelDestroyed`
+   * performs no further recording or callback.
+   */
   endedAtAnswer?: boolean;
-  /** A conversa espera o fim da transferência (`transfer` com `returnIfUnanswered`). */
+  /** The conversation is waiting for the end of `transfer` with `returnIfUnanswered`. */
   transferWaiter?: { resolve(outcome: TransferOutcome): void; signal?: AbortSignal };
-  /** O `AUDIOSOCKET_UUID` posto na volta: o AudioSocket que conectar com ele é a mesma ligação. */
+  /** The return `AUDIOSOCKET_UUID`. A socket connecting with it belongs to this call. */
   returnId?: string;
-  /** O `DIALSTATUS` da transferência que voltou. */
+  /** The returned transfer's `DIALSTATUS`. */
   returnStatus?: string;
-  /** Para onde foi a transferência que voltou (`transferTo` é apagado na volta): o aviso de `returnFailed` diz. */
+  /**
+   * Original transfer destination, retained for the `returnFailed` notification because
+   * `transferTo` is cleared on return.
+   */
   returnTo?: string;
-  /** Resolve quando o `transfer_completed` da volta está gravado: o `transfer_returned`, e a conversa, só vêm depois. */
+  /**
+   * Resolves once the return's `transfer_completed` is stored. `transfer_returned` and resume must
+   * follow.
+   */
   returnRecorded?: Promise<void>;
-  /** Desiste da volta se o AudioSocket não reconectar no prazo. */
+  /** Abandons the return if AudioSocket misses its reconnect deadline. */
   cancelReturnDeadline?: () => void;
-  /** Põe o áudio do AudioSocket que reconectou na volta no lugar do antigo, no mesmo transporte. */
+  /** Replaces the old AudioSocket with the returned connection inside the same transport. */
   swap?: (connection: AudioSocketConnection) => void;
 }
 
 /**
- * Quanto a volta espera o AudioSocket reconectar depois do `continue`. Na M5 (DESA-345, Asterisk
- * 20.20.1 do `deploy`) ele reconectou em 2 a 14 ms; o prazo só existe para ninguém ficar pendurado.
+ * Deadline for AudioSocket to reconnect after `continue`. In M5 (DESA-345, Asterisk 20.20.1 from
+ * `deploy`), this took 2 to 14 ms. Use a deadline so never-connected calls cannot hang.
  */
 const RETURN_CONNECT_MS = 5000;
 
@@ -92,13 +98,13 @@ export interface AsteriskCallsDeps {
   db: Db;
   clock: Clock;
   log: Logger;
-  /** Injetável: teste não espera tempo real. */
+  /** Injectable so tests need not wait for wall-clock time. */
   schedule?: Schedule;
-  /** O `AUDIOSOCKET_UUID` da volta. Injetável para o teste saber qual conexão esperar. */
+  /** The return's `AUDIOSOCKET_UUID`, injected so the test knows which connection to expect. */
   newAudioId?: () => string;
 }
 
-/** As chamadas que o Asterisk tem em curso, do ponto de vista deste processo. */
+/** Asterisk calls active from the perspective of this process. */
 export class AsteriskCalls {
   private readonly byCall = new Map<string, TrackedCall>();
   private readonly byChannel = new Map<string, TrackedCall>();
@@ -113,8 +119,8 @@ export class AsteriskCalls {
   }
 
   /**
-   * O AudioSocket que conectou é o da volta de uma transferência que ninguém atendeu: o áudio passa
-   * para o transporte que a conversa já tem, e a espera dela resolve com `returned`. `false`: não é.
+   * If this AudioSocket is returning from an unanswered transfer, attach it to the conversation's
+   * transport and resolve with `returned`. Return `false` for any other socket.
    */
   resume(connection: AudioSocketConnection): boolean {
     const call = this.byCall.get(connection.id);
@@ -124,22 +130,21 @@ export class AsteriskCalls {
     call.cancelReturnDeadline?.();
     call.swap(connection);
     const status = call.returnStatus ?? "UNKNOWN";
-    // A ligação só voltou quando o áudio reconectou: o `transfer_returned` sai aqui, e não no `continue`
-    // (Vapi · fatia 5a, ajuste 2). A linha do tempo diz que voltou antes de a conversa do trecho de
-    // volta gravar qualquer coisa.
+    // A return completes on the audio reconnection rather than at `continue` (Vapi · slice 5a,
+    // adjustment 2). Record `transfer_returned` before the return segment writes any event.
     void (call.returnRecorded ?? Promise.resolve())
       .then(() => this.recordReturned(call, status))
       .then(() => this.settle(call, { returned: true, status }));
     return true;
   }
 
-  /** O AudioSocket conectou. Devolve o transporte da chamada, ou `null` se ninguém a esperava. */
+  /** Returns the call transport for this AudioSocket connection, or `null` if no call expected it. */
   attach(connection: AudioSocketConnection): { call: ExpectedCall; transport: KeypadTransport & { drained(): Promise<void> } } | null {
     const call = this.byCall.get(connection.id);
     if (!call || call.attached) return null;
     call.attached = true;
-    // O AudioSocket da volta é outro, e os handlers da conversa passam para ele (`swap`). O que tocou
-    // antes da transferência continua somado em `playedMs`.
+    // On return, `swap` moves conversation handlers to the new AudioSocket. Audio played before the
+    // transfer remains included in `playedMs`.
     let current = connection;
     let playedBefore = 0;
     let audioHandler: ((pcm: Buffer) => void) | undefined;
@@ -157,13 +162,14 @@ export class AsteriskCalls {
       for (const handler of hangupHandlers) watchClose(next, handler);
     };
     const transport: KeypadTransport & { drained(): Promise<void> } = {
-      // `true` mesmo com a chave do agente desligada: quem decide pedir a volta é a conversa.
+      // `true` even if the agent disables return. The conversation decides whether to request it.
       canReturnFromTransfer: true,
       onAudio: (handler) => {
         audioHandler = handler;
         current.onAudio(handler);
       },
-      // A tecla chega em banda, pelo mesmo AudioSocket do áudio (a ARI não a entrega a canal fora da Stasis).
+      // Keypresses arrive in-band over AudioSocket. ARI does not deliver them to channels outside
+      // Stasis.
       onDtmf: (handler) => {
         dtmfHandler = handler;
         current.onDtmf(handler);
@@ -176,7 +182,8 @@ export class AsteriskCalls {
         hangupHandlers.push(handler);
         watchClose(current, handler);
       },
-      // Fechar o AudioSocket devolve o canal à Stasis (`after-audio`), que desliga ou transfere.
+      // Closing AudioSocket sends the channel back to Stasis (`after-audio`), where it hangs up or
+      // transfers.
       async hangup() {
         await current.drained();
         current.close();
@@ -190,7 +197,8 @@ export class AsteriskCalls {
         current.close();
         return outcome;
       },
-      // Tom em banda, pelo próprio AudioSocket: a ARI recusa DTMF a canal fora da Stasis (ver `dtmfTones`).
+      // Send in-band tones over AudioSocket because ARI refuses DTMF on channels outside Stasis
+      // (see `dtmfTones`).
       sendDtmf: (digits) => current.sendTone(dtmfTones(digits)),
       async close() {
         current.close();
@@ -199,7 +207,7 @@ export class AsteriskCalls {
     return { call, transport };
   }
 
-  /** O canal voltou do AudioSocket: transfere, se foi pedido, ou desliga. */
+  /** When the channel returns from AudioSocket, transfer it if requested, otherwise hang up. */
   async afterAudio(channelId: string): Promise<void> {
     const call = this.byChannel.get(channelId);
     if (!call?.transferTo) {
@@ -220,7 +228,10 @@ export class AsteriskCalls {
     }
   }
 
-  /** A discagem da transferência terminou; `dialStatus` é o `DIALSTATUS` do Asterisk (`ANSWER`, `BUSY`, `NOANSWER`...). */
+  /**
+   * The transfer finished dialing. `dialStatus` carries Asterisk `DIALSTATUS` (`ANSWER`, `BUSY`,
+   * `NOANSWER`, and others).
+   */
   async transferEnded(channelId: string, dialStatus: string): Promise<void> {
     const call = this.byChannel.get(channelId);
     const status = dialStatus || "UNKNOWN";
@@ -232,10 +243,10 @@ export class AsteriskCalls {
   }
 
   /**
-   * Ninguém atendeu e a conversa pediu a volta (Vapi · fatia 5a): o canal ganha um `AUDIOSOCKET_UUID`
-   * novo e volta para `deskvoice-audio`, que atende de novo (o `Answer()` num canal já atendido não
-   * faz nada, medido na M5) e reabre o AudioSocket. O dialplan é o mesmo de antes. `false`: não volta,
-   * e o canal segue o caminho de sempre.
+   * When nobody answered and the conversation requested return (Vapi · slice 5a), assign a new
+   * `AUDIOSOCKET_UUID` and return to `deskvoice-audio`, which answers and reopens AudioSocket. M5
+   * confirmed that `Answer()` does nothing to a channel already answered. The dialplan is
+   * unchanged. With `false`, the channel follows the normal no-return path.
    */
   private async returnToAgent(call: TrackedCall, status: string): Promise<boolean> {
     const waiter = call.transferWaiter;
@@ -259,9 +270,11 @@ export class AsteriskCalls {
     }
     await this.reportTransfer(call, status, { returned: true });
     recorded();
-    // Daqui em diante o canal é da conversa de novo: o próximo `after-audio` desliga, e não transfere.
+    // The conversation owns the channel again. On the next `after-audio`, hang up rather than
+    // transferring again.
     call.transferTo = undefined;
-    // `resume` pode ter chegado durante a gravação acima; aí não há mais prazo a contar.
+    // `resume` can arrive while the result is being written above. In that case the reconnect timer
+    // no longer applies.
     if (call.returnId === audioId) {
       call.cancelReturnDeadline = (this.deps.schedule ?? realSchedule)(() => {
         if (call.returnId !== audioId) return;
@@ -274,10 +287,10 @@ export class AsteriskCalls {
   }
 
   /**
-   * A volta foi pedida ao Asterisk, mas o áudio não reconectou (o prazo venceu, ou quem ligou desligou
-   * antes): a ligação não voltou para o agente, e ninguém atendeu. O aviso "retorne a ligação" que
-   * `reportTransfer` deixou para o trecho de volta sai aqui, uma vez, e a conversa recebe o
-   * `DIALSTATUS` da discagem, para fechar a ligação como não atendida (Vapi · fatia 5a, ajuste 2).
+   * Asterisk accepted a request to return but audio never reconnected because of timeout or caller
+   * hang-up. The agent did not resume and nobody answered. Send the callback notice deferred by
+   * `reportTransfer` once and pass the dial `DIALSTATUS` to the conversation so it ends as
+   * unanswered (Vapi · slice 5a, adjustment 2).
    */
   private async returnFailed(call: TrackedCall, status: string): Promise<void> {
     await call.returnRecorded;
@@ -289,7 +302,7 @@ export class AsteriskCalls {
     this.settle(call, { returned: false, status });
   }
 
-  /** O áudio reconectou na volta: a ligação voltou para o agente. */
+  /** Audio reconnected and the call returned to the agent. */
   private async recordReturned(call: TrackedCall, status: string): Promise<void> {
     try {
       await withOrg(this.deps.db, call.organizationId, (q) => recordEvent(q, call.callId, "transfer_returned", { status }, this.deps.clock.now()));
@@ -299,15 +312,13 @@ export class AsteriskCalls {
   }
 
   /**
-   * A discagem da transferência mudou de estado (evento `Dial` da ARI, com o canal de quem ligou em `caller`).
-   *
-   * Com a conversa esperando a volta (`transferWaiter`), o `ANSWER` encerra a ligação aqui, no
-   * atendimento (Vapi · fatia 5a, ajuste 1): grava `transfer_completed` e entrega o fim à conversa, que
-   * fecha a ligação como `transferred`. Esperar o `ChannelDestroyed` deixaria a ligação `in_progress`
-   * durante toda a conversa com a pessoa da equipe, ocupando vaga no limite de ligações simultâneas e
-   * caindo em `reconcile` num reinício. Diferença aceita: sem a volta, o `ended_at` é o pedido da
-   * transferência; com ela, é o atendimento (inclui o tempo tocando, com o motor fechado e sem custo).
-   * Sem a volta, segue como antes: o `transfer_completed` sai no `ChannelDestroyed`.
+   * The transfer changed dial status (ARI `Dial` with the original caller channel in `caller`).
+   * With `transferWaiter` active, `ANSWER` writes `transfer_completed` and finalizes as
+   * `transferred` at answer (Vapi · slice 5a, adjustment 1). Waiting for `ChannelDestroyed` would
+   * leave it `in_progress` throughout the human conversation, hold a concurrency slot, and include
+   * it in `reconcile` after restart. With return, `ended_at` is answer time, including ringing with
+   * the engine closed and no cost. Without return, it is transfer-request time and
+   * `transfer_completed` is emitted at `ChannelDestroyed`.
    */
   async transferDialed(channelId: string, dialStatus: string): Promise<void> {
     const call = this.byChannel.get(channelId);
@@ -323,42 +334,45 @@ export class AsteriskCalls {
   async channelDestroyed(channelId: string, cause: string | undefined): Promise<void> {
     const call = this.byChannel.get(channelId);
     if (!call) return;
-    // A volta foi pedida e o áudio ainda não reconectou (`forget` abaixo apaga o sinal).
+    // Return requested and audio not yet reconnected. `forget` below clears this state.
     const pendingReturn = call.returnId !== undefined;
     this.forget(call);
     const { db, clock } = this.deps;
     if (!call.attached) {
-      // O áudio nunca conectou: chamada de saída que ninguém atendeu, ou quem ligou desistiu antes.
+      // Audio never connected, because the outbound call was unanswered or the caller hung up
+      // beforehand.
       await withOrg(db, call.organizationId, async (q) => {
         const ended = await q.exec("update calls set status = 'failed', end_reason = 'no_answer', ended_at = $2 where id = $1 and status = 'ringing'", [call.callId, clock.now()]);
         if (ended === 1) {
           await recordEvent(q, call.callId, "call_ended", { status: "failed", reason: "no_answer", cause: cause ?? null }, clock.now());
-          // Este fim não passa por `finish`: a revisão é enfileirada aqui. Na religação, é ela quem grava
-          // o "não atendida" na ligação original e decide a reserva; nas outras, não há caso a abrir.
+          // This end does not go through `finish`, so enqueue review here. For a callback, review
+          // records the unanswered result on the original call and decides the fallback. Other
+          // calls have no follow-up case.
           const reviewId = await enqueueTask(q, { kind: "review_call", payload: {}, callId: call.callId, runAt: clock.now() });
           await recordEvent(q, call.callId, "task_queued", { taskId: reviewId, kind: "review_call" }, clock.now());
         }
       });
     } else if (call.endedAtAnswer) {
-      // A ligação já terminou no atendimento (`transferDialed`): aqui só se esquece o canal.
+      // The call ended on answer (`transferDialed`). Only forget the channel now.
       return;
     } else if (pendingReturn && call.transferReported && call.returnStatus !== undefined) {
-      // Quem ligou desligou entre a volta e a reconexão do áudio: ninguém atendeu, e a ligação não voltou.
-      // Vem antes do ramo `transferTo`: enquanto `returnToAgent` grava o `transfer_completed` da volta,
-      // o `transferTo` ainda está lá, e aquele ramo fecharia a ligação como `transferred`, sem aviso.
-      // `transferReported` diz que o Asterisk já aceitou a volta; antes disso (o `setVariable` ou o
-      // `continueDialplan` em curso), quem desligou desistiu como se ainda tocasse, e segue abaixo.
+      // Caller hang-up before audio reconnect means nobody answered and the conversation did not
+      // return. Handle this before `transferTo`, because `returnToAgent` may still be writing
+      // `transfer_completed` while that field is set. Its transfer branch would otherwise mark
+      // `transferred` without notifying. `transferReported` means Asterisk accepted return. Before
+      // it, while `setVariable` or `continueDialplan` is pending, treat hang-up as caller
+      // abandonment during ringing.
       await this.returnFailed(call, call.returnStatus);
     } else if (call.transferTo) {
-      // A transferência atendida termina assim, desligue quem desligar. Sem o atendimento, foi quem
-      // ligou que desistiu enquanto tocava: o dialplan não chega a informar o estado da discagem.
+      // An answered transfer ends this way regardless of who hangs up. If it never answered, the
+      // caller abandoned ringing before the dialplan reported a status.
       const status = call.transferAnswered ? "ANSWER" : CALLER_HANGUP;
       await this.reportTransfer(call, status);
       this.settle(call, { returned: false, status });
     }
   }
 
-  /** Entrega à conversa o fim da transferência que ela espera, uma vez só. */
+  /** Resolves the conversation's transfer wait once. */
   private settle(call: TrackedCall, outcome: TransferOutcome): void {
     const waiter = call.transferWaiter;
     if (!waiter) return;
@@ -367,10 +381,10 @@ export class AsteriskCalls {
   }
 
   /**
-   * `transfer_completed`, uma vez por transferência. Com `returned`, a volta foi pedida ao Asterisk: o
-   * `transfer_returned` sai quando o áudio reconecta (`resume`), e o aviso "retorne a ligação" fica para
-   * o fim do trecho de volta, que só o manda se ninguém ficou com o próximo passo (`call-session.ts`),
-   * ou para `returnFailed`, se o áudio não reconectar.
+   * Write `transfer_completed` once per transfer. With `returned`, Asterisk has been asked to
+   * return. `resume` writes `transfer_returned` when audio reconnects. Save the callback notice for
+   * the end of the return segment if nobody handled the next step (`call-session.ts`), or send it
+   * in `returnFailed` if audio never reconnects.
    */
   private async reportTransfer(call: TrackedCall, dialStatus: string, options: { error?: string; returned?: boolean } = {}): Promise<void> {
     if (call.transferReported) return;

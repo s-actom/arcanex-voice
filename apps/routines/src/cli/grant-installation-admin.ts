@@ -7,11 +7,9 @@ import { cliArgs } from "./args";
 const inputSchema = z.object({ email: z.email("Invalid email address") });
 
 /**
- * Dá a uma conta a marca de quem administra a instalação (seção 3.2 do desenho do R8). É a saída
- * de emergência para quando ninguém mais administra.
- *
- * Só roda por linha de comando, na própria VPS: quem tem acesso ao servidor já é dono da
- * instalação, o mesmo raciocínio de `reset-password`. Não existe rota de painel para isto.
+ * Grants installation admin access to an account (section 3.2 of the R8 design). Use it to recover
+ * access when no active admin remains. Like `reset-password` , this command runs on the VPS, where
+ * shell access already gives control of the installation. There is no dashboard route for it.
  */
 export async function grantAdmin(db: Db, input: { email: string }, clock: Clock = systemClock): Promise<GrantInstallationAdminResult> {
   const parsed = inputSchema.safeParse(input);

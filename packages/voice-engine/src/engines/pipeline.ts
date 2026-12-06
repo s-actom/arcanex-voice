@@ -26,145 +26,151 @@ import {
 } from "../types";
 
 /**
- * O motor de voz em pipeline (R5, fatia 3a): transcrição, cérebro e voz em série, cada um uma peça
- * escolhida à parte. Desenho: `docs/specs/2026-11-17-motor-de-voz-em-pipeline.md`, seções 3.3 e 3.4.
+ * Pipeline voice engine (R5, slice 3a). Transcription, brain, and speech synthesis run in series as
+ * independently selected components. See `docs/specs/2026-11-17-motor-de-voz-em-pipeline.md`, 3.3 and 3.4.
  *
- * **As peças chegam injetadas** em `PipelineConnectOptions.pieces`: este arquivo só conhece os
- * contratos (`types.ts`, `brain.ts`), nunca uma peça concreta. A cerca
- * `fences/engines-do-not-import-pieces.test.ts` reprova a importação de `transcribers/`,
- * `synthesizers/` ou `brains/` daqui e de `engines/`.
+ * `PipelineConnectOptions.pieces` injects the components. This file knows only their contracts from
+ * `types.ts` and `brain.ts`. `fences/engines-do-not-import-pieces.test.ts` prevents concrete imports
+ * from `transcribers/`, `synthesizers/`, or `brains/` in `engines/`.
  *
- * **Na pasta `engines/` desde a fatia 5b-1**, com `default`, e marcado `assembled`: `loadEngines()` e o
- * painel o listam, mas ele nunca é o `engine` de um agente. A sessão o abre só pela coluna
- * `agents.pipeline`, e o painel o mostra desligado enquanto a pasta não tiver transcrição real.
+ * Since slice 5b-1, `engines/` discovers this `default` engine marked `assembled`. `loadEngines()`
+ * and the panel list it, but it is never set as an agent's `engine`. The session opens it from
+ * `agents.pipeline`, and the panel disables it while there is no real transcriber in the directory.
  *
- * O laço de um turno (3.3):
- *   1. o áudio de quem ligou vai à transcrição; texto novo é `callerActivity({ words: true })`;
- *   2. o fim do turno é o trecho `final`; na falta dele, `closeCallerTurn` usa o último parcial;
- *   3. a fala final vai ao cérebro (`chat`), com as instruções, o histórico e as ferramentas;
- *   4. cada pedaço de texto vai à voz na hora (`push`), com `flush` no fim de frase;
- *   5. ferramenta: `toolCall` → `sendToolResult` → o cérebro é chamado de novo;
- *   6. `say(text)` vai direto à voz, sem o cérebro;
- *   7. `guide(text)` entra como mensagem `system` no próximo pedido ao cérebro.
+ * Turn cycle (3.3):
+ * 1. Send caller audio to transcription. New text emits `callerActivity({ words: true })`.
+ * 2. A `final` segment ends the turn. Otherwise `closeCallerTurn` uses the latest partial.
+ * 3. Send final speech to the brain (`chat`) with instructions, history, and tools.
+ * 4. Stream text to the synthesizer (`push`) and send `flush` at sentence boundaries.
+ * 5. On `toolCall`, `sendToolResult` delivers the result and the brain is called again.
+ * 6. `say(text)` sends text directly to the synthesizer.
+ * 7. `guide(text)` becomes a `system` message in the next brain request.
  *
- * **A fala aberta e parada (o `inactivity_timeout` de 20 s da ElevenLabs).** A escolha desta fatia é a
- * primeira saída do desenho: a fala abre só quando o cérebro manda o primeiro texto, e fecha
- * (`end`) quando ele termina. Ela nunca fica aberta esperando quem ligou ou uma ferramenta. O prazo
- * padrão do pedido ao cérebro (`BRAIN_TIMEOUT_MS`, 15 s) é menor que os 20 s: um cérebro que para no
- * meio cai pelo prazo dele antes de a voz cair por inatividade. O custo é abrir a fala a cada
- * resposta, depois do primeiro texto, o que pesa em `voiceFirstAudioMs` (**não medido**).
+ * ElevenLabs' `inactivity_timeout` is 20 s. The design starts speech only when the brain sends
+ * its first text and closes it with `end` when the brain finishes. The stream never idles while
+ * waiting on a tool or the caller. `BRAIN_TIMEOUT_MS` defaults to 15 s, so a stuck brain times out
+ * before the voice deadline. Opening speech after the first text on each response adds to
+ * `voiceFirstAudioMs`, but that cost was not measured.
  *
- * **As falas fixas** (a fala de falha da 3.4 e as que quem abre pedir em `fixedSpeech`, as despedidas
- * do teto) são sintetizadas no `connect`, por `prepareFixedSpeech`, com o cache por processo que não
- * atravessa organizações. Tocam por `say(text)` com o mesmo texto, sem gasto novo.
+ * `prepareFixedSpeech` synthesizes fixed phrases at `connect`: the failure phrase from 3.4 and any
+ * `fixedSpeech` supplied by the opener, including cost-limit farewells. A process-local cache stays
+ * scoped to the organization. `say(text)` with exactly the same text plays the existing audio.
  *
- * **A falha (3.4).** Peça que cai nunca deixa a sessão muda: a voz ou a transcrição no meio da
- * ligação tocam a fala de falha já pronta e viram `error` (`PipelinePieceError`, fatal) e `closed`.
- * O cérebro que falha um pedido pede para repetir e vira `error` não fatal; duas vezes seguidas, é
- * fatal. O motivo vai no vocabulário fechado, e o texto do provedor só na mensagem, para o log.
+ * On failure (3.4), never leave the active call silent. A synthesizer or transcriber that closes
+ * mid-call triggers the prepared failure phrase, fatal `error` (`PipelinePieceError`), and `closed`.
+ * On one brain failure, ask the caller to repeat and emit a nonfatal `error`. Two consecutive
+ * failures are fatal. The reason is from a closed vocabulary and provider text stays in the log message.
+ * A transcriber `error` alone is nonfatal under `StreamingTranscriptionEvents`. The conversation
+ * continues. Only `closed` ends the session, using the last error's reason when it was a
+ * `TranscriberOpenError`.
  *
- * **O `error` da transcrição sozinho não é fatal** (o contrato de `StreamingTranscriptionEvents`: ele
- * vem "seguido de `closed` quando é fatal"). Vira `error` não fatal, e a conversa segue. Só o `closed`
- * derruba a sessão, com o motivo do último `error` quando ele veio tipado (`TranscriberOpenError`).
+ * Before each brain request (3.3, slice 3b-2), if `ceiling` is supplied, use the model rate to price
+ * estimated input (one token per byte of sent `messages` and `tools`) and `PIPELINE_BRAIN_MAX_TOKENS`
+ * output. If this exceeds the remaining budget, skip the request and call `ceiling.reached` so the
+ * opener can play the prepared farewell. With a cap and no known price, skip the request because the
+ * worst case cannot be priced. Startup normally refuses unpriced parts, so this is a fallback.
  *
- * **O pior caso antes de cada pedido ao cérebro** (3.3, fatia 3b-2). Com `ceiling`, o motor soma a
- * entrada estimada (um token por byte do que vai em `messages` e `tools`) e o teto de saída
- * (`PIPELINE_BRAIN_MAX_TOKENS`), pelo preço do modelo. Passou do que sobra do teto, o pedido não sai, e
- * quem abriu toca a despedida pronta (`ceiling.reached`). Sem preço conhecido, o pior caso não tem
- * conta: com teto, o pedido também não sai (a sessão já recusa abrir assim; isto é a rede de proteção).
+ * For turn latency (3.5, slice 3c-1), with `clock` (convention 10), emit `pipelineTurnLatency` once
+ * when the response's first audio reaches the session opener. Add the final segment's `endMs` to
+ * the first audio time sent to transcription. If `endMs` is absent, use arrival with `endFromArrival`.
+ * Mark `tool: true` when the first audio comes from text returned after a tool call (slice 3c-2).
+ * Then `totalMs` includes the tool and `brainFirstTextMs` uses the request that resumed after it.
+ * When the brain spoke before the tool call and supplied the first audio from that earlier speech,
+ * use `tool: false` regardless of whether the round ended before audio delivery. A turn that did
+ * not play a response, such as a failure, cap, ended call, or empty response, emits nothing. Requests
+ * to repeat and fixed speech do not count as responses. No `clock` means no measurement.
  *
- * **A latência por turno** (3.5, fatia 3c-1). Com `clock` (o da sessão, convenção 10), cada turno
- * respondido emite `pipelineTurnLatency`, uma vez, no primeiro áudio da resposta entregue a quem abriu.
- * O fim da fala é o `endMs` do trecho final, somado à hora do primeiro áudio mandado à transcrição (o
- * zero do fluxo, para o serviço); sem `endMs`, vale a chegada, com `endFromArrival`. A marca `tool`
- * sai da origem do texto que deu o primeiro áudio (fatia 3c-2): `true` quando ele veio de um pedido
- * feito **depois** de uma ferramenta (o que reabriu o cérebro), e aí o `totalMs` inclui a ferramenta e
- * o `brainFirstTextMs` é o desse pedido. O cérebro que falou antes de pedir a ferramenta deu o primeiro
- * áudio com essa fala: `tool: false`, qualquer que seja a ordem entre o áudio e o fim da rodada. O
- * turno que não toca a resposta (o
- * cérebro que falhou, o teto, a ligação que acabou, a resposta vazia) não emite: o "pode repetir?" e
- * as falas fixas não são resposta. Sem `clock`, nada é medido.
+ * Startup timing (credential note, slice 3c-1) is returned in `opening` with `clock`. It includes
+ * transcription opening, which proves that key, and fixed phrase preparation. When any phrase comes
+ * from cache it also includes the voice's `checkKey`. Without a cache hit, synthesis verified the
+ * voice key and the check does not run. The first brain request verifies the brain key.
  *
- * **A nota da abertura** (a nota da chave, fatia 3c-1). Com `clock`, a sessão aberta traz em `opening`
- * quanto levou a transcrição abrindo (o que prova a chave dela), as falas prontas e, quando alguma veio
- * do cache, a conferência da chave da voz (`checkKey`); sem cache, a síntese provou a chave, e a
- * conferência não roda. A chave do cérebro não é conferida na abertura: ela se prova no primeiro pedido.
+ * On interruption (slice 4), new caller text while the brain's response is at the front of the
+ * queue emits `interrupted`, cancels the voice and brain request, and keeps only `spoken` text
+ * for delivered audio in the transcript and history. The next request receives what the caller
+ * heard. Only text can interrupt, including in `noisy` mode, because the transcriber does not signal
+ * speech start. An interruption leaves `say` and fixed speech intact. Agent transcript text arrives
+ * after delivery or after truncation.
  *
- * **A interrupção** (fatia 4). Texto novo de quem ligou com a resposta do cérebro saindo (a primeira da
- * fila) emite `interrupted`, cancela a voz e o pedido aberto, e corta a resposta no `spoken` do áudio já
- * entregue, na transcrição e no histórico: o próximo pedido leva o que quem ligou ouviu. Só texto
- * interrompe (a transcrição não tem sinal de início de fala; vale também com `noisy`). O `say` e as falas
- * prontas não se interrompem. A fala do agente vai à transcrição quando acaba de sair, ou cortada.
+ * Acknowledgment (slice 6, R-lista rule, `agreement.ts`): while the response is playing, an utterance
+ * made entirely of acknowledgments in the agent's language ("aham", "sim", "tá") leaves it playing.
+ * The first unlisted word interrupts. Its `final` or guard-closed partial enters transcript and history
+ * without starting a brain request. Outside an active response, "sim" is an answer and starts a turn.
  *
- * **A concordância não corta** (fatia 6, R-lista, `agreement.ts`). Com a resposta saindo, o trecho que só
- * tem palavras de concordância do idioma do agente ("aham", "sim", "tá") não interrompe; a primeira
- * palavra de fora da lista, sim. O `final` dele (ou o parcial que a guarda fecha) entra na transcrição e
- * no histórico, mas não abre pedido ao cérebro. Fora da resposta, "sim" é resposta, e vira turno.
- *
- * **A recusa de abertura** é `PipelineOpenError`: a peça, o motivo e o que a abertura já gastou (as
- * falas fixas sintetizadas antes de a outra peça recusar), para o custo entrar no extrato da tentativa.
+ * `PipelineOpenError` reports the refused component, reason, and usage already incurred when fixed
+ * phrases were synthesized before another component refused, so the attempt ledger records the cost.
  */
 
 /*
- * As três falas do motor vão no idioma do agente (`config.language`, escolhido por `spokenLanguageOf`,
- * como `HANDOFF_GREETINGS` da sessão): aqui o texto vai à voz como veio, sem cérebro no meio que
- * traduza (DESA-517).
+ * Speak all three engine messages in the agent's language (`config.language` via
+ * `spokenLanguageOf`, as with `HANDOFF_GREETINGS`). The speech synthesizer receives the text
+ * directly, without a brain to translate it (DESA-517).
  */
-/** A fala de falha da seção 3.4, no padrão de `FAREWELL`. */
+/** Failure message from section 3.4, using the `FAREWELL` pattern. */
 export const PIPELINE_FAILURE_SPEECH: Readonly<Record<SpokenLanguage, string>> = {
   "pt-BR": "Estou com um problema técnico e não vou conseguir continuar. Se puder, ligue de novo em alguns minutos. Obrigado.",
   en: "I'm having a technical problem and won't be able to continue. If you can, please call again in a few minutes. Thank you.",
   es: "Tengo un problema técnico y no voy a poder continuar. Si puede, vuelva a llamar en unos minutos. Gracias.",
 };
 /**
- * A fala de transferência da seção 3.4 (fatia 3c-2): toca no lugar da fala de falha quando quem abriu
- * a ligação vai transferir depois da queda (`transferOnFailure`, o agente com `transfer_to_e164`).
+ * Transfer message from section 3.4 (slice 3c-2). Plays in place of the failure message when the
+ * session owner will transfer after failure (`transferOnFailure`, the agent with
+ * `transfer_to_e164`).
  */
 export const PIPELINE_TRANSFER_SPEECH: Readonly<Record<SpokenLanguage, string>> = {
   "pt-BR": "Estou com um problema técnico e não vou conseguir continuar. Vou transferir você para uma pessoa da equipe. Um instante, por favor.",
   en: "I'm having a technical problem and won't be able to continue. I'm going to transfer you to someone on the team. One moment, please.",
   es: "Tengo un problema técnico y no voy a poder continuar. Voy a transferirlo con una persona del equipo. Un momento, por favor.",
 };
-/** O que quem ligou ouve quando um pedido ao cérebro falha, e a conversa segue (seção 3.4). */
+/** Message the caller hears when a brain request fails and the conversation continues (section 3.4). */
 export const PIPELINE_BRAIN_RETRY_SPEECH: Readonly<Record<SpokenLanguage, string>> = {
   "pt-BR": "Desculpe, não consegui responder agora. Pode repetir, por favor?",
   en: "Sorry, I couldn't answer just now. Could you repeat that, please?",
   es: "Disculpe, no pude responder ahora. ¿Puede repetir, por favor?",
 };
-/** Prazo de um pedido ao cérebro. Menor que o `inactivity_timeout` de 20 s da ElevenLabs, de propósito. */
+/** Timeout for a brain request. Intentionally below the 20 s ElevenLabs `inactivity_timeout`. */
 export const BRAIN_TIMEOUT_MS = 15_000;
 /**
- * O teto de saída de cada pedido ao cérebro (`BrainChatRequest.maxTokens`, decisão (a) da DESA-420).
- * Uma fala de ligação cabe com folga, e o pior caso do pedido fica pequeno o bastante para não
- * recusar à toa um pedido perto do teto de custo. **Não medido:** se corta alguma resposta real.
+ * Output cap for each brain request (`BrainChatRequest.maxTokens`, DESA-420 decision (a)). Fits a
+ * spoken reply and keeps the worst-case cost small enough to avoid needless refusals near the cap.
+ * Whether it truncates any real response has not been measured.
  */
 export const PIPELINE_BRAIN_MAX_TOKENS = 4096;
-/** Prazo para a transcrição fechar (e entregar o último consumo) quando outra peça derrubou a sessão. */
+/** Time for transcription to close and report final usage when another component ended the session. */
 export const TRANSCRIBER_CLOSE_MS = 2_000;
-/** Falhas seguidas do cérebro que encerram a ligação (seção 3.4). */
+/** Consecutive brain failures that end the call (section 3.4). */
 const BRAIN_FAILURES_TO_GIVE_UP = 2;
 
-/** Fim de frase: é onde a voz recebe `flush`, para gerar o que já chegou sem esperar mais texto. */
+/**
+ * Sentence boundary. Sends `flush` so the synthesizer generates queued text without waiting for
+ * more.
+ */
 const SENTENCE_END = /[.!?…:;]["'”»)\]]*\s*$/;
 
 type Failure = Exclude<KeyCheckResult, "accepted" | "not_needed">;
 type Defer = (task: () => void) => void;
 
 export interface PipelineEngineOptions {
-  /** O cache das falas fixas. Padrão: o do processo, de `prepareFixedSpeech`. */
+  /** Cache for fixed speech. Defaults to the process cache from `prepareFixedSpeech`. */
   fixedSpeechCache?: FixedSpeechCache;
-  /** Agenda o que sai logo depois do `connect` (para quem chamou registrar os handlers). Padrão: `setImmediate`. */
+  /**
+   * Schedules events emitted just after `connect`, giving the caller time to register handlers.
+   * Defaults to `setImmediate`.
+   */
   defer?: Defer;
-  /** O `fetch` do cérebro (testes apontam para um servidor falso). */
+  /** Brain `fetch`. Tests point it at a fake server. */
   fetch?: typeof fetch;
-  /** Prazo de um pedido ao cérebro. Padrão: `BRAIN_TIMEOUT_MS`. */
+  /** Brain request timeout. Defaults to `BRAIN_TIMEOUT_MS`. */
   brainTimeoutMs?: number;
 }
 
-/** O texto que vai ao cérebro como resultado de uma ferramenta. */
+/** Text passed to the brain as a tool result. */
 const toolContent = (result: unknown): string => (typeof result === "string" ? result : (JSON.stringify(result) ?? "null"));
 
-/** O `args` do cérebro é texto; quem executa a ferramenta valida com zod. Texto que não é JSON vai como veio. */
+/**
+ * Brain `args` arrive as text. The tool executor validates with zod. Non-JSON text passes through
+ * as received.
+ */
 const toolArgs = (args: string): unknown => {
   try {
     return JSON.parse(args) as unknown;
@@ -179,14 +185,18 @@ const failureOf = (error: unknown): Failure => {
   return "unreachable";
 };
 
-/** Um token por byte UTF-8: a regra do Jev, a mesma de `brain-http.ts`, para o pedido sem consumo declarado. */
+/**
+ * Estimate one token per UTF-8 byte for requests without reported usage, following Jev and
+ * `brain-http.ts`.
+ */
 const bytesOf = (value: unknown): number => Buffer.byteLength(typeof value === "string" ? value : (JSON.stringify(value) ?? ""), "utf8");
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 /**
- * Uma resposta do cérebro que vai à voz: o texto de uma rodada, a mensagem dela no histórico (quando a
- * rodada terminou) e se ela já foi à transcrição. É o que a interrupção corta (fatia 4).
+ * Brain response for speech synthesis: the turn's text, its history message when the round has
+ * finished, and whether it already appears in the transcript. Interruptions truncate this response
+ * (slice 4).
  */
 interface Reply {
   text: string;
@@ -194,17 +204,23 @@ interface Reply {
   settled: boolean;
 }
 
-/** Uma fala na fila de saída: a viva, aberta na voz, ou a fixa, já pronta. */
+/**
+ * Speech in the output queue: live speech with an open synthesizer stream or pre-rendered fixed
+ * speech.
+ */
 interface Utterance {
-  /** Áudio que chegou antes de esta fala ser a primeira da fila. */
+  /** Audio that arrived before this speech reached the front of the queue. */
   held: Buffer[];
-  /** A resposta de um turno: o primeiro áudio dela entregue fecha a latência do turno. */
+  /** Response for a turn. Delivering its first audio completes the latency measurement. */
   turn?: Turn;
-  /** A resposta do cérebro que esta fala diz. Só ela se interrompe; `say` e as falas prontas, não. */
+  /**
+   * Brain response this turn speaks. Interruptions affect this response only and leave `say` and
+   * fixed speech intact.
+   */
   reply?: Reply;
-  /** Caracteres (pontos de código) cujo áudio já foi entregue a quem abriu: o `spoken` do que saiu. */
+  /** Characters (code points) with audio already delivered to the consumer, tracked in `spoken`. */
   heard: number;
-  /** O `spoken` do áudio que ainda espera na fila: vira `heard` quando esse áudio sai. */
+  /** `spoken` characters for audio still queued. They become `heard` once the audio is delivered. */
   heldSpoken?: number;
   finished: boolean;
   readonly cancelled: boolean;
@@ -213,7 +229,7 @@ interface Utterance {
   cancel(): void;
 }
 
-/** A fala fixa: o áudio já está pronto, e não há nada a mandar à voz. */
+/** Fixed speech has ready-to-play audio and sends nothing to the synthesizer. */
 const readyUtterance = (audio: Buffer): Utterance => ({
   held: [audio],
   heard: 0,
@@ -225,41 +241,49 @@ const readyUtterance = (audio: Buffer): Utterance => ({
 });
 
 /**
- * O que o `final` diz além do parcial `said` (o começo dele), a partir de uma fronteira de palavra.
- * O parcial cortado no meio de uma palavra ("Quero falar co", com o final "Quero falar com a Ana.")
- * não manda meia palavra ao cérebro: o resto volta ao começo da palavra cortada ("com a Ana."). Letra
- * é `\p{L}`, com o acento à parte (`\p{M}`) e o número; o hífen e o apóstrofo entre letras
- * ("guarda-chuva", "d'água") são da palavra. Espaço e pontuação na fronteira já a separam, e a
- * pontuação que fecha a frase de antes (vírgula, ponto, travessão) não abre o resto; a que abre
- * (aspas, "¿", "¡") fica. Se o final só completa a palavra cortada, com ou sem pontuação depois
- * ("Quero marca" e "Quero marcar."), o resto é vazio: não sai turno novo.
+ * What `final` adds after its `said` prefix, starting at a word boundary. If the partial ends in a
+ * cut-off word, for example "Quero falar co" versus "Quero falar com a Ana.", start the remainder
+ * at the beginning of that word ("com a Ana.") so the brain does not receive a fragment. A word
+ * includes letters (`\p{L}`), combining marks (`\p{M}`), and digits. Treat hyphens and apostrophes
+ * inside words as part of them ("guarda-chuva", "d'água"). Spaces and punctuation already separate
+ * words at a boundary. Drop punctuation that closes the preceding phrase, such as a comma, period,
+ * or dash. Keep opening punctuation such as opening quotes, "¿", or "¡". If the final only
+ * completes the cut-off word, with or without punctuation ("Quero marca" and "Quero marcar."),
+ * there is no remainder and no new turn.
  */
 export const restAfterPartial = (said: string, text: string): string => {
   const after = text.slice(said.length);
   const cut = WORD_END.test(said) && WORD_START.test(after);
   const from = cut ? said.length - (WORD_TAIL.exec(said)?.[0].replace(LEADING_JOINERS, "").length ?? 0) : said.length;
   const rest = text.slice(from);
-  // O final que só completa a palavra cortada ("Quero marca" e "Quero marcar.") não diz nada novo: o
-  // cérebro já respondeu ao parcial, e a palavra sozinha não vira turno.
+  // A final transcript that merely completes the cut-off word ("Quero marca" and "Quero marcar.")
+  // adds no new speech. The brain already answered the partial and does not start a turn for that
+  // word alone.
   if (cut && ONLY_PUNCTUATION.test(rest.slice(WORD_HEAD.exec(rest)?.[0].length ?? 0))) return "";
   return rest.replace(BOUNDARY_PUNCTUATION, "").trim();
 };
-/** A palavra que termina em `said`: letra, acento ou número, ou um hífen ou apóstrofo logo depois de um deles. */
+/**
+ * Word ending in `said`: a letter, mark, or digit, or a hyphen or apostrophe immediately after one
+ * of those.
+ */
 const WORD_END = /[\p{L}\p{M}\p{N}]['’-]?$/u;
-/** A palavra que continua no resto: letra, acento ou número, ou um hífen ou apóstrofo antes de um deles. */
+/**
+ * Word continuing in the remainder: a letter, mark, or digit, or a hyphen or apostrophe immediately
+ * before one of those.
+ */
 const WORD_START = /^['’-]?[\p{L}\p{M}\p{N}]/u;
 const WORD_TAIL = /[\p{L}\p{M}\p{N}'’-]+$/u;
 const LEADING_JOINERS = /^['’-]+/u;
-/** A palavra no começo do resto, com o hífen e o apóstrofo entre letras. */
+/** Word at the start of the remainder, including a hyphen or apostrophe between letters. */
 const WORD_HEAD = /^[\p{L}\p{M}\p{N}'’-]+/u;
-/** Nada além de espaço e pontuação. */
+/** Only whitespace and punctuation. */
 const ONLY_PUNCTUATION = /^[\s\p{P}]*$/u;
 const BOUNDARY_PUNCTUATION = /^[\s,;:.!?…\-–—]+/u;
 
-/** Os primeiros `chars` pontos de código de `text`, como a voz conta (`countCharacters`). */
+/** First `chars` code points of `text`, using the synthesizer's `countCharacters` convention. */
 const firstCharacters = (text: string, chars: number): string => [...text].slice(0, Math.max(0, chars)).join("");
 
-/** Uma fala viva. O texto que chega antes de a voz abrir espera, e vai na ordem quando ela abre. */
+/** Live speech. Text arriving before the synthesizer opens waits and is sent in order once it opens. */
 class LiveUtterance implements Utterance {
   held: Buffer[] = [];
   turn?: Turn;
@@ -276,7 +300,10 @@ class LiveUtterance implements Utterance {
     return this.wasCancelled;
   }
 
-  /** A voz abriu: manda o que esperava. Depois do `cancel`, a fala que abriu tarde é cancelada. */
+  /**
+   * Once the synthesizer opens, send queued text. If `cancel` has already run, cancel the
+   * late-opening speech.
+   */
   opened(speech: Speech): void {
     if (this.wasCancelled) return speech.cancel();
     this.speech = speech;
@@ -294,7 +321,7 @@ class LiveUtterance implements Utterance {
     this.speech?.end();
   }
 
-  /** O texto que esperava a voz abrir nunca vai ao provedor: não é cobrado. */
+  /** Text queued before the synthesizer opened never reaches the provider and incurs no charge. */
   cancel(): void {
     this.wasCancelled = true;
     this.queued.length = 0;
@@ -303,8 +330,8 @@ class LiveUtterance implements Utterance {
 }
 
 /**
- * As marcas de um turno de quem ligou, em ms do `clock` (3.5). `askedAt` é o pedido em curso ao
- * cérebro; `firstTextAt`, `textAskedAt` e `firstPushAt` são os da resposta que tocou.
+ * Caller turn timestamps in `clock` milliseconds (3.5). `askedAt` is the current brain request.
+ * `firstTextAt`, `textAskedAt`, and `firstPushAt` are from the response whose audio played.
  */
 interface Turn {
   endAt: number;
@@ -321,36 +348,48 @@ interface Turn {
 class PipelineSession implements PipelineVoiceSession {
   private readonly emitter = new SessionEmitter();
   private readonly history: BrainChatMessage[] = [];
-  /** O que entra no histórico quando a rodada em curso acabar (o histórico não se intercala com ferramenta). */
+  /**
+   * History additions after the current round ends, kept out of the middle of tool calls and
+   * results.
+   */
   private readonly waiting: BrainChatMessage[] = [];
   private readonly guidance: string[] = [];
   private readonly output: Utterance[] = [];
   private chat: BrainChat | undefined;
-  /** Uma rodada do cérebro em curso: o pedido, ou a espera das ferramentas dele. */
+  /** Brain round in progress: a request or its pending tools. */
   private busy = false;
   private pendingTools: { calls: BrainToolCall[]; results: Map<string, string> } | undefined;
   private brainFailures = 0;
   private lastPartial: string | undefined;
-  /** O parcial que `closeCallerTurn` já usou: o `final` dele, se vier depois, não vira outro turno. */
+  /** Partial already used by `closeCallerTurn`. Its late `final` does not start another turn. */
   private forcedPartial: string | undefined;
   private lastHeard = "";
-  /** O trecho em curso começou como concordância com a resposta saindo (fatia 6): o `final` dele também é. */
+  /**
+   * The current segment started as an acknowledgment while a response was playing (slice 6). Its
+   * `final` is also an acknowledgment.
+   */
   private agreementSegment = false;
-  /** As concordâncias no histórico: a que esperava a rodada acabar não reabre o cérebro sozinha. */
+  /**
+   * Acknowledgments in model history. An acknowledgment queued during a round does not start a new
+   * brain request by itself after that round ends.
+   */
   private readonly agreements = new WeakSet<BrainChatMessage>();
-  /** O último `error` da transcrição: explica o `closed` que vier depois dele. */
+  /** Last transcription `error`, explaining any `closed` event that follows it. */
   private transcriptionError: unknown;
   private finished = false;
-  /** O zero do fluxo da transcrição, no `clock`: a hora do primeiro áudio mandado a ela. */
+  /** Start of the transcription stream on `clock`: when its first audio was sent. */
   private streamStartedAt: number | undefined;
-  /** O endMs do último parcial, para o turno fechado à força por `closeCallerTurn`. */
+  /** `endMs` of the latest partial, used when `closeCallerTurn` forces the turn closed. */
   private lastPartialEndMs: number | undefined;
-  /** O fim da fala que ainda não foi ao cérebro (vale o último), e o turno da rodada em curso. */
+  /** Latest speech end that has not been sent to the brain, plus the current round's turn. */
   private pendingTurn: Turn | undefined;
   private roundTurn: Turn | undefined;
-  /** Quem ligou interrompeu com uma ferramenta em curso: a volta dela espera a fala nova (fatia 4). */
+  /**
+   * The caller interrupted while a tool was running. Wait for the new speech before continuing
+   * after the tool (slice 4).
+   */
   private toolsInterrupted = false;
-  /** O que a abertura sintetizou e ainda não foi ao extrato. */
+  /** Usage synthesized during setup that has not reached the ledger. */
   private openingUsage: { characters: number; costMicrocents?: number } | undefined;
 
   constructor(
@@ -358,7 +397,10 @@ class PipelineSession implements PipelineVoiceSession {
     private readonly pieces: PipelinePieces,
     private readonly transcription: StreamingTranscription,
     private readonly fixedAudio: Map<string, Buffer>,
-    /** O que toca quando uma peça cai: a fala de falha, ou a de transferência (`transferOnFailure`). */
+    /**
+     * What plays when a component fails: failure speech or the transfer message
+     * (`transferOnFailure`).
+     */
     private readonly failureSpeech: string,
     fixedUsage: { characters: number; costMicrocents?: number },
     private readonly options: { fetch?: typeof fetch; brainTimeoutMs: number; schedule?: PipelineConnectOptions["schedule"]; ceiling?: PipelineConnectOptions["ceiling"]; clock?: Clock },
@@ -368,7 +410,8 @@ class PipelineSession implements PipelineVoiceSession {
     if (config.instructions !== "") this.history.push({ role: "system", content: config.instructions });
     transcription.on("piece", (piece) => this.heard(piece));
     transcription.on("usage", (usage) => this.transcriberUsage(usage));
-    // O `error` sozinho não é fatal: vai a quem abriu (log e painel), e a conversa segue. Ele explica o `closed`, se vier.
+    // An `error` alone is nonfatal. Send it to the session owner for logs and the panel, and keep
+    // talking. It explains a later `closed` if one arrives.
     transcription.on("error", (error) => this.transcriberError(error));
     transcription.on("closed", (reason) => {
       const last = this.transcriptionError;
@@ -376,7 +419,7 @@ class PipelineSession implements PipelineVoiceSession {
       this.fail("transcriber", pieces.transcriber.piece.id, last === undefined ? "unreachable" : failureOf(last), `the transcriber closed during the call (${reason})${detail}`);
     });
     this.openingUsage = fixedUsage.characters > 0 ? fixedUsage : undefined;
-    // Agendado: quem chamou `connect` registra os handlers antes do primeiro evento.
+    // Schedule the event so the `connect` caller can register handlers before it fires.
     defer(() => {
       if (this.finished) return;
       this.chargeOpening();
@@ -385,9 +428,9 @@ class PipelineSession implements PipelineVoiceSession {
   }
 
   /**
-   * O custo das falas fixas entra no extrato da ligação que as sintetizou (o que veio do cache, zero
-   * caractere), uma vez. A sessão que fecha antes de entrar na linha (o fim da ligação durante ou logo
-   * depois da abertura) também o emite, antes do `closed`: o custo que saiu do provedor aparece (3c-2).
+   * Charge fixed speech to the call that synthesized it exactly once. Cache hits count as zero
+   * characters. A session closed before connecting to the line, during or soon after setup, still
+   * emits usage before `closed`, so the ledger reflects the provider cost (3c-2).
    */
   private chargeOpening(): void {
     const spent = this.openingUsage;
@@ -415,11 +458,12 @@ class PipelineSession implements PipelineVoiceSession {
     pending.results.set(id, toolContent(result));
     if (pending.results.size < pending.calls.length) return;
     this.pendingTools = undefined;
-    // Na ordem das chamadas e depois de todas elas: o Gemini recusa intercalar (seção 3.2).
+    // Send all results after all calls, in call order. Gemini rejects interleaving (section 3.2).
     for (const call of pending.calls) this.history.push({ role: "tool", toolCallId: call.id, content: pending.results.get(call.id) ?? "" });
     if (this.toolsInterrupted) {
-      // Quem ligou falou por cima durante a ferramenta: a rodada acaba aqui, e o próximo pedido é o da
-      // fala nova, com o resultado e com a fala cortada no histórico. Sem fala nova ainda, espera por ela.
+      // The caller spoke over the agent while a tool was running. End this round and use the new
+      // speech for the next request, with the tool result and truncated reply in history. If the
+      // new caller speech has not arrived, wait for it.
       this.toolsInterrupted = false;
       this.roundOver();
       return;
@@ -433,7 +477,7 @@ class PipelineSession implements PipelineVoiceSession {
     this.emitter.emit("transcript", { speaker: "agent", text });
     this.remember({ role: "assistant", content: text });
     if (fixed) {
-      // Já pronta na abertura: toca sem pedir nada à voz, e sem custo novo.
+      // Ready from setup. Play it without calling the synthesizer or incurring a new charge.
       this.enqueue(readyUtterance(fixed));
       return;
     }
@@ -452,7 +496,8 @@ class PipelineSession implements PipelineVoiceSession {
     if (partial === undefined || partial.trim() === "") return false;
     this.lastPartial = undefined;
     this.forcedPartial = partial;
-    // A guarda que fecha uma concordância não abre pedido: ela vai ao histórico, como o `final` dela iria.
+    // If the guard closes an acknowledgment, add it to history as with its `final` and send no new
+    // request.
     if (this.isAgreement(partial.trim())) {
       this.agreed(partial);
       return true;
@@ -478,11 +523,12 @@ class PipelineSession implements PipelineVoiceSession {
     const text = piece.text.trim();
     if (text !== "" && text !== this.lastHeard) {
       this.emitter.emit("callerActivity", { words: true });
-      // Texto novo de quem ligou por cima da resposta do agente: interrompe (fatia 4). Só texto
-      // interrompe, nos dois ambientes: a transcrição não tem sinal de início de fala, e o trecho sem
-      // palavra (o ruído, com `listeningEnvironment: "noisy"` ou não) não corta o agente (lição da R11).
-      // A concordância curta ("aham", "sim") não corta (fatia 6, R-lista): o trecho passa a ser dela, e
-      // corta na primeira palavra de fora da lista, se ela vier com a resposta ainda saindo.
+      // New caller text during an agent response interrupts it (slice 4). Only text can interrupt
+      // in either environment, since transcription has no speech-start signal. Wordless noise never
+      // interrupts, with or without `listeningEnvironment: "noisy"` (R11 finding). Short
+      // acknowledgments such as "aham" and "sim" do not interrupt (slice 6, R-lista rule). Treat
+      // the segment as an acknowledgment until its first unlisted word. If the agent is still
+      // responding then, interrupt.
       if (this.output[0]?.reply) {
         if (isAgreementOnly(text, this.config.language)) this.agreementSegment = true;
         else this.interrupt();
@@ -500,12 +546,13 @@ class PipelineSession implements PipelineVoiceSession {
     this.forcedPartial = undefined;
     const agreement = this.isAgreement(text);
     this.agreementSegment = false;
-    // O trecho que a transcrição descartou (o eco do vocabulário) não vira turno nem fim de vez: fica só
-    // o registro, sem o texto.
+    // A discarded transcript segment, such as a vocabulary echo, creates no turn or end-of-turn
+    // signal. Record the event without text.
     if (piece.discarded) return void this.emitter.emit("transcriptDiscarded", piece.discarded);
     if (text === "") return;
-    // O `final` do trecho que a guarda já fechou não vira um segundo turno. Se ele estende o parcial
-    // usado, só o resto vira turno: o que quem ligou disse depois do parcial não se perde.
+    // A `final` from a segment already closed by the guard does not make a second turn. If it
+    // extends the accepted partial, make a turn from the remainder so none of the later speech is
+    // lost.
     const said = forced?.trim();
     if (said !== undefined && text.startsWith(said)) {
       const rest = restAfterPartial(said, text);
@@ -522,16 +569,17 @@ class PipelineSession implements PipelineVoiceSession {
   }
 
   /**
-   * O trecho é concordância que não cortou: só palavras da lista, dito com a resposta do agente saindo
-   * (ou começado enquanto ela saía).
+   * Acknowledgment that did not interrupt: only listed words, spoken or started while the agent's
+   * response was active.
    */
   private isAgreement(text: string): boolean {
     return (this.agreementSegment || this.output[0]?.reply !== undefined) && isAgreementOnly(text, this.config.language);
   }
 
   /**
-   * A concordância que não cortou (fatia 6, R-lista) entra na transcrição e no histórico, e vai ao cérebro
-   * no próximo pedido, mas não abre pedido sozinha, e não é fim de vez de quem ligou.
+   * An acknowledgment that did not interrupt (slice 6, R-lista rule) enters the transcript and
+   * history and goes to the brain with the next request. It does not open a request or end the
+   * caller's turn.
    */
   private agreed(text: string): void {
     this.emitter.emit("transcript", { speaker: "user", text });
@@ -540,17 +588,20 @@ class PipelineSession implements PipelineVoiceSession {
     this.remember(message);
   }
 
-  // ---- 3.5: a latência por turno ----
+  // 3.5: latency per turn.
 
-  /** A hora do `clock`, em ms. Sem `clock`, `undefined`: nada é medido. */
+  /**
+   * `clock` time in milliseconds. Returns `undefined` when there is no clock and no timing can be
+   * measured.
+   */
   private now(): number | undefined {
     return this.options.clock?.now().getTime();
   }
 
   /**
-   * O fim da fala de quem ligou: o `endMs` da peça no relógio do pipeline, ou a chegada. Vale o último
-   * antes do pedido ao cérebro. O `endMs` que cairia depois da chegada (o relógio do serviço adiantado)
-   * não vira número negativo: vale a chegada, com `endFromArrival`.
+   * Caller speech end from the component's `endMs` on the pipeline clock, or arrival time. Use the
+   * latest before requesting the brain. If the service clock would put `endMs` after arrival, use
+   * arrival with `endFromArrival` to avoid negative times.
    */
   private turnEnded(endMs: number | undefined): void {
     const arrivedAt = this.now();
@@ -560,7 +611,7 @@ class PipelineSession implements PipelineVoiceSession {
     this.pendingTurn = { endAt: endFromArrival ? arrivedAt : fromStream, arrivedAt, endFromArrival, tool: false, emitted: false };
   }
 
-  /** O primeiro áudio da resposta foi entregue: o turno sai, uma vez. */
+  /** First response audio delivered. Emit the turn measurement once. */
   private delivered(utterance: Utterance): void {
     const turn = utterance.turn;
     if (!turn || turn.emitted) return;
@@ -587,7 +638,8 @@ class PipelineSession implements PipelineVoiceSession {
   private userTurn(text: string): void {
     this.emitter.emit("transcript", { speaker: "user", text });
     if (this.busy) {
-      // A rodada em curso não foi interrompida (a ferramenta, ou a resposta atrás de um `say`): a fala espera ela acabar.
+      // If the current round was not interrupted, such as a running tool or a response queued
+      // behind `say`, wait for it to finish before handling the new speech.
       this.waiting.push({ role: "user", content: text });
       return;
     }
@@ -600,7 +652,7 @@ class PipelineSession implements PipelineVoiceSession {
     else this.history.push(message);
   }
 
-  // ---- 3 a 5 e 7: o cérebro ----
+  // Brain requests (sections 3 to 5 and 7).
 
   private ask(): void {
     if (this.finished) return;
@@ -609,8 +661,8 @@ class PipelineSession implements PipelineVoiceSession {
     for (const text of this.guidance.splice(0)) this.history.push({ role: "system", content: text });
     const messages = [...this.history];
     const inputTokens = bytesOf(messages) + (this.config.tools.length > 0 ? bytesOf(this.config.tools) : 0);
-    // O turno novo é o fim de fala que esperava; a volta depois de uma ferramenta continua o mesmo turno.
-    // Com a rodada em curso, este pedido é o que reabre o cérebro depois de uma ferramenta.
+    // A waiting speech-end event starts a new turn. A round after a tool call continues the same
+    // turn. If a round is already active, this request resumes the brain after its tool call.
     const afterTool = this.busy;
     if (!this.busy) {
       this.roundTurn = this.pendingTurn;
@@ -631,7 +683,8 @@ class PipelineSession implements PipelineVoiceSession {
     let utterance: Utterance | undefined;
     let usage: { usage: Usage; estimated: boolean } | undefined;
     let end: { ok: true } | { ok: false; status: number | null } | { cancelled: true } | undefined;
-    // O que saiu e o que voltou, para estimar o pedido que terminou sem consumo declarado.
+    // Input sent and output received, kept for estimating a request that ends without reported
+    // usage.
     const sent = (): Usage => ({
       inputTokens,
       outputTokens: bytesOf(reply.text) + calls.reduce((sum, call) => sum + bytesOf(call.args), 0),
@@ -647,12 +700,14 @@ class PipelineSession implements PipelineVoiceSession {
     chat.on("text", (delta) => {
       if (this.chat !== chat || this.finished || delta === "") return;
       reply.text += delta;
-      // A fala abre no primeiro texto, e não antes: não fica aberta esperando (o `inactivity_timeout`).
+      // Open speech on the first text so the stream does not sit idle before text arrives and hit
+      // `inactivity_timeout`.
       if (!utterance) {
         utterance = this.openUtterance(reply);
         if (turn && turn.firstTextAt === undefined) {
-          // A marca sai da origem do texto que dá o primeiro áudio (3.5, fatia 3c-2), e não da ordem
-          // entre o áudio e o fim da rodada: a fala antes da ferramenta é `tool: false`.
+          // The measurement uses the origin of the text that produced the first audio (3.5, slice
+          // 3c-2). Audio arrival relative to the end of the round does not decide the flag. Speech
+          // before a tool has `tool: false`.
           turn.tool = afterTool;
           turn.textAskedAt = turn.askedAt;
           turn.firstTextAt = this.now();
@@ -684,9 +739,10 @@ class PipelineSession implements PipelineVoiceSession {
   }
 
   /**
-   * O pior caso do pedido contra o que sobra do teto (3.3): entrada estimada + `maxTokens` × preço.
-   * Passou, o pedido não sai, e quem abriu toca a despedida pronta. Sem preço, não há conta: com teto,
-   * o pedido também não sai. Sem `ceiling` ou sem teto, nada é conferido.
+   * Compare the worst-case request cost with the remaining cap (3.3): estimated input plus
+   * `maxTokens` × price. If it exceeds the cap, skip the request and let the session owner play the
+   * prepared goodbye. If a cap applies and the model has no price, skip the request too because
+   * there is no estimate. Without `ceiling` or a cap, skip the check.
    */
   private overCeiling(inputTokens: number): boolean {
     const remaining = this.options.ceiling?.remainingMicrocents();
@@ -694,7 +750,8 @@ class PipelineSession implements PipelineVoiceSession {
     const { price } = this.pieces.brain;
     const worst = price === undefined ? undefined : estimateCostMicrocents(price, { inputTokens, outputTokens: PIPELINE_BRAIN_MAX_TOKENS });
     if (worst !== undefined && worst <= remaining) return false;
-    // A rodada acaba aqui, sem pedido: o que esperava entra no histórico, e a despedida vem depois dele.
+    // End this round without a request. Add queued content to history and follow it with the
+    // goodbye.
     this.busy = false;
     this.history.push(...this.waiting.splice(0));
     this.options.ceiling?.reached(worst);
@@ -705,7 +762,8 @@ class PipelineSession implements PipelineVoiceSession {
     if (this.finished) return;
     this.brainFailures = 0;
     const { text } = reply;
-    // A fala vai à transcrição quando acaba de sair, ou cortada na interrupção (`settle`); sem texto, nada.
+    // Add speech to the transcript after delivery, or add its truncated form on interruption
+    // (`settle`). If there is no text, add nothing.
     if (text === "") reply.settled = true;
     if (text !== "" || calls.length > 0) {
       reply.message = calls.length > 0 ? { role: "assistant", content: text, toolCalls: calls } : { role: "assistant", content: text };
@@ -724,7 +782,8 @@ class PipelineSession implements PipelineVoiceSession {
     const { id } = this.pieces.brain.piece;
     this.brainFailures += 1;
     if (this.brainFailures >= BRAIN_FAILURES_TO_GIVE_UP) return this.fail("brain", id, failure, `the language model failed ${this.brainFailures} times in a row (${failure}, ${status ?? "no response"})`);
-    // O que já foi falado fica no histórico (e vai à transcrição quando sai); a ferramenta de uma volta que falhou não é executada.
+    // Keep speech already played in history and emit the transcript when it leaves the queue. Do
+    // not execute a tool from a failed round.
     if (reply.text === "") reply.settled = true;
     else {
       reply.message = { role: "assistant", content: reply.text };
@@ -752,14 +811,16 @@ class PipelineSession implements PipelineVoiceSession {
     synthesizer.speak({ voiceId, language: this.config.language, ...(model === undefined ? {} : { model }) }, apiKey, { schedule: this.options.schedule }).then(
       (speech) => {
         if (this.finished) return speech.cancel();
-        // Os handlers antes do texto que esperava: o consumo sai no envio, e nenhum fica sem dono.
+        // Register handlers before sending queued text. Usage is emitted at send time, so every
+        // event needs a handler first.
         speech.on("audio", (pcm) => this.play(utterance, pcm));
         speech.on("spoken", (chars) => this.spoken(utterance, chars));
-        // O consumo sai no envio, e o que já foi enviado é cobrado mesmo depois do `cancel` da interrupção.
+        // Emit usage at send time. The provider bills text already sent even after `cancel` on
+        // interruption.
         speech.on("usage", (usage) => this.synthesizerUsage(usage.characters, usage.costMicrocents));
         speech.on("done", () => this.utteranceDone(utterance));
         speech.on("error", (error) => {
-          // A fala cortada pela interrupção já não é de ninguém: o erro dela não derruba a ligação.
+          // Errors on speech that was cut and detached by an interruption do not end the call.
           if (!utterance.cancelled) this.fail("synthesizer", synthesizer.id, failureOf(error), `synthesizer: ${messageOf(error)}`);
         });
         utterance.opened(speech);
@@ -769,27 +830,33 @@ class PipelineSession implements PipelineVoiceSession {
     return utterance;
   }
 
-  /** As falas saem uma depois da outra: a de trás guarda o áudio até a da frente acabar. */
+  /** Play speech items in order. Later items buffer audio until the item in front ends. */
   private enqueue(utterance: Utterance): void {
     this.output.push(utterance);
     if (this.output[0] === utterance) this.drain();
   }
 
   private play(utterance: Utterance, pcm: Buffer): void {
-    // A fala cortada já saiu da fila: o áudio atrasado dela não sairia, e nem fica guardado.
+    // Interrupted speech is already out of the queue, so drop any late audio without buffering it.
     if (this.finished || utterance.cancelled) return;
     if (this.output[0] === utterance) this.deliver(utterance, pcm);
     else utterance.held.push(pcm);
   }
 
-  /** O `spoken` vem depois do áudio dele: se esse áudio já saiu, é o que quem ligou já ouviu. */
+  /**
+   * `spoken` follows its audio. If the audio already went out, this is the text the caller already
+   * heard.
+   */
   private spoken(utterance: Utterance, chars: number): void {
     if (this.finished || utterance.cancelled) return;
     if (this.output[0] === utterance) utterance.heard = chars;
     else utterance.heldSpoken = chars;
   }
 
-  /** O áudio vai a quem abriu (o transporte). O primeiro de uma resposta fecha a latência do turno. */
+  /**
+   * Send audio to the session owner, which is the transport. The first audio for a response
+   * completes turn latency measurement.
+   */
   private deliver(utterance: Utterance, pcm: Buffer): void {
     this.emitter.emit("audio", pcm);
     this.delivered(utterance);
@@ -818,15 +885,15 @@ class PipelineSession implements PipelineVoiceSession {
     }
   }
 
-  /** A fala saiu inteira: a resposta vai à transcrição como o cérebro a disse. */
+  /** The speech was fully delivered. Use the complete brain response in the transcript. */
   private left(utterance: Utterance): void {
     if (utterance.reply) this.settle(utterance.reply);
   }
 
   /**
-   * A resposta vai à transcrição, uma vez: inteira quando a fala saiu inteira, ou cortada no que já saiu
-   * (`heard`, o `spoken` do áudio entregue) na interrupção e no fim. Cortada, a mensagem dela no
-   * histórico passa a ser a fala cortada: o próximo pedido ao cérebro leva o que quem ligou ouviu.
+   * Add the response to the transcript once: full text if speech was fully delivered, or the
+   * delivered part (`heard`, derived from `spoken`) on interruption or close. When truncated, also
+   * replace its history message so the next brain request contains only what the caller heard.
    */
   private settle(reply: Reply, heard?: number): void {
     if (reply.settled) return;
@@ -839,26 +906,29 @@ class PipelineSession implements PipelineVoiceSession {
     const toolCalls = message?.role === "assistant" ? message.toolCalls : undefined;
     const cut: BrainChatMessage | undefined = toolCalls ? { role: "assistant", content: said, toolCalls } : said === "" ? undefined : { role: "assistant", content: said };
     if (index >= 0) {
-      // Sem ferramenta e sem nada ouvido, a mensagem sai: um `assistant` vazio é recusado por alguns provedores.
+      // Drop the message if it has no tools and the caller heard nothing. Some providers reject an
+      // empty `assistant` message.
       if (cut) this.history[index] = cut;
       else this.history.splice(index, 1);
     } else if (cut) {
-      // A rodada cortada no meio do pedido ainda não estava no histórico.
+      // A round interrupted mid-request has not entered history yet.
       this.history.push(cut);
     }
     reply.message = cut;
   }
 
   /**
-   * Quem ligou falou por cima da resposta (fatia 4): a voz e o pedido ao cérebro param, a fala do
-   * agente fica no histórico e na transcrição só até onde saiu, e o próximo pedido segue do que quem
-   * ligou disser. O que já foi enviado à voz e ao cérebro é cobrado (o consumo sai no envio, e o
-   * cérebro cancelado emite o dele); o texto que esperava a voz abrir não foi enviado, e não é. As
-   * falas de `say` e as prontas não se interrompem: a despedida e a guarda sempre saem inteiras.
+   * Caller speech interrupted the agent's response (slice 4). Cancel the synthesizer and brain
+   * request. Keep the agent's speech in history and transcript only through the delivered audio,
+   * and start the next request from what the caller says. Usage includes content already sent to
+   * the synthesizer or brain. The synthesizer emits it on send, and the canceled brain reports its
+   * usage on cancellation. Text waiting for the synthesizer has not been sent or billed. `say` and
+   * fixed speech are not interrupted, so goodbye and silence-guard speech play in full.
    */
   private interrupt(): void {
     this.emitter.emit("interrupted");
-    // O pedido aberto para: o texto dele que já saiu está na fala da fila (o texto abre a fala), e o resto não sai.
+    // Stops the open request. Its emitted text is already in the queued speech, since text opens
+    // the speech. Drop the remainder.
     const chat = this.chat;
     if (chat) {
       this.chat = undefined;
@@ -876,8 +946,8 @@ class PipelineSession implements PipelineVoiceSession {
     this.output.push(...kept);
     if (this.pendingTools) this.toolsInterrupted = true;
     else if (this.busy) {
-      // A rodada acabou na interrupção: o que esperava entra no histórico, e o próximo pedido é o da
-      // fala nova de quem ligou (o trecho final dela, ou a guarda que fecha o turno pelo parcial).
+      // The interruption ends the round. Move waiting items into history and use the caller's new
+      // speech for the next request, either its final text or the partial closed by the guard.
       this.busy = false;
       this.history.push(...this.waiting.splice(0));
     }
@@ -888,20 +958,21 @@ class PipelineSession implements PipelineVoiceSession {
     const chat = this.chat;
     this.chat = undefined;
     chat?.cancel();
-    // O que já saiu vai à transcrição, cortado, antes do `closed`.
+    // Add speech already delivered to the transcript in truncated form before `closed`.
     for (const utterance of this.output.splice(0)) {
       utterance.cancel();
       if (utterance.reply) this.settle(utterance.reply, utterance.heard);
     }
   }
 
-  // ---- 3.4: a falha ----
+  // 3.4: Failure handling.
 
   private fail(piece: PipelinePieceKind, id: string, reason: Failure, message: string): void {
     if (this.finished) return;
     this.finished = true;
     this.stopTalking();
-    // A fala de falha (ou a de transferência) já estava pronta: não depende da voz estar viva.
+    // The failure or transfer speech is already prepared and can play even if the synthesizer is
+    // down.
     const text = this.failureSpeech;
     const speech = this.fixedAudio.get(text);
     if (speech) {
@@ -911,8 +982,9 @@ class PipelineSession implements PipelineVoiceSession {
     this.chargeOpening();
     this.emitter.emit("error", new PipelinePieceError(piece, id, reason, true, message));
     if (piece === "transcriber") return void this.emitter.emit("closed", "failed");
-    // O ouvido fecha antes do `closed`, para o consumo dele ainda entrar na ligação, mesmo quando o
-    // `close()` da peça só entrega o consumo depois. Com prazo: a peça que não fecha não segura o fim.
+    // Close transcription before `closed` so its final usage can still be counted, including when
+    // its `close()` reports usage afterward. Use a deadline so an unresponsive part cannot hold the
+    // session open.
     let cancel: () => void = () => undefined;
     const deadline = new Promise<void>((resolve) => {
       const schedule = this.options.schedule ?? ((fn: () => void, ms: number) => {
@@ -927,7 +999,7 @@ class PipelineSession implements PipelineVoiceSession {
     });
   }
 
-  // ---- 3.3: o custo por peça ----
+  // 3.3: cost per component.
 
   private transcriberUsage(usage: Usage): void {
     const { piece } = this.pieces.transcriber;
@@ -939,11 +1011,12 @@ class PipelineSession implements PipelineVoiceSession {
   }
 
   /**
-   * O custo de um pedido ao cérebro, pela regra da seção 3.2: a recusa HTTP (fora de 2xx) com `{}` é
-   * zero medido. Em qualquer outro fim, `{}` é consumo não declarado (a escrita em cache da Anthropic,
-   * por exemplo): com o preço conhecido, a linha sai **estimada** pelo que foi e voltou, um token por
-   * byte (a regra do Jev), nunca zero. Sem preço, o custo fica ausente (não medido); a sessão recusa
-   * abrir com peça sem preço (`pipeline_piece_unpriced`), então isso só sobra para quem abre sem ela.
+   * Brain request cost (section 3.2). An HTTP refusal outside 2xx with `{}` is measured zero. For
+   * any other ending, `{}` means usage was not reported, such as with Anthropic cache writes. When
+   * the price is known, estimate from sent and received bytes at one token per byte (Jev's rule).
+   * If price is unknown the cost is absent (unmeasured). The session refuses to open an unpriced
+   * component (`pipeline_piece_unpriced`), so that case can occur only when another caller opens
+   * without this check.
    */
   private brainUsage(usage: Usage, estimated: boolean, end: { ok: true } | { ok: false; status: number | null } | { cancelled: true }, sent: () => Usage): void {
     const { piece, model, price } = this.pieces.brain;
@@ -956,7 +1029,7 @@ class PipelineSession implements PipelineVoiceSession {
   }
 }
 
-/** A linha de custo da voz: caracteres enviados, com o preço do modelo, ou sem custo (não medido). */
+/** Synthesizer cost row: sent characters at the model's rate, or no cost when unmeasured. */
 function synthesizerLine(synthesizer: PipelinePieces["synthesizer"], characters: number, costMicrocents: number | undefined): PieceUsageLine {
   return {
     piece: "synthesizer",
@@ -975,11 +1048,12 @@ export function createPipelineEngine(engineOptions: PipelineEngineOptions = {}):
     id: "pipeline",
     label: "Pipeline (transcription, language model, and voice)",
     provider: "pipeline",
-    // Cada peça declara onde processa; o motor sozinho não processa nada.
+    // Each component declares its processing location. The engine itself does not send data to a
+    // processing location.
     processingLocation: { kind: "undeclared" },
-    // Sem chave própria: cada peça traz a dela em `PipelineConnectOptions`.
+    // The engine uses no own key. Each component brings its key in `PipelineConnectOptions`.
     keyless: true,
-    // Monta as peças de `agents.pipeline`: nunca é o `engine` de um agente.
+    // Builds components for `agents.pipeline`. This is never an agent's `engine`.
     assembled: true as const,
     pricing: { centsPerMinute: 0, checkedOn: "2026-11-23", source: "pipeline: each component reports its cost through the pieceUsage event" },
     async connect(config, _apiKey, options) {
@@ -989,13 +1063,13 @@ export function createPipelineEngine(engineOptions: PipelineEngineOptions = {}):
       const { transcriber, synthesizer } = pieces;
       const timing = { schedule: options.schedule, readyTimeoutMs: options.readyTimeoutMs };
       const { clock } = options;
-      // Com a transferência depois da queda, a fala de transferência fica pronta no lugar da de falha.
+      // If the session transfers on failure, prepare transfer speech in place of failure speech.
       const failureSpeech = (options.transferOnFailure === true ? PIPELINE_TRANSFER_SPEECH : PIPELINE_FAILURE_SPEECH)[spokenLanguageOf(config.language)];
       const now = clock ? (): number => clock.now().getTime() : undefined;
       const startedAt = now?.();
-      // O fim de cada etapa da abertura, no relógio da sessão (a nota da chave).
+      // End time of each startup stage on the session's clock (see the credential note).
       const ended: { transcriber?: number; fixed?: number } = {};
-      // As duas aberturas ao mesmo tempo; qualquer recusa é recusa de abertura, e a outra é fechada.
+      // Open both components concurrently. If either refuses, startup fails and the other closes.
       const [heard, fixed] = await Promise.allSettled([
         transcriber.piece.connect({ language: config.language, vocabulary: (config.vocabulary ?? []).slice(0, transcriber.piece.maxVocabulary) }, transcriber.apiKey, timing).finally(() => (ended.transcriber = now?.())),
         prepareFixedSpeech(
@@ -1009,7 +1083,8 @@ export function createPipelineEngine(engineOptions: PipelineEngineOptions = {}):
       ]);
       if (heard.status === "rejected" || fixed.status === "rejected") {
         if (heard.status === "fulfilled") await heard.value.close().catch(() => undefined);
-        // As falas fixas que ficaram prontas antes de a outra peça recusar já foram pagas: o custo vai junto da recusa.
+        // Fixed speech already synthesized before another component refused has incurred cost, so
+        // include it with the refusal.
         const spent: PieceUsageLine[] = [];
         if (fixed.status === "fulfilled" && fixed.value.usage.characters > 0) spent.push(synthesizerLine(synthesizer, fixed.value.usage.characters, fixed.value.usage.costMicrocents));
         if (heard.status === "rejected") throw new PipelineOpenError("transcriber", transcriber.piece.id, failureOf(heard.reason), spent, `transcriber: ${messageOf(heard.reason)}`);
@@ -1041,11 +1116,14 @@ export function createPipelineEngine(engineOptions: PipelineEngineOptions = {}):
       );
     },
     async checkKey() {
-      // Cada peça confere a própria chave; o motor não tem uma.
+      // Each component verifies its own key. The engine has no key.
       return { result: "not_needed" };
     },
   };
 }
 
-/** O motor da pasta (`loadEngines()`), sem opções: a sessão de cada ligação usa o dela (`createPipelineEngine`). */
+/**
+ * Default engine discovered by `loadEngines()` has no options. Each call creates a session with its
+ * own `createPipelineEngine` options.
+ */
 export default createPipelineEngine();

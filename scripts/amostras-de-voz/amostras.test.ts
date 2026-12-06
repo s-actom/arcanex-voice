@@ -1,8 +1,8 @@
 /**
- * As amostras com um motor falso: sem rede, sem chave de verdade e sem `ffmpeg`. Prova o teto (para
- * antes de passar, no pedido que não cabe), o provedor sem chave (sai 0, "não gerado"), a chave fora
- * de toda saída e do manifesto, o divergente fora do mapa de `sample`, e o modelo do manifesto igual
- * ao padrão do motor.
+ * Test samples with a stub engine, without network, credentials, or `ffmpeg`. Cover the cap,
+ * stopping before a request that does not fit, skipping a provider without a key and exiting 0,
+ * redacting output and the manifest, excluding divergent samples from `sample`, and matching the
+ * manifest model to the engine default.
  */
 import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import { readFileSync } from "node:fs";
@@ -15,11 +15,11 @@ import { FRASES, falouAFrase, gerarAmostras, lerTeto, MAXIMO_DE_FALA_S, PIOR_CAS
 import { MOTORES } from "./motores";
 
 const CHAVE = "sk-amostra-falsa-0123456789abcdef";
-/** Preço do motor falso: o pior caso de um pedido dá US$ 0,10 redondos. */
+/** Stub a worst-case request cost of exactly US$ 0.10. */
 const PRECO: EnginePricing = { centsPerMillionOutputTokens: 5000, centsPerMillionInputTokens: 0, centsPerMillionTextOutputTokens: 0, checkedOn: "2026-11-23", source: "teste" };
 const PIOR = custoEmDolares(PRECO, PIOR_CASO_POR_PEDIDO);
 
-/** O que cada voz do motor falso faz quando recebe `say`. */
+/** Behavior of each stub engine voice when it receives `say`. */
 type Comportamento = "fala" | "outra coisa" | "vaza a chave" | "fala a chave" | "sem usage" | "não para" | "uso parcial e não para" | "uso parcial e cala" | "uso parcial e cai";
 
 interface Registro {
@@ -57,7 +57,8 @@ function motorFalso(vozes: Record<string, Comportamento>, registro: Registro): V
             return;
           }
           if (comportamento.startsWith("uso parcial")) {
-            // Um `usageMetadata` no meio da fala (Gemini), menor que o pior caso, e a resposta não termina.
+            // Gemini sends partial `usageMetadata` during speech at a cost below the reservation.
+            // The response never finishes.
             emitir("audio", Buffer.alloc(16000 * 2));
             emitir("usage", { outputTokens: 100 });
             if (comportamento === "uso parcial e não para") emitir("audio", Buffer.alloc((MAXIMO_DE_FALA_S + 1) * 16000));
@@ -71,7 +72,7 @@ function motorFalso(vozes: Record<string, Comportamento>, registro: Registro): V
           emitir("audio", Buffer.alloc(16000 * 4));
           const falado = comportamento === "outra coisa" ? "Claro! Posso ajudar com isso." : comportamento === "fala a chave" ? `a chave é ${apiKey}` : texto.toUpperCase();
           emitir("transcript", { speaker: "agent", text: falado });
-          // Custo real pequeno: 800 tokens de saída a US$ 50/M = US$ 0,04.
+          // Small actual cost: 800 output tokens at US$ 50/M = US$ 0.04.
           if (comportamento !== "sem usage") emitir("usage", { outputTokens: 800 });
         },
         async close() {},
@@ -100,7 +101,7 @@ async function rodar(
   const motor: MotorDasAmostras = { id: "falso", modelo: "falso-1", variavelDaChave: "AMOSTRAS_FALSO_API_KEY", carregar: async () => motorFalso(vozes, registro) };
   const pecas: Pecas = {
     motores: [motor],
-    // O "MP3" do teste é o próprio PCM: nada aqui depende de ffmpeg.
+    // The test’s MP3 is plain PCM so it needs no ffmpeg.
     codificar:
       codificar ??
       (async (pcm, destino) => {
@@ -121,16 +122,16 @@ async function rodar(
   return { codigo, texto, registro, saida, manifesto };
 }
 
-describe("o teto", () => {
-  it("é obrigatório e vai de 0 a 2", () => {
-    expect(lerTeto([])).toMatch(/obrigatório/);
-    expect(lerTeto(["--teto-usd", "2.01"])).toMatch(/de 0 a 2/);
-    expect(lerTeto(["--teto-usd", "-1"])).toMatch(/de 0 a 2/);
-    expect(lerTeto(["--teto-usd", "abc"])).toMatch(/de 0 a 2/);
+describe("budget cap", () => {
+  it("requires a cap between 0 and 2", () => {
+    expect(lerTeto([])).toMatch(/is required/);
+    expect(lerTeto(["--teto-usd", "2.01"])).toMatch(/between 0 and 2/);
+    expect(lerTeto(["--teto-usd", "-1"])).toMatch(/between 0 and 2/);
+    expect(lerTeto(["--teto-usd", "abc"])).toMatch(/between 0 and 2/);
     expect(lerTeto(["--teto-usd", "2"])).toBe(2);
   });
 
-  it("sem teto, ou acima de 2, nada é pedido", async () => {
+  it("makes no request when the cap is missing or above 2", async () => {
     for (const argv of [[], ["--teto-usd", "3"]]) {
       const { codigo, registro } = await rodar(argv, { Ana: "fala" });
       expect(codigo).not.toBe(0);
@@ -138,33 +139,33 @@ describe("o teto", () => {
     }
   });
 
-  it("para antes de passar: o pedido cujo pior caso não cabe não sai, e os seguintes também não", async () => {
-    // Pior caso US$ 0,10 e custo real US$ 0,04: com teto de US$ 0,15, cabe o 1º (0 + 0,10), o 2º
-    // (0,04 + 0,10 = 0,14) e não o 3º (0,08 + 0,10 = 0,18).
+  it("stops before the first request that exceeds the remaining budget and skips subsequent requests", async () => {
+    // Worst case US$ 0.10, actual cost US$ 0.04, and cap US$ 0.15. Request 1 fits (0 + 0.10) and
+    // request 2 fits (0.04 + 0.10 = 0.14). Request 3 exceeds the cap (0.08 + 0.10 = 0.18).
     expect(PIOR).toBeCloseTo(0.1, 10);
     const { codigo, registro, texto } = await rodar(["--teto-usd", "0.15"], { Ana: "fala", Bia: "fala" });
     expect(codigo).toBe(0);
     expect(registro.conexoes).toEqual(["Ana/pt-BR", "Ana/en-US"]);
     expect(texto).toContain("falso/Ana.es: stopped at the budget cap (US$ 0.0800 spent) before sending the request");
-    expect(texto).toContain("Fora do teto (4, não pedidos): falso/Ana.es, falso/Bia.pt-BR, falso/Bia.en, falso/Bia.es");
-    expect(texto).toContain("Gasto total: US$ 0.0800 de US$ 0.15");
+    expect(texto).toContain("Skipped at the budget cap (4): falso/Ana.es, falso/Bia.pt-BR, falso/Bia.en, falso/Bia.es");
+    expect(texto).toContain("Total spend: US$ 0.0800 of US$ 0.15");
     expect(texto).toContain("  falso: US$ 0.0800");
   });
 
-  it("teto 0: nada é pedido, e o gasto é zero", async () => {
+  it("makes no requests and spends zero when the cap is zero", async () => {
     const { registro, texto } = await rodar(["--teto-usd", "0"], { Ana: "fala" });
     expect(registro.conexoes).toEqual([]);
-    expect(texto).toContain("Gasto total: US$ 0.0000");
+    expect(texto).toContain("Total spend: US$ 0.0000");
   });
 
-  it("sem `usage`, o custo é o pior caso reservado, marcado como estimado", async () => {
+  it("reports the worst-case reservation as an estimate when usage is unavailable", async () => {
     const { manifesto, texto } = await rodar(["--teto-usd", "2", "--vozes", "Ana"], { Ana: "sem usage" });
     const lido = await manifesto();
     expect(lido.amostras.every((a) => a.custoUsd === PIOR && a.custoEstimado)).toBe(true);
-    expect(texto).toContain(`Gasto total: US$ ${(3 * PIOR).toFixed(4)}`);
+    expect(texto).toContain(`Total spend: US$ ${(3 * PIOR).toFixed(4)}`);
   });
 
-  it("resposta que não terminou, com `usage` parcial: o custo fechado é o pior caso, não o parcial", async () => {
+  it("charges the worst-case estimate for incomplete responses with partial usage", async () => {
     const parcial = custoEmDolares(PRECO, { outputTokens: 100 });
     expect(parcial).toBeLessThan(PIOR);
     const { manifesto, texto } = await rodar(["--teto-usd", "2"], { Ana: "uso parcial e não para", Bia: "uso parcial e cala", Caio: "uso parcial e cai" });
@@ -175,20 +176,20 @@ describe("o teto", () => {
       ...["Caio:falhou", "Caio:falhou", "Caio:falhou"],
     ]);
     expect(lido.amostras.every((a) => a.custoUsd === PIOR && a.custoEstimado)).toBe(true);
-    expect(texto).toContain(`Gasto total: US$ ${(9 * PIOR).toFixed(4)}`);
+    expect(texto).toContain(`Total spend: US$ ${(9 * PIOR).toFixed(4)}`);
   });
 });
 
-describe("a chave", () => {
-  it("provedor sem chave: sai 0 com 'não gerado: chave não entregue', sem abrir sessão nem gravar", async () => {
+describe("API key handling", () => {
+  it("reports the missing key and exits 0 without opening a session or writing output", async () => {
     const { codigo, registro, texto, saida } = await rodar(["--teto-usd", "2"], { Ana: "fala" }, {});
     expect(codigo).toBe(0);
     expect(registro.conexoes).toEqual([]);
-    expect(texto).toContain("falso: não gerado: chave não entregue (AMOSTRAS_FALSO_API_KEY)");
+    expect(texto).toContain("falso: Not generated. API key missing (AMOSTRAS_FALSO_API_KEY).");
     expect(await readdir(saida)).toEqual([]);
   });
 
-  it("não sai em erro, na tela nem no manifesto", async () => {
+  it("redacts the key from errors, terminal output, and the manifest", async () => {
     const { texto, saida, manifesto } = await rodar(["--teto-usd", "2"], { Ana: "vaza a chave" });
     expect(texto).toContain("401: chave *** recusada");
     expect(texto).not.toContain(CHAVE);
@@ -197,7 +198,7 @@ describe("a chave", () => {
     expect((await manifesto()).amostras.every((a) => a.situacao === "falhou")).toBe(true);
   });
 
-  it("o MP3 que não grava: o item sai como falhou, sem arquivo e sem a chave, e a rodada segue", async () => {
+  it("continues after an MP3 write failure and records it without a file or key", async () => {
     const { codigo, texto, manifesto, registro } = await rodar(["--teto-usd", "2"], { Ana: "fala", Bia: "fala" }, undefined, async (_, destino) => {
       if (destino.includes("Ana")) throw new Error(`ffmpeg recusou (chave ${CHAVE})`);
     });
@@ -205,7 +206,7 @@ describe("a chave", () => {
     expect(registro.conexoes).toHaveLength(6);
     const lido = await manifesto();
     expect(lido.amostras.filter((a) => a.voz === "Ana").map((a) => [a.situacao, a.arquivo, a.erro])).toEqual(
-      ["pt-BR", "en", "es"].map(() => ["falhou", undefined, "MP3 não gravado: ffmpeg recusou (chave ***)"]),
+      ["pt-BR", "en", "es"].map(() => ["falhou", undefined, "Could not write MP3: ffmpeg recusou (chave ***)"]),
     );
     expect(texto).not.toContain(CHAVE);
     expect(trechoDeSample(lido).join("\n")).not.toContain("Ana");
@@ -213,28 +214,28 @@ describe("a chave", () => {
   });
 });
 
-describe("a chave no que o motor falou e no que o script imprime", () => {
-  it("o texto falado vai ao manifesto e à tela sem a chave", async () => {
+describe("key redaction in transcripts and terminal output", () => {
+  it("writes the transcript to the manifest and terminal with the key redacted", async () => {
     const { texto, saida, manifesto } = await rodar(["--teto-usd", "2"], { Ana: "fala a chave" });
     expect((await manifesto()).amostras.map((a) => [a.situacao, a.falado])).toEqual(["pt-BR", "en", "es"].map(() => ["divergente", "a chave é ***"]));
     expect(await readFile(join(saida, "manifesto.json"), "utf8")).not.toContain(CHAVE);
-    expect(texto).toContain('falou: "a chave é ***"');
+    expect(texto).toContain('Spoke: "a chave é ***"');
     expect(texto).not.toContain(CHAVE);
   });
 
-  it("a linha impressa passa pela máscara mesmo quando o texto não veio do manifesto", async () => {
+  it("redacts terminal output even when it did not come from the manifest", async () => {
     const { codigo, texto, registro } = await rodar(["--teto-usd", "2"], { Ana: "fala" }, undefined, undefined, {
       conferirCodificador: async () => `libmp3lame ausente (chave ${CHAVE})`,
     });
     expect(codigo).toBe(1);
     expect(registro.conexoes).toEqual([]);
-    expect(texto).toContain("sem codificador de MP3: libmp3lame ausente (chave ***). Nada foi pedido.");
+    expect(texto).toContain("MP3 encoder unavailable (libmp3lame ausente (chave ***)). No requests were made.");
     expect(texto).not.toContain(CHAVE);
   });
 });
 
-describe("o divergente", () => {
-  it("o arquivo em que o motor falou outra coisa é marcado divergente, vai com outro nome e fica fora do mapa", async () => {
+describe("transcript mismatch", () => {
+  it("marks a mismatched transcript, uses a distinct filename, and omits the sample from the map", async () => {
     const { manifesto, saida, texto } = await rodar(["--teto-usd", "2"], { Ana: "fala", Bia: "outra coisa" });
     const lido = await manifesto();
     const bia = lido.amostras.filter((a) => a.voz === "Bia");
@@ -249,22 +250,22 @@ describe("o divergente", () => {
     expect(texto).toContain(trecho);
   });
 
-  it("o motor que não para de falar é cortado e também fica fora", async () => {
+  it("cuts off continuous speech and omits the sample from the map", async () => {
     const { manifesto } = await rodar(["--teto-usd", "2"], { Ana: "não para" });
     const lido = await manifesto();
     expect(lido.amostras.map((a) => a.situacao)).toEqual(["cortado", "cortado", "cortado"]);
     expect(trechoDeSample(lido).join("\n")).not.toContain("Ana");
   });
 
-  it("maiúscula, acento e pontuação não contam; palavra a mais conta", () => {
+  it("ignores case, accents, and punctuation and detects extra words", () => {
     expect(falouAFrase("ola aqui e a assistente da sua empresa como posso ajudar", FRASES["pt-BR"])).toBe(true);
     expect(falouAFrase("Hola, soy la asistente de tu empresa. En qué puedo ayudarte", FRASES.es)).toBe(true);
     expect(falouAFrase("Olá, aqui é a assistente da sua empresa. Como posso ajudar hoje?", FRASES["pt-BR"])).toBe(false);
   });
 });
 
-describe("repetir uma parte", () => {
-  it("--vozes refaz só aquela voz e o manifesto guarda as outras", async () => {
+describe("partial reruns", () => {
+  it("regenerates only voices selected by --vozes and keeps the remaining manifest entries", async () => {
     const primeira = await rodar(["--teto-usd", "2"], { Ana: "outra coisa", Bia: "fala" });
     const registro: Registro = { conexoes: [] };
     const linhas: string[] = [];
@@ -285,23 +286,23 @@ describe("repetir uma parte", () => {
     expect(lido.amostras.filter((a) => a.voz === "Ana").map((a) => a.situacao)).toEqual(["ok", "ok", "ok"]);
   });
 
-  it("motor desconhecido em --motores não pede nada", async () => {
+  it("makes no requests for an unknown engine in --motores", async () => {
     const { codigo, registro, texto } = await rodar(["--teto-usd", "2", "--motores", "falso,outro"], { Ana: "fala" });
     expect(codigo).not.toBe(0);
-    expect(texto).toContain("motor desconhecido: outro");
+    expect(texto).toContain("Unknown engine: outro");
     expect(registro.conexoes).toEqual([]);
   });
 });
 
-describe("os motores de verdade", () => {
-  it("o modelo do manifesto é o padrão do motor, o mesmo da ligação", () => {
+describe("product voice engines", () => {
+  it("writes the same engine default model used for calls to the manifest", () => {
     for (const motor of MOTORES) {
       const fonte = readFileSync(new URL(`../../packages/voice-engine/src/engines/${motor.id}.ts`, import.meta.url), "utf8");
       expect(/const DEFAULT_MODEL = "([^"]+)"/.exec(fonte)?.[1]).toBe(motor.modelo);
     }
   });
 
-  it("a chave de cada motor é a própria das amostras", () => {
+  it("uses the dedicated sample API key for each engine", () => {
     expect(MOTORES.map((m) => m.variavelDaChave).sort()).toEqual(["AMOSTRAS_GEMINI_API_KEY", "AMOSTRAS_OPENAI_API_KEY"]);
   });
 });

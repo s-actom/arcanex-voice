@@ -2,25 +2,25 @@ import { assertBelowLimit, MAX_COUNT_LIMIT, MAX_SPEND_CAP_CENTS, ORGANIZATION_LI
 import { z } from "zod";
 import { ApiError } from "./context";
 
-// `null` tira o limite. `outboundAllowed` é sim ou não, nunca nulo (a coluna é `not null`). O teto do
-// mês é em centavos (de dólar, a moeda do extrato), até o maior `integer` do Postgres. Campo
-// desconhecido é recusado. Os tetos são os do core, que a leitura de `defaults.limits` também confere.
+// `null` removes the limit. `outboundAllowed` is yes or no, never null because the column is `not null`. The
+// monthly cap uses US cents, the ledger currency, up to Postgres's maximum `integer`. Reject unknown fields.
+// Limits come from core and are also validated by the `defaults.limits` read.
 const limit = z.number().int().min(0).max(MAX_COUNT_LIMIT).nullable();
 const spendCap = z.number().int().min(0).max(MAX_SPEND_CAP_CENTS).nullable();
 
 /**
- * O corpo do `PUT` dos limites: o de uma organização (`installation/organizations/[id]/limits`) e o do
- * padrão das organizações novas (`installation/defaults/limits`), com as mesmas regras.
+ * `PUT` body shared by an organization's limits (`installation/organizations/[id]/limits`) and the defaults
+ * for new organizations (`installation/defaults/limits`).
  */
 export const limitsBody = z.object({ maxTrunks: limit, maxAgents: limit, outboundAllowed: z.boolean().optional(), monthlySpendCapCents: spendCap.optional() }).strict();
 
 const NOUN: Record<LimitKind, string> = { trunks: "phone lines", agents: "agents" };
 
 /**
- * Recusa a criação de uma linha telefônica ou de um agente acima do limite que a administração da
- * instalação definiu (seção 3.4 do R8). Chame na mesma transação do `insert`, antes dele: a trava da
- * organização é de `assertBelowLimit` e segura até o fim da transação. Só a criação confere; editar,
- * ligar ou desligar o que já existe não passa por aqui.
+ * Reject creation of an agent or phone line when it exceeds the limit set by the installation admin (section
+ * 3.4 of R8). Call before `insert` in the same transaction. The `assertBelowLimit` organization lock lasts
+ * until the transaction ends. Only creation performs the check. Editing, enabling, or disabling an existing
+ * item does not go through it.
  */
 export async function requireBelowLimit(q: OrgQuery, kind: LimitKind): Promise<void> {
   const result = await assertBelowLimit(q, kind);

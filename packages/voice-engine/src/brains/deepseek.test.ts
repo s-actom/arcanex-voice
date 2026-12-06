@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import brain, { promptWithSchema, usageOf } from "./deepseek";
 
-// Inventada: não tem a forma de uma chave real, e o teste procura por ela onde não pode aparecer.
+// Use an invented string that lacks a real key’s format and verify it never appears in output.
 const KEY = "chave-inventada-do-teste-deepseek";
 const TODAY = "2026-11-16";
 
@@ -28,8 +28,7 @@ function fakeFetch(reply: Reply) {
   return { fetch, sent };
 }
 
-// Resposta gravada na forma de `GET /models` (documentação de 2026-11-16), com ids inventados
-// misturados aos reais.
+// Response fixture follows `GET /models` as documented November 16, 2026 and mixes invented and real IDs.
 const MODELS = {
   object: "list",
   data: [
@@ -37,7 +36,8 @@ const MODELS = {
     { id: "deepseek-v4-pro", object: "model", owned_by: "deepseek" },
     { id: "deepseek-inventado-so-imagem", object: "model", owned_by: "deepseek", input_modalities: ["image"], output_modalities: ["text"] },
     { id: "deepseek-inventado-sem-texto", object: "model", owned_by: "deepseek", output_modalities: ["audio"] },
-    // Fora da forma: sem id, objeto errado, não é objeto. Saem, e a lista continua.
+    // Drop invalid entries with missing IDs, wrong object shapes, or nonobject values without rejecting the
+    // list.
     { object: "model", owned_by: "deepseek" },
     { id: "deepseek-forma-errada", object: "file" },
     "texto solto",
@@ -48,7 +48,7 @@ const SCHEMA = { name: "desfecho", strict: { type: "object", required: ["outcome
 const REQUEST = { model: "deepseek-flash", prompt: "Leia a ligação.", schema: SCHEMA, timeoutMs: 30_000 };
 
 describe("brains/deepseek: lista de modelos", () => {
-  it("lê a lista da API, só com modelos de texto, descartando o que sai da forma", async () => {
+  it("reads only text models from the API and drops malformed entries", async () => {
     const { fetch, sent } = fakeFetch({ status: 200, body: MODELS });
     const result = await brain.listModels(KEY, { fetch, today: TODAY });
     if (!result.ok) throw new Error("lista falhou");
@@ -59,7 +59,7 @@ describe("brains/deepseek: lista de modelos", () => {
     expect(sent[0]?.headers.Authorization).toBe(`Bearer ${KEY}`);
   });
 
-  it("todo modelo vem sem preço, nunca com zero: o preço muda com a hora do pedido", async () => {
+  it("omits pricing instead of reporting zero because rates vary by request time", async () => {
     const { fetch } = fakeFetch({ status: 200, body: MODELS });
     const result = await brain.listModels(KEY, { fetch, today: TODAY });
     if (!result.ok) throw new Error("lista falhou");
@@ -70,12 +70,12 @@ describe("brains/deepseek: lista de modelos", () => {
     for (const found of result.models) expect("price" in found, found.id).toBe(false);
   });
 
-  it("lista vazia da API é lista vazia", async () => {
+  it("returns an empty list when the API list is empty", async () => {
     const { fetch } = fakeFetch({ status: 200, body: { object: "list", data: [] } });
     expect(await brain.listModels(KEY, { fetch, today: TODAY })).toEqual({ ok: true, models: [] });
   });
 
-  it("corpo fora da forma é unexpected_response com o status", async () => {
+  it("malformed body yields unexpected_response with status", async () => {
     const { fetch } = fakeFetch({ status: 200, body: { data: "não é lista" } });
     expect(await brain.listModels(KEY, { fetch, today: TODAY })).toEqual({ ok: false, failure: "unexpected_response", status: 200 });
     const naoJson = fakeFetch({ status: 200, body: "<html>proxy</html>" });
@@ -91,12 +91,12 @@ describe("brains/deepseek: lista de modelos", () => {
     [503, "provider_error"],
     [404, "unexpected_response"],
     [422, "unexpected_response"],
-  ] as const)("status %i é %s", async (status, failure) => {
+  ] as const)("status %i yields %s", async (status, failure) => {
     const { fetch } = fakeFetch({ status, body: { error: { message: `chave ${KEY}` } } });
     expect(await brain.listModels(KEY, { fetch, today: TODAY })).toEqual({ ok: false, failure, status });
   });
 
-  it("sem resposta é unreachable, com status nulo", async () => {
+  it("missing response yields unreachable with null status", async () => {
     const fetch = (async () => {
       throw new Error(`conexão recusada ${KEY}`);
     }) as unknown as typeof globalThis.fetch;
@@ -116,7 +116,7 @@ describe("brains/deepseek: pedido em JSON", () => {
     },
   };
 
-  it("pede json_object em /chat/completions, com o formato no texto do pedido", async () => {
+  it("requests json_object at /chat/completions with the format described in the prompt", async () => {
     const { fetch, sent } = fakeFetch({ status: 200, body: ok });
     const result = await brain.completeJson(KEY, REQUEST, { fetch });
     expect(result).toEqual({ ok: true, text: '{"outcome":"booked"}', model: "deepseek-flash", usage: { inputTokens: 700, cachedInputTokens: 300, outputTokens: 200 } });
@@ -131,14 +131,14 @@ describe("brains/deepseek: pedido em JSON", () => {
     expect(promptWithSchema("Leia a ligação.", SCHEMA.strict)).toContain('JSON Schema:\n{"type":"object","required":["outcome"]}');
   });
 
-  it("lê o acerto de cache onde a DeepSeek o puser", () => {
+  it("reads cache hits from whichever usage field DeepSeek supplies", () => {
     expect(usageOf({ usage: { prompt_tokens: 100, completion_tokens: 5, prompt_cache_hit_tokens: 40, prompt_cache_miss_tokens: 60 } })).toEqual({ inputTokens: 60, cachedInputTokens: 40, outputTokens: 5 });
     expect(usageOf({ usage: { prompt_tokens: 100, completion_tokens: 5 } })).toEqual({ inputTokens: 100, cachedInputTokens: 0, outputTokens: 5 });
     expect(usageOf({ usage: { prompt_tokens: 10, completion_tokens: 5, prompt_tokens_details: { cached_tokens: 99 } } })).toEqual({ inputTokens: 0, cachedInputTokens: 10, outputTokens: 5 });
     expect(usageOf({})).toEqual({});
   });
 
-  it("200 fora da forma é unexpected_response, com o consumo que foi cobrado", async () => {
+  it("malformed 200 yields unexpected_response with billed usage", async () => {
     const { fetch } = fakeFetch({ status: 200, body: { choices: [{ message: { content: null } }], usage: ok.usage } });
     expect(await brain.completeJson(KEY, REQUEST, { fetch })).toEqual({
       ok: false,
@@ -159,12 +159,12 @@ describe("brains/deepseek: pedido em JSON", () => {
     [422, "unexpected_response"],
     [429, "rate_limited"],
     [503, "provider_error"],
-  ] as const)("status %i é %s", async (status, failure) => {
+  ] as const)("status %i yields %s", async (status, failure) => {
     const { fetch } = fakeFetch({ status, body: { error: { message: `chave ${KEY} recusada` } } });
     expect(await brain.completeJson(KEY, REQUEST, { fetch })).toEqual({ ok: false, failure, status, model: "deepseek-flash", usage: {} });
   });
 
-  it("a chave nunca vai na URL nem no resultado, e o texto do provedor não sai", async () => {
+  it("keeps the key out of the URL and result and omits provider text", async () => {
     const providerText = `Authentication Fails, Your api key: ${KEY} is invalid`;
     for (const status of [200, 401, 429, 500]) {
       const body = status === 200 ? { data: providerText } : { error: { message: providerText, type: "authentication_error" } };
@@ -180,7 +180,7 @@ describe("brains/deepseek: pedido em JSON", () => {
   });
 });
 
-// ---- chat (R5, fatia 2): a ligação deste cérebro ao caminho comum, testado em `brain-http.test.ts` ----
+// Chat wiring (R5 slice 2) uses the common path also tested in `brain-http.test.ts`.
 
 const CHAT_KEY = "chave-inventada-do-teste-chat-deepseek";
 const CHAT_REQUEST = {
@@ -191,7 +191,7 @@ const CHAT_REQUEST = {
   maxTokens: 321,
 };
 
-/** `fetch` falso que responde SSE (ou um erro) e guarda o pedido. */
+/** Stub `fetch` records the request and returns SSE or an error. */
 function sseFetch(reply: { status: number; body: string }) {
   const sent: { url: string; headers: Record<string, string>; body: Record<string, unknown> }[] = [];
   const fetch = (async (url: string, init: RequestInit) => {
@@ -201,7 +201,7 @@ function sseFetch(reply: { status: number; body: string }) {
   return { fetch, sent };
 }
 
-/** Roda a conversa até `done` ou `error` e devolve os eventos em ordem. */
+/** Run the chat through `done` or `error` and return the emitted events in order. */
 async function chatEvents(fetch: typeof globalThis.fetch): Promise<unknown[][]> {
   const chat = brain.chat?.(CHAT_KEY, CHAT_REQUEST, { fetch });
   if (!chat) throw new Error("sem chat");
@@ -225,7 +225,7 @@ async function chatEvents(fetch: typeof globalThis.fetch): Promise<unknown[][]> 
 const sseOf = (...chunks: unknown[]): string => chunks.map((chunk) => `data: ${JSON.stringify(chunk)}\n\n`).join("") + "data: [DONE]\n\n";
 
 describe("brains/deepseek: chat em streaming", () => {
-  it("manda `stream_options.include_usage`, documentado pela DeepSeek, em POST https://api.deepseek.com/chat/completions, e entrega texto, ferramenta e consumo declarado", async () => {
+  it("sends documented `stream_options.include_usage` to POST https://api.deepseek.com/chat/completions and emits text, tools, and reported usage", async () => {
     const { fetch, sent } = sseFetch({
       status: 200,
       body: sseOf(
@@ -250,7 +250,7 @@ describe("brains/deepseek: chat em streaming", () => {
     ]);
   });
 
-  it("a recusa cai no vocabulário fechado, como no completeJson, sem custo e sem a chave", async () => {
+  it("classifies request refusal like completeJson without billed usage or key exposure", async () => {
     const cases: [number, unknown, string][] = [
       [402, {}, "no_credit"],
       [401, {}, "rejected"],

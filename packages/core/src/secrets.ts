@@ -14,7 +14,7 @@ export function encryptSecret(plain: string, key: Buffer): string {
   return [VERSION, iv.toString("base64"), cipher.getAuthTag().toString("base64"), data.toString("base64")].join(":");
 }
 
-/** Lança erro se a chave for outra ou se o texto cifrado tiver sido adulterado. */
+/** Throws for the wrong key or tampered ciphertext. */
 export function decryptSecret(enc: string, key: Buffer): string {
   assertKey(key);
   const parts = enc.split(":");

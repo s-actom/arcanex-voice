@@ -15,7 +15,8 @@ export default defineTool({
     urgency: z.enum(["low", "normal", "high"]).default("normal").describe("Use high only if someone needs to act today."),
   }),
   async run(input, ctx) {
-    // A linha "Este número já ligou…" vai só no aviso: o evento e a resposta ao modelo ficam sem ela.
+    // The line about prior calls from the number appears only in the notification. Neither the
+    // event nor the model response includes it.
     const body = await withCallerContext(ctx, `${URGENCY_LABEL[input.urgency]}: ${input.message}`);
     const { channels, withheld } = await notifyHumans(ctx, body, { whatsapp: true });
     await recordEvent(ctx.q, ctx.callId, "human_notified", { message: input.message, urgency: input.urgency, channels, ...(withheld.length > 0 && { withheld }) }, ctx.clock.now());

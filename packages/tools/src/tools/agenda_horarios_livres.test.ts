@@ -3,7 +3,7 @@ import { AGORA, HORARIOS_LIVRES, contextoDaAgenda, crmSimulado } from "../../tes
 import { createAgendaHorariosLivres } from "./agenda_horarios_livres";
 
 describe("agenda_horarios_livres", () => {
-  it("consulta a janela pedida e devolve os horários livres com fuso", async () => {
+  it("queries the requested window and returns open slots with their time zone", async () => {
     const crm = crmSimulado();
     const ctx = contextoDaAgenda();
 
@@ -13,14 +13,15 @@ describe("agenda_horarios_livres", () => {
     expect(crm.pedidos.horarios).toEqual([
       { serviceType: "Consulta", from: "2026-11-18T03:00:00.000Z", to: "2026-11-19T03:00:00.000Z", durationMinutes: undefined, callId: "call-1" },
     ]);
-    // O agente recebe a fala pronta do primeiro horário, e a ordem de confirmar antes de marcar.
+    // The agent receives the spoken wording for the first slot and instructions to confirm it before
+    // booking.
     expect(result.message).toContain("18/11");
     expect(result.message).toContain("09:00");
     expect(result.message).toContain("confirmed=true");
     expect(ctx.said).toEqual(["Um instante, estou conferindo a agenda."]);
   });
 
-  it("sem período, consulta os próximos sete dias a partir do relógio da chamada", async () => {
+  it("without a window, queries the next seven days from the call clock", async () => {
     const crm = crmSimulado();
     await createAgendaHorariosLivres({ agenda: crm }).run({ service_type: "Consulta" }, contextoDaAgenda());
 
@@ -56,7 +57,7 @@ describe("agenda_horarios_livres", () => {
     expect(result.message).toContain("Do not invent a time");
   });
 
-  it("CRM fora do ar vira recusa falada, sem exceção", async () => {
+  it("CRM downtime returns a spoken refusal without throwing", async () => {
     const crm = crmSimulado();
     crm.foraDoAr();
 
@@ -67,7 +68,7 @@ describe("agenda_horarios_livres", () => {
     expect(result.message).toContain("create_task");
   });
 
-  it("agente em inglês: espera e horário em inglês, hora em 12 horas", async () => {
+  it("an English agent gets English wait and slot messages with 12-hour time", async () => {
     const crm = crmSimulado({ timezone: "America/New_York", slots: [{ startsAt: "2026-11-18T09:00:00-05:00", endsAt: "2026-11-18T10:00:00-05:00" }] });
     const ctx = contextoDaAgenda("en");
 
@@ -79,7 +80,7 @@ describe("agenda_horarios_livres", () => {
     expect(result.message).not.toContain("quarta");
   });
 
-  it("agente em espanhol: espera e horário em espanhol", async () => {
+  it("a Spanish agent receives the wait and slot messages in Spanish", async () => {
     const ctx = contextoDaAgenda("es");
 
     const result = await createAgendaHorariosLivres({ agenda: crmSimulado() }).run({ service_type: "Consulta" }, ctx);
@@ -97,7 +98,7 @@ describe("agenda_horarios_livres", () => {
     expect(result.message).toContain("Wednesday, 11/18, 9:00 AM");
   });
 
-  it("lista vazia com mais horários na agenda não vira \"está lotado\"", async () => {
+  it("an empty page with more calendar results does not report being fully booked", async () => {
     const crm = crmSimulado({ slots: [], hasMore: true });
 
     const result = await createAgendaHorariosLivres({ agenda: crm }).run({ service_type: "Consulta" }, contextoDaAgenda());
@@ -107,7 +108,7 @@ describe("agenda_horarios_livres", () => {
     expect(result.message).not.toContain("There are no available times");
   });
 
-  it("horário provisório é oferecido pedindo confirmação", async () => {
+  it("offers a provisional slot and asks for confirmation", async () => {
     const crm = crmSimulado({ provisional: true });
 
     const result = await createAgendaHorariosLivres({ agenda: crm }).run({ service_type: "Consulta" }, contextoDaAgenda());

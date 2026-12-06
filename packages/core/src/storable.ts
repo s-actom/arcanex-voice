@@ -1,10 +1,9 @@
 /**
- * O valor como o banco consegue guardar: em todo texto (valores e chaves), sai o `U+0000` e o
- * surrogate sozinho vira `U+FFFD`. O `jsonb` não aceita nenhum dos dois, e a coluna `text` não
- * aceita o `U+0000`. Nada mais muda: outro caractere de controle, emoji, acento e o texto literal
- * `\u0000` (seis caracteres) passam como vieram. Objeto com `toJSON` (a data) passa pelo `toJSON`,
- * como no `JSON.stringify`. O valor com ciclo volta como veio: ele nem serializa, e quem grava
- * decide o que fazer com isso.
+ * Converts a value for database storage: remove `U+0000` and replace lone surrogates with `U+FFFD`
+ * from all strings, including keys. `jsonb` rejects both and `text` rejects `U+0000`. Preserve
+ * other controls, emoji, accents, and the six-character literal `\u0000`. Respect `toJSON`,
+ * including on dates, as `JSON.stringify` does. Return cyclic values as given because they cannot
+ * be serialized here. The writer handles them.
  */
 export function storableJson<T>(value: T): T {
   try {
@@ -16,21 +15,21 @@ export function storableJson<T>(value: T): T {
 }
 
 /**
- * O texto JSON que o banco consegue guardar, para o parâmetro que vai a uma coluna `jsonb` já
- * serializado: `JSON.stringify(storableJson(value))`. A limpeza vem antes da serialização porque,
- * depois dela, o `U+0000` e o surrogate sozinho viram escapes (`\u0000`, `\ud800`) que o
- * `storableParam` não tem como distinguir do texto literal, e que o `jsonb` recusa.
+ * Storable JSON text for a pre-serialized parameter targeting `jsonb`:
+ * `JSON.stringify(storableJson(value))`. Sanitize before serializing. Afterward `U+0000` and lone
+ * surrogates turn into escapes (`\u0000`, `\ud800`) that `storableParam` cannot distinguish from
+ * literal text, and `jsonb` rejects them.
  */
 export function storableJsonText(value: unknown): string {
   return JSON.stringify(storableJson(value));
 }
 
 /**
- * O parâmetro de uma consulta como o banco consegue guardar, antes de ir ao driver (`queryOf`, em
- * `with-org.ts`). O texto passa pela mesma limpeza do `storableJson`. A lista continua lista, limpa
- * item a item, porque o driver a manda como array do Postgres (`text[]`), e não como JSON. Data,
- * bytes, `null`, número e booleano passam como vieram: o driver os converte do jeito dele. Outro
- * objeto vai pelo `storableJson`, e o driver faz o `JSON.stringify` depois.
+ * Sanitizes a query parameter before it goes to the driver (`queryOf` in `with-org.ts`). Strings
+ * use the same cleanup as `storableJson`. Clean arrays element by element and keep them as arrays
+ * because the driver sends them as Postgres arrays (`text[]`). Leave dates, bytes, `null`, numbers,
+ * and booleans for the driver to convert. Other objects go through `storableJson` before the driver
+ * runs `JSON.stringify`.
  */
 export function storableParam(value: unknown): unknown {
   if (typeof value === "string") return cleanText(value);
@@ -42,12 +41,15 @@ export function storableParam(value: unknown): unknown {
 
 const CYCLE = Symbol("cycle");
 
-/** O surrogate sem o par: o alto sem o baixo depois, o baixo sem o alto antes (o mesmo do `toWellFormed`). */
+/**
+ * Lone surrogate: a high surrogate without a following low surrogate, or a low surrogate without a
+ * preceding high surrogate. Same definition as `toWellFormed`.
+ */
 const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
 
 /**
- * O texto como o banco o guarda e compara: sai o `U+0000` e o surrogate sozinho vira `U+FFFD`. É a
- * limpeza de todo texto do `storableJson` e do `storableParam`.
+ * Text as stored and compared by the database. Removes `U+0000` and replaces lone surrogates with
+ * `U+FFFD`. Both `storableJson` and `storableParam` use this cleanup for their strings.
  */
 export function cleanText(text: string): string {
   return text.replaceAll("\u0000", "").replace(LONE_SURROGATE, "\uFFFD");

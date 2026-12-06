@@ -30,27 +30,26 @@ export const PATCH = handle(
     const merged = { ...current, ...rest };
     requireIpModeForAddresses(merged.authMode, merged.outboundHost ?? null);
     requireNumericInbound(merged.authMode, merged.host, merged.matchExtra ?? []);
-    // A senha gravada só vale para o destino para o qual foi digitada. Sem isso, quem pode editar a
-    // linha apontava o host para um servidor seu e recebia, no registro, a senha do provedor.
+    // The saved password is valid only for the destination it was entered for. Otherwise an editor could
+    // point the host to their own server and receive the provider password during registration.
     const sameDestination = merged.host === current.host && merged.username === current.username && merged.authMode === current.authMode;
     let secretEnc = password ? encryptSecret(password, deps.secretKey) : current.secretEnc;
     if (!password && !sameDestination && current.secretEnc !== null) {
-      // Autenticação por IP não usa senha: em vez de pedir uma, a antiga é apagada.
+      // IP authentication does not use a password, so clear the old one.
       if (merged.authMode !== "ip") throw new ApiError(400, "password_required", "When the provider address or the user changes, enter the password again.");
       secretEnc = null;
     }
-    // Por último, depois de toda recusa que não depende da faixa: a confirmação grava o evento de
-    // que a gravação seguiu, e nada depois dela pode recusar a gravação.
-    // Confere a edição que faz a linha passar a entrar no agrupamento (a senha que faltava, o
-    // usuário, o destino de saída válido, qualquer campo que `trunkEntersGroups` olhe) e a que mexe
-    // no que agrupa uma linha que já está nele: o endereço, os extras ou o modo. A linha que fica
-    // de fora, ou sai, não tira outra do ar. Trocar o nome de uma linha que já está num grupo misto
-    // não pergunta nada.
+    // Do this after all checks unrelated to the range. Confirmation records that saving proceeded, so no
+    // later check can reject the save. Check edits that bring a line into the group, such as a missing
+    // password, username, valid outbound destination, or any field read by `trunkEntersGroups`. Also check
+    // edits that change an existing group's membership by changing the address, extra addresses, or mode. A
+    // line outside the group or leaving it cannot take another line offline. Renaming a line already in a
+    // mixed group requires no confirmation.
     const plain = (enc: string | null): string | null | undefined => {
       try {
         return enc === null ? null : decryptSecret(enc, deps.secretKey);
       } catch {
-        return undefined; // Ilegível: o processo de voz deixa a linha de fora.
+        return undefined; // When the credential cannot be read, voice leaves the trunk out.
       }
     };
     const enters = (trunk: typeof merged, password: string | null | undefined): boolean =>
@@ -68,12 +67,11 @@ export const PATCH = handle(
       );
     }
     const next = { ...merged, secretEnc };
-    // Linha alterada volta a "não verificada": o teste anterior valia para a configuração antiga.
-    // Trocar o `host` ou o modo zera o conjunto liberado e o que veio do nome (R14, contrato 7): o
-    // conjunto do destino antigo não pode seguir liberado se o nome novo não resolver. Mudar só os
-    // extras não zera nada: o processo de voz já os lê da linha atual. É a única escrita do painel
-    // nessas colunas. De onde vieram as ligações (`inbound_seen`) zera junto: era a entrega do
-    // destino antigo.
+    // A changed line returns to "não verificada" because the last test covered its old configuration.
+    // Changing `host` or the mode clears the allowlist and name resolution result (R14, contract 7). The
+    // previous destination's allowlist must not persist if the new hostname fails to resolve. Changing only
+    // extra addresses clears nothing because voice reads them from the current row. This is the panel's only
+    // write to these columns. Also clear `inbound_seen` because those calls arrived at the old destination.
     return q.one(
       `update trunks set name = $2, host = $3, username = $4, secret_enc = $5, auth_mode = $6, caller_id_e164 = $7, match_extra = $8, outbound_host = $9, status = 'unverified',
               inbound_from_name = case when host is distinct from $3 or auth_mode is distinct from $6 then '{}' else inbound_from_name end,
@@ -87,8 +85,8 @@ export const PATCH = handle(
   },
 );
 
-// Os números caem junto com a linha no banco (cascade), e número que some sem ninguém pedir é
-// chamada que para de ser atendida. Por isso a linha só sai depois que os números dela saíram.
+// The database cascades line deletion to its numbers. If a number disappears without a request, its calls go
+// unanswered. Delete the numbers explicitly before deleting the line.
 export const DELETE = handle(
   {
     configure: true,

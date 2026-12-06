@@ -28,7 +28,7 @@ async function fixture(label: string) {
 }
 
 describe("call_webhook", () => {
-  it("chama a URL cadastrada pelo nome, com o token decifrado, e devolve a resposta", async () => {
+  it("looks up the registered URL by name, sends the decrypted token, and returns the response", async () => {
     const ctx = await fixture("webhook ok");
     const net = fakeFetch(() => new Response('{"status":"enviado"}'));
     const result = await runTool(tool(net), { name: "consultar_pedido", payload: { pedido: "1234" } }, ctx);
@@ -39,7 +39,7 @@ describe("call_webhook", () => {
     ]);
   });
 
-  it("webhook sem token vai sem Authorization, e payload é opcional", async () => {
+  it("omits Authorization without a webhook token and accepts an omitted payload", async () => {
     const ctx = await fixture("webhook sem token");
     const net = fakeFetch();
     expect((await runTool(tool(net), { name: "abrir_chamado" }, ctx)).ok).toBe(true);
@@ -47,7 +47,7 @@ describe("call_webhook", () => {
     expect(net.requests[0]?.body).toEqual({ callId: ctx.callId });
   });
 
-  it("nome não cadastrado não chama nada e diz só que o nome não existe, sem listar as cadastradas", async () => {
+  it("an unknown name sends nothing and reports it as unknown without listing configured names", async () => {
     const ctx = await fixture("webhook desconhecido");
     const net = fakeFetch();
     const result = await runTool(tool(net), { name: "https://evil.example.com/steal", payload: {} }, ctx);
@@ -58,25 +58,25 @@ describe("call_webhook", () => {
     expect(net.requests).toEqual([]);
   });
 
-  it("a descrição da ferramenta não promete a lista das integrações", () => {
+  it("the tool description does not promise to list integrations", () => {
     expect(tool(fakeFetch()).description).not.toMatch(/lista/);
   });
 
-  it("o callId do corpo é sempre o da ligação: o do payload não o troca", async () => {
+  it("uses the call’s identifier as callId even if the payload supplies a different value", async () => {
     const ctx = await fixture("webhook callId");
     const net = fakeFetch();
     expect((await runTool(tool(net), { name: "abrir_chamado", payload: { callId: "outra-ligacao", pedido: "1" } }, ctx)).ok).toBe(true);
     expect(net.requests[0]?.body).toEqual({ callId: ctx.callId, pedido: "1" });
   });
 
-  it("o modelo não consegue informar URL: campo fora do contrato é ignorado e vale a URL cadastrada", async () => {
+  it("ignores a URL outside the model contract and uses the configured URL", async () => {
     const ctx = await fixture("webhook url");
     const net = fakeFetch();
     await runTool(tool(net), { name: "consultar_pedido", url: "https://evil.example.com" }, ctx);
     expect(net.requests.map((request) => request.url)).toEqual(["https://erp.example.com/orders"]);
   });
 
-  it("recusa destino cadastrado que é interno ou que resolve para IP interno", async () => {
+  it("rejects a configured destination that is internal or resolves to an internal IP", async () => {
     const ctx = await fixture("webhook interno");
     const net = fakeFetch();
     const lookup = fakeLookup({ "rebind.example.com": ["169.254.169.254"] });
@@ -88,11 +88,11 @@ describe("call_webhook", () => {
     expect(net.requests).toEqual([]);
   });
 
-  it("destino recusado pela guarda depois de o prazo esgotar segue recusado, sem desfecho desconhecido", async () => {
+  it("preserves the guard’s refusal even after timeout without reporting an unknown outcome", async () => {
     const ctx = await fixture("webhook recusado tarde");
     let calls = 0;
-    // Como o undici faz quando o `guardedLookup` recusa na conexão: embrulha em "fetch failed".
-    // A recusa chega só depois do prazo, com o sinal já abortado.
+    // undici wraps a connection-time `guardedLookup` refusal in "fetch failed". Simulate the refusal
+    // arriving after the deadline after the signal was aborted.
     const lateRefusal: typeof fetch = async () => {
       calls += 1;
       await new Promise((resolve) => setTimeout(resolve, 30));
@@ -108,38 +108,38 @@ describe("call_webhook", () => {
     expect(calls).toBe(1);
   });
 
-  it("erro HTTP da integração volta como ok: false com o status", async () => {
+  it("returns an integration HTTP error as ok: false with the status", async () => {
     const ctx = await fixture("webhook 500");
     const result = await runTool(tool(fakeFetch(() => new Response("boom", { status: 500 }))), { name: "abrir_chamado" }, ctx);
     expect(result).toMatchObject({ ok: false, data: { status: 500, body: "boom" } });
     expect(result.message).toMatch(/HTTP 500/);
   });
 
-  it("sem nenhum webhook cadastrado a resposta é a mesma do nome que não existe", async () => {
+  it("uses the same response for no configured webhooks and an unknown name", async () => {
     const ctx = await createFixture(app, "webhook vazio");
     const result = await runTool(tool(fakeFetch()), { name: "qualquer" }, ctx);
     expect(result).toMatchObject({ ok: false, noEffect: true, message: 'No integration named "qualquer" was found. Nothing was called. Do not try another name on your own.' });
   });
 
-  it("o destino que responde erro já recebeu o POST: a vaga do teto fica gasta, também depois de a memória esquecer", async () => {
+  it("a destination returning an error still received the POST, so the slot remains charged after pruning call memory", async () => {
     const ctx = await fixture("webhook teto");
     const net = fakeFetch(() => new Response("erro", { status: 500 }));
-    // Nome que não existe não chama nada e não gasta vaga.
+    // An unknown integration name sends nothing and consumes no slot.
     expect(await runTool(tool(net), { name: "nao_existe" }, ctx)).toMatchObject({ ok: false, noEffect: true });
     for (let i = 0; i < MAX_CALL_WEBHOOK_PER_CALL; i += 1) expect((await runTool(tool(net), { name: "abrir_chamado" }, ctx)).ok).toBe(false);
     expect(net.requests).toHaveLength(MAX_CALL_WEBHOOK_PER_CALL);
 
     expect((await runTool(tool(net), { name: "abrir_chamado" }, ctx)).message).toContain(`limit of ${MAX_CALL_WEBHOOK_PER_CALL} uses of call_webhook`);
-    // Um minuto parado: a conta volta do banco, que guardou as vagas gastas.
+    // After a minute without activity, restore the used slot count from the database.
     ctx.advance(60_000);
     expect((await runTool(tool(net), { name: "abrir_chamado" }, ctx)).message).toContain(`limit of ${MAX_CALL_WEBHOOK_PER_CALL} uses of call_webhook`);
     expect(net.requests).toHaveLength(MAX_CALL_WEBHOOK_PER_CALL);
   });
 
-  it("destino que passa do prazo: desfecho desconhecido, não erro, e a frase fica na linha do tempo", async () => {
+  it("a destination past the deadline returns an unknown outcome instead of an error and records the spoken response", async () => {
     const ctx = await fixture("webhook lento");
     let calls = 0;
-    // Servidor falso lento: só "responde" quando o prazo aborta o pedido.
+    // The slow stub settles only when the deadline aborts its request.
     const slow: typeof fetch = (_input, init) => {
       calls += 1;
       return new Promise((_resolve, reject) => init?.signal?.addEventListener("abort", () => reject(init.signal?.reason)));
@@ -156,15 +156,15 @@ describe("call_webhook", () => {
     const last = (await eventsOf(app, ctx.callId)).at(-1);
     expect(last?.kind).toBe("tool_result");
     expect(last?.payload).toMatchObject({ name: "call_webhook", ok: false, outcome: "unknown", message: expect.stringContaining("timed out"), spent: true });
-    // Não é a falha genérica: nada de "Não consegui concluir" nem detalhe de erro.
+    // Do not include the generic failure wording "Não consegui concluir" or an error detail.
     expect(last?.payload.error).toBeUndefined();
   });
 
-  describe("destino que passa do prazo: a frase só manda usar a ferramenta que o motor recebeu", () => {
+  describe("timeout feedback recommends only a tool offered to the engine", () => {
     const slow: typeof fetch = (_input, init) => new Promise((_resolve, reject) => init?.signal?.addEventListener("abort", () => reject(init.signal?.reason)));
     const promise = /the team will check|we will call|we’ll call|will get back to/i;
 
-    /** Roda o webhook lento com as ferramentas dadas e devolve a `message` gravada no `tool_result`. */
+    /** Run the slow webhook with the supplied tools and return `message` from `tool_result`. */
     async function recorded(label: string, offeredTools?: ReadonlySet<string>): Promise<string> {
       const ctx = await fixture(label);
       const run = await runTool(createCallWebhook({ fetch: slow, lookup: fakeLookup(), timeoutMs: 5, secretKey: () => secretKey }), { name: "abrir_chamado" }, { ...ctx, ...(offeredTools && { offeredTools }) });
@@ -178,53 +178,53 @@ describe("call_webhook", () => {
       return message;
     }
 
-    it("T1 com create_task: manda abrir a pendência para conferir a integração", async () => {
+    it("T1 with create_task instructs the agent to create a follow-up to check the integration", async () => {
       const message = await recorded("webhook prazo T1", new Set(["call_webhook", "create_task", "end_call"]));
       expect(message).toContain('Use create_task to ask the team to check whether integration "abrir_chamado" recorded the request');
       expect(message).toContain("the team will check and get back to them");
       expect(message).not.toContain("notify_human");
     });
 
-    it("T2 só com notify_human: manda avisar a equipe, sem citar create_task", async () => {
+    it("T2 with only notify_human instructs the agent to notify the team without naming create_task", async () => {
       const message = await recorded("webhook prazo T2", new Set(["call_webhook", "notify_human"]));
       expect(message).toContain('Use notify_human to tell the team that integration "abrir_chamado" timed out');
       expect(message).toContain("the team will check");
       expect(message).not.toContain("create_task");
     });
 
-    it("T3 com as duas: vale create_task", async () => {
+    it("T3 with both tools uses create_task", async () => {
       const message = await recorded("webhook prazo T3", new Set(["notify_human", "call_webhook", "create_task"]));
       expect(message).toContain("Use create_task");
       expect(message).not.toContain("notify_human");
     });
 
-    it("T4 sem nenhuma das duas: não promete retorno e diz que a pessoa pode ligar de novo", async () => {
+    it("T4 without either tool says the caller can call again and promises no callback", async () => {
       const message = await recorded("webhook prazo T4", new Set(["call_webhook", "end_call", "transfer_to_human"]));
       expect(message).toContain("can call back later");
       expect(message).not.toMatch(promise);
       expect(message).not.toMatch(/create_task|notify_human/);
     });
 
-    it("T5 sem offeredTools (teste, rotina): igual a T4", async () => {
+    it("T5 without offeredTools, as in tests or routines, behaves like T4", async () => {
       const message = await recorded("webhook prazo T5");
       expect(message).toBe(await recorded("webhook prazo T5b", new Set(["call_webhook"])));
       expect(message).not.toMatch(promise);
     });
 
-    it("a descrição não promete verificar: manda seguir a resposta da ferramenta", () => {
+    it("the description tells the agent to follow the tool result without promising verification", () => {
       const { description } = createCallWebhook();
       expect(description).toContain("If the integration times out, follow the tool result and do not retry on your own.");
       expect(description).not.toMatch(/verific/i);
     });
   });
 
-  it("o prazo gravado no webhook vale: servidor que responde em 12 s dá desconhecido com 10 e responde com 15", { timeout: 30_000 }, async () => {
+  it("honors the saved webhook timeout: a 12 s response is uncertain at 10 s and succeeds at 15 s", { timeout: 30_000 }, async () => {
     const ctx = await createFixture(app, "webhook prazo");
     await putSetting(app, ctx.organizationId, "webhooks.allowed", [
       { name: "padrao", url: "https://slow.example.com/a", timeoutSeconds: 10 },
       { name: "paciente", url: "https://slow.example.com/b", timeoutSeconds: 15 },
     ]);
-    // Servidor falso que leva 12 s para responder, e desiste se o pedido for abortado antes.
+    // A stub server takes 12 s to reply and stops if the request is aborted earlier.
     const seen: Record<string, "answered" | "aborted"> = {};
     const slow: typeof fetch = (input, init) =>
       new Promise((resolve, reject) => {
@@ -243,11 +243,11 @@ describe("call_webhook", () => {
     const [short, long] = await Promise.all([run("padrao"), run("paciente")]);
     expect(short).toMatchObject({ ok: false, outcome: "unknown" });
     expect(long).toMatchObject({ ok: true, data: { status: 200, body: '{"ok":true}' } });
-    // O de 10 s desistiu antes da resposta; o de 15 s esperou por ela.
+    // The 10 s timeout aborts before the reply. The 15 s call receives it.
     expect(seen).toEqual({ "https://slow.example.com/a": "aborted", "https://slow.example.com/b": "answered" });
   });
 
-  it("lista gravada sem prazo continua valendo, com 10 s; prazo fora de 1 a 30 gravado por fora é recusado na leitura", async () => {
+  it("previous configs default to 10 s, and stored values outside 1 to 30 are rejected on read", async () => {
     const ctx = await createFixture(app, "webhook lista antiga");
     await putSetting(app, ctx.organizationId, "webhooks.allowed", [{ name: "antigo", url: "https://old.example.com/x" }]);
     const hooks = await withOrg(app, ctx.organizationId, (q) => loadAllowedWebhooks(q, secretKey));
@@ -262,7 +262,7 @@ describe("call_webhook", () => {
     }
   });
 
-  it("falha de rede segue como erro genérico, sem desfecho desconhecido", async () => {
+  it("keeps network failure as a generic error without reporting an unknown outcome", async () => {
     const ctx = await fixture("webhook rede");
     const down: typeof fetch = async () => {
       throw new TypeError("fetch failed");
@@ -272,7 +272,7 @@ describe("call_webhook", () => {
     expect((await eventsOf(app, ctx.callId)).at(-1)?.payload).not.toHaveProperty("outcome");
   });
 
-  it("Idempotency-Key: sha256 de ligação, nome e payload com chaves ordenadas; muda com o argumento e com a ligação", async () => {
+  it("Idempotency-Key hashes the call, integration name, and key-sorted payload with SHA-256 and changes with the argument or call", async () => {
     const ctx = await fixture("webhook chave");
     const other = await fixture("webhook chave outra");
     const net = fakeFetch();
@@ -284,17 +284,17 @@ describe("call_webhook", () => {
     const first = await keyOf(ctx, { pedido: "1234", cliente: { nome: "Ana", id: 7 } });
     const expected = createHash("sha256").update(`${ctx.callId}\nabrir_chamado\n{"cliente":{"id":7,"nome":"Ana"},"pedido":"1234"}`).digest("hex");
     expect(first).toBe(expected);
-    // Mesma chamada de novo: mesma chave.
+    // The same call produces the same key on retry.
     expect(await keyOf(ctx, { pedido: "1234", cliente: { nome: "Ana", id: 7 } })).toBe(first);
-    // Chaves em outra ordem, em todo nível: mesma chave.
+    // Changing key order at every nesting level produces the same key.
     expect(await keyOf(ctx, { cliente: { id: 7, nome: "Ana" }, pedido: "1234" })).toBe(first);
     // Argumento diferente: outra chave.
     expect(await keyOf(ctx, { pedido: "1235", cliente: { nome: "Ana", id: 7 } })).not.toBe(first);
-    // Outra ligação, mesmos dados: outra chave.
+    // A different call with identical data produces a different key.
     expect(await keyOf(other, { pedido: "1234", cliente: { nome: "Ana", id: 7 } })).not.toBe(first);
   });
 
-  it("Idempotency-Key muda com a integração", async () => {
+  it("Idempotency-Key changes with the integration", async () => {
     const ctx = await fixture("webhook chave nome");
     const net = fakeFetch();
     await runTool(tool(net), { name: "abrir_chamado", payload: { a: 1 } }, ctx);

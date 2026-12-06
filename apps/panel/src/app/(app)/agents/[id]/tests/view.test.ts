@@ -1,6 +1,6 @@
-// A tela dos testes do agente (fatia 7c), desenhada no servidor: o resultado com o esperado e o que
-// veio lado a lado e a frase do que o teste não cobre; a frase de custo antes do primeiro clique; o
-// botão desligado, com o motivo, no motor sem `textMode`; e quem só vê o agente sem botão nenhum.
+// Server-render the agent tests page (slice 7c). Check expected and actual output side by side, a statement
+// of test limitations, cost copy before the first click, a disabled button with a reason for engines lacking
+// `textMode`, and no button for read-only users.
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
@@ -50,20 +50,20 @@ const text = (html: string): string => html.replace(/<[^>]+>/g, " ").replace(/&q
 const buttons = (html: string): string[] => [...html.matchAll(/<button[^>]*>([\s\S]*?)<\/button>/g)].map((match) => text(match[1] ?? "").trim());
 
 describe("o resultado da rodada", () => {
-  it("reprovou: o veredito, a frase do que o teste não cobre e o esperado ao lado do que veio", () => {
+  it("A failed test shows the verdict, the coverage note, and expected and actual values side by side", () => {
     const html = renderToStaticMarkup(createElement(RunResult, { run: failedRun, testTurns: TURNS, t: ptBR }));
     const shown = text(html);
     expect(shown).toContain(ptBR.result.failed);
     expect(shown).toContain("O teste confere o que o agente decide, e não como ele ouve e fala.");
     expect(shown).toContain(ptBR.result.reasons.args_mismatch);
-    // Lado a lado: Esperado e O que veio na mesma grade, cada um com o seu valor.
+    // Expected and actual values appear side by side in the same grid.
     expect(html).toMatch(/md:grid-cols-2[^>]*><div[^>]*><span[^>]*>Esperado<\/span><pre[^>]*>[^<]*&quot;contains&quot;: &quot;Marina&quot;[\s\S]*?<\/pre><\/div><div[^>]*><span[^>]*>O que veio<\/span><pre[^>]*>[^<]*&quot;title&quot;: &quot;Remarcar limpeza&quot;/);
-    // O turno do teste que não está na rodada aparece como não rodado.
+    // A turn missing from the run appears as not run.
     expect(shown).toContain("Era só isso.");
     expect(shown.split(ptBR.result.notReached)).toHaveLength(2);
   });
 
-  it("passou e erro também trazem a frase do que o teste não cobre; o erro diz o motivo, inclusive o reinício", () => {
+  it("Passed and errored tests show the coverage note. An error shows its reason, including a restart", () => {
     const passed = text(renderToStaticMarkup(createElement(RunResult, { run: { ...failedRun, status: "passed", turns: [] }, testTurns: [], t: ptBR })));
     expect(passed).toContain(ptBR.result.passed);
     expect(passed).toContain(ptBR.scope);
@@ -75,20 +75,20 @@ describe("o resultado da rodada", () => {
     expect(gaveUp).toContain(ptBR.result.gaveUp);
   });
 
-  it("a frase do que o teste não cobre existe nos três idiomas", () => {
+  it("The coverage note is available in all three languages", () => {
     for (const t of [ptBR, en, es]) expect(text(renderToStaticMarkup(createElement(RunResult, { run: failedRun, testTurns: TURNS, t })))).toContain(t.scope);
   });
 });
 
-describe("os botões e a frase de custo", () => {
-  it("a frase de custo aparece antes do primeiro clique, com os botões ligados", () => {
+describe("Buttons and cost notice", () => {
+  it("Shows the cost notice and enables the buttons before the first click", () => {
     const html = renderToStaticMarkup(createElement(RunControls, { t: ptBR, canConfigure: true, textMode: true, busy: false, hasTests: true, onNew: noop, onRunAll: noop }));
     expect(text(html)).toContain("Cada rodada usa o motor deste agente com a sua chave e entra no custo do mês. Nenhuma ferramenta roda de verdade.");
     expect(buttons(html)).toEqual([ptBR.newTest, ptBR.runAll]);
     expect(html).not.toMatch(/<button[^>]*disabled=""[^>]*>Rodar todos/);
   });
 
-  it("num motor sem textMode, 'Rodar todos' e 'Rodar' vêm desligados, com o motivo na tela", () => {
+  it("For an engine without textMode, disables 'Rodar todos' and 'Rodar' and explains why", () => {
     const controls = renderToStaticMarkup(createElement(RunControls, { t: ptBR, canConfigure: true, textMode: false, busy: false, hasTests: true, onNew: noop, onRunAll: noop }));
     expect(text(controls)).toContain("Este motor ainda não roda testes.");
     expect(controls).toMatch(/<button[^>]*disabled=""[^>]*>Rodar todos<\/button>/);
@@ -96,7 +96,7 @@ describe("os botões e a frase de custo", () => {
     expect(row).toMatch(/<button[^>]*disabled=""[^>]*title="Este motor ainda não roda testes."[^>]*>Rodar<\/button>/);
   });
 
-  it("quem só vê o agente vê o resultado e o aviso, e não tem botão de criar, rodar, editar nem apagar", () => {
+  it("Read-only users see the result and notice without create, run, edit, or delete buttons", () => {
     expect(renderToStaticMarkup(createElement(RunControls, { t: ptBR, canConfigure: false, textMode: true, busy: false, hasTests: true, onNew: noop, onRunAll: noop }))).toBe("");
     const row = renderToStaticMarkup(createElement(TestRow, { test: test({ stale: true }), t: ptBR, locale: "pt-BR", canConfigure: false, textMode: true, busy: false, open: false, onRun: noop, onEdit: noop, onDelete: noop, onToggle: noop }));
     expect(buttons(row)).toEqual([ptBR.showResult]);
@@ -104,7 +104,7 @@ describe("os botões e a frase de custo", () => {
     expect(text(row)).toContain("Não rodado com a configuração atual");
   });
 
-  it("quem edita tem os quatro botões na linha; sem mudança de configuração, nenhum aviso", () => {
+  it("Editors see all four row buttons. The warning appears only after a configuration change", () => {
     const row = renderToStaticMarkup(createElement(TestRow, { test: test(), t: ptBR, locale: "pt-BR", canConfigure: true, textMode: true, busy: false, open: true, onRun: noop, onEdit: noop, onDelete: noop, onToggle: noop }));
     expect(buttons(row)).toEqual([ptBR.hideResult, ptBR.run, ptBR.edit, ptBR.delete]);
     expect(text(row)).not.toContain(ptBR.stale);
@@ -114,7 +114,7 @@ describe("os botões e a frase de custo", () => {
 });
 
 describe("o editor do teste", () => {
-  it("é um formulário: fala, ferramenta, campo, resposta e trechos em campos próprios, sem caixa de JSON", () => {
+  it("Provides separate fields for speech, tool, field name, response, and excerpts, with no JSON input", () => {
     const draft = toDraft("Remarcação", TURNS);
     const html = renderToStaticMarkup(createElement(TestEditor, { draft, onChange: noop, t: ptBR, tools: ["create_task", "end_call"], isNew: false, problems: [], saving: false, error: "", onSave: noop, onCancel: noop }));
     const shown = text(html);
@@ -124,12 +124,12 @@ describe("o editor do teste", () => {
     expect(html).toContain('value="title"');
     expect(html).toMatch(/<option value="contains" selected="">contém o trecho<\/option>/);
     expect(html).toContain('value="Pendência aberta."');
-    // Nenhum campo mostra JSON: nem chave, nem colchete.
+    // No field displays raw JSON, including its keys or brackets.
     expect(html).not.toMatch(/value="[{[]/);
     expect(html).not.toMatch(/<textarea[^>]*>[{[]/);
   });
 
-  it("mostra os problemas no lugar, contados a partir de 1", () => {
+  it("shows the issues in place and numbers them from 1", () => {
     const html = renderToStaticMarkup(
       createElement(TestEditor, { draft: { ...blankTest(), turns: [{ ...blankTest().turns[0]!, tools: [blankTool()] }] }, onChange: noop, t: ptBR, tools: [], isNew: true, problems: [{ problem: "toolMissing", turn: 0, tool: 0 }], saving: false, error: "", onSave: noop, onCancel: noop }),
     );

@@ -1,9 +1,9 @@
 import type { MotorDasAmostras } from "./amostras";
 
 /**
- * O modelo é o padrão de cada motor (`DEFAULT_MODEL`), o mesmo que a ligação abre: o script não
- * passa `model` ao `connect`. O nome aqui só vai para o manifesto, e `amostras.test.ts` reprova se
- * ele deixar de ser o do motor.
+ * Use the engine’s call default (`DEFAULT_MODEL`) by omitting `model` from `connect`. The name here
+ * appears only in the manifest. `amostras.test.ts` fails if it no longer matches the engine
+ * default.
  */
 export const MOTORES: readonly MotorDasAmostras[] = [
   {

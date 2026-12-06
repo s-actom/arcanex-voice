@@ -7,11 +7,11 @@ import type { CallTransport } from "./transport";
 import { openWhatsAppTransport } from "./whatsapp-transport";
 
 /**
- * A tecla de quem liga chegou ao processo há tempo (o AudioSocket entrega), mas não atravessava o
- * contrato da conversa. Estes testes guardam a travessia — é o que um menu por teclas precisa.
+ * The AudioSocket already delivers caller digits to the process. These tests cover the digits crossing the
+ * conversation contract, as a keypad menu requires.
  */
-describe("a tecla de quem liga", () => {
-  it("chega a quem registrou o handler", () => {
+describe("caller keypad input", () => {
+  it("delivers the keypress to the registered handler", () => {
     const transport = createSimulatedTransport();
     const pressed: string[] = [];
     transport.onDtmf?.((digit) => void pressed.push(digit));
@@ -21,21 +21,21 @@ describe("a tecla de quem liga", () => {
     expect(pressed).toEqual(["1", "0"]);
   });
 
-  it("não chega depois do fim da chamada", () => {
+  it("suppresses input after the call ends", () => {
     const transport = createSimulatedTransport();
     const pressed: string[] = [];
     transport.onDtmf?.((digit) => void pressed.push(digit));
 
     transport.press("2");
-    // Desligamento de quem liga, que é síncrono: `hangup()` do agente espera a fala pendente sair.
+    // Caller hang-up is synchronous. The agent's `hangup()` waits for pending speech to play.
     transport.callerHangup();
     transport.press("3");
     expect(pressed).toEqual(["2"]);
   });
 
-  it("é opcional: o canal sem teclado não declara, e o tipo aceita", async () => {
-    // Prova de compilação: um transporte sem `onDtmf` ainda é um `CallTransport`. Se o método virar
-    // obrigatório, este arquivo não compila.
+  it("the handler is optional for channels without a keypad", async () => {
+    // Compile-time check: transport without `onDtmf` is still a `CallTransport`. Making the method required
+    // breaks compilation here.
     const withoutKeyboard = {
       onAudio: () => undefined,
       sendAudio: () => undefined,
@@ -47,8 +47,8 @@ describe("a tecla de quem liga", () => {
     } satisfies CallTransport;
     expect("onDtmf" in withoutKeyboard).toBe(false);
 
-    // E o canal sem teclado de verdade, a ligação pelo WhatsApp, não declara: quem precisa de tecla
-    // (a URA) descobre isso pelo tipo, e não por uma tecla que nunca chega.
+    // A browser call over WhatsApp has no real keypad and leaves the capability undeclared. URA learns this
+    // from the type rather than waiting for a digit.
     let leg: FakeLeg | undefined;
     const time = manualTime();
     const whatsapp = await openWhatsAppTransport(

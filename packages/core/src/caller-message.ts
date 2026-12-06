@@ -1,22 +1,23 @@
 import type { OrgQuery } from "./types";
 
-/** Onde mora o conector de WhatsApp da organização (`settings.key`). */
+/** Organization setting for the WhatsApp connector (`settings.key`). */
 export const WHATSAPP_CONNECTOR_KEY = "whatsapp.connector";
-/** Ajuste da organização: `true` faz o envio para quem ligou sair sem confirmação humana. */
+/** Organization setting. `true` lets messages to the caller go out without human confirmation. */
 export const TRUST_CALLER_ID_KEY = "whatsapp.trust_caller_id";
 
-/** Por que a mensagem para quem ligou não pode sair: falta o conector, ou a organização não confia no número de quem liga. */
+/**
+ * Why a message to the caller cannot be sent: there is no connector or the organization does not
+ * trust the caller number.
+ */
 export type CallerMessageBlock = "whatsapp_not_connected" | "caller_id_not_trusted";
 
 /**
- * A mensagem no WhatsApp para quem ligou, quando a ligação cai (desenho
- * 2026-11-16-follow-up-da-ligacao-que-caiu, seção 3.5), só sai com conector e com
- * `whatsapp.trust_caller_id` ligado: depois da queda não há a quem pedir confirmação. Devolve `null`
- * quando pode sair, ou o motivo. A rota do agente confere ao escolher o modo, e a revisão de novo na
- * hora de agir, porque o ajuste pode ter sido desligado depois.
- *
- * Fica no núcleo, e não em `@deskvoice/tools`, porque a revisão (`review_call`) não importa nada que
- * chame rede: aqui são só duas leituras de `settings`.
+ * WhatsApp follow-up after a dropped call (2026-11-16-follow-up-da-ligacao-que-caiu design, section
+ * 3.5) requires a connector and enabled `whatsapp.trust_caller_id` because nobody can confirm after
+ * the call drops. Returns `null` when allowed, or the refusal reason. The agent route checks when
+ * selecting the mode and review checks again before acting because the setting could have changed
+ * since then. These two `settings` reads belong in core so review (`review_call`) does not have to
+ * import the networking code in `@deskvoice/tools`.
  */
 export async function callerMessageBlock(q: OrgQuery): Promise<CallerMessageBlock | null> {
   const rows = await q.many<{ key: string; value: unknown }>("select key, value from settings where organization_id = $1 and key = any($2::text[])", [

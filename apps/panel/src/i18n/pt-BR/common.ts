@@ -44,7 +44,7 @@ const common: CommonDictionary = {
     followUpOpen: "Ver a pendência",
     openUpdate: "Ver a atualização",
     followUpGone: "Pendência apagada pelo prazo de guarda.",
-    /** O seletor do topo, só para quem tem vínculo ativo em mais de uma organização. */
+    /** Show the organization selector to users with active memberships in multiple organizations. */
     organization: "Organização",
     /** No bloco da conta: a tela da própria conta, `/settings/account`. */
     myAccount: "Minha conta",
@@ -69,7 +69,7 @@ const common: CommonDictionary = {
   noNumber: { web: "Chamada pelo navegador", simulated: "Chamada simulada" },
   noAgent: "Sem agente",
   readOnly: "Seu papel é de operador: você acompanha chamadas e responde aprovações. Para alterar esta tela, fale com um dono ou administrador.",
-  /** A tela de quem está numa organização suspensa (seção 3.3 do desenho do R8): o nome, o motivo e mais nada. */
+  /** The suspended organization page shows only the organization name and reason (section 3.3 of the R8 design). */
   suspended: {
     title: "Esta organização está suspensa",
     lead: "A administração desta instalação suspendeu {name}. Enquanto isso, ela não atende, não faz ligações e nada dela aparece aqui.",
@@ -79,14 +79,14 @@ const common: CommonDictionary = {
     open: "Entrar em {name}",
     installation: "Abrir a administração da instalação",
   },
-  /** A recusa de criar além do limite da organização (seção 3.4 do desenho do R8), com a contagem. */
+  /** Creation refusal when an organization exceeds its limit, including the count (section 3.4 of the R8 design). */
   limitReached: {
     trunks: "Esta organização já tem {count} linhas telefônicas; o limite definido pela administração da instalação é {limit}.",
     agents: "Esta organização já tem {count} agentes; o limite definido pela administração da instalação é {limit}.",
     trunksOne: "Esta organização já tem 1 linha telefônica; o limite definido pela administração da instalação é {limit}.",
     agentsOne: "Esta organização já tem 1 agente; o limite definido pela administração da instalação é {limit}.",
   },
-  /** A peça do Pipeline no `detail.piece` das recusas `pipeline_*` (fatia 6b), no lugar de `{piece}`. */
+  /** Include the pipeline component in the `detail.piece` for `pipeline_*` refusals (slice 6b) in place of `{piece}`. */
   pipelinePieces: { piece: "a peça", transcriber: "a transcrição", brain: "o cérebro", synthesizer: "a voz" } as Record<string, string>,
   errors: {
     fallback: "Não conseguimos concluir essa ação. Tente de novo em instantes.",

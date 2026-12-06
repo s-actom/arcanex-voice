@@ -6,22 +6,22 @@ import { TRANSCRIPT_RETENTION_SETTING, transcriptRetentionOf } from "./retention
 import type { OrgQuery } from "./types";
 
 /**
- * As notas que o agente grava sobre quem ligou, para a próxima ligação do mesmo número (fatia 3 do
- * desenho de 13/11, registro 0020, 1A e 2A): o único ponto de escrita de `caller_notes`.
- *
- * A chave é (organização, telefone do outro lado): o telefone vem da linha da chamada, pelo mesmo
- * critério do apagamento a pedido do titular (`callerSideSql`), e nunca do modelo. O texto mora só
- * aqui, onde o prazo e o apagamento o alcançam: nem `tool_called`, nem evento, nem aviso o copiam.
+ * Agent notes about a caller, for the next call from the same number (13/11 design, slice 3,
+ * decision 0020, 1A and 2A). This is the only write path for `caller_notes`. The key is
+ * organization and remote number. `callerSideSql` selects the number from the call row using the
+ * same rule as deletion at the data subject's request. The model never supplies it. Text stays here
+ * where retention and deletion can reach it. `tool_called`, other events, and notifications do not
+ * copy it.
  */
 
 export const CALLER_NOTE_MAX = 300;
-/** Quantas notas uma ligação grava. O mesmo teto vale no `runTool`, que conta as vagas da ferramenta. */
+/** Maximum notes a call can save. `runTool` uses the same limit when counting tool slots. */
 export const MAX_CALLER_NOTES_PER_CALL = 10;
 
 /**
- * Prazo da memória, por organização, em dias (chave `caller_notes.retention_days` em `settings`;
- * decisão 2A). Ausente vale 90, e não "para sempre", ao contrário da transcrição: a nota só nasce
- * quando alguém marca a ferramenta, e os 90 dias valem desde a primeira.
+ * Per-organization memory retention, in days (`caller_notes.retention_days` in `settings`, decision
+ * 2A). Defaults to 90 days from the first note. Unlike transcripts, notes must expire and can be
+ * created only after someone enables the tool.
  */
 export const CALLER_NOTES_RETENTION_SETTING = "caller_notes.retention_days";
 export const MIN_CALLER_NOTES_RETENTION_DAYS = 30;
@@ -29,29 +29,35 @@ export const MAX_CALLER_NOTES_RETENTION_DAYS = 365;
 export const DEFAULT_CALLER_NOTES_RETENTION_DAYS = 90;
 export const callerNotesRetentionSchema = z.number().int().min(MIN_CALLER_NOTES_RETENTION_DAYS).max(MAX_CALLER_NOTES_RETENTION_DAYS);
 
-/** A tarefa que aplica o prazo da memória (`apps/routines/src/routines/purge_caller_notes.ts`). */
+/** Task that enforces memory retention (`apps/routines/src/routines/purge_caller_notes.ts`). */
 export const PURGE_CALLER_NOTES_TASK = "purge_caller_notes";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 export interface CallerNotesRetention {
-  /** O que a organização gravou; `null` quando nunca gravou, e vale o de fábrica. */
+  /** The organization's saved setting, or `null` if it has never set a value and uses the default. */
   configured: number | null;
-  /** O prazo da memória: o gravado ou o de fábrica. Nunca "para sempre". */
+  /** Memory retention setting or default. It always has a finite value. */
   days: number;
-  /** O prazo de guarda da transcrição; `null` é "para sempre". */
+  /** Transcript retention. `null` means keep indefinitely. */
   transcriptDays: number | null;
-  /** O que vale: o menor entre o da memória e o da transcrição, quando a transcrição tem prazo. */
+  /**
+   * Effective retention is the shorter of memory and transcript retention when transcript retention
+   * is finite.
+   */
   effective: number;
 }
 
-/** O prazo da memória para um valor lido de `settings`. Ausente ou inválido vale o de fábrica: nunca guarda para sempre. */
+/**
+ * Memory retention for a value read from `settings`. Missing or invalid values use the default.
+ * Notes always expire.
+ */
 export function callerNotesRetentionOf(stored: unknown): number {
   const parsed = callerNotesRetentionSchema.safeParse(stored);
   return parsed.success ? parsed.data : DEFAULT_CALLER_NOTES_RETENTION_DAYS;
 }
 
-/** Os dois prazos da organização e o que vale para as notas. */
+/** Both organization retention settings and the effective setting for notes. */
 export async function callerNotesRetention(q: OrgQuery): Promise<CallerNotesRetention> {
   const rows = await q.many<{ key: string; value: unknown }>("select key, value from settings where key = any($1)", [[CALLER_NOTES_RETENTION_SETTING, TRANSCRIPT_RETENTION_SETTING]]);
   const stored = rows.find((row) => row.key === CALLER_NOTES_RETENTION_SETTING)?.value;
@@ -63,8 +69,9 @@ export async function callerNotesRetention(q: OrgQuery): Promise<CallerNotesRete
 }
 
 /**
- * Põe a rotina do prazo da memória na fila, se ainda não houver uma. A corrente é uma só por
- * organização e começa na primeira nota ou na mudança do prazo; a organização sem nota não tem tarefa.
+ * Enqueues the memory retention routine unless a job already exists. There is one chain per
+ * organization, started by the first note or a retention setting change. An organization with no
+ * notes has no task.
  */
 export async function scheduleCallerNotesPurge(q: OrgQuery, runAt: Date): Promise<boolean> {
   const queued = await q.one("select 1 from tasks where kind = $1 and status = 'queued'", [PURGE_CALLER_NOTES_TASK]);
@@ -74,21 +81,22 @@ export async function scheduleCallerNotesPurge(q: OrgQuery, runAt: Date): Promis
 }
 
 /**
- * - `saved`: a nota foi gravada.
- * - `no_number`: a ligação não tem número do outro lado (o tronco não informou, chamada pelo
- *   navegador): não lembra nem é lembrada, e nada foi gravado.
- * - `limit`: a ligação já tem `MAX_CALLER_NOTES_PER_CALL` notas.
- * - `not_found`: a ligação não existe nesta organização, ou foi apagada a pedido do titular.
+ * `saved`: wrote the note.
+ * - `no_number`: no remote number (trunk did not supply it or call came from the browser). The
+ *   call cannot retrieve or provide history and no note was saved.
+ * - `limit`: the call already has `MAX_CALLER_NOTES_PER_CALL` notes.
+ * - `not_found`: the call does not belong to this organization or was deleted at the data
+ *   subject's request.
  */
 export type SaveCallerNoteResult = { status: "saved"; id: string } | { status: "no_number" | "limit" | "not_found" };
 
 /**
- * Grava uma nota da ligação `callId`. O telefone vem da linha da chamada (`CALLER_PHONE_SQL`, o lado de `callerSideSql`), nunca de quem chama. Trava a
- * linha da chamada como quem grava texto depois do fim (`lockCall`): o apagamento a pedido do
- * titular espera, ou já passou e a nota não nasce. Começa a corrente do prazo da memória quando ela
- * não existe.
- *
- * Só dentro de `withOrg`: numa transação de sistema a RLS não vale, e a nota não teria dona.
+ * Saves a note for `callId`. Gets the number from the call row (`CALLER_PHONE_SQL`, the side
+ * selected by `callerSideSql`) regardless of what the caller supplies. Locks the call row with
+ * `lockCall` like other post-call text writes. Deletion at the data subject's request either waits
+ * for the lock or has already happened and prevents the note. Starts the memory retention chain if
+ * it does not exist. Use only inside `withOrg` because RLS does not apply in a system transaction
+ * and the note would have no owner.
  */
 export async function saveCallerNote(q: OrgQuery, input: { callId: string; text: string }, now: Date): Promise<SaveCallerNoteResult> {
   if (q.organizationId === "") throw new Error("saveCallerNote runs inside withOrg, never withSystem: the note would have no organization");
@@ -113,9 +121,9 @@ export async function saveCallerNote(q: OrgQuery, input: { callId: string; text:
 }
 
 /**
- * Apaga as notas criadas antes de `before` e devolve quantas saíram. A nota é apagada, e não trocada
- * por marcador: ela não tem lugar numa linha do tempo que precise continuar legível. Só dentro de
- * `withOrg`: numa transação de sistema o mesmo `delete` alcançaria todas as organizações.
+ * Deletes notes created before `before` and returns the count. Notes can be removed entirely
+ * because they do not have a place on the timeline to preserve. Use only inside `withOrg`. The same
+ * `delete` in a system transaction would reach every organization.
  */
 export async function purgeCallerNotes(q: OrgQuery, before: Date): Promise<number> {
   if (q.organizationId === "") throw new Error("purgeCallerNotes runs inside withOrg, never withSystem: it would reach every organization");
@@ -123,9 +131,9 @@ export async function purgeCallerNotes(q: OrgQuery, before: Date): Promise<numbe
 }
 
 /**
- * Apaga uma nota pelo id, pela tela ("Apagar" no bloco "Este número", fatia 3b). Devolve se ela
- * existia nesta organização. Só dentro de `withOrg`: numa transação de sistema a RLS não vale, e o
- * id de outra organização seria alcançado.
+ * Deletes a note by ID in the panel ("Delete" in the "This number" section, slice 3b). Returns
+ * whether the note existed in this organization. Use only inside `withOrg`. A system transaction
+ * bypasses RLS and could reach an ID in another organization.
  */
 export async function deleteCallerNote(q: OrgQuery, id: string): Promise<boolean> {
   if (q.organizationId === "") throw new Error("deleteCallerNote runs inside withOrg, never withSystem: it would reach every organization");
@@ -138,18 +146,14 @@ export interface ForgetCallerResult {
 }
 
 /**
- * "Esquecer este número" (seção 2.3 do desenho de 13/11, fatia 3b): o caminho menor que o apagamento
- * a pedido do titular, só da memória. Apaga as notas do telefone e as pendências FECHADAS dele (feitas
- * ou canceladas), que são histórico; os avisos delas saem junto, em cascata, como no prazo de guarda.
- * As pendências ABERTAS ficam: são obrigação da empresa com a pessoa. As ligações, as falas e os
- * eventos ficam, e seguem o prazo de guarda da transcrição.
- *
- * A pendência se liga ao número pela coluna `caller_e164`, que `createFollowUp` copia da linha da
- * chamada; é o único caminho que cria pendência. A que nasceu numa chamada sem número não tem
- * telefone, e nenhum "Esquecer" a alcança, como nenhum a mostra no bloco "Este número".
- *
- * Só dentro de `withOrg`: numa transação de sistema o mesmo `delete` alcançaria o número em todas as
- * organizações.
+ * "Forget this number" (13/11 design, section 2.3, slice 3b) removes memory only and is narrower
+ * than deletion at a data subject's request. Deletes the number's notes and closed follow-ups,
+ * whether completed or canceled. Their notifications cascade as they do under retention. The open
+ * follow-ups are commitments to the caller, so they stay. Calls, speech, and events remain subject
+ * to transcript retention. `createFollowUp` is the only path that creates a follow-up and it copies
+ * `caller_e164` from the call row. A follow-up from a call without a number has no phone number, so
+ * it never appears in "This number" and cannot be forgotten this way. Use only inside `withOrg`.
+ * The same `delete` in a system transaction would reach the number in every organization.
  */
 export async function forgetCaller(q: OrgQuery, e164: string): Promise<ForgetCallerResult> {
   if (q.organizationId === "") throw new Error("forgetCaller runs inside withOrg, never withSystem: it would reach every organization");
@@ -159,34 +163,38 @@ export async function forgetCaller(q: OrgQuery, e164: string): Promise<ForgetCal
 }
 
 /**
- * A chave da memória no agente (decisão 4B, revista na #272, registro 0020, item 4): por
- * organização, chave `caller_memory.agent` em `settings`. Desligada é a ausência da chave, como vem
- * de fábrica, e vale nas duas direções: desligada, nem a ligação recebida nem a que o sistema discou
- * mandam ao modelo nada do que a organização sabe do número.
+ * Agent memory setting for the organization (decision 4B, revised in #272, decision 0020, item 4),
+ * stored as `caller_memory.agent` in `settings`. A missing key means disabled, the default. This
+ * applies to inbound calls and ones the system dials. When disabled, the organization sends no
+ * number history to the model.
  */
 export const CALLER_MEMORY_AGENT_SETTING = "caller_memory.agent";
 export const callerMemoryAgentOf = (stored: unknown): boolean => stored === true;
 
-/** Quantas notas e quantos títulos de pendência entram no bloco, no máximo (desenho de 13/11, seção 2.6). */
+/** Maximum number of notes and follow-up titles in the block (13/11 design, section 2.6). */
 export const CALLER_MEMORY_MAX_NOTES = 10;
 export const CALLER_MEMORY_MAX_FOLLOW_UPS = 5;
-/** O teto do bloco inteiro, em caracteres: a frase fixa, os marcadores e os itens já escapados. */
+/**
+ * Character cap for the entire block, including the fixed sentence, the delimiters, and the escaped
+ * items.
+ */
 export const CALLER_MEMORY_MAX_CHARS = 1500;
-/** Os rótulos fixos de cada item. Nunca vêm do modelo. */
+/** Fixed labels for each item. The model never supplies them. */
 export const CALLER_MEMORY_NOTE_LABEL = "note";
 export const CALLER_MEMORY_FOLLOW_UP_LABEL = "follow-up";
 
 export interface CallerMemory {
-  /** Os itens de memória do bloco, na ordem em que entram: as notas, da mais nova para a mais velha, e depois os títulos. Nunca o `lead`. */
+  /** Memory items in block order: notes newest first, then titles. Excludes the `lead`. */
   items: RememberedItem[];
-  /** Os ids do que entrou, para `memory_loaded`. Nunca o texto. */
+  /** IDs of included items for `memory_loaded`. Excludes the text. */
   noteIds: string[];
   followUpIds: string[];
   /** O tamanho do bloco inteiro (`rememberedBlock([...lead, ...items])`), em caracteres. */
   chars: number;
   /**
-   * As notas e as pendências que entraram, com o título já mascarado: a passagem refaz o corte a
-   * partir delas, com o motivo e o resumo na frente, e nunca em cima de um corte de passagem anterior.
+   * Included notes and follow-ups, with titles already masked. A handoff redoes truncation starting
+   * with these items and prepending the reason and summary, without relying on truncation from an
+   * earlier handoff.
    */
   notes: Array<{ id: string; text: string }>;
   followUps: Array<{ id: string; title: string }>;
@@ -195,37 +203,36 @@ export interface CallerMemory {
 const E164_IN_TEXT = /\+\d{8,15}/g;
 
 /**
- * Tira o telefone do texto que vai ao modelo (o título que o supervisor grava é
- * `Retornar para +55…: <o caso>`). O número da própria ligação, exato, vira `este número`; qualquer
- * outra sequência E.164 vira `[número]`; o resto não muda. Só para o bloco: a tabela e o painel
- * continuam com o número, que o dono precisa ver.
+ * Masks phone numbers in text sent to the model. A supervisor title has the form
+ * `Call back +55…: <case>`. Replace the current call's exact number with `this number` and any
+ * other E.164 sequence with `[number]`, leaving the rest alone. This applies only to the block. The
+ * database and panel preserve the number so the owner can see it.
  */
 export function maskPhoneNumbers(text: string, callerE164: string): string {
   return text.replace(E164_IN_TEXT, (found) => (found === callerE164 ? "this number" : "[number]"));
 }
 
 /**
- * O que o agente recebe sobre o número do outro lado da ligação `callId` (fatia 6 do desenho de
- * 13/11, seções 2.5 e 2.6). `null` quando não há nada: a ligação sem número, ou o número sem nota nem
- * pendência aberta.
+ * What the agent receives about the remote number on `callId` (13/11 design, slice 6, sections
+ * 2.5 and 2.6). Return `null` without a number or without a note or open follow-up for it.
  *
- * - **O número** vem da linha da chamada (`from_e164` na recebida, `to_e164` na de saída), nunca do modelo.
- * - **As notas** do mesmo número, dentro do prazo efetivo (o menor entre o da memória e o da
- *   transcrição), filtrado aqui, sem esperar a rotina: a nota vencida não entra, mesmo antes de ela
- *   rodar. Até `CALLER_MEMORY_MAX_NOTES`, as mais novas. A nota apagada (prazo, tela, "Esquecer este
- *   número", apagamento a pedido do titular) já não existe na tabela.
- * - **As pendências:** só o título das abertas do número, até `CALLER_MEMORY_MAX_FOLLOW_UPS`, as mais
- *   novas. Nunca os detalhes nem a nota de fecho.
- * - **Ficam de fora** a nota e a pendência nascidas numa chamada simulada (`channel = 'simulated'`).
- *   A pendência sem chamada (criada pela tela, ou cuja chamada foi apagada) entra.
- * - **Nunca entram** o resumo nem as falas: nenhuma das duas é lida aqui.
- * - **O telefone** sai do título da pendência (`maskPhoneNumbers`) antes do teto, para o teto contar o
- *   texto que vai mesmo.
- * - **Teto:** o bloco inteiro, com a frase fixa, os marcadores e os literais escapados, fica em até
- *   `CALLER_MEMORY_MAX_CHARS`. Corta a nota mais velha primeiro e, sem nota, o título mais velho.
+ * - **Number:** use the call row (`from_e164` inbound, `to_e164` outbound), never the model.
+ * - **Notes:** use the newest notes for this number, up to `CALLER_MEMORY_MAX_NOTES`, within the
+ *   effective retention period (the shorter of memory and transcript retention). Check the time
+ *   here so expired notes are excluded before cleanup runs. Notes deleted via retention, the panel,
+ *   "Forget this number", or an erasure request are already absent from the table.
+ * - **Follow-ups:** use only the titles of the newest open follow-ups for this number, up to
+ *   `CALLER_MEMORY_MAX_FOLLOW_UPS`. Omit details and closure notes.
+ * - **Simulated calls:** exclude notes and follow-ups created on `channel = 'simulated'` calls.
+ *   Include follow-ups without a call, such as those created in the panel or after a call was deleted.
+ * - **Summary and speech:** neither is read here.
+ * - **Phone masking:** `maskPhoneNumbers` masks numbers in the follow-up titles before measuring
+ *   so the limit applies to the actual model input.
+ * - **Length:** the fixed sentence, delimiters, and escaped items together must fit within
+ *   `CALLER_MEMORY_MAX_CHARS`. Drop the oldest note first, then the oldest title when no notes remain.
  *
- * Só dentro de `withOrg`: numa transação de sistema a RLS não vale, e a nota de outra organização
- * com o mesmo número entraria.
+ * Use only inside `withOrg`. RLS does not apply in a system transaction, which could read notes
+ * from another organization that has the same number.
  */
 export async function loadCallerMemory(q: OrgQuery, input: { callId: string; now: Date }): Promise<CallerMemory | null> {
   if (q.organizationId === "") throw new Error("loadCallerMemory runs inside withOrg, never withSystem: another organization's notes would be read");
@@ -253,9 +260,9 @@ export async function loadCallerMemory(q: OrgQuery, input: { callId: string; now
 }
 
 /**
- * Monta o bloco dentro do teto: tira a nota mais velha enquanto passar dele, e depois o título mais
- * velho. O teto mede o bloco inteiro, com o `lead` na frente (o motivo e o resumo da passagem), e o
- * `lead` nunca é cortado. Sem item de memória que caiba, `null`.
+ * Builds the block within the cap. While over the cap, remove the oldest note first, then the
+ * oldest title. Measure the entire block including the `lead` (handoff reason and summary). Keep
+ * the `lead` whole. Return `null` if no memory item fits.
  */
 export function fitCallerMemory(
   notes: ReadonlyArray<{ id: string; text: string }>,

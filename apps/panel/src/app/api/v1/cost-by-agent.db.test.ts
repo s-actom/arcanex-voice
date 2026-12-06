@@ -1,6 +1,6 @@
-// O custo de cada agente na tela (fatia 4c do desenho de 13/11, seções 4.3 e 7; registro 0020): em
-// Custos e na tela da chamada, cada linha do extrato fica com o agente do trecho dela, e os minutos
-// de cada motor saem dos trechos. O total não muda.
+// Cost per agent in the panel (slice 4c of 13/11, sections 4.3 and 7, record 0020). In Costs and call
+// detail, assign each ledger entry to its segment's agent and calculate engine minutes from segments. The
+// total stays the same.
 import { recordEvent, withOrg } from "@deskvoice/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { NOW, call, createOrganization, createUser, insert, startPanel } from "../../../../test/kit";
@@ -34,7 +34,7 @@ async function team(label: string) {
     expect(created.status).toBe(200);
     return (created.data as { id: string }).id;
   };
-  /** Uma ligação atendida por `agentId` com `engine`, do segundo `from` ao `to` (contados de uma hora antes de NOW). */
+  /** A call answered by `agentId` with `engine` from second `from` to `to`, measured from one hour before NOW. */
   const newCall = (agentId: string | null, engine: string, from: number, to: number): Promise<string> =>
     insert(
       panel.app,
@@ -58,8 +58,8 @@ async function team(label: string) {
   return { organizationId, cookie, agent, newCall, line, handoff, readCosts, readCall };
 }
 
-// As consultas da tela de Custos antes da 4c, copiadas do `route.ts` de `520cb81`: sem passagem, a
-// tela nova precisa dar o mesmo.
+// Pre-4c Costs queries from `route.ts` of `520cb81`. The new page must match them for calls without
+// handoffs.
 const ZONE = "cross join (select coalesce((select timezone from outbound_policy), 'America/Sao_Paulo') as zone) z";
 const BEFORE_BY_AGENT = `select c.agent_id as "agentId", a.name, coalesce(sum(l.cost_microcents), 0)::text as microcents, count(distinct l.call_id)::int as calls
    from usage_ledger l join calls c on c.id = l.call_id left join agents a on a.id = c.agent_id ${ZONE}
@@ -93,12 +93,12 @@ const shape = (costsRead: Costs) => ({
   byEngine: costsRead.byEngine.map(({ engine, costCents, callSeconds }) => ({ engine, costCents, callSeconds })),
 });
 
-describe("Custos com passagem entre agentes", () => {
-  it("A atende e passa para B, cada trecho custa 10 c: 10 c para cada um, o total continua 20 c, e os minutos saem dos trechos", async () => {
+describe("Costs with agent handoffs", () => {
+  it("A answers and hands off to B. Each segment costs 10 c, each agent gets 10 c, the total stays 20 c, and minutes come from the segments", async () => {
     const { agent, newCall, line, handoff, readCosts, readCall } = await team("cost-by-agent-basic");
     const recepcao = await agent("Recepção");
     const agenda = await agent("Agenda");
-    // 300 s de ligação: 120 s da recepção no OpenAI, 180 s da agenda no Gemini.
+    // 300-second call: 120 seconds from Reception on OpenAI and 180 seconds from Scheduling on Gemini.
     const callId = await newCall(recepcao, "openai-realtime", 0, 300);
     await handoff(callId, recepcao, agenda, 120, "gemini-live");
     await line(callId, recepcao, "openai-realtime", 10 * CENT, 110);
@@ -119,14 +119,14 @@ describe("Custos com passagem entre agentes", () => {
         { engine: "gemini-live", costCents: 10, callSeconds: 180 },
       ]),
     );
-    // Na tela da chamada, o custo de cada agente, na ordem em que gastou.
+    // Call detail shows each agent's cost in spend order.
     expect((await readCall(callId)).costByAgent).toEqual([
       { agentId: recepcao, name: "Recepção", costCents: 10, unmeasuredCount: 0, estimatedCount: 0 },
       { agentId: agenda, name: "Agenda", costCents: 10, unmeasuredCount: 0, estimatedCount: 0 },
     ]);
   });
 
-  it("três trechos, a volta ao primeiro motor inclusive: cada motor soma os trechos dele, e a classificação depois da ligação fica com quem atendeu", async () => {
+  it("With three segments including a return to the first engine, each engine totals its own segments and post-call classification stays with the answering agent", async () => {
     const { agent, newCall, line, handoff, readCosts, readCall } = await team("cost-by-agent-three");
     const recepcao = await agent("Recepção");
     const agenda = await agent("Agenda");
@@ -137,7 +137,8 @@ describe("Custos com passagem entre agentes", () => {
     await line(callId, recepcao, "openai-realtime", 3 * CENT, 90);
     await line(callId, agenda, "gemini-live", 4 * CENT, 240);
     await line(callId, financeiro, "openai-realtime", 5 * CENT, 390);
-    // A classificação depois da ligação não tem trecho: `agent_id` nulo, e fica com quem atendeu.
+    // Post-call classification has no segment, so `agent_id` is null and the entry belongs to the answering
+    // agent.
     await line(callId, null, "openai-realtime", 34_000, 500);
 
     const read = await readCosts();
@@ -149,7 +150,7 @@ describe("Custos com passagem entre agentes", () => {
         { agentId: financeiro, name: "Financeiro", costCents: 5, calls: 1, unmeasuredCount: 0, estimatedCount: 0 },
       ]),
     );
-    // OpenAI: 100 s + 150 s; Gemini: 150 s. A soma é a duração da ligação.
+    // OpenAI has 100 and 150 seconds. Gemini has 150 seconds. Their sum is the call duration.
     expect(shape(read).byEngine).toEqual(
       expect.arrayContaining([
         { engine: "openai-realtime", costCents: 8, callSeconds: 250 },
@@ -163,14 +164,14 @@ describe("Custos com passagem entre agentes", () => {
     ]);
   });
 
-  it("a ligação sem passagem dá o mesmo que a tela de antes, inclusive a linha antiga com agent_id nulo", async () => {
+  it("A call without handoff matches the previous panel totals, including the legacy line with a null agent_id", async () => {
     const { organizationId, agent, newCall, line, readCosts, readCall } = await team("cost-by-agent-same");
     const recepcao = await agent("Recepção");
     const vendas = await agent("Vendas");
     const first = await newCall(recepcao, "openai-realtime", 0, 159);
     const second = await newCall(vendas, "gemini-live", 200, 261);
     const third = await newCall(recepcao, "gemini-live", 300, 330);
-    // Linhas de antes da 4a: `agent_id` nulo, ficam com quem atendeu.
+    // Pre-4a entries have null `agent_id` and belong to the answering agent.
     await line(first, null, "openai-realtime", 12 * CENT, 100);
     await line(first, null, "openai-realtime", 34_000, 160);
     await line(second, vendas, "gemini-live", 7 * CENT + 600_000, 250);
@@ -181,11 +182,11 @@ describe("Custos com passagem entre agentes", () => {
     expect(shape(read)).toEqual(old);
     expect(read.totalCents).toBe(22);
     expect(read.byAgent).toEqual(expect.arrayContaining([expect.objectContaining({ agentId: recepcao, costCents: 14, calls: 2 })]));
-    // Com um agente só, a tela da chamada não muda: a lista tem um item, e a tela não a mostra.
+    // With one agent, the cost list contains one item and the call detail still hides it.
     expect((await readCall(first)).costByAgent).toEqual([{ agentId: recepcao, name: "Recepção", costCents: 12, unmeasuredCount: 0, estimatedCount: 0 }]);
   });
 
-  it("a passagem gravada antes da 4c, sem o motor no evento, deixa a ligação inteira no motor que atendeu, como antes", async () => {
+  it("Legacy handoffs from before 4c without an engine on the event keep the whole call on the answering engine", async () => {
     const { organizationId, agent, newCall, line, handoff, readCosts } = await team("cost-by-agent-untold");
     const recepcao = await agent("Recepção");
     const agenda = await agent("Agenda");
@@ -207,7 +208,7 @@ describe("Custos com passagem entre agentes", () => {
 });
 
 describe("o agente apagado", () => {
-  it("apagar o destino põe o trecho dele no agente que atendeu; apagar quem atendeu põe em Agente apagado; o total não muda", async () => {
+  it("Deleting the destination assigns its segment to the answering agent. Deleting the answering agent moves it to Deleted agent. The total stays the same", async () => {
     const { cookie, agent, newCall, line, handoff, readCosts, readCall } = await team("cost-by-agent-deleted");
     const recepcao = await agent("Recepção");
     const agenda = await agent("Agenda");
@@ -216,16 +217,17 @@ describe("o agente apagado", () => {
     await line(callId, recepcao, "openai-realtime", 10 * CENT, 110);
     await line(callId, agenda, "gemini-live", 10 * CENT, 290);
 
-    // O destino apagado: `on delete set null` deixa o `agent_id` da linha nulo, e ela volta para quem atendeu.
+    // Deleting the handoff recipient lets `on delete set null` clear the entry's `agent_id`, returning its
+    // cost to the answering agent.
     expect((await call(deleteAgent, { method: "DELETE", cookie, params: { id: agenda } })).status).toBe(200);
     let read = await readCosts();
     expect(read.totalCents).toBe(20);
     expect(read.byAgent).toEqual([{ agentId: recepcao, name: "Recepção", costCents: 20, calls: 1, unmeasuredCount: 0, estimatedCount: 0 }]);
     expect((await readCall(callId)).costByAgent).toEqual([{ agentId: recepcao, name: "Recepção", costCents: 20, unmeasuredCount: 0, estimatedCount: 0 }]);
-    // Os minutos de cada motor não dependem do agente: ficam como estavam.
+    // Engine minutes remain unchanged because they do not depend on the agent.
     expect(read.byEngine.map(({ engine, callSeconds }) => [engine, callSeconds])).toEqual(expect.arrayContaining([["openai-realtime", 120], ["gemini-live", 180]]));
 
-    // Quem atendeu também apagado: a ligação inteira fica em "Agente apagado".
+    // If the answering agent is also deleted, the entire call goes under "Agente apagado".
     expect((await call(deleteAgent, { method: "DELETE", cookie, params: { id: recepcao } })).status).toBe(200);
     read = await readCosts();
     expect(read.totalCents).toBe(20);
@@ -233,7 +235,7 @@ describe("o agente apagado", () => {
     expect((await readCall(callId)).costByAgent).toEqual([{ agentId: null, name: null, costCents: 20, unmeasuredCount: 0, estimatedCount: 0 }]);
   });
 
-  it("apagar quem atendeu deixa o trecho do destino com o destino", async () => {
+  it("Deleting the answering agent leaves the destination agent's segment with that agent", async () => {
     const { cookie, agent, newCall, line, handoff, readCosts, readCall } = await team("cost-by-agent-deleted-first");
     const recepcao = await agent("Recepção");
     const agenda = await agent("Agenda");
@@ -275,7 +277,7 @@ describe("isolamento", () => {
     await y.line(callY, ownY, "simulated", 3 * CENT, 50);
   });
 
-  it("Custos da organização Y não mostra agente, trecho nem minuto da X", async () => {
+  it("Costs for organization Y excludes organization X's agents, segments, and minutes", async () => {
     const read = await y.readCosts();
     expect(read.totalCents).toBe(3);
     expect(read.byAgent.map((row) => row.name)).toEqual(["Recepção Y"]);
@@ -283,7 +285,7 @@ describe("isolamento", () => {
     expect((await x.readCosts()).totalCents).toBe(20);
   });
 
-  it("a tela da chamada da X não existe para a Y, nem o custo por agente dela", async () => {
+  it("Organization Y cannot see organization X's call or its costs by agent", async () => {
     const result = await call(getCall, { cookie: y.cookie, params: { id: callX } });
     expect([result.status, result.code]).toEqual([404, "not_found"]);
     expect(result.text).not.toContain("Agenda X");
@@ -291,25 +293,25 @@ describe("isolamento", () => {
   });
 });
 
-// Ajuste 1 da fatia 1e da URA: com a URA, `answered_at` é a hora em que a URA atendeu, e o tempo de
-// menu não é minuto do motor. O primeiro trecho começa no `call_answered` só quando a ligação tem
-// `ivr_started`; sem URA, nada muda.
-describe("Custos com URA", () => {
-  it("URA→IA com 30 s de menu e 5 s de conversa dá 5 s ao motor; a ligação sem URA continua contando do `answered_at`", async () => {
+// Adjustment 1 to slice 1e of URA. When routing through URA, `answered_at` is when URA answered, and menu
+// time does not count for the engine. Start the first segment at `call_answered` only for a call with
+// `ivr_started`. Without URA the behavior remains the same.
+describe("Costs with URA", () => {
+  it("URA→IA with 30 s of menu and 5 s of speech assigns 5 s to the engine. A call without URA still counts from `answered_at`", async () => {
     const { organizationId, agent, newCall, line, readCosts } = await team("cost-by-agent-ivr");
     const recepcao = await agent("Recepção");
     const event = (callId: string, kind: "ivr_started" | "call_answered", payload: Record<string, unknown>, second: number): Promise<void> =>
       withOrg(panel.app, organizationId, (q) => recordEvent(q, callId, kind, payload, at(second)));
-    // A URA atende no segundo 0, a IA no 30, e a ligação acaba no 35.
+    // URA answers at second 0, IA at 30, and the call ends at 35.
     const ivr = await newCall(recepcao, "openai-realtime", 0, 35);
     await event(ivr, "ivr_started", { menu_id: "00000000-0000-0000-0000-000000000000" }, 0);
     await event(ivr, "call_answered", { engine: "openai-realtime" }, 30);
     await line(ivr, recepcao, "openai-realtime", 3 * CENT, 34);
-    // Sem URA, o `call_answered` fora do `answered_at` não muda nada: 40 s, como antes.
+    // Without URA, a `call_answered` outside `answered_at` has no effect. Count 40 seconds as before.
     const plain = await newCall(recepcao, "gemini-live", 100, 140);
     await event(plain, "call_answered", { engine: "gemini-live" }, 110);
     await line(plain, recepcao, "gemini-live", 2 * CENT, 139);
-    // A ligação de URA que não chegou à IA (sem `call_answered`) fica como hoje: do `answered_at`.
+    // A URA call that never reached IA (no `call_answered`) still starts counting at `answered_at`.
     const menuOnly = await newCall(recepcao, "simulated", 200, 220);
     await event(menuOnly, "ivr_started", { menu_id: "00000000-0000-0000-0000-000000000000" }, 200);
     await line(menuOnly, null, "simulated", CENT, 219);
@@ -323,7 +325,7 @@ describe("Custos com URA", () => {
       ]),
     );
     expect(read.byEngine).toHaveLength(3);
-    // Fora a ligação com URA e IA, a tela dá o mesmo que a de antes da 4c.
+    // Except for the call with URA and IA, the panel matches the pre-4c result.
     const old = (await before(organizationId, { from: "2026-01-31", to: "2026-03-01" })).byEngine;
     expect(shape(read).byEngine.filter(({ engine }) => engine !== "openai-realtime")).toEqual(old.filter(({ engine }) => engine !== "openai-realtime"));
     expect(old.find(({ engine }) => engine === "openai-realtime")?.callSeconds).toBe(35);

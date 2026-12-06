@@ -3,13 +3,13 @@ import { storableJsonText } from "./storable";
 import type { ClaimedTask, Db, OrgQuery } from "./types";
 import { withSystem } from "./with-org";
 
-/** Uma tarefa roda no máximo este número de vezes; depois fica `failed`. */
+/** Maximum attempts per task. After that it stays `failed`. */
 export const MAX_TASK_ATTEMPTS = 3;
-// Recuo entre tentativas: 30 s depois da primeira falha, 2 min depois da segunda.
+// Retry backoff: 30 s after the first failure and 2 min after the second.
 const RETRY_BASE_SECONDS = 30;
 const RETRY_FACTOR = 4;
 
-/** Enfileira uma tarefa na organização da transação. Sem `runAt`, fica elegível na hora. */
+/** Queues a task in the transaction's organization. Omit `runAt` for immediate eligibility. */
 export async function enqueueTask(q: OrgQuery, task: { kind: string; payload: object; callId?: string; runAt?: Date }): Promise<string> {
   const row = await q.one<{ id: string }>(
     "insert into tasks (organization_id, call_id, kind, payload, run_at) values ($1, $2, $3, $4, coalesce($5::timestamptz, now())) returning id",
@@ -20,25 +20,25 @@ export async function enqueueTask(q: OrgQuery, task: { kind: string; payload: ob
 }
 
 /**
- * O que a suspensão de uma organização faz com cada tipo de tarefa (seção 3.3 do desenho do R8).
- * Uma constante só, lida pela fila (`claimTask`, `nextTaskRunAt`, `queueHealth`) e pela suspensão
- * (`suspendOrganization`, `reactivateOrganization`). Toda rotina de `apps/routines/src/routines`
- * precisa estar aqui: um teste lê a pasta e reprova a que não estiver.
- *
- * - `keeps_running`: roda durante a suspensão e nunca é cancelada. Não gasta e não fala com ninguém
- *   de fora, e cumpre o prazo de guarda e o pedido de apagamento de quem ligou, que não esperam a
- *   agência. As de guarda se reagendam sozinhas: cancelar uma quebraria a corrente para sempre.
- * - `canceled`: age em nome da organização ou gasta. Fica parada durante a suspensão e é cancelada
- *   na suspensão e na reativação, com o motivo `organization_suspended`. Nada volta sozinho.
- *
- * Tipo que não está aqui conta como `canceled`: na dúvida, a organização suspensa não age.
+ * Effect of organization suspension on each task type (R8 design, section 3.3). The queue
+ * (`claimTask`, `nextTaskRunAt`, `queueHealth`) and suspension flow (`suspendOrganization`,
+ * `reactivateOrganization`) read the same constant. A test requires every routine under
+ * `apps/routines/src/routines` to be listed.
+ * - `keeps_running`: runs during suspension and is never canceled. It incurs no spend, contacts
+ *   nobody externally, and enforces retention and caller erasure requests without waiting for the
+ *   organization. Retention routines reschedule themselves, so canceling one would break its chain.
+ * - `canceled`: acts for the organization or incurs spend. It stays idle while suspended and is
+ *   canceled on suspension and reactivation with `organization_suspended`. It does not resume
+ *   automatically. An unknown type counts as `canceled` so a suspended organization cannot act by
+ *   default.
  */
 export const TASK_KIND_ON_SUSPENSION = {
   purge_transcripts: "keeps_running",
   purge_caller_notes: "keeps_running",
   erase_recordings: "keeps_running",
   expire_approval: "keeps_running",
-  // O fim do acesso de suporte vale com a organização suspensa: o suporte serve justamente a ela.
+  // Support access can end even while the organization is suspended because supporting that
+  // organization is its purpose.
   end_support_access: "keeps_running",
   classify_call_outcome: "canceled",
   call_back: "canceled",
@@ -51,22 +51,23 @@ export const TASK_KIND_ON_SUSPENSION = {
   transcribe_call: "canceled",
 } as const satisfies Record<string, "keeps_running" | "canceled">;
 
-/** Os tipos que rodam mesmo com a organização suspensa. */
+/** Task types that continue while the organization is suspended. */
 export const KEEPS_RUNNING_WHEN_SUSPENDED: readonly string[] = Object.entries(TASK_KIND_ON_SUSPENSION)
   .filter(([, side]) => side === "keeps_running")
   .map(([kind]) => kind);
 
-/** O `last_error` da tarefa cancelada pela suspensão. */
+/** `last_error` for a task canceled during suspension. */
 export const TASK_CANCELED_BY_SUSPENSION = "organization_suspended";
 
-// A elegibilidade de uma tarefa `queued`: organização ativa, ou um tipo que roda mesmo suspensa.
-// A tarefa cancelável de organização suspensa fica `queued` sem rodar; quem a cancela é a
-// suspensão e a reativação, na transação delas. `$1` é `KEEPS_RUNNING_WHEN_SUSPENDED`.
+// Eligibility for a `queued` task: the organization is active or the type can run during
+// suspension. A cancelable task from a suspended organization stays `queued` without running.
+// Suspension and reactivation cancel it in their own transactions. `$1` is
+// `KEEPS_RUNNING_WHEN_SUSPENDED`.
 const ELIGIBLE = "(tasks.kind = any($1::text[]) or not exists (select 1 from organizations o where o.id = tasks.organization_id and o.suspended_at is not null))";
 
 /**
- * Reivindica a tarefa elegível mais antiga de qualquer organização ativa, ou devolve `null`.
- * `skip locked` garante que dois processos nunca recebem a mesma.
+ * Claims the oldest eligible task across active organizations, or returns `null`. `skip locked`
+ * prevents two processes from claiming the same task.
  */
 export async function claimTask(db: Db, now: Date): Promise<ClaimedTask | null> {
   const row = await withSystem(db, (q) =>
@@ -82,9 +83,9 @@ export async function claimTask(db: Db, now: Date): Promise<ClaimedTask | null> 
 }
 
 /**
- * Quando o consumidor da fila precisa acordar de novo: o `run_at` mais próximo entre as tarefas que
- * `claimTask` pegaria, ou `null` se nenhuma. Mesma regra de elegibilidade: com uma tarefa vencida
- * de organização suspensa na fila, uma conta sem o filtro acordaria em 0 ms para sempre.
+ * When the queue consumer should wake again: earliest `run_at` that `claimTask` could claim, or
+ * `null` if there is none. Use the same eligibility rule. An overdue task in a suspended
+ * organization would otherwise keep waking the consumer at 0 ms.
  */
 export async function nextTaskRunAt(db: Db): Promise<Date | null> {
   const row = await withSystem(db, (q) => q.one<{ at: Date | null }>(`select min(run_at) as at from tasks where status = 'queued' and ${ELIGIBLE}`, [KEEPS_RUNNING_WHEN_SUSPENDED]));
@@ -97,9 +98,9 @@ export async function completeTask(db: Db, taskId: string): Promise<void> {
 }
 
 /**
- * Registra a falha de uma tarefa reivindicada. Enquanto houver tentativa, ela volta para a fila
- * com recuo e o `runAt` devolvido diz quando acordar (reagendar não dispara notificação);
- * esgotadas as tentativas, fica `failed`.
+ * Records failure of a claimed task. If attempts remain, returns it to the queue with backoff and
+ * returns `runAt` so the consumer knows when to wake, since rescheduling does not notify. After the
+ * last attempt it stays `failed`.
  */
 export async function failTask(db: Db, taskId: string, error: string, now: Date): Promise<{ status: "queued" | "failed"; runAt: Date }> {
   const row = await withSystem(db, (q) =>
@@ -118,11 +119,11 @@ export async function failTask(db: Db, taskId: string, error: string, now: Date)
 }
 
 /**
- * A fila da organização da transação, para a visão geral da instalação (seção 3.7 do desenho do R8):
- * `late` são as tarefas `queued` com o `run_at` vencido, e `failedLast24h` as `failed` cujo `run_at`
- * cai nas últimas 24 horas. `tasks` não guarda quando a tarefa falhou: `failTask` mantém o `run_at`
- * da última tentativa ao marcá-la `failed`. É a hora em que a última tentativa estava marcada, e não
- * a hora da falha; com a fila atrasada, a diferença é o atraso.
+ * Queue statistics for the transaction's organization in the installation overview (R8 design,
+ * section 3.7). `late` counts `queued` tasks past `run_at`. `failedLast24h` counts `failed` tasks
+ * with `run_at` in the last 24 hours. `tasks` does not store a failure time. `failTask` preserves
+ * the scheduled `run_at` of the final attempt, so the difference between that and actual failure
+ * time grows with queue delay.
  */
 export async function organizationQueue(q: OrgQuery, now: Date): Promise<{ late: number; failedLast24h: number }> {
   const row = await q.one<{ late: number; failed: number }>(
@@ -137,32 +138,28 @@ export async function organizationQueue(q: OrgQuery, now: Date): Promise<{ late:
 const TASKS_CHANNEL = "tasks";
 
 /**
- * Acorda o consumidor da fila quando a transação de `q` confirmar, sem enfileirar tarefa. É o que a
- * lápide da exclusão de organização usa: a rotina que termina a exclusão roda a cada volta do
- * runner, e a lápide não é uma tarefa (a tarefa seria da organização e sumiria na cascata).
+ * Wakes the queue consumer on commit of `q` without enqueuing a task. Organization deletion uses
+ * this for its deletion marker. The finishing routine runs on each runner loop. A queued task would
+ * belong to the organization and disappear when deletion cascaded.
  */
 export async function wakeTaskRunner(q: OrgQuery): Promise<void> {
   await q.exec("select pg_notify($1, '')", [TASKS_CHANNEL]);
 }
 
-/** Acorda `onWake` a cada tarefa enfileirada. Devolve a função que encerra a escuta. */
+/** Calls `onWake` when a task is queued and returns the function to unsubscribe. */
 export function listenTasks(db: Db, onWake: () => void, onError?: (error: Error) => void): Promise<() => Promise<void>> {
   return listen(db, TASKS_CHANNEL, () => onWake(), onError);
 }
 
 /**
- * O que a saúde mede na fila, para a instalação inteira: quantos processos a escutam agora (o de
- * rotinas segura uma escuta enquanto vive) e desde quando espera a tarefa vencida mais antiga que
- * ninguém pegou. Com a fila sendo consumida, tarefa vencida é reivindicada em instantes.
- *
- * Só o processo de rotinas escuta `tasks` (o painel escuta `call_events`; a voz, `approvals`), então
- * uma escuta aqui é ele vivo e conectado. O caso que um batimento pegaria e isto não: o processo
- * vivo, escutando e travado numa rotina. Como ele executa uma tarefa por vez, a próxima vencida
- * fica esperando, e em 10 minutos a saúde falha. Teto conhecido: uma rotina travada sem nenhuma
- * outra tarefa vencida atrás dela não aparece, porque não atrasa ninguém.
- *
- * A tarefa cancelável de organização suspensa fica de fora: ela espera de propósito, e contá-la
- * acusaria a fila de travada. A que roda mesmo suspensa conta, porque precisa rodar.
+ * Installation-wide queue health measures active listeners and the age of the oldest overdue task
+ * nobody claimed. A healthy queue claims overdue tasks promptly. Only routines listen to `tasks`,
+ * while the panel listens to `call_events` and voice to `approvals`. A listener confirms the
+ * routines process is alive and connected. The process runs one task at a time, so if it gets stuck
+ * in a routine, the next overdue task waits and health fails after 10 minutes. A heartbeat could
+ * detect a stuck routine when there is no other overdue task, but this check cannot because nothing
+ * is delayed. Ignore intentionally paused, cancelable tasks from suspended organizations. Include
+ * tasks that must keep running during suspension.
  */
 export async function queueHealth(db: Db, now: Date): Promise<{ listeners: number; oldestDueAt: Date | null }> {
   const listeners = await countListeners(db, TASKS_CHANNEL);

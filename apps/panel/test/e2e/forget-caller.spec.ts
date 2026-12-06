@@ -9,9 +9,8 @@ import timeline from "../../src/i18n/en/timeline";
 import { formatPhone } from "../../src/ui/format";
 import { signIn, unique } from "./session";
 
-// Apagar uma nota e "Esquecer este número" (fatia 3b do desenho de 13/11). A nota é a que o roteiro da
-// simulada guarda quando o agente tem a ferramenta (apps/voice/src/demo-script.ts); a pendência é a do
-// `create_task` do mesmo roteiro.
+// Delete a note and "Esquecer este número" (slice 3b of the 13/11 design). The simulation script saves the
+// note when the agent has apps/voice/src/demo-script.ts and creates the follow-up through `create_task`.
 const SCRIPTED_NOTE = "Prefers Friday morning appointments.";
 const e164 = (): string => `+55319${String(randomInt(0, 100_000_000)).padStart(8, "0")}`;
 
@@ -21,14 +20,14 @@ interface History {
   notes: { id: string; callId: string }[];
 }
 
-/** Um agente simulado com a ferramenta de notas marcada, e uma função que simula uma ligação do número. */
+/** Use a simulated agent with the notes tool selected and a function that simulates a call to the number. */
 async function agentWithNotes(page: Page, from: string): Promise<{ simulate: () => Promise<string>; history: (callId: string) => Promise<History> }> {
   const created = await page.request.post("/api/v1/agents", { data: { name: `Esquecer ${unique()}`, engine: "simulated" } });
   expect(created.status()).toBe(200);
   const agentId = ((await created.json()) as { data: { id: string } }).data.id;
-  // A ferramenta vem desligada e se liga na tela do agente.
+  // The tool starts disabled. Enable it on the agent page.
   await page.goto(`/agents/${agentId}`);
-  // As ferramentas ficam na aba Ferramentas (desenho 2026-11-26, fatia 1).
+  // Tools are on the Tools tab (design 2026-11-26, slice 1).
   await page.getByRole("tab", { name: agents.tabs.ferramentas }).click();
   await page.getByRole("checkbox", { name: /remember_caller_note/ }).check();
   await page.getByRole("button", { name: common.actions.save, exact: true }).click();
@@ -57,7 +56,7 @@ test("requires confirmation before deleting a note from the caller history", asy
   const note = block.getByRole("listitem").filter({ hasText: SCRIPTED_NOTE }).filter({ has: origin });
   await expect(note).toBeVisible();
 
-  // O primeiro clique só abre o pedido de confirmação; cancelar não apaga.
+  // The first click opens confirmation. Canceling keeps the note.
   await note.getByRole("button", { name: timeline.callerHistory.deleteNote, exact: true }).click();
   await expect(note.getByText(timeline.callerHistory.deleteNoteTitle)).toBeVisible();
   await note.getByRole("button", { name: common.actions.cancel, exact: true }).click();
@@ -69,7 +68,7 @@ test("requires confirmation before deleting a note from the caller history", asy
   await expect(note).toHaveCount(0);
   expect((await history(second)).noteCount).toBe(1);
 
-  // O registro da organização diz que uma nota foi apagada, sem o texto dela.
+  // The organization log records that a note was deleted without keeping its text.
   await page.goto("/settings/privacy");
   const entry = page.getByRole("listitem").filter({ hasText: fill(privacy.noteDeleted, { who: "" }).trim() }).first();
   await expect(entry).toBeVisible();
@@ -83,7 +82,7 @@ test("names the caller and explains what stays before deleting notes and closed 
   const { simulate, history } = await agentWithNotes(page, phone);
   const first = await simulate();
   const second = await simulate();
-  // Fecha a pendência da primeira; a da segunda fica aberta.
+  // Close the first call's follow-up and keep the second open.
   const followUps = (await (await page.request.get(`/api/v1/follow-ups?callId=${first}`)).json()) as { data: { items: { id: string }[] } };
   const closing = followUps.data.items[0]?.id ?? "";
   expect((await page.request.post(`/api/v1/follow-ups/${closing}/close`, { data: { status: "done", note: "Retornei." } })).status()).toBe(200);
@@ -93,26 +92,26 @@ test("names the caller and explains what stays before deleting notes and closed 
 
   await page.goto("/settings/privacy");
   const panel = page.locator("section").filter({ has: page.getByRole("heading", { name: privacy.forgetTitle, exact: true }) });
-  // Exportar, esquecer e apagar ficam no Avançado, fechado ao abrir a tela.
+  // Export, forget, and delete are in Advanced, which starts closed.
   await expect(panel.getByLabel(privacy.forgetPhone)).toBeHidden();
   await expect(page.locator("section").filter({ has: page.getByRole("heading", { name: privacy.exportTitle, exact: true }) }).getByLabel(privacy.exportPhone)).toBeHidden();
   await page.getByText(settings.advanced, { exact: true }).click();
-  // O número inválido é recusado antes de a confirmação abrir.
+  // Reject the invalid number before opening confirmation.
   await panel.getByLabel(privacy.forgetPhone).fill("999990000");
   await panel.getByRole("button", { name: privacy.forgetRun, exact: true }).click();
   await expect(panel.getByText(fill(privacy.forgetInvalid, { phone: "999990000" }), { exact: true })).toBeVisible();
   await expect(panel.getByText(privacy.forgetKeeps)).toHaveCount(0);
-  // Digitado sem o +55, a confirmação nomeia o número como o servidor o vai esquecer.
+  // When entered without +55, confirmation names the number as the server will forget it.
   await panel.getByLabel(privacy.forgetPhone).fill(phone.slice(3));
   await panel.getByRole("button", { name: privacy.forgetRun, exact: true }).click();
 
-  // A confirmação nomeia o número e diz o que não sai: as ligações e as pendências abertas.
+  // Confirmation names the number and lists what stays: calls and open follow-ups.
   await expect(panel.getByText(fill(privacy.forgetConfirmTitle, { phone: shown }), { exact: true })).toBeVisible();
   await expect(panel.getByText(privacy.forgetKeeps)).toBeVisible();
   expect(privacy.forgetKeeps).toContain("the open follow-ups, which stay");
   expect(privacy.forgetKeeps).toContain("the calls and transcripts of that number");
   expect(privacy.forgetKeeps).toContain("the transfer and message bell notifications");
-  // Antes de confirmar, nada saiu.
+  // Nothing has been removed before confirmation.
   expect((await history(second)).noteCount).toBe(2);
 
   await panel.getByRole("button", { name: fill(privacy.forgetConfirmYes, { phone: shown }), exact: true }).click();
@@ -122,8 +121,8 @@ test("names the caller and explains what stays before deleting notes and closed 
   expect(after.noteCount).toBe(0);
   expect(after.openFollowUpCount).toBe(before.openFollowUpCount);
 
-  // O registro mostra quem esqueceu o número terminado em quais dígitos, com as contagens, sem o
-  // número inteiro e sem o texto da nota.
+  // The log shows who forgot the number, its last digits, and the counts. It omits the full number and note
+  // text.
   const entry = page.getByRole("listitem").filter({ hasText: fill(privacy.history.caller_notes_deleted, { who: "", suffix: phone.slice(-4), notes: 2, followUps: 1 }).trim() });
   await expect(entry).toBeVisible();
   await expect(entry).not.toContainText(shown);
@@ -132,7 +131,8 @@ test("names the caller and explains what stays before deleting notes and closed 
 
 test("confirms before shortening caller memory retention and preserves it when canceled", async ({ page }) => {
   await signIn(page);
-  // Parte de um prazo conhecido; a organização dos testes não tem prazo de guarda das conversas que o limite.
+  // Start with a known period. The test organization has no transcript retention cap that would constrain
+  // it.
   const state = (await (await page.request.get("/api/v1/privacy")).json()) as { data: { retentionDays: number | null } };
   const start = state.data.retentionDays === null ? 120 : Math.min(120, state.data.retentionDays);
   test.skip(start <= 31, "o prazo de guarda das conversas da organização dos testes não deixa encurtar");

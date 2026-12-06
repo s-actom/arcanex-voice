@@ -7,8 +7,8 @@ import type { Routine } from "./types";
 const { app, owner } = openTestDbs();
 let org: string;
 
-// A fila é uma só para o banco inteiro. Estes testes vivem em 2003: as tarefas dos outros
-// arquivos têm `run_at` em outra época, e as sobras do passado são apagadas antes de cada teste.
+// The database has one shared queue. These tests run in 2003 to keep other suites' `run_at` times
+// outside this test's window. Clear leftover past jobs before each test.
 const t0 = new Date("2003-01-01T00:00:00Z");
 let now = t0;
 const clock = { now: () => now };
@@ -27,7 +27,7 @@ const schedule: Schedule = (fn, delayMs) => {
   };
 };
 const liveTimer = (): FakeTimer | undefined => timers.find((timer) => !timer.cancelled);
-/** O tempo passa: o relógio avança e o timer armado dispara. */
+/** Advance the clock and fire the timer that was armed. */
 function fire(timer: FakeTimer): void {
   now = new Date(now.getTime() + timer.delayMs);
   timer.cancelled = true;
@@ -64,7 +64,7 @@ afterAll(async () => {
 });
 
 describe("runner", () => {
-  it("acorda pela notificação da fila, executa a rotina do tipo e conclui a tarefa", async () => {
+  it("wakes on queue notification, runs the routine for the job type, and completes the task", async () => {
     const seen: ClaimedTask[] = [];
     await start([{ kind: "greet", run: async (task) => void seen.push(task) }]);
     const callId = await createCall(app, org, t0);
@@ -73,18 +73,18 @@ describe("runner", () => {
     await until(statusIs(id, "done"), "the task to be done");
 
     expect(seen).toEqual([{ id, organizationId: org, callId, kind: "greet", payload: { n: 1 }, attempts: 1 }]);
-    // O evento é gravado depois de a tarefa ser concluída.
+    // Write the event after the task completes.
     await until(async () => (await eventsOf(app, callId)).length === 1, "the task_finished event");
     expect(await eventsOf(app, callId)).toEqual([{ kind: "task_finished", at: t0, payload: { taskId: id, kind: "greet", outcome: "done", attempt: 1 } }]);
   });
 
-  it("executa o que já estava na fila quando sobe", async () => {
+  it("runs tasks already queued on startup", async () => {
     const id = await enqueue("greet", t0);
     await start([{ kind: "greet", run: async () => undefined }]);
     await until(statusIs(id, "done"), "the backlog to be drained");
   });
 
-  it("dorme até a hora da tarefa agendada e a pega quando o relógio chega lá", async () => {
+  it("sleeps until the scheduled time and claims the job when the clock reaches it", async () => {
     let ran = 0;
     await start([{ kind: "later", run: async () => void ran++ }]);
     const id = await enqueue("later", new Date(t0.getTime() + 60_000));
@@ -98,7 +98,7 @@ describe("runner", () => {
     expect(ran).toBe(1);
   });
 
-  it("tenta três vezes com recuo, sem notificação, e então marca failed", async () => {
+  it("attempts three times with backoff and no notification, then marks failed", async () => {
     let runs = 0;
     await start([
       {
@@ -116,7 +116,8 @@ describe("runner", () => {
       await until(async () => (await taskRow(id))?.last_error === `boom ${attempt}`, `attempt ${attempt} to fail`);
       const row = await taskRow(id);
       expect(row).toMatchObject({ status: "queued", attempts: attempt });
-      // Só o timer acorda o runner para a nova tentativa: reagendar não notifica.
+      // Only the timer wakes the runner for a retry, because rescheduling does not send a
+      // notification.
       const delayMs = (row?.run_at.getTime() ?? 0) - now.getTime();
       expect(delayMs).toBeGreaterThan(0);
       await until(() => liveTimer()?.delayMs === delayMs, "the retry timer armed for the new run_at");
@@ -135,13 +136,13 @@ describe("runner", () => {
     ]);
   });
 
-  it("duas instâncias nunca executam a mesma tarefa", async () => {
+  it("two runners never process the same task", async () => {
     const runs: string[] = [];
     const routine: Routine = {
       kind: "shared",
       run: async (task) => {
         runs.push(task.id);
-        // Cede a vez: dá à outra instância a chance de pegar a mesma tarefa, se pudesse.
+        // Yield so a second runner has a chance to claim the task if it were eligible.
         await new Promise((resolve) => setImmediate(resolve));
       },
     };
@@ -154,7 +155,7 @@ describe("runner", () => {
     expect([...runs].sort()).toEqual([...ids].sort());
   });
 
-  it("tipo desconhecido falha com mensagem clara, sem derrubar o runner", async () => {
+  it("for an unknown type, records a clear failure while the runner stays up", async () => {
     await start([{ kind: "known", run: async () => undefined }]);
     const unknown = await enqueue("mystery", t0);
     const known = await enqueue("known", t0);
@@ -163,7 +164,7 @@ describe("runner", () => {
     expect(await taskRow(unknown)).toMatchObject({ status: "queued", attempts: 1, last_error: 'Unknown task kind "mystery": no file in src/routines handles it' });
   });
 
-  it("na partida devolve à fila a tarefa presa em running há mais de 10 minutos, e só ela", async () => {
+  it("on startup, requeues only the task that has been stuck running for more than 10 minutes", async () => {
     const stale = await enqueue("greet", new Date(t0.getTime() - 11 * 60_000));
     const recent = await enqueue("greet", new Date(t0.getTime() - 9 * 60_000));
     await withSystem(app, (q) => q.exec("update tasks set status = 'running', attempts = 1 where id = any($1)", [[stale, recent]]));
@@ -176,7 +177,7 @@ describe("runner", () => {
     await withSystem(app, (q) => q.exec("delete from tasks where id = $1", [recent]));
   });
 
-  it("na partida apaga tarefa concluída há mais de 7 dias, e só ela", async () => {
+  it("on startup, deletes only the completed task older than 7 days", async () => {
     const day = 86_400_000;
     const oldDone = await enqueue("greet", new Date(t0.getTime() - 8 * day));
     const recentDone = await enqueue("greet", new Date(t0.getTime() - 6 * day));
@@ -191,24 +192,26 @@ describe("runner", () => {
 
     expect(await taskRow(oldDone)).toBeNull();
     expect(await taskRow(recentDone)).toMatchObject({ status: "done" });
-    // A cancelada pela suspensão (fatia 4b do R8) vai junto com a concluída, e nunca roda.
+    // Clean up tasks cancelled on suspension (R8 slice 4b) along with completed tasks. Cancelled
+    // tasks never run.
     expect(await taskRow(oldCanceled)).toBeNull();
     expect(await taskRow(recentCanceled)).toMatchObject({ status: "canceled", attempts: 0 });
-    // Falha fica: é o registro do que precisa de atenção.
+    // Keep the failed job as a record that needs attention.
     expect(await taskRow(oldFailed)).toMatchObject({ status: "failed" });
   });
 
-  it("com uma tarefa vencida de organização suspensa, arma para a próxima elegível, e não para 0 ms", async () => {
-    // Seção 3.3 do desenho do R8: a tarefa cancelável da suspensa fica `queued` e vencida, e o
-    // runner não pode pegá-la. Se a próxima hora não usar a regra de `claimTask`, ele acorda em 0 ms
-    // para sempre.
+  it("when a suspended organization's task is due, schedules wakeup for the next eligible task instead of 0 ms", async () => {
+    // R8 design, section 3.3. A cancellable task for a suspended organization remains due and
+    // `queued` , but cannot be claimed. Unless the next waking time follows the `claimTask`
+    // eligibility rule, the runner will wake at 0 ms forever.
     const suspended = await createOrganization(app, "runner-suspended");
     await withSystem(app, (q) => q.exec("update organizations set suspended_at = $2, suspended_reason = 'teste do runner' where id = $1", [suspended, t0]));
     const parked = await withOrg(app, suspended, (q) => enqueueTask(q, { kind: "later", payload: {}, runAt: new Date(t0.getTime() - 60_000) }));
-    // A elegível entra antes da partida, e não depois: o NOTIFY do `enqueue` feito com o runner no
-    // ar acorda uma segunda volta, que pode estar entre o `claimTask` e o `nextTaskRunAt` quando o
-    // `fire` adianta o relógio. Essa volta arma 0 ms com razão (a elegível já venceu), e a asserção
-    // abaixo cairia sem que o runner tivesse errado. Assim, a partida faz a única volta.
+    // Queue the eligible task before startup. The NOTIFY from `enqueue` while the runner is live
+    // can trigger a second pass. If `fire` advances the clock between `claimTask` and
+    // `nextTaskRunAt` , that pass correctly arms for 0 ms because the eligible job is now due. The
+    // assertion would fail even though the runner behaved correctly. Enqueue first so startup runs
+    // the only pass.
     const next = await enqueue("later", new Date(t0.getTime() + 60_000));
     let ran = 0;
     await start([{ kind: "later", run: async () => void ran++ }]);
@@ -220,14 +223,15 @@ describe("runner", () => {
     await until(statusIs(next, "done"), "the eligible task to run");
     expect(ran).toBe(1);
     expect(await taskRow(parked)).toMatchObject({ status: "queued", attempts: 0 });
-    // Com outra agendada para daqui a 10 minutos, é para ela que ele se arma de novo, e não para 0 ms.
+    // When another job is scheduled 10 minutes away, use that time for the next wakeup instead of 0
+    // ms.
     const farther = await enqueue("later", new Date(t0.getTime() + 600_000));
     await until(() => liveTimer()?.delayMs === 540_000, "a timer armed for the farther eligible task");
     expect(timers.some((timer) => timer.delayMs === 0)).toBe(false);
     expect(await taskRow(farther)).toMatchObject({ status: "queued" });
   });
 
-  it("roda a rotina de guarda da organização suspensa", async () => {
+  it("runs the housekeeping routine for the suspended organization", async () => {
     const suspended = await createOrganization(app, "runner-suspended-guard");
     await withSystem(app, (q) => q.exec("update organizations set suspended_at = $2, suspended_reason = 'teste do runner' where id = $1", [suspended, t0]));
     const guard = await withOrg(app, suspended, (q) => enqueueTask(q, { kind: "purge_transcripts", payload: {}, runAt: t0 }));
@@ -237,7 +241,7 @@ describe("runner", () => {
     expect(seen).toEqual([suspended]);
   });
 
-  it("close não deixa timer vivo e o runner fechado não pega mais nada", async () => {
+  it("close stops the timer and prevents further claims", async () => {
     const runner = await start([{ kind: "later", run: async () => undefined }]);
     await enqueue("later", new Date(t0.getTime() + 60_000));
     await until(() => liveTimer() !== undefined, "a timer armed");
@@ -246,7 +250,7 @@ describe("runner", () => {
     await runner.close();
     expect(timers.every((timer) => timer.cancelled)).toBe(true);
 
-    // Mesmo que o timer antigo dispare ou chegue tarefa nova, nada roda nem é rearmado.
+    // Neither a fired old timer nor a newly queued task starts work or arms a timer.
     now = new Date(t0.getTime() + 120_000);
     armed.fn();
     const late = await enqueue("later", t0);

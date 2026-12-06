@@ -2,24 +2,24 @@ import type { OrgQuery } from "@deskvoice/core";
 import type { HandoffTarget } from "./types";
 
 /**
- * Quantas vezes uma ligação passa de um agente para outro. Na quarta, `transfer_to_agent` recusa e
- * indica `transfer_to_human`. Constante, sem configuração: ninguém pediu outro valor (desenho de
- * 13/11, seção 4.2).
+ * Maximum number of times a call can pass between agents. On the fourth attempt,
+ * `transfer_to_agent` refuses and points the agent to `transfer_to_human`. This constant is not
+ * configurable because nobody requested a different value (13/11 design, section 4.2).
  */
 export const MAX_AGENT_HANDOFFS_PER_CALL = 3;
 
-/** O nome do agente atual e os destinos para quem ele pode passar a ligação. */
+/** Current agent name and available destinations for agent handoff. */
 export interface HandoffTargets {
   self: { id: string; name: string } | null;
   targets: HandoffTarget[];
 }
 
 /**
- * Lê, dentro da organização de `q`, para quem o agente pode passar a ligação. Só entram os destinos que
- * existem, que são da mesma organização e que não são o próprio agente: o gatilho do banco já recusa
- * na escrita um agente de outra organização, e esta leitura confere de novo, pelo `withOrg` e pelo
- * nome da organização, para que nem um banco mexido à mão ponha um agente de fora na ligação.
- * A ordem é a do nome, para as instruções saírem iguais em toda ligação.
+ * Finds valid handoff destinations in the organization scoped by `q`. Include only existing agents
+ * in the same organization, excluding the current agent. The database trigger rejects
+ * cross-organization writes; this read checks again through `withOrg` and the organization name so
+ * even a manually edited database cannot introduce an agent from outside the organization. Sort by
+ * name for consistent instructions across calls.
  */
 export async function handoffTargetsOf(q: OrgQuery, agentId: string): Promise<HandoffTargets> {
   const self = await q.one<{ id: string; name: string; agent_handoff_targets: string[] }>("select id, name, agent_handoff_targets from agents where id = $1", [agentId]);
@@ -32,5 +32,8 @@ export async function handoffTargetsOf(q: OrgQuery, agentId: string): Promise<Ha
   return { self: { id: self.id, name: self.name }, targets: rows.map((row) => ({ id: row.id, name: row.name, roleLabel: row.role_label })) };
 }
 
-/** O nome da ferramenta de passagem, que a sessão oferece sozinha quando o agente tem destino. */
+/**
+ * Name of the handoff tool. The session offers it automatically when the agent has at least one
+ * destination.
+ */
 export const TRANSFER_TO_AGENT = "transfer_to_agent";

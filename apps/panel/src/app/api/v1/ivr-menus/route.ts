@@ -1,7 +1,7 @@
 import { handle } from "../../../../server/context";
 import { MENU_COLUMNS, menuCreateSettings, optionList, optionsOf, readMenu, replaceOptions, type MenuRow } from "./store";
 
-// A lista dos menus, com as teclas e a duração do anúncio. O áudio nunca vem aqui: só pelo `audio`.
+// List menus with their keys and announcement duration. Audio is available only through `audio`.
 export const GET = handle({}, async ({ q }) => {
   const menus = await q.many<MenuRow>(`select ${MENU_COLUMNS} from ivr_menus order by name, created_at`);
   const options = await optionsOf(
@@ -13,7 +13,8 @@ export const GET = handle({}, async ({ q }) => {
 
 const body = menuCreateSettings.extend({ options: optionList });
 
-// O menu nasce com as teclas, na mesma transação: não existe menu salvo sem uma tecla para uma pessoa.
+// Create the menu with its keys in the same transaction, so it cannot be saved without a key that routes to
+// a person.
 export const POST = handle({ body, configure: true }, async ({ q, body, deps }) => {
   const now = deps.clock.now();
   const created = await q.one<{ id: string }>(

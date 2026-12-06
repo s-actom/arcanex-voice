@@ -3,7 +3,7 @@ name: deskvoice-doutrina
 description: "Apply Arcanex Voice engineering rules before writing or reviewing code. Covers migrations, component discovery, organization isolation, the notification queue, dashboard settings, event logging, and injected clocks. See docs/doctrine/ for the full rules."
 ---
 
-# DeskVoice engineering checklist
+# Arcanex Voice engineering checklist
 
 Follow the root [AGENTS.md](../../../AGENTS.md) and the detailed rules in `docs/doctrine/`.
 Keep the source code open while checking a change.

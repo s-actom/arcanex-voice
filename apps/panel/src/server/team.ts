@@ -8,13 +8,13 @@ export interface TeamMember {
 }
 
 /**
- * A pessoa da equipe, travada para alteração. Quem é de outra organização não aparece (RLS): 404.
- * O vínculo de suporte da instalação (`kind = 'support'`) não é da equipe: também 404, e não conta
- * entre os donos.
+ * Lock the team member for updates. RLS hides other organizations, so return 404 for their members. The
+ * installation support membership (`kind = 'support'`) is outside the team and owners count and also returns
+ * 404.
  *
- * Os donos ativos são travados na mesma consulta, sempre na mesma ordem: a regra do último dono
- * precisa deles, e travar "a pessoa, depois os donos" fazia dois donos que se desativam ao mesmo
- * tempo se esperarem um ao outro até o banco abortar um deles com erro.
+ * Lock active owners in the same query and order every time. The last-owner rule relies on these rows.
+ * Locking "a pessoa, depois os donos" made two owners deactivating each other wait until the database
+ * aborted one.
  */
 export async function loadMember(q: OrgQuery, id: string | undefined): Promise<TeamMember> {
   const locked = await q.many<TeamMember>(
@@ -28,9 +28,9 @@ export async function loadMember(q: OrgQuery, id: string | undefined): Promise<T
 }
 
 /**
- * Quem faz o pedido precisa gerir todos os papéis envolvidos (o atual e o novo da pessoa, o do
- * convite que existe e o do que vai ser criado). A regra em si é `canManageRole`, do core: aqui
- * ela só vira erro. Na prática: só um dono mexe em dono, ou cria um.
+ * The requester must be able to manage every role involved: the person's current and new roles and the
+ * existing and new invitations' roles. Core defines the rule through `canManageRole`. This code turns a
+ * refusal into an error. Only an owner can manage or create owners.
  */
 export function requireOwnerToManage(session: Session, ...roles: Array<Role | undefined>): void {
   if (roles.some((role) => role !== undefined && !canManageRole(session.role, role))) {
@@ -39,10 +39,9 @@ export function requireOwnerToManage(session: Session, ...roles: Array<Role | un
 }
 
 /**
- * Sempre sobra um dono ativo. Chamar antes de qualquer mudança que tire de `member` a condição
- * de dono ativo (rebaixar, desativar, remover), inclusive quando a pessoa faz isso consigo mesma.
- * Os donos ativos já estão travados por `loadMember`: de dois donos se rebaixando um ao outro ao
- * mesmo tempo, só o primeiro passa, e o segundo recebe `last_owner`.
+ * Always keep one active owner. Call before any change that removes `member`'s active owner status,
+ * including self-demotion, deactivation, or removal. `loadMember` has already locked active owners. If two
+ * owners demote each other at the same time, only the first succeeds and the second gets `last_owner`.
  */
 export async function requireAnotherOwner(q: OrgQuery, member: TeamMember): Promise<void> {
   if (member.role !== "owner" || member.disabled) return;
@@ -53,14 +52,13 @@ export async function requireAnotherOwner(q: OrgQuery, member: TeamMember): Prom
 }
 
 /**
- * Revoga os convites pendentes que a pessoa criou e que ela não poderia mais emitir. Chamar na
- * mesma transação em que ela é desativada, removida ou muda de papel: quem sai da equipe (ou
- * perde poder) não deixa para trás uma porta aberta com o poder antigo. Reativar ou promover de
- * volta não desfaz isto.
+ * Revoke pending invitations the person created and can no longer issue. Call in the transaction that
+ * deactivates, removes, or changes the person's role so old permissions cannot survive in a pending
+ * invitation. Reactivation or repromotion does not restore them.
  *
- * Sem `roleNow` (desativada ou removida) caem todos. Com `roleNow`, caem os convites de papéis
- * que esse papel não gere, pela mesma `canManageRole`: rebaixada a administrador perde os de
- * dono; a operador, todos; promovida, nenhum.
+ * With no `roleNow` (deactivated or removed), revoke all. With `roleNow`, revoke invitations for roles the
+ * new role cannot manage using the same `canManageRole`. Demotion to admin revokes owner invitations,
+ * demotion to operator revokes all, and promotion revokes none.
  */
 export async function revokeInvitesCreatedBy(q: OrgQuery, userId: string, now: Date, roleNow?: Role): Promise<void> {
   const lost = TEAM_ROLES.filter((role) => roleNow === undefined || !canManageRole(roleNow, role));

@@ -5,16 +5,15 @@ import { limitsBody } from "../../../../../../../server/limits";
 import { handleInstallation } from "../../../handle";
 
 /**
- * Os limites de uma organização (seção 3.4 do desenho do R8, fatias 7a, 7b e 7c): quantas linhas
- * telefônicas e quantos agentes ela cria, se ela pode ligar para fora e o teto de gasto do mês. Só quem administra a
- * instalação, e nunca pela sessão de suporte. A organização vê os dela em Configurações, só para
- * leitura (`/settings/limits`).
+ * Organization limits (section 3.4 of the R8 design, slices 7a, 7b, and 7c): number of phone lines and
+ * agents, outbound call access, and monthly spending cap. Installation admins only, outside support
+ * sessions. The organization can read its own limits in Settings (`/settings/limits`).
  */
 
 /**
- * Os limites, quanto a organização já usa de cada um, e a escolha dela sobre a saída
- * (`outboundPolicyEnabled`), lida para a tela dizer como a saída volta quando a trava sai, e o gasto do
- * mês (`monthCost`), a mesma soma da tela de Custos e do teto, ao lado do teto.
+ * Return limits and usage, the organization's outbound preference (`outboundPolicyEnabled`), and its
+ * month-to-date spend (`monthCost`). The preference tells the panel what happens when the lock lifts. The
+ * spend is the same total used by the Costs page and cap and is shown alongside the cap.
  */
 export const GET = handleInstallation({ support: false }, async ({ params, deps }) => {
   const view = await organizationLimitsView(deps.db, params.id ?? "", deps.clock.now());
@@ -32,8 +31,8 @@ export const GET = handleInstallation({ support: false }, async ({ params, deps 
 });
 
 /**
- * Grava os limites e `organization_limits_changed` na auditoria da instalação. A trava da saída não
- * escreve em `outbound_policy`: a escolha da organização fica como ela deixou.
+ * Save the limits and record `organization_limits_changed` in the installation audit log. The outbound lock
+ * does not write to `outbound_policy`, leaving the organization's preference intact.
  */
 export const PUT = handleInstallation({ support: false, body: limitsBody }, async ({ body, params, accountId, deps }) => {
   const result = await setOrganizationLimits(deps.db, params.id ?? "", body, accountId, deps.clock.now());

@@ -1,36 +1,37 @@
 // dono: @s-actom
-// motivo: no Deskcomm o isolamento entre empresas foi furado por tabelas que nasceram sem a coluna
-//   de empresa e por caminhos que esqueciam o filtro. Aqui a coluna existe desde a primeira migration.
+// motivo: Deskcomm leaked data between organizations when a table lacked an organization column
+//   or a query omitted the filter. Every applicable Arcanex Voice table gets the column in its
+//   first migration.
 // revisar em: 2027-05-10
 import { describe, it, expect } from "vitest";
 import { REPO_ROOT, expectClean, fixture, listFiles, read } from "./_lib";
 
-// Tabelas da INSTALAÇÃO, que não pertencem a nenhuma organização (R8, seção 3.9 do desenho
-// `docs/specs/2026-11-17-varias-organizacoes-e-administracao-da-instalacao.md`). Cada isenção tem
-// dono, motivo e data de revisão (antipadrão 11), cobrados pelo último teste deste arquivo. As três
-// têm RLS forçado, sem policy, e nenhum direito para `deskvoice_app`: quem confere é o teste de
-// isolamento gerado (`packages/core/test/isolation.db.test.ts`).
+// Installation-wide tables have no owning organization (R8 section 3.9 in
+// `docs/specs/2026-11-17-varias-organizacoes-e-administracao-da-instalacao.md`). Every exception
+// needs an owner, reason, and review date (antipattern 11), checked at the end of this file. All
+// three tables force RLS without a policy and grant no access to `deskvoice_app`. The generated
+// isolation test checks that in `packages/core/test/isolation.db.test.ts`.
 const INSTALLATION_TABLES: Record<string, { owner: string; reason: string; review: string }> = {
   accounts: {
     owner: "@DeskLabs-OpenSource/maintainers",
-    reason: "a conta (e-mail e senha) é uma só para todas as organizações em que a pessoa entra",
+    reason: "one account holds the email and password across all organizations the person can access",
     review: "2027-05-17",
   },
   installation_settings: {
     owner: "@DeskLabs-OpenSource/maintainers",
-    reason: "o estado de quem administra a instalação e os padrões da instalação valem acima das organizações",
+    reason: "installation administrator state and installation defaults apply across organizations",
     review: "2027-05-17",
   },
   installation_events: {
     owner: "@DeskLabs-OpenSource/maintainers",
-    reason: "a auditoria da instalação registra o que acontece acima das organizações, inclusive a exclusão de uma",
+    reason: "the installation audit records actions across organizations, including deletion of an organization",
     review: "2027-05-17",
   },
 };
 
 const EXEMPT = new Set(["organizations", "schema_migrations", ...Object.keys(INSTALLATION_TABLES)]);
 
-/** Os itens (colunas e restrições) da lista que abre em `start`, separados na vírgula de fora. */
+/** Split the column and constraint definitions starting at `start` on top-level commas. */
 function definitions(sql: string, start: number): string[] {
   const items: string[] = [];
   let depth = 1;
@@ -48,8 +49,8 @@ function definitions(sql: string, start: number): string[] {
   return items.map((item) => item.trim());
 }
 
-// A COLUNA, não uma menção: `foreign key (organization_id, ...)` sozinho não isola nada, e coluna
-// que aceita nulo deixa linha sem dono (chave primária já implica not null).
+// Match the column declaration itself. `foreign key (organization_id, ...)` alone does not enforce
+// isolation, and a nullable column permits ownerless rows. A primary key already implies not null.
 const declaresOrganization = (item: string): boolean =>
   /^"?organization_id"?\s+uuid\b/i.test(item) && /\bnot\s+null\b|\bprimary\s+key\b/i.test(item);
 
@@ -61,7 +62,7 @@ function check(root: string): string[] {
       const table = (match[1] ?? "").toLowerCase();
       if (EXEMPT.has(table)) continue;
       if (!definitions(sql, match.index + match[0].length).some(declaresOrganization)) {
-        violations.push(`${file}: tabela \`${table}\` não declara a coluna \`organization_id uuid not null\``);
+        violations.push(`${file}: table \`${table}\` is missing \`organization_id uuid not null\``);
       }
     }
   }
@@ -69,22 +70,22 @@ function check(root: string): string[] {
 }
 
 describe("every-table-has-organization-id", () => {
-  it("toda tabela das migrations declara organization_id", () => {
+  it("requires organization_id in every migration table", () => {
     expectClean(
       check(REPO_ROOT),
-      "Acrescente `organization_id uuid not null references organizations(id)` à tabela. Só `organizations`, `schema_migrations` e as tabelas da instalação listadas em `INSTALLATION_TABLES` ficam de fora.",
+      "Add `organization_id uuid not null references organizations(id)` to the table. The exemptions are `organizations`, `schema_migrations`, and the installation tables in `INSTALLATION_TABLES`.",
     );
   });
 
-  it("reprova tabela sem a coluna: citada só em comentário, só em restrição, ou aceitando nulo", () => {
+  it("rejects missing and nullable organization columns, including comment-only and constraint-only references", () => {
     expect(check(fixture("every-table-has-organization-id"))).toEqual([
-      "db/migrations/20260101T000000_bad.sql: tabela `notes` não declara a coluna `organization_id uuid not null`",
-      "db/migrations/20260101T000000_bad.sql: tabela `sessions` não declara a coluna `organization_id uuid not null`",
-      "db/migrations/20260101T000000_bad.sql: tabela `drafts` não declara a coluna `organization_id uuid not null`",
+      "db/migrations/20260101T000000_bad.sql: table `notes` is missing `organization_id uuid not null`",
+      "db/migrations/20260101T000000_bad.sql: table `sessions` is missing `organization_id uuid not null`",
+      "db/migrations/20260101T000000_bad.sql: table `drafts` is missing `organization_id uuid not null`",
     ]);
   });
 
-  it("cada tabela da instalação isenta tem dono, motivo e data de revisão", () => {
+  it("requires an owner, reason, and review date for each exempt installation table", () => {
     for (const [table, exemption] of Object.entries(INSTALLATION_TABLES)) {
       expect(exemption.owner, table).toMatch(/^@\S+$/);
       expect(exemption.reason.trim(), table).not.toBe("");

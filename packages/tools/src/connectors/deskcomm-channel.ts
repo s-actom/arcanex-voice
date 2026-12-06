@@ -1,7 +1,9 @@
-// Sem dependência nenhuma: a tela do painel importa este número, e o navegador não leva a rede junto.
+// Dependency-free so the panel can import this value in the browser without pulling in networking
+// code.
 
 /**
- * O teto do nome do canal do CRM que se grava com o conector `deskcomm` (`channelLabel`). O nome
- * vem do próprio CRM, e não do que o operador digita: a tela corta nele, e a API recusa acima dele.
+ * Maximum length for the CRM channel name stored with the `deskcomm` connector (`channelLabel`).
+ * The CRM supplies the name. The panel truncates it at this limit, and the API rejects longer
+ * values.
  */
 export const DESKCOMM_CHANNEL_LABEL_MAX = 120;

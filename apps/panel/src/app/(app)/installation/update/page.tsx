@@ -1,6 +1,6 @@
 import { UpdatePanel } from "../../settings/update-panel";
 
-/** A tela de atualizar (central de configuração, parte 8). O layout da área já devolve 404 a quem não administra a instalação. */
+/** The update page (settings hub, part 8). The area layout already returns 404 to users without installation admin access. */
 export default function InstallationUpdate() {
   return <UpdatePanel />;
 }

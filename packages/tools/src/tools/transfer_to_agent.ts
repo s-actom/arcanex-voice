@@ -3,19 +3,18 @@ import { defineTool } from "../define-tool";
 import { handoffTargetsOf, MAX_AGENT_HANDOFFS_PER_CALL } from "../handoff";
 
 const sameName = (a: string, b: string): boolean => a.trim().toLocaleLowerCase("und") === b.trim().toLocaleLowerCase("und");
-// As instruções listam o destino como "Nome (rótulo)", e o modelo às vezes copia a linha inteira:
-// medido numa ligação real com o OpenAI Realtime. O nome com o rótulo, como listado, também vale.
+// Instructions display a destination as "Name (label)". The model sometimes copies the entire line,
+// as observed on a real OpenAI Realtime call. Accept the name and label exactly as listed.
 const named = (target: { name: string; roleLabel: string | null }, given: string): boolean =>
   sameName(target.name, given) || (!!target.roleLabel?.trim() && sameName(`${target.name.trim()} (${target.roleLabel.trim()})`, given));
 
 /**
- * Passa a ligação para outro agente da organização (fatia 4a do desenho de 13/11, seção 4.2). Quem
- * confere o destino é esta ferramenta, contra a lista lida do banco; quem troca a sessão, conta as
- * passagens e aplica os limites da ligação é o processo de voz (`ctx.handoff`).
- *
- * O operador não a marca: a sessão a oferece quando o agente tem ao menos um destino.
- * `personalTextArgs`: o motivo e o resumo são texto sobre quem ligou, e não vão para `tool_called`;
- * eles moram em `agent_handoff`, que o prazo de guarda e o apagamento a pedido alcançam.
+ * Passes the call to another agent in the same organization (13/11 design, slice 4a, section 4.2).
+ * This tool checks the destination against the database list. The voice process (`ctx.handoff`)
+ * switches the session, counts handoffs, and applies call limits. The session offers the tool
+ * automatically if the agent has at least one destination. `personalTextArgs`: reason and summary
+ * contain personal text about the caller and stay out of `tool_called`. They live in
+ * `agent_handoff`, where retention and deletion at the data subject's request can reach them.
  */
 export default defineTool({
   name: "transfer_to_agent",

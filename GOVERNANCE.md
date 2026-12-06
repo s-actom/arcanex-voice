@@ -121,34 +121,29 @@ default with a deadline keeps work moving.
 
 ## Merge process
 
-- Code reaches `main` by PR through the **merge queue**. The rule applies to the project owner, too.
-- The queue tests each PR against the state it will merge into, so separately passing PRs also
-  pass together.
+- After the initial import, changes reach `main` through pull requests, including changes by
+  the owner. The ruleset requires approval and the `ready` check with the branch up to date.
+- Changes to paths listed in [CODEOWNERS](.github/CODEOWNERS) also require code owner review.
+  A new push dismisses stale approval. Approve only the reviewed revision.
 - PR checks measure the diff. Checks on `main` measure the entire repository. Maintainers give a
   failing `main` priority over individual PRs.
-- A different person or agent approves the PR from the one who wrote it.
+- A different person or agent verifies the change. GitHub requires an approving review from an
+  eligible account other than the PR author. For a release PR opened by GitHub Actions, a maintainer
+  can approve after reviewing the verified changes.
 - The project owner explicitly approves any major release.
 
 <a name="como-está-hoje-com-um-mantenedor-só"></a>
 
-### Current workflow with one maintainer
+### Review records
 
-Until a second maintainer or a GitHub review account can approve PRs:
+Use "Review verdict (separate authoring session)" when recording an independent agent review.
+Include the reviewed commit and the checks run. Keep open security findings off the PR and share
+them privately under the security policy.
 
-- The maintainer account uses `--admin` to merge after the `ready` check passes on the PR head.
-- An agent session separate from the author reviews the change. It starts without the author's
-  working context, receives the author's description, checks the code, and gives a verdict.
-  Since November 12, 2026, the verdict has been posted on the PR with the reviewed head. The
-  historical heading is "Parecer de revisão (sessão distinta da que escreveu)". Use
-  "Review verdict (separate authoring session)" for new comments. GitHub does not count the
-  comment as an approval because the same account opens the PR.
-- Before November 12, 2026, reviews ran in separate sessions and their records remained in the
-  session conversation. The project did not repost them. Comments posted after merging would
-  not prove a pre-merge review.
-- Keep open security findings off the PR. Post only the summary and verdict, and share details
-  privately until the fix lands.
-- Once a second maintainer or a project bot can approve PRs in GitHub, remove the administrator
-  bypass and resume the standard merge queue. Either account requires the owner's decision.
+The original DeskVoice organization used a merge queue and recorded independent reviews under
+"Parecer de revisão (sessão distinta da que escreveu)". The Arcanex Voice personal repository
+requires an up-to-date branch and successful checks before merging. See
+[GitHub merge queue availability](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/merging-a-pull-request-with-a-merge-queue).
 
 <a name="avisos-de-segurança"></a>
 

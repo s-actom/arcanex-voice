@@ -11,7 +11,7 @@ import { GET as listAll } from "./route";
 const panel = startPanel();
 afterAll(() => panel.close());
 
-// Chaves inventadas, sem o prefixo de nenhum provedor, longas o bastante para aparecer onde vazassem.
+// Invented keys with no provider prefix and long enough to make unintended output obvious.
 const KEY = "chave-de-teste-inventada-nao-real-0123456789";
 const OTHER_KEY = "outra-chave-de-teste-inventada-nao-real-9876543210";
 
@@ -24,7 +24,8 @@ const OPENROUTER_MODELS = [
     pricing: { prompt: "0.0000005", completion: "0.0000015" },
   },
   {
-    // Cobra por pedido além do token: fica sem preço, e nunca com preço zero.
+    // Per-request fees on top of token pricing mean the model's total price is unknown. Do not report a zero
+    // price.
     id: "vendor/modelo-tarifa-por-pedido",
     name: "Modelo com tarifa",
     architecture: { input_modalities: ["text"], output_modalities: ["text"] },
@@ -53,7 +54,7 @@ beforeEach(() => {
     if (url.startsWith("https://api.openai.com/v1/models")) return Response.json(openai.body, { status: openai.status });
     throw new Error("connect ECONNREFUSED");
   };
-  // Tudo o que o processo escreve no log durante o teste: a chave não pode estar em nenhum.
+  // Collect all process logs from the test and verify none contains the key.
   written = [];
   const capture = (chunk: unknown): boolean => {
     written.push(String(chunk));
@@ -89,7 +90,7 @@ describe("brain keys and model lists", () => {
     const { org, owner } = await setup("brain key saved");
     const saved = await save(owner, KEY);
     expect([saved.status, saved.data]).toEqual([200, { configured: true, check: { result: "accepted", status: 200, checkedAt: NOW.toISOString() }, modelCount: 2 }]);
-    // A chave foi ao provedor pelo cabeçalho, e só a ele.
+    // Send the key only to the provider and only in the header.
     expect(providerRequests.map((request) => [new URL(request.url).pathname, request.authorization])).toEqual([
       ["/api/v1/key", `Bearer ${KEY}`],
       ["/api/v1/models", `Bearer ${KEY}`],
@@ -117,7 +118,7 @@ describe("brain keys and model lists", () => {
           contextTokens: 128000,
           price: { centsPerMillionInputTokens: 50, centsPerMillionOutputTokens: 150, source: "https://openrouter.ai/api/v1/models", checkedOn: "2026-03-01" },
         },
-        // Sem preço conhecido: o campo some, nunca vira zero.
+        // When no price is known, omit the field rather than returning a zero price.
         { id: "vendor/modelo-tarifa-por-pedido", label: "Modelo com tarifa" },
       ],
     });
@@ -131,7 +132,7 @@ describe("brain keys and model lists", () => {
       keyCheck: { result: "accepted", status: 200, checkedAt: NOW.toISOString() },
       modelCount: 2,
       fetchedAt: NOW.toISOString(),
-      // Nenhum agente escolheu este cérebro para ler as ligações dele.
+      // No agent selected this brain to analyze its calls.
       agents: [],
     });
     expect(all.data).toContainEqual(expect.objectContaining({ id: "anthropic", configured: false, keyCheck: null, modelCount: null }));
@@ -151,7 +152,7 @@ describe("brain keys and model lists", () => {
     openrouterKey = { status: 401, body: { error: { message: `Invalid key ${KEY}`, code: 401 } } };
     const saved = await save(owner, KEY);
     expect(saved.data).toEqual({ configured: true, check: { result: "rejected", status: 401, checkedAt: NOW.toISOString() }, modelCount: null });
-    // O texto do provedor, que aqui repete a chave, não chega a lugar nenhum.
+    // Keep the provider text out of every output. In this fixture, it repeats the key.
     expect(saved.text).not.toContain("Invalid key");
     expect(providerRequests.map((request) => new URL(request.url).pathname)).toEqual(["/api/v1/key"]);
     expect((await settingsOf(org)).map((row) => row.key)).toEqual(["brain.openrouter.api_key", "brain.openrouter.key_check"]);
@@ -166,7 +167,7 @@ describe("brain keys and model lists", () => {
     await save(owner, KEY);
     expect((await models(owner)).data).toMatchObject({ models: [{ id: "vendor/modelo-com-preco" }, { id: "vendor/modelo-tarifa-por-pedido" }] });
 
-    // A chave nova não alcança o provedor agora: a lista da anterior não pode aparecer como dela.
+    // The new key cannot reach the provider yet. Do not present the old key's model list as its own.
     openrouterKey = { status: 503, body: {} };
     const replaced = await save(owner, OTHER_KEY);
     expect((replaced.data as { check: unknown }).check).toEqual({ result: "provider_error", status: 503, checkedAt: NOW.toISOString() });
@@ -174,7 +175,7 @@ describe("brain keys and model lists", () => {
     expect((await models(owner)).data).toEqual({ fetchedAt: null, models: [], stale: false });
     expect((await brainsOf(owner)).find((brain) => brain.id === "openrouter")).toMatchObject({ configured: true, modelCount: null, fetchedAt: null });
 
-    // Com o provedor de volta, a lista que entra é a da chave nova, lida com ela.
+    // When the provider recovers, fetch the model list with the new key and replace the old list.
     openrouterKey = { status: 200, body: { data: {} } };
     openrouterModels = [OPENROUTER_MODELS[0]];
     providerRequests.length = 0;
@@ -198,7 +199,7 @@ describe("brain keys and model lists", () => {
     expect(seenByB.text).not.toContain("modelo-com-preco");
     expect((await models(b.owner)).data).toEqual({ fetchedAt: null, models: [], stale: false });
     expect((await refresh(b.owner)).code).toBe("brain_key_missing");
-    // A B remove a "dela", que não existe: a da A continua.
+    // B removes its nonexistent "dela". A's remains.
     await remove(b.owner);
     expect((await settingsOf(a.org)).map((row) => row.key)).toEqual(["brain.openrouter.api_key", "brain.openrouter.key_check", "brain.openrouter.models"]);
     expect(await settingsOf(b.org)).toEqual([]);
@@ -228,27 +229,27 @@ describe("brain keys and model lists", () => {
     const before = providerRequests.length;
     const limited = await refresh(owner);
     expect([limited.status, limited.code]).toEqual([429, "too_many_brain_checks"]);
-    // Gravar não é barrado pelo limite: a chave entra, e a resposta diz que o teste ficou para depois.
+    // The test limit does not block saving the key. The response says testing was deferred.
     const saved = await save(owner, OTHER_KEY);
     expect([saved.status, saved.data]).toEqual([200, { configured: true, check: null, modelCount: null }]);
     expect(providerRequests).toHaveLength(before);
     expect((await settingsOf(org)).map((row) => row.key)).toEqual(["brain.openrouter.api_key"]);
-    // O limite é por cérebro e por organização.
+    // Apply the limit separately to each brain and organization.
     expect((await save(owner, KEY, "openai")).status).toBe(200);
     expect(((await save(other.owner, KEY)).data as { check: unknown }).check).toMatchObject({ result: "accepted" });
-    // A janela passou: o botão volta a ler.
+    // Once the window elapses, the button can read again.
     panel.clock.at = new Date(NOW.getTime() + 11 * 60_000);
     expect((await refresh(owner)).data).toMatchObject({ stale: false, check: { result: "accepted" } });
   });
 
   it("the limit is per brain: one provider spent does not hold back another of the same organization", async () => {
     const { owner } = await setup("brain limit per brain");
-    // Um teste da OpenAI antes, para o "Atualizar lista" dela ter chave.
+    // Test OpenAI first so its "Atualizar lista" has a key.
     expect(((await save(owner, KEY, "openai")).data as { check: unknown }).check).toMatchObject({ result: "accepted" });
     await save(owner, KEY);
     for (let attempt = 0; attempt < 4; attempt += 1) expect((await refresh(owner)).status).toBe(200);
     expect((await refresh(owner)).code).toBe("too_many_brain_checks");
-    // A OpenAI ainda tem leituras: o pedido chega ao provedor, e a resposta é uma lista nova.
+    // OpenAI still has reads left. Its request reaches the provider and returns a fresh list.
     providerRequests.length = 0;
     const other = await refresh(owner, "openai");
     expect([other.status, other.data]).toMatchObject([200, { stale: false, check: { result: "accepted" }, models: [{ id: "gpt-modelo-de-teste" }] }]);
@@ -270,7 +271,7 @@ describe("brain keys and model lists", () => {
         models: [{ id: "vendor/modelo-com-preco" }, { id: "vendor/modelo-tarifa-por-pedido" }],
         check: { result: failure.status === 401 ? "rejected" : "provider_error", status: failure.status },
       });
-      // A lista guardada não foi tocada; o teste da chave, sim.
+      // The key test changed while the cached list stayed the same.
       expect((await settingsOf(org)).find((row) => row.key === "brain.openrouter.models")?.value).toEqual(before);
     }
   });
@@ -279,7 +280,7 @@ describe("brain keys and model lists", () => {
     const { org, owner } = await setup("brain write filter");
     const openrouter = (await listBrains()).find((brain) => brain.id === "openrouter");
     if (!openrouter) throw new Error("openrouter not found");
-    // A peça já filtra; aqui ela deixa passar itens fora da forma, para provar o filtro da gravação.
+    // The component already filters malformed items. Let them through here to verify validation on write.
     vi.spyOn(openrouter, "listModels").mockResolvedValue({
       ok: true,
       models: [
@@ -300,26 +301,27 @@ describe("brain keys and model lists", () => {
   it("a list older than a day is read again when asked, inside the same limit; if that fails, the kept list comes back stale", async () => {
     const { owner } = await setup("brain stale");
     await save(owner, KEY);
-    // Ainda dentro do dia: nada é pedido.
+    // Make no request while still within the same day.
     panel.clock.at = new Date(NOW.getTime() + 23 * 60 * 60_000);
     providerRequests.length = 0;
     expect((await models(owner)).data).toMatchObject({ fetchedAt: NOW.toISOString(), stale: false });
     expect(providerRequests).toEqual([]);
 
-    // Passou de um dia e o provedor está fora: vem a guardada, marcada como velha.
+    // When the list is over a day old and the provider is down, return the cached list marked as stale.
     panel.clock.at = new Date(NOW.getTime() + 25 * 60 * 60_000);
     openrouterKey = { status: 503, body: {} };
     const failed = await models(owner);
     expect(failed.data).toMatchObject({ fetchedAt: NOW.toISOString(), stale: true, models: [{ id: "vendor/modelo-com-preco" }, { id: "vendor/modelo-tarifa-por-pedido" }] });
     expect(providerRequests).toHaveLength(1);
 
-    // Esgotado o limite (a releitura acima contou), a lista velha vem sem pedido ao provedor.
+    // After exhausting the limit, including the refresh above, return the stale list without a provider
+    // request.
     for (let attempt = 0; attempt < 4; attempt += 1) await refresh(owner);
     providerRequests.length = 0;
     expect((await models(owner)).data).toMatchObject({ stale: true });
     expect(providerRequests).toEqual([]);
 
-    // Na janela seguinte, com o provedor de volta, a lista é relida e deixa de ser velha.
+    // In the next window, with the provider back, refresh the list and clear stale status.
     panel.clock.at = new Date(panel.clock.at.getTime() + 11 * 60_000);
     openrouterKey = { status: 200, body: { data: {} } };
     expect((await models(owner)).data).toMatchObject({ fetchedAt: panel.clock.at.toISOString(), stale: false });
@@ -329,7 +331,7 @@ describe("brain keys and model lists", () => {
     const { org, owner } = await setup("brain race");
     await save(owner, KEY);
     await withOrg(panel.app, org, (q) => q.exec("delete from settings where key in ('brain.openrouter.key_check', 'brain.openrouter.models')"));
-    // Enquanto o provedor responde, a chave é trocada por outra (gravada direto, sem teste).
+    // Replace the key directly without testing while the provider response is pending.
     panel.voice.respond = async (url) => {
       if (url.includes("/key")) {
         await withOrg(panel.app, org, (q) => q.exec("update settings set value = '\"outra\"' where key = 'brain.openrouter.api_key'"));

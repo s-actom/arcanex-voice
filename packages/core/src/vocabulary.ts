@@ -1,25 +1,19 @@
 /**
- * Vocabulário do agente: nomes e termos que ele deve esperar ouvir na ligação.
- *
- * A regra mora aqui, num lugar só, e vale para a API e para a tela. Os limites são do DeskVoice, e
- * não do provedor: nem o Gemini Live nem o OpenAI Realtime publicam o seu (desenho
- * `docs/specs/2026-11-13-ouvido-vocabulario-e-diagnostico.md`).
- *
- * Sem dependência de banco: a tela importa este arquivo pelo caminho `@deskvoice/core/vocabulary`,
- * que não puxa o resto do pacote (o `pg`) para o navegador.
+ * Agent vocabulary: names and terms the agent should expect to hear on a call. The API and panel
+ * use one validation rule. DeskVoice sets the limits because Gemini Live and OpenAI Realtime do not
+ * publish their own (design `docs/specs/2026-11-13-ouvido-vocabulario-e-diagnostico.md`). No
+ * database dependency: importing `@deskvoice/core/vocabulary` keeps the rest of the package,
+ * including `pg`, out of the browser.
  */
 
 export const VOCABULARY_MAX_TERMS = 50;
 export const VOCABULARY_MAX_TERM_LENGTH = 60;
 
-// Quebra de linha e todo caractere de controle (C0, DEL e C1), e `<`/`>`, que o termo não precisa
-// e que abririam marcação dentro da instrução enviada ao modelo.
+// Line breaks, control characters (C0, DEL, and C1), and `<` or `>`. Vocabulary terms need none of
+// them, and angle brackets could open markup in the model's instructions.
 const FORBIDDEN = /[\u0000-\u001f\u007f-\u009f<>]/;
 
-/**
- * O motivo da recusa em forma de dado, para a tela dizer o erro na língua de quem usa. `position`
- * conta a partir de 1, como em `reason`.
- */
+/** Structured refusal code for localized panel errors. `position` starts at 1, as in `reason`. */
 export type VocabularyProblem =
   | { kind: "too_many"; count: number }
   | { kind: "forbidden"; position: number }
@@ -30,8 +24,9 @@ export type VocabularyProblem =
 export type VocabularyResult = { ok: true; terms: string[] } | { ok: false; reason: string; problem: VocabularyProblem };
 
 /**
- * Confere a lista inteira e devolve os termos aparados, na ordem recebida, ou o primeiro motivo de
- * recusa: `reason` em inglês, como as outras mensagens de validação da API, e `problem` para a tela.
+ * Checks the whole list and returns trimmed terms in the received order, or the first refusal.
+ * `reason` is in English, consistent with other API validation messages. `problem` is for the
+ * panel.
  */
 export function checkVocabulary(input: readonly string[]): VocabularyResult {
   if (input.length > VOCABULARY_MAX_TERMS) {

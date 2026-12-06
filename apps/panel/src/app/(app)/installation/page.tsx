@@ -25,7 +25,7 @@ interface Organization {
   suspendedAt: string | null;
   suspendedReason: string | null;
   founding: boolean;
-  /** A organização em que quem está na tela está agora: ela não pode ser suspensa daqui. */
+  /** The organization currently open in the panel cannot be suspended from here. */
   current: boolean;
 }
 interface Person {
@@ -65,7 +65,7 @@ function People({ title, people, t, children }: { title: string; people: Person[
   );
 }
 
-/** Criar uma organização. Na segunda, a tela diz antes, com os nomes, quem recebe e quem perde a administração. */
+/** Create an organization. When creating the second, show who gains or loses installation admin access by name before proceeding. */
 function NewOrganization({
   creation,
   defaults,
@@ -73,7 +73,7 @@ function NewOrganization({
   onCreated,
 }: {
   creation: Overview["creation"];
-  /** O padrão com que ela nasce, mostrado antes de criar. `undefined` enquanto carrega. */
+  /** Show creation defaults before creating the organization. `undefined` while loading. */
   defaults: DefaultLimits | undefined;
   t: InstallationDictionary["organizations"];
   onCreated(name: string, created: Created): void;
@@ -101,7 +101,8 @@ function NewOrganization({
   const submit = (event: FormEvent): void => {
     event.preventDefault();
     if (!name.trim()) return;
-    // Com a lista ainda implícita, criar muda quem administra: a tela mostra antes de confirmar.
+    // When the list of installation admins is still implicit, creation changes who has access. Show that
+    // before confirmation.
     if (!creation.explicit) setConfirming(true);
     else create();
   };
@@ -151,7 +152,7 @@ function NewOrganization({
   );
 }
 
-/** O convite do primeiro dono: o link só existe nesta tela, como na tela Equipe. */
+/** The initial owner invitation link exists only in this view, as on the Team page. */
 function OwnerInvite({ organization, t, onClose }: { organization: { id: string; name: string }; t: InstallationDictionary["organizations"]; onClose(): void }) {
   const send = useInstallationAction();
   const [draft, setDraft] = useState({ email: "", name: "" });
@@ -205,8 +206,8 @@ function OwnerInvite({ organization, t, onClose }: { organization: { id: string;
 const tasksLine = (t: InstallationDictionary["organizations"], n: number): string => (n === 0 ? t.suspendTasksNone : n === 1 ? t.suspendTasksOne : fill(t.suspendTasksMany, { n }));
 
 /**
- * A confirmação de suspender (lei `destrutivo-pede-confirmacao.md`): nomeia a organização, diz
- * quantas tarefas serão canceladas e que nada volta sozinho, e pede o motivo.
+ * Suspension confirmation (rule `destrutivo-pede-confirmacao.md`). Name the organization, state how many
+ * tasks will be canceled, explain that none resume automatically, and ask for the reason.
  */
 function SuspendConfirm({ organization, t, onDone, onCancel }: { organization: Organization; t: InstallationDictionary["organizations"]; onDone(message: string): void; onCancel(): void }) {
   const preview = useApi<{ cancelableTasks: number }>(`/installation/organizations/${organization.id}/suspension`);
@@ -249,7 +250,7 @@ function SuspendConfirm({ organization, t, onDone, onCancel }: { organization: O
   );
 }
 
-/** A confirmação de reativar: nomeia a organização e diz que nada do que foi cancelado volta. */
+/** Reactivation confirmation names the organization and says previously canceled work does not resume. */
 function ReactivateConfirm({ organization, t, onDone, onCancel }: { organization: Organization; t: InstallationDictionary["organizations"]; onDone(message: string): void; onCancel(): void }) {
   const save = useInstallationAction();
   return (
@@ -281,26 +282,26 @@ function ReactivateConfirm({ organization, t, onDone, onCancel }: { organization
 interface Limits {
   maxTrunks: number | null;
   maxAgents: number | null;
-  /** A trava da saída (7b): `true` deixa a organização decidir, `false` bloqueia. */
+  /** Outbound lock (7b). `true` leaves the decision to the organization and `false` blocks outbound calls. */
   outboundAllowed: boolean;
-  /** A escolha da organização sobre a saída, lida e nunca escrita daqui. */
+  /** Read the organization's outbound preference without editing it here. */
   outboundPolicyEnabled: boolean;
-  /** O teto de gasto do mês (7c), em centavos de dólar, a moeda do extrato. `null`: sem teto. */
+  /** Monthly spending cap (7c) in US cents, the ledger currency. `null` means uncapped. */
   monthlySpendCapCents: number | null;
   usage: { trunks: number; agents: number };
-  /** O gasto do mês, a mesma soma da tela de Custos e do teto, já arredondado para centavos. */
+  /** Monthly spend uses the same total as the Costs page and the cap check, already rounded to cents. */
   monthCost: { cents: number };
 }
 type LimitsDraft = { maxTrunks: string; maxAgents: string; outboundAllowed: boolean; monthlySpendCap: string };
 
-// Vazio é sem limite. O resto vai como número, e a API recusa o que não for inteiro de 0 para cima.
+// A blank value means no cap. Send other values as numbers. API requires an integer of at least 0.
 const limitField = (value: number | null): string => (value === null ? "" : String(value));
 const limitValue = (field: string): number | null => (field.trim() === "" ? null : Number(field));
 
 /**
- * Os limites da organização (seção 3.4 do desenho do R8): linhas telefônicas e agentes, com quanto
- * ela já usa, a trava da saída (7b), com a escolha da organização ao lado, e o teto de gasto do mês
- * (7c), com o gasto do mês ao lado.
+ * Organization limits (section 3.4 of the R8 design) show phone lines and agents alongside usage, outbound
+ * lock (7b) alongside the organization's preference, and the monthly spending cap (7c) alongside current
+ * spend.
  */
 function LimitsForm({ organization, t, onDone, onCancel }: { organization: Organization; t: InstallationDictionary["organizations"]; onDone(message: string): void; onCancel(): void }) {
   const current = useApi<Limits>(`/installation/organizations/${organization.id}/limits`);
@@ -320,7 +321,7 @@ function LimitsFields({ organization, limits, t, onDone, onCancel }: { organizat
     monthlySpendCap: spendCapField(limits.monthlySpendCapCents),
   });
   const [capInvalid, setCapInvalid] = useState(false);
-  // Destravar devolve a escolha da organização: a tela diz qual, antes de salvar.
+  // Unlocking restores the organization's choice. Show that choice before saving.
   const unblocking = !limits.outboundAllowed && draft.outboundAllowed;
   const usage = (used: number, limit: string): string => (limit.trim() === "" ? fill(t.limitsUsageUnlimited, { used }) : fill(t.limitsUsage, { used, limit: limit.trim() }));
   const fields = [
@@ -378,8 +379,8 @@ function LimitsFields({ organization, limits, t, onDone, onCancel }: { organizat
 }
 
 /**
- * Os limites com que uma organização nova nasce (seção 3.5 do desenho do R8, fatia 7d), com os mesmos
- * campos dos limites de uma organização. Valem só para as criadas daqui em diante.
+ * Defaults for new organizations (section 3.5 of the R8 design, slice 7d) use the same fields as an
+ * organization's limits. They apply only to organizations created afterward.
  */
 function DefaultLimitsPanel({
   defaults,
@@ -388,7 +389,7 @@ function DefaultLimitsPanel({
   onSaved,
 }: {
   defaults: DefaultLimits;
-  /** O resto do padrão (`GET /installation/defaults/organization`, fatia 8a): o fuso e o idioma. */
+  /** The remaining defaults (`GET /installation/defaults/organization`, slice 8a): time zone and language. */
   organization: OrganizationDefaults;
   t: InstallationDictionary["organizations"];
   onSaved(message: string): void;
@@ -452,9 +453,9 @@ function DefaultLimitsPanel({
   );
 }
 
-/** O padrão das organizações novas além dos limites (`installation/defaults/organization`). */
+/** New organization defaults beyond limits (`installation/defaults/organization`). */
 interface OrganizationDefaults {
-  /** `null`: sem padrão, a nova nasce em America/Sao_Paulo, como sempre. */
+  /** `null`: with no default, the new organization still starts in America/Sao_Paulo. */
   timezone: string | null;
   /** Without an installation override, new organizations start with English. */
   language: OrganizationLanguage | null;
@@ -462,10 +463,10 @@ interface OrganizationDefaults {
 
 
 /**
- * O fuso e o idioma com que uma organização nova nasce (seção 3.5 do desenho do R8, fatia 8a): o fuso
- * é copiado para a política de saída dela na criação, e o idioma para `organizations.language`, que o
- * agente novo e o menu novo propõem. Vazio tira o padrão. O servidor confere o fuso com o mesmo
- * validador do fuso da política de saída.
+ * New organization time zone and language (section 3.5 of the R8 design, slice 8a). Copy the time zone into
+ * the outbound policy on creation and the language into `organizations.language`, which supplies the new
+ * agent and menu defaults. An empty field clears the default. The server validates the time zone using the
+ * outbound policy's validator.
  */
 function DefaultOrganizationForm({ defaults, t, onSaved }: { defaults: OrganizationDefaults; t: InstallationDictionary["organizations"]; onSaved(message: string): void }) {
   const save = useInstallationAction();
@@ -515,7 +516,7 @@ function Row({
   onLimits,
 }: {
   organization: Organization;
-  /** Quantas organizações ativas a instalação tem: com uma só, ninguém vê "Suspender". */
+  /** The number of active organizations in the installation. With only one, hide "Suspender" from everyone. */
   activeCount: number;
   t: InstallationDictionary["organizations"];
   onChanged(): void;
@@ -528,7 +529,7 @@ function Row({
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(organization.name);
   const [confirming, setConfirming] = useState<"suspend" | "reactivate" | "limits" | null>(null);
-  // A API recusa as mesmas três; a tela só não oferece o botão que falharia.
+  // The API rejects those same three cases. The panel omits the action that would fail.
   const canSuspend = !organization.suspendedAt && !organization.current && activeCount > 1;
   const done = (message: string): void => {
     setConfirming(null);
@@ -616,7 +617,7 @@ export default function InstallationOrganizations() {
   const organizationDefaults = useApi<OrganizationDefaults>("/installation/defaults/organization");
   const [inviting, setInviting] = useState<{ id: string; name: string } | null>(null);
   const [created, setCreated] = useState<(Created & { name: string }) | null>(null);
-  // A frase do que acabou de acontecer numa organização: a suspensão, a reativação ou os limites salvos.
+  // Message for the organization action that just succeeded: suspension, reactivation, or saving limits.
   const [notice, setNotice] = useState<string | null>(null);
   const router = useRouter();
   const activeCount = (data?.organizations ?? []).filter((organization) => !organization.suspendedAt).length;
@@ -652,7 +653,8 @@ export default function InstallationOrganizations() {
                 onSuspension={(message) => {
                   setNotice(message);
                   reload();
-                  // Reativar a organização em que a pessoa está tira a tela de suspensa: o servidor relê a sessão.
+                  // Reactivating the current organization clears its suspended page once the server rereads
+                  // the session.
                   router.refresh();
                 }}
               />
@@ -669,8 +671,8 @@ export default function InstallationOrganizations() {
             setCreated({ ...result, name });
             setInviting({ id: result.organizationId, name });
             reload();
-            // A lista de quem administra pode ter ficado explícita: a tela de atualizar muda de lugar, e
-            // quem cria pode ter deixado de administrar. O servidor relê a sessão sem perder o convite aberto.
+            // Creation can make the administrator list explicit. The update page can move, and the creator
+            // can lose installation admin access. Refresh the session without closing the open invitation.
             if (!data.creation.explicit) router.refresh();
           }}
         />

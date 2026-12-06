@@ -14,14 +14,14 @@ function isBrain(value: unknown): value is Brain {
     typeof candidate.keyUrl === "string" &&
     typeof candidate.listModels === "function" &&
     typeof candidate.completeJson === "function" &&
-    // `chat` é opcional (R5, fatia 2): ausente vale; presente, tem de ser função.
+    // `chat` is optional (R5, slice 2). If present, it must be a function.
     (candidate.chat === undefined || typeof candidate.chat === "function")
   );
 }
 
 /**
- * Descobre os cérebros pela pasta: cada arquivo exporta um `Brain` como `default`.
- * Não existe lista central; provedor novo é só um arquivo novo.
+ * Discovers brains by directory. Each file exports a `Brain` as `default`, so a new provider only
+ * needs a new file.
  */
 export async function loadBrains(dir: string = DEFAULT_DIR): Promise<Map<string, Brain>> {
   const files = (await readdir(dir)).filter((name) => /\.(ts|js)$/.test(name) && !/\.(test|d)\.ts$/.test(name)).sort();
@@ -29,7 +29,7 @@ export async function loadBrains(dir: string = DEFAULT_DIR): Promise<Map<string,
   for (const file of files) {
     const module: { default?: unknown } = await import(pathToFileURL(join(dir, file)).href);
     const brain = module.default;
-    // Falha alta: um provedor que some da lista em silêncio só seria notado na tela de cérebros vazia.
+    // Fail loudly so a missing provider is noticed before someone opens an empty brains screen.
     if (!isBrain(brain)) throw new Error(`${file}: the default export is not a Brain`);
     if (brains.has(brain.id)) throw new Error(`${file}: duplicate language model ID: ${brain.id}`);
     brains.set(brain.id, brain);

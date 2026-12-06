@@ -5,9 +5,9 @@ import type { Costs } from "../../../ui/types";
 type EngineRow = Costs["byEngine"][number];
 
 /**
- * O nome da linha "Por motor de voz". O analista ao vivo e os testes do agente (`source = 'test'`,
- * fatia 7c) saem separados do mesmo motor nas ligações, cada um com o nome dele. A peça separada do
- * motor (as do pipeline, fatia 5c) diz qual peça é.
+ * The "Por motor de voz" row label. Live analysts and agent tests (`source = 'test'`, slice 7c) have named
+ * rows separate from calls using the same engine. Separate Pipeline components (slice 5c) identify the
+ * component.
  */
 export function engineRowLabel(row: EngineRow, t: CostsDictionary): string {
   if (row.source === "analyst") return fill(t.analystLine, { model: row.label });
@@ -16,7 +16,7 @@ export function engineRowLabel(row: EngineRow, t: CostsDictionary): string {
   return row.label;
 }
 
-/** A nota debaixo da linha: o teste, o analista e a peça do pipeline não têm minutos de ligação. */
+/** Explain below the row that agent tests, analysts, and Pipeline components have no call minutes. */
 export function engineRowNote(row: EngineRow, t: CostsDictionary): string {
   if (row.source === "analyst") return t.analystNote;
   if (row.source === "test") return t.testNote;

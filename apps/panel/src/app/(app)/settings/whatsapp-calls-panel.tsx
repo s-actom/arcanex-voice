@@ -27,8 +27,8 @@ interface WhatsAppCallsState extends ServiceData {
 }
 
 /**
- * Ligação pelo WhatsApp: instalar o serviço, conectar o número por QR Code e escolher o agente que
- * atende. Só `owner` e `admin` veem o bloco.
+ * WhatsApp calling: install the service, connect the number by QR Code, and choose the answering agent. Only
+ * `owner` and `admin` see this section.
  */
 export function WhatsAppCallsPanel() {
   const t = useDict(ptBR, en, es);

@@ -3,16 +3,16 @@ import common from "../../src/i18n/en/common";
 import health from "../../src/i18n/en/health";
 import { signIn } from "./session";
 
-/** A linha da tela pelo nome exato da peça: "Painel" é parte de "Painel ↔ banco de dados". */
+/** Find the health row by the component's exact name because "Painel" is also part of "Painel ↔ banco de dados". */
 const lines = (page: Page) => page.getByRole("list", { name: health.title }).getByRole("listitem");
 const line = (page: Page, id: keyof typeof health.lines) => lines(page).filter({ has: page.getByText(health.lines[id], { exact: true }) });
 const escape = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-// O resumo no menu, como ele pode estar: tudo bem, ou "Pedem atenção: N".
+// Sidebar summary as it can appear: healthy or "Pedem atenção: N".
 const summary = new RegExp(`^(${escape(common.health.allOk)}|${escape(common.health.attention).replace(escape("{n}"), "\\d+")})$`);
 
-// Itens 8.4 e 11.6 da régua: a tela mostra cada peça e cada ligação, com rotinas e agente
-// conferidos de dentro do painel. No CI, a instalação do runner tem o processo de rotinas de pé e
-// o agente de atualização falou com o painel um passo antes destes testes.
+// Checklist items 8.4 and 11.6. The panel shows every component and line, including checks for routines and
+// the update agent. In CI, the runner installation has routines running and its update agent checked in just
+// before these tests.
 test("shows each component and connection in diagnostic order on a fresh installation", async ({ page }) => {
   await signIn(page);
   await page.goto("/calls");
@@ -29,13 +29,14 @@ test("shows each component and connection in diagnostic order on a fresh install
   await expect(line(page, "routines")).toContainText(health.reasons.routines_ok);
   await expect(line(page, "agent")).toContainText(health.status.ok);
   await expect(line(page, "telephony")).toContainText(health.reasons.telephony_ok);
-  // Instalação nova: WhatsApp não instalado é o padrão; sem chave de motor, o motor pede atenção e diz o que fazer.
+  // On a fresh installation, WhatsApp is not installed. With no engine key, the engine needs attention and
+  // explains what to do.
   await expect(line(page, "whatsapp")).toContainText(health.reasons.whatsapp_absent);
   await expect(line(page, "whatsapp_calls")).toContainText(health.reasons.whatsapp_calls_absent);
   await expect(line(page, "engine")).toContainText(health.reasons.engine_none);
   await expect(line(page, "engine")).toContainText(health.actions.engine_none);
 
-  // Sem falha, o topo diz que o sistema está no ar e nomeia o que pede atenção.
+  // Without failures, the header shows the system is up and names anything that needs attention.
   await expect(page.getByRole("status").filter({ hasText: health.lines.engine })).toBeVisible();
   await page.getByRole("button", { name: health.recheck, exact: true }).click();
   await expect(line(page, "routines")).toContainText(health.reasons.routines_ok);

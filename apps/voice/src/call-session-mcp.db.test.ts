@@ -1,8 +1,8 @@
-// Os servidores MCP na ligação e no teste do agente (Vapi · item 8 · fatia 8a3, seção 5.4 de
-// docs/specs/2026-11-22-ferramentas-de-fora-mcp.md): o `mcp.servers` da organização da ligação é lido
-// pelo `OrgQuery` dela uma vez por trecho (a abertura e a passagem), e nunca por chamada de
-// ferramenta nem guardado de uma ligação para outra. A leitura que falha abre o trecho só com as
-// ferramentas da pasta. O teste do agente recebe as mesmas ferramentas MCP que a ligação.
+// MCP servers for live calls and agent tests (Vapi item 8, slice 8a3, section 5.4 of
+// docs/specs/2026-11-22-ferramentas-de-fora-mcp.md). Read the calling organization's `mcp.servers` through
+// its `OrgQuery` once per segment, on opening or handoff. Do not fetch it for each tool invocation or cache
+// it between calls. If the read fails, open the segment using local tools alone. Agent tests get the same
+// MCP tools as calls.
 import { encryptSecret, withOrg, withSystem } from "@deskvoice/core";
 import { loadMcpServers, MCP_SERVERS_KEY, mcpToolFingerprint, type McpToolSnapshot } from "@deskvoice/tools";
 import type * as ToolsModule from "@deskvoice/tools";
@@ -16,7 +16,7 @@ import { startCallSession } from "./call-session";
 import { createAgent, createCall, createOrganization, eventsOf, kindsOf, manualEngine, manualTransport, secretKey, sessionHarness, setHandoffTargets, type SessionHarness } from "./testing/db";
 import { waitFor } from "./testing/helpers";
 
-// O espião conta as leituras e guarda de que organização era o `OrgQuery` de cada uma.
+// The spy counts reads and captures the organization for each `OrgQuery`.
 vi.mock("@deskvoice/tools", async (importOriginal) => {
   const actual = await importOriginal<typeof ToolsModule>();
   return { ...actual, loadMcpServers: vi.fn(actual.loadMcpServers) };
@@ -45,8 +45,8 @@ const snapshot = (name: string, extra: Partial<McpToolSnapshot> = {}): McpToolSn
 };
 
 /**
- * Um servidor gravado como a tela grava, com o segredo cifrado. O endereço é um que a guarda da
- * `safeFetch` recusa antes de conectar: a chamada da ferramenta volta logo, sem rede.
+ * Server saved through the panel shape with an encrypted secret. Choose an address the `safeFetch` guard
+ * rejects before connection so the tool returns without a network call.
  */
 const stored = (slug: string, tools: McpToolSnapshot[]) => ({
   slug,
@@ -60,7 +60,7 @@ const stored = (slug: string, tools: McpToolSnapshot[]) => ({
 const toolNames = (config: VoiceSessionConfig | undefined): string[] => (config?.tools ?? []).map((spec) => spec.name);
 const toolResults = async (callId: string) => (await eventsOf(app, callId)).filter((event) => event.kind === "tool_result").map((event) => event.payload);
 
-/** Uma ligação recebida pelo telefone, até o atendimento; devolve o que encerrar. */
+/** Answer an incoming phone call and return a function to hang up. */
 async function answered(h: SessionHarness, organizationId: string, agentId: string) {
   const callId = await createCall(app, organizationId, agentId, h.clock.now(), "inbound");
   const transport = manualTransport();
@@ -75,8 +75,8 @@ async function answered(h: SessionHarness, organizationId: string, agentId: stri
   };
 }
 
-describe("o mcp.servers na ligação", () => {
-  it("é lido uma vez por trecho: a abertura e a passagem leem, e as chamadas de ferramenta não", async () => {
+describe("mcp.servers during a call", () => {
+  it("reads once per segment at opening and handoff, without rereading on individual tool calls", async () => {
     const organizationId = await createOrganization(app, "mcp uma leitura por trecho");
     const first = manualEngine({ id: "first", keyless: true });
     const second = manualEngine({ id: "second", keyless: true });
@@ -90,13 +90,13 @@ describe("o mcp.servers na ligação", () => {
     expect(toolNames(first.configs[0])).toContain("aaa__consultar");
     expect(readsOf(organizationId)).toBe(1);
 
-    // Duas chamadas da ferramenta MCP no primeiro trecho: nenhuma lê de novo.
+    // Two MCP tool calls in the first segment make no additional read.
     first.emit("toolCall", { id: "t1", name: "aaa__consultar", args: { pedido: "1" } });
     first.emit("toolCall", { id: "t2", name: "aaa__consultar", args: { pedido: "2" } });
     await waitFor(async () => (await toolResults(call.callId)).length === 2, "the two MCP tool results");
     expect(readsOf(organizationId)).toBe(1);
 
-    // A passagem abre o segundo trecho, que lê de novo.
+    // Handoff opens a second segment and reads again.
     first.emit("toolCall", { id: "t3", name: "transfer_to_agent", args: { agent: "Agendamento", reason: "agenda", summary: "Quer marcar." } });
     await waitFor(async () => (await kindsOf(app, call.callId)).includes("agent_handoff"), "the handoff");
     expect(toolNames(second.configs[0])).toContain("aaa__consultar");
@@ -106,13 +106,13 @@ describe("o mcp.servers na ligação", () => {
     await waitFor(async () => (await toolResults(call.callId)).length === 4, "the MCP tool result in the second leg");
     await call.hangUp();
     expect(readsOf(organizationId)).toBe(2);
-    // As chamadas chegaram ao `runTool` da ferramenta MCP (a guarda recusou o destino, sem rede).
+    // Both requests reached the `runTool` of tool MCP. The destination guard blocked the network request.
     expect((await toolResults(call.callId)).filter((result) => result.name === "aaa__consultar")).toHaveLength(3);
   });
 
-  it("com duas organizações, a ligação de cada uma só oferece as ferramentas do servidor dela", async () => {
+  it("each organization offers only tools from its own server", async () => {
     const engine = manualEngine({ id: "manual", keyless: true });
-    // Os dois agentes marcam os dois nomes: só o servidor da organização da ligação decide o que vai.
+    // Both agents select both names. Only the call organization's server determines what is offered.
     const marked = ["end_call", "aaa__consultar", "bbb__consultar"];
     const orgA = await createOrganization(app, "mcp organização A");
     const orgB = await createOrganization(app, "mcp organização B");
@@ -130,11 +130,11 @@ describe("o mcp.servers na ligação", () => {
       ["end_call", "bbb__consultar"],
       ["end_call", "aaa__consultar"],
     ]);
-    // Cada leitura foi pelo `OrgQuery` da ligação: duas da A e uma da B, nenhuma de outra organização.
+    // Every read used the call's `OrgQuery`: two for A, one for B, and none for other organizations.
     expect(reads.mock.calls.map(([q]) => q.organizationId)).toEqual([orgA, orgB, orgA]);
   });
 
-  it("a ferramenta que o operador desmarca no servidor some já na ligação seguinte", async () => {
+  it("a tool deselected by the operator is unavailable on the next call", async () => {
     const engine = manualEngine({ id: "manual", keyless: true });
     const organizationId = await createOrganization(app, "mcp desmarcada");
     const agentId = await createAgent(app, organizationId, { name: "Lia", engine: "manual", tools: ["end_call", "aaa__consultar"] });
@@ -149,11 +149,11 @@ describe("o mcp.servers na ligação", () => {
     expect(engine.configs.map(toolNames)).toEqual([["end_call", "aaa__consultar"], ["end_call"]]);
   });
 
-  it("a leitura que falha: o trecho abre só com as ferramentas da pasta, e o erro vai ao log", async () => {
+  it("if reading settings fails, opens the segment with only local tools and logs the error", async () => {
     const engine = manualEngine({ id: "manual", keyless: true });
     const organizationId = await createOrganization(app, "mcp leitura falha");
     const agentId = await createAgent(app, organizationId, { name: "Lia", engine: "manual", tools: ["end_call", "aaa__consultar"] });
-    // Gravada fora da forma (slug que a tela recusa): o `loadMcpServers` lança.
+    // When the saved data is malformed, such as a slug the panel would reject, `loadMcpServers` throws.
     await putSetting(app, organizationId, MCP_SERVERS_KEY, [{ ...stored("aaa", [snapshot("consultar")]), slug: "AAA" }]);
     harness = await sessionHarness(app, [engine.engine]);
 
@@ -168,8 +168,8 @@ describe("o mcp.servers na ligação", () => {
   });
 });
 
-describe("o mcp.servers no teste do agente", () => {
-  it("o teste recebe as mesmas ferramentas MCP que a ligação, lidas pelo mesmo caminho", async () => {
+describe("mcp.servers during an agent test", () => {
+  it("agent tests receive the same MCP tools as calls through the same loading path", async () => {
     const organizationId = await createOrganization(app, "mcp teste do agente");
     const agentId = await createAgent(app, organizationId, { name: "Lia", engine: "manual", tools: ["end_call", "aaa__consultar", "aaa__fora"] });
     await putSetting(app, organizationId, MCP_SERVERS_KEY, [stored("aaa", [snapshot("consultar"), snapshot("fora", { allowed: false })])]);
@@ -186,7 +186,8 @@ describe("o mcp.servers no teste do agente", () => {
     harness = await sessionHarness(app, [callEngine.engine]);
     await (await answered(harness, organizationId, agentId)).hangUp();
 
-    // O motor do teste guarda a configuração e recusa logo depois, como na cerca da configuração igual.
+    // The test engine captures the configuration before refusing to open, as in the matching-configuration
+    // check.
     const manual = manualEngine({ id: "manual", keyless: true, connectError: "guardou a configuração" });
     const testEngine: VoiceEngine = { ...manual.engine, textMode: true };
     const started = await startAgentTest(

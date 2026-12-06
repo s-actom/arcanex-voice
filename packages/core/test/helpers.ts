@@ -10,8 +10,8 @@ function requireEnv(name: string): string {
 }
 
 /**
- * `app` tem os dois pools do produto: aplicação (sujeito a RLS) e sistema (`withSystem`).
- * `owner` é o dono do schema e enxerga tudo.
+ * `app` contains the product’s two pools: application, subject to RLS, and system for `withSystem`. `owner`
+ * is the schema owner and can read all rows.
  */
 export function openTestDbs(): { app: Db; owner: Db } {
   return {
@@ -20,7 +20,7 @@ export function openTestDbs(): { app: Db; owner: Db } {
   };
 }
 
-/** Cada arquivo de teste trabalha em organizações próprias, para não depender dos dados dos outros. */
+/** Give each test file its own organizations so it does not depend on another file’s data. */
 export async function createOrganization(app: Db, label: string): Promise<string> {
   const id = randomUUID();
   await withSystem(app, (q) => q.exec("insert into organizations (id, name) values ($1, $2)", [id, label]));
@@ -35,7 +35,7 @@ export async function createCall(app: Db, organizationId: string, startedAt: Dat
   return id;
 }
 
-/** Espera uma condição que depende de notificação do banco, sem dormir tempo fixo. */
+/** Wait for a condition driven by a database notification without sleeping for a fixed duration. */
 export async function waitFor(condition: () => boolean, what: string, timeoutMs = 5000): Promise<void> {
   const deadline = performance.now() + timeoutMs;
   while (!condition()) {
@@ -45,9 +45,9 @@ export async function waitFor(condition: () => boolean, what: string, timeoutMs 
 }
 
 /**
- * Grava a lista de destinos de passagem sem o gatilho que confere a organização, como um banco mexido à
- * mão: é como o teste prova que a leitura também confere. Só o dono do schema (`owner`) consegue, e numa
- * transação só, para nenhuma outra conexão ver a tabela sem o gatilho.
+ * Write handoff destinations without the organization trigger, simulating a manually altered database to
+ * verify read-time checks. Only schema owner `owner` may do it, and one transaction prevents other
+ * connections from seeing the trigger disabled.
  */
 export async function forceHandoffTargets(owner: Db, agentId: string, targets: string[]): Promise<void> {
   const client = await owner.pool.connect();
@@ -66,9 +66,9 @@ export async function forceHandoffTargets(owner: Db, agentId: string, targets: s
 }
 
 /**
- * Devolve a instalação ao começo: sem fundadora, sem lista explícita e sem marca em conta nenhuma.
- * Quem administra a instalação é estado GLOBAL, e os arquivos de banco rodam em série no mesmo banco.
- * Só o dono do schema (`owner`) apaga: o produto nunca apaga `installation.admins_explicit_at`.
+ * Restore initial installation state: no founding organization, explicit list, or marked accounts. Database
+ * files share global installation administrator state and run serially. Only schema owner `owner` can clear
+ * `installation.admins_explicit_at`.
  */
 export async function clearInstallationState(owner: Db): Promise<void> {
   await owner.pool.query("delete from installation_settings where key in ('installation.founding_organization_id', 'installation.admins_explicit_at', 'defaults.limits', 'defaults.timezone', 'defaults.language')");

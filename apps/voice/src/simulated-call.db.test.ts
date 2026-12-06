@@ -90,7 +90,7 @@ interface Scene {
   asterisk: FakeAsterisk;
 }
 
-/** Sobe o processo de voz, faz uma ligação chegar pelo tronco e conecta o áudio dela. */
+/** Start voice, make a call arrive through the trunk, and connect its audio. */
 async function incomingCall(label: string, agent: AgentOptions, settings: Record<string, unknown> = {}, options: { engines?: Map<string, VoiceEngine>; pipeline?: unknown; secrets?: Record<string, unknown>; simulatedPieces?: boolean } = {}): Promise<Scene> {
   const organizationId = await createOrganization(app, label);
   const agentId = await createAgent(app, organizationId, { greeting: GREETING, tools: ["request_approval", "transfer_to_human", "end_call"], ...agent });
@@ -124,7 +124,7 @@ async function incomingCall(label: string, agent: AgentOptions, settings: Record
 
   const channelId = `canal-${organizationId.slice(0, 8)}`;
   ari.emit({ type: "StasisStart", args: ["inbound"], channel: { id: channelId, name: `PJSIP/trunk-${trunkId}-00000001`, dialplan: { exten: "553133334444" }, caller: { number: "31999998888" } } });
-  // O dialplan abre o AudioSocket com o UUID que o processo de voz definiu no canal.
+  // The dialplan opens AudioSocket with the UUID set on the channel by voice.
   const variable = await waitFor(() => ari.log.find((line) => line.startsWith(`set ${channelId} AUDIOSOCKET_UUID=`)), "AUDIOSOCKET_UUID on the channel");
   await waitFor(() => ari.log.includes(`continue ${channelId} deskvoice-audio,s`), "the channel to go to the audio context");
   const callId = variable.split("=")[1] ?? "";
@@ -138,18 +138,18 @@ const saidWaitLine = (callId: string) =>
   waitFor(async () => (await eventsOf(app, callId)).some((event) => event.kind === "transcript_agent" && event.payload.text === WAIT_LINE), "the agent to say it is checking");
 const ended = (callId: string) => waitFor(async () => (await kindsOf(app, callId)).filter((kind) => kind === "task_queued").length === 2, "the call to end");
 
-describe("chamada de ponta a ponta", { timeout: 120_000 }, () => {
-  it("atende, espera a aprovação decidida no painel, transfere e deixa o resumo na fila", async () => {
-    // A volta da transferência não atendida desligada: a ligação termina antes de discar, como antes da fatia 5a.
+describe("end-to-end call", { timeout: 120_000 }, () => {
+  it("answers, waits for dashboard approval, transfers, and queues summarization", async () => {
+    // When unanswered-transfer return is disabled, end the call before dialing as before slice 5a.
     const { ari, clock, organizationId, trunkId, callId, channelId, asterisk } = await incomingCall("e2e", { script: SCRIPT, transferTo: "+5531988887777", transferReturnsToAgent: false }, { "recording_notice.text": NOTICE });
-    // Quem ligou fala depois de ouvir a saudação e o aviso (o motor simulado só conta o áudio que
-    // chega quando o roteiro está esperando por ele).
+    // The caller speaks after the greeting and the notice. The simulated engine counts audio only when its
+    // script is waiting for it.
     const openingFrames = simulatedSpeechMs(`${NOTICE} ${GREETING}`) / 20;
     await waitFor(() => asterisk.frames.filter((frame) => frame.type === 0x10).length >= openingFrames, "the greeting and the notice to be heard");
     asterisk.sendAudio(1000);
 
-    // A aprovação aparece no banco, pendente, ENQUANTO a ferramenta espera: é o que prova que
-    // cada consulta da chamada confirma na hora, e é o que deixa o painel mostrá-la.
+    // The approval is pending in the database while the tool waits. This verifies that call queries commit
+    // promptly and the panel can display it.
     const approval = await pendingApproval(callId);
     expect(approval.question).toBe("Posso dar 10% de desconto no pacote?");
     await saidWaitLine(callId);
@@ -166,7 +166,7 @@ describe("chamada de ponta a ponta", { timeout: 120_000 }, () => {
       "call_started",
       "call_answered",
       "recording_notice",
-      "transcript_agent", // abertura: o aviso de gravação e, depois, a saudação
+      "transcript_agent", // opening: recording notice followed by the greeting
       "transcript_user",
       "tool_called", // request_approval
       "approval_requested",
@@ -190,7 +190,7 @@ describe("chamada de ponta a ponta", { timeout: 120_000 }, () => {
     expect(payloads[9]).toMatchObject({ name: "request_approval", ok: true });
     expect(payloads[13]).toMatchObject({ to: "+5531988887777" });
 
-    // Custo: 1 s de quem ligou mais a fala do agente, a 60 centavos por minuto (1 centavo por segundo).
+    // The caller's 1 seconds and agent speech cost 60 cents per minute (1 cents per second).
     const spoken = [`${NOTICE} ${GREETING}`, WAIT_LINE, "Obrigada por aguardar.", "Vou transferir você para a recepção."].map(simulatedSpeechMs);
     const seconds = (1000 + spoken.reduce((sum, ms) => sum + ms, 0)) / 1000;
     const cost = Math.ceil(seconds);
@@ -198,25 +198,25 @@ describe("chamada de ponta a ponta", { timeout: 120_000 }, () => {
     expect(payloads[15]).toEqual({ status: "transferred", reason: "transferred", costCents: cost, seconds: Math.round(seconds) });
     expect(await ledgerOf(app, callId)).toEqual([{ engine: "simulated", agent_id: payloads[0]?.agentId, seconds: Math.round(seconds), input_tokens: 0, output_tokens: 0, cost_cents: cost }]);
     expect(await callOf(app, callId)).toMatchObject({ status: "transferred", end_reason: "transferred", engine: "simulated", cost_cents: cost, answered_at: expect.any(Date), ended_at: clock.now() });
-    // Sem URA, `answered_at` é a hora em que a conversa atendeu, como antes da fatia 1e.
+    // Without URA, `answered_at` is the time the conversation answered, as before slice 1e.
     const answered = await withSystem(app, (q) => q.one<{ at: Date }>("select at from call_events where call_id = $1 and kind = 'call_answered'", [callId]));
     expect((await callOf(app, callId)).answered_at).toEqual(answered?.at);
 
     const tasks = (await tasksOf(app, organizationId)).filter((task) => task.kind === "summarize_call");
     expect(tasks).toMatchObject([{ kind: "summarize_call", payload: {}, status: "queued", call_id: callId }]);
     expect(payloads[16]).toEqual({ taskId: tasks[0]?.id, kind: "summarize_call" });
-    // O supervisor de regras fixas vai para a fila junto com o resumo, no fim de toda ligação.
+    // Queue the fixed-rule supervisor with the summary at the end of every call.
     const reviews = (await tasksOf(app, organizationId)).filter((task) => task.kind === "review_call");
     expect(reviews).toMatchObject([{ kind: "review_call", payload: {}, status: "queued", call_id: callId }]);
     expect(payloads[17]).toEqual({ taskId: reviews[0]?.id, kind: "review_call" });
 
-    // A fala do agente chegou ao Asterisk, e a transferência fecha o AudioSocket sem derrubar o canal.
+    // Agent audio reached Asterisk. Transfer closes AudioSocket without disconnecting the channel.
     await waitFor(() => asterisk.closed, "the AudioSocket to close");
     expect(asterisk.frames.filter((frame) => frame.type === 0x10).length).toBeGreaterThan(50);
     expect(asterisk.frames.some((frame) => frame.type === 0x00)).toBe(false);
     expect(ari.log.some((line) => line.startsWith("hangup"))).toBe(false);
 
-    // O dialplan devolve o canal à Stasis, e o processo o manda discar para o humano.
+    // The dialplan returns the channel to Stasis and voice dials the person.
     ari.emit({ type: "StasisStart", args: ["after-audio"], channel: { id: channelId } });
     await waitFor(() => ari.log.includes(`continue ${channelId} deskvoice-transfer,s`), "the channel to go to the transfer context");
     expect(ari.log).toContain(`set ${channelId} DESKVOICE_TRANSFER_TO=5531988887777`);
@@ -227,7 +227,7 @@ describe("chamada de ponta a ponta", { timeout: 120_000 }, () => {
     expect((await eventsOf(app, callId)).at(-1)).toEqual({ kind: "transfer_completed", payload: { to: "+5531988887777", status: "ANSWER", answered: true } });
   });
 
-  it("transferência que ninguém atende fica registrada como não atendida", async () => {
+  it("records an unanswered transfer as unanswered", async () => {
     const script: SimulatedScript = [{ toolCall: { name: "transfer_to_human", args: { reason: "Pediu um humano.", summary: "Quer falar com a recepção." } } }];
     const { ari, callId, channelId, asterisk } = await incomingCall("e2e-noanswer", { script, transferTo: "+5531988887777", transferReturnsToAgent: false });
     await ended(callId);
@@ -239,9 +239,9 @@ describe("chamada de ponta a ponta", { timeout: 120_000 }, () => {
     expect((await eventsOf(app, callId)).at(-1)).toEqual({ kind: "transfer_completed", payload: { to: "+5531988887777", status: "NOANSWER", answered: false } });
   });
 
-  // As duas sequências abaixo são as que um Asterisk 20 real (a imagem do Compose) emitiu para o canal
-  // de quem ligou, com o Dial de `deskvoice-transfer` como está no repositório, sem a opção `g`.
-  // Atendida, o canal não volta à Stasis com `transfer-ended`: só morre quando a conversa acaba.
+  // These are the two caller-channel sequences from a real Asterisk 20 (the Compose image), using the
+  // `deskvoice-transfer` Dial command as checked in without `g`. When answered, the channel does not return
+  // to Stasis with `transfer-ended`. It ends once the conversation finishes.
   const transferringCall = async (label: string) => {
     const script: SimulatedScript = [{ toolCall: { name: "transfer_to_human", args: { reason: "Pediu um humano.", summary: "Quer falar com a recepção." } } }];
     const scene = await incomingCall(label, { script, transferTo: "+5531988887777", transferReturnsToAgent: false });
@@ -255,7 +255,7 @@ describe("chamada de ponta a ponta", { timeout: 120_000 }, () => {
     waitFor(async () => (await eventsOf(app, callId)).find((event) => event.kind === "transfer_completed"), "the transfer outcome");
   const returnCallNotices = async (organizationId: string) => (await notificationsOf(app, organizationId)).filter((notification) => notification.body.includes("Call them back."));
 
-  it("transferência atendida que termina: o canal só morre, e a chamada conta como atendida, sem aviso de retorno", async () => {
+  it("after a completed answered transfer, the channel ends and the call stays answered without a callback notice", async () => {
     const { ari, organizationId, callId, channelId } = await transferringCall("e2e-transfer-answered");
     ari.emit({ type: "Dial", caller: { id: channelId }, dialstatus: "" });
     ari.emit({ type: "Dial", caller: { id: channelId }, dialstatus: "ANSWER" });
@@ -266,7 +266,7 @@ describe("chamada de ponta a ponta", { timeout: 120_000 }, () => {
     expect(await returnCallNotices(organizationId)).toEqual([]);
   });
 
-  it("quem ligou desiste enquanto a transferência toca: o aviso de retorno sai", async () => {
+  it("sends a callback notice when the caller hangs up while the transfer is ringing", async () => {
     const { ari, organizationId, callId, channelId } = await transferringCall("e2e-transfer-abandoned");
     ari.emit({ type: "Dial", caller: { id: channelId }, dialstatus: "" });
     ari.emit({ type: "Dial", caller: { id: channelId }, dialstatus: "RINGING" });
@@ -278,17 +278,17 @@ describe("chamada de ponta a ponta", { timeout: 120_000 }, () => {
     expect(await returnCallNotices(organizationId)).toHaveLength(1);
   });
 
-  it("com a volta ligada (o padrão): ninguém atende, o canal volta com outro AudioSocket, o agente fala de novo e a ligação termina uma vez", async () => {
+  it("with default return enabled, unanswered transfer returns over a new AudioSocket, the agent speaks again, and the call ends once", async () => {
     const script: SimulatedScript = [{ toolCall: { name: "transfer_to_human", args: { reason: "Pediu um humano.", summary: "Quer falar com a recepção." } } }];
     const { ari, organizationId, callId, channelId, asterisk } = await incomingCall("e2e-return", { script, transferTo: "+5531988887777" });
     await waitFor(() => asterisk.closed, "the AudioSocket to close");
-    // Enquanto a linha toca, a ligação não terminou.
+    // The call is active while the destination rings.
     expect(await kindsOf(app, callId)).not.toContain("call_ended");
     ari.emit({ type: "StasisStart", args: ["after-audio"], channel: { id: channelId } });
     await waitFor(() => ari.log.includes(`continue ${channelId} deskvoice-transfer,s`), "the transfer to start");
     ari.emit({ type: "StasisStart", args: ["transfer-ended", "NOANSWER"], channel: { id: channelId } });
 
-    // O canal ganha outro AUDIOSOCKET_UUID e volta para o mesmo contexto de áudio, sem desligar.
+    // The channel gets another AUDIOSOCKET_UUID and returns to the same audio context without disconnecting.
     const set = await waitFor(() => ari.log.filter((line) => line.startsWith(`set ${channelId} AUDIOSOCKET_UUID=`))[1], "the new AUDIOSOCKET_UUID");
     const audioId = set.split("=")[1] ?? "";
     expect(audioId).not.toBe(callId);
@@ -297,10 +297,10 @@ describe("chamada de ponta a ponta", { timeout: 120_000 }, () => {
 
     const back = await fakeAsterisk((server as VoiceServer).audioSocketPort);
     back.sendUuid(audioId);
-    // O agente fala de novo (a saudação fixa da volta), e a ferramenta de transferir não está mais lá.
+    // The agent speaks the fixed return greeting. The transfer tool is no longer available.
     await waitFor(() => back.frames.filter((frame) => frame.type === 0x10).length > 20, "the agent to speak again");
     await waitFor(async () => (await eventsOf(app, callId)).filter((event) => event.kind === "tool_result").length === 2, "the second transfer to be refused");
-    // Quem ligou desliga no trecho de volta: o canal deixa de existir, e não há outra discagem.
+    // The caller hangs up during the return segment. The channel disappears and there is no further dialing.
     back.hangup();
     ari.emit({ type: "ChannelDestroyed", channel: { id: channelId }, cause_txt: "Normal Clearing" });
     expect(ari.log.filter((line) => line.includes("deskvoice-transfer"))).toHaveLength(1);
@@ -313,11 +313,11 @@ describe("chamada de ponta a ponta", { timeout: 120_000 }, () => {
     const events = await eventsOf(app, callId);
     expect(events.filter((event) => event.kind === "tool_result").map((event) => event.payload.ok)).toEqual([true, false]);
     expect((await tasksOf(app, organizationId)).filter((task) => task.kind === "summarize_call")).toHaveLength(1);
-    // Sem recado nem pendência no trecho de volta, o aviso para retornar sai uma vez.
+    // When the return segment leaves neither voicemail nor a follow-up, send the callback notification once.
     expect((await notificationsOf(app, organizationId)).filter((notice) => notice.body.includes("Call them back."))).toHaveLength(1);
   });
 
-  it("aprovação negada: o agente é informado e a chamada segue até o agente encerrar", async () => {
+  it("tells the agent when approval is denied and continues until the agent ends the call", async () => {
     const script: SimulatedScript = [approvalStep(), { say: "Infelizmente não consigo o desconto." }, { toolCall: { name: "end_call", args: { reason: "A cliente se despediu." } } }];
     const { ari, clock, callId, channelId, asterisk } = await incomingCall("e2e-denied", { script });
     const approval = await pendingApproval(callId);
@@ -330,22 +330,22 @@ describe("chamada de ponta a ponta", { timeout: 120_000 }, () => {
       "call_started", "call_answered", "recording_notice", "transcript_agent", "tool_called", "approval_requested", "transcript_agent",
       "approval_decided", "tool_result", "transcript_agent", "tool_called", "tool_result", "call_ended", "task_queued", "task_queued",
     ]);
-    // Sem texto do operador, o aviso é o padrão, e vem na frente da saudação.
+    // Without operator text, play the default recording notice before the greeting.
     expect([events[2]?.payload, events[3]?.payload]).toEqual([{ text: PORTUGUESE_RECORDING_NOTICE }, { text: `${PORTUGUESE_RECORDING_NOTICE} ${GREETING}` }]);
     expect(events[7]?.payload).toEqual({ approvalId: approval.id, outcome: "denied", decision: "denied" });
     expect(events[8]?.payload.message).toMatch(/approver declined/);
     expect(await callOf(app, callId)).toMatchObject({ status: "completed", end_reason: "end_call" });
 
-    // Sem transferência pedida, o canal que volta do AudioSocket é desligado.
+    // Without a transfer request, hang up the channel returning from AudioSocket.
     await waitFor(() => asterisk.closed, "the AudioSocket to close");
     ari.emit({ type: "StasisStart", args: ["after-audio"], channel: { id: channelId } });
     await waitFor(() => ari.log.includes(`hangup ${channelId}`), "the hangup");
     expect(ari.log.some((line) => line.includes("deskvoice-transfer"))).toBe(false);
   });
 
-  it("aprovação sem resposta: vence no prazo, aplica o padrão e o agente segue", async () => {
+  it("when approval times out, uses the default decision and lets the agent continue", async () => {
     const script: SimulatedScript = [approvalStep(), { say: "Pode seguir com o desconto." }, { toolCall: { name: "end_call", args: { reason: "Concluído." } } }];
-    // O que vale sem resposta é escolha do operador, não do modelo.
+    // The operator chooses what to do when nobody responds.
     const { timers, clock, callId } = await incomingCall("e2e-expired", { script }, { "approvals.default_on_timeout": "approved" });
     const approval = await pendingApproval(callId);
     await saidWaitLine(callId);
@@ -361,13 +361,13 @@ describe("chamada de ponta a ponta", { timeout: 120_000 }, () => {
     expect(await callOf(app, callId)).toMatchObject({ status: "completed", end_reason: "end_call" });
   });
 
-  it("quem ligou desliga no meio de uma espera: fecha tudo uma vez só, sem evento duplicado", async () => {
+  it("caller hang-up during a wait closes everything once with no duplicate event", async () => {
     const script: SimulatedScript = [approvalStep(), { say: "Isto nunca é dito." }];
     const { ari, organizationId, callId, channelId, asterisk } = await incomingCall("e2e-hangup", { script, transferTo: "+5531988887777" });
     await pendingApproval(callId);
     await saidWaitLine(callId);
 
-    // O desligar chega ao mesmo tempo que o processo é mandado encerrar: dois pedidos de fim.
+    // Hang-up arrives as the process is asked to stop, producing two termination requests.
     asterisk.hangup();
     await waitFor(async () => (await kindsOf(app, callId)).includes("call_ended"), "the call to end");
     await server?.close();
@@ -377,20 +377,20 @@ describe("chamada de ponta a ponta", { timeout: 120_000 }, () => {
     expect(events.map((event) => event.kind)).toEqual([
       "call_started", "call_answered", "recording_notice", "transcript_agent", "tool_called", "approval_requested", "transcript_agent", "tool_result", "call_ended", "task_queued", "task_queued",
     ]);
-    // A ferramenta em espera foi solta, com o motivo para o operador, antes do fim da chamada.
+    // Release the waiting tool with an operator-facing reason before the call ends.
     expect(events[7]?.payload).toMatchObject({ name: "request_approval", ok: false, error: "The call ended before the tool finished" });
     expect(events[8]?.payload).toMatchObject({ status: "completed", reason: "caller_hangup" });
     expect(await callOf(app, callId)).toMatchObject({ status: "completed", end_reason: "caller_hangup" });
     expect((await tasksOf(app, organizationId)).filter((task) => task.kind === "summarize_call")).toHaveLength(1);
     expect(await ledgerOf(app, callId)).toHaveLength(1);
 
-    // O canal morre do lado do Asterisk; nada mais é gravado por causa disso.
+    // When Asterisk loses the channel, no further write occurs.
     ari.emit({ type: "ChannelDestroyed", channel: { id: channelId }, cause_txt: "Normal Clearing" });
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(await kindsOf(app, callId)).toHaveLength(11);
   });
 
-  it("fecha a conexão de áudio de uma chamada que ninguém espera", async () => {
+  it("closes an audio connection no call is waiting for", async () => {
     const { asterisk } = await incomingCall("e2e-unknown", { script: [{ expectUserAudio: 100_000 }] });
     const stranger = await fakeAsterisk(server?.audioSocketPort ?? 0);
     stranger.sendUuid("11111111-2222-4333-8444-555555555555");
@@ -398,7 +398,7 @@ describe("chamada de ponta a ponta", { timeout: 120_000 }, () => {
     expect(asterisk.closed).toBe(false);
   });
 
-  it("chamada que o Asterisk derruba antes de o áudio conectar termina como falha, com evento", async () => {
+  it("if Asterisk hangs up before audio connects, ends the call as failed and records the event", async () => {
     const organizationId = await createOrganization(app, "e2e-noaudio");
     const agentId = await createAgent(app, organizationId, {});
     const trunkId = await createTrunk(app, organizationId);
@@ -414,7 +414,8 @@ describe("chamada de ponta a ponta", { timeout: 120_000 }, () => {
     ari.emit({ type: "ChannelDestroyed", channel: { id: "canal-x" }, cause_txt: "User busy" });
     await waitFor(async () => (await callOf(app, callId)).status === "failed", "the call to be marked failed");
     expect(await callOf(app, callId)).toMatchObject({ status: "failed", end_reason: "no_answer" });
-    // O fim sem áudio não passa por `finish`: a revisão é enfileirada ali mesmo (a religação depende dela).
+    // Finishing without audio bypasses `finish` and queues the review immediately because callback depends
+    // on it.
     expect(await eventsOf(app, callId)).toEqual([
       { kind: "call_ended", payload: { status: "failed", reason: "no_answer", cause: "User busy" } },
       { kind: "task_queued", payload: { kind: "review_call", taskId: expect.any(String) } },
@@ -422,19 +423,18 @@ describe("chamada de ponta a ponta", { timeout: 120_000 }, () => {
   });
 });
 
-// A prova de primeira impressão pelo caminho simulado do pipeline (fatia 5b-2): a mesma ligação pelo
-// tronco, com o agente que escolheu as peças. A transcrição e a voz são as simuladas da pasta (as que o
-// painel só aceita por configuração de teste); o cérebro é a OpenAI de verdade, com o `fetch` num
-// servidor falso. O `engine` gravado é o simulado de roteiro: se a ligação caísse no motor direto, o
-// extrato teria a linha dele, e não as três das peças.
-describe("chamada de ponta a ponta pelo pipeline simulado", { timeout: 120_000 }, () => {
+// First-use pipeline simulation (slice 5b-2). Use the same trunk call with an agent whose components are
+// configured. The directory's simulated transcription and voice require the panel's test option. The brain
+// is the real OpenAI engine with `fetch` on a fake server. Saved `engine` is the scripted engine, so a
+// direct-engine fallback would write its ledger row instead of three component rows.
+describe("end-to-end call with the simulated pipeline", { timeout: 120_000 }, () => {
   const MODEL = "gpt-5-nano";
   const PRICE = { centsPerMillionInputTokens: 100, centsPerMillionOutputTokens: 400, source: "teste", checkedOn: "2026-11-24" };
-  /** O roteiro de demonstração do transcritor simulado da pasta: o trecho final sai com 1 s de áudio. */
+  /** Demo script for the directory's simulated transcriber emits its final transcript after 1 seconds of audio. */
   const CALLER_SAYS = "(fala de quem ligou)";
   const REPLY = "Claro, já deixei anotado. Até logo.";
 
-  it("a saudação, um turno pelo cérebro, o fim pela ferramenta, e uma linha por peça no extrato", async () => {
+  it("plays the greeting, gets one brain turn, ends through a tool, and writes one ledger entry per component", async () => {
     fakeBrain = await startFakeBrain();
     fakeBrain.reply([text(REPLY), tool("call_1", "end_call", JSON.stringify({ reason: "A pessoa se despediu." })), usage(150, 20)]);
     const engines = new Map<string, VoiceEngine>([
@@ -442,7 +442,7 @@ describe("chamada de ponta a ponta pelo pipeline simulado", { timeout: 120_000 }
       ["simulated", pricedSimulatedEngine(60)],
     ]);
     const pipeline = { transcriber: "simulated", brain: "openai", model: MODEL, synthesizer: "simulated", voiceId: "simulated" };
-    // A chave do cérebro e a lista de modelos com preço, como a tela grava: sem elas, a ligação é recusada.
+    // Save a brain key and priced models as the panel does. Without them, the call is refused.
     const scene = await incomingCall(
       "e2e-pipeline",
       { engine: "simulated", script: SCRIPT, tools: ["end_call"] },
@@ -460,19 +460,19 @@ describe("chamada de ponta a ponta pelo pipeline simulado", { timeout: 120_000 }
     expect(kinds).toContain("pipeline_turn_latency");
     expect(kinds).not.toContain("call_refused");
     expect(kinds).not.toContain("engine_failed");
-    // Quem atendeu e falou foi o pipeline: a saudação, a fala transcrita, a resposta do cérebro.
+    // The pipeline answered with the greeting, transcript, and brain reply.
     expect(events.find((event) => event.kind === "call_answered")?.payload).toMatchObject({ engine: "pipeline" });
     expect(events.filter((event) => event.kind === "transcript_agent").map((event) => event.payload)).toEqual([{ text: `${NOTICE} ${GREETING}` }, { text: REPLY }]);
     expect(events.filter((event) => event.kind === "transcript_user").map((event) => event.payload)).toEqual([expect.objectContaining({ text: CALLER_SAYS })]);
     expect(events.find((event) => event.kind === "tool_called")?.payload).toMatchObject({ name: "end_call" });
     expect(fakeBrain.requests).toHaveLength(1);
-    // Um pedido só saiu: o resultado do `end_call` não reabre o cérebro (fatia 5c).
+    // Only one request went to the brain. The `end_call` result does not reopen it (slice 5c).
     expect(fakeBrain.fetched()).toBe(1);
     expect(JSON.stringify(fakeBrain.requests[0]?.messages.filter((message) => message.role === "user").at(-1))).toContain(CALLER_SAYS);
     expect(await callOf(app, callId)).toMatchObject({ status: "completed", end_reason: "end_call", engine: "pipeline" });
 
-    // O extrato: as linhas das três peças (a voz tem uma por fala; o cérebro, uma por pedido), e nenhuma
-    // do motor do roteiro.
+    // The ledger includes all three components, one voice row per utterance and one brain row per request,
+    // and none for the scripted engine.
     const ledger = await withSystem(app, (q) =>
       q.many<{ engine: string; model: string | null; input_tokens: number; output_tokens: number; cost_estimated: boolean }>(
         "select engine, model, input_tokens, output_tokens, cost_estimated from usage_ledger where call_id = $1 order by engine, input_tokens",
@@ -481,8 +481,8 @@ describe("chamada de ponta a ponta pelo pipeline simulado", { timeout: 120_000 }
     );
     expect(new Set(ledger.map((row) => row.engine))).toEqual(new Set(["brain:openai", "synthesizer:simulated", "transcriber:simulated"]));
     expect(ledger.filter((row) => row.engine === "transcriber:simulated")).toHaveLength(1);
-    // A resposta do turno, com os tokens que o cérebro contou, e só ela: depois do `end_call`, o resultado
-    // não reabre o cérebro (fatia 5c), e não há o pedido cancelado pelo fim, cobrado como estimado.
+    // Only the turn reply is charged using the brain's reported tokens. After `end_call`, the result does
+    // not reopen the brain (slice 5c), so there is no request canceled at hang-up and charged as estimated.
     expect(ledger.filter((row) => row.engine === "brain:openai")).toEqual([{ engine: "brain:openai", model: MODEL, input_tokens: 150, output_tokens: 20, cost_estimated: false }]);
   });
 });

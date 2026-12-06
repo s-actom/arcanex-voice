@@ -8,42 +8,39 @@ const config: NextConfig = {
   // A raiz é o monorepo: os pacotes `@deskvoice/*` e as pastas de motores e ferramentas ficam fora de apps/panel.
   turbopack: { root: path.resolve(import.meta.dirname, "../..") },
   outputFileTracingRoot: path.resolve(import.meta.dirname, "../.."),
-  // A construção confere os tipos só do que vai para a imagem. Os testes ficam com `pnpm typecheck`,
-  // que lê o tsconfig.json inteiro: há teste do painel que sobe a API interna da voz, e a imagem do
-  // painel não leva apps/voice.
+  // The build type-checks only code that ships in the image. `pnpm typecheck` reads the full tsconfig.json.
+  // Some panel tests start the internal voice API, so they depend on apps/voice, which is outside the panel
+  // image.
   typescript: { tsconfigPath: "tsconfig.build.json" },
-  // Cabeçalhos de segurança da origem. Nem toda instalação tem um proxy que os acrescente (sem
-  // domínio, o painel sai só por HTTP em 127.0.0.1:3080), e quem responde pelo iframe e pelo MIME é
-  // o Next, não o que estiver na frente dele.
-  //
-  // A CSP é deliberadamente curta: `frame-ancestors` fecha o clickjacking, `base-uri` impede que
-  // uma tag injetada mude a base dos links relativos, e `form-action` impede que um formulário forje
-  // o POST de login para fora. Não restringimos `script-src`/`style-src` porque o Next injeta
-  // scripts inline de bootstrap e o painel abre WebSocket: uma política sem nonce quebraria a tela, e
-  // política que quebra acaba desligada. O que fecha o resto é `nosniff` e a política de referência.
+  // Next sets origin security headers. Installations can run without a proxy or a domain, using HTTP at
+  // 127.0.0.1:3080, so Next handles framing and MIME headers directly.
+  // The CSP is deliberately focused. `frame-ancestors` prevents clickjacking, `base-uri` protects the base
+  // of relative links, and `form-action` prevents forms from posting login data elsewhere. Next injects
+  // inline bootstrap scripts and the panel uses WebSocket, so stricter `script-src` and `style-src` rules
+  // would need nonce support. `nosniff` and the referrer policy cover MIME sniffing and referrer leakage.
   async headers() {
     return [
       {
         source: "/:path*",
         headers: [
-          // Ninguém embute o painel: os botões de transferir, apagar e atualizar ficam a um clique.
+          // The panel cannot be embedded. Transfer, deletion, and update controls are one click away.
           { key: "X-Frame-Options", value: "DENY" },
           { key: "Content-Security-Policy", value: "frame-ancestors 'none'; base-uri 'self'; form-action 'self'" },
-          // O painel serve só os tipos que gera: um upload que adivinhe HTML não vira página.
+          // The panel serves only the types it generates. A file upload cannot make a browser render HTML by
+          // guessing its type.
           { key: "X-Content-Type-Options", value: "nosniff" },
-          // Sem `includeSubDomains`: o painel pode estar no domínio principal da empresa, e não sabe o
-          // que mais mora embaixo dele. Por HTTP e em endereço IP o navegador ignora este cabeçalho
-          // (RFC 6797, seção 8.1), então a instalação sem domínio, aberta por túnel, não muda.
+          // Omit `includeSubDomains` because the panel can share a company's primary domain with unrelated
+          // subdomains. Browsers ignore this header over HTTP or for IP addresses (RFC 6797, section 8.1),
+          // so a domainless installation accessed through a tunnel keeps working.
           { key: "Strict-Transport-Security", value: "max-age=31536000" },
-          // O microfone fica só para o próprio painel: "Falar com o agente" (audio/call.ts) depende dele.
-          // Câmera e localização o painel não usa, e nenhuma página embutida pode pedir.
+          // Only the panel itself can request microphone access. “Falar com o agente” (audio/call.ts) needs
+          // it. The panel does not use the camera or location, and embedded pages cannot request them.
           { key: "Permissions-Policy", value: "camera=(), microphone=(self), geolocation=()" },
         ],
       },
       {
-        // O caminho da tela pode carregar id de chamada; não vai inteiro para fora do domínio. O link
-        // público (/s/...) fica de fora porque declara `no-referrer` por conta própria, e o cabeçalho
-        // daqui venceria o da rota.
+        // The page path can contain a call ID. Keep the full path on the same origin. Public links (/s/...)
+        // set `no-referrer` themselves, so this rule excludes them to preserve the route's policy.
         source: "/:path((?!s/).*)",
         headers: [{ key: "Referrer-Policy", value: "strict-origin-when-cross-origin" }],
       },

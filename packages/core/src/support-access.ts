@@ -5,44 +5,39 @@ import { ORG_EVENT_KINDS, type Db, type OrgEventKind, type OrgQuery } from "./ty
 import { withOrg, withSystem } from "./with-org";
 
 /**
- * O acesso de suporte da instalação (seção 3.6 do desenho do R8,
- * `docs/specs/2026-11-17-varias-organizacoes-e-administracao-da-instalacao.md`): quem administra a
- * instalação entra numa organização com motivo e prazo, por um vínculo `users.kind = 'support'`.
- *
- * Este é o único arquivo que grava `kind = 'support'`. O vínculo:
- * - tem papel `admin`, nunca `owner`;
- * - nasce sem telefone e sem WhatsApp, e a reativação apaga os dois de novo;
- * - fica com `disabled_at` sempre que não há acesso vivo.
- *
- * O acesso acaba por três caminhos, e nenhum depende do outro: o encerrar (`endSupportAccess` com
- * `ended`), a primeira requisição depois do prazo (`findSession` do painel, com `expired`) e a
- * tarefa `end_support_access`, enfileirada para a hora do prazo. Rodar o fim de novo não grava nada.
- *
- * Acaba também, com `revoked`, quando a conta deixa de cumprir `supportAllowedSql`: deixa de
- * administrar a instalação ou perde o último vínculo `member` ativo. Na hora, onde isso acontece
- * pelo painel (`endSupportAccessesIfNotAllowed`), e na próxima requisição da sessão (`findSession`),
- * que cobre qualquer outro caminho.
+ * Installation support access (R8 design, section 3.6,
+ * `docs/specs/2026-11-17-varias-organizacoes-e-administracao-da-instalacao.md`). An installation
+ * administrator enters an organization for a stated reason and duration using a
+ * `users.kind = 'support'` link. This file is the only writer of `kind = 'support'`. The link
+ * always has role `admin`, never `owner`. Creation and reactivation clear phone and WhatsApp
+ * values. It has `disabled_at` whenever no live access exists. Three independent paths end access:
+ * explicit `endSupportAccess` with `ended`, the first request after expiration through panel
+ * `findSession` with `expired`, and `end_support_access` scheduled at expiration. Repeating any
+ * path makes no new writes. Access also ends with `revoked` if the account no longer meets
+ * `supportAllowedSql`, either by losing installation administration or its last active `member`
+ * link. The panel does this immediately with `endSupportAccessesIfNotAllowed`, and the session's
+ * next `findSession` covers all other paths.
  */
 
-/** Os prazos aceitos, em minutos. Não se renova: acabou, começa outro, com motivo novo. */
+/** Allowed durations in minutes. Expired access requires a new request with a new reason. */
 export const SUPPORT_ACCESS_MINUTES = [15, 30, 60] as const;
 export type SupportAccessMinutes = (typeof SUPPORT_ACCESS_MINUTES)[number];
 
-/** O motivo, em caracteres, depois de tirar os espaços das pontas. */
+/** Reason length in characters after trimming. */
 export const SUPPORT_REASON_MIN = 10;
 export const SUPPORT_REASON_MAX = 500;
 
-/** O tipo da tarefa que encerra o acesso na hora do prazo. */
+/** Task type that ends access at the deadline. */
 export const END_SUPPORT_ACCESS_TASK = "end_support_access";
 
 export type SupportAccessEndCause = "ended" | "expired" | "revoked";
 
 /**
- * A regra de quem pode estar numa sessão de suporte, em SQL, numa fonte só: a conta administra a
- * instalação (`administersInstallationSql`) e tem pelo menos um vínculo `member` ativo, para onde a
- * sessão volta. `account` é uma expressão SQL do código (um parâmetro ou uma coluna da consulta de
- * fora), nunca texto de fora. Ela é lida uma vez, num alias próprio: os nomes das consultas de
- * dentro não a escondem. Pelo papel de sistema.
+ * Single SQL rule for support sessions. The account must administer the installation
+ * (`administersInstallationSql`) and have at least one active `member` link to return to. `account`
+ * is a SQL expression from code, such as a parameter or an outer query column. Never supply
+ * external text. Read it once under its own alias so inner query names cannot hide it. Uses the
+ * system role.
  */
 export function supportAllowedSql(account: string): string {
   return `(select ${administersInstallationSql("support_rule.account_id")}
@@ -52,9 +47,12 @@ export function supportAllowedSql(account: string): string {
 }
 
 export interface StartSupportAccessInput {
-  /** A conta de quem pede. É ela, e não o vínculo, que administra a instalação. */
+  /**
+   * Requester's account, which holds the installation administrator role independently of its
+   * membership link.
+   */
   actorAccountId: string;
-  /** A sessão de quem pede, num vínculo `member`: é ela que passa para a organização. */
+  /** Requester's session on a `member` link. Move that session to the target organization. */
   sessionId: string;
   organizationId: string;
   reason: string;
@@ -70,7 +68,7 @@ export type StartSupportAccessResult =
 
 const isMinutes = (minutes: number): minutes is SupportAccessMinutes => (SUPPORT_ACCESS_MINUTES as readonly number[]).includes(minutes);
 
-/** Grava um evento na auditoria de uma organização, de dentro de `withSystem` (que não tem organização). */
+/** Records an organization audit event inside `withSystem`, which has no organization. */
 async function recordOrgEventIn(q: OrgQuery, organizationId: string, kind: OrgEventKind, payload: object, at: Date, actorUserId: string | null): Promise<void> {
   if (!ORG_EVENT_KINDS.includes(kind)) throw new Error(`Unknown organization event kind: ${JSON.stringify(kind)}`);
   await q.exec("insert into organization_events (organization_id, at, kind, actor_user_id, payload) values ($1, $2, $3, $4, $5)", [
@@ -83,22 +81,18 @@ async function recordOrgEventIn(q: OrgQuery, organizationId: string, kind: OrgEv
 }
 
 /**
- * Começa um acesso de suporte, numa transação só, pelo papel de sistema (a conta e a sessão
- * atravessam organizações):
- * - confere que a conta administra a instalação, o prazo (15, 30 ou 60) e o motivo (10 a 500);
- * - aceita a organização suspensa: o suporte serve justamente para isso;
- * - recusa com `already_member` a organização em que a conta já tem vínculo `member`, ativo ou não.
- *   Quem é da equipe entra pelo seletor, e o vínculo `member` fica como está;
- * - cria o vínculo `support`, ou reativa o que já existe, com papel `admin`, o nome do vínculo de
- *   quem pede, e sem telefone e sem WhatsApp;
- * - grava a linha de `support_accesses` e leva a sessão para lá, com `support_access_id`. Não grava
- *   `last_organization_id`: o próximo login nunca cai na organização do suporte;
- * - grava `support_access_started` na auditoria da organização e na da instalação, com o motivo e
- *   o prazo;
- * - enfileira `end_support_access` para a hora do prazo.
- *
- * Um acesso vivo do mesmo vínculo (de outra sessão da mesma conta) recusa com
- * `support_access_active`; o que já passou do prazo e ainda não foi encerrado é encerrado aqui.
+ * Starts support access in one transaction under the system role because account and session span
+ * organizations. Checks installation administration, the duration (15, 30, or 60 minutes), and the
+ * reason length (10 to 500 characters). Allows a suspended target organization because support is
+ * for such cases. If the account already has an active or inactive `member` link in the
+ * organization, return `already_member` and leave it alone. Team members use the switcher. Create
+ * or reactivate its `support` link with the requester's membership name and `admin` role, with no
+ * phone or WhatsApp. Insert the `support_accesses` row and move the session there with
+ * `support_access_id`. Keep `last_organization_id` so the next sign-in does not enter the support
+ * organization. Record `support_access_started` in both audit logs with reason and duration, and
+ * queue `end_support_access` at expiration. An active access for the same link, from another
+ * session on that account, returns `support_access_active`. Close an expired access that is still
+ * open.
  */
 export async function startSupportAccess(db: Db, input: StartSupportAccessInput, now: Date): Promise<StartSupportAccessResult> {
   if (!isMinutes(input.minutes)) return { ok: false, reason: "invalid_minutes" };
@@ -109,7 +103,8 @@ export async function startSupportAccess(db: Db, input: StartSupportAccessInput,
     const admin = await q.one<{ administers: boolean }>(`select ${administersInstallationSql("$1")} as administers`, [input.actorAccountId]);
     if (admin?.administers !== true) return { ok: false, reason: "not_installation_admin" };
 
-    // A sessão de quem pede: da conta, num vínculo `member` ativo e fora de um acesso de suporte.
+    // Requester's session on that account, under an active `member` link and outside any support
+    // access.
     const session = await q.one<{ name: string }>(
       `select u.name from sessions s join users u on u.id = s.user_id and u.organization_id = s.organization_id
         where s.id = $1 and s.account_id = $2 and s.expires_at > $3 and s.support_access_id is null and u.kind = 'member' and u.disabled_at is null
@@ -121,8 +116,9 @@ export async function startSupportAccess(db: Db, input: StartSupportAccessInput,
     const organization = await q.one("select 1 from organizations where id = $1 for key share", [input.organizationId]);
     if (!organization) return { ok: false, reason: "not_found" };
 
-    // Um vínculo por conta e organização (`users_one_membership_idx`): o `member` recusa, o
-    // `support` é reativado. Trava a linha, para dois pedidos ao mesmo tempo não reativarem juntos.
+    // One link per account and organization (`users_one_membership_idx`). Refuse a `member` link
+    // and reactivate a `support` link. Lock the row so concurrent requests cannot both reactivate
+    // it.
     const existing = await q.one<{ id: string; kind: "member" | "support" }>(
       "select id, kind from users where organization_id = $1 and account_id = $2 for update",
       [input.organizationId, input.actorAccountId],
@@ -138,15 +134,16 @@ export async function startSupportAccess(db: Db, input: StartSupportAccessInput,
       );
       if (open.some((access) => !access.expired)) return { ok: false, reason: "support_access_active" };
       for (const access of open) await endInTransaction(q, access.id, now, "expired");
-      // Reativa sem copiar nada da conta: telefone e WhatsApp voltam a ser nulos, o papel é `admin`.
+      // Reactivate with phone and WhatsApp both null and role `admin`, without copying those
+      // details from the account.
       await q.exec("update users set role = 'admin', name = $3, phone_e164 = null, whatsapp_e164 = null, disabled_at = null where id = $1 and organization_id = $2 and kind = 'support'", [
         userId,
         input.organizationId,
         session.name,
       ]);
     } else {
-      // O e-mail é a cópia do da conta, como em todo vínculo (a coluna não aceita nulo); o resto da
-      // conta não vem.
+      // Copy the account email as with every link because the column is required. Do not copy other
+      // account fields.
       const created = await q.one<{ id: string }>(
         `insert into users (organization_id, account_id, kind, email, name, role, phone_e164, whatsapp_e164)
          select $1, a.id, 'support', a.email, $3, 'admin', null, null from accounts a where a.id = $2 returning id`,
@@ -163,7 +160,7 @@ export async function startSupportAccess(db: Db, input: StartSupportAccessInput,
     );
     if (!access) throw new Error("startSupportAccess: the access was not recorded");
 
-    // Só a sessão de quem pede. `last_organization_id` fica como estava.
+    // Only the requester's session. Leave `last_organization_id` as it was.
     const moved = await q.exec("update sessions set organization_id = $2, user_id = $3, support_access_id = $4 where id = $1", [input.sessionId, input.organizationId, userId, access.id]);
     if (moved !== 1) throw new Error("startSupportAccess: the session did not move");
 
@@ -171,7 +168,7 @@ export async function startSupportAccess(db: Db, input: StartSupportAccessInput,
     await recordOrgEventIn(q, input.organizationId, "support_access_started", detail, now, userId);
     await recordInstallationEvent(q, now, "support_access_started", { actorAccountId: input.actorAccountId, organizationId: input.organizationId, payload: detail });
 
-    // No molde de `expire_approval`: a tarefa nasce com o acesso e roda na hora do prazo.
+    // Follows `expire_approval`: create the task with the access and run it at expiration.
     await q.exec("insert into tasks (organization_id, kind, payload, run_at) values ($1, $2, $3, $4)", [
       input.organizationId,
       END_SUPPORT_ACCESS_TASK,
@@ -183,18 +180,20 @@ export async function startSupportAccess(db: Db, input: StartSupportAccessInput,
 }
 
 /**
- * Encerra um acesso de suporte, numa transação só. Devolve `false`, sem gravar nada, se ele já
- * acabou, se não existe, ou se a causa é `expired` e o prazo ainda não passou. Com `revoked`,
- * `actorAccountId` é quem tirou a administração (nulo quando quem nota é a sessão).
+ * Ends support access in one transaction. Returns `false` without writing if access is missing,
+ * already ended, or has reason `expired` before its deadline. With `revoked`, `actorAccountId`
+ * identifies who removed installation administration, or is null when the support session detects
+ * the change.
  */
 export function endSupportAccess(db: Db, supportAccessId: string, now: Date, cause: SupportAccessEndCause, actorAccountId: string | null = null): Promise<boolean> {
   return withSystem(db, (q) => endInTransaction(q, supportAccessId, now, cause, actorAccountId));
 }
 
 /**
- * Sair: apaga a sessão do token, em qualquer estado (vencida, de pessoa desativada, de suporte já
- * encerrado), numa transação só. Se ela está num acesso de suporte ainda aberto, encerra o acesso
- * antes: `expired` se o prazo passou, `ended` se não. Token desconhecido não faz nada.
+ * Signing out deletes the token's session in one transaction regardless of its state, including
+ * expired sessions, deactivated users, and ended support access. If support access is still open,
+ * end it first with `expired` after the deadline or `ended` before it. An unknown token changes
+ * nothing.
  */
 export function signOut(db: Db, tokenHash: string, now: Date): Promise<void> {
   return withSystem(db, async (q) => {
@@ -212,10 +211,10 @@ export function signOut(db: Db, tokenHash: string, now: Date): Promise<void> {
 }
 
 /**
- * Encerra com `revoked` todo acesso aberto dos vínculos de suporte da conta, se ela não cumpre mais
- * `supportAllowedSql`. Quem tira a administração ou desativa um vínculo chama isto logo depois;
- * `actorAccountId` é quem fez. Devolve quantos acessos encerrou. `endSupportAccessesIfNotAllowedIn`
- * roda na transação de quem chama, pelo papel de sistema.
+ * End all open support accesses for the account with `revoked` when it no longer meets
+ * `supportAllowedSql`. Call after removing installation administration or deactivating a link, with
+ * the actor in `actorAccountId`. Returns the count ended. `endSupportAccessesIfNotAllowedIn` runs
+ * as the system role inside the caller's transaction.
  */
 export function endSupportAccessesIfNotAllowed(db: Db, accountId: string, now: Date, actorAccountId: string | null): Promise<number> {
   return withSystem(db, (q) => endSupportAccessesIfNotAllowedIn(q, accountId, now, actorAccountId));
@@ -230,16 +229,13 @@ export async function endSupportAccessesIfNotAllowedIn(q: OrgQuery, accountId: s
 }
 
 /**
- * O fim do acesso, na transação de quem chama (pelo papel de sistema):
- * - grava `ended_at`: `now` quando a pessoa encerra ou a administração acaba (nunca depois do
- *   prazo), e `expires_at` quando o prazo vence;
- * - põe `disabled_at` no vínculo de suporte;
- * - grava `support_access_ended` nas duas auditorias, com a causa;
- * - leva toda sessão que estava no acesso de volta para a organização em que o login da conta
- *   cairia (`last_organization_id`, se a conta tem ali vínculo `member` ativo; senão o vínculo
- *   `member` ativo mais antigo). Sem vínculo `member` ativo nenhum, apaga a sessão.
- *
- * `where ended_at is null`: só um caminho grava o fim. Os outros não acham linha e não gravam nada.
+ * Ends access in the caller's system-role transaction. Set `ended_at` to `now` when ended
+ * explicitly or when administration is revoked, never past expiration. Use `expires_at` for
+ * expiration. Set `disabled_at` on the support link and record `support_access_ended` in both audit
+ * logs with the cause. Return each session to the organization it would use for login. Use
+ * `last_organization_id` if its `member` link there is active, otherwise the oldest active `member`
+ * link. Without one, delete the session. `where ended_at is null` lets only one path update the
+ * row. Other paths find nothing and make no writes.
  */
 async function endInTransaction(q: OrgQuery, supportAccessId: string, now: Date, cause: SupportAccessEndCause, revokedBy: string | null = null): Promise<boolean> {
   const ended = await q.one<{ organizationId: string; userId: string; endedAt: Date }>(
@@ -251,7 +247,7 @@ async function endInTransaction(q: OrgQuery, supportAccessId: string, now: Date,
   );
   if (!ended) return false;
 
-  // A conta vem do próprio vínculo de suporte, na mesma linha que o desativa.
+  // Get the account from the support link in the same statement that disables it.
   const link = await q.one<{ accountId: string }>(
     "update users set disabled_at = coalesce(disabled_at, $3) where id = $1 and organization_id = $2 and kind = 'support' returning account_id as \"accountId\"",
     [ended.userId, ended.organizationId, now],
@@ -260,8 +256,9 @@ async function endInTransaction(q: OrgQuery, supportAccessId: string, now: Date,
   const accountId = link.accountId;
 
   const detail = { support_access_id: supportAccessId, cause, ended_at: ended.endedAt.toISOString() };
-  // Quem encerrou foi a pessoa do suporte; o prazo vencido não tem quem; a revogação tem, na
-  // instalação, quem tirou a administração (a organização não o conhece).
+  // The support person is the actor when they end access. Expiration has no actor. Revocation
+  // identifies whoever removed installation administration in the installation audit, because the
+  // organization does not know them.
   await recordOrgEventIn(q, ended.organizationId, "support_access_ended", detail, now, cause === "ended" ? ended.userId : null);
   await recordInstallationEvent(q, now, "support_access_ended", {
     actorAccountId: cause === "ended" ? accountId : cause === "revoked" ? revokedBy : null,
@@ -284,8 +281,8 @@ async function endInTransaction(q: OrgQuery, supportAccessId: string, now: Date,
 }
 
 /**
- * Um acesso de suporte, como a organização o vê (a seção "Acessos de suporte" da tela Equipe, na
- * fatia 5d). Quem deu o suporte vem pelo `userId` do vínculo de suporte; o nome dele fica com a 5d.
+ * Support access as the organization sees it (Team, "Support access" section, slice 5d). The
+ * support person is identified by the support link's `userId`. Slice 5d covers their name.
  */
 export interface SupportAccessView {
   id: string;
@@ -296,7 +293,7 @@ export interface SupportAccessView {
   endedAt: Date | null;
 }
 
-/** Os acessos de suporte que a organização recebeu, do mais novo ao mais antigo. Por `withOrg`. */
+/** Support accesses received by the organization, newest first, through `withOrg`. */
 export function listSupportAccesses(db: Db, organizationId: string): Promise<SupportAccessView[]> {
   return withOrg(db, organizationId, (q) =>
     q.many<SupportAccessView>(

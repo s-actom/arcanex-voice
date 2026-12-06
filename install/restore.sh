@@ -44,8 +44,8 @@ if [ "$with_config" = 0 ] && [ -f "$src/app.env" ] && [ "$(env_get "$src/app.env
   die "This backup uses a different encryption key. Restoring only the database would leave the line password and AI key unreadable." "Run again with --with-config to restore the saved configuration and key."
 fi
 
-# Sem a rede do proxy do outro sistema gravada na publicação, o `up` do fim não sobe nada, e a
-# restauração terminaria com o banco trocado e o Arcanex Voice inteiro parado (issue #221).
+# A missing external proxy network would make the final `up` fail. Check it before restoring the
+# database to avoid leaving the entire installation stopped (issue #221).
 missing_network="$(missing_proxy_network)"
 [ -z "$missing_network" ] || die "The configured proxy network $missing_network is missing. Services could not restart after a restore without it. No changes were made." "Start the other system to recreate the network, then try again. To remove the network mapping, run DESKVOICE_PROXY_NETWORK=off bash install/install.sh."
 
@@ -115,15 +115,15 @@ if [ "$with_config" = 1 ]; then
   done
   render_asterisk_config
   ok "Restored the backup configuration. The previous files are in deploy/ with a .before-restore suffix."
-  # A senha do dono do banco mora no volume do Postgres: iguala à do arquivo que entrou.
-  # As dos papéis da aplicação são redefinidas pelo migrate, logo abaixo.
+  # The Postgres volume stores the owner password. Match it to the restored file. The migrate service
+  # resets the application role passwords below.
   printf "alter role %s with password '%s';\n" "$DB_USER" "$(env_get "$ENV_FILE" POSTGRES_PASSWORD)" \
     | dc exec -T postgres psql -U "$DB_USER" -d "$DB_NAME" -v ON_ERROR_STOP=1 -q >/dev/null \
     && dc run --rm migrate >/dev/null \
     || die "The backup configuration is in place, but the database passwords could not be synchronized." "Run bash install/install.sh to repeat this step and keep the data."
 fi
 
-# Última conferência, já no banco que está valendo.
+# Make the final comparison against the live database.
 final="$(mktemp)"
 table_counts "$DB_NAME" > "$final"
 if ! differences="$(compare_counts "$manifest" "$final")"; then
@@ -137,7 +137,7 @@ admin "drop database if exists $old with (force)" || warn "A copy of the previou
 
 step "Restarting services"
 dc up -d >/dev/null || die "The database was restored and verified, but the services did not start." "Run bash install/healthcheck.sh."
-# A configuração do backup regravou os arquivos do Asterisk: o que mudou é recarregado.
+# Reload the Asterisk configuration files that the backup changed.
 if [ "$with_config" = 1 ]; then converge_asterisk; fi
 ok "Restored the backup from $(env_get "$manifest" created_at) and verified its row counts."
 info "Check the system with bash install/healthcheck.sh."

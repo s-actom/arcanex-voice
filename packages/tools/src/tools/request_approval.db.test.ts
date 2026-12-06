@@ -16,20 +16,20 @@ const args = { question: "Posso dar 10% de desconto no plano anual?", context: "
 const approvalRow = (id: string): Promise<{ status: string; question: string; context: unknown; default_on_timeout: string; expires_at: Date; decided_at: Date | null } | null> =>
   withSystem(app, (q) => q.one("select status, question, context, default_on_timeout, expires_at, decided_at from approvals where id = $1", [id]));
 
-/** Um humano decide pelo painel enquanto a ferramenta espera. */
+/** An operator decides in the panel while the tool waits. */
 const humanDecides = (decision: "approved" | "denied") => async (approvalId: string, ctx: FakeContext): Promise<ApprovalOutcome> => {
   ctx.advance(20_000);
   await withSystem(app, (q) => q.exec("update approvals set status = $2, decided_at = $3 where id = $1", [approvalId, decision, ctx.clock.now()]));
   return decision;
 };
-/** Ninguém responde: o prazo passa. */
+/** The deadline expires without a human response. */
 const nobodyAnswers = async (_approvalId: string, ctx: FakeContext): Promise<ApprovalOutcome> => {
   ctx.advance(45_000);
   return "expired";
 };
 
 describe("request_approval", () => {
-  it("cria a aprovação visível antes de esperar, avisa os humanos e quem está na linha, e devolve a aprovação", async () => {
+  it("makes approval visible before waiting, notifies the team and caller, and returns the approval", async () => {
     let seenWhileWaiting: Awaited<ReturnType<typeof approvalRow>> = null;
     const ctx = await createFixture(app, "approval approved", {
       onWait: async (approvalId, fixture) => {
@@ -46,7 +46,7 @@ describe("request_approval", () => {
     expect(result).toMatchObject({ ok: true, data: { outcome: "approved", decision: "approved" } });
     expect(result.message).toMatch(/approver said yes/);
     expect(ctx.waits).toEqual([{ approvalId: expect.any(String), timeoutMs: 45_000 }]);
-    // Confirmada no banco enquanto a ferramenta ainda esperava: é o que deixa o painel decidir.
+    // Commit the approval row while the tool waits so the panel can decide it.
     expect(seenWhileWaiting).toEqual({
       status: "pending",
       question: args.question,
@@ -71,7 +71,7 @@ describe("request_approval", () => {
     expect(events[2]).toEqual({ kind: "approval_decided", at: new Date(t0.getTime() + 20_000), payload: { approvalId, outcome: "approved", decision: "approved" } });
   });
 
-  it("devolve a negação com instrução de não prosseguir", async () => {
+  it("returns denial and instructs the agent to stop", async () => {
     const ctx = await createFixture(app, "approval denied", { onWait: humanDecides("denied") });
     const result = await runTool(requestApproval, args, ctx);
     expect(result).toMatchObject({ ok: true, data: { outcome: "denied", decision: "denied" } });
@@ -79,7 +79,7 @@ describe("request_approval", () => {
     expect(result.message).toMatch(/Do not proceed/);
   });
 
-  it("o modelo não escolhe o que vale sem resposta: default_on_timeout no argumento é ignorado e o pedido expira como negado", async () => {
+  it("ignores default_on_timeout in model arguments and expires the unanswered request as denied", async () => {
     const ctx = await createFixture(app, "approval model default ignored", { onWait: nobodyAnswers });
     const result = await runTool(requestApproval, { ...args, default_on_timeout: "approved" }, ctx);
 
@@ -92,7 +92,7 @@ describe("request_approval", () => {
     expect((await eventsOf(app, ctx.callId)).at(-2)?.payload).toEqual({ approvalId, outcome: "expired", decision: "denied" });
   });
 
-  it("com o ajuste do operador em approved, o pedido sem resposta expira como aprovado", async () => {
+  it("when the operator sets approved, expires the unanswered request as approved", async () => {
     const ctx = await createFixture(app, "approval operator approved", { onWait: nobodyAnswers });
     await putSetting(app, ctx.organizationId, "approvals.default_on_timeout", "approved", false);
     const result = await runTool(requestApproval, args, ctx);
@@ -103,13 +103,13 @@ describe("request_approval", () => {
     expect(await approvalRow(ctx.waits[0]?.approvalId ?? "")).toMatchObject({ status: "expired", default_on_timeout: "approved" });
   });
 
-  it.each(["yes", true, { value: "approved" }])("ajuste do operador inválido (%j) vale como negar", async (value) => {
+  it.each(["yes", true, { value: "approved" }])("invalid operator setting (%j) defaults to denial", async (value) => {
     const ctx = await createFixture(app, `approval operator invalid ${JSON.stringify(value)}`, { onWait: nobodyAnswers });
     await putSetting(app, ctx.organizationId, "approvals.default_on_timeout", value, false);
     expect(await runTool(requestApproval, args, ctx)).toMatchObject({ ok: true, data: { outcome: "expired", decision: "denied" } });
   });
 
-  it("enfileira exatamente uma tarefa de expiração do pedido, para a hora do prazo", async () => {
+  it("enqueues exactly one expiration task at the request deadline", async () => {
     const ctx = await createFixture(app, "approval expiry task", { onWait: humanDecides("approved") });
     await runTool(requestApproval, args, ctx);
     const expiry = (await tasksOf(app, ctx.organizationId)).filter((task) => task.kind.startsWith("expire"));
@@ -118,7 +118,7 @@ describe("request_approval", () => {
     ]);
   });
 
-  it("se a rotina expire_approval já venceu a linha, o resultado é o mesmo e a linha não é regravada", async () => {
+  it("returns the same result without rewriting the row if expire_approval already expired it", async () => {
     const routineAt = new Date(t0.getTime() + 46_000);
     const ctx = await createFixture(app, "approval expired by routine", {
       onWait: async (approvalId, fixture) => {
@@ -132,7 +132,7 @@ describe("request_approval", () => {
     expect(await approvalRow(ctx.waits[0]?.approvalId ?? "")).toMatchObject({ status: "expired", decided_at: routineAt });
   });
 
-  it("decisão humana no último instante vence o prazo estourado", async () => {
+  it("uses a last-moment human decision even if the deadline just elapsed", async () => {
     const ctx = await createFixture(app, "approval last second", {
       onWait: async (approvalId, fixture) => {
         await humanDecides("approved")(approvalId, fixture);
@@ -152,7 +152,7 @@ describe("request_approval", () => {
     [45.4, 45],
     [300, 300],
     [3600, 300],
-  ])("prazo %s vira %s segundos: fora de 30 a 300 é trazido para a faixa, e sem valor vale 120", async (asked, expected) => {
+  ])("timeout %s becomes %s seconds, clamped to 30 to 300 and defaulting to 120", async (asked, expected) => {
     const ctx = await createFixture(app, `approval timeout ${asked}`, { onWait: humanDecides("approved") });
     const { timeout_seconds: _unused, ...rest } = args;
     await runTool(requestApproval, asked === undefined ? rest : { ...rest, timeout_seconds: asked }, ctx);
@@ -160,7 +160,7 @@ describe("request_approval", () => {
     expect((await approvalRow(ctx.waits[0]?.approvalId ?? ""))?.expires_at).toEqual(new Date(t0.getTime() + expected * 1000));
   });
 
-  it("conta tentativas: depois de três pedidos negados ou expirados, o quarto não avisa ninguém", async () => {
+  it("counts attempts, so after three denied or expired requests the fourth notifies nobody", async () => {
     const ctx = await createFixture(app, "approval teto", { onWait: humanDecides("denied") });
     for (let i = 0; i < MAX_REQUEST_APPROVAL_PER_CALL; i += 1) {
       expect(await runTool(requestApproval, args, ctx)).toMatchObject({ ok: true, data: { decision: "denied" } });

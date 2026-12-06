@@ -13,12 +13,13 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
   const session = await findSession(serverDeps(), jar.get(SESSION_COOKIE)?.value);
   if (!session) redirect("/login");
   const theme = jar.get(THEME_COOKIE)?.value;
-  // Quem administra a instalação vê a porta da área no bloco da conta; a navegação principal não muda.
+  // Installation administrators see its link in the account block. The main navigation stays the same.
   const deps = serverDeps();
   const accountId = await accountOfMember(deps.db, session.userId);
   const installationAdmin = accountId !== null && (await isInstallationAdmin(deps.db, accountId));
   const me = { name: session.name, email: session.email, role: session.role, installationAdmin };
-  // Organização suspensa: o nome, o motivo e mais nada; quem administra a instalação ainda chega lá (seção 3.3).
+  // For a suspended organization, show only the name and reason. Installation administrators can still reach
+  // the installation area (section 3.3).
   const suspended = await suspendedOrganization(deps, session);
   if (suspended) {
     return (

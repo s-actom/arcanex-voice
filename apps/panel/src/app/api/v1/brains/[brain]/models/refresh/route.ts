@@ -4,13 +4,13 @@ import { findBrain, readStoredModels, storedBrainKey, testBrainKey } from "../..
 
 interface Target {
   brain: Brain;
-  /** A chave salva, cifrada. Nunca vai na resposta. */
+  /** Encrypted saved key. Never include it in the response. */
   stored: string;
 }
 
 /**
- * Relê a lista de modelos com a chave salva, que é também o teste dela. Com limite por cérebro e
- * organização. A releitura que falha devolve a lista guardada com `stale: true` e o motivo em código.
+ * Refresh the model list with the saved key, which tests the key at the same time. Apply the limit per brain
+ * and organization. On failure, return the cached list with `stale: true` and a reason code.
  */
 export const POST = handle(
   {

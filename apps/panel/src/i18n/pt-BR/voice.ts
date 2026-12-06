@@ -1,12 +1,12 @@
 import type { VoiceDictionary } from "../en/voice";
 
 const voice: VoiceDictionary = {
-  /** O item no menu de Configurações. */
+  /** Settings menu entry. */
   menu: "Voz",
   title: "Voz",
   lead: "A voz do agente no motor em pipeline, separada do cérebro e da transcrição. Aqui ficam a chave e as vozes que a conta já tem. Escolher a voz no agente chega numa versão posterior: por enquanto, o agente não fala por esta voz.",
   guide: "Como funciona, o que sai do servidor e como apagar: docs/guides/voz.md",
-  /** `{voice}` é o nome do fornecedor. */
+  /** `{voice}` is the voice provider name. */
   keyOf: "Chave de {voice}",
   keyLink: "Onde pegar a chave",
   keySaved: "Chave salva",
@@ -14,10 +14,10 @@ const voice: VoiceDictionary = {
   keyNew: "Cole a chave nova para trocar",
   keySave: "Salvar e testar",
   retest: "Testar de novo",
-  /** A confirmação nomeando o fornecedor (desenho R5, seção 9.1). `{provider}` é o nome dele. */
+  /** Confirmation names the provider (design R5, section 9.1). `{provider}` is the provider name. */
   confirm: "O texto que o agente fala na ligação vai para a {provider}. Ele pode repetir o que a pessoa disse, como nome, endereço e telefone.",
   confirmRequired: "Marque a confirmação para salvar a chave.",
-  /** `{who}` é o nome de quem confirmou; `{when}`, a data e a hora no idioma da tela. */
+  /** `{who}` is the name of the person who confirmed and `{when}` is the date and time in the panel's locale. */
   confirmedBy: "Envio confirmado por {who} em {when}.",
   removedPerson: "uma pessoa que saiu da equipe",
   remove: "Remover",
@@ -26,7 +26,7 @@ const voice: VoiceDictionary = {
   cancel: "Cancelar",
   neverTested: "A chave ainda não foi testada. Use Testar de novo.",
   savedNotTested: "Chave salva. O teste ficou para daqui a alguns minutos: o limite de testes foi atingido.",
-  /** `{when}` é a data do teste; `{result}`, uma frase de `results`. */
+  /** `{when}` is the test date and `{result}` is a message from `results`. */
   tested: "Testada em {when}: {result}",
   /** `{status}` é o código HTTP que o fornecedor devolveu. */
   status: "({status})",
@@ -54,30 +54,30 @@ const voice: VoiceDictionary = {
   /** `{count}` é o número de vozes. */
   voicesCount: "{count} vozes. As de português do Brasil vêm primeiro.",
   voicesNone: "A conta não tem nenhuma voz.",
-  /** `{result}` é uma frase de `results`. */
+  /** `{result}` is a message from `results`. */
   voicesFailed: "Não foi possível ler as vozes: {result}",
   voicesLanguagesNone: "Idioma não declarado",
-  /** A amostra é hospedada pelo fornecedor: tocar não gasta crédito. */
+  /** The provider hosts the sample, and playback consumes no credit. */
   sampleHint: "A amostra vem da própria {provider} e não gasta crédito.",
-  /** `{voice}` é o nome da voz. */
+  /** `{voice}` is the voice name. */
   sampleOf: "Amostra de {voice}",
   noSample: "Sem amostra",
-  /** O aviso de para onde vai o texto. Só diz o que as páginas do fornecedor dizem. */
+  /** Notice of where the text goes. Keep claims within what the provider's pages support. */
   noticeTitle: "Para onde vai o texto",
   goes: "O texto que o agente fala na ligação vai para a {provider}.",
   location: {
     "this-server": "Esta voz roda neste servidor: o texto não sai daqui.",
     undeclared: "A {provider} não declara onde processa o texto.",
-    /** `{country}` vem de `countries`. */
+    /** `{country}` comes from `countries`. */
     country: "O serviço da {provider} é hospedado {country}.",
   },
   countries: { US: "nos Estados Unidos" } as Record<string, string>,
-  /** O nome do fornecedor como a tela o escreve, pelo `provider` da voz. */
+  /** Provider display name based on the voice's `provider`. */
   providers: { elevenlabs: "ElevenLabs", openai: "OpenAI" } as Record<string, string>,
   /**
-   * A retenção, pelo `provider` da voz. Só o que as páginas dizem, lidas em 17/11/2026 (DESA-101):
-   * https://elevenlabs.io/docs/eleven-api/resources/zero-retention-mode. Mudar uma frase aqui pede
-   * ler a página de novo e atualizar docs/guides/voz.md.
+   * Retention by voice `provider`. Use only what the pages say. They were read on 17/11/2026 (DESA-101):
+   * https://elevenlabs.io/docs/eleven-api/resources/zero-retention-mode.. Before editing the wording, check
+   * the page again and update docs/guides/voz.md.
    */
   retention: {
     elevenlabs: [
@@ -88,15 +88,15 @@ const voice: VoiceDictionary = {
     ],
   } as Record<string, string[]>,
   /**
-   * Onde o fornecedor guarda, quando a página dele diz, com o país em `countries`. É armazenamento, e
-   * não o lugar de processamento: https://elevenlabs.io/privacy-policy ("Updated 9 October 2026"),
+   * Provider storage location where documented, with the country in `countries`. This describes storage. For
+   * processing, see https://elevenlabs.io/privacy-policy ("Updated 9 October 2026"),
    * "transferred to the United States for storage".
    */
   storage: "A {provider} guarda os dados pessoais {country}.",
   retentionUnread: "A política de retenção deste fornecedor não foi lida pelo projeto.",
   /** `{read}` é o dia em que o projeto leu a página. */
   retentionSource: "Fonte da retenção: documentação do fornecedor, lida em {read}.",
-  /** `{updated}` é a data que a página traz; `{read}`, o dia da leitura. */
+  /** `{updated}` is the date shown by the page. `{read}` is when it was read. */
   storageSource: "Fonte do armazenamento: política de privacidade do fornecedor (atualizada em {updated}), lida em {read}.",
   /** `{read}` é o dia em que o projeto leu a página do lugar do processamento. */
   locationSource: "Fonte do lugar: página do fornecedor, lida em {read}.",

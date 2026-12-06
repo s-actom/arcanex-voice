@@ -1,5 +1,4 @@
-// Os três passos antes da primeira ligação, uma lista para Chamadas e para a central de
-// Configurações (parte 3 do desenho da central de configuração).
+// The three steps before the first call, shared between Calls and the Settings hub (part 3 of the design).
 import { describe, expect, it } from "vitest";
 import { engineReady, firstSteps, firstStepsPending } from "./first-steps";
 import type { Engine } from "./types";
@@ -7,15 +6,15 @@ import type { Engine } from "./types";
 const engine = (requiresKey: boolean, keyConfigured: boolean): Engine => ({ id: "x", requiresKey, keyConfigured }) as Engine;
 
 describe("os primeiros passos", () => {
-  it("só um motor que pede chave e a tem conta como chave cadastrada", () => {
+  it("Counts only an engine that needs and has a key as configured", () => {
     expect(engineReady(undefined)).toBeUndefined();
     expect(engineReady([])).toBe(false);
-    // O simulado não pede chave: não conta.
+    // The simulated engine does not count because it requires no key.
     expect(engineReady([engine(false, false), engine(true, false)])).toBe(false);
     expect(engineReady([engine(false, false), engine(true, true)])).toBe(true);
   });
 
-  it("numa organização nova, os três passos estão por fazer, na ordem", () => {
+  it("A new organization shows all three pending steps in order", () => {
     const steps = firstSteps({ agents: [], trunks: [], engines: [engine(false, false), engine(true, false)] });
     expect(steps.map((step) => [step.key, step.href, step.done])).toEqual([
       ["agent", "/agents", false],
@@ -25,7 +24,7 @@ describe("os primeiros passos", () => {
     expect(firstStepsPending({ agents: [], trunks: [], engines: [] })).toHaveLength(3);
   });
 
-  it("o cartão some com agente, linha e chave, e só então", () => {
+  it("Hides the card only after an agent, line, and key are configured", () => {
     const keyed = [engine(true, true)];
     expect(firstStepsPending({ agents: [{}], trunks: [{}], engines: keyed })).toBeNull();
     expect(firstStepsPending({ agents: [], trunks: [{}], engines: keyed })).not.toBeNull();
@@ -33,7 +32,7 @@ describe("os primeiros passos", () => {
     expect(firstStepsPending({ agents: [{}], trunks: [{}], engines: [engine(true, false)] })).not.toBeNull();
   });
 
-  it("enquanto alguma leitura não volta, o cartão não aparece", () => {
+  it("Hides the card while any request is pending", () => {
     expect(firstStepsPending({ agents: undefined, trunks: [], engines: [] })).toBeNull();
     expect(firstStepsPending({ agents: [], trunks: undefined, engines: [] })).toBeNull();
     expect(firstStepsPending({ agents: [], trunks: [], engines: undefined })).toBeNull();

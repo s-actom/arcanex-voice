@@ -31,12 +31,12 @@ elif [ "$current" = ".agents/skills/deskvoice-contribuir/scripts/hooks" ]; then
 fi
 
 if [ "$who" != "contribuidor" ]; then
-  [ "$legacy_armed" = 1 ] && echo "[DeskVoice] Git hooks: $hooks."
+  [ "$legacy_armed" = 1 ] && echo "[Arcanex Voice] Git hooks: $hooks."
   exit 0
 fi
 
 cat <<TXT
-[DeskVoice] Contributor checkout. Load deskvoice-contribuir before editing or committing
+[Arcanex Voice] Contributor checkout. Load deskvoice-contribuir before editing or committing
 to run the checks reviewers use. Git hooks: $hooks.
 Other skills: deskvoice-doutrina, deskvoice-sistema-vivo, deskvoice-ferramenta, deskvoice-motor-de-voz, deskvoice-instalar, deskvoice-operar, deskvoice-metricas, deskvoice-agente-de-voz.
 TXT

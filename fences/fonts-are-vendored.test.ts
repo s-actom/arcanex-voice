@@ -1,8 +1,8 @@
 // dono: @s-actom
-// motivo: com `next/font/google`, a construção da imagem do painel baixa as fontes na hora, e sem
-//   acesso ao serviço de fontes ela para (medição de 12/11, item 4.5). As fontes moram em
-//   `apps/panel/src/app/fonts/` e entram por `next/font/local`. Um `@import` ou `<link>` para o
-//   serviço de fontes é pior: o download passa para o navegador de quem usa o painel.
+// motivo: `next/font/google` downloads fonts during the panel image build. The build failed
+//   without access to the font service (November 12 measurement, item 4.5). Fonts live under
+//   `apps/panel/src/app/fonts/` and load through `next/font/local`. An external font `@import` or
+//   `<link>` would move the dependency to the operator's browser.
 // revisar em: 2027-05-12
 import { describe, it, expect } from "vitest";
 import { REPO_ROOT, expectClean, fixture, isSource, listFiles, read } from "./_lib";
@@ -12,18 +12,18 @@ const REMOTE_FONT = /["']next\/font\/google["']|fonts\.googleapis\.com|fonts\.gs
 function check(root: string): string[] {
   return listFiles(root, "apps", (file) => isSource(file) || file.endsWith(".css"))
     .filter((file) => REMOTE_FONT.test(read(root, file)))
-    .map((file) => `${file}: fonte baixada de fora (next/font/google ou serviço de fontes)`);
+    .map((file) => `${file}: loads an external font (next/font/google or a hosted font service)`);
 }
 
 describe("fonts-are-vendored", () => {
-  it("nenhuma tela baixa fonte na construção", () => {
-    expectClean(check(REPO_ROOT), "Versione os arquivos .woff2 em apps/panel/src/app/fonts/, com a licença ao lado, e use next/font/local.");
+  it("keeps font downloads out of dashboard builds", () => {
+    expectClean(check(REPO_ROOT), "Commit .woff2 files and their licenses in apps/panel/src/app/fonts/ and use next/font/local.");
   });
 
-  it("reprova next/font/google e o endereço do serviço de fontes", () => {
+  it("rejects next/font/google and hosted font URLs", () => {
     expect(check(fixture("fonts-are-vendored"))).toEqual([
-      "apps/panel/src/app/globals.css: fonte baixada de fora (next/font/google ou serviço de fontes)",
-      "apps/panel/src/app/layout.tsx: fonte baixada de fora (next/font/google ou serviço de fontes)",
+      "apps/panel/src/app/globals.css: loads an external font (next/font/google or a hosted font service)",
+      "apps/panel/src/app/layout.tsx: loads an external font (next/font/google or a hosted font service)",
     ]);
   });
 });

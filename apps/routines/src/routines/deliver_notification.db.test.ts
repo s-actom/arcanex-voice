@@ -18,7 +18,7 @@ const run = (org: string, notificationId: string, net: { fetch: typeof fetch }):
   deliverNotification.run(task(org, "deliver_notification", { notificationId }), depsFor(app, { fetch: net.fetch, lookup: fakeLookup() }));
 
 describe("deliver_notification", () => {
-  it("painel: só marca como enviado, sem tocar a rede", async () => {
+  it("marks a dashboard notification as sent without making a network request", async () => {
     const org = await createOrganization(app, "deliver panel");
     const id = await createNotification(app, org, "panel", null);
     const net = fakeFetch();
@@ -27,7 +27,7 @@ describe("deliver_notification", () => {
     expect(net.requests).toEqual([]);
   });
 
-  it("whatsapp: envia pelo conector para o número do aviso", async () => {
+  it("uses the WhatsApp connector to send to the notification's recipient number", async () => {
     const org = await createOrganization(app, "deliver whatsapp");
     await putWhatsAppConnector(app, org);
     const callId = await createCall(app, org, t0);
@@ -40,7 +40,7 @@ describe("deliver_notification", () => {
     expect(await rowOf(id)).toEqual({ status: "sent", error: null });
   });
 
-  it("webhook: chama o webhook cadastrado com o nome do aviso", async () => {
+  it("resolves the registered webhook by the notification's target name and calls it", async () => {
     const org = await createOrganization(app, "deliver webhook");
     await putSetting(app, org, "webhooks.allowed", [{ name: "alertas", url: "https://alerts.example.com/in", token: encryptSecret("hook-token", secretKey) }]);
     const id = await createNotification(app, org, "webhook", "alertas");
@@ -52,7 +52,7 @@ describe("deliver_notification", () => {
     expect(await rowOf(id)).toEqual({ status: "sent", error: null });
   });
 
-  it("falha de entrega marca failed com o erro e relança, e a nova tentativa que dá certo limpa o erro", async () => {
+  it("marks failed delivery with the error and rethrows, then clears the error after a successful retry", async () => {
     const org = await createOrganization(app, "deliver failure");
     await putWhatsAppConnector(app, org);
     const id = await createNotification(app, org, "whatsapp", "+5531988887777");
@@ -64,7 +64,7 @@ describe("deliver_notification", () => {
     expect(await rowOf(id)).toEqual({ status: "sent", error: null });
   });
 
-  it("falha por configuração também fica registrada: sem conector, webhook não cadastrado, destino interno", async () => {
+  it("records failures for missing connector, unregistered webhook, and internal destination", async () => {
     const org = await createOrganization(app, "deliver misconfigured");
     await putSetting(app, org, "webhooks.allowed", [{ name: "interno", url: "http://10.0.0.8/hook" }]);
     const net = fakeFetch();
@@ -80,7 +80,7 @@ describe("deliver_notification", () => {
     expect(net.requests).toEqual([]);
   });
 
-  it("aviso já enviado não é enviado de novo", async () => {
+  it("skips a notification that was already sent", async () => {
     const org = await createOrganization(app, "deliver twice");
     await putWhatsAppConnector(app, org);
     const id = await createNotification(app, org, "whatsapp", "+5531988887777");
@@ -90,7 +90,7 @@ describe("deliver_notification", () => {
     expect(net.requests).toHaveLength(1);
   });
 
-  it("não entrega aviso de outra organização", async () => {
+  it("never delivers a notification for a different organization", async () => {
     const org = await createOrganization(app, "deliver mine");
     const other = await createOrganization(app, "deliver theirs");
     const foreign = await createNotification(app, other, "panel", null);
@@ -98,7 +98,7 @@ describe("deliver_notification", () => {
     expect((await rowOf(foreign))?.status).toBe("pending");
   });
 
-  it("whatsapp pelo número conectado (conector waha): confere o número e envia ao endereço canônico", async () => {
+  it("WAHA connector validates the WhatsApp number and sends to its canonical address", async () => {
     const org = await createOrganization(app, "deliver waha");
     await putSetting(app, org, "whatsapp.connector", { type: "waha" }, false);
     waha.connect(wahaSessionName(org), "553133330000");
@@ -111,7 +111,7 @@ describe("deliver_notification", () => {
     expect(await rowOf(id)).toEqual({ status: "sent", error: null });
   });
 
-  it("conector waha: consulta de endereço indisponível não derruba a entrega, e a ressalva fica no aviso enviado", async () => {
+  it("WAHA connector still delivers when address lookup is unavailable and records the caveat with the sent notification", async () => {
     const org = await createOrganization(app, "deliver waha sem consulta");
     await putSetting(app, org, "whatsapp.connector", { type: "waha" }, false);
     waha.connect(wahaSessionName(org), "553133330000");
@@ -124,7 +124,7 @@ describe("deliver_notification", () => {
     expect(await rowOf(id)).toEqual({ status: "sent", error: "sent without the WhatsApp service confirming the address of the number (check-exists unavailable)" });
   });
 
-  it("conector waha: número sem WhatsApp e sessão desconectada ficam no aviso como falha com o motivo, e nada sai", async () => {
+  it("WAHA connector records failure and reason for a missing WhatsApp account or disconnected session without sending", async () => {
     const org = await createOrganization(app, "deliver waha falha");
     await putSetting(app, org, "whatsapp.connector", { type: "waha" }, false);
     waha.connect(wahaSessionName(org), "553133330000");

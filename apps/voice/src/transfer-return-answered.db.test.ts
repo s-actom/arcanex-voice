@@ -1,7 +1,7 @@
-// A transferência atendida com a volta ligada (Vapi · fatia 5a, ajuste 1, DESA-353): a conversa e o
-// Asterisk juntos, com a ARI falsa. A ligação termina no `ANSWER` do `Dial`, e não quando o canal
-// deixa de existir: senão ficaria `in_progress` durante toda a conversa com a pessoa da equipe,
-// ocupando vaga no limite de ligações simultâneas e virando `process_restarted` num reinício.
+// Answered transfer with return enabled (Vapi slice 5a, adjustment 1, DESA-353). Run conversation and
+// Asterisk together with fake ARI. The call ends at `ANSWER` from `Dial`, rather than when the channel
+// disappears. Otherwise it would stay `in_progress` throughout the conversation with the person, hold a
+// concurrency slot, and become `process_restarted` after a restart.
 import { INBOUND_LIMIT_SETTING, withOrg, withSystem } from "@deskvoice/core";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 import { openTestDbs } from "../../../packages/core/test/helpers";
@@ -58,7 +58,7 @@ async function cenario(label: string, transferReturnsToAgent = true) {
   const manual = manualEngine({ keyless: true });
   harness = await sessionHarness(app, [manual.engine]);
   const callId = await createCall(app, organizationId, agentId, harness.clock.now());
-  // Recebida pela operadora, com número: é a que conta no limite de ligações simultâneas.
+  // An incoming carrier call with a number counts toward the concurrency cap.
   await withSystem(app, (q) => q.exec("update calls set from_e164 = '+5531999998888', to_e164 = '+553130000099' where id = $1", [callId]));
   const ari = fakeAri();
   const calls = new AsteriskCalls({ ari, db: app, clock: harness.clock, log: () => undefined, schedule: harness.timers.schedule });
@@ -71,7 +71,7 @@ async function cenario(label: string, transferReturnsToAgent = true) {
   await waitFor(async () => (await kindsOf(app, callId)).includes("call_answered"), "the call to be answered");
   const limite = () => withOrg(app, organizationId, (q) => inboundLimitReached(q, (harness as SessionHarness).clock));
   expect(await limite()).toEqual({ reached: true, limit: 1 });
-  // O agente pede a transferência; o AudioSocket fecha e o canal vai discar.
+  // The agent requests a transfer. AudioSocket closes and the channel goes to dial.
   manual.emit("toolCall", { id: "t-transfer", name: "transfer_to_human", args: { reason: "quer falar com o financeiro", summary: "Segunda via do boleto." } });
   return { organizationId, callId, channelId, ari, calls, audio, session, manual, limite };
 }
@@ -79,21 +79,21 @@ async function cenario(label: string, transferReturnsToAgent = true) {
 const count = (kinds: string[], kind: string): number => kinds.filter((each) => each === kind).length;
 const tasksOfKind = async (organizationId: string, kind: string) => (await tasksOf(app, organizationId)).filter((task) => task.kind === kind);
 
-/** O canal volta do AudioSocket para a Stasis e disca; a pessoa da equipe atende. */
+/** The channel returns from AudioSocket to Stasis and dials. A team member answers. */
 async function atende(calls: AsteriskCalls, channelId: string, audio: { closedLocally: boolean }): Promise<void> {
-  // O Asterisk só devolve o canal à Stasis depois de o AudioSocket fechar.
+  // Asterisk returns the channel to Stasis only after AudioSocket closes.
   await waitFor(() => audio.closedLocally, "the audio to close for the transfer");
   await calls.afterAudio(channelId);
   await calls.transferDialed(channelId, "ANSWER");
 }
 
-describe("transferência atendida, com a volta ligada", { timeout: 120_000 }, () => {
-  it("termina no atendimento: libera a vaga, fica transferred com ended_at, e o fim roda uma vez; o ChannelDestroyed depois não soma nada (A1)", async () => {
+describe("answered transfer with return enabled", { timeout: 120_000 }, () => {
+  it("ends on answer, frees the slot, records transferred and ended_at once, and ignores a subsequent ChannelDestroyed for accounting (A1)", async () => {
     const { organizationId, callId, channelId, ari, calls, audio, session, limite } = await cenario("answered-ends-at-answer");
     await atende(calls, channelId, audio);
     expect(await session.done).toMatchObject({ status: "transferred", endReason: "transferred" });
 
-    // O canal ainda está vivo, com quem ligou falando com a pessoa da equipe.
+    // The channel is still active with the caller speaking to the team member.
     expect(await limite()).toEqual({ reached: false, limit: 1 });
     const row = await callOf(app, callId);
     expect(row).toMatchObject({ status: "transferred", end_reason: "transferred" });
@@ -105,7 +105,7 @@ describe("transferência atendida, com a volta ligada", { timeout: 120_000 }, ()
     expect(await tasksOfKind(organizationId, "summarize_call")).toHaveLength(1);
     expect(await tasksOfKind(organizationId, "review_call")).toHaveLength(1);
 
-    // A conversa com a pessoa acaba: nada mais é gravado, e nada volta ao agente.
+    // The conversation with the person ends. Record nothing more and do not return to the agent.
     const before = await eventsOf(app, callId);
     await calls.channelDestroyed(channelId, "Normal Clearing");
     await calls.transferEnded(channelId, "ANSWER");
@@ -115,7 +115,7 @@ describe("transferência atendida, com a volta ligada", { timeout: 120_000 }, ()
     expect(await callOf(app, callId)).toMatchObject({ status: "transferred" });
   });
 
-  it("o reconcile de um reinício no meio da conversa com a pessoa não toca a ligação (A2)", async () => {
+  it("restart reconciliation during the conversation with the person leaves the call alone (A2)", async () => {
     const { callId, channelId, calls, audio, session } = await cenario("answered-reconcile");
     await atende(calls, channelId, audio);
     await session.done;
@@ -127,7 +127,7 @@ describe("transferência atendida, com a volta ligada", { timeout: 120_000 }, ()
     expect(before).toMatchObject({ status: "transferred", end_reason: "transferred" });
   });
 
-  it("com a chave desligada, segue como antes: a ligação termina no pedido, e a vaga também fica livre", async () => {
+  it("with return off, ends on the transfer request and frees the slot as before", async () => {
     const { callId, channelId, calls, session, limite } = await cenario("answered-off", false);
     expect(await session.done).toMatchObject({ status: "transferred", endReason: "transferred" });
     await calls.afterAudio(channelId);

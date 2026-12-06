@@ -1,20 +1,20 @@
 /**
- * A medida da fatia 6 da R12: o filtro **do produto** sobre o conjunto do filtro. É o mesmo
- * `deciders/jev.ts`, as mesmas perguntas (`speech-filter.ts`), o mesmo `state` e o mesmo prazo de
- * 1 s que a chamada usa; a bancada só troca a fala de quem ligou pelo texto inventado do conjunto.
+ * Measure the product speech filter on the filter dataset (R12, slice 6). Use the same
+ * `deciders/jev.ts`, questions (`speech-filter.ts`), `state`, and 1 s deadline as calls, with
+ * invented dataset text replacing caller speech.
  *
- * O que ela diz, para o corpo do PR:
- * - a leitura **por tipo de item**: nos itens com termo, quantas vezes sugeriu o termo certo, quantas
- *   deixou de trocar (nenhuma sugestão) e quantas sugeriu o errado; nos de "nenhum", quantas ficaram
- *   como estão, quantas escolheram um termo abaixo do corte (sem efeito) e quantas sugeririam troca;
- * - o fundo como marca: falas de quem liga marcadas como fundo (o fracasso) e fundos marcados;
- * - o "terminou", como observação;
- * - p50 e p95 da passada de três perguntas, e quantas decisões chegaram a tempo (dentro de 1 s).
+ * Report these measures in the PR:
+ * - For items with a vocabulary term, count correct suggestions, no suggestion, and incorrect
+ *   suggestions. For “nenhum” cases, count unchanged items, ignored suggestions below the
+ *   threshold, and substitutions the filter would make.
+ * - For the background flag, count real caller speech marked as background (a failure) and actual
+ *   background marked as such.
+ * - Record the “terminou” completion decision as an observation.
+ * - Report p50 and p95 for requests with three questions and count decisions returned within 1 s.
  *
- * Uso (manual, fora do CI): `JEV_API_KEY=… npx tsx scripts/bancada-de-voz/filtro-na-chamada.ts`.
- * Só o texto sintético do conjunto. Teto próprio de US$ 0,05 por rodada, além do teto de US$ 1 da
- * decisão 2: cada pedido reserva o pior caso antes de sair. A chave nunca sai: toda linha passa
- * por `semAsChaves`.
+ * Run manually outside CI: `JEV_API_KEY=… npx tsx scripts/bancada-de-voz/filtro-na-chamada.ts`.
+ * Use only synthetic text. In addition to decision 2’s US$ 1 cap, limit each run to US$ 0.05.
+ * Reserve the worst-case cost of each request before sending. Redact the key using `semAsChaves`.
  */
 import { fileURLToPath } from "node:url";
 import jev, { JEV_PRICING } from "../../packages/voice-engine/src/deciders/jev";
@@ -32,13 +32,16 @@ export interface Registro {
   resultado: DecideResult;
 }
 
-/** O pior caso de um pedido, em micro-centavos: um token por byte do corpo, mais 1000 de sobra (medido em 15/11). */
+/**
+ * Worst-case request cost, in microcents. Reserve one token per byte of the request body plus 1000
+ * tokens of headroom, based on the November 15 measurement.
+ */
 export function piorCaso(input: DecideInput): number {
   const tokens = Buffer.byteLength(JSON.stringify(input)) + 1000;
   return Math.ceil(tokens * (JEV_PRICING.centsPerMillionInputTokens ?? 0));
 }
 
-/** Roda os itens com `concorrencia` pedidos ao mesmo tempo. Para antes de passar do teto. */
+/** Run at most `concorrencia` concurrent requests and stop before spending beyond the cap. */
 export async function rodar(itens: readonly ItemDoFiltro[], vocabulario: readonly string[], decidir: Decidir, concorrencia: number, teto: { microcents: number; gasto: number }): Promise<{ registros: Registro[]; parou: boolean }> {
   const registros: Registro[] = [];
   const fila = [...itens];
@@ -64,7 +67,7 @@ export async function rodar(itens: readonly ItemDoFiltro[], vocabulario: readonl
 const fracao = (a: number, b: number): string => (b === 0 ? "—" : `${a}/${b} (${Math.round((100 * a) / b)} %)`);
 const ms = (v: number | null): string => (v === null ? "—" : String(Math.round(v)));
 
-/** A tabela de uma rodada, pela regra do produto (`readSpeechDecision`, corte ≥ 0,8). */
+/** Report one run using the product rule (`readSpeechDecision`, confidence threshold ≥ 0.8). */
 export function tabela(registros: readonly Registro[], vocabulario: readonly string[]): string {
   const ok = registros.filter((r): r is Registro & { resultado: Extract<DecideResult, { ok: true }> } => r.resultado.ok);
   const lido = ok.map((r) => ({ item: r.item, leitura: readSpeechDecision(r.resultado.answers, vocabulario) }));
@@ -111,7 +114,7 @@ async function principal(): Promise<void> {
     modelos.add(resultado.model);
     return resultado;
   };
-  // Aquece a conexão: três pedidos fora da conta, como na rodada 2.
+  // Warm the connection with three unmeasured requests, as in run 2.
   await rodar(itens.slice(0, 3), vocabulario, decidir, 1, teto);
   print(`Pricing: ${JEV_PRICING.source}, checked on ${JEV_PRICING.checkedOn}. ${itens.length} items with a ${DECISION_DEADLINE_MS} ms deadline per request.`);
   for (const concorrencia of [1, 3]) {

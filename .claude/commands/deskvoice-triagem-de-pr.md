@@ -60,9 +60,9 @@ MAIN=$(git rev-parse origin/main); echo "main=$MAIN"
 for f in AGENTS.md CONTRIBUTING.md GOVERNANCE.md SECURITY.md .github/CODEOWNERS \
          .claude/commands/deskvoice-triagem-de-pr.md .claude/agents/deskvoice-triagem-medidor.md \
          .claude/agents/deskvoice-triagem-reprodutor.md .claude/agents/deskvoice-triagem-cetico.md; do
-  if ! git cat-file -e "origin/main:$f" 2>/dev/null; then echo "== $f: não existe na main"
-  elif git show "origin/main:$f" | cmp -s - "$f"; then echo "== $f: disco igual à main"
-  else echo "== $f: DISCO DIFERENTE DA MAIN"; fi
+  if ! git cat-file -e "origin/main:$f" 2>/dev/null; then echo "== $f: missing from main"
+  elif git show "origin/main:$f" | cmp -s - "$f"; then echo "== $f: local copy matches main"
+  else echo "== $f: LOCAL COPY DIFFERS FROM MAIN"; fi
 done
 git show origin/main:AGENTS.md
 git show origin/main:CONTRIBUTING.md
@@ -78,7 +78,7 @@ absent from `main`, as when you test the PR that adds it, tell the user and use 
 ## Step 2. Read the pull request through the API
 
 ```bash
-N=<número>
+N=<number>
 gh pr view "$N" --repo s-actom/arcanex-voice \
   --json number,title,author,state,isDraft,isCrossRepository,headRefOid,baseRefName,labels,body,files
 gh pr diff "$N" --repo s-actom/arcanex-voice --name-only
@@ -154,8 +154,8 @@ WT="$RUN/wt"; echo "worktree=$WT"
 git -c core.hooksPath=/dev/null worktree add --detach "$WT" origin/main
 git -c core.hooksPath=/dev/null -C "$WT" fetch origin "pull/$N/head"
 git -c core.hooksPath=/dev/null -C "$WT" checkout --detach FETCH_HEAD
-git -C "$WT" rev-parse HEAD   # tem de ser o headRefOid do Passo 2
-git -c core.hooksPath=/dev/null -C "$WT" merge-base --is-ancestor origin/main HEAD; echo "main contida no PR: exit $?"
+git -C "$WT" rev-parse HEAD   # must match headRefOid from Step 2
+git -c core.hooksPath=/dev/null -C "$WT" merge-base --is-ancestor origin/main HEAD; echo "main is an ancestor of the PR: exit $?"
 ```
 
 `--detach` leaves no local branch or push configuration for the fork. Stop if `rev-parse` differs
@@ -188,7 +188,7 @@ decisions from Step 2 in every briefing.
 3. Write the draft in the format below. Include only work measured in Steps 2 to 4 or by the
    first two subagents.
 4. **`deskvoice-triagem-cetico`.** Include the full draft and both prior responses. If the agent
-   returns `RECUSADO`, correct the draft and call it once more. If it rejects the second draft,
+   returns `REJECTED`, correct the draft and call it once more. If it rejects the second draft,
    apply its findings and record in **Not measured** that the final draft did not pass the
    skeptic's review. Name the unresolved items.
 
@@ -223,20 +223,19 @@ Print the draft as a copyable code block. Follow the heading and review format u
 workflow with one maintainer" in `GOVERNANCE.md`.
 
 ```markdown
-**Parecer de revisão** (sessão distinta da que escreveu)
+**Review verdict** (separate authoring session)
 
-Head lido: `<headRefOid curto>`, sobre a `main` `<MAIN curto>`. <o que foi lido>
+Head reviewed: `<short headRefOid>` on `main` at `<short MAIN>`. <material reviewed>
 
-**Veredito: <um dos quatro>.** <uma frase de porquê>
+**Verdict: <one of the four>.** <one sentence explaining why>
 
-### O que medi
-<cada afirmação com o comando e a saída que a sustentam>
+### What I measured
+<each claim with the command and output that support it>
 
-### A régua da main
-<"O que o CI não vê", antipadrões, regras de produto, fragmento, crédito: o que se aplica e como ficou>
+### Standards on main
+<applicable human review items, antipatterns, product rules, release fragment, and credit. Include the result for each.>
 
-**Não medido:** <o que ninguém nesta triagem rodou ou leu, e por quê. Nunca vazio por omissão:
-se tudo foi conferido, diga o que e como>
+**Not measured:** <what the review did not run or read, and why. If every item was checked, state what was checked and how.>
 ```
 
 Give every claim supporting evidence. In DeskcommCRM, a review once requested a fix for a defect
@@ -250,10 +249,10 @@ Point them to the reporting process in `SECURITY.md` at
 to disclose publicly.
 
 Every public draft, pasted session, or rehearsal record uses the fixed security block below.
-Replace each role's `SEGURANÇA` block in any public copy, whether or not it had content.
+Replace each role's `SECURITY` block in any public copy, whether or not it had content.
 
 ```
-SEGURANÇA: [texto fixo de todo registro público; o que houver segue pelo caminho privado do SECURITY.md]
+SECURITY: [fixed text for all public records. Report any findings privately as described in SECURITY.md.]
 ```
 
 Keep any indication of whether a finding exists out of the rest of the public copy.
@@ -265,11 +264,11 @@ gh api "repos/s-actom/arcanex-voice/issues/$N/comments" --paginate --jq '.[] | "
 gh api "repos/s-actom/arcanex-voice/pulls/$N/reviews" --paginate --jq '.[] | "\(.id) \(.user.login) \(.state)"' | sort > "$RUN/reviews-depois.txt"
 gh api "repos/s-actom/arcanex-voice/pulls/$N/comments" --paginate --jq '.[] | "\(.id) \(.user.login) \(.created_at)"' | sort > "$RUN/comentarios-de-linha-depois.txt"
 gh api "repos/s-actom/arcanex-voice/issues/$N/labels" --jq '.[].name' | sort > "$RUN/etiquetas-depois.txt"
-diff "$RUN/comentarios-antes.txt" "$RUN/comentarios-depois.txt"; echo "comentarios: exit $?"
+diff "$RUN/comentarios-antes.txt" "$RUN/comentarios-depois.txt"; echo "comments: exit $?"
 diff "$RUN/reviews-antes.txt" "$RUN/reviews-depois.txt"; echo "reviews: exit $?"
-diff "$RUN/comentarios-de-linha-antes.txt" "$RUN/comentarios-de-linha-depois.txt"; echo "comentarios de linha: exit $?"
-diff "$RUN/etiquetas-antes.txt" "$RUN/etiquetas-depois.txt"; echo "etiquetas: exit $?"
-gh api user --jq .login   # a conta desta sessão, para comparar com o autor do que entrou
+diff "$RUN/comentarios-de-linha-antes.txt" "$RUN/comentarios-de-linha-depois.txt"; echo "line comments: exit $?"
+diff "$RUN/etiquetas-antes.txt" "$RUN/etiquetas-depois.txt"; echo "labels: exit $?"
+gh api user --jq .login   # compare this session account with the author of the new entry
 ```
 
 Exit code 0 on all four comparisons shows the recorded state stayed the same. If a difference
@@ -281,7 +280,7 @@ Confirm the paths before removing the worktree and the run directory.
 
 ```bash
 cd "$REPO"
-case "$RUN" in /tmp/deskvoice-triagem-"$N"-*) [ -n "$WT" ] && git -c core.hooksPath=/dev/null worktree remove --force "$WT"; rm -rf -- "$RUN" ;; *) echo "caminho inesperado: $RUN, não apaguei" ;; esac
+case "$RUN" in /tmp/deskvoice-triagem-"$N"-*) [ -n "$WT" ] && git -c core.hooksPath=/dev/null worktree remove --force "$WT"; rm -rf -- "$RUN" ;; *) echo "unexpected path $RUN. Nothing removed." ;; esac
 git -c core.hooksPath=/dev/null worktree prune; git worktree list
 ```
 

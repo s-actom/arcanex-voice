@@ -24,7 +24,7 @@ type Phase = "idle" | "starting" | "live" | "ended";
 const LAST_AGENT = "dv_talk_agent";
 const STATUS_TONE: Record<CallStatus, Tone> = { ringing: "accent", in_progress: "accent", transferred: "ok", completed: "neutral", failed: "fail", refused: "warn" };
 
-/** Uma linha do preparo: o que está certo, ou o que falta e onde consertar. */
+/** Each readiness row describes what is ready or what is missing and where to fix it. */
 function Check({ ok, children }: { ok: boolean; children: ReactNode }) {
   return (
     <li className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-2.5">
@@ -46,7 +46,7 @@ export default function TalkPage() {
   const now = useNow();
   const agents = useApi<Agent[]>("/agents");
   const engines = useApi<Engine[]>("/engines");
-  // O rótulo e a orientação das objeções na linha do tempo vêm do cadastro atual dos analistas.
+  // The timeline reads objection labels and guidance from the current analyst configuration.
   const analysts = useApi<Analyst[]>("/analysts");
 
   const [phase, setPhase] = useState<Phase>("idle");
@@ -76,7 +76,7 @@ export default function TalkPage() {
   useEffect(() => {
     setSecure(window.isSecureContext);
     setAgentId(window.localStorage.getItem(LAST_AGENT) ?? "");
-    // Sair da tela desliga: ninguém deixa um agente falando sozinho.
+    // Leaving the page hangs up so the agent has no listenerless call.
     return () => voice.current?.dispose();
   }, []);
 
@@ -91,7 +91,7 @@ export default function TalkPage() {
     window.localStorage.setItem(LAST_AGENT, agent.id);
     let stream: MediaStream | undefined;
     try {
-      // Microfone primeiro: sem ele não vale a pena abrir uma chamada no agente.
+      // Check microphone access before opening a call to the agent.
       stream = await openMicrophone();
       const invite = await api<{ callId: string; token: string; ws: VoiceSocketTarget }>("/calls/web", { body: { agentId: agent.id } });
       setCallId(invite.callId);
@@ -104,11 +104,12 @@ export default function TalkPage() {
         onMeter: setMeter,
         onEnded: (end) => {
           voice.current = null;
-          // Cair antes de a conversa começar não é a internet de quem ligou: o painel abriu e o
-          // serviço de voz não foi alcançado no mesmo endereço. Depois de começar, é conexão.
+          // A failure before conversation starts means the panel loaded but could not reach the voice
+          // service at the same address. After conversation begins, a drop is a connection failure.
           if ("problem" in end) setProblem(end.problem === "connection_lost" && !answered.current ? "voice_unreachable" : end.problem);
           setSpan((current) => (current ? { ...current, to: Date.now() } : current));
-          // Caiu antes de o agente atender: não houve chamada para resumir, volta ao começo com o motivo.
+          // If the connection drops before the agent answers, there is no call to summarize. Return to the
+          // start and show the reason.
           setPhase(answered.current ? "ended" : "idle");
           call.reload();
           events.reload();

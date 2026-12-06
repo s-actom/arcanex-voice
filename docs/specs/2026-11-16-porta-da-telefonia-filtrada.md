@@ -1,285 +1,309 @@
-# Porta da telefonia filtrada: a central só aceita SIP das linhas cadastradas
+<a name="porta-da-telefonia-filtrada-a-central-só-aceita-sip-das-linhas-cadastradas"></a>
 
-- **Estado (17/11, documento vivo):** o filtro está entregue, na `main`. Fatia 1 (o conjunto
-  liberado, sem filtrar) no #325. Fatia 2 (o filtro, com a sonda SIP e o contrato 11) no #343. O
-  ajuste da tela da linha com o filtro desligado e a lista vazia no #399. **Falta:** a fatia 3
-  ("sem linha, sem SIP", com as medidas M4 a M6) nunca foi aberta, e a R14 foi fechada sem ela:
-  hoje, sem linha, a central ainda responde, com a recusa por falta de endpoint (limite em 6). A
-  fatia 4 (a prova da atualização com linha no CI) é mudança de workflow e fica com o dono. Fazer a
-  central recusar quando o filtro está ligado e a lista está vazia também é pedido ao dono. O texto
-  abaixo é o desenho como foi escrito antes do código, com o contrato 11 acrescentado na fatia 2.
+# SIP filtering by configured trunk
+
+- **Status as of November 17.** The filter shipped on `main`. Part 1 calculates and shows allowed
+  addresses without filtering (#325). Part 2 adds filtering, the SIP probe, and contract 11 (#343).
+  PR #399 adjusts the trunk page for cases with filtering disabled and an empty allowed list. R14
+  closed without part 3, which proposed no SIP response without a trunk and measurements M4 through
+  M6. With no trunk, the PBX still rejects requests for lack of an endpoint (see section 6). Part 4,
+  verifying an upgrade with a configured trunk in CI, requires a workflow change and belongs to the
+  owner. The owner also owns the decision on rejecting requests when filtering is enabled and the
+  list is empty. The design below predates the implementation, with contract 11 added during part 2.
 - **Data:** 2026-11-16
-- **Quem pediu:** o dono, na decisão da issue #274 (opção **A**), roteiro de novembro, item R14.
-- **Origem:** a medição de @webtecnica numa instalação real e o PR #267. Crédito em todos os
-  commits que reaproveitarem algo do #267 (`Co-authored-by`), no `CREDITS.md` e no fragmento.
-- **Base lida:** `origin/main` em `ec353ad`. Os nomes citados foram conferidos nesse commit, salvo
-  os marcados como **novo**.
+- **Request.** The owner selected option **A** in issue #274, November roadmap item R14.
+- **Origin.** @webtecnica's measurements on a real installation and PR #267. Give credit in
+  `Co-authored-by` on commits reusing anything from #267 and in `CREDITS.md` and the release
+  fragment.
+- **Reviewed revision.** The names below were checked against `origin/main` at `ec353ad`, except
+  those marked **new**.
 
-## 1. Problema
+<a name="1-problema"></a>
 
-O Compose publica `5060/udp` e a faixa de RTP para a internet em toda instalação, e o `ufw` não
-filtra porta publicada pelo Docker (`docs/fundacao/ufw-e-docker.md`). O `pjsip.conf.base` declara o
-`transport-udp` em `0.0.0.0:5060` e não tem ACL. Uma central sem linha nenhuma respondia a uma
-consulta SIP vinda de fora (medido por @webtecnica). Com linha, ela responde a qualquer origem: a
-requisição que não casa com linha cai no endpoint artificial e recebe um desafio de autenticação.
+## 1. Problem
 
-O #267 fechava a publicação por `.env`. Não entra: reinstalar fecharia a linha de quem já tem
-operadora, e abrir exigiria editar arquivo na VPS (parecer da sessão revisora no #267).
+Compose publishes `5060/udp` and the RTP range to the internet on every installation. `ufw` does not
+filter ports that Docker publishes (`docs/fundacao/ufw-e-docker.md`). In `pjsip.conf.base`,
+`transport-udp` binds to `0.0.0.0:5060` without an ACL. @webtecnica measured a PBX with no trunks
+responding to an external SIP request. With a configured trunk the PBX responds to any source. A
+request that matches no trunk reaches the artificial endpoint and gets an authentication challenge.
 
-## 2. A decisão de forma: filtrar na central, a partir do que a tela já gera
+PR #267 used `.env` to stop publishing the port. The review rejected it because reinstalling would
+close access for operators already using a carrier, and reopening access would require editing a
+file on the VPS.
 
-A porta continua publicada. Quem decide quem fala com a central é o arquivo que o processo de voz
-já gera a partir das linhas (`applyTrunks`, em `apps/voice/src/trunks.ts`), e nada mais:
+<a name="2-a-decisão-de-forma-filtrar-na-central-a-partir-do-que-a-tela-já-gera"></a>
 
-- **Nada no `.env`, nada no Compose, nada no instalador.** Nenhuma variável nova. Reinstalar e
-  atualizar não mudam a lista de quem é aceito; só a tela muda.
-- **O mecanismo é o ACL de cada endpoint** (as opções `deny` e `permit` da seção `type=endpoint`):
-  `deny` para tudo, depois um `permit` por endereço liberado **daquela linha**. Nunca uma lista
-  global (`type=acl`): com a lista global, o endereço da operadora de uma organização liberaria
-  a entrada na linha de outra organização (requisito da sessão revisora no parecer do #325). O ACL
-  do endpoint age depois da identificação da linha: a requisição de um endereço liberado para a
-  linha A que se apresenta como a linha B (o `line` dela) é recusada pela B. A requisição que não
-  casa com linha nenhuma já é recusada por falta de endpoint (não há endpoint `anonymous`); o que a
-  central responde a ela é a medida M1.
-- **Endereço liberado de uma linha** (**novo**, calculado só no processo de voz):
-  - linha por IP: o `host` e os `match_extra`, como já são lidos por `readInbound`;
-  - linha por registro com IP no `host`: esse IP;
-  - linha por registro com nome no `host`: os endereços que o nome resolve (A e AAAA, e os alvos
-    do SRV `_sip._udp.<nome>` quando houver), mais os `match_extra` dela;
-  - linha deixada de fora do arquivo (`skipped`): nenhum endereço. Ela já aparece "Com falha".
-  - os `match_extra` da linha por registro ficam fora da regra de endereço compartilhado: essa
-    regra existe porque dois `identify` com o mesmo endereço tornam a linha ambígua, e a linha por
-    registro é reconhecida pelo `line`, não pelo endereço. No ACL, endereço repetido é um `permit`
-    só.
-- **`match_extra` passa a valer também na linha por registro**, só para liberar a entrada (o
-  `identify` dela continua sendo o `line` do registro). É a resposta à operadora que registra por
-  um servidor e entrega a ligação por outro. Hoje `trunkProblem` e `requireIpModeForAddresses`
-  recusam isso; a recusa sai. O `outbound_host` continua só da linha por IP.
-- **Nome é resolvido de novo**: a cada `applyTrunks` e num relógio de 5 minutos no processo de voz.
-  Mudou o conjunto, aplica de novo (recarregar o `res_pjsip` não derruba ligação). Resolução que
-  falha **mantém o último conjunto conhecido** daquela linha e marca a linha `warn` com o motivo;
-  nunca encolhe para vazio por falha de DNS.
-- **A tela mostra o que está liberado.** Cada linha mostra "Aceita ligações de: …", com a hora da
-  última mudança do conjunto ("atualizados em", contrato 4) quando o `host` é nome, e o texto "Se as ligações desta operadora pararem de
-  chegar, ela pode estar entregando de outro endereço: inclua-o em Endereços extras". O conjunto
-  fica gravado na linha (`trunks.inbound_allowed` e `trunks.inbound_resolved_at`, da fatia 1),
-  escrito só pelo processo de voz. Na fatia 2, o que veio do nome fica guardado à parte
-  (**novo**: `trunks.inbound_from_name text[] not null default '{}'`), porque só essa parte
-  usa a regra do último conjunto (contrato 7).
+## 2. Filter on the PBX using the trunk configuration
 
-### O que é núcleo, e as regras de produto
+The port stays published. The PBX uses only the file the voice process already generates from the
+trunk configuration (`applyTrunks` in `apps/voice/src/trunks.ts`) to determine which sources to
+allow.
 
-- **Núcleo.** Toda instalação com telefonia tem a porta publicada; não é peça opcional.
-- **Disparo em massa:** não facilita. Só restringe a entrada.
-- **Ação de quem já instalou:** a linha por IP e a linha por registro cuja operadora entrega pelo
-  mesmo endereço do registro seguem sem ação. A linha por registro cuja operadora entrega por outro
-  endereço **para de receber** até alguém incluir o endereço na tela. Por isso o fragmento da fatia
-  2 é `operator_action`, com o `## Requer atenção` dizendo onde ver e o que incluir. Ninguém edita
-  arquivo, e ninguém precisa de SSH. **Isso fere a restrição do dono** ("quem já tem operadora não
-  perde a linha"), como mostrou a sessão revisora no #343. A saída está no contrato 11 (opção 1,
-  escolhida pelo dono em 17/11).
+- Leave `.env`, Compose, and the installer as they are and add no variables. Manage the allowed
+  sources from the panel so reinstalling or updating does not modify operator choices.
+- **Use an ACL per endpoint.** In each `type=endpoint` section, use the `deny` and `permit` options.
+  Start with `deny` for all addresses and add one `permit` per address allowed for that trunk. The
+  #325 review ruled out a global `type=acl` because it would allow one organization's carrier to
+  reach another organization's trunk. The endpoint ACL runs after trunk identification. A request
+  from a source allowed for trunk A that presents trunk B's `line` fails B's ACL. A request matching
+  no trunk fails for lack of an endpoint because there is no `anonymous` endpoint. M1 measures the
+  response.
+- **Allowed trunk addresses** (**new**, calculated only by the voice process)
+  - IP-authenticated trunk: the `host` and `match_extra` values as read by `readInbound`.
+  - Registration trunk with an IP in `host`: that IP.
+  - Registration trunk with a hostname in `host`: addresses resolved from A and AAAA records and
+    from SRV targets for `_sip._udp.<nome>` if present, plus the trunk's `match_extra` values.
+  - A trunk omitted from the generated file (`skipped`) has no allowed addresses. The panel already
+    shows it as failed.
+  - Registration trunk `match_extra` addresses are exempt from the shared-address rule. That rule
+    exists because two `identify` entries using the same address make trunk identification
+    ambiguous. Registration trunks use the `line` parameter for identification. Emit just one
+    `permit` for a repeated ACL address.
+- **Accept `match_extra` on registration trunks** for inbound ACLs, retaining the registration
+  `line` for `identify`. Some carriers register through one server and deliver calls from another.
+  Remove the rejections in `trunkProblem` and `requireIpModeForAddresses`. Keep `outbound_host`
+  limited to IP-authenticated trunks.
+- Resolve hostnames on each `applyTrunks` and every 5 minutes in the voice process. If the set
+  changes, apply again. Reloading `res_pjsip` leaves calls connected. If resolution fails, retain
+  the trunk's last known set and record `warn` with the reason. A DNS failure must never reduce the
+  set to empty.
+- **Show allowed sources on the trunk screen.** Each trunk lists the addresses it accepts calls
+  from. For a hostname in `host`, show when the address set last changed (contract 4). Explain that
+  if calls from the carrier stop arriving, it may be delivering from another address that the
+  operator can enter under Extra addresses. The voice process alone writes the set to
+  `trunks.inbound_allowed` and `trunks.inbound_resolved_at` (part 1). In part 2, save addresses from
+  the hostname separately (**new**, `trunks.inbound_from_name text[] not null default '{}'`), as the
+  last-known-set rule only applies there (contract 7).
 
-## 3. Contrato
+<a name="o-que-é-núcleo-e-as-regras-de-produto"></a>
 
-1. `renderTrunk` escreve, na seção `type=endpoint` de cada linha, `deny=0.0.0.0/0.0.0.0`,
-   `deny=::/0` e um `permit=` por endereço liberado **dessa linha**, sem repetição, canônico (a
-   mesma forma de `parseTrunkHost`). O arquivo gerado não tem seção `type=acl`. **Teste de
-   isolamento** (render e `test:db`): duas organizações, cada uma com uma linha em endereço
-   próprio; o endpoint de cada uma só tem o `permit` dos seus endereços, e nenhum endereço de uma
-   aparece na outra, também quando as duas usam o mesmo nome de operadora com resoluções
-   diferentes no tempo.
-2. Endereço que não é IP nem bloco nunca vira `permit` (o ACL não resolve nome). Bloco mais largo
-   que o permitido por `isBlockTooWide` não vira `permit`.
-3. A resolução de nome é uma dependência injetada (`resolve(name) => Promise<string[]>`), para o
-   teste não ir à rede. Prazo de 3 s por nome; estourou, conta como falha (regra do último conjunto).
-4. `inbound_allowed` e `inbound_resolved_at` só mudam quando o conjunto muda (mesma regra de
-   `setStatus`: `is distinct from`).
-5. A tela lê o que está gravado; o painel nunca resolve nome.
-6. **O filtro sai do mesmo conjunto que a tela mostra** (fatia 2): o `permit` de cada endpoint é
-   escrito a partir do conjunto calculado por `computeAllowed` (`plan.allowed`), que já aplica a regra do
-   último conjunto, e nunca de `allowedAddresses` chamado direto. Do contrário, tela e filtro
-   divergem justamente quando o DNS falha. Teste: resolução que falha, o `permit` é igual ao
-   `inbound_allowed` gravado.
-7. **O último conjunto só vale para o que veio do nome** (fatia 2, antes de o filtro entrar;
-   requisito da sessão revisora no #325). O processo de voz grava à parte o que o nome resolveu
-   (`inbound_from_name`). O conjunto da linha é sempre: o `host` numérico e os `match_extra`
-   **atuais** da linha, mais o que veio do nome (o resolvido agora ou, se a resolução falhou,
-   `inbound_from_name`). Um extra removido sai do `permit` na aplicação seguinte, com o DNS
-   funcionando ou não. O painel zera `inbound_from_name`, `inbound_allowed` e
-   `inbound_resolved_at` só quando muda o `host` ou o `auth_mode` da linha, na mesma gravação
-   (única escrita do painel nessas colunas); mudar só os extras não zera nada. Assim, trocar o
-   nome A pelo nome B com B sem resolver não deixa o `permit` da operadora antiga. A migration
-   preenche `inbound_from_name` das linhas por registro com nome a partir de `inbound_allowed`
-   menos os `match_extra` dela (conferir que os dois estão na mesma forma canônica; se não
-   estiverem, a subtração é feita na forma canônica). Testes: extra removido com o DNS falhando
-   sai do `permit`; extra mudado com o DNS falhando mantém a parte do nome; `host` mudado zera.
-8. **O filtro não vale com o conjunto vazio de uma linha ativa** (requisito da sessão revisora).
-   Linha emitida cujo conjunto, nesta aplicação, é vazio (linha por registro com nome que nunca
-   resolveu e sem `inbound_from_name`) sai **sem** `deny` e sem `permit` no endpoint, como é
-   hoje, e fica `warn`. **Também sem filtro** (ajuste B da sessão revisora, no `693ae02`): a linha
-   por registro com nome e sem nada vindo do nome, **mesmo com extras**. Os extras sozinhos não
-   dizem por onde a operadora entrega, e filtrar só com eles cortaria a entrega pelo servidor do
-   registro. A linha fica `warn` com o motivo na tela ("a central ainda não sabe de que endereços esta linha
-   recebe; o filtro dela fica desligado até o nome resolver"). O `deny` só é escrito com o
-   conjunto calculado na mesma aplicação (`plan.allowed`), nunca com a coluna lida sem cálculo.
-   Na atualização, o arquivo gerado antigo não tem ACL e continua valendo até a aplicação da
-   partida do processo de voz, que é a primeira a calcular o conjunto. Testes: conjunto vazio,
-   endpoint sem `deny` e linha `warn`; o nome resolve, o `deny` e o `permit` entram; linha por IP
-   nunca tem conjunto vazio.
-9. **Teto de endereços por linha** (requisito da sessão revisora). Os `match_extra` já têm teto
-   de 16 (`apps/panel/src/server/shapes.ts`). O que vem do nome tem teto de 16, em ordem canônica
-   (para a escolha não variar entre consultas iguais); passou disso, ficam os 16 primeiros e a
-   linha fica `warn` ("o nome resolve mais de 16 endereços; inclua em Endereços extras os que a
-   operadora usa para entregar"). Teto da linha: 33 (`host`, 16 extras, 16 do nome). O processo
-   de voz confere o teto antes de escrever; teste com um nome que resolve 20 endereços.
-10. **A parte do nome é a união de 24 h** (ajuste A da sessão revisora, no `693ae02`). Um DNS de
-   rodízio devolve um pedaço do conjunto a cada consulta; com só a última resposta, o `permit`
-   oscilaria e recusaria ligação válida. A parte do nome é a união dos endereços que o nome
-   resolveu nas últimas 24 h, com a hora de cada um em `inbound_from_name_seen`. Dentro do teto
-   de 16: primeiro os da resposta de agora, depois os vistos mais recentemente. Um endereço só sai
-   quando passa 24 h sem aparecer; com o DNS fora, nada vence. O painel zera
-   `inbound_from_name_seen` junto com as outras colunas (contrato 7). Limite conhecido: depois de
-   uma queda do DNS de mais de 24 h, a primeira resposta boa vence tudo o que é antigo de uma vez,
-   e num DNS de rodízio o `permit` encolhe para esse pedaço até as próximas respostas (observação
-   do Verificador; aceito, porque o caso é raro e a tela mostra o conjunto).
-11. **Quem já tem operadora não perde a linha na atualização.** **Decidido: opção 1**
-   (o dono seguiu a recomendação em 17/11; pedido de decisão da R14). A sessão revisora mostrou
-   que, com o filtro ligando sozinho na atualização, a linha por registro cuja operadora entrega
-   por outro servidor é cortada, e o `operator_action` avisa do corte mas não o evita. O contrato
-   é este:
-   - Coluna nova `trunks.inbound_filter boolean not null default true`, na mesma migration de
-     `inbound_from_name` (ainda não mesclada). A migration grava `false` nas linhas por registro
-     que já existem; as linhas por IP ficam `true`. A linha por registro criada depois da
-     atualização nasce `true` pelo padrão da coluna, porque quem cadastra vê a lista na tela.
-   - O endpoint só ganha `deny`/`permit` com `inbound_filter = true` **e** o conjunto do contrato
-     8 permitindo. Com `false`, sai como hoje, sem `deny` e sem `permit`.
-   - A linha por IP liga na hora e não tem botão: ela já só era reconhecida pelo `host` e pelos
-     extras, que são o mesmo conjunto do `permit`, e não perde nada. **A coluna só vale para a
-     linha por registro.** O filtro efetivo é `auth_mode = 'ip'` **ou** `inbound_filter = true`:
-     o render, o plano e a tela leem esse valor, nunca a coluna crua. Assim a linha por registro
-     com o filtro desligado que passa a IP filtra na hora, e a linha por IP que volta a registro
-     reencontra o valor que a coluna tinha (`true`, se ninguém desligou). (Achado do Verificador
-     no `563e5f5`: sem essa regra, a linha ficava por IP, sem filtro e sem botão.)
-   - A linha por registro com `inbound_filter = false` mostra, no bloco "Aceita ligações de", o
-     aviso "Filtro desligado nesta linha: a central aceita a ligação dela de qualquer endereço.
-     Confira os endereços acima e ligue o filtro", e o botão **Ligar o filtro**. Com o filtro
-     ligado, o bloco tem **Desligar o filtro**, a saída de quem descobre que a operadora entrega
-     por um endereço que ninguém conhecia. O aviso não muda o estado da linha para `warn`, porque
-     a linha funciona; o `warn` continua só para os contratos 8 e 9. Textos nos 3 idiomas.
-   - O botão é um `PATCH` da linha que só grava `inbound_filter`, só para linha por registro, só
-     da organização de quem pede (a mesma checagem das outras gravações da linha). Trocar o `host`
-     ou o modo não grava em `inbound_filter`; a troca para IP liga o filtro pela regra acima, não
-     pela coluna.
-   - O fragmento diz que nenhuma linha que já existe é cortada: as por IP passam a filtrar sem
-     perder nada, e as por registro ficam sem filtro até alguém ligar na tela.
-   - Testes: a migration desliga a linha por registro antiga e mantém a por IP ligada; a linha por
-     registro criada depois nasce ligada; com o filtro desligado e o conjunto cheio, o endpoint
-     sai sem `deny`; o botão de uma organização não muda a linha de outra; o botão recusa a linha
-     por IP; a linha por registro desligada que passa a IP sai com `deny`/`permit` (no render e em
-     `test:db`, desligando **antes** de trocar o modo); o e2e mede `200` na linha por registro desligada e `401` (`Not match Endpoint ACL`)
-     depois de ligar.
-   - **Medida antes da versão que levar o PR** (condição da sessão revisora, vale em qualquer
-     opção): instalar a última versão publicada, cadastrar uma linha por registro (o registrar
-     pode ser a sonda, ou um destino que não responde), atualizar para a versão do PR e conferir
-     o que o arquivo gerado tem para essa linha (com a opção 1: nada de `deny`) e o que a tela
-     diz.
+### Core behavior and product rules
 
-## 4. Critério de aceite
+- **Core.** Every installation with telephony publishes the port.
+- **Mass dialing.** Filtering restricts inbound traffic only.
+- **Impact on existing installations.** No operator action is needed for IP-authenticated trunks or
+  for registration trunks whose carriers deliver from the registration address. When a carrier
+  delivers from another IP, a registration trunk stops receiving calls until someone adds that
+  address in the panel. This is why part 2 uses an `operator_action` fragment with instructions in
+  `## Requer atenção`. Operators can make the change in the panel without SSH. As the #343 review
+  found, this violates the owner's requirement, “quem já tem operadora não perde a linha” (existing
+  carrier service must remain available). Contract 11 describes option 1, the owner's choice on
+  November 17.
 
-O que uma pessoa consegue fazer quando terminar:
+<a name="3-contrato"></a>
 
-- Cadastrar uma linha na tela e ver de quais endereços a central aceita a ligação dela, sem abrir
-  arquivo nenhum.
-- Uma origem que não é endereço de linha recebe recusa (medida no Asterisk de verdade, ver 5).
-- Uma origem liberada para a linha de uma organização não entra na linha de outra.
-- Uma origem que é endereço de linha passa (não recebe a recusa do ACL).
-- Sem linha cadastrada, **nenhuma resposta SIP** (fatia 3; ver o limite em 6).
-- Incluir um endereço extra numa linha por registro e ver a ligação daquele endereço passar.
-- Atualizar a partir da última versão com uma linha por IP cadastrada e a linha continuar recebendo.
+## 3. Contract
 
-Fracasso mesmo funcionando:
+1. For each trunk, `renderTrunk` writes `deny=0.0.0.0/0.0.0.0`, `deny=::/0`, and one `permit=` per
+   unique allowed address in that trunk's `type=endpoint` section. Canonicalize addresses as in
+   `parseTrunkHost`. Omit `type=acl` from the generated file. **Isolation test** (renderer and
+   `test:db`): create a trunk for each of two organizations with different addresses. Each endpoint
+   has `permit` entries for only its own addresses, including when both use the same carrier
+   hostname but have different resolutions over time.
+2. Only an IP address or IP block can appear in `permit`, because the ACL does not resolve
+   hostnames. Exclude blocks larger than `isBlockTooWide` allows from `permit`.
+3. Inject hostname resolution as `resolve(name) => Promise<string[]>` so tests need no network
+   access. Allow 3 s per name. A timeout counts as a failure and triggers the last-known-set rule.
+4. Change `inbound_allowed` and `inbound_resolved_at` only when the set changes, following
+   `setStatus` and `is distinct from`.
+5. The panel reads stored addresses and does not resolve hostnames.
+6. **Use the same address set as the panel** (part 2). Generate each endpoint's `permit` entries
+   from `computeAllowed` (`plan.allowed`), which applies the last-known-set rule. Calling
+   `allowedAddresses` directly would make the panel and filter disagree during DNS failures. Test
+   that when resolution fails, `permit` matches stored `inbound_allowed`.
+7. **Apply the last-known-set rule only to addresses from the hostname** (part 2, before filtering
+   ships, as required by the #325 review). Store those addresses separately in `inbound_from_name`.
+   The current trunk set always combines its numeric `host` and active `match_extra` with current
+   DNS results or `inbound_from_name` when resolution fails. Removing an extra removes its `permit`
+   on the next apply even if DNS is down. The only panel write to `inbound_from_name`,
+   `inbound_allowed`, and `inbound_resolved_at` clears them in the same write when `host` or
+   `auth_mode` changes. Changing extras alone preserves those columns. Replacing the carrier
+   hostname with an unresolvable one therefore cannot preserve a `permit` for the old carrier. The
+   migration backfills `inbound_from_name` for registration trunks with hostnames as
+   `inbound_allowed` minus their `match_extra` values. Check that the values are canonical and
+   canonicalize them before subtracting if needed. Test that when DNS fails, removing an extra
+   removes its `permit`, changing an extra keeps the hostname addresses, and changing `host` clears
+   the stored values.
+8. **Leave filtering off when an active trunk's set is empty** (review requirement). If a generated
+   registration trunk has never resolved its hostname, has no `inbound_from_name`, and has an empty
+   current set, write neither `deny` nor `permit` and mark it `warn`. Under review adjustment B in
+   `693ae02`, a registration trunk with a hostname and no hostname-derived address also stays
+   unfiltered when extras exist. Filtering solely by those extras could block delivery from the
+   registration server. Use `warn` to explain in the panel that filtering remains off until the
+   hostname resolves because the PBX does not yet know the trunk's source addresses. Write `deny`
+   only when the current calculation from `plan.allowed` permits it, without reading a stale column
+   value. During an upgrade, the old generated file has no ACL and stays in use until the voice
+   process applies the first calculated set at startup. Test that an empty set yields no `deny` and
+   sets `warn`, that resolution then adds `deny` and `permit`, and that IP trunks always have a
+   nonempty set.
+9. **Limit addresses per trunk** as requested in review. `match_extra` already caps at 16
+   (`apps/panel/src/server/shapes.ts`). Cap hostname-derived addresses at 16 in canonical order so
+   identical queries select the same addresses. Above that limit, retain the first 16, set `warn`,
+   and tell the operator to add the carrier's delivery addresses under Extra addresses. The total
+   limit is 33 (`host`, 16 extras, and 16 resolved addresses). The voice process enforces it before
+   writing. Test with a hostname that resolves to 20 addresses.
+10. **Keep the union of addresses seen in 24 h** (review adjustment A in `693ae02`). Round-robin
+    DNS returns a subset on each query. Keeping only the latest reply would make the `permit` entries
+    unstable and reject legitimate calls. Keep the union of addresses seen over the last 24 h with a
+    timestamp for each in `inbound_from_name_seen`. Under the 16-address cap, prioritize the latest
+    answer, then the most recently seen addresses. An address expires only after 24 h of not
+    appearing, and expiration pauses during a DNS outage. The panel clears `inbound_from_name_seen`
+    with the other columns (contract 7). The verifier noted that after a DNS outage longer than 24 h,
+    the first successful reply expires all older addresses at once. For round-robin DNS, the `permit`
+    set then covers only that subset until later replies arrive. The design accepts this rare case
+    because the panel shows the set.
+11. **Keep existing trunks working through the upgrade.** The owner chose option 1
+    on November 17 in the R14 decision request. Review found that enabling filtering during an
+    upgrade would break a registration trunk whose carrier delivers from a different server. The
+    `operator_action` fragment warns about the interruption but cannot prevent it. The contract
+    follows.
+    - Add `trunks.inbound_filter boolean not null default true` to the same migration as
+      `inbound_from_name`, which was still pending. Set `false` on existing registration trunks and
+      keep IP-authenticated trunks `true`. New registration trunks are `true` by default, since their
+      operators see the list during setup.
+    - A registration endpoint gets `deny`/`permit` only when `inbound_filter = true` and the set
+      meets contract 8. With `false`, keep the existing behavior and emit neither `deny` nor
+      `permit`.
+    - Enable filtering immediately for IP-authenticated trunks and hide the toggle. The `host` and
+      extra addresses used for identification already match the `permit` set. The stored column
+      affects only registration trunks. **The effective filter is `auth_mode = 'ip'` or
+      `inbound_filter = true`.** The renderer, plan, and panel read this value. Switching a
+      registration trunk with filtering disabled to IP therefore enables filtering immediately.
+      Switching back restores its prior column value (`true` unless someone disabled it). The
+      verifier found in `563e5f5` that otherwise the trunk could switch to IP with neither filtering
+      nor a toggle.
+    - With `inbound_filter = false` on a registration trunk, show a warning in the accepted-addresses
+      section that filtering is off and the PBX may accept its calls from any address. Ask the
+      operator to confirm the displayed addresses and provide an **Enable filter** button. When
+      filtering is on, show **Disable filter** so the operator can recover if the carrier uses an
+      unexpected source address. The notice does not set `warn` because the trunk still works.
+      Reserve `warn` for contracts 8 and 9. Provide copy in all 3 languages.
+    - The button sends a trunk `PATCH` updating only `inbound_filter`, for registration trunks
+      belonging to the caller's organization. Use the same authorization as other trunk writes.
+      Changing `host` or authentication mode does not write `inbound_filter`. Switching to IP
+      activates filtering through the effective rule above.
+    - The fragment explains that existing trunks keep working. IP-authenticated trunks begin
+      filtering without losing service, while registration trunks stay unfiltered until someone
+      enables the filter in the panel.
+    - Test that the migration disables filtering for old registration trunks and keeps it enabled for
+      IP trunks. New registration trunks start enabled. With filtering disabled and a populated set,
+      the endpoint omits `deny`. An organization cannot toggle another organization's trunk or toggle
+      an IP trunk. A registration trunk with filtering disabled that switches to IP emits
+      `deny`/`permit` (renderer and `test:db`; disable filtering **before** switching modes). The
+      browser test measures `200` with the registration trunk filter disabled and `401`
+      (`Not match Endpoint ACL`) once enabled.
+    - **Measure before any release containing this PR**, as required in review for every option.
+      Install the latest release, configure a registration trunk (the registrar may be the probe or
+      an unresponsive target), and upgrade to the PR version. Check the generated file for that trunk
+      (under option 1, no `deny`) and the panel display.
 
-- Quem atualiza perde a linha **sem ver na tela por quê**. A tela tem de mostrar o conjunto liberado
-  antes de o filtro entrar (por isso a fatia 1 vem antes da 2).
-- Falha de DNS esvazia o conjunto e corta a linha.
-- A recusa do ACL atinge a resposta de `REGISTER` ou de `OPTIONS` que a própria central mandou, e a
-  linha por registro cai.
-- Reinstalar muda quem é aceito.
-- Um extra removido continua liberado porque o DNS está fora.
-- A atualização corta a linha antes de o processo de voz calcular o conjunto dela.
+<a name="4-critério-de-aceite"></a>
 
-## 5. As fatias
+## 4. Acceptance criteria
 
-Cada uma cabe numa revisão de uma sentada. Uma de cada vez.
+Verify the following.
 
-1. **O conjunto liberado, sem filtrar ainda** (`new_capability`). Migration das duas colunas;
-   cálculo do conjunto no processo de voz (resolução injetada, relógio de 5 min, regra do último
-   conjunto); `match_extra` aceito na linha por registro (`trunkProblem`,
-   `requireIpModeForAddresses`, e o campo na tela); a tela mostra "Aceita ligações de: …" e o texto
-   de aviso. Nenhuma mudança no que o Asterisk aceita. Testes: render e cálculo com os formatos de
-   linha que a última versão publicada aceita (por IP, por registro com IP, por registro com nome,
-   com `match_extra`); DNS que falha mantém o conjunto; `pnpm verify` e `pnpm test:db`.
-2. **O filtro** (`operator_action`, crédito a @webtecnica no fragmento e no `CREDITS.md`). O
-   `deny` e o `permit` em cada endpoint, com os contratos 6 a 9 (migration de
-   `inbound_from_name`, teste de isolamento entre organizações, conjunto vazio sem filtro, teto). Uma sonda SIP (**novo**, `scripts/sonda-sip/`, um `OPTIONS`
-   por UDP, que diz se veio resposta e qual código) e um teste de tela em `apps/panel/test/e2e/`,
-   que já roda no job `install` contra o Asterisk de verdade da imagem fixada, **sem mudar o
-   workflow**: sem linha, a sonda recebe a recusa; com uma linha por IP no endereço de onde a sonda
-   sai, ela passa; com a linha em outro endereço, recusa. O PR diz o que mediu, com o código de
-   resposta visto:
-   - **M1.** O que a central devolve a quem é recusado: à origem que não casa com linha (sem
-     endpoint) e à origem que casa com uma linha mas não está no `permit` dela (espero `401` ou
-     `403`, não medido). E se o `andrius/asterisk` fixado aplica `deny` e `permit` de endpoint.
-   - **M2.** Uma linha com `qualify` para um endereço liberado continua `online` (a resposta ao
-     `OPTIONS` que a central mandou não é barrada).
-   - **M3.** O endereço de origem visto pelo Asterisk, entrando pela porta publicada, é o do
-     remetente (o `identify` por IP já depende disso; medir no runner, dizer o que não é a internet).
-3. **Sem linha, sem SIP.** O `transport-udp` sai do `pjsip.conf.base` e passa a ser escrito no
-   arquivo gerado, só quando há pelo menos uma linha emitida. **Só começa depois de medir**, no
-   Asterisk da imagem fixada, com `module reload res_pjsip.so` pela ARI e sem reiniciar:
-   - **M4.** O transporte novo passa a escutar no recarregamento.
-   - **M5.** O transporte removido para de escutar no recarregamento (o kit já registra que, com
-     `allow_reload=no`, o recarregamento não aplica `bind`: ver `install/_common.sh`).
-   - **M6.** Na atualização, o `pjsip.conf.base` novo com o arquivo gerado antigo (sem transporte)
-     não derruba a linha de quem tem operadora antes de o processo de voz regravar. Se derrubar,
-     a fatia muda de forma ou não entra.
-   Se M4, M5 ou M6 falharem, a fatia **para** e volta ao Arquiteto. O aceite "sem linha, nenhuma
-   resposta" fica então em "sem linha, recusa a todos" (a recusa por falta de endpoint, M1), e o Arquiteto leva a
-   diferença ao Líder.
-4. **A prova da atualização com linha** (pedido ao dono, porque é workflow). Um passo no CI que
-   instala a última versão publicada, cadastra uma linha por IP, atualiza para o PR e roda a sonda.
-   Os testes da fatia 1 e o e2e da fatia 2 cobrem o formato das linhas antigas e a versão do PR, não
-   o caminho real da atualização.
+- Configure a trunk and see the addresses it accepts calls from in the panel without opening a file.
+- An address that belongs to no trunk is rejected. Measure on real Asterisk as described in section
+  5.
+- An address allowed for one organization's trunk cannot reach another organization's trunk.
+- An address allowed for the trunk passes its ACL.
+- With no configured trunk, the PBX sends no SIP response (part 3; see the limitation in section 6).
+- Add an extra address to a registration trunk and verify that the PBX accepts the call from it.
+- Upgrade from the latest release with an existing IP-authenticated trunk and verify that it still
+  receives calls.
 
-## 6. O que fica de fora, e os limites conhecidos
+The following conditions fail acceptance.
 
-- **Fechar a publicação** (opção B da #274). A porta continua visível para varredura.
-- **A faixa de RTP.** O Asterisk só trata RTP de sessão aberta; não muda aqui.
-- **Alarme reativo.** A central recusa e ninguém fica sabendo: a ARI não expõe a recusa do ACL. A
-  tela previne (mostra o conjunto e o aviso), mas não acusa "a operadora tentou de outro
-  endereço". Fica para uma fatia futura, se houver um sinal medido (log de segurança do Asterisk
-  lido por alguém).
-- **Operadora que entrega de endereços que mudam sem estar no DNS.** Só os `match_extra` resolvem.
-- **DNS em rodízio.** Um nome que devolve um subconjunto diferente a cada consulta muda o conjunto
-  e recarrega o `res_pjsip` a cada 5 minutos. Recarregar não derruba ligação; o custo é ruído. A
-  fatia 2 mede com um nome real; se recarregar demais, a saída é uma fatia própria, não um ajuste
-  escondido no filtro.
-- **Sem linha, a recusa por falta de endpoint até a fatia 3 entrar.** Ainda é resposta SIP, só
-  que sem nada útil a quem procura central.
-- **Varredura com linha cadastrada ainda recebe resposta.** Sem lista global, a origem que não
-  casa com linha é recusada pela falta de endpoint, e não antes da identificação. Ela recebe a
-  recusa (M1), não silêncio. Foi o preço de o `permit` ser por linha (isolamento entre
-  organizações).
+- An upgrade breaks a trunk and the panel gives no reason. The panel must show allowed addresses
+  before filtering begins, so part 1 precedes part 2.
+- A DNS failure empties the set and disrupts a trunk.
+- The ACL blocks the response to a `REGISTER` or `OPTIONS` sent by the PBX, taking the registration
+  trunk offline.
+- Reinstalling changes which sources the PBX accepts.
+- A removed extra address stays allowed when DNS is unavailable.
+- The upgrade disrupts the trunk before the voice process calculates its address set.
 
-## 7. O que não foi medido neste desenho
+<a name="5-as-fatias"></a>
 
-- Nada rodou. Não subi Asterisk: a VPS onde o desenho foi escrito não tem acesso ao Docker.
-- O código de resposta do ACL (M1), o comportamento do recarregamento do transporte (M4, M5) e a
-  ordem da atualização (M6) vêm da leitura do código e da memória do Asterisk 20, não de medida.
-- Não conferi no Asterisk fixado que `deny` e `permit` de endpoint são aplicados (é M1), nem em
-  que ponto (antes ou depois do desafio de autenticação).
-- Não conferi se `match_extra` é gravado na forma canônica (importa para a migration do
-  contrato 7).
-- Não li o `install/update.sh` inteiro para saber em que ordem ele recria o processo de voz e
-  recarrega o Asterisk (importa para M6).
-- Não sei quantas instalações têm linha por registro cuja operadora entrega de outro endereço.
+## 5. Implementation parts
+
+Complete one part at a time, keeping each small enough to review in one sitting.
+
+1. **Show allowed addresses before enabling filtering** (`new_capability`). Migrate the two columns
+   and calculate the set in the voice process with injected resolution, a 5-minute clock, and the
+   last-known-set rule. Accept `match_extra` on registration trunks in `trunkProblem`,
+   `requireIpModeForAddresses`, and the panel field. Show accepted sources and the warning without
+   changing which addresses Asterisk accepts. Test rendering and calculation for formats supported
+   in the latest release: IP trunks, registration trunks with either an IP or a hostname, and use of
+   `match_extra`. Test that DNS failure retains the set. Run `pnpm verify` and `pnpm test:db`.
+2. **Enable filtering** (`operator_action`; credit @webtecnica in the fragment and `CREDITS.md`).
+   Add `deny` and `permit` per endpoint as in contracts 6 through 9, including the
+   `inbound_from_name` migration, organization isolation, the empty-set exception, and the cap. Add
+   a SIP probe (**new**, `scripts/sonda-sip/`) that sends an `OPTIONS` over UDP and reports whether
+   it received a response and its status. Add a browser test in `apps/panel/test/e2e/`, which
+   already runs in the `install` job against the pinned Asterisk image, with no workflow change. The
+   probe is rejected with no trunk, passes when its source address matches an IP trunk, and is
+   rejected when the trunk uses a different address. Report measured results and actual response
+   codes in the PR.
+   - **M1.** Measure the PBX response to two rejected sources: one matching no endpoint and one
+     matching a trunk whose `permit` set does not include that source. Expected `401` or `403` at
+     design time, with no measurement. Confirm that the pinned `andrius/asterisk` image applies
+     endpoint `deny` and `permit` rules.
+   - **M2.** A trunk with `qualify` for an allowed address stays `online`. The ACL permits the
+     response to the PBX's `OPTIONS`.
+   - **M3.** Asterisk sees the sender's source IP when a request enters through the published port.
+     IP-based `identify` already depends on this. Measure it on the runner and distinguish that from
+     an internet test.
+3. **No SIP listener without a trunk.** Move `transport-udp` out of `pjsip.conf.base` and generate
+   it only when the file contains at least one trunk. Begin after measuring the following on the
+   pinned Asterisk image with `module reload res_pjsip.so` through ARI, without restarting.
+   - **M4.** On reload, the newly added transport starts listening.
+   - **M5.** On reload, a removed transport stops listening. The kit records that a reload with
+     `allow_reload=no` does not apply `bind` changes (see `install/_common.sh`).
+   - **M6.** On upgrade, the new `pjsip.conf.base` with the old generated file (without a transport)
+     keeps existing carriers working until the voice process rewrites the file. If it disrupts them,
+     revise or drop this part.
+   If M4, M5, or M6 fail, return this part to the architect. Revise acceptance from no SIP response
+   without a trunk to rejection of all sources without a trunk (no matching endpoint, M1). The
+   architect brings the changed acceptance criterion to the lead.
+4. **Verify a real upgrade with a configured trunk.** The owner handles this because it changes CI.
+   Add a step that installs the latest release, configures an IP-authenticated trunk, upgrades to
+   the PR build, and runs the probe. Part 1 tests cover older trunk formats. Part 2 browser tests
+   cover the PR build. Neither exercises the upgrade path.
+
+<a name="6-o-que-fica-de-fora-e-os-limites-conhecidos"></a>
+
+## 6. Out of scope and known limits
+
+- **Stop publishing SIP** (option B in #274). The port remains discoverable.
+- **RTP range.** Asterisk handles RTP only for an open session. This behavior stays as it is.
+- **Alert on rejection.** ARI does not expose an ACL rejection, so nobody is notified. The panel
+  shows allowed addresses and a warning to help prevent issues. A notification that the carrier
+  tried another address requires a verified signal, such as a consumer for the Asterisk security
+  log, and belongs to later work.
+- **Carrier source addresses that change outside DNS.** The operator must add them in `match_extra`.
+- **Round-robin DNS.** A hostname returning a different subset on each query may change the set and
+  reload `res_pjsip` every 5 minutes. Reloading leaves calls connected but adds noise. Part 2 tests
+  it with a real hostname. If reloads are too frequent, handle that separately.
+- **Without a trunk, unmatched requests get a rejection until part 3.** The PBX still emits a SIP
+  response, with no details useful to someone looking for a PBX.
+- **With a configured trunk, SIP probes can still receive a response.** With per-trunk ACLs, the PBX
+  rejects a source that matches no trunk because no endpoint matches, after identification (M1).
+  That behavior is a consequence of keeping each `permit` set organization-scoped.
+
+<a name="7-o-que-não-foi-medido-neste-desenho"></a>
+
+## 7. Unmeasured at design time
+
+- The design was written without running Asterisk. Docker was unavailable on the VPS.
+- The expected ACL status code (M1), transport reload behavior (M4 and M5), and upgrade order (M6)
+  come from code review and recollection of Asterisk 20 behavior. They were unmeasured.
+- Whether the pinned Asterisk build applies endpoint `deny` and `permit` (M1), and whether it
+  applies them before or after the authentication challenge.
+- Whether `match_extra` is stored in canonical form, which affects the contract 7 migration.
+- The full `install/update.sh` sequence, including the order in which it recreates the voice process
+  and reloads Asterisk (M6).
+- The number of installations with registration trunks whose carriers deliver from a different
+  address.

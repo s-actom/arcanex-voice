@@ -1,6 +1,6 @@
-// Os opcionais (desfecho, análise e transcrição) saíram de /settings/ai para /settings/after-call
-// (parte 5 da central de configuração). O texto que manda ligar a transcrição precisa levar ao
-// cartão que tem o interruptor, em cada idioma e na mensagem da API, e não à tela das chaves.
+// Optional outcome, analysis, and transcription moved from /settings/ai to /settings/after-call (settings
+// hub part 5). The instructions for enabling transcription link to the card with its switch in each language
+// and in the API message, avoiding the key settings page.
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -17,7 +17,7 @@ const locales = [
   ["es", esCommon, esSettings],
 ] as const;
 
-describe("o texto que manda ligar a transcrição aponta para o cartão dos opcionais", () => {
+describe("The transcription setup message points to the optional services card", () => {
   for (const [locale, common, settings] of locales) {
     it(locale, () => {
       const text = common.errors.transcription_disabled;
@@ -26,7 +26,7 @@ describe("o texto que manda ligar a transcrição aponta para o cartão dos opci
     });
   }
 
-  it("a mensagem da API, em inglês", () => {
+  it("The API message in English", () => {
     const route = readFileSync(fileURLToPath(new URL("../../../api/v1/calls/[id]/transcription/route.ts", import.meta.url)), "utf8");
     const line = route.split("\n").find((l) => l.includes('"transcription_disabled"'));
     expect(line).toBeDefined();

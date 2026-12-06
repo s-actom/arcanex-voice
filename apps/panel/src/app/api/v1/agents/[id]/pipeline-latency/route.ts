@@ -1,19 +1,19 @@
 import { handle, notFound } from "../../../../../../server/context";
 import type { PipelineLatency, PipelineLatencyGroup } from "../../../../../../ui/types";
 
-/** Quantas ligações entram na medida: as últimas do agente que tiveram turno respondido pelo pipeline. */
+/** Number of calls to measure: the agent's most recent calls with at least one turn answered by the pipeline. */
 const LATENCY_RECENT_CALLS = 20;
 
-/** A meta da mediana por turno sem ferramenta (seção 3.5 do desenho do pipeline: "Meta p50: 1 200 ms"). */
+/** Target median per turn without a tool call (section 3.5 of the pipeline design: "Meta p50: 1 200 ms"). */
 const LATENCY_P50_GOAL_MS = 1200;
 
 /**
- * Quanto o pipeline leva para responder neste agente (fatia 5c): a mediana do `pipeline_turn_latency` das
- * últimas ligações, ao lado da escolha no bloco Pipeline. O turno com ferramenta (`tool: true`) fica à
- * parte, com a mediana dele: misturado, ele puxaria o número para cima sem dizer. O turno é do agente que
- * respondeu: depois de uma passagem, o evento leva o `agentId` do trecho; antes, é o agente da ligação.
- * Sem turno medido, os dois grupos vêm nulos, e a tela diz que não há medida ainda. A leitura não chama
- * fornecedor nenhum: são os números que a sessão gravou.
+ * The Pipeline section shows this agent's median `pipeline_turn_latency` across recent calls beside its
+ * pipeline selection (slice 5c). Turns with tool calls (`tool: true`) get a separate median because
+ * combining them would hide the reason for the longer times. Attribute a turn to the agent that answered it.
+ * After a handoff, the event stores the segment's `agentId`. Before a handoff, use the call's agent. Both
+ * groups are null when no turns were measured, and the panel shows that no measurements exist yet. The
+ * numbers come from the session without calling any provider.
  */
 export const GET = handle({}, async ({ q, params }): Promise<PipelineLatency> => {
   const agent = await q.one<{ id: string }>("select id from agents where id = $1", [params.id]);

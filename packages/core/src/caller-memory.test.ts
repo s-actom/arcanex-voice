@@ -5,40 +5,41 @@ import { rememberedBlock, type RememberedItem } from "./remembered-text";
 const CALLER = "+5531922221111";
 
 describe("maskPhoneNumbers", () => {
-  it("o número da própria ligação vira `this number`", () => {
+  it("replaces the number from the current call with `this number`", () => {
     expect(maskPhoneNumbers(`Retornar para ${CALLER}: não conseguiu marcar`, CALLER)).toBe("Retornar para this number: não conseguiu marcar");
   });
 
-  it("outro número E.164 vira `[number]`, e um número que só começa como o da ligação não é o da ligação", () => {
+  it("replaces other E.164 numbers with `[number]`, including numbers that start with the caller's number", () => {
     expect(maskPhoneNumbers("Ligar para +5531900000000 ou +442071838750", CALLER)).toBe("Ligar para [number] ou [number]");
     expect(maskPhoneNumbers(`Retornar para ${CALLER}9`, CALLER)).toBe("Retornar para [number]");
   });
 
-  it("o texto sem número sai igual", () => {
+  it("leaves text without a number unchanged", () => {
     const text = "Confirmar o retorno de terça, às 14h, sala 12.";
     expect(maskPhoneNumbers(text, CALLER)).toBe(text);
   });
 });
 
-describe("fitCallerMemory com o motivo e o resumo da passagem na frente", () => {
+describe("fitCallerMemory with the handoff reason and summary first", () => {
   const notes = Array.from({ length: 10 }, (_, i) => ({ id: `n${i}`, text: `${i}`.padEnd(100, "x") }));
   const followUps = [{ id: "p0", title: "Retornar para this number: confirmar o horário" }];
   const lead: RememberedItem[] = [
     { label: "motivo", text: "m".repeat(300) },
-    // O resumo vai até 1 000, mas com 300 de motivo e 1 000 de resumo o bloco sozinho já passa de
-    // 1 500 (1 606, com a frase fixa e os marcadores), e nenhuma nota cabe: o caso de baixo.
+    // A summary can reach 1,000 characters, but a 300-character reason and 1,000-character summary take
+    // 1,606 with fixed wording and markers. That exceeds the 1,500 limit before notes are added, as in the
+    // next case.
     { label: "resumo", text: "r".repeat(600) },
   ];
 
-  it("o teto mede o bloco inteiro, corta a nota mais velha primeiro e nunca corta o lead", () => {
-    // Sozinha, a memória cabe inteira; com o lead, não.
+  it("measures the entire block against the cap, drops the oldest note first, and keeps the lead intact", () => {
+    // The memory fits by itself but exceeds the limit once the lead is added.
     expect(fitCallerMemory(notes, followUps)?.noteIds).toHaveLength(10);
     const fitted = fitCallerMemory(notes, followUps, lead);
     if (!fitted) throw new Error("some memory should fit");
     const block = rememberedBlock([...lead, ...fitted.items]);
     expect(block.length).toBeLessThanOrEqual(CALLER_MEMORY_MAX_CHARS);
     expect(fitted.chars).toBe(block.length);
-    // `items` sem o lead; as notas que ficaram são as mais novas, e mais uma passaria do teto.
+    // `items` excludes the lead. Only the newest notes remain, and another note would exceed the cap.
     expect(fitted.items.map((item) => item.label)).not.toContain("motivo");
     const kept = fitted.noteIds.length;
     expect(kept).toBeGreaterThan(0);
@@ -51,7 +52,7 @@ describe("fitCallerMemory com o motivo e o resumo da passagem na frente", () => 
     expect(rememberedBlock(oneMore).length).toBeGreaterThan(CALLER_MEMORY_MAX_CHARS);
   });
 
-  it("motivo de 300 e resumo de 1 000: o lead sozinho passa do teto, nenhum item de memória cabe, e não há memória", () => {
+  it("with a reason of 300 and a summary of 1 000, the lead alone exceeds the cap and no memory fits", () => {
     const longest: RememberedItem[] = [
       { label: "motivo", text: "m".repeat(300) },
       { label: "resumo", text: "r".repeat(1000) },
@@ -60,7 +61,7 @@ describe("fitCallerMemory com o motivo e o resumo da passagem na frente", () => 
     expect(fitCallerMemory(notes, followUps, longest)).toBeNull();
   });
 
-  it("sem lead, o resultado é o de antes", () => {
+  it("returns the same result as before when there is no lead", () => {
     const fitted = fitCallerMemory(notes, followUps);
     expect(fitted?.chars).toBe(rememberedBlock(fitted?.items ?? []).length);
   });

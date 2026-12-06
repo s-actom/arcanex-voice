@@ -5,7 +5,7 @@ import { createAgendaRemarcar } from "./agenda_remarcar";
 const NOVO_HORARIO = "2026-11-18T14:00:00-03:00";
 
 describe("agenda_remarcar", () => {
-  it("troca o horário do compromisso que existe, depois da confirmação", async () => {
+  it("changes the time of an existing appointment after confirmation", async () => {
     const crm = crmSimulado();
     const marcado = await crm.book({ serviceType: "Consulta", startsAt: "2026-11-18T09:00:00-03:00", callerE164: QUEM_LIGOU, callId: "call-1" });
 
@@ -16,7 +16,7 @@ describe("agenda_remarcar", () => {
     expect(crm.compromissos.get(marcado.id)?.startsAt).toBe(NOVO_HORARIO);
   });
 
-  it("sem a confirmação em voz alta, não altera nada", async () => {
+  it("without spoken confirmation, changes nothing", async () => {
     const crm = crmSimulado();
     const marcado = await crm.book({ serviceType: "Consulta", startsAt: "2026-11-18T09:00:00-03:00", callerE164: QUEM_LIGOU, callId: "call-1" });
 
@@ -24,13 +24,13 @@ describe("agenda_remarcar", () => {
 
     expect(result.ok).toBe(false);
     expect(result.message).toContain("the caller has not confirmed");
-    // Recusa antes de chamar a agenda: a vaga do teto por ligação volta.
+    // Refusing before contacting the calendar restores the per-call slot.
     expect(result.noEffect).toBe(true);
     expect(crm.pedidos.remarcacoes).toEqual([]);
     expect(crm.compromissos.get(marcado.id)?.startsAt).toBe("2026-11-18T09:00:00-03:00");
   });
 
-  it("compromisso que o CRM não conhece vira recusa falada, sem exceção", async () => {
+  it("an appointment unknown to the CRM gets a spoken refusal without throwing", async () => {
     const crm = crmSimulado();
 
     const result = await createAgendaRemarcar({ agenda: crm }).run({ appointment_id: "nao-existe", starts_at: NOVO_HORARIO, confirmed: true }, contextoDaAgenda());
@@ -40,7 +40,7 @@ describe("agenda_remarcar", () => {
     expect(result.message).toContain("create_task");
   });
 
-  it("agente em espanhol: a espera sai em espanhol", async () => {
+  it("a Spanish agent gives the wait message in Spanish", async () => {
     const crm = crmSimulado();
     const marcado = await crm.book({ serviceType: "Consulta", startsAt: "2026-11-18T09:00:00-03:00", callerE164: QUEM_LIGOU, callId: "call-0" });
     const ctx = contextoDaAgenda("es");

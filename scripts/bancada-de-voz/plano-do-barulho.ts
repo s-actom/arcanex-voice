@@ -1,9 +1,9 @@
 /**
- * O áudio da medida contra o provedor (`barulho-no-provedor.ts`), do "Áudio de teste" do desenho da
- * DESA-24: voz sintética do Piper (`voz.ts`), obra e música geradas e conversa de fundo (`ruido.ts`,
- * `voz.ts`), misturadas pelo RMS do trecho da fala (`audio.ts`) e passadas pela linha de 8 kHz da
- * ponte (`linhas.ts`; o μ-law do OpenAI fica com o motor). Semente fixa: o mesmo comando gera o
- * mesmo áudio. Precisa de `BANCADA_PIPER` e `BANCADA_VOZES` (README).
+ * Audio for the provider benchmark (`barulho-no-provedor.ts`), from the DESA-24 audio test design.
+ * Mix Piper speech (`voz.ts`) with constructed noise, music, and conversation (`ruido.ts`,
+ * `voz.ts`) at the RMS ratio during speech (`audio.ts`). Use the bridge’s 8 kHz line (`linhas.ts`).
+ * The OpenAI engine handles its own μ-law conversion. A fixed seed makes repeated runs
+ * deterministic. Requires `BANCADA_PIPER` and `BANCADA_VOZES` (see the README).
  */
 import { misturar, paraPcm16, regiaoDaFala } from "./audio";
 import { ANTES_S, CAUDA_S, FRASE_LONGA_S, JANELA_S, type AudioDaFrase, type AudioPorBaixo, type OpcoesDoPlano, type Plano } from "./barulho-no-provedor";
@@ -12,11 +12,14 @@ import { TAXA_DA_PONTE, passarPelaLinha } from "./linhas";
 import { TIPOS_DE_RUIDO, musica, obra, sorteio, type TipoDeRuido } from "./ruido";
 import { TAXA_LARGA, VOZ_PADRAO, conversaDeFundo, pastaTemporaria, sintetizar, vozPorId } from "./voz";
 
-/** A frase longa vai sobre cada ruído neste nível (o do meio). */
+/** Mix the long phrase with each noise type at this middle level. */
 const NIVEL_DA_FRASE_LONGA_DB = 5;
-/** Pausa entre as frases do conjunto que, juntas, fazem a frase longa: é a pausa que engana o provedor. */
+/**
+ * Use this pause between source phrases joined to form the long phrase. It can cause the provider
+ * to detect a premature speech end.
+ */
 const PAUSA_DA_FRASE_LONGA_S = 0.4;
-/** Os "uhum" da janela, em segundos desde o começo dela. */
+/** Positions of “uhum” acknowledgments in seconds from the start of the window. */
 const UHUNS_S = [1, 4.5, 8];
 
 const para8k = (x16k: Float64Array): Buffer => passarPelaLinha(paraPcm16(x16k), "estreita", { taxaHz: TAXA_DA_PONTE, mulaw: false });
@@ -60,14 +63,15 @@ export async function montarPlano(opcoes: OpcoesDoPlano): Promise<Plano> {
 
   const porBaixo: AudioPorBaixo[] = [];
   if (opcoes.partes.includes("interrupcao") && referencia) {
-    // O ruído vai no nível em que estaria debaixo da voz de quem ligou (a mesma régua das frases).
+    // Mix noise at the same level it would have under caller speech, using the same phrase
+    // measurement.
     const ref = referencia;
     const falaRef = regiaoDaFala(ref, TAXA_LARGA);
     const amostrasDaJanela = JANELA_S * TAXA_LARGA;
     if (ref.length < amostrasDaJanela) throw new Error("the reference utterance is shorter than the interruption window");
     for (const tipo of TIPOS_DE_RUIDO)
       for (const snrDb of opcoes.niveis) {
-        // A referência tem a cauda de ruído (`CAUDA_S`), então cobre a janela inteira.
+        // The reference includes the `CAUDA_S` noise tail and therefore covers the full window.
         const { ruidoNoNivel } = misturar(ref, await ruidoDe(tipo, ref.length, 50), snrDb, falaRef);
         porBaixo.push({ caso: tipo, snrDb, pcm8k: para8k(ruidoNoNivel.subarray(0, amostrasDaJanela)) });
       }

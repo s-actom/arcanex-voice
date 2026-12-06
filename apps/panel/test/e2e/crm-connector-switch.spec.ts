@@ -3,9 +3,9 @@ import settings from "../../src/i18n/en/settings";
 import { signIn } from "./session";
 
 /**
- * O bloco do CRM (#330, fatia 2b) recomeça quando o CRM gravado muda. Sem isso, a conferência e o
- * canal escolhido no CRM antigo ficavam na tela, e "Salvar canal" gravava no CRM novo um
- * `channelSessionId` do antigo. O conector e a conferência são simulados: o teste não fala com CRM.
+ * The CRM section (#330, slice 2b) starts over when the saved CRM changes. Otherwise the old CRM check and
+ * channel selection remained, and "Salvar canal" saved an old `channelSessionId` on the new CRM. The test
+ * mocks the connector and validation without contacting CRM.
  */
 type Connector = { type: "deskcomm"; url: string; crmUrl: string; channelSessionId?: string; channelLabel?: string };
 
@@ -19,7 +19,7 @@ const CHANNELS: Record<string, { id: string; provider: string; name: string; pho
   [CRM_B]: [{ id: "canal-b1", provider: "whatsapp", name: "Atendimento B", phone: null }],
 };
 
-/** O conector gravado fica no teste: o `GET` devolve o último `PUT`, e cada `PUT` fica guardado. */
+/** Keep the saved connector in the test. `GET` returns the latest `PUT` and each `PUT` is captured. */
 async function fakeConnector(page: Page, initial: Connector): Promise<Connector[]> {
   let saved: Connector = initial;
   const puts: Connector[] = [];
@@ -39,14 +39,15 @@ test("clears verification and channel selection when the CRM changes", async ({ 
   await signIn(page);
   const puts = await fakeConnector(page, { type: "deskcomm", url: CRM_A, crmUrl: CRM_A, channelSessionId: "canal-a2", channelLabel: "Vendas A" });
   await page.goto("/settings/whatsapp#avancado");
-  // O `Field` envolve o controle no rótulo: o nome inclui a dica e as opções, então sem `exact`.
+  // `Field` wraps the control in its label, so the accessible name includes the hint and options. Avoid
+  // `exact`.
   const channel = page.getByLabel(settings.crmChannel);
 
-  // No CRM A: confere e vê a lista dele, com o canal gravado escolhido.
+  // With CRM A, check it and show its list with the saved channel selected.
   await page.getByRole("button", { name: settings.crmCheck, exact: true }).click();
   await expect(channel).toHaveValue("canal-a2");
 
-  // Grava o conector com o CRM B: a tela já não manda o canal do A, e o bloco recomeça.
+  // Save using CRM B. The panel omits A's channel and resets the section.
   await page.getByLabel(settings.crmUrl).fill(CRM_B);
   await page.getByLabel(settings.token).and(page.locator('input[type="password"]')).fill("token-do-crm-b");
   await page.getByRole("button", { name: settings.saveConnector, exact: true }).click();
@@ -55,7 +56,7 @@ test("clears verification and channel selection when the CRM changes", async ({ 
   await expect(page.getByText(settings.crmChannelRule, { exact: true })).toBeVisible();
   await expect(channel).toHaveCount(0);
 
-  // No CRM B: a lista é a dele, nada vem escolhido, e salvar não grava canal nenhum.
+  // With CRM B, show only its list. Nothing is selected and saving writes no channel.
   await page.getByRole("button", { name: settings.crmCheck, exact: true }).click();
   await expect(channel).toHaveValue("");
   await expect(channel.locator("option")).toHaveText([settings.crmChannelAny, "Atendimento B"]);

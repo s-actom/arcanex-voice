@@ -4,34 +4,29 @@ import { realSchedule, type Schedule } from "./transport";
 import { messageOf, silentLogger, type Logger } from "./log";
 
 /**
- * Cliente do WaCalls, o serviço da própria instalação que conecta o número como aparelho vinculado
- * e entrega as ligações do WhatsApp (github.com/JotaDev66/WaCalls, MIT). Só o processo de voz fala
- * com ele: o painel pede a este processo, e o token fica num lugar só.
- *
- * O endereço é fixo, como o do WAHA: o serviço só existe na rede interna do Compose, e um endereço
- * vindo de configuração faria o processo mandar o token para onde alguém quisesse. `baseUrl` existe
- * só para o teste apontar para um servidor falso.
- *
- * O token vai SEMPRE no cabeçalho `Authorization`. O WaCalls também o aceita em `?access_token=`,
- * e este cliente nunca usa essa forma: endereço vai para log de proxy e de servidor, cabeçalho não.
- *
- * Contrato lido no código do ramo `develop` (commit `d16a076`, o da imagem fixada), em 12/11/2026,
- * e nas lições do DeskcommCRM, que roda a mesma imagem: `docs/specs/2026-11-12-ligacao-pelo-whatsapp.md`,
- * seções 2 e 8. Nada daqui foi medido contra o WaCalls rodando.
+ * Client for the local WaCalls service, which links a device and delivers WhatsApp calls
+ * (github.com/JotaDev66/WaCalls, MIT). Only the voice process connects. The dashboard delegates to
+ * it so the token stays in one process. Like WAHA, WaCalls uses a fixed Compose-internal address. A
+ * configurable address could send the token elsewhere. `baseUrl` is a stub override for tests.
+ * ALWAYS send the token in `Authorization`. WaCalls also accepts `?access_token=`, which this
+ * client avoids because URLs are logged by proxies and servers. Contract read from `develop` at
+ * pinned image commit `d16a076` on 12/11/2026, supplemented by DeskcommCRM on the same image. See
+ * `docs/specs/2026-11-12-ligacao-pelo-whatsapp.md`, sections 2 and 8. This initial review did not
+ * use a running WaCalls instance.
  */
 export const WACALLS_URL = "http://wacalls:8080";
 const TIMEOUT_MS = 10_000;
 
 export type WacallsErrorCode =
-  /** Este processo não recebeu o token (instalação atualizada por um atualizador antigo, ou desenvolvimento). */
+  /** This process did not receive a token, such as in development or after an old installer upgrade. */
   | "not_configured"
   /** O WaCalls recusou o token. */
   | "unauthorized"
   | "unreachable"
   | "timeout"
-  /** Respondeu com um código HTTP de erro sem tradução acima. */
+  /** HTTP error status without a dedicated translation above. */
   | "rejected"
-  /** A resposta não tem a forma lida no código do WaCalls. */
+  /** Response does not match the WaCalls contract. */
   | "invalid_response";
 
 export class WacallsError extends Error {
@@ -46,9 +41,9 @@ export class WacallsError extends Error {
 }
 
 export interface WacallsOptions {
-  /** `WACALLS_API_TOKEN`, gerado pelo instalador. Vazio = a ligação pelo WhatsApp não existe aqui. */
+  /** `WACALLS_API_TOKEN` comes from the installer. An empty value disables WhatsApp calling here. */
   token: string;
-  /** Só para teste. Em produção vale `WACALLS_URL`. */
+  /** Test-only override. Production uses `WACALLS_URL`. */
   baseUrl?: string;
   fetch?: typeof fetch;
   timeoutMs?: number;
@@ -57,13 +52,16 @@ export interface WacallsOptions {
 export const wacallsFromEnv = (): WacallsOptions => ({ token: process.env.WACALLS_API_TOKEN ?? "" });
 
 /**
- * O nome da sessão no WaCalls: o id INTEIRO da organização. O primeiro QR Code sai no SSE antes de a
- * criação devolver o id, e é pelo nome que a sessão é reconhecida; com só um pedaço do id, duas
- * organizações com o mesmo prefixo veriam o código uma da outra (medido no DeskcommCRM).
+ * WaCalls session name contains the FULL organization ID. The first QR Code can arrive over SSE
+ * before creation returns an ID, so identify it by name. DeskcommCRM observed two organizations
+ * with a shared ID prefix seeing the same code when the short ID was used.
  */
 export const wacallsSessionName = (organizationId: string): string => `deskvoice_${organizationId}`;
 
-/** O inverso de `wacallsSessionName`: a organização dona da sessão, ou `null` se o nome não é nosso. */
+/**
+ * Inverse of `wacallsSessionName`. Returns the owner organization or `null` if the name does not
+ * match ours.
+ */
 export function organizationOfSession(name: string | null | undefined): string | null {
   return /^deskvoice_([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i.exec(name ?? "")?.[1]?.toLowerCase() ?? null;
 }
@@ -80,21 +78,24 @@ const sessionListSchema = z.object({ sessions: z.array(sessionSchema) });
 const createdSchema = z.object({ id: z.string().min(1) });
 const anything = z.unknown();
 
-/** O telefone do JID, com o nono dígito de volta; `@lid` (número oculto) não é telefone. */
+/**
+ * Extracts a phone number from the JID and restores the ninth digit. A hidden `@lid` is not a phone
+ * number.
+ */
 export const phoneOfJid = phoneOfWhatsAppId;
 
 /**
- * Conectada é a sessão pareada. O DeskcommCRM mediu que `paired` pode demorar a subir com o JID já
- * presente; depois de `logged_out`, o JID que tenha ficado não conta.
+ * A connected session is paired. DeskcommCRM observed `paired` can lag behind JID arrival. After
+ * `logged_out`, a remaining JID no longer counts.
  */
 export const isPaired = (session: WacallsSession): boolean => session.paired === true || (Boolean(session.jid) && session.state !== "logged_out");
 
 interface Call {
   method?: string;
   body?: unknown;
-  /** `X-Client-Id`: o dono da ligação no WaCalls. */
+  /** `X-Client-Id` identifies the owner of the call in WaCalls. */
   clientId?: string;
-  /** Códigos HTTP que, nesta chamada, significam "já está assim". */
+  /** HTTP status codes treated as already in the requested state for this operation. */
   tolerate?: number[];
 }
 
@@ -112,7 +113,7 @@ async function call<T>(options: WacallsOptions, path: string, schema: z.ZodType<
       method,
       headers: { ...headers, Accept: "application/json", ...(body !== undefined && { "Content-Type": "application/json" }) },
       body: body === undefined ? undefined : JSON.stringify(body),
-      // O token não acompanha redirecionamento nenhum.
+      // Do not forward the token on any redirect.
       redirect: "error",
       signal: AbortSignal.timeout(options.timeoutMs ?? TIMEOUT_MS),
     });
@@ -144,10 +145,10 @@ export async function wacallsListSessions(options: WacallsOptions): Promise<Waca
 }
 
 /**
- * Cria a sessão, e o WaCalls já começa o pareamento: o QR Code sai no SSE, às vezes antes desta
- * resposta. Não existe método para `POST /api/sessions/{id}/pair`, e a ausência é deliberada: ele
- * troca o cliente do WhatsApp e deixa o subsistema de chamadas preso ao antigo (medido no
- * DeskcommCRM em 15/09/2026; só reiniciar o contêiner resolvia). Parear de novo é apagar e criar.
+ * Creates a session and starts pairing immediately. QR Code can arrive through SSE before this
+ * response. Omit `POST /api/sessions/{id}/pair`: it replaced the WhatsApp client and stranded the
+ * call subsystem on the old client in DeskcommCRM on 15/09/2026, where only container restart
+ * recovered it. Re-pair by deleting and recreating.
  */
 export async function wacallsCreateSession(options: WacallsOptions, name: string): Promise<string> {
   const created = await call(options, "/api/sessions", createdSchema, { method: "POST", body: { name } });
@@ -160,7 +161,10 @@ export async function wacallsLogoutSession(options: WacallsOptions, id: string):
   await call(options, `${sessionPath(id)}/logout`, anything, { method: "POST" });
 }
 
-/** Apaga a sessão. A que o WaCalls já esqueceu (ele descarta, ao subir, sessão sem pareamento) já está apagada. */
+/**
+ * Deletes the session. Treat a missing session as already gone because startup discards unpaired
+ * sessions.
+ */
 export async function wacallsDeleteSession(options: WacallsOptions, id: string): Promise<void> {
   await call(options, sessionPath(id), anything, { method: "DELETE", tolerate: [404] });
 }
@@ -169,9 +173,8 @@ const callPath = (sessionId: string, callId: string): string => `${sessionPath(s
 const answerSchema = z.object({ sdp_answer: z.string().min(1) });
 
 /**
- * Entrega a oferta SDP do par WebRTC desta ponta e devolve a resposta do WaCalls, já com os
- * candidatos (ele espera a coleta terminar antes de responder: `bridge.go`). Uma oferta nova para a
- * mesma ligação substitui e fecha a perna anterior.
+ * Sends this peer's SDP offer and returns the WaCalls answer with candidates. It waits for
+ * gathering in `bridge.go`. A new offer for the same call replaces and closes the old leg.
  */
 export async function wacallsAttachPeer(options: WacallsOptions, sessionId: string, callId: string, clientId: string, sdpOffer: string): Promise<string> {
   const answered = await call(options, `${callPath(sessionId, callId)}/webrtc`, answerSchema, { method: "POST", body: { sdp_offer: sdpOffer }, clientId });
@@ -180,21 +183,21 @@ export async function wacallsAttachPeer(options: WacallsOptions, sessionId: stri
 }
 
 /**
- * Atende. `clientId` vira o dono da ligação, e um dono só segura uma ligação ativa (409): por isso
- * cada ligação leva um id próprio, ou a segunda simultânea seria recusada.
+ * Answers and assigns ownership to `clientId`. Each owner can hold only one active call (409), so
+ * use one ID per call rather than per process.
  */
 export async function wacallsAcceptCall(options: WacallsOptions, sessionId: string, callId: string, clientId: string): Promise<void> {
   await call(options, `${callPath(sessionId, callId)}/accept`, anything, { method: "POST", body: {}, clientId });
 }
 
-/** Desliga. A sessão que já não existe não tem ligação para desligar. */
+/** Hangs up. A missing session has no call to release. */
 export async function wacallsEndCall(options: WacallsOptions, sessionId: string, callId: string): Promise<void> {
   await call(options, callPath(sessionId, callId), anything, { method: "DELETE", tolerate: [404] });
 }
 
 /**
- * O que interessa do SSE: o estado do pareamento de cada sessão e o ciclo de uma ligação. Formatos
- * lidos em `internal/app/events/broker.go:118-140` e `callregistry.go:62-66, 138-140`.
+ * SSE events of interest cover pairing state and call lifecycle, as specified by
+ * `internal/app/events/broker.go:118-140` and `callregistry.go:62-66, 138-140`.
  */
 const authStateSchema = z.object({
   type: z.literal("auth-state"),
@@ -206,17 +209,17 @@ const authStateSchema = z.object({
 export type WacallsAuthState = z.output<typeof authStateSchema>;
 const eventSchema = z.discriminatedUnion("type", [
   authStateSchema,
-  /** Uma ligação recebida começou a tocar. `peer` é o JID de quem liga (`@s.whatsapp.net` ou `@lid`). */
-  // `peerPhone`: o telefone que a oferta diz para um `@lid` que o WaCalls não resolveu (o `caller_pn`).
-  // Vem só da imagem com o conserto (JotaDev66/WaCalls#69); a oficial não manda o campo.
+  /** An inbound call started ringing. `peer` is the caller's JID (`@s.whatsapp.net` or `@lid`). */
+  // `peerPhone` is the number from the offer (`caller_pn`) for an unresolved `@lid`. Only the image
+  // with the fix (JotaDev66/WaCalls#69) includes it.
   z.object({ type: z.literal("incoming"), sessionId: z.string().min(1), id: z.string().min(1), peer: z.string(), peerPhone: z.string().optional() }),
-  /** `starting`, `ringing`, `connected` (áudio com o WhatsApp de pé), `reconnecting`, `ended`. */
+  /** `starting`, `ringing`, `connected` (WhatsApp media ready), `reconnecting`, and `ended`. */
   z.object({ type: z.literal("call-status"), sessionId: z.string().min(1), id: z.string().min(1), status: z.string() }),
   z.object({ type: z.literal("call-ended"), id: z.string().min(1), reason: z.string().nullish() }),
   /**
-   * O retrato das ligações vivas, a cada conexão do SSE e a cada mudança (`broker.go:207`,
-   * `callregistry.go:200`). `initial` não vem do WaCalls: é `listenWacalls` que marca o primeiro de
-   * cada conexão, o único que mostra o que aconteceu com a escuta caída.
+   * Snapshot of active calls at SSE connect and on changes (`broker.go:207`,
+   * `callregistry.go:200`). WaCalls does not send `initial`. `listenWacalls` sets it for the first
+   * snapshot on each connection, which shows activity missed while disconnected.
    */
   z.object({
     type: z.literal("call-list"),
@@ -237,7 +240,7 @@ const eventSchema = z.discriminatedUnion("type", [
 export type WacallsEvent = z.output<typeof eventSchema>;
 
 export interface WacallsEvents {
-  /** Resolve quando a conexão está aberta (na primeira vez, ou na volta de uma queda). */
+  /** Resolves once connected, both initially and after a drop. */
   ready(): Promise<void>;
   stop(): void;
 }
@@ -246,10 +249,9 @@ const RETRY_FIRST_MS = 1000;
 const RETRY_MAX_MS = 30_000;
 
 /**
- * Mantém o SSE do WaCalls (`GET /api/events`) aberto, com o token no cabeçalho, e volta a abrir
- * depois de uma queda com espera crescente (1 s, 2 s, 4 s... até 30 s). Evento fora da forma, ou
- * de um tipo que não interessa, é ignorado. O registro diz só quando a conexão cai e quando volta,
- * nunca a cada tentativa.
+ * Keeps WaCalls SSE (`GET /api/events`) open using the token header. Reconnects with increasing
+ * delay (1 s, 2 s, 4 s, up to 30 s). Ignore malformed and unrecognized events. Log when the stream
+ * drops or returns, without logging every retry.
  */
 export function listenWacalls(options: WacallsOptions, onEvent: (event: WacallsEvent) => void, deps: { schedule?: Schedule; log?: Logger } = {}): WacallsEvents {
   const schedule = deps.schedule ?? realSchedule;
@@ -260,7 +262,7 @@ export function listenWacalls(options: WacallsOptions, onEvent: (event: WacallsE
   let delay = RETRY_FIRST_MS;
   let open = false;
   let lost = false;
-  // O primeiro `call-list` desta conexão ainda não chegou.
+  // Wait for the first `call-list` of this connection.
   let snapshot = false;
   let waiting: Array<() => void> = [];
 
@@ -274,7 +276,7 @@ export function listenWacalls(options: WacallsOptions, onEvent: (event: WacallsE
   };
 
   const dispatch = (line: string): void => {
-    // Parada é parada: o que ainda estiver chegando por uma conexão que demora a fechar não vale.
+    // After stop, ignore any events from a connection still closing.
     if (stopped || !line.startsWith("data:")) return;
     let raw: unknown;
     try {

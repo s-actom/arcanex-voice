@@ -10,35 +10,35 @@ import { ApiError, type ServerDeps, type Session } from "./context";
 import { readServiceView, type ServiceView } from "./update";
 
 /**
- * WhatsApp por QR Code. O painel é o único que fala com o WAHA em nome da tela: o navegador nunca
- * recebe o endereço nem a chave dele, só o estado e a imagem do QR Code.
+ * WhatsApp using a QR code. The panel alone speaks to WAHA on behalf of the page. The browser gets status
+ * and the QR code image without its address or key.
  *
- * O serviço (o WAHA) só existe no servidor de quem pediu. O painel não toca no Docker: grava que a
- * organização quer o serviço, e o agente do kit (`install/agent.sh`) lê isso como um booleano, sobe
- * ou remove o contêiner e conta o estado na fala seguinte (`server/update.ts`).
+ * The service (WAHA) exists only on the server that requested it. The panel keeps away from Docker and
+ * stores the organization's request. The kit agent (`install/agent.sh`) reads a boolean, starts or removes
+ * the container, and reports status on its next check-in (`server/update.ts`).
  *
- * Nesta fatia o WAHA não avisa nada (sem webhook): o painel compara o que o WAHA diz agora com o
- * último estado gravado, a cada consulta da tela, e é nessa comparação que "conectou" e "caiu"
- * viram aviso. Queda com a tela fechada só aparece na próxima consulta.
+ * In this slice, WAHA sends no webhook. On each poll the panel compares current WAHA status with the saved
+ * state and turns "conectou" and "caiu" into notices. A drop while the panel is closed appears on the next
+ * poll.
  */
 export const CONNECTOR_KEY = "whatsapp.connector";
-// A mensagem de teste sai no idioma da tela de quem clicou.
+// Send the test message in the clicker's panel language.
 const TEST_MESSAGE: Record<Locale, string> = { "pt-BR": ptBR.testMessage, en: en.testMessage, es: es.testMessage };
 
 export type ConnectionStatus = "disconnected" | "starting" | "qr" | "connected" | "failed";
-/** Por que está em `failed`: o estado do WAHA, a sessão sumida, ou o QR Code que ninguém leu. */
+/** Why the state is `failed`: WAHA status, a missing session, or a QR code nobody scanned. */
 export type Failure = "FAILED" | "STOPPED" | "missing" | "qr_expired";
 
 export interface WhatsAppView extends ServiceView {
-  /** `false`: esta instalação não tem a chave do serviço (atualizada por um atualizador antigo, ou ambiente de desenvolvimento). */
+  /** `false` means the installation has no service key, possibly after using an old updater or in development. */
   available: boolean;
   status: ConnectionStatus;
   failure: Failure | null;
   phone: string | null;
   connectedAt: Date | null;
-  /** A imagem do QR Code, pronta para um `<img>`. Só em `qr`. */
+  /** QR code image ready for a `<img>`. Only in `qr`. */
   qr: string | null;
-  /** Conector de outro tipo que está gravado: conectar um número o substitui. */
+  /** Saved connector of another type. Connecting a number replaces it. */
   replaces: { type: string; url: string } | null;
 }
 
@@ -83,7 +83,7 @@ const view = (stored: Stored, available: boolean, qr: string | null = null): Wha
   replaces: stored.replaces,
 });
 
-/** Falha do WAHA na frase que a tela sabe dizer. O detalhe técnico fica na mensagem, para o log. */
+/** Map a WAHA failure to wording the panel knows. Keep technical detail in the message for logging. */
 async function waha<T>(run: () => Promise<T>): Promise<T> {
   try {
     return await run();
@@ -96,7 +96,7 @@ async function waha<T>(run: () => Promise<T>): Promise<T> {
   }
 }
 
-/** Aviso no painel da organização, entregue pela fila. */
+/** Queue a panel notification for the organization. */
 export async function notice(q: OrgQuery, now: Date, body: string): Promise<void> {
   const row = await q.one<{ id: string }>("insert into notifications (organization_id, channel, body, created_at) values ($1, 'panel', $2, $3) returning id", [q.organizationId, body, now]);
   if (row) await enqueueTask(q, { kind: "deliver_notification", payload: { notificationId: row.id }, runAt: now });
@@ -111,12 +111,12 @@ function fromWaha(session: WahaSession | null): Pick<Row, "status" | "failure"> 
 }
 
 /**
- * Grava o que o WAHA disse e avisa quando o estado mudou. A linha é travada: duas consultas ao
- * mesmo tempo não geram dois avisos da mesma mudança.
+ * Save status reported by WAHA and notify on changes. Lock the row so concurrent reads cannot duplicate a
+ * notice.
  */
 async function record(q: OrgQuery, now: Date, session: WahaSession | null): Promise<Row | null> {
   const before = await q.one<Row>(`select ${ROW} from whatsapp_sessions for update`);
-  // Desconectado de propósito enquanto esta consulta estava no WAHA: vale o que a pessoa fez.
+  // If the person disconnected on purpose during the WAHA poll, honor their choice.
   if (!before || before.status === "disconnected") return before;
   const next = fromWaha(session);
   if (next.status === before.status) return before;
@@ -138,26 +138,25 @@ async function record(q: OrgQuery, now: Date, session: WahaSession | null): Prom
 }
 
 /**
- * O estado para a tela. Com uma conexão em curso, pergunta ao WAHA e grava o que mudou: é essa
- * gravação que gera o aviso "o WhatsApp caiu" mesmo com Configurações fechada.
+ * State for the panel. While connecting, ask WAHA and save changes. That write generates the
+ * "o WhatsApp caiu" notice even when Settings is closed.
  *
- * `withQr` é obrigatório: toda chamada decide se a resposta leva o QR Code. `false` é a leitura da
- * saúde, que roda em toda aba aberta a cada minuto e não busca a imagem, e a da sessão de suporte,
- * que vê o estado do canal mas nunca recebe material de pareamento (`!session.support`).
+ * `withQr` is required so each caller decides whether the response includes a QR code. `false` is used for
+ * Health, which reads once a minute per open tab without requesting an image, and support sessions, which
+ * see state but never pairing material (`!session.support`).
  */
 export async function observe(deps: ServerDeps, org: Org, organizationId: string, options: { withQr: boolean }): Promise<WhatsAppView> {
   const { withQr } = options;
   const stored = await org((q) => readStored(q, deps.clock.now()));
   if (!deps.waha.apiKey) return view(stored, false);
-  // Sem o serviço de pé não há WAHA, e sem pedido nenhum não existe sessão nele: não há o que perguntar.
+  // There is no WAHA when the service is down. Without a request, there is no session to query.
   if (stored.service !== "running" || !stored.row) return view(stored, true);
   const name = wahaSessionName(organizationId);
   const session = await waha(() => wahaGetSession(deps.waha, name));
   if (stored.row.status === "disconnected") {
-    // O banco diz "desconectado", mas quem sabe é o WAHA. O pareamento mora num volume que
-    // sobrevive à remoção do serviço: reinstalado, o WAHA pode retomar uma sessão antiga, e um
-    // número ficaria conectado sem a tela dizer. Vale o que a pessoa pediu (desconectar): a sessão
-    // que sobrou é desfeita, e a tela continua dizendo a verdade.
+    // The database says "desconectado" but WAHA has the actual state. Pairing is stored in a volume that
+    // survives removal, so a reinstalled WAHA may resume an old session and leave a number connected without
+    // showing it in the panel. Honor the user's disconnect request by clearing the leftover session.
     if (session && session.status !== "STOPPED") {
       await waha(async () => {
         await wahaLogoutSession(deps.waha, name);
@@ -172,8 +171,8 @@ export async function observe(deps: ServerDeps, org: Org, organizationId: string
     try {
       qr = `data:image/png;base64,${await wahaGetQr(deps.waha, name)}`;
     } catch (error) {
-      // Entre um código e o seguinte, ou no instante em que a leitura termina, o WAHA recusa o
-      // pedido: a tela fica um ciclo sem imagem e a próxima consulta traz o estado novo.
+      // WAHA may reject the image request between codes or while scanning finishes. The panel skips the
+      // image for one cycle and gets the new state on its next poll.
       if (!(error instanceof WahaError && error.code === "rejected")) throw error;
     }
   }
@@ -181,9 +180,9 @@ export async function observe(deps: ServerDeps, org: Org, organizationId: string
 }
 
 /**
- * Inicia a conexão: a sessão passa a existir no WAHA e o conector da organização passa a ser o
- * número conectado. Sessão que falhou recomeça do zero (parar, sair, iniciar), porque o
- * pareamento antigo pode ter sido revogado pelo WhatsApp e nunca mais pediria o QR Code.
+ * Start connecting by creating a session in WAHA and selecting the connected number as the organization's
+ * connector. Restart a failed session from scratch by stopping, logging out, and starting again. WhatsApp
+ * may have revoked the old pairing, in which case that session would never request a new QR code.
  */
 export async function connect(deps: ServerDeps, org: Org, session: Session, stored: Stored, replace: boolean): Promise<WhatsAppView> {
   if (stored.service !== "running") throw new ApiError(409, "whatsapp_service_absent", "The WhatsApp service is not running on this server: install it first.");
@@ -214,11 +213,11 @@ export async function connect(deps: ServerDeps, org: Org, session: Session, stor
   return observe(deps, org, session.organizationId, { withQr: !session.support });
 }
 
-/** Desfaz o pareamento (o aparelho some de "Dispositivos conectados"), para a sessão e tira o conector. */
+/** Unpair the device, removing it from "Dispositivos conectados", stop the session, and remove the connector. */
 export async function disconnect(deps: ServerDeps, org: Org, session: Session): Promise<WhatsAppView> {
   const name = wahaSessionName(session.organizationId);
   await waha(async () => {
-    // Nesta ordem: sair com a sessão ainda conectada é o que desvincula o aparelho no WhatsApp.
+    // Order matters. Log out while the session is still connected so it unlinks the device in WhatsApp.
     await wahaLogoutSession(deps.waha, name);
     await wahaStopSession(deps.waha, name);
   });
@@ -235,10 +234,9 @@ export async function disconnect(deps: ServerDeps, org: Org, session: Session): 
 }
 
 /**
- * O pedido de instalar ou remover, como a rota o executa. Antes de remover, tenta desfazer o
- * pareamento que ainda exista no WAHA (uma conexão caída deixa o aparelho em "Dispositivos
- * conectados" no telefone, e o pareamento no volume, que fica). É melhor esforço: com o WAHA fora
- * do ar a remoção segue, e a tela pede para conferir o telefone.
+ * How the route handles install or removal. Before removal, try to unpair anything left in WAHA. A dropped
+ * connection can leave the phone showing the device in "Dispositivos conectados" and pairing in the retained
+ * volume. If WAHA is down, continue removal and ask the person to check the phone.
  */
 export async function changeService(deps: ServerDeps, org: Org, session: Session, wanted: boolean): Promise<WhatsAppView> {
   if (!wanted) {
@@ -266,9 +264,9 @@ function assertRemovable(row: Row | null): void {
 }
 
 /**
- * Pede ou dispensa o serviço de WhatsApp neste servidor. Aqui só se grava a vontade: quem baixa a
- * imagem, sobe e remove o contêiner é o agente, na passada seguinte. Remover só vale sem número
- * conectado, e leva junto o conector `waha` que uma conexão caída tenha deixado.
+ * Record whether this server should run WhatsApp. At the next check-in, the agent pulls the image and starts
+ * or removes the container. Removal requires no connected number and also removes any `waha` connector left
+ * by a dropped connection.
  */
 async function setServiceWanted(q: OrgQuery, session: Session, wanted: boolean, now: Date): Promise<void> {
   const row = await q.one<Row>(`select ${ROW} from whatsapp_sessions for update`);
@@ -293,9 +291,8 @@ async function setServiceWanted(q: OrgQuery, session: Session, wanted: boolean, 
 }
 
 /**
- * Mensagem de teste para o WhatsApp de quem está logado. Sai pelo conector configurado — o mesmo
- * caminho do envio de aviso — e cai no número conectado por QR
- * Code quando é ele o conector.
+ * Send a test message to the signed-in user's WhatsApp. Use the configured connector as notifications do,
+ * including the number paired by QR code if that connector is selected.
  */
 export async function sendTest(deps: ServerDeps, session: Session, to: string | null, locale: Locale): Promise<{ to: string; addressVerified: boolean }> {
   if (!to) throw new ApiError(400, "whatsapp_contact_required", "Save your own WhatsApp number in My contact first.");
@@ -306,7 +303,7 @@ export async function sendTest(deps: ServerDeps, session: Session, to: string | 
       const { addressVerified } = await sendWhatsApp(connector, { to, text }, { fetch: deps.fetch, lookup: deps.lookup });
       return { to, addressVerified };
     } catch (error) {
-      // Recusa do destino é frase da tela; o detalhe técnico vai junto e fica no log.
+      // The panel displays its own destination refusal. Include the technical detail for logging.
       throw new ApiError(502, "whatsapp_connector_refused", error instanceof Error ? error.message : String(error));
     }
   }
@@ -315,11 +312,10 @@ export async function sendTest(deps: ServerDeps, session: Session, to: string | 
 }
 
 /**
- * Confere o CRM do conector `deskcomm` pelas duas portas, com o token gravado (#330, fatia 2b): o
- * MCP, por onde vai a agenda, e a REST, por onde vão a mensagem e a criação do contato. Devolve os
- * canais de mensagem do CRM, para a tela oferecer a escolha pelo nome. Nada sai para quem ligou, e o
- * token não volta para a tela. Só com o endereço do CRM gravado: o conector antigo, sem ele, manda
- * para um endereço que pode ser um intermediário, e não há CRM para conferir.
+ * Check the CRM for connector `deskcomm` at both endpoints using the saved token (#330, slice 2b). MCP
+ * handles scheduling, and REST handles messaging and contact creation. Return CRM messaging channels so the
+ * panel can offer them by name. Do not send anything to the caller or return the token. Require the saved
+ * CRM address. Without it, an old connector may use an intermediary and there is no CRM to check.
  */
 export async function checkCrm(deps: ServerDeps, session: Session): Promise<DeskcommCheck> {
   const connector = await withOrg(deps.db, session.organizationId, (q) => loadWhatsAppConnector(q, deps.secretKey));

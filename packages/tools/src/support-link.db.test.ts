@@ -1,6 +1,6 @@
-// O vínculo de suporte da instalação (`users.kind = 'support'`, R8 seção 3.6) nunca recebe aviso nem
-// conta como "equipe" para o `send_whatsapp`. O mesmo caso com um `member` igual mostra que ele
-// recebe: sem o par, o teste passaria com ninguém recebendo nada.
+// Installation support memberships (`users.kind = 'support'`, R8 section 3.6) must not receive team
+// notifications or count as team for `send_whatsapp`. The same test with an equivalent `member` must deliver
+// so the check cannot pass by withholding every notification.
 import { randomUUID } from "node:crypto";
 import { createAccount, withSystem } from "@deskvoice/core";
 import { afterAll, describe, expect, it } from "vitest";
@@ -19,7 +19,7 @@ afterAll(async () => {
 type Kind = "member" | "support";
 const WHATSAPP = "+5531988887777";
 
-/** O vínculo no pior caso: com telefone, WhatsApp e ativo (`disabled_at` nulo). */
+/** Use the worst-case membership: active (`disabled_at` null), with phone and WhatsApp values. */
 async function link(organizationId: string, kind: Kind): Promise<void> {
   const id = randomUUID();
   await withSystem(app, async (q) => {

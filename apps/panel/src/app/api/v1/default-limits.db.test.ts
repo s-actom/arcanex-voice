@@ -1,6 +1,7 @@
-// Os limites com que uma organização nova nasce (R8, seção 3.5, fatia 7d): `defaults.limits` em
-// `installation_settings`, COPIADO para a linha de `organization_limits` da nova na criação. Sem padrão
-// gravado, a nova nasce sem limite e com a saída travada. A fundadora e as que já existem não mudam.
+// Default limits for a new organization (R8, section 3.5, slice 7d). `defaults.limits` in
+// `installation_settings`, and COPIADO to the new organization's `organization_limits` row on creation.
+// Without saved defaults it has no limits and outbound calls are locked. Existing organizations, including
+// the founding one, remain unchanged.
 import { randomUUID } from "node:crypto";
 import { withOrg, withSystem } from "@deskvoice/core";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
@@ -38,14 +39,14 @@ const limitsRow = async (org: string): Promise<Limits | null> =>
   )[0] ?? null;
 const storedDefault = async (): Promise<number> => (await system("select 1 as one from installation_settings where key = 'defaults.limits'")).length;
 
-/** A fundadora, com uma pessoa dona que administra a instalação, e outra organização que já existe. */
+/** The founding organization with an owner who is an installation admin, plus another existing organization. */
 async function scene() {
   const founding = await createOrganization(panel.app, `Fundadora ${randomUUID().slice(0, 8)}`);
   await system("insert into installation_settings (key, value) values ($1, to_jsonb($2::text)) returning key", [FOUNDING_KEY, founding]);
   const admin = await createUser(panel.app, founding, "owner");
   await withSystem(panel.app, async (q) => q.exec("update accounts set installation_admin_at = now() where id = $1", [await accountOf(admin.id)]));
   const existing = await createOrganization(panel.app, `Já existe ${randomUUID().slice(0, 8)}`);
-  /** Cria pela área da instalação, confirmando a lista que a tela mostraria. */
+  /** Create through the installation area and confirm the list the panel would display. */
   const create = async (name = `Nova ${randomUUID().slice(0, 8)}`): Promise<string> => {
     const { creation } = (await call(listOrganizations, { cookie: admin.cookie })).data as { creation: { granted: { accountId: string }[]; losing: { accountId: string }[] } };
     const shown = { granted: creation.granted.map((p) => p.accountId), losing: creation.losing.map((p) => p.accountId) };
@@ -65,7 +66,7 @@ describe("the limits a new organization starts with", () => {
     expect(await limitsRow(org)).toEqual({ maxTrunks: null, maxAgents: null, monthlySpendCapCents: null, outboundAllowed: false });
     const person = await createUser(panel.app, org, "owner");
     expect(await call(writePolicy, { method: "PUT", cookie: person.cookie, body: turnOn })).toMatchObject({ status: 409, code: "outbound_not_allowed" });
-    // Nada foi gravado no padrão só por ler ou criar.
+    // Reading or creating alone does not write defaults.
     expect(await storedDefault()).toBe(0);
   });
 
@@ -162,12 +163,12 @@ describe("the limits a new organization starts with", () => {
 
   it("a key written by hand above the ceiling falls back to the factory value for that field, and the organization is still created", async () => {
     const s = await scene();
-    // 2^53 - 1 de propósito: acima disso o JSON.parse do node já perde a precisão.
+    // Use 2^53 - 1 deliberately because Node's JSON.parse loses precision above it.
     await system("insert into installation_settings (key, value) values ('defaults.limits', $1) returning key", [
       { maxTrunks: 2_147_483_648, maxAgents: 3, monthlySpendCapCents: Number.MAX_SAFE_INTEGER, outboundAllowed: true },
     ]);
     const bornWith = { maxTrunks: null, maxAgents: 3, monthlySpendCapCents: null, outboundAllowed: true };
-    // A criação primeiro: sem o teto na leitura, é ela que cai (o insert estoura o integer).
+    // Run creation first. Without the read cap, the insert exceeds the integer range.
     expect(await limitsRow(await s.create())).toEqual(bornWith);
     expect((await call(readDefaults, { cookie: s.admin.cookie })).data).toEqual(bornWith);
   });

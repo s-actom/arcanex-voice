@@ -1,20 +1,20 @@
-// Este arquivo também vai para a tela (`@deskvoice/core/inbound-seen`): nada de banco nem de
-// `node:*` aqui. Os endereços que chegam já estão na forma canônica de `parseTrunkHost`.
+// The panel imports this file too (`@deskvoice/core/inbound-seen`), so it has no database or
+// `node:*` dependency. Incoming addresses already use the canonical form from `parseTrunkHost`.
 
 /**
- * De onde vieram as ligações recebidas por uma linha (`trunks.inbound_seen`): endereço canônico →
- * a última vez que uma ligação chegou dele e quantas chegaram. Só as que entraram na Stasis contam.
+ * Inbound sources for a line (`trunks.inbound_seen`), keyed by canonical address with its last call
+ * time and count. Count only calls that enter Stasis.
  */
 export type InboundSeen = Record<string, { at: string; calls: number }>;
 
-/** Quem passa este tempo sem aparecer sai da lista, e a tela só fala deste período. */
+/** Drop sources unseen for this period. The panel reports only on this period. */
 export const INBOUND_SEEN_DAYS = 30;
-/** No máximo estes endereços por linha; ficam os mais recentes. */
+/** Maximum sources stored for each line. Keep the most recent ones. */
 export const INBOUND_SEEN_MAX = 32;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-/** O que o banco guarda, lido sem confiar: entrada que não tem a forma certa fica de fora. */
+/** Stored data read without trusting its shape. Drop malformed entries. */
 export function inboundSeenOf(value: unknown): InboundSeen {
   if (value === null || typeof value !== "object" || Array.isArray(value)) return {};
   const seen: InboundSeen = {};
@@ -27,7 +27,7 @@ export function inboundSeenOf(value: unknown): InboundSeen {
   return seen;
 }
 
-/** As entradas dos últimos 30 dias, da mais recente para a mais antiga. */
+/** Entries from the past 30 days, newest first. */
 export function recentInboundSeen(seen: InboundSeen, now: Date): Array<{ address: string; at: string; calls: number }> {
   const since = now.getTime() - INBOUND_SEEN_DAYS * DAY_MS;
   return Object.entries(seen)
@@ -37,9 +37,9 @@ export function recentInboundSeen(seen: InboundSeen, now: Date): Array<{ address
 }
 
 /**
- * Soma uma ligação vinda de `address` (B5): o endereço novo entra com uma ligação, o que já estava
- * soma uma e leva a hora de agora. Sai quem passou 30 dias sem aparecer, e com mais de 32 ficam os
- * mais recentes.
+ * Counts a call from `address` (B5). Add a new address with one call, or increment the existing
+ * count and update its time. Drop addresses unseen for more than 30 days and keep the most recent
+ * 32.
  */
 export function mergeInboundSeen(seen: InboundSeen, address: string, now: Date): InboundSeen {
   const at = now.toISOString();
@@ -56,7 +56,7 @@ function v4(text: string): bigint | null {
   return parts.reduce((value, part) => (value << 8n) | BigInt(part), 0n);
 }
 
-/** IPv6 só em hexadecimal (a forma canônica nunca traz o IPv4 no fim nem a zona). */
+/** IPv6 uses hexadecimal only. Its canonical form never has an IPv4 suffix or zone. */
 function v6(text: string): bigint | null {
   const halves = text.toLowerCase().split("::");
   if (halves.length > 2) return null;
@@ -74,7 +74,7 @@ function v6(text: string): bigint | null {
   return groups.reduce((value, group) => (value << 16n) | BigInt(parseInt(group, 16)), 0n);
 }
 
-/** Endereço ou bloco como faixa de 128 bits (IPv4 em `::ffff:0:0/96`), ou `null` se não é nenhum dos dois. */
+/** An address or block as a 128-bit range (IPv4 in `::ffff:0:0/96`), or `null` for invalid input. */
 function rangeOf(text: string): { start: bigint; end: bigint } | null {
   const [base = "", length, extra] = text.trim().split("/");
   if (extra !== undefined) return null;
@@ -91,8 +91,8 @@ function rangeOf(text: string): { start: bigint; end: bigint } | null {
 }
 
 /**
- * O endereço está na lista do filtro (`trunks.inbound_allowed`): é um dos endereços dela ou cabe num
- * dos blocos. O que não dá para ler como endereço nunca está na lista.
+ * Checks if an address matches an entry in `trunks.inbound_allowed` or falls within one of its
+ * blocks. Invalid addresses never match.
  */
 export function inAllowedList(address: string, allowed: readonly string[]): boolean {
   const ip = rangeOf(address);

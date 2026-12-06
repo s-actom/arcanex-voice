@@ -8,22 +8,21 @@ export const GET = handle({}, async ({ q, params }) => {
   const call = await q.one<Record<string, unknown> & { analysis: unknown; summary: string | null }>(
     `select ${CALL_COLUMNS}, a.max_call_seconds as "maxCallSeconds", a.cost_ceiling_cents as "costCeilingCents",
             c.analysis, c.erased_at is not null as "erased",
-            -- A religação aponta para a ligação que caiu (desenho do follow-up, seção 3.6): o cabeçalho diz
-            -- "Retorno da ligação de <hora>", com o link. Só o id e a hora; nada da original.
+            -- A callback links to the dropped call (follow-up design, section 3.6). The panel shows the
+            -- original call time in the linked heading. Return only the original call ID and start time.
             c.call_back_of as "callBackOf", o.started_at as "callBackOfStartedAt"
        from calls c left join agents a on a.id = c.agent_id left join calls o on o.id = c.call_back_of where c.id = $1`,
     [params.id],
   );
   if (!call) throw notFound();
-  // A análise é lida com o schema de `core`. Fora da forma, a tela diz que não pôde ler, e o
-  // detalhe continua de pé: nada do `jsonb` cru chega à tela.
+  // Validate the analysis with the `core` schema. Invalid data gets an explanation while the rest of the
+  // call detail still loads. The raw `jsonb` stays on the server.
   const parsed = call.analysis === null ? null : storedCallAnalysisSchema.safeParse(call.analysis);
-  // O resumo que saiu pelo prazo de guarda é um marcador no banco. A tela não mostra o marcador: ela
-  // diz, no idioma de quem lê, que o resumo saiu com o prazo.
+  // The database marks summaries removed by retention. The panel uses that marker to show an explanation in
+  // the reader's language.
   const summaryPurged = call.summary === PURGED_SUMMARY_TEXT;
-  // O custo de cada agente da ligação, na ordem em que ele gastou, com o mesmo agente por linha da
-  // tela de Custos. Arredondado uma vez por agente, a partir dos micro-centavos do extrato. A tela só
-  // mostra a lista quando há mais de um agente.
+  // List call costs in the order agents first incurred them, one row per agent. Round once per agent from
+  // ledger microcents. The panel shows this list only for calls with more than one agent.
   const byAgent = await q.many<{ agentId: string | null; name: string | null; microcents: string; unmeasured: number; estimated: number }>(
     `select ${LEDGER_AGENT} as "agentId", a.name, coalesce(sum(l.cost_microcents), 0)::text as microcents,
             ${UNMEASURED_COUNT} as unmeasured, ${ESTIMATED_COUNT} as estimated
@@ -31,16 +30,15 @@ export const GET = handle({}, async ({ q, params }) => {
       where l.call_id = $1 group by 1, 2 order by min(l.at), 1`,
     [params.id],
   );
-  // Quantas linhas do extrato da ligação não têm custo medido (com alguma, o valor não é o gasto
-  // inteiro) e quantas têm custo estimado (com alguma, o valor inclui uma estimativa).
+  // Count unmeasured ledger entries to indicate an incomplete total, and estimated entries to indicate an
+  // estimated component.
   const ledger = await q.one<{ unmeasured: number; estimated: number }>(
     `select ${UNMEASURED_COUNT} as unmeasured, ${ESTIMATED_COUNT} as estimated from usage_ledger l where l.call_id = $1`,
     [params.id],
   );
-  // O custo de cada peça do pipeline (fatia 5c): a transcrição, o cérebro e a voz, nessa ordem, com o
-  // modelo quando a peça usou um só. Só na ligação que passou pelo pipeline (atendida por ele, ou passada
-  // a um agente nele); na do motor direto a lista vem vazia, e o detalhe não muda. A peça sem nenhuma linha no extrato vem com `lines: 0`, e a tela a
-  // mostra como não medida: sem linha, não se sabe o custo, e ele nunca aparece como zero.
+  // Report separate transcription, brain, and voice costs for calls that used the pipeline, including
+  // handoffs to pipeline agents. Show the model when a component used exactly one. A component with
+  // `lines: 0` has no cost measurement. Direct engine calls keep the component list empty.
   const pieceRows = await q.many<{ engine: string; model: string | null; microcents: string; lines: number; unmeasured: number; estimated: number }>(
     `select l.engine, case when count(distinct l.model) = 1 then min(l.model) end as model, coalesce(sum(l.cost_microcents), 0)::text as microcents,
             count(*)::int as lines, ${UNMEASURED_COUNT} as unmeasured, ${ESTIMATED_COUNT} as estimated

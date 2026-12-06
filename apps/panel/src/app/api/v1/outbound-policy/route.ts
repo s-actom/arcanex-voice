@@ -20,7 +20,7 @@ const fields = z.object({
 });
 type Policy = z.output<typeof fields>;
 
-// Sem linha no banco, a política é a padrão: desligada.
+// Without a database row, use the default policy, which disables outbound calls.
 const DEFAULTS: Policy = {
   enabled: false,
   purpose: null,
@@ -35,8 +35,8 @@ const DEFAULTS: Policy = {
 const read = async (q: OrgQuery): Promise<Policy> => (await q.one<Policy>(`select ${COLUMNS} from outbound_policy`)) ?? DEFAULTS;
 
 /**
- * A trava da administração da instalação (seção 3.4 do R8, fatia 7b). Com ela, a saída não liga, e a
- * política guarda a escolha da organização como estava: quando a trava sai, vale de novo essa escolha.
+ * The installation admin's lock (section 3.4 of R8, slice 7b) prevents outbound calls from being enabled and
+ * keeps the organization's preference. When the lock lifts, that preference applies again.
  */
 const lockedByInstallation = async (q: OrgQuery): Promise<boolean> => !(await organizationLimits(q)).outboundAllowed;
 
@@ -44,8 +44,9 @@ export const GET = handle({}, async ({ q }) => ({ ...(await read(q)), lockedByIn
 
 export const PUT = handle({ body: fields.partial(), configure: true, support: false }, async ({ q, body }) => {
   const locked = await lockedByInstallation(q);
-  // Só ligar é recusado. Desligar e mudar janela, teto e finalidade continuam valendo com a trava.
-  // A porta que garante é `checkOutboundAllowed`, no processo de voz; esta recusa só não deixa a tela mentir.
+  // Reject only attempts to enable outbound calls. Disabling them and changing the window, cap, or purpose
+  // still work under the lock. The voice process enforces the lock through `checkOutboundAllowed`. This
+  // refusal lets the panel show the outcome correctly.
   if (locked && body.enabled === true) {
     throw new ApiError(409, OUTBOUND_NOT_ALLOWED, "Outbound calls were turned off for this organization by the installation administration.");
   }

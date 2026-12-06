@@ -1,106 +1,103 @@
 /**
- * Motor Gemini Live (Google), por WebSocket.
+ * Gemini Live (Google) engine over WebSocket.
  *
- * Documentação oficial consultada em 2026-11-10 (ai.google.dev redireciona para aistudio.google.com):
- *   - https://ai.google.dev/gemini-api/docs/live-api/get-started-websocket  (URL, setup, realtimeInput, toolCall/toolResponse)
- *   - https://ai.google.dev/api/live  (mensagens: setup, setupComplete, serverContent, usageMetadata)
- *   - https://ai.google.dev/api/generate-content  (speechConfig, FunctionDeclaration, FunctionResponse, Blob)
- *   - https://ai.google.dev/gemini-api/docs/live-api/capabilities  (áudio 16 kHz na entrada, 24 kHz na saída, interrupção, transcrição)
- *   - https://ai.google.dev/gemini-api/docs/live-api/tools  (chamada de função bloqueante)
- *   - https://ai.google.dev/gemini-api/docs/speech-generation  (lista de vozes)
- *   - https://ai.google.dev/gemini-api/docs/pricing  (preços)
+ * Official documentation consulted on 2026-11-10 (ai.google.dev redirects to aistudio.google.com):
+ * - https://ai.google.dev/gemini-api/docs/live-api/get-started-websocket (URL, setup, realtimeInput,
+ *   toolCall and toolResponse)
+ * - https://ai.google.dev/api/live (setup, setupComplete, serverContent, usageMetadata)
+ * - https://ai.google.dev/api/generate-content (speechConfig, FunctionDeclaration, FunctionResponse, Blob)
+ * - https://ai.google.dev/gemini-api/docs/live-api/capabilities (16 kHz audio input, 24 kHz output,
+ *   interruption, transcription)
+ * - https://ai.google.dev/gemini-api/docs/live-api/tools (blocking function calls)
+ * - https://ai.google.dev/gemini-api/docs/speech-generation (voice list)
+ * - https://ai.google.dev/gemini-api/docs/pricing (pricing)
  *
- * Vocabulário do agente, consultado em 2026-11-13 (ai.google.dev/api/live redireciona para
- * aistudio.google.com/api-reference/live):
- *   - `AudioTranscriptionConfig.customVocabulary[]`: "A list of custom vocabulary phrases to bias the speech
- *     recognition model toward recognizing specific terms". Vale para a transcrição lateral; a página não diz
- *     formato, limite de quantidade nem de tamanho. O modelo de voz não tem campo de vocabulário no `setup`:
- *     os termos vão também na instrução de sistema (`instructionsWithVocabulary`).
+ * Agent vocabulary, consulted on 2026-11-13 (ai.google.dev/api/live redirects to
+ * aistudio.google.com/api-reference/live). `AudioTranscriptionConfig.customVocabulary[]` is
+ * "A list of custom vocabulary phrases to bias the speech recognition model toward recognizing
+ * specific terms". It applies to side transcription, and the reference gives no format, count,
+ * or length limit. The voice model has no vocabulary field in `setup`, so the terms also go in the
+ * system instruction (`instructionsWithVocabulary`).
  *
- * Teste da chave (`checkKey`), consultado em 2026-11-12 (ai.google.dev redireciona para aistudio.google.com):
- *   - https://ai.google.dev/api/models  (`GET /v1beta/models/{model}`: lê os dados do modelo, não gera nada)
- *   - https://ai.google.dev/gemini-api/docs/api-key  (a chave vai no cabeçalho `x-goog-api-key`)
- *   - https://ai.google.dev/gemini-api/docs/api-errors  (401 chave inválida, 402 crédito pré-pago esgotado,
- *     403 sem permissão ou chave bloqueada, 404 modelo inexistente, 429 limite, 5xx do lado do Google)
- *   A página de modelos não diz se ler um modelo é cobrado; nenhuma página de preço lista essa chamada.
+ * Key checks (`checkKey`), consulted on 2026-11-12 (ai.google.dev redirects to aistudio.google.com):
+ * - https://ai.google.dev/api/models: `GET /v1beta/models/{model}` reads model metadata without generation.
+ * - https://ai.google.dev/gemini-api/docs/api-key: use the `x-goog-api-key` header.
+ * - https://ai.google.dev/gemini-api/docs/api-errors: 401 invalid key, 402 prepaid credit exhausted,
+ *   403 permission denied or blocked key, 404 model missing, 429 rate limit, 5xx Google-side errors.
+ * The model page does not say whether metadata reads are billable and pricing pages do not list them.
  *
- * Não confirmado contra o servidor real (nenhuma chamada com chave foi feita):
- *   - o código de uma chave inválida na API de modelos: a página de erros diz 401, e a forma antiga
- *     da API respondia 400 com `API_KEY_INVALID`; as duas são tratadas como chave recusada;
- *   - se a leitura do modelo confere crédito (402) ou só a chave: a resposta "aceita" não promete crédito.
- *     Medido em 2026-11-16 numa instalação: com o crédito pré-pago esgotado, a leitura do modelo aceitou
- *     a chave, e a Live API fechou o socket antes do `setupComplete` com code 1011 e o motivo "Your
- *     prepayment credits are depleted…". Esse motivo chega ao `connect` pelo `onClosed`;
- *   - `responseModalities`/`speechConfig` vão dentro de `setup.generationConfig`, como na referência da
- *     API; o exemplo do guia de WebSocket mostra `responseModalities` direto em `setup`;
- *   - `inputAudioTranscription.languageCodes` (está na referência; os guias só mostram `{}`);
- *   - `inputAudioTranscription.customVocabulary` aceito pela Live API (está na referência, nenhum guia mostra),
- *     e o efeito dele no reconhecimento;
- *   - se `usageMetadata` é por turno ou acumulado na sessão. Aqui é tratado como incremento.
+ * Initial verification made no authenticated live calls. The following were unconfirmed then:
+ * - Invalid-key status from the models API. Documentation says 401. The old API returned 400 with
+ *   `API_KEY_INVALID`. Both count as key refusal.
+ * - Whether a model read checks credit. Accepted does not prove available credit. On 2026-11-16,
+ *   an installation with no prepaid credit saw the metadata read succeed and the Live API close the
+ *   socket before `setupComplete` with code 1011 and the reason "Your prepayment credits are depleted…".
+ *   `onClosed` passes that reason to `connect`.
+ * - `responseModalities` and `speechConfig` are in `setup.generationConfig` under the API reference,
+ *   while the WebSocket guide example puts `responseModalities` directly inside `setup`.
+ * - The reference lists `inputAudioTranscription.languageCodes` but guides show only `{}`.
+ * - The reference lists `inputAudioTranscription.customVocabulary`, but no guide shows it. Its
+ *   acceptance and recognition effect had not been measured.
+ * - Whether `usageMetadata` accrues per turn or per session. This code treats it as an increment.
  *
- * Sinal de fala e fim de turno forçado (`callerActivity`, `closeCallerTurn`), consultado em 2026-11-14:
- *   - https://aistudio.google.com/api-reference/live  (`serverContent.interimInputTranscription`,
- *     `serverContent.inputTranscription`, `realtimeInput.audioStreamEnd`, que só vale com a detecção
- *     automática de fala ligada, como aqui, e reabre quando chega áudio de novo)
- *   Não confirmado contra o servidor real: se o Gemini manda `interimInputTranscription` sem que se
- *   peça, e com que frequência; se `audioStreamEnd` o faz responder ao que ouviu, ou só esvazia o que
- *   estava guardado. `voiceActivity` não entra: a referência não diz se ele é início de fala.
+ * Speech activity and forced turn closure (`callerActivity`, `closeCallerTurn`), consulted on
+ * 2026-11-14 at https://aistudio.google.com/api-reference/live: `serverContent.interimInputTranscription`,
+ * `serverContent.inputTranscription`, and `realtimeInput.audioStreamEnd`. `audioStreamEnd` requires
+ * automatic speech detection, which is enabled here, and the stream reopens when audio resumes.
+ * No live verification established whether Gemini sends interim transcription without a request,
+ * how often it does, or whether `audioStreamEnd` prompts a response instead of simply flushing
+ * audio. The code omits `voiceActivity` because the reference does not say it denotes speech start.
  *
- * Ambiente barulhento (`listeningEnvironment: "noisy"`), consultado em 2026-11-14 na referência v1beta
+ * Noisy mode (`listeningEnvironment: "noisy"`), checked on 2026-11-14 in the v1beta reference
  * (https://aistudio.google.com/api-reference/live, `setup.realtimeInputConfig`):
- *   - `automaticActivityDetection.startOfSpeechSensitivity`: `START_SENSITIVITY_HIGH` (padrão) ou `_LOW`;
- *   - `automaticActivityDetection.endOfSpeechSensitivity`: `END_SENSITIVITY_HIGH` (padrão) ou `_LOW`;
- *   - `automaticActivityDetection.prefixPaddingMs` (int32);
- *   - `activityHandling`: `START_OF_ACTIVITY_INTERRUPTS` (padrão) ou `NO_INTERRUPTION`. Fica no padrão:
- *     `NO_INTERRUPTION` mataria a interrupção de verdade.
- *   Não confirmado contra o servidor real: o efeito desses valores numa ligação com ruído (a bancada
- *   da fatia 5 mede).
+ * - `automaticActivityDetection.startOfSpeechSensitivity`: `START_SENSITIVITY_HIGH` (default) or `_LOW`.
+ * - `automaticActivityDetection.endOfSpeechSensitivity`: `END_SENSITIVITY_HIGH` (default) or `_LOW`.
+ * - `automaticActivityDetection.prefixPaddingMs` (int32).
+ * - `activityHandling`: `START_OF_ACTIVITY_INTERRUPTS` (default) or `NO_INTERRUPTION`. Keep the
+ *   default so genuine speech can still interrupt.
+ * The effect on live noisy calls was unverified, pending the slice 5 bench.
  *
- * Retomada da sessão (`resumed`), consultado em 2026-11-21:
- *   - https://ai.google.dev/gemini-api/docs/live-api/session-management (redireciona para
- *     aistudio.google.com/docs/live-api/session-management): "The lifetime of a connection is limited
- *     as well, to around 10 minutes"; sem compressão, a sessão só de áudio para em 15 minutos; o
- *     `contextWindowCompression.slidingWindow` tira esse limite; o `goAway` avisa, com `timeLeft`, que a
- *     conexão vai fechar; o handle de `sessionResumptionUpdate.newHandle` vai em
- *     `setup.sessionResumption.handle` na conexão nova, e vale por 2 horas;
- *   - https://aistudio.google.com/api-reference/live: `newHandle` "Empty if `resumable`=false";
- *     `SlidingWindow.targetTokens` tem padrão (metade de `triggerTokens`), e os dois ficam no padrão.
- *   Aqui: no `goAway`, ou na queda com um handle guardado, abre-se uma conexão nova com o último handle
- *   retomável, sem `closed`. A conexão de agora segue tocando a fala do agente até a nova confirmar; o
- *   que sai para o provedor nesse meio (áudio de quem ligou, resultado de ferramenta) espera a nova, e
- *   do áudio fica no máximo 2 s, o mais recente. Uma tentativa por conexão: falhou, `error` + `closed`
- *   como antes. Nenhuma fala extra.
- *   Não confirmado contra o servidor real: a duração real da conexão; se a troca é audível; se o
- *   handle alcança uma chamada de ferramenta em curso (a página não diz quando `resumable` é falso);
- *   se o `usageMetadata` da conexão nova recomeça do zero (aqui, como antes, é incremento e soma).
+ * Session resumption (`resumed`), consulted on 2026-11-21:
+ * - https://ai.google.dev/gemini-api/docs/live-api/session-management redirects to
+ *   aistudio.google.com/docs/live-api/session-management. "The lifetime of a connection is limited
+ *   as well, to around 10 minutes". An audio-only session without compression stops at 15 minutes.
+ *   `contextWindowCompression.slidingWindow` removes that limit. `goAway` carries `timeLeft` before
+ *   closure. `sessionResumptionUpdate.newHandle` goes in the new connection's
+ *   `setup.sessionResumption.handle` and is valid for 2 hours.
+ * - https://aistudio.google.com/api-reference/live: `newHandle` is "Empty if `resumable`=false".
+ *   `SlidingWindow.targetTokens` defaults to half of `triggerTokens`. Keep both defaults.
+ * At `goAway`, or after a drop with a saved handle, open a connection with the last resumable
+ * handle without emitting `closed`. The current connection can keep playing agent speech until
+ * the replacement confirms. Queue outgoing caller audio and tool results for the replacement and
+ * keep at most 2 s of the most recent audio. There is one attempt per connection. On failure, emit
+ * `error` and `closed` as before. Do not speak an extra announcement.
+ * Live checks did not verify actual connection duration, whether replacement is audible, whether
+ * the handle covers in-flight tools (the documentation does not say when `resumable` is false),
+ * or whether new connection `usageMetadata` restarts. This code sums it as increments.
  *
- * Fim da vez de quem ligou (`callerTurnEnded`, a latência por turno): com a detecção automática de
- * fala, o servidor não manda aviso de fim de fala (lido no código e na referência acima, não na
- * documentação de hoje). O marco é cada pedaço de `inputTranscription` que chega antes do primeiro
- * áudio da resposta, e quem mede fica com o último. `source: "transcript"`: a transcrição vem depois
- * do fim real da fala, e a medida sai menor que a espera de verdade. Pedaço que chega com o agente já
- * falando (transcrição atrasada) não é marco. `closeCallerTurn` devolve sempre `true` (agiu): o
- * `audioStreamEnd` vai sempre, e não há como saber se a resposta veio por causa dele ou se o servidor
- * já ia responder. Por isso, no Gemini, todo turno em que a guarda fecha a vez sai da conta (e é
- * contado em `guardTurns`, sem valor).
+ * Caller turn end (`callerTurnEnded`) for turn latency: with automatic speech detection, the
+ * server sends no end-of-speech notice (based on code and the reference above). Emit a measurement
+ * point for each `inputTranscription` before the first response audio, and use the latest point.
+ * With `source: "transcript"`, transcription arrives after actual speech end and understates the
+ * wait. Ignore a late transcript fragment arriving while the agent is already speaking.
+ * `closeCallerTurn` always returns `true` because it always sends `audioStreamEnd`. There is no
+ * way to tell whether it caused the response. Exclude every Gemini turn closed by the guard from
+ * measured latency and count it in `guardTurns` without a time value.
  *
- * Cancelamento de ferramenta (`toolCallCancelled`), consultado em 2026-11-21
- * (https://aistudio.google.com/api-reference/live, `BidiGenerateContentToolCallCancellation`): o
- * servidor avisa que as chamadas de ferramenta com estes `ids` "should not have been executed and
- * should be cancelled"; "This message occurs only in cases where the clients interrupt server turns";
- * se houve efeito, "clients may attempt to undo the tool calls". Aqui o motor só repassa os `ids`:
- * quem roda a ferramenta descarta o resultado, e o efeito que já saiu não é desfeito.
- *   Não confirmado contra o servidor real: com que frequência o aviso vem numa ligação, e se o modelo
- *   reclama de um resultado que chegue mesmo assim.
+ * Tool cancellation (`toolCallCancelled`), consulted on 2026-11-21 at
+ * https://aistudio.google.com/api-reference/live (`BidiGenerateContentToolCallCancellation`): the
+ * listed `ids` "should not have been executed and should be cancelled". "This message occurs only
+ * in cases where the clients interrupt server turns". After an effect, "clients may attempt to
+ * undo the tool calls". The engine forwards the `ids`. The executor discards their results and
+ * cannot undo effects already sent. Frequency on live calls and reactions to late results were
+ * not verified against the server.
  *
- * Orientação ao agente (`VoiceSession.guide`): este motor **não** a recebe na v1, e não declara o
- * método. Consultado em 2026-11-17 (https://aistudio.google.com/api-reference/live):
- *   - `systemInstruction` só vai no `setup`, no começo da sessão;
- *   - o `clientContent` "will interrupt any current model generation", e misturar `clientContent` com
- *     `realtimeInput` "there are no guarantees".
- *   Entregar a orientação por ali cortaria a fala do agente no meio, e por `realtimeInput.text` ela
- *   viraria um turno a responder. Quem chama vê o método ausente e registra que o motor não recebe
- *   orientação (docs/specs/2026-11-17-analistas-ao-vivo.md, seção 3.3).
+ * This engine omits `VoiceSession.guide` in v1. The reference consulted on 2026-11-17
+ * (https://aistudio.google.com/api-reference/live) sends `systemInstruction` only in `setup`, says
+ * `clientContent` "will interrupt any current model generation", and says "there are no guarantees"
+ * when mixing `clientContent` and `realtimeInput`. Via `clientContent`, guidance would interrupt
+ * speech. Via `realtimeInput.text`, it would become a new turn. Callers record the unsupported
+ * capability when the method is absent (docs/specs/2026-11-17-analistas-ao-vivo.md, section 3.3).
  */
 import { z } from "zod";
 import { SessionEmitter } from "../emitter";
@@ -116,10 +113,10 @@ import type { ClassifyOptions, EnginePricing, RecordingTranscriber, Usage, Voice
 const DEFAULT_BASE_URL =
   "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
 /**
- * Ambiente barulhento, ponto de partida do desenho (a bancada da fatia 5 pode trocar os valores):
- * início de fala menos sensível (menos início falso, que é a interrupção falsa) com 300 ms de fala
- * antes de confirmar, e fim de fala sensível, que não espera o ruído acabar. `activityHandling` não
- * aparece: fica no padrão, em que a fala de verdade interrompe o agente.
+ * Starting settings for a noisy environment (the slice 5 bench may change them). Lower start
+ * sensitivity reduces false starts that cause false interruptions, with 300 ms of speech before
+ * confirmation. Sensitive end detection avoids waiting for background noise to stop. Omit
+ * `activityHandling` to use the default where actual speech interrupts the agent.
  */
 const NOISY_REALTIME_INPUT = {
   automaticActivityDetection: {
@@ -131,39 +128,41 @@ const NOISY_REALTIME_INPUT = {
 const DEFAULT_API_URL = "https://generativelanguage.googleapis.com/v1beta";
 const DEFAULT_MODEL = "gemini-3.8-live";
 const DEFAULT_VOICE = "Sulafat";
-// Modelo de texto que classifica o desfecho e transcreve a gravação: o mais barato da linha estável de texto. A página de
-// preços e a de modelos (conferidas em 2026-11-13) não listam `gemini-3.5-flash`, só o
-// `gemini-3.5-flash-lite`. Trocar de modelo é trocar o preço abaixo junto, numa versão.
+// Text model for outcome classification and recorded transcription, chosen as the least expensive
+// stable text model. The pricing and model pages checked on 2026-11-13 list `gemini-3.5-flash-lite`
+// but not `gemini-3.5-flash`. Change the model and the prices below together in a release.
 const TEXT_MODEL = "gemini-3.5-flash-lite";
-// gemini-3.5-flash-lite, por milhão de tokens: entrada US$ 0,30 e saída US$ 2,50, com o raciocínio
-// incluído na saída. A linha de entrada diz "text / image / video / audio" (conferida em 2026-11-13):
-// o áudio da gravação custa o mesmo que o texto. O cache implícito custaria menos; cobrar tudo como entrada nova superestima.
+// gemini-3.5-flash-lite per million tokens: US$0.30 input and US$2.50 output, with reasoning
+// included in output. The input row says "text / image / video / audio" (checked on 2026-11-13), so
+// recorded audio costs the same as text. Implicit caching can cost less. Counting all input as new
+// overestimates.
 const TEXT_PRICING: EnginePricing = {
   centsPerMillionInputTokens: 30,
   centsPerMillionOutputTokens: 250,
   checkedOn: "2026-11-13",
   source: "https://ai.google.dev/gemini-api/docs/pricing",
 };
-// "Maximum request size is 20 MB total (including prompts and all files)", na página de áudio
-// (aistudio.google.com/docs/audio, conferida em 2026-11-13). A página de formas de envio diz 100 MB
-// para dados embutidos; vale a menor. O áudio vai em base64 (4/3 do tamanho), com folga para o
-// pedido: cerca de 15 minutos de um lado a 8 kHz.
+// The audio page (aistudio.google.com/docs/audio, checked on 2026-11-13) says "Maximum request size
+// is 20 MB total (including prompts and all files)". The upload methods page says 100 MB for inline
+// data. Use the lower limit. Audio is Base64 at 4/3 the size. Allow headroom for the request,
+// roughly 15 minutes on one side at 8 kHz.
 const TRANSCRIBE_MAX_BYTES = Math.floor(((20_000_000 - 100_000) * 3) / 4);
-/** Transcrever, não resumir: resumo e desfecho são outras peças, com outro dono. */
+/** Transcribe only. Summaries and outcomes belong to other components. */
 const TRANSCRIBE_PROMPT =
   "Transcribe the audio word for word in the language spoken. Do not summarize, comment, translate or label speakers. Return empty text if there is no speech.";
 const generateText = z.object({ candidates: z.array(z.object({ content: z.object({ parts: z.array(z.object({ text: z.string().optional() })) }) })).min(1) });
 const generateUsage = z.object({
   usageMetadata: z.object({ promptTokenCount: z.number(), candidatesTokenCount: z.number().optional(), thoughtsTokenCount: z.number().optional() }),
 });
-/** O consumo de `:generateContent`. O raciocínio vem à parte e é cobrado como saída. */
+/** Usage for `:generateContent`. Reasoning is reported separately and billed as output. */
 const generateUsageOf = (body: unknown): Usage => {
   const usage = generateUsage.safeParse(body).data?.usageMetadata;
   if (!usage) return {};
   return { inputTokens: usage.promptTokenCount, outputTokens: (usage.candidatesTokenCount ?? 0) + (usage.thoughtsTokenCount ?? 0) };
 };
-// As 30 vozes prontas, com o descritor oficial. Conferido em 2026-11-12 na página de síntese de voz
-// (aistudio.google.com/docs/speech-generation); a página da Live API não lista as vozes dela.
+// The 30 built-in voices and their official descriptors. Verified on 2026-11-12 against the
+// synthesis page (aistudio.google.com/docs/speech-generation). The Live API page does not list its
+// voices.
 const VOICES = [
   { id: "Zephyr", style: "Bright" },
   { id: "Puck", style: "Upbeat" },
@@ -200,8 +199,8 @@ const BRIDGE_HZ = 8000;
 const INPUT_HZ = 16000;
 const DEFAULT_OUTPUT_HZ = 24000;
 /**
- * Áudio de quem ligou guardado durante a troca de conexão, no máximo 2 s (PCM16 8 kHz, 16 bytes por
- * ms), e o mais recente: a troca que demorar mais perde o começo, não o fim, do que a pessoa disse.
+ * Keep up to 2 s of the latest caller audio during connection replacement (8 kHz PCM16, 16 bytes
+ * per ms). A longer replacement drops the beginning of the speech and keeps the end.
  */
 const HELD_AUDIO_MAX_BYTES = 2000 * 16;
 
@@ -232,13 +231,13 @@ const serverMessage = z.object({
     .object({ promptTokenCount: z.number().optional(), responseTokenCount: z.number().optional() })
     .optional(),
   sessionResumptionUpdate: z.object({ newHandle: z.string().optional(), resumable: z.boolean().optional() }).optional(),
-  // `timeLeft` não é lido: a troca começa já, com a conexão de agora ainda de pé.
+  // Ignore `timeLeft`. Start replacing the connection while the current one is still open.
   goAway: z.object({ timeLeft: z.string().optional() }).optional(),
 });
 type ServerMessage = z.infer<typeof serverMessage>;
 
-// O modelo lido: o recurso devolve o próprio nome. A forma antiga da API recusava a chave com 400 e
-// o motivo `API_KEY_INVALID` nos detalhes.
+// The requested model resource returns its own name. The old API returned 400 for a rejected key
+// and included `API_KEY_INVALID` in the details.
 const modelResource = z.object({ name: z.string().startsWith("models/") });
 const errorDetails = z.object({ error: z.object({ details: z.array(z.unknown()) }) });
 const invalidKeyDetail = z.object({ reason: z.literal("API_KEY_INVALID") });
@@ -257,7 +256,7 @@ const recordingTranscriber: RecordingTranscriber = {
     return transcribeOverHttp(
       {
         url: `${options.baseUrl ?? DEFAULT_API_URL}/models/${encodeURIComponent(TEXT_MODEL)}:generateContent`,
-        // No cabeçalho, e não na URL: endereço de pedido costuma ir para log de proxy.
+        // Use the header because proxies often log request URLs.
         headers: { "x-goog-api-key": apiKey },
         body: JSON.stringify({
           contents: [{ role: "user", parts: [{ inlineData: { mimeType: "audio/wav", data: Buffer.from(input.audio).toString("base64") } }, { text: TRANSCRIBE_PROMPT }] }],
@@ -277,23 +276,24 @@ const recordingTranscriber: RecordingTranscriber = {
   },
 };
 
-/** Uma conexão com o provedor. A sessão de voz pode passar por várias (a retomada). */
+/** One provider connection. A voice session can use several because of resumption. */
 interface Connection {
   events: SessionEmitter;
   socket: ProviderSocket | undefined;
-  /** Saiu da sessão: dela só conta o consumo. */
+  /** Retired connection. Only its usage still counts for this session. */
   retired: boolean;
-  /** Já houve uma tentativa de retomada a partir desta conexão. */
+  /** A resumption attempt has already started from this connection. */
   resumeTried: boolean;
-  /** O socket desta conexão já fechou. */
+  /** This connection's socket has closed. */
   closed: boolean;
-  /** O último `error` da conexão, que explica o fechamento que vem em seguida. */
+  /** Last connection `error`, explaining the close event that follows. */
   error?: Error;
 }
 
 /**
- * A abertura da sessão. `sessionResumption` sempre vai (vazio na primeira conexão, com o handle na
- * retomada), e a compressão da janela de contexto também: sem ela, a sessão de áudio para em 15 min.
+ * Opens the session. Always send `sessionResumption`, empty on the first connection and with a
+ * handle when resuming. Enable context compression, without which an audio session ends after 15
+ * min.
  */
 function setupMessage(config: VoiceSessionConfig, model: string | undefined, resumeHandle: string | undefined): object {
   return {
@@ -303,8 +303,8 @@ function setupMessage(config: VoiceSessionConfig, model: string | undefined, res
         responseModalities: ["AUDIO"],
         speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: config.voiceId ?? DEFAULT_VOICE } } },
       },
-      // Os modelos de áudio nativo não aceitam código de idioma para a fala; a documentação manda
-      // restringir o idioma pela instrução de sistema.
+      // Native audio models do not accept a language code for speech. The documentation says to
+      // restrict language in the system instruction.
       systemInstruction: { parts: [{ text: `${instructionsWithVocabulary(config.instructions, config.vocabulary)}\n\nSpeak only in ${config.language}.` }] },
       ...(config.tools.length > 0 && {
         tools: [
@@ -317,13 +317,14 @@ function setupMessage(config: VoiceSessionConfig, model: string | undefined, res
           },
         ],
       }),
-      // Sem termos, o campo nem aparece: o setup fica igual ao de antes.
+      // Omit the field when there are no terms, keeping the previous setup shape.
       inputAudioTranscription: {
         languageCodes: [config.language],
         ...(config.vocabulary && config.vocabulary.length > 0 && { customVocabulary: [...config.vocabulary] }),
       },
       outputAudioTranscription: {},
-      // Ambiente `normal` ou ausente: o campo nem aparece, e o setup fica igual ao de antes.
+      // For `normal` or missing environment settings, omit the field and keep the previous setup
+      // shape.
       ...(config.listeningEnvironment === "noisy" && { realtimeInputConfig: NOISY_REALTIME_INPUT }),
       sessionResumption: resumeHandle ? { handle: resumeHandle } : {},
       contextWindowCompression: { slidingWindow: {} },
@@ -335,18 +336,18 @@ const engine: VoiceEngine = {
   id: "gemini-live",
   label: "Gemini Live (Google)",
   provider: "google",
-  // A Gemini Developer API não publica a lista de países onde o áudio é processado: há pedido
-  // oficial em aberto no fórum do Google (discuss.ai.google.dev/t/…/195090, 02/11/2026), e a
-  // resposta para quem precisa de região é usar Vertex AI com `europe-west1` e semelhantes.
-  // Enquanto não houver declaração, o honesto é dizer que não se sabe.
+  // Gemini Developer API does not publish where audio is processed. An official forum request is
+  // open (discuss.ai.google.dev/t/…/195090, 02/11/2026), and the guidance when a region is required
+  // is to use Vertex AI with a location such as `europe-west1`. Until a location is published,
+  // describe it as unknown.
   processingLocation: { kind: "undeclared" },
   // O marco de fim da vez que `callerTurnEnded` emite (veja acima).
   callerTurnSource: "transcript",
   voices: VOICES,
   defaultVoice: DEFAULT_VOICE,
   pricing: {
-    // US$ 3,00 e US$ 12,00 por milhão de tokens de áudio (entrada e saída) do gemini-3.8-live.
-    // O prompt de texto custa menos (US$ 0,75); cobrar tudo como áudio superestima um pouco, nunca subestima.
+    // gemini-3.8-live audio rates per million tokens: US$3.00 input and US$12.00 output. Text
+    // prompts cost less at US$0.75. Billing everything at the audio rate overestimates slightly.
     centsPerMillionInputTokens: 300,
     centsPerMillionOutputTokens: 1200,
     checkedOn: "2026-11-10",
@@ -359,19 +360,20 @@ const engine: VoiceEngine = {
     let anonymousCalls = 0;
     let userText = "";
     let agentText = "";
-    // O agente já mandou áudio nesta resposta: a transcrição de quem ligou que chega agora é atrasada,
-    // e não marca o fim da vez dele. Volta a falso no fim da resposta ou na interrupção.
+    // The agent already sent audio for this response. A caller transcript that arrives now is late
+    // and cannot mark the end of the caller's turn. Reset on response completion or interruption.
     let agentSpeaking = false;
 
-    // A retomada (comentário de topo): o último handle que o provedor disse ser retomável, a conexão
-    // atual e a que está abrindo no lugar dela. Só a atual e a que abre dão handle; a que saiu não.
+    // Resumption state (see the file header): last handle the provider marked resumable, current
+    // connection, and replacement connection while opening. Only the current and replacement
+    // connections can set the handle.
     let handle: string | undefined;
     let current: Connection | undefined;
     let opening: Connection | undefined;
     let swapping = false;
     let closing = false;
     let ended = false;
-    // O que sai durante a troca espera a conexão nova. Do áudio de quem ligou, fica o mais recente.
+    // Buffer outgoing messages during replacement and keep only the latest caller audio.
     let held: { message: object; audioBytes: number }[] = [];
 
     const flush = (speaker: "user" | "agent"): void => {
@@ -390,7 +392,7 @@ const engine: VoiceEngine = {
 
     const onMessage = (conn: Connection, message: ServerMessage): void => {
       const { serverContent, toolCall, toolCallCancellation, usageMetadata, sessionResumptionUpdate, goAway } = message;
-      // O consumo de qualquer conexão conta, inclusive o da que já saiu: o provedor cobrou.
+      // Count usage from every connection, including retired ones, because the provider billed it.
       if (usageMetadata) {
         emitter.emit("usage", {
           inputTokens: usageMetadata.promptTokenCount ?? 0,
@@ -400,17 +402,18 @@ const engine: VoiceEngine = {
       if (conn.retired) return;
 
       if (sessionResumptionUpdate && (swapping ? conn === opening : conn === current || conn === opening)) {
-        // `newHandle` vem vazio quando `resumable` é falso: fica o último que valia.
+        // `newHandle` is empty when `resumable` is false. Keep the last valid handle.
         if (sessionResumptionUpdate.resumable === true && sessionResumptionUpdate.newHandle) handle = sessionResumptionUpdate.newHandle;
       }
 
       if (serverContent) {
-        // A transcrição chega em fragmentos; o contrato entrega a fala inteira de cada turno.
+        // Transcription arrives in fragments. The contract delivers complete speech for each turn.
         if (serverContent.inputTranscription?.text) userText += serverContent.inputTranscription.text;
-        // O marco da latência por turno: o pedaço mais recente antes do áudio da resposta (comentário de topo).
+        // Turn-latency baseline: the latest fragment before the response audio (see the file
+        // header).
         if (serverContent.inputTranscription?.text?.trim() && !agentSpeaking) emitter.emit("callerTurnEnded", { source: "transcript" });
-        // A interina não entra no texto da fala (a definitiva chega em `inputTranscription`): só avisa
-        // que quem ligou está falando.
+        // Interim transcription only signals that the caller is speaking. The final speech text
+        // arrives in `inputTranscription`.
         if (serverContent.interimInputTranscription?.text?.trim() || serverContent.inputTranscription?.text?.trim()) {
           emitter.emit("callerActivity", { words: true });
         }
@@ -419,8 +422,8 @@ const engine: VoiceEngine = {
         for (const part of serverContent.modelTurn?.parts ?? []) {
           if (!part.inlineData) continue;
           const rate = Number(/rate=(\d+)/.exec(part.inlineData.mimeType ?? "")?.[1] ?? DEFAULT_OUTPUT_HZ);
-          // ponytail: reamostra cada pedaço isolado; a emenda entre pedaços perde uma fração de amostra.
-          // Se aparecer estalo na fala, trocar por um reamostrador com estado entre pedaços.
+          // Shortcut: resample each chunk independently, losing a fraction of a sample at the
+          // boundary. If clicks become audible, use a resampler that carries state across chunks.
           agentSpeaking = true;
           emitter.emit("audio", resample(Buffer.from(part.inlineData.data, "base64"), rate, BRIDGE_HZ));
         }
@@ -441,15 +444,19 @@ const engine: VoiceEngine = {
         }
       }
 
-      // O modelo desistiu destas chamadas: quem roda a ferramenta descarta o resultado.
+      // The model canceled these calls. The executor discards their results.
       if (toolCallCancellation && toolCallCancellation.ids.length > 0) emitter.emit("toolCallCancelled", toolCallCancellation.ids);
 
-      // O provedor avisa que vai fechar esta conexão: a troca começa já, e esta segue até a nova abrir.
-      // Sem handle não há o que retomar, e a conexão cai como antes quando o prazo acabar.
+      // The provider is about to close this connection. Start replacement immediately and keep the
+      // current connection until the new one opens. Without a handle, resumption is impossible and
+      // the connection closes when its deadline expires.
       if (goAway && conn === current && !swapping && handle && !conn.resumeTried) void resume(conn);
     };
 
-    /** Fechamento de uma conexão. Só o da atual decide alguma coisa; o das outras já foi tratado. */
+    /**
+     * Connection close. Only the current connection's close affects the session. Other closes are
+     * already handled.
+     */
     const onConnectionClosed = (conn: Connection, reason: string): void => {
       conn.closed = true;
       if (conn !== current || ended) return;
@@ -460,7 +467,7 @@ const engine: VoiceEngine = {
         }
         return;
       }
-      // Caiu no meio da troca: quem decide é a troca.
+      // A close during replacement is handled by that process.
       if (swapping) return;
       if (!closing && handle && !conn.resumeTried) {
         void resume(conn);
@@ -497,7 +504,7 @@ const engine: VoiceEngine = {
         timeout: options,
       });
       conn.socket = socket;
-      // A sessão fechou enquanto esta conexão abria: ela não chega a pedir nada.
+      // The session closed while this connection was opening. Do not send a request.
       if (closing) {
         conn.retired = true;
         await socket.close();
@@ -509,10 +516,11 @@ const engine: VoiceEngine = {
     };
 
     /**
-     * Troca a conexão por uma nova com o handle, sem `closed`: uma tentativa por conexão. Falhou com a
-     * conexão de antes ainda aberta (o `goAway` dá um prazo), a ligação segue por ela até o provedor
-     * fechá-la, e o que estava guardado vai para ela; quando ela fechar, a sessão cai como antes. Falhou
-     * com ela já fechada (a queda), a sessão cai já (`error` + `closed`), e o guardado é descartado.
+     * Replace the connection with a new one using the handle, without emitting `closed`. Attempt
+     * once per connection. If replacement fails while the old connection is open (`goAway` allows
+     * time), continue through it and flush buffered content there. If it later closes, the session
+     * ends as usual. If replacement fails with the old connection already closed, emit `error` and
+     * `closed` immediately and discard the buffer.
      */
     const resume = async (old: Connection): Promise<void> => {
       old.resumeTried = true;
@@ -585,16 +593,18 @@ const engine: VoiceEngine = {
           return;
         }
         toolNames.delete(id);
-        // A chamada é bloqueante: o modelo retoma a fala sozinho ao receber a resposta.
+        // The call blocks until its result, and the model resumes speaking automatically when the
+        // result arrives.
         send({ toolResponse: { functionResponses: [{ id, name, response: { result } }] } });
       },
       say(text) {
         send({ realtimeInput: { text: literalSpeech(text, config.language) } });
       },
       closeCallerTurn() {
-        // O áudio seguinte de quem ligou reabre o fluxo, sem mensagem a mais.
+        // The next caller audio reopens the stream without an extra message.
         send({ realtimeInput: { audioStreamEnd: true } });
-        // Sempre agiu: não há como saber se o servidor já ia responder (comentário de topo).
+        // Report that it acted. We cannot determine whether the server was already about to reply
+        // (see the file header).
         return true;
       },
       async close() {
@@ -618,9 +628,10 @@ const engine: VoiceEngine = {
         url: `${options.baseUrl ?? DEFAULT_API_URL}/models/${encodeURIComponent(TEXT_MODEL)}:generateContent`,
         model: TEXT_MODEL,
         pricing: TEXT_PRICING,
-        // No cabeçalho, e não na URL: endereço de pedido costuma ir para log de proxy.
+        // Use the header because proxies often log request URLs.
         headers: { "x-goog-api-key": apiKey },
-        // Sem `analyze`, o pedido é exatamente o só de desfecho: quem usa só o desfecho não paga a análise.
+        // Without `analyze`, send the outcome-only request so users who want only the outcome do
+        // not pay for analysis.
         body: JSON.stringify({
           contents: [{ role: "user", parts: [{ text: analyze ? analysisPrompt(input) : outcomePrompt(input) }] }],
           generationConfig: { temperature: 0, responseMimeType: "application/json", responseSchema: analyze ? ANALYSIS_SCHEMA_GOOGLE : OUTCOME_GUESS_SCHEMA_GOOGLE },
@@ -640,7 +651,8 @@ const engine: VoiceEngine = {
     return checkKeyOverHttp(
       {
         url: `${options.baseUrl ?? DEFAULT_API_URL}/models/${encodeURIComponent(model)}`,
-        // No cabeçalho, e não na URL como no WebSocket: endereço de pedido costuma ir para log de proxy.
+        // Use the header because proxies often log request URLs. The WebSocket uses a different
+        // transport.
         headers: { "x-goog-api-key": apiKey },
         model,
         accepted: modelResource,

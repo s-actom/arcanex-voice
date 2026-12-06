@@ -1,5 +1,6 @@
 import { decryptSecret, encryptSecret, recordOrgEvent, storableJsonText, type OrgQuery } from "@deskvoice/core";
-// Pelo caminho dos tipos: o índice do pacote carrega a descoberta por pasta, que não existe no pacote do Next.
+// Import types by path because the package index loads directory discovery that the Next bundle does not
+// provide.
 import type { SpeechSynthesizer, SynthesizerVoice } from "@deskvoice/voice-engine/types";
 import { z } from "zod";
 import { ApiError, type ServerDeps, type Session } from "./context";
@@ -8,10 +9,10 @@ import { createRateLimiter } from "./rate-limit";
 import { readConsent, synthesizerConsentSetting, type PieceConsent } from "@deskvoice/voice-engine/pipeline-choice";
 
 /**
- * A voz do pipeline na tela (desenho R5, fatia 1b): a chave da voz, cifrada, a confirmação nomeando o
- * fornecedor e a lista de vozes. `loadSynthesizers()` lê a pasta em tempo de execução, e no pacote do
- * Next ela não existe (o mesmo motivo de `pieces.ts` e `brains.ts`): a descoberta é a mesma, por
- * pasta, resolvida pelo empacotador. Um teste confere que as duas acham as mesmas vozes.
+ * Pipeline voice settings (design R5, slice 1b) include the encrypted voice key, confirmation naming the
+ * provider, and the voice list. `loadSynthesizers()` reads a directory at runtime, which is absent from
+ * Next's bundle, as with `pieces.ts` and `brains.ts`. Use the same directory discovery through the bundler.
+ * A test checks both implementations find the same voices.
  */
 const synthesizerModules = import.meta.glob<{ default: SpeechSynthesizer }>([
   "../../../../packages/voice-engine/src/synthesizers/*.ts",
@@ -20,7 +21,7 @@ const synthesizerModules = import.meta.glob<{ default: SpeechSynthesizer }>([
 
 let synthesizers: Promise<SpeechSynthesizer[]> | undefined;
 
-/** Todas as vozes da pasta, em ordem de nome. */
+/** All voices in the directory, sorted by name. */
 export function listAllSynthesizers(): Promise<SpeechSynthesizer[]> {
   return (synthesizers ??= Promise.all(Object.values(synthesizerModules).map(async (load) => (await load()).default)).then((all) =>
     all.toSorted((a, b) => a.label.localeCompare(b.label)),
@@ -28,8 +29,8 @@ export function listAllSynthesizers(): Promise<SpeechSynthesizer[]> {
 }
 
 /**
- * As vozes que a tela oferece: as que pedem chave. A simulada fica de fora: ela não tem chave nem
- * fornecedor, e serve à bancada e à chamada simulada.
+ * The panel offers voices that need keys. The simulated voice has no key or provider and only serves the
+ * benchmark and simulated calls.
  */
 export async function listOfferedSynthesizers(): Promise<SpeechSynthesizer[]> {
   return (await listAllSynthesizers()).filter((synthesizer) => synthesizer.keyless !== true);
@@ -41,13 +42,13 @@ export async function offeredSynthesizer(id: string): Promise<SpeechSynthesizer>
   return synthesizer;
 }
 
-/** A chave da voz, cifrada com `encryptSecret`. Separada da chave do motor e do cérebro. */
+/** The voice key is encrypted with `encryptSecret` and separate from the engine and brain keys. */
 export const synthesizerKeySetting = (id: string): string => `synthesizer.${id}.api_key`;
-/** O último teste da chave em vigor: o código e quando. Sem segredo. */
+/** Current key's latest test code and time. Exclude the secret. */
 export const synthesizerKeyCheckSetting = (id: string): string => `synthesizer.${id}.key_check`;
 /**
- * A confirmação nomeando o fornecedor da chave em vigor (seção 9.1 do desenho): quem e quando. Sai
- * junto com a chave; o recibo `synthesizer_provider_confirmed` fica no Registro da privacidade.
+ * Confirmation that names the current key's provider (design section 9.1) includes who confirmed and when.
+ * It clears with the key. The `synthesizer_provider_confirmed` receipt stays in the privacy log.
  */
 export { readConsent, synthesizerConsentSetting };
 export type Consent = PieceConsent;
@@ -58,14 +59,14 @@ export interface SynthesizerView {
   provider: string;
   processingLocation: SpeechSynthesizer["processingLocation"];
   keyUrl: string | null;
-  /** Da chave, só se existe. Nunca o valor. */
+  /** Report only whether the key exists. Exclude the value. */
   configured: boolean;
   keyCheck: KeyCheckView | null;
-  /** Quem confirmou a chave em vigor e quando. `name` nulo: a pessoa saiu da equipe. */
+  /** Who confirmed the current key and when. Null `name` means the person left the team. */
   consent: { name: string | null; at: string } | null;
 }
 
-/** A confirmação gravada, com o nome de hoje de quem confirmou (nulo: saiu da equipe), ou `null`. */
+/** Return the stored confirmation with the person's current name, null if they left the team, or `null`. */
 export async function consentView(q: OrgQuery, value: unknown): Promise<{ name: string | null; at: string } | null> {
   const consent = readConsent(value);
   if (!consent) return null;
@@ -74,7 +75,7 @@ export async function consentView(q: OrgQuery, value: unknown): Promise<{ name: 
 }
 
 export async function readSynthesizers(q: OrgQuery): Promise<SynthesizerView[]> {
-  // O valor de segredo nunca sai do banco por aqui: só o nome da chave.
+  // Read only the key name here. The secret value stays in the database.
   const rows = await q.many<{ key: string; value: unknown }>("select key, case when secret then null else value end as value from settings where key like 'synthesizer.%'");
   const byKey = new Map(rows.map((row) => [row.key, row.value]));
   const views: SynthesizerView[] = [];
@@ -97,7 +98,7 @@ export async function readSynthesizers(q: OrgQuery): Promise<SynthesizerView[]> 
 
 export const synthesizerKeyInput = z.object({
   apiKey: z.string().trim().min(1).max(500),
-  /** O fornecedor que a pessoa leu na confirmação ("O texto que o agente fala na ligação vai para a ElevenLabs"). */
+  /** The provider name the person read in the confirmation ("O texto que o agente fala na ligação vai para a ElevenLabs"). */
   confirmedProvider: z.string().trim().min(1).max(80).optional(),
 });
 
@@ -109,17 +110,17 @@ async function upsert(q: OrgQuery, key: string, value: unknown, secret: boolean,
   );
 }
 
-/** A chave salva, cifrada, ou `null`. Nunca vai em resposta. */
+/** Encrypted saved key or `null`. Never include it in a response. */
 export async function storedSynthesizerKey(q: OrgQuery, synthesizer: SpeechSynthesizer): Promise<string | null> {
   const row = await q.one<{ value: unknown }>("select value from settings where key = $1", [synthesizerKeySetting(synthesizer.id)]);
   return typeof row?.value === "string" ? row.value : null;
 }
 
 /**
- * Grava a chave da voz. Uma chave nova (ou a primeira) pede `confirmedProvider` igual ao fornecedor
- * da voz: sem ela, 422 e nada é gravado. Com ela, a chave, a confirmação e o recibo saem na mesma
- * transação. A mesma chave de novo, já confirmada, não pede confirmação nem grava outro recibo: só é
- * testada de novo. Devolve o valor cifrado em vigor, para o teste.
+ * Save the voice key. A first or changed key requires `confirmedProvider` matching the voice provider.
+ * Without it, return 422 and save nothing. Save the key, confirmation, and receipt in one transaction.
+ * Saving the same confirmed key only retests it without asking again or adding a receipt. Return the current
+ * encrypted value for testing.
  */
 export async function saveSynthesizerKey(q: OrgQuery, deps: ServerDeps, session: Session, synthesizer: SpeechSynthesizer, body: z.output<typeof synthesizerKeyInput>): Promise<string> {
   const current = await storedSynthesizerKey(q, synthesizer);
@@ -137,13 +138,14 @@ export async function saveSynthesizerKey(q: OrgQuery, deps: ServerDeps, session:
   await q.exec("delete from settings where key = $1", [synthesizerKeyCheckSetting(synthesizer.id)]);
   await upsert(q, synthesizerKeySetting(synthesizer.id), stored, true, now);
   await upsert(q, synthesizerConsentSetting(synthesizer.id), { userId: session.userId, confirmedAt: now.toISOString() } satisfies Consent, false, now);
-  // O recibo, só de acréscimo e com o nome do momento (sem e-mail): a `settings` acima diz se a chave
-  // de hoje está confirmada e sai com ela; o recibo fica, mesmo depois de a pessoa sair da equipe.
+  // Append the receipt with the person's name as it was at the time and no email. `settings` above describes
+  // confirmation for the current key and clears with it. The receipt remains even if the person leaves the
+  // team.
   await recordOrgEvent(q, "synthesizer_provider_confirmed", { synthesizerId: synthesizer.id, provider: synthesizer.provider, confirmedByName: session.name }, now, session.userId);
   return stored;
 }
 
-/** Remove a chave, o último teste e a confirmação. O recibo fica. `false` quando não havia chave. */
+/** Remove the key, latest test, and confirmation. Retain the receipt. Return `false` if there was no key. */
 export async function removeSynthesizerKey(q: OrgQuery, synthesizer: SpeechSynthesizer): Promise<boolean> {
   const removed = await q.many<{ key: string }>("delete from settings where key = any($1) returning key", [
     [synthesizerKeySetting(synthesizer.id), synthesizerKeyCheckSetting(synthesizer.id), synthesizerConsentSetting(synthesizer.id)],
@@ -152,19 +154,19 @@ export async function removeSynthesizerKey(q: OrgQuery, synthesizer: SpeechSynth
 }
 
 /**
- * Cinco testes por voz e organização a cada dez minutos, o mesmo limite da chave do motor: o bastante
- * para colar, errar e colar de novo, e pouco para o botão martelar o fornecedor com a chave de alguém.
+ * Allow five tests per voice and organization every ten minutes, as with engine keys. This allows for a
+ * mistyped key and retry without letting the button hammer a provider with someone's key.
  */
 export const synthesizerKeyCheckLimiter = createRateLimiter(5, 10 * 60 * 1000);
-/** Vinte leituras da lista de vozes por voz e organização a cada dez minutos: abrir a seção relê a lista. */
+/** Allow twenty voice list reads per voice and organization every ten minutes. Opening the section refreshes the list. */
 export const synthesizerVoicesLimiter = createRateLimiter(20, 10 * 60 * 1000);
 
 type Org = <T>(run: (q: OrgQuery) => Promise<T>) => Promise<T>;
 
 /**
- * Testa a chave gravada (`stored`, cifrada) pelo `checkKey` da voz e guarda o resultado, só se a chave
- * testada ainda é a salva. `null` quando o limite adiou o teste: nada sai para o fornecedor. Roda fora
- * de transação. O resultado é o vocabulário fechado; nunca a chave nem o texto do fornecedor.
+ * Test the encrypted saved key (`stored`) through the voice's `checkKey`. Store the result only if the
+ * tested key is still current. `null` means the limit deferred testing and nothing was sent to the provider.
+ * Run outside a transaction. Return a result from the closed vocabulary without the key or provider text.
  */
 export async function testSynthesizerKey(deps: ServerDeps, org: Org, organizationId: string, synthesizer: SpeechSynthesizer, stored: string): Promise<KeyCheckView | null> {
   if (!synthesizerKeyCheckLimiter.take(`${organizationId}:${synthesizer.id}`, deps.clock.now())) return null;
@@ -181,7 +183,7 @@ export async function testSynthesizerKey(deps: ServerDeps, org: Org, organizatio
   return view;
 }
 
-/** O lugar de uma voz na lista: português do Brasil primeiro, depois outro português, depois o resto. */
+/** Voice language order: Brazilian Portuguese, other Portuguese, then the rest. */
 const rankOf = (voice: SynthesizerVoice): number => {
   const languages = voice.languages.map((language) => language.toLowerCase().replace("_", "-"));
   if (languages.includes("pt-br")) return 0;
@@ -189,6 +191,6 @@ const rankOf = (voice: SynthesizerVoice): number => {
   return 2;
 };
 
-/** pt-BR primeiro; dentro de cada grupo, a ordem de nome. */
+/** Sort pt-BR first, then by name within each group. */
 export const sortVoices = (voices: readonly SynthesizerVoice[]): SynthesizerVoice[] =>
   voices.toSorted((a, b) => rankOf(a) - rankOf(b) || a.name.localeCompare(b.name, "pt-BR") || a.id.localeCompare(b.id));

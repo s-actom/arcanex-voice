@@ -10,15 +10,15 @@ type View = (typeof VIEWS)[number];
 const VIEW_QUERY: Record<View, (userId: string, now: Date) => [string, unknown[]]> = {
   open: () => ["f.status = 'open' order by f.due_at", []],
   mine: (userId) => ["f.status = 'open' and f.owner_user_id = $1 order by f.due_at", [userId]],
-  // Vencida: aberta um dia depois do prazo, a mesma regra da rotina que avisa.
+  // Overdue means still open a day after the due date. The notification routine uses the same rule.
   overdue: (_userId, now) => ["f.status = 'open' and f.due_at <= $1 order by f.due_at", [new Date(now.getTime() - FOLLOW_UP_OVERDUE_AFTER_MS)]],
   closed: () => ["f.status <> 'open' order by f.closed_at desc", []],
 };
 
 /**
- * As pendências da organização numa das vistas (abertas, minhas, vencidas, fechadas), ou todas as
- * de uma ligação (`callId`), que é como a linha do tempo lê o título pelo id. Junto vai o prazo de
- * guarda, para a tela marcar a aberta há mais tempo que ele.
+ * Return the organization's follow-ups in the requested view (open, mine, overdue, or closed), or all
+ * follow-ups for one call (`callId`), which lets the timeline look up titles by ID. Include the retention
+ * period so the panel can flag open follow-ups older than that period.
  */
 export const GET = handle({}, async ({ q, url, session, deps }) => {
   const callId = url.searchParams.get("callId");
@@ -31,8 +31,8 @@ export const GET = handle({}, async ({ q, url, session, deps }) => {
     const [where, params] = VIEW_QUERY[view](session.userId, deps.clock.now());
     return { items: await followUpsFor(q, session, `${where} limit 200`, params), retentionDays };
   }
-  // A linha do tempo da ligação: as pendências dela e o nome de cada pessoa que os eventos citam
-  // (dono em cada momento, quem fechou), inclusive quem já foi desativado.
+  // For the call timeline, return the call's follow-ups and the names of people referenced in events,
+  // including prior owners, closers, and deactivated users.
   return {
     items: await followUpsFor(q, session, "f.call_id = $1 order by f.created_at, f.id", [callId]),
     retentionDays,

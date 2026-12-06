@@ -4,8 +4,8 @@ import installation from "../../src/i18n/en/installation";
 import update from "../../src/i18n/en/update";
 import { signIn, unique } from "./session";
 
-// A navegação principal de antes da área da instalação (R8, fatia 2), escrita aqui por extenso: um
-// item novo nela reprova este teste, e não passa despercebido por vir da mesma lista do menu.
+// Spell out the main navigation from before the installation area (R8, slice 2). This makes a new navigation
+// entry fail the test independently of the list used to render the menu.
 const MAIN_NAV_BEFORE = [
   common.nav.calls,
   common.nav.approvals,
@@ -19,7 +19,7 @@ const MAIN_NAV_BEFORE = [
 ];
 const escape = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-/** O dono da fundadora convida um operador, e a página segue com a sessão dele (como no #518). */
+/** The founding organization owner invites an operator and the page continues in that operator's session (as in #518). */
 async function signInAsOperator(page: Page): Promise<void> {
   const id = unique();
   const email = `operador-${id}@example.test`;
@@ -33,8 +33,8 @@ async function signInAsOperator(page: Page): Promise<void> {
   expect(accepted.status(), "the operator could not accept the invite").toBe(200);
 }
 
-// O CI não dá ao e2e o segredo do agente, então o aviso de atualização não nasce de verdade aqui: a
-// lista do sino é servida pelo teste, com um aviso de atualização e um de serviço, sem assunto.
+// CI does not give the update agent secret to e2e. Mock the bell list with one update notification and one
+// service notification without a subject.
 const UPDATE_NOTICE = "The Arcanex Voice update has started. Installation administrators can check the result in Administer the installation → Update.";
 const SERVICE_NOTICE = "The WhatsApp service is installed on this server. Connect a number in Settings → WhatsApp.";
 async function serveBell(page: Page): Promise<void> {
@@ -51,27 +51,27 @@ const openBell = async (page: Page): Promise<Locator> => {
   return aside.locator("details[open]");
 };
 
-// A instalação do CI tem uma organização só e ninguém marcado: o dono administra pela regra da
-// fundadora. Este teste nunca cria a segunda organização, porque isso fixa a lista para sempre.
+// The CI installation has one organization and no explicit installation admin. The owner qualifies under the
+// founding organization rule. This test never creates a second organization because doing so permanently
+// makes that list explicit.
 test("keeps installation administration in the account menu when there is one organization", async ({ page }) => {
   await signIn(page);
   await page.goto("/calls");
 
   const main = page.getByRole("navigation", { name: common.shell.mainNav });
-  // O item de Aprovações pode trazer a contagem ao lado do nome.
+  // Approvals may show its count next to its name.
   await expect(main.getByRole("link")).toHaveText(MAIN_NAV_BEFORE.map((label) => new RegExp(`^${escape(label)}\\d*$`)));
   await expect(main).not.toContainText(installation.menu);
-  // Os itens moram em quatro grupos, na ordem do desenho da central de configuração (parte 1), e o
-  // título do grupo é rótulo: nunca link.
+  // The four item groups follow the settings hub design order (part 1). A group heading is a label and never
+  // a link.
   await expect(main.getByRole("group")).toHaveCount(4);
   for (const [group, count] of [[common.navGroups.attend, 3], [common.navGroups.build, 3], [common.navGroups.follow, 1], [common.navGroups.organization, 2]] as const) {
     await expect(main.getByRole("group", { name: group }).getByRole("link")).toHaveCount(count);
   }
   await expect(main.getByRole("link", { name: common.navGroups.attend })).toHaveCount(0);
 
-  // A tela de atualizar mora só na área da instalação, também com a lista implícita (central de
-  // configuração, parte 8): o endereço antigo leva o dono da fundadora até ela, e a Central não tem
-  // mais o cartão "Sistema".
+  // The update page is only in the installation area even with the implicit admin list (settings hub, part
+  // 8). The old URL takes the founding organization owner there and the hub has no "Sistema" card.
   await page.goto("/settings/system");
   await expect(page).toHaveURL(/\/installation\/update$/);
   await expect(page.getByRole("heading", { name: update.title, exact: true })).toBeVisible();
@@ -91,9 +91,9 @@ test("keeps installation administration in the account menu when there is one or
   await expect(page.getByText(installation.admins.implicit)).toBeVisible();
 });
 
-// Quem não administra a instalação (aqui, um operador da fundadora com a lista implícita): o endereço
-// antigo da tela de atualizar volta à central, sem cartão "Sistema", a versão aparece sem link, e a
-// área da instalação responde "não encontrado" (central de configuração, parte 8).
+// For someone who does not administer the installation, here a founding organization operator with an
+// implicit list, the old update URL goes back to the hub without a "Sistema" card. The version has no link
+// and the installation area responds "não encontrado" (settings hub, part 8).
 test("keeps the update page out of reach for users who do not administer the installation", async ({ page }) => {
   await signInAsOperator(page);
 
@@ -103,7 +103,7 @@ test("keeps the update page out of reach for users who do not administer the ins
   await expect(page.locator('[data-card="system"]')).toHaveCount(0);
 
   const aside = page.locator("aside");
-  // O indicador mostra a versão em execução, e não é link.
+  // The indicator shows the running version without a link.
   const version = aside.getByText(new RegExp(`^${escape(common.shell.versionShort.split("{version}")[0] ?? "")}`));
   await expect(version).toBeVisible();
   await expect(aside.getByRole("link").filter({ has: version })).toHaveCount(0);
@@ -115,8 +115,8 @@ test("keeps the update page out of reach for users who do not administer the ins
   await expect(page.getByRole("heading", { name: update.title, exact: true })).toHaveCount(0);
 });
 
-// O aviso de atualização vai para todos, e só quem administra a instalação ganha o link para a tela do
-// resultado (central de configuração, parte 8 · acompanhamento).
+// Everyone gets an update notification, but only installation admins get a link to the result (settings hub,
+// part 8, follow-up).
 test("links an installation administrator from the update notice to the result", async ({ page }) => {
   await serveBell(page);
   await signIn(page);

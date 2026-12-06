@@ -19,7 +19,7 @@ export default defineTool({
       ),
   }),
   async run(input, ctx) {
-    // Sem `transfer_started`: registrar uma transferência que não aconteceu seria falso.
+    // Omit `transfer_started` because no transfer happened.
     if (!ctx.telephony.canTransfer) {
       return {
         ok: false,
@@ -37,7 +37,8 @@ export default defineTool({
       };
     }
     await recordEvent(ctx.q, ctx.callId, "transfer_started", { to, reason: input.reason, summary: input.summary }, ctx.clock.now());
-    // Quem recebe a transferência lê no aviso que o número já ligou. O aviso da transferência é só de painel.
+    // The handoff recipient sees the number's past call count in the notification. Send transfer
+    // notifications only to the panel.
     const body = await withCallerContext(ctx, `Call transferred to ${to}. Reason: ${input.reason}\n\n${input.summary}`);
     await notifyHumans(ctx, body.panel, { whatsapp: false });
     await ctx.telephony.transfer(to);

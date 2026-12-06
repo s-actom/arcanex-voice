@@ -3,7 +3,7 @@ import { handle } from "../../../../server/context";
 
 const HISTORY_LIMIT = 50;
 
-// Só dono ou administrador: o registro diz de quais telefones os dados foram exportados.
+// Owners and admins only because the log reveals which phone numbers were exported.
 export const GET = handle({ configure: true }, async ({ q }) => {
   const stored = await q.one<{ value: unknown }>("select value from settings where key = $1", [TRANSCRIPT_RETENTION_SETTING]);
   const recording = await q.one<{ value: unknown }>("select value from settings where key = $1", [CALL_RECORDING_SETTING]);
@@ -20,7 +20,7 @@ export const GET = handle({ configure: true }, async ({ q }) => {
     recording: callRecordingOf(recording?.value),
     minDays: MIN_TRANSCRIPT_RETENTION_DAYS,
     maxDays: MAX_TRANSCRIPT_RETENTION_DAYS,
-    // O prazo da memória (2A): o gravado, o que vale sem escolha, os limites da tela e o que está em vigor.
+    // Memory retention (2A): saved setting, default, panel limits, and effective value.
     notesRetention: {
       configured: notes.configured,
       days: notes.days,
@@ -29,7 +29,7 @@ export const GET = handle({ configure: true }, async ({ q }) => {
       minDays: MIN_CALLER_NOTES_RETENTION_DAYS,
       maxDays: MAX_CALLER_NOTES_RETENTION_DAYS,
     },
-    // A memória do número no agente (4B, #272): desligada de fábrica, nas duas direções.
+    // Agent memory for this number (4B, #272) is off by default in both directions.
     callerMemoryAgent: callerMemoryAgentOf(memory?.value),
     history,
   };

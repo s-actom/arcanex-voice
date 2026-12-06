@@ -1,4 +1,4 @@
-// Só tipos: o compilador os apaga, e nada do servidor chega ao navegador.
+// Import types only. The compiler erases them, so no server code reaches the browser.
 import type { StoredCallAnalysis } from "@deskvoice/core";
 import type { InboundSeen } from "@deskvoice/core/inbound-seen";
 import type { EngineVoice, ProcessingLocation } from "@deskvoice/voice-engine";
@@ -11,11 +11,11 @@ export interface Me {
   role: Role;
   phone?: string | null;
   whatsapp?: string | null;
-  /** O nome da organização; a tela do agente o mostra no texto padrão da mensagem para quem ligou. */
+  /** Organization name used on the agent page in the default message to callers. */
   organizationName?: string;
   /** Organization language for new agents and menus. English is used when unset. */
   organizationLanguage?: "pt-BR" | "en" | "es" | null;
-  /** Se a conta administra a instalação (`isInstallationAdmin`, seção 3.2 do desenho do R8). */
+  /** Whether the account administers the installation (`isInstallationAdmin`, section 3.2 of the R8 design). */
   installationAdmin?: boolean;
 }
 
@@ -33,36 +33,36 @@ export interface Agent {
   maxCallSeconds: number;
   costCeilingCents: number;
   transferTo: string | null;
-  /** Ninguém atendeu a transferência: a ligação volta para o agente. Agente gravado antes do campo existir pode chegar sem ele: vale `true`. */
+  /** Return the call to the agent when nobody answers a transfer. For agents saved before this field existed, default to `true`. */
   transferReturnsToAgent?: boolean;
-  /** O "ainda está aí?" quando quem ligou fica calado. Agente gravado antes do campo existir pode chegar sem ele: vale `true`. */
+  /** "ainda está aí?" when the caller goes quiet. For agents saved before this field existed, default to `true`. */
   callerIdleGuard?: boolean;
   followUpOwnerUserId: string | null;
-  /** Onde quem liga costuma estar. Agente gravado antes do campo existir pode chegar sem ele: vale `normal`. */
+  /** The caller's typical environment. For agents saved before this field existed, default to `normal`. */
   listeningEnvironment?: ListeningEnvironment;
-  /** Nomes e termos que o agente deve esperar ouvir. Vazio: nenhum. */
+  /** Names and terms the agent should expect to hear. An empty list means no terms. */
   vocabulary?: string[];
-  /** Para quem o agente pode passar a ligação (`transfer_to_agent`). Vazia de fábrica. */
+  /** Agents available as handoff targets (`transfer_to_agent`). Empty by default. */
   agentHandoffTargets?: string[];
   /**
-   * O que acontece quando a ligação cai. O banco aceita quatro modos; a tela oferece `off`, `task` e
-   * `whatsapp`. Agente gravado antes do campo existir pode chegar sem ele: vale `off`.
+   * What happens after a dropped call. The database accepts four modes and the panel offers `off`, `task`,
+   * and `whatsapp`. For agents saved before this field existed, default to `off`.
    */
   dropFollowUp?: DropFollowUp;
-  /** O texto do WhatsApp para quem ligou; nulo vale o padrão. */
+  /** WhatsApp message to the caller. Null means use the default. */
   dropFollowUpMessage?: string | null;
   /** O analista ao vivo do agente (R6); nulo é "Nenhum", o de fábrica. */
   analystId?: string | null;
 }
 
-/** Uma objeção do analista: a `key` é o que os eventos guardam; o rótulo e a orientação são do operador. */
+/** An analyst objection. Events store `key`. The operator supplies its label and guidance. */
 export interface AnalystObjection {
   key: string;
   label: string;
   guidance: string;
 }
 
-/** O analista ao vivo (desenho R6, seção 3.1), como `/analysts` devolve. */
+/** The live analyst from `/analysts` (design R6, section 3.1). */
 export interface Analyst {
   id: string;
   name: string;
@@ -70,7 +70,7 @@ export interface Analyst {
   temperature: boolean;
   objections: AnalystObjection[];
   providerConfirmedBy: string | null;
-  /** O nome de hoje de quem confirmou o envio ao fornecedor; nulo se a pessoa saiu da equipe. */
+  /** Current name of the person who confirmed sending data to the provider, or null if they left the team. */
   providerConfirmedByName: string | null;
   providerConfirmedAt: string | null;
 }
@@ -84,7 +84,7 @@ export interface Call {
   agentId: string | null;
   agentName: string | null;
   direction: "inbound" | "outbound";
-  /** Por onde chegou: linha telefônica, navegador, WhatsApp ou a simulada do botão da tela de Chamadas. */
+  /** Call source: phone line, browser, WhatsApp, or simulation from the Calls page button. */
   channel: "phone" | "web" | "whatsapp" | "simulated";
   from: string | null;
   to: string | null;
@@ -96,56 +96,56 @@ export interface Call {
   endedAt: string | null;
   costCents: number;
   summary: string | null;
-  /** O desfecho comercial, quando alguém leu a conversa. `null` = não classificado. */
+  /** Business outcome when the conversation was classified. `null` means unclassified. */
   outcome: string | null;
-  /** Veio do banco como `numeric`: é string, não número. */
+  /** The database returned `numeric` as a string. */
   outcomeConfidence: string | null;
   /** A fala que sustenta o desfecho. */
   outcomeEvidence: string | null;
-  /** A nota de 0 a 10, soma da régua (`scoreOf`). `null` = sem análise. */
+  /** Score from 0 to 10, summed from the rubric (`scoreOf`). `null` means no analysis. */
   analysisScore: number | null;
-  /** Atendida pela caixa postal (decisão 0018): não há pessoa do time na linha. */
+  /** Answered by voicemail (decision 0018), with no team member on the line. */
   voicemail: boolean;
   costCeilingCents?: number | null;
 }
 
-/** Uma linha da lista de Chamadas: as contagens do extrato da ligação vêm ao lado do valor, como no detalhe. */
+/** Each Calls row shows ledger entry counts beside the cost, as in the call detail. */
 export interface CallListItem extends Call {
-  /** Quantas linhas do extrato da ligação não têm custo medido: com alguma, o zero não é grátis. */
+  /** Number of call ledger entries without measured costs. A zero total does not imply free usage when this count is nonzero. */
   unmeasuredCount: number;
-  /** Quantas linhas do extrato da ligação têm custo estimado: com alguma, o valor inclui uma estimativa. */
+  /** Number of call ledger entries with estimated costs. A nonzero count means the total includes estimates. */
   estimatedCount: number;
 }
 
-/** O detalhe de uma chamada: a análise inteira, que a lista não traz. */
+/** Only the call detail carries the full analysis. */
 export interface CallDetail extends Call {
-  /** Lida com `storedCallAnalysisSchema`; `null` também quando não pôde ser lida. */
+  /** Read with `storedCallAnalysisSchema`. Return `null` also when the analysis could not be read. */
   analysis: StoredCallAnalysis | null;
-  /** Havia análise gravada, mas fora da forma: a tela diz isso em vez de mostrar a seção. */
+  /** An analysis was stored but malformed. Tell the operator instead of rendering the section. */
   analysisUnreadable: boolean;
-  /** O resumo saiu com o prazo de guarda (`calls.summary` virou marcador). */
+  /** Retention removed the summary and replaced `calls.summary` with a marker. */
   summaryPurged: boolean;
   /** O conteúdo saiu a pedido do titular (`calls.erased_at`). */
   erased: boolean;
-  /** A ligação que caiu, quando esta é a religação dela (`calls.call_back_of`); nula nas outras. */
+  /** The dropped call when this is its callback (`calls.call_back_of`), or null otherwise. */
   callBackOf: string | null;
-  /** Quando a ligação original começou; nula se ela não é vista. */
+  /** Original call start time, or null if it is not visible. */
   callBackOfStartedAt: string | null;
-  /** O custo de cada agente da ligação, na ordem em que gastou; `name: null` é agente apagado. A tela mostra com mais de um. */
+  /** Cost per agent in the order they incurred it. `name: null` means the agent was deleted. Display the list when there is more than one agent. */
   costByAgent: Array<{ agentId: string | null; name: string | null; costCents: number; unmeasuredCount: number; estimatedCount: number }>;
   /**
-   * O custo de cada peça do pipeline (fatia 5c), na ordem transcrição, cérebro e voz; vazia na ligação do
-   * motor direto. `lines: 0` é a peça sem linha no extrato: a tela a mostra como não medida, nunca zero.
-   * `label` é o nome da peça instalada; `model`, o único modelo que ela usou na ligação.
+   * Cost per pipeline component (slice 5c) in transcription, brain, and voice order. Empty for direct-engine
+   * calls. `lines: 0` marks a component without a ledger entry, shown as unmeasured rather than zero.
+   * `label` is the installed component's name and `model` is the only model it used in the call.
    */
   costByPiece: Array<{ piece: string; id: string | null; label: string | null; model: string | null; costCents: number; lines: number; unmeasuredCount: number; estimatedCount: number }>;
-  /** Quantas linhas do extrato da ligação não têm custo medido (modelo sem preço, ou consumo que não pôde ser medido): com alguma, o zero não é grátis. */
+  /** Number of call ledger entries with unmeasured costs, for example when a model has no price or usage could not be measured. A zero total does not imply free usage when this count is nonzero. */
   unmeasuredCount: number;
-  /** Quantas linhas do extrato da ligação têm custo estimado: com alguma, o valor inclui uma estimativa. */
+  /** Number of call ledger entries with estimated costs. A nonzero count means the total includes estimates. */
   estimatedCount: number;
 }
 
-/** O bloco "Este número" da tela da chamada (`GET /calls/:id/caller-history`). `phone: null`: a chamada não tem número, e o bloco não aparece. */
+/** The call page's "Este número" section (`GET /calls/:id/caller-history`). `phone: null` means the call has no number and the section is hidden. */
 export interface CallerHistory {
   phone: string | null;
   callCount: number;
@@ -198,26 +198,26 @@ export interface Trunk {
   username: string | null;
   authMode: "register" | "ip";
   callerId: string | null;
-  /** Endereços extras de onde as ligações chegam, além do `host` (nos dois modos). */
+  /** Extra inbound addresses beyond `host`, in both modes. */
   matchExtra: string[];
-  /** Destino das ligações de saída, quando difere do `host`; `null` vale o `host`. */
+  /** Outbound destination when different from `host`. `null` uses `host`. */
   outboundHost: string | null;
   /**
-   * De quais endereços a central aceita a ligação desta linha, como o processo de voz calculou e
-   * gravou. O painel nunca resolve nome: mostra o que está aqui. Vazio na linha ainda não aplicada
-   * ou deixada de fora da configuração.
+   * Addresses the switch accepts for this line, as calculated and stored by voice. The panel displays the
+   * saved set without resolving hostnames. Empty when a line has not been applied or was omitted from the
+   * configuration.
    */
   inboundAllowed: string[];
-  /** Quando o conjunto mudou pela última vez (o que a tela mostra quando o `host` é nome). */
+  /** Last change to the set, shown when `host` is a hostname. */
   inboundResolvedAt: string | null;
   /**
-   * Se o filtro de entrada vale para a linha (R14, contrato 11). Começa desligado só na linha por
-   * registro que já existia antes do filtro; a linha por IP filtra sempre.
+   * Whether inbound filtering applies to the trunk (R14, contract 11). Only registration trunks that existed
+   * before the filter start with it turned off. IP trunks always filter.
    */
   inboundFilter: boolean;
   /**
-   * De onde vieram as ligações recebidas pela linha (endereço → última e quantas), como o processo
-   * de voz gravou. Só a linha por registro grava; a tela mostra os últimos 30 dias.
+   * Incoming call addresses as recorded by voice, with the most recent call and count for each address. Only
+   * registration trunks record them. The panel shows the last 30 days.
    */
   inboundSeen?: InboundSeen;
   status: string;
@@ -246,7 +246,7 @@ export interface IvrOption {
   transferTo: string | null;
 }
 
-/** Um menu por teclas como a API o lê: nunca o áudio, só a duração do anúncio. */
+/** Keypad menu as read by API. Include announcement duration only and omit audio. */
 export interface IvrMenu {
   id: string;
   name: string;
@@ -265,38 +265,38 @@ export type KeyCheckResult = KeyCheckView["result"];
 export interface Engine {
   id: string;
   label: string;
-  /** Quem processa o áudio. */
+  /** The provider that processes audio. */
   provider: string;
   processingLocation: ProcessingLocation;
   requiresKey: boolean;
-  /** O motor aceita endpoint e modelo próprios na classificação (provedor compatível com OpenAI). */
+  /** The engine supports a custom classification endpoint and model for an OpenAI-compatible provider. */
   classifyTarget: boolean;
-  /** O endpoint da classificação gravado, ou `null` para o do motor. */
+  /** Saved classification endpoint, or `null` for the engine default. */
   baseUrl: string | null;
-  /** O modelo da classificação gravado, ou `null` para o do motor. */
+  /** Saved classification model, or `null` for the engine default. */
   classifyModel: string | null;
-  /** O modelo gravado, sem endpoint, não está na tabela de preço: a classificação usa o do motor. */
+  /** When there is no endpoint and the saved model is absent from the price table, classification uses the engine's model. */
   classifyModelUnmeasured: boolean;
-  /** O endpoint da classificação tem a chave dele gravada (o valor nunca chega à tela). */
+  /** Whether the custom classification endpoint has a saved key. The panel never sees its value. */
   classifyKeyConfigured: boolean;
-  /** Vozes do provedor; vazia quando o motor não oferece escolha (o simulado). */
+  /** Provider voices. Empty for engines with no voice choice, such as the simulated engine. */
   voices: EngineVoice[];
   defaultVoice: string | null;
   keyConfigured: boolean;
-  /** O último teste da chave em vigor; `null` se ela nunca foi testada. */
+  /** Latest test of the current key, or `null` if it has never been tested. */
   keyCheck: KeyCheck | null;
   priceCheckedOn: string;
   priceSource: string;
   /**
-   * Só o pipeline (fatia 5b-1): o motor que monta as peças de `agents.pipeline`. Nunca é o motor de um
-   * agente: a tela o mostra desligado, e a API recusa gravá-lo em `engine`.
+   * Only for the pipeline (slice 5b-1), an engine that assembles `agents.pipeline` components. It cannot be
+   * an agent's engine: the panel shows it disabled and API rejects storing it in `engine`.
    */
   assembled?: true;
-  /** Só no pipeline: por que ele está desligado neste servidor, ou `null` quando a pasta já tem o que falta. */
+  /** For the pipeline, report why this server has it disabled, or `null` when the directory already has the required components. */
   unavailable?: { reason: "no_live_transcriber" | "no_transcriber_key" } | null;
 }
 
-/** Os motores que um agente pode ter em `engine`: todos menos o pipeline, que monta as peças (fatia 5b-1). */
+/** Agent engines allowed in `engine`. Exclude the component-assembling pipeline (slice 5b-1). */
 export const agentEngines = (engines: readonly Engine[] | undefined): Engine[] => (engines ?? []).filter((engine) => engine.assembled !== true);
 
 export interface ToolInfo {
@@ -319,7 +319,7 @@ export interface PanelNotification {
   followUpId: string | null;
   followUpTitle: string | null;
   followUpStatus: FollowUpStatus | null;
-  /** Só o aviso de atualização tem assunto; o sino dá a ele o link para quem administra a instalação. */
+  /** Only update notices have a subject. The bell gives installation admins a link for that notice. */
   subject: "installation_update" | null;
 }
 
@@ -333,7 +333,7 @@ export interface FollowUp {
   ownerUserId: string | null;
   ownerName: string | null;
   dueAt: string;
-  /** Quando ela passa a ser vencida: um dia depois do prazo (regra do núcleo, calculada no servidor). */
+  /** When the follow-up becomes overdue: one day past its due date, using the core rule calculated on the server. */
   overdueAt: string;
   status: FollowUpStatus;
   closedAt: string | null;
@@ -341,13 +341,13 @@ export interface FollowUp {
   closedByName: string | null;
   closingNote: string | null;
   createdAt: string;
-  /** Quem está na tela pode trocar o dono e fechar (operador: as próprias e as da equipe). */
+  /** Whether the person can reassign and close the follow-up. Operators can do so for their own and the team's follow-ups. */
   canChange: boolean;
 }
 export interface FollowUpList {
   items: FollowUp[];
   retentionDays: number | null;
-  /** Só na lista de uma ligação (`?callId=`): os nomes que os eventos de pendência citam. */
+  /** For one call's list only (`?callId=`), names mentioned by follow-up events. */
   people?: Person[];
 }
 export interface Person {
@@ -370,16 +370,17 @@ export interface Costs {
   from: string;
   to: string;
   totalCents: number;
-  /** Quantas linhas do extrato do período não têm custo medido; cada soma abaixo leva a sua. Com alguma, o valor ali não é o gasto inteiro. */
+  /** Number of unmeasured ledger entries for the period. Each subtotal has its own count. If nonzero, the amount omits part of the actual spend. */
   unmeasuredCount: number;
-  /** Quantas linhas do extrato do período têm custo estimado; cada soma abaixo leva a sua. A estimativa entra no valor, acima do real. */
+  /** Number of estimated ledger entries for the period. Each subtotal has its own count. Estimates are included and favor the high side. */
   estimatedCount: number;
   byDay: Array<{ day: string; costCents: number; billedSeconds: number; unmeasuredCount: number; estimatedCount: number }>;
   byAgent: Array<{ agentId: string | null; name: string | null; costCents: number; calls: number; unmeasuredCount: number; estimatedCount: number }>;
   /**
-   * `source` é `analyst` na linha do analista ao vivo (R6), separada do mesmo modelo usado pelo filtro
-   * da fala, e `test` na do teste do agente (fatia 7b), separada do mesmo motor nas ligações. `piece` é
-   * a peça do pipeline da linha (fatia 5c), com `label` o nome dela; nula nas outras.
+   * `source` is `analyst` for live analyst entries (R6), separate from the same model's speech filter
+   * entries. It is `test` for agent tests (slice 7b), separate from the same engine's calls. `piece`
+   * identifies a pipeline component for the entry (slice 5c), with `label` as its name. It is null
+   * elsewhere.
    */
   byEngine: Array<{ engine: string; source: "analyst" | "test" | null; piece: "transcriber" | "brain" | "synthesizer" | null; label: string; costCents: number; callSeconds: number; priceCheckedOn: string | null; priceSource: string | null; unmeasuredCount: number; estimatedCount: number }>;
 }
@@ -389,26 +390,26 @@ export interface Setting<T> {
   value: T | null;
 }
 
-/** Um grupo de turnos do pipeline medidos num agente (fatia 5c). */
+/** A group of measured pipeline turns for an agent (slice 5c). */
 export interface PipelineLatencyGroup {
   turns: number;
   calls: number;
-  /** A mediana do `totalMs` (do fim da fala de quem ligou ao primeiro áudio do agente), em ms. */
+  /** Median `totalMs`, measured in milliseconds from caller speech ending to the first agent audio. */
   p50Ms: number;
 }
 
-/** `GET /agents/{id}/pipeline-latency`: quanto o pipeline leva para responder neste agente, nas últimas ligações. */
+/** `GET /agents/{id}/pipeline-latency` measures response time for this agent's pipeline on recent calls. */
 export interface PipelineLatency {
   recentCalls: number;
-  /** A meta da mediana por turno sem ferramenta (seção 3.5 do desenho do pipeline). */
+  /** Median target for turns without a tool call (section 3.5 of the pipeline design). */
   goalP50Ms: number;
-  /** Os turnos sem ferramenta: é a eles que a meta vale. Nulo sem turno medido. */
+  /** The target applies to turns without tool calls. Null when no turns were measured. */
   withoutTool: PipelineLatencyGroup | null;
-  /** Os turnos em que a resposta veio depois de uma ferramenta, à parte: o tempo dela entra no total. */
+  /** Measure turns with a tool call separately because response time includes the tool's duration. */
   withTool: PipelineLatencyGroup | null;
 }
 
-/** Uma ferramenta de um servidor MCP: como a busca trouxe, com as marcas do operador. */
+/** Tool from a MCP server as discovered, with the operator's selections. */
 export interface McpTool {
   name: string;
   description: string;
@@ -417,13 +418,13 @@ export interface McpTool {
   supported: boolean;
   allowed: boolean;
   writes: boolean;
-  /** Pede a aprovação de um humano antes de cada chamada na ligação. Desligada de fábrica. */
+  /** Require human approval before each tool call during the conversation. Off by default. */
   needsApproval: boolean;
-  /** Só dica do servidor; nunca decide `writes`. */
+  /** Display the server's hint without using it to decide `writes`. */
   readOnlyHint?: boolean;
 }
 
-/** Um servidor MCP como `GET /mcp-servers` devolve. Do segredo, só se existe. */
+/** A MCP server as returned by `GET /mcp-servers`. Report only whether the secret exists. */
 export interface McpServer {
   slug: string;
   label: string;
@@ -433,15 +434,15 @@ export interface McpServer {
   timeoutSeconds: number;
   fetchedAt: string;
   tools: McpTool[];
-  /** Os agentes que usam ferramenta deste servidor, pelo nome. */
+  /** Agents using tools on this server, by name. */
   agents: Array<{ id: string; name: string; tools: string[] }>;
 }
 
-/** O que a descoberta e a busca de novo devolvem. */
+/** Result of discovery or refreshing discovery. */
 export interface McpLookup {
   tools: Array<Omit<McpTool, "allowed" | "writes" | "needsApproval"> & { allowed?: boolean; writes?: boolean; needsApproval?: boolean }>;
   omitted: number;
   incomplete: boolean;
-  /** Só na busca de novo: o que mudou por ferramenta. */
+  /** Per-tool changes, returned only on refresh. */
   changes?: Array<{ name: string; change: "new" | "changed" | "gone" | "same" }>;
 }

@@ -7,8 +7,8 @@ import { compareVersions, isPublishedVersion, publishedReleases } from "../../..
 import { AGENT_SILENT_MINUTES, expireStaleUpdates } from "../../../../../server/update";
 
 /**
- * Quem administra a instalação (seção 3.2 do desenho do R8). Numa instalação de um cliente só são
- * as mesmas pessoas de antes: dono e administrador da organização.
+ * Installation admins (section 3.2 of the R8 design). For a single-customer installation, the organization
+ * owners and admins have the same access as before.
  */
 async function administers(db: Db, userId: string): Promise<boolean> {
   const accountId = await accountOfMember(db, userId);
@@ -16,21 +16,21 @@ async function administers(db: Db, userId: string): Promise<boolean> {
 }
 
 /**
- * O que a tela de versão mostra. A versão em execução vem do processo (`APP_VERSION`), nunca do
- * banco; a mais recente publicada é consultada fora da transação, depois dela.
+ * Version information for the panel. Read the running version from the process (`APP_VERSION`). Fetch the
+ * latest published version after the transaction ends.
  */
 export const GET = handle(
   {
     after: async (state: { running: { version: string }; agent: { version: string; targetVersion: string | null } | null }, { deps }) => {
       const published = await publishedReleases(deps);
-      // O alvo é o que o SERVIDOR executaria (anunciado pelo agente), não o topo da lista pública.
-      // As notas são as das versões até ele; sem a página dele, não há o que confirmar.
+      // The target is the version SERVIDOR would run, as reported by the agent. Show release notes through
+      // that version. Without its release page, there is nothing to confirm.
       const target = state.agent?.targetVersion ?? null;
       const releases = published.ok && target ? published.newer.filter((release) => compareVersions(release.version, target) <= 0) : [];
-      // A lista pública e o agente não andam juntos: o agente só consulta as tags a cada 10 minutos.
-      // `unseen` = a mais recente publicada é mais nova que a versão em execução e que tudo o que o
-      // agente conhece: a que ele ofereceu e a que ele anunciou (logo depois de uma atualização, o
-      // agente já está na nova enquanto o painel antigo ainda responde).
+      // The agent checks tags every 10 minutes, so it can lag behind the public release list. `unseen` means
+      // the latest published version is newer than the running version and both versions the agent knows,
+      // the one it offered and the one it announced. After an update, the agent can already be on the new
+      // version while the old panel is still responding.
       const latest = published.ok ? published.latest : null;
       const known = [state.running.version, target, state.agent?.version].filter((version): version is string => !!version);
       const unseen = latest !== null && known.every((version) => compareVersions(latest, version) > 0);
@@ -39,15 +39,14 @@ export const GET = handle(
   },
   async ({ q, deps, session }) => {
     await expireStaleUpdates(deps);
-    // A saída do atualizador e a falha do agente citam caminhos e peças do servidor: só quem
-    // administra a instalação lê. Os outros veem o estado, sem o detalhe. A sessão de suporte age
-    // como administradora da organização, e não da instalação (seção 3.6): não lê o detalhe nem o
-    // pedido de atualização.
+    // Updater output and agent failures expose server paths and components. Only installation admins see
+    // this detail. Other users see the status alone. Support sessions act as organization admins (section
+    // 3.6) and cannot read the detail or the update request.
     const full = !session.support && (await administers(deps.db, session.userId));
     const agent = await q.one<{ lastSeenAt: Date; version: string; targetVersion: string | null; lastFailureAt: Date | null; lastFailureDetail: string | null }>(
       `select last_seen_at as "lastSeenAt", announced_version as version, target_version as "targetVersion", last_failure_at as "lastFailureAt", last_failure_detail as "lastFailureDetail" from update_agent_status`,
     );
-    // O pedido é da instalação, e não da organização de quem pediu (seção 3.11).
+    // The request belongs to the installation (section 3.11), regardless of the requester's organization.
     const request = session.support ? null : await latestUpdateRequest(deps.db);
     return {
       running: { version: deps.appVersion, updatable: isPublishedVersion(deps.appVersion) },
@@ -60,14 +59,13 @@ export const GET = handle(
 const body = z.object({ password: z.string().min(1).max(1000), target: z.string().min(1).max(40) });
 
 /**
- * Pede a atualização. Só registra, e não fala com o servidor. `target` é a versão que a pessoa
- * viu na confirmação: tem de ser a que o agente anunciou por último e ter as notas publicadas.
- * Fica guardada só para comparar depois; para onde ir, quem decide é o servidor. Só quem
- * administra a instalação (`isInstallationAdmin`), com a senha conferida de novo, porque o pedido
- * tira o sistema do ar.
+ * Record an update request without contacting the server. `target` is the version the person confirmed. It
+ * must match the agent's latest announced target and have published release notes. Keep the version only for
+ * comparison because the server chooses its target. Only installation admins (`isInstallationAdmin`) can
+ * request an update and must re-enter their password because it takes the system offline.
  */
-// A consulta às versões publicadas é de rede (até 5 s com o cache frio) e fica FORA da transação,
-// como no GET: `before` a faz, e a transação só usa o que ela trouxe.
+// Looking up published versions requires the network and can take up to 5 seconds with a cold cache. Run it
+// FORA the transaction as in GET. `before` fetches the data and the transaction uses that result.
 const consulted = new WeakMap<object, Published>();
 export const POST = handle(
   {
@@ -80,7 +78,7 @@ export const POST = handle(
   },
   async ({ q, session, body, deps }) => {
     const now = deps.clock.now();
-    // Mesmo limite do login: uma sessão roubada não vira tentativa ilimitada de adivinhar a senha.
+    // Use the sign-in limit so a stolen session cannot make unlimited password guesses.
     const key = `update:${session.userId}`;
     if (!loginLimiter.take(key, now)) throw new ApiError(429, "too_many_attempts", "Too many attempts. Wait a few minutes and try again.");
     const valid = await checkMemberPassword(deps.db, session.userId, body.password, deps.verifyPassword);
@@ -97,10 +95,11 @@ export const POST = handle(
     }
     await expireStaleUpdates(deps);
     try {
-      // O pedido e `update_requested` na auditoria da instalação, na mesma transação (seção 3.11).
+      // Record the request and `update_requested` in the installation audit log in the same transaction
+      // (section 3.11).
       return await requestInstallationUpdate(deps.db, { organizationId: session.organizationId, userId: session.userId, fromVersion: deps.appVersion, targetVersion: body.target }, now);
     } catch (error) {
-      // Quem garante "um pedido aberto por vez" é o índice único do banco, não uma consulta antes.
+      // The database's unique index enforces "um pedido aberto por vez", without relying on a prior read.
       if (typeof error === "object" && error !== null && "code" in error && error.code === "23505") {
         throw new ApiError(409, "update_in_progress", "There is already an update request in progress on this installation.");
       }

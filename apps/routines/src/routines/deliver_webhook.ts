@@ -4,7 +4,7 @@ import { SafeFetchTimeoutError, loadAllowedWebhooks, postToWebhook, webhooksWant
 import { z } from "zod";
 import type { Routine } from "../types";
 
-/** O único acontecimento desta rotina, por enquanto: o relatório de cada ligação. */
+/** The only event this routine handles so far is the report for each call. */
 const CALL_REPORT = "call.report";
 
 const payloadSchema = z.object({ name: z.string().min(1), event: z.literal(CALL_REPORT) });
@@ -12,12 +12,12 @@ const payloadSchema = z.object({ name: z.string().min(1), event: z.literal(CALL_
 const OUTCOMES = ["booked", "callback_requested", "message_taken", "not_interested", "info_only", "unknown"] as const;
 
 /**
- * O corpo que o webhook recebe. Estrito: campo novo entra aqui antes de sair, e nunca leva token,
- * chave ou segredo. Sem o telefone cadastrado de quem ligou (`from_e164`): o sistema do outro lado
- * liga o relatório à ligação pelo `callId`. Mas o `summary` e as `evidence` da análise são trechos
- * da fala: se quem ligou disse o número, ele sai. Não mascaramos o texto; a tela e o fragmento dizem
- * isso, e dizem que o que sai da instalação não é apagado no destino com o apagamento a pedido do
- * titular (decisão do Arquiteto, DESA-298).
+ * The webhook payload has a strict schema. Add new fields here before sending them. It excludes
+ * tokens, keys, secrets, and the caller's stored number (`from_e164`). The receiver associates the
+ * report with the call through `callId` . The `summary` and analysis `evidence` draw from speech
+ * and can include a number the caller said aloud. The text is sent as written. The dashboard and
+ * release note explain that, and that erasure at the data subject's request does not delete copies
+ * already at the destination (architecture decision DESA-298).
  */
 export const callReportSchema = z.strictObject({
   event: z.literal(CALL_REPORT),
@@ -30,22 +30,21 @@ export const callReportSchema = z.strictObject({
   endReason: z.string().nullable(),
   outcome: z.enum(OUTCOMES).nullable(),
   summary: z.string().nullable(),
-  /** A análise como está guardada (inteira, ou a forma expurgada pelo prazo), com a nota da régua. */
+  /** The stored analysis, either complete or purged by retention, with its rubric score. */
   analysis: z.record(z.string(), z.unknown()).nullable(),
 });
 export type CallReport = z.infer<typeof callReportSchema>;
 
-/** A mesma chave em toda tentativa da mesma entrega: quem respeita o cabeçalho não grava duas vezes. */
+/** Every retry of one delivery shares a key. The receiver writes only once if it honors the header. */
 export const reportIdempotencyKey = (callId: string, name: string): string => createHash("sha256").update(`${callId}\n${CALL_REPORT}\n${name}`).digest("hex");
 
 /**
- * Põe na fila o relatório da ligação para cada webhook que pediu `call.report`, dentro da transação
- * de quem chama (o fim de `classify_call_outcome`, ou o `summarize_call` quando o desfecho e a
- * análise estão desligados). Desligado de fábrica: sem webhook que peça, nada entra na fila.
- *
- * Uma vez por ligação e por webhook: a rotina que roda de novo não enfileira outra entrega se já há
- * a tarefa ou o desfecho dela na linha do tempo. A tarefa concluída sai na faxina de 7 dias; o
- * evento fica, e é ele a marca depois disso. Ligação apagada a pedido do titular não sai.
+ * Queues a call report for each webhook subscribed to `call.report` , inside the caller's
+ * transaction at the end of `classify_call_outcome` or in `summarize_call` when outcome and
+ * analysis are off. With no subscription, nothing queues. Queues once per call and webhook. A rerun
+ * skips an existing task or timeline outcome. The 7-day cleanup removes completed tasks, so the
+ * timeline event prevents duplicates thereafter. It skips calls erased at the data subject's
+ * request.
  */
 export async function enqueueCallReports(q: OrgQuery, callId: string, at: Date): Promise<void> {
   const names = await webhooksWanting(q, CALL_REPORT);
@@ -65,13 +64,11 @@ export async function enqueueCallReports(q: OrgQuery, callId: string, at: Date):
 }
 
 /**
- * Por que a entrega não aconteceu, no vocabulário que a linha do tempo traduz:
- * - `http`: o webhook respondeu, com erro (o `status` vai junto);
- * - `timeout`: sem resposta no prazo do webhook;
- * - `unreachable`: o endereço não respondeu, ou a guarda de rede o recusou;
- * - `not_registered`: o webhook saiu da lista, ou deixou de pedir o relatório, depois de a entrega
- *   entrar na fila. Nada é enviado, e não há nova tentativa;
- * - `erased`: a ligação foi apagada a pedido de quem ligou. Nada é enviado.
+ * Delivery result codes translated by the timeline. `http` means the webhook returned an error, and
+ * includes `status` . `timeout` means the endpoint did not reply in time. `unreachable` covers an
+ * unresponsive address or rejection by the network guard. `not_registered` means the webhook was
+ * removed or unsubscribed after enqueueing, so nothing is sent or retried. `erased` means the call
+ * was erased at the caller's request, so nothing is sent.
  */
 type DeliveryFailure = "http" | "timeout" | "unreachable" | "not_registered" | "erased";
 
@@ -106,13 +103,11 @@ function reportOf(callId: string, row: ReportRow): CallReport {
 }
 
 /**
- * Entrega a um webhook cadastrado o relatório da ligação (`{ name, event: "call.report" }`). O
- * relatório é montado na hora, do banco: o resumo e a leitura que estão gravados agora, e não os do
- * momento em que a entrega entrou na fila. Vai com `Idempotency-Key`, a mesma em toda tentativa.
- *
- * Cada tentativa deixa `webhook_delivered` ou `webhook_failed` na linha do tempo da ligação. A que
- * falha lança erro, e a fila tenta de novo (`attempts`, até `MAX_TASK_ATTEMPTS`), sem tocar a
- * ligação nem as outras rotinas dela.
+ * Sends the call report to a registered webhook (`{ name, event: "call.report" }`). It builds the
+ * report from the current database summary and analysis at send time. All attempts share the same
+ * `Idempotency-Key` . Each attempt adds `webhook_delivered` or `webhook_failed` to the timeline. A
+ * failure throws so the queue retries (counted by `attempts` , up to `MAX_TASK_ATTEMPTS` ) without
+ * changing the call or its other tasks.
  */
 const routine: Routine = {
   kind: "deliver_webhook",
@@ -153,7 +148,8 @@ const routine: Routine = {
       if (response.ok) return record({ ok: true, status: response.status });
       failure = { reason: "http", status: response.status };
     } catch (cause) {
-      // Recusado pela guarda, falha de rede, redirecionamento demais: o endereço não recebeu.
+      // No request reached the address because the network guard rejected it, the network failed,
+      // or there were too many redirects.
       failure = { reason: cause instanceof SafeFetchTimeoutError ? "timeout" : "unreachable" };
     }
     await record({ ok: false, ...failure, retrying });

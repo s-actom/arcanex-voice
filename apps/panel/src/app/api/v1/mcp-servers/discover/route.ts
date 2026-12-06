@@ -2,9 +2,9 @@ import { handle } from "../../../../../server/context";
 import { discoverBody, lookTools } from "../../../../../server/mcp-servers";
 
 /**
- * Lista as ferramentas de um servidor MCP sem gravar nada, para a tela mostrar antes de salvar. A
- * busca é a da ligação (`listTools`, sem seguir redirecionamento) e fica fora da transação. A sessão
- * de suporte não chama: o pedido manda um segredo digitado a um destino de fora.
+ * List a MCP server's tools without saving so the panel can display them before confirmation. Use the same
+ * discovery as the call (`listTools`, without following redirects) outside the transaction. Support sessions
+ * cannot use this route because it sends an entered secret to an external destination.
  */
 const looked = new WeakMap<object, Awaited<ReturnType<typeof lookTools>>>();
 export const POST = handle(

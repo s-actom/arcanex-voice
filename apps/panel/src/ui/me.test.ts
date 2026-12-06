@@ -4,23 +4,23 @@ import type { Me } from "./types";
 
 const owner: Me = { name: "Dona", email: "dona@example.test", role: "owner", installationAdmin: true };
 
-// Central de configuração, parte 8: a tela de atualizar mora só na área da instalação, e quem chega
-// lá é decidido por administrar a instalação, nunca pelo papel na organização.
+// Settings hub, part 8: the update page belongs only to the installation area and uses installation admin
+// access independently of organization role.
 describe("updatePath", () => {
-  it("leva quem administra a instalação à área da instalação", () => {
+  it("Sends an installation administrator to the installation area", () => {
     expect(updatePath(owner)).toBe("/installation/update");
   });
 
-  it("não dá caminho à dona da organização que não administra a instalação", () => {
+  it("Offers no installation link to an organization owner without installation admin access", () => {
     expect(updatePath({ ...owner, installationAdmin: false })).toBeNull();
     expect(updatePath({ ...owner, installationAdmin: undefined })).toBeNull();
   });
 
-  it("não dá caminho a quem opera sem administrar a instalação", () => {
+  it("Offers no installation link to an operator without installation admin access", () => {
     expect(updatePath({ ...owner, role: "operator", installationAdmin: false })).toBeNull();
   });
 
-  it("não dá caminho sem ninguém na tela", () => {
+  it("Offers no installation link when no user is loaded", () => {
     expect(updatePath(null)).toBeNull();
   });
 });

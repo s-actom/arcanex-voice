@@ -10,11 +10,11 @@ import { GET as health } from "./system/health/route";
 const panel = startPanel();
 afterAll(() => panel.close());
 
-// Uma chave inventada, longa o bastante para aparecer em qualquer lugar onde vazasse.
+// Invented key with enough length to find it in any unintended output.
 const KEY = "sk-chave-inventada-que-nao-pode-voltar-0123456789";
 const OPENAI = "engine.openai-realtime.api_key";
 
-/** O provedor falso: responde ao `GET` do modelo; o resto (o processo de voz) continua recusado. */
+/** The fake provider responds to the model's `GET`. Other requests, including to voice, stay blocked. */
 let provider: { status: number; body: unknown };
 const providerRequests: Array<{ url: string; authorization: string | null }> = [];
 beforeEach(() => {
@@ -49,7 +49,7 @@ describe("engine key test", () => {
     const saved = await save(owner, KEY);
     expect(saved.status).toBe(200);
     expect(saved.data).toEqual({ key: OPENAI, value: { configured: true }, check: { result: "accepted", model: "gpt-realtime-2.1", checkedAt: panel.clock.at.toISOString() } });
-    // A chave foi ao provedor, pelo cabeçalho, e a nenhum outro lugar.
+    // Send the key only to the provider and only in the header.
     expect(providerRequests).toEqual([{ url: "https://api.openai.com/v1/models/gpt-realtime-2.1", authorization: `Bearer ${KEY}` }]);
 
     const tested = await test(owner);
@@ -75,7 +75,8 @@ describe("engine key test", () => {
     expect((await test(owner, "made-up")).status).toBe(404);
     const simulated = await test(owner, "simulated");
     expect(simulated.data).toMatchObject({ result: "not_needed" });
-    // Duas pelo salvamento e pelo administrador; nenhuma pelo operador, pelo motor simulado nem sem chave.
+    // Two attempts reached the provider, one from saving and one from an admin. None came from an operator,
+    // a simulated engine, or a request without a key.
     expect(providerRequests).toHaveLength(2);
   });
 
@@ -86,11 +87,11 @@ describe("engine key test", () => {
     const limited = await test(owner);
     expect([limited.status, limited.code]).toEqual([429, "too_many_key_checks"]);
     expect(providerRequests).toHaveLength(5);
-    // Gravar não é barrado pelo limite: a chave entra, e a resposta diz que o teste ficou para depois.
+    // The test limit does not block saving the key. The response says testing was deferred.
     const saved = await save(owner, `${KEY}-nova`);
     expect([saved.status, saved.data]).toEqual([200, { key: OPENAI, value: { configured: true }, check: null }]);
     expect(providerRequests).toHaveLength(5);
-    // A janela passou: o botão volta a testar.
+    // Once the window elapses, the button can test again.
     panel.clock.at = new Date(panel.clock.at.getTime() + 11 * 60_000);
     expect((await test(owner)).status).toBe(200);
   });
@@ -104,7 +105,7 @@ describe("engine key test", () => {
     expect(line.params).toMatchObject({ engine: "OpenAI Realtime" });
     expect(line.detail).toMatch(/the provider rejected the OpenAI Realtime key.*Register a valid key/);
 
-    // Outra chave entra: o resultado da anterior some antes mesmo do teste novo.
+    // Replacing the key clears the previous result before the next test begins.
     provider = { status: 429, body: { error: { code: "credit_balance_exhausted", type: "insufficient_quota" } } };
     expect(((await save(owner, `${KEY}-2`)).data as { check: unknown }).check).toMatchObject({ result: "no_credit" });
     expect((await engineLine(owner)).reason).toBe("engine_no_credit");
@@ -121,28 +122,30 @@ describe("engine key test", () => {
     const b = await setup("key org B");
     provider = { status: 401, body: { error: { code: "invalid_api_key" } } };
     expect(((await save(a.owner, KEY)).data as { check: unknown }).check).toMatchObject({ result: "rejected" });
-    // Nada da A aparece para a B: nem o resultado, nem o provedor, o modelo ou a data do teste.
+    // B sees none of A's test result, provider, model, or date.
     const leaksFrom = (line: unknown): string[] => [/rejected/, /OpenAI/i, /gpt-/, /gemini/i, /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/].filter((pattern) => pattern.test(JSON.stringify(line))).map(String);
 
     let seenByB = await engineLine(b.owner);
     expect([seenByB.status, seenByB.reason]).toEqual(["warn", "engine_none"]);
     expect(leaksFrom(seenByB)).toEqual([]);
 
-    // A rota pública soma a instalação: diz que há problema e onde ver, sem detalhe de organização.
+    // The public route aggregates the installation, reporting a problem and where to look without disclosing
+    // organization detail.
     const report = await call(health);
     const outside = (report.data as { engine: { status: string; reason: string; detail: string; params: unknown } }).engine;
     expect([outside.status, outside.reason, outside.params]).toEqual(["fail", "engine_key_problem", {}]);
     expect(outside.detail).toBe("the last test of a voice engine key did not succeed: calls on that engine may be refused. See the result in the panel, in Settings → Artificial intelligence");
     expect(leaksFrom(report.data)).toEqual([]);
 
-    // Com a chave dela aceita, a B vê a dela, e ainda não a da A.
+    // After accepting B's key, it sees its own result and none of A's.
     provider = { status: 200, body: { id: "gpt-realtime-2.1", object: "model" } };
     await save(b.owner, `${KEY}-b`);
     seenByB = await engineLine(b.owner);
     expect([seenByB.status, seenByB.reason, seenByB.params]).toEqual(["ok", "engine_key_accepted", { engine: "OpenAI Realtime", when: NOW.toISOString(), model: "gpt-realtime-2.1" }]);
     expect((await engineLine(a.owner)).reason).toBe("engine_key_rejected");
-    // Sem sessão, a falha da A continua decidindo a soma, ainda sem detalhe. (Aceita vira `engine_ok`
-    // sem data: o teste de unidade cobre, porque aqui a soma inclui o que outros arquivos gravaram.)
+    // Without a session, A's failure still determines the aggregate without details. An accepted key becomes
+    // `engine_ok` without a date. A unit test covers that because other test files' writes are included in
+    // this aggregate.
     const after = await call(health);
     expect((after.data as { engine: { reason: string } }).engine.reason).toBe("engine_key_problem");
     expect(leaksFrom(after.data)).toEqual([]);
@@ -153,7 +156,7 @@ describe("engine key test", () => {
   it("a result never lands on a key other than the one tested", async () => {
     const { org, owner } = await setup("key race");
     await save(owner, KEY);
-    // Enquanto o provedor responde, a chave é trocada por outra (gravada direto, sem teste).
+    // Replace the key directly without testing while the provider response is pending.
     panel.voice.respond = async (url) => {
       await withOrg(panel.app, org, (q) => q.exec("update settings set value = '\"outra\"' where key = $1", [OPENAI]));
       expect(url).toContain("/models/");

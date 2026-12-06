@@ -45,7 +45,7 @@
 #   DESKVOICE_ADOPT=yes (or --adopt)  take over an installation whose original directory is gone.
 #                              First copy all three deploy/ environment files from the original
 #                              installation. Adoption keeps the existing data volumes.
-#                              copie para cá os três arquivos de ambiente de deploy/ da pasta antiga
+#
 source "$(dirname "${BASH_SOURCE[0]}")/_common.sh"
 
 ASSUME_YES=0; DRY_RUN=0; FORCE=0; BUILD=0; answers_file=""
@@ -65,15 +65,14 @@ done
 
 if [ -n "$answers_file" ]; then
   [ -f "$answers_file" ] || die "Could not find the answers file $answers_file." "Check the path. Write each answer as DESKVOICE_OPTION=value on its own line."
-  # Lido linha a linha, nunca executado: só chaves DESKVOICE_* entram.
+  # Read the answers file line by line without executing it. Accept only DESKVOICE_* keys.
   while IFS= read -r line || [ -n "$line" ]; do
     case "$line" in DESKVOICE_[A-Z_]*=*) export "${line%%=*}=${line#*=}" ;; esac
   done < "$answers_file"
 fi
 
-# Opções de exposição do painel: o valor é conferido aqui, em todo modo e antes de qualquer coisa
-# ser gravada. Se a opção tem efeito no modo desta máquina é conferido adiante, quando o modo é
-# conhecido (domínio, 80/443): opção sem efeito para com erro, nunca é ignorada em silêncio.
+# Validate the values of the dashboard exposure options in every mode before writing files. Once the
+# domain and port availability determine the mode, reject options that would have no effect.
 for option in DESKVOICE_PANEL_LOCAL_ONLY DESKVOICE_PANEL_PUBLIC_HTTP DESKVOICE_APPLY_UFW DESKVOICE_ADOPT; do
   case "$(printenv "$option" || true)" in
     ""|yes) ;;
@@ -83,7 +82,7 @@ done
 if [ -n "${DESKVOICE_PANEL_LOCAL_ONLY:-}" ] && [ -n "${DESKVOICE_PANEL_PUBLIC_HTTP:-}" ]; then
   die "DESKVOICE_PANEL_LOCAL_ONLY=yes and DESKVOICE_PANEL_PUBLIC_HTTP=yes request conflicting dashboard access modes." "Choose one setting and run the installer again."
 fi
-# A porta que vai para o DOCKER-USER é conferida aqui, antes de qualquer coisa ser gravada.
+# Validate the DOCKER-USER port before writing anything.
 for spec in ${DESKVOICE_DOCKER_USER_DROP:-}; do
   docker_user_spec_valid "$spec" || die "Invalid port '$spec' in DESKVOICE_DOCKER_USER_DROP." "Use the ufw format, for example 5060/udp or 10000:10200/udp. Leave the variable unset to keep ports open."
 done
@@ -96,17 +95,17 @@ fi
 if [ "$BUILD" = 1 ] && [ -n "${DESKVOICE_VERSION:-}" ]; then
   die "DESKVOICE_VERSION=$DESKVOICE_VERSION and --build are mutually exclusive." "Unset DESKVOICE_VERSION to build from this checkout, or remove --build to install the published images for that version."
 fi
-# Antes de qualquer coisa: se já há um Arcanex Voice nesta máquina, ele tem de ser o desta pasta. A
-# exceção é a adoção, pedida de propósito, quando a pasta dona não existe mais.
+# An existing installation must belong to this directory. Explicit adoption is available only if the
+# original owning directory is gone.
 adopt_from=""
 if [ -z "${DESKVOICE_ADOPT:-}" ]; then refuse_foreign_install
 else
   adopt_from="$(foreign_install_dir)"
   [ -n "$adopt_from" ] || die "DESKVOICE_ADOPT=yes requires an installation whose original directory is gone. No such installation was found." "Run without DESKVOICE_ADOPT: bash install/install.sh"
-  # Com a dona viva, as duas pastas passariam a mandar nos mesmos contêineres.
+  # If the original directory still existed, both directories would control the same containers.
   [ ! -d "$adopt_from" ] || die "The existing installation is managed from $adopt_from, which still exists. Adopting it here would let both directories manage the same containers. No changes were made." "Run from the existing checkout: cd $(dirname "$adopt_from") && bash install/install.sh"
-  # Os segredos estão nestes arquivos, e a senha do banco está gravada no volume: com segredos
-  # gerados de novo aqui, o painel e as migrations não entram no banco que já existe.
+  # These files contain secrets and the Postgres volume already holds the database password. New
+  # secrets would leave the panel and migrations unable to connect to the existing database.
   for f in "$ENV_FILE" "$APP_ENV_FILE" "$MIGRATE_ENV_FILE"; do
     [ -f "$f" ] || die "Missing $f. Adoption requires the original configuration from $adopt_from because the database rejects new secrets. No changes were made." "Copy deploy/.env, deploy/app.env and deploy/migrate.env from the old directory or its backup to $DEPLOY_DIR. Then run DESKVOICE_ADOPT=yes bash install/install.sh"
   done
@@ -114,21 +113,22 @@ else
 fi
 
 SUDO=""; if [ "$(id -u)" != 0 ] && have sudo; then SUDO="sudo"; fi
-# Como se instala um pacote nesta máquina, para as mensagens de conserto: dnf no AlmaLinux e no Rocky.
+# Use the host's package manager to print recovery commands. AlmaLinux and Rocky use dnf.
 pkg_install="${SUDO:+$SUDO }apt-get update && ${SUDO:+$SUDO }apt-get install -y"
 if ! have apt-get && have dnf; then pkg_install="${SUDO:+$SUDO }dnf install -y"; fi
-# Quem entra por SSH nesta máquina: é o nome que vai no comando do túnel.
+# Use the host's SSH user in the tunnel command.
 ssh_user="${SUDO_USER:-$(id -un)}"
 would() { info "[dry run] would: $*"; }
-# Problema que impede uma instalação de verdade. Na simulação vira aviso, para o relatório ir até o fim.
+# Stop a real install on this condition. Warn and continue in a dry run so the operator gets the full
+# report.
 blocker() {
   if [ "$DRY_RUN" = 1 ]; then warn "$1 (this would stop a real install. Fix: $2)"; else die "$1" "$2"; fi
 }
-show_logs() {  # últimas linhas do log de uma peça, sem segredo
+show_logs() {  # Show the service’s latest log lines with secrets redacted.
   printf '\n  Last log lines for %s:\n' "$1" >&2
   dc logs --no-color --tail 30 "$1" 2>&1 | mask_secrets | sed 's/^/    /' >&2 || true
 }
-# ask <variável de destino> <variável com a resposta> <pergunta> <validador> [segredo=1]
+# Usage: ask <destination variable> <answer variable> <prompt> <validator> [secret=1]
 ask() {
   local dest="$1" source_var="$2" question="$3" validator="$4" secret="${5:-0}" value reason
   value="$(printenv "$source_var" || true)"
@@ -187,8 +187,8 @@ if ! have docker; then
     ok "Docker installed"
   else die "Installation requires Docker." "Install Docker using https://docs.docker.com/engine/install/ and run the installer again."; fi
 fi
-# O Docker instalado com o serviço desligado (assim veio o docker-ce de uma VPS AlmaLinux em
-# 12/11/2026): com systemd e permissão de administrador, liga o serviço e confere de novo.
+# A Docker package can be installed with its service stopped (observed with docker-ce on AlmaLinux on
+# November 12, 2026). If systemd and administrator permissions are available, start it and check again.
 start_docker_service() {
   [ "$(agent_scheduler)" = systemd ] || return 1
   [ "$(id -u)" = 0 ] || [ -n "$SUDO" ] || return 1
@@ -203,16 +203,16 @@ if have docker; then
     blocker "This user cannot access Docker, or the Docker service is stopped." "Run $SUDO systemctl start docker ; $SUDO usermod -aG docker $(id -un) then open a new terminal session and run the installer again."
   else ok "Docker and Compose: $(docker compose version --short 2>/dev/null || echo ok)"; fi
 fi
-# SELinux: ele só barra o que os contêineres montam quando o sistema está em Enforcing E o daemon do
-# Docker roda com selinux-enabled (o docker-ce vem com isso desligado). Nenhuma instalação foi provada
-# assim, e o kit não põe rótulo nas montagens: avisa e segue.
+# SELinux can block container mounts when the host is enforcing and Docker enables selinux-enabled. The
+# docker-ce package leaves this off. The kit does not label mounts and no installation has verified
+# this combination, so warn and continue.
 if have getenforce && [ "$(getenforce 2>/dev/null || true)" = Enforcing ] \
   && docker info --format '{{.SecurityOptions}}' 2>/dev/null | grep -q 'name=selinux'; then
   warn "SELinux is enforcing and Docker is using it. Arcanex Voice is unverified in this mode. If a service cannot start or read its mounted configuration, check SELinux first."
 fi
 
-# Que versão esta instalação roda: um número (imagem publicada, nunca construída aqui) ou
-# `local` (construída nesta máquina). Nunca um canal: etiqueta móvel não diz o que está rodando.
+# Record the published image version or `local` for a build made here. A moving tag cannot identify
+# what the installation runs.
 recorded="$(version_of_tag "$(env_get "$ENV_FILE" DESKVOICE_VERSION)")"
 version=""
 if [ "$BUILD" = 1 ]; then
@@ -223,13 +223,13 @@ elif [ -n "${DESKVOICE_VERSION:-}" ]; then
   is_version "$version" || die "Invalid DESKVOICE_VERSION ($DESKVOICE_VERSION)." "Use a published version number such as 0.3.0."
   ok "Version: $version (from DESKVOICE_VERSION)"
 elif is_version "$recorded"; then
-  # Rodar o instalador de novo não troca de versão: isso é trabalho do update.sh, que faz backup.
+  # A reinstall preserves the current version. Use update.sh to change versions with a backup.
   version="$recorded"
   ok "Version: $version (already installed). To change it, run bash install/update.sh."
 elif ! is_clone; then
   blocker "Could not find the latest release. This directory is not a Git checkout or Git is unavailable." "Run DESKVOICE_VERSION=<version> bash install/install.sh, or clone using the one-line command in the README."
 else
-  # A simulação não busca nada: lê as versões que o clone já conhece.
+  # The dry run uses the versions already known to the checkout and does not fetch.
   if [ "$DRY_RUN" != 1 ]; then
     fetch_versions || die "Git could not reach the repository to look up releases." "Check the VPS connection with git -C $REPO_DIR fetch --tags origin and run the installer again. If you know the version, run DESKVOICE_VERSION=<version> bash install/install.sh."
   fi
@@ -240,19 +240,17 @@ else
     warn "Arcanex Voice has no published release yet. Images will be built here. This takes a few minutes and uses CPU and memory."
   fi
 fi
-# Imagem publicada só combina com o código da mesma versão: Compose, Caddyfile e kit da ponta da
-# main com imagem de versão anterior é uma combinação que ninguém testou. Quem instala pelo
-# comando de uma linha já chega na tag; quem clonou à mão pode estar na main.
+# Use Compose, the Caddyfile, and installer scripts from the same revision as the published image. The
+# one-line installer checks out the matching tag. A manual clone may still be on main.
 if is_version "$version" && is_clone && [ "$DRY_RUN" != 1 ]; then
   tag="$(tag_of_version "$version")"
   if [ "$(git -C "$REPO_DIR" rev-parse HEAD 2>/dev/null)" != "$(git -C "$REPO_DIR" rev-parse "refs/tags/$tag^{commit}" 2>/dev/null)" ]; then
     blocker "This checkout does not match release $version, which the installer would use." "Run git -C $REPO_DIR checkout $tag && bash install/install.sh. To build this checkout instead, run bash install/install.sh --build."
   fi
 fi
-# Desde a 0017 a imagem publicada é um índice com amd64 e arm64, mas as versões de antes dela só
-# têm amd64. Em ARM, pergunta ao registro se esta versão tem arm64 antes de baixar: sem isso, a
-# frase clara vira o erro cru do `docker pull`. Quem quer o código desta pasta constrói com
-# `--build`, e aí a versão é `local`, não um número.
+# Since 0017, published indexes list amd64 and arm64. Older releases have only amd64. On ARM, check the
+# tag before pulling so the installer can explain a missing image. `--build` instead builds this
+# checkout and records `local`.
 if is_version "$version"; then
   case "$arch" in aarch64|arm64)
     arm64_rc=0; published_arm64 "$version" || arm64_rc=$?
@@ -263,7 +261,7 @@ if is_version "$version"; then
     esac ;;
   esac
 fi
-# O Compose dá preferência à variável do terminal sobre o arquivo: as duas têm de dizer o mesmo.
+# Compose gives shell variables priority over the environment file, so keep both values consistent.
 export DESKVOICE_VERSION="$version"
 
 # ═════════════════════════════════════════════════════════════════════════════
@@ -315,12 +313,12 @@ else
   ok "Ports 5060/udp and ${rtp_start}-${rtp_end}/udp are free on this machine"
 fi
 
-# 80 e 443: se já são de outro proxy, não brigamos por elas. O nosso Caddy sobe do mesmo jeito,
-# só com HTTP, numa porta local única: é por ela que entram o painel e a voz do navegador.
+# When another proxy uses ports 80/443, publish our Caddy over HTTP on one local port for the panel and
+# browser calls.
 busy80=0; busy443=0; own_caddy=0; proxy_mode=caddy; panel_port=""; panel_bind=""; proxy_holder=""; tcp_busy=""
 if ours_running caddy; then own_caddy="$(own_caddy_on_80 1)"; fi
 previous_entry="$(published_entry)"
-# Como o painel já estava publicado, se já estava: a reinstalação não muda a exposição sozinha.
+# Preserve the existing dashboard exposure on a reinstall.
 previous_exposure="$(published_exposure)"
 if have ss; then
   tcp_busy="$(tcp_ports_in_use)"
@@ -328,8 +326,8 @@ if have ss; then
   printf '%s\n' "$tcp_busy" | grep -qx 443 && busy443=1
   proxy_mode="$(decide_proxy_mode "$busy80" "$busy443" "$own_caddy")"
 fi
-# A porta local do painel, para os modos em que ele sai por uma porta só (sem domínio, ou 80/443
-# de outro proxy). Reinstalação: mantém a que o proxy existente (ou o seu túnel) já conhece.
+# Use one local dashboard port without a domain or when another proxy owns 80/443. A reinstall keeps
+# the port the operator's proxy or tunnel already uses.
 panel_port="${DESKVOICE_PANEL_PORT:-}"
 if [ -z "$panel_port" ] && [ -n "$previous_entry" ]; then panel_port="${previous_entry#* }"; fi
 if [ -z "$panel_port" ]; then panel_port="$(printf '%s\n' "$tcp_busy" | pick_free_port 3080)"; fi
@@ -362,14 +360,14 @@ if [ -n "$domain" ] && have getent; then
   else ok "The domain $domain points to this VPS"; fi
 fi
 
-# login_strict só vira 1 onde o dono é de fato criado, com esta senha: aí, se ela não entrar, é
-# defeito. Em qualquer outro caso o dono já existia e a senha pode ser outra: recusa é aviso.
+# Set login_strict to 1 only when creating the owner with this password. A failed login then indicates
+# a defect. If the owner already existed, the password might differ, so warn on rejection.
 create_owner=1; login_strict=0; org_name=""; owner_name=""; owner_email=""; owner_password=""
 if ours_running postgres && owner_exists; then
   create_owner=0
   ok "This installation already has an owner account. Reusing it without asking for its password."
-  # Sem perguntar nada: se o e-mail e a senha vieram nas respostas, servem para conferir o login no
-  # fim. A senha pode ter sido trocada pelo painel depois, então recusa aqui é aviso, não erro.
+  # If the answers provide both email and password, try to sign in at the end without prompting. An
+  # existing owner's password may have changed in the panel, so a rejection only warns.
   if [ "$ASSUME_YES" = 1 ] && [ -n "${DESKVOICE_OWNER_EMAIL:-}" ] && [ -n "${DESKVOICE_OWNER_PASSWORD:-}" ]; then
     owner_email="$DESKVOICE_OWNER_EMAIL"; owner_password="$DESKVOICE_OWNER_PASSWORD"
   fi
@@ -384,15 +382,14 @@ else
   fi
 fi
 
-# Só a variável não exportada guarda a senha daqui em diante: nenhum processo filho a herda.
+# Keep the password in an unexported variable so child processes cannot inherit it.
 unset DESKVOICE_OWNER_PASSWORD
 
-# ── Como o painel é publicado. Uma decisão só, e é dela que saem o arquivo de publicação, o
-#    endereço gravado e a mensagem final. ──
-#   domain  com domínio: HTTPS (nas 80/443, ou atrás do proxy que já existe)
-#   local   sem domínio: só em 127.0.0.1, numa porta local; entra-se por túnel SSH. É o padrão:
-#           sem domínio não há HTTPS, e a tela de entrada não vai para a internet sem conexão segura
-#   public  sem domínio: HTTP aberto pelo IP. Só pedindo de propósito, ou mantendo o que já estava
+# Use one dashboard exposure decision for the port override, stored address and completion message.
+# domain: HTTPS on 80/443 or behind the operator's existing proxy.
+# local: bind a single port to 127.0.0.1 and use an SSH tunnel. This is the default without a domain,
+# where HTTPS is unavailable.
+# public: open plain HTTP by IP, only by explicit request or to preserve an existing installation.
 exposure=""; kept_public=0
 if [ "$proxy_mode" = external ]; then mode_name="ports 80/443 used by another proxy"; else mode_name="ports 80/443 available"; fi
 if [ -n "$domain" ]; then
@@ -413,12 +410,12 @@ else
   if confirm "Publish the dashboard on the internet over HTTP anyway? (Enter = no)"; then exposure=public; else exposure=local; fi
 fi
 if [ "$proxy_mode" = caddy ] && [ "$exposure" != local ]; then
-  # O Caddy fala direto nas 80/443: não há porta local.
+  # In direct mode, Caddy listens on 80/443. No separate local port is needed.
   entry_mode=caddy
   if [ -n "$domain" ]; then why="domain $domain"; else why="published over HTTP on port 80"; fi
   [ -z "${DESKVOICE_PANEL_PORT:-}" ] || die "DESKVOICE_PANEL_PORT=$DESKVOICE_PANEL_PORT has no effect in this installation mode ($mode_name, $why). The dashboard uses ports 80/443." "Unset the variable and run the installer again."
 else
-  # Uma porta local única, com o Caddy só em HTTP atrás dela.
+  # Publish one local port with Caddy serving plain HTTP behind it.
   entry_mode=external
 fi
 case "$exposure" in
@@ -442,9 +439,9 @@ esac
 
 ufw_rules="5060/udp ${rtp_start}:${rtp_end}/udp"
 [ "$entry_mode" = caddy ] && ufw_rules="$ufw_rules 80/tcp 443/tcp"
-# O Docker publica as portas por fora do ufw (medido: docs/fundacao/ufw-e-docker.md). As regras
-# abaixo só valem onde quem escuta é o host, e por isso são oferecidas como opcionais: vender a
-# regra como proteção daria a quem instala a impressão de que a porta está fechada.
+# Docker publishes ports outside ufw rules (see measurements in docs/fundacao/ufw-e-docker.md). Offer
+# the following optional rules only for host listeners so the installer does not imply they block
+# container ports.
 if have ufw && $SUDO ufw status 2>/dev/null | grep -q '^Status: active'; then
   warn "The ufw firewall is active. It does not filter ports published by Docker. 5060/udp and ${rtp_start}-${rtp_end}/udp stay open even with a 'ufw deny' rule."
   info "These rules are optional for a non-Docker setup where the host listens on the ports:"
@@ -457,27 +454,27 @@ if have ufw && $SUDO ufw status 2>/dev/null | grep -q '^Status: active'; then
 elif [ "${DESKVOICE_APPLY_UFW:-}" = yes ]; then
   info "DESKVOICE_APPLY_UFW=yes had no effect because ufw is inactive."
 fi
-# firewalld (o firewall do AlmaLinux e do Rocky): só avisa. Medido de fora em 13/11/2026 (AlmaLinux
-# 9.8, Docker 29.9.3, firewalld 1.3.4; issue #52): com ele ativo, as pontes do Docker vão para a zona
-# docker, e a porta publicada pelo Docker continua respondendo, mesmo com rich rule reject na zona
-# public; a porta escutada pelo host fica fechada. Por isso nenhum firewall-cmd aqui: não mudaria nada.
+# Warn when firewalld runs on AlmaLinux or Rocky. An external test on November 13, 2026 (AlmaLinux 9.8,
+# Docker 29.9.3, firewalld 1.3.4, issue #52) found that Docker puts bridges in the docker zone. The
+# Docker-published port stayed reachable despite a public-zone rich reject rule, while the host
+# listener was blocked. firewall-cmd here would leave Docker's port unchanged.
 if have firewall-cmd && [ "$($SUDO firewall-cmd --state 2>/dev/null || true)" = running ]; then
   warn "firewalld is active. Docker-published ports 5060/udp and ${rtp_start}-${rtp_end}/udp still reach the containers. Close them using the VPS provider firewall if available. On November 15, 2026, a DOCKER-USER rule blocked a test TCP port, but the rule vanished on reboot and the port reopened briefly after firewall-cmd --reload. UDP with firewalld was not tested. To reapply the rule at boot, use DESKVOICE_DOCKER_USER_DROP=5060/udp. See docs/fundacao/ufw-e-docker.md."
   info "Make a call from outside the VPS and use the test on the Phone line page to verify audio."
 fi
-# A regra que fecha de verdade uma porta publicada pelo Docker é a da cadeia DOCKER-USER (medida
-# com o ufw e com o firewalld: docs/fundacao/ufw-e-docker.md, issue #142). Ela nasce só quando as
-# portas são pedidas: fechar 5060/udp por conta própria deixaria a telefonia muda.
+# Use DOCKER-USER to block a Docker-published port (tested with ufw and firewalld,
+# docs/fundacao/ufw-e-docker.md and issue #142). Add rules only for requested ports. Automatically
+# closing 5060/udp would interrupt inbound calls.
 docker_user_drop="${DESKVOICE_DOCKER_USER_DROP:-}"
-# Adotar: o serviço gravado roda o docker-user.sh da pasta antiga, que sumiu, e no boot seguinte a
-# regra sumiria calada. Ele é regravado daqui, com as portas que já tem.
+# On adoption, rewrite the persisted service from this directory using the same ports. Otherwise the
+# next boot would call docker-user.sh from the missing original directory and silently lose the rule.
 if [ -z "$docker_user_drop" ] && [ -n "$adopt_from" ]; then docker_user_drop="$(docker_user_unit_specs)"; fi
 if [ -n "$docker_user_drop" ]; then
   if [ "$DRY_RUN" = 1 ]; then
     would "block ${docker_user_drop} in DOCKER-USER and install the systemd service that restores the rules at boot"
   else
     info "Adding DOCKER-USER rules for: ${docker_user_drop}"
-    # shellcheck disable=SC2086  # lista separada por espaço, já conferida no começo do script ou gravada pelo kit
+    # shellcheck disable=SC2086  # Split this space-delimited list. The installer validated it above or saved it previously.
     bash "$KIT_DIR/docker-user.sh" apply $docker_user_drop || die "Could not write the DOCKER-USER rule." "Run bash install/docker-user.sh apply $docker_user_drop manually."
   fi
 fi
@@ -513,13 +510,12 @@ fi
 missing_network="$(missing_proxy_network)"
 [ -z "$missing_network" ] || die "Missing network $missing_network. Arcanex Voice Caddy needs this network to connect to the existing proxy, so services cannot start. No changes were made." "Check the name with docker network ls (step 2 in docs/guides/na-mesma-vps-do-crm.md) and run again with DESKVOICE_PROXY_NETWORK=<network>. To remove the network mapping, run DESKVOICE_PROXY_NETWORK=off bash install/install.sh."
 write_env_files "$public_url" "$public_ip" "$panel_domain" "$rtp_start" "$rtp_end"
-# Entrada única: só o Caddy publica porta. Reescreve por inteiro o arquivo de publicação (o de
-# uma versão antiga publicava painel e voz em duas portas), define quantos proxies o painel
-# conta até o endereço do visitante e tira VOICE_WEB_PUBLIC_PORT de quem já tinha instalado.
+# Caddy is the only published entry point. Fully rewrite the legacy two-port override, record the proxy
+# hop count, and remove VOICE_WEB_PUBLIC_PORT from existing installations.
 apply_entry "$entry_mode" "$domain" "$panel_bind" "$panel_port"
-# O endereço sai do arquivo que acabou de ser gravado: é o que o Compose publica e o que a checagem
-# de saúde sonda. Atrás do proxy do operador o endereço de quem usa é o domínio, que depende de um
-# passo dele; o que dá para conferir daqui é a porta local.
+# Read the address from the override that Compose publishes and the health check probes. Behind the
+# operator's proxy, the public domain depends on the operator's configuration. The installer can verify
+# the local port.
 entry_url="$(published_address "$public_ip")"
 if [ "$exposure" = domain ] && [ "$entry_mode" = external ]; then announced_url="$public_url"
 else
@@ -537,18 +533,18 @@ dc pull -q postgres asterisk caddy \
   || die "Could not pull the Postgres, Asterisk, and Caddy images." "Check the VPS internet connection and Docker Hub status. Try docker pull hello-world before running the installer again."
 # shellcheck disable=SC2086
 if [ "$version" = "$LOCAL_VERSION" ]; then
-  # Só dois casos chegam aqui: o projeto ainda não tem versão publicada, ou você pediu --build.
+  # Build locally only before the first published release or when the operator requests --build.
   info "Building the Arcanex Voice images on this machine..."
   dc build $APP_SERVICES || die "Image build failed." "Read the error above. Check free disk space with df -h and memory with free -m before trying again."
   ok "Built images on this machine"
 elif pull_output="$(dc pull -q $APP_SERVICES 2>&1)"; then ok "Pulled the Arcanex Voice images for version $version"
 else
-  # Versão publicada sem imagem é erro, e não motivo para construir aqui: imagem construída na
-  # VPS não é a que foi testada, e nenhuma atualização a troca depois.
+  # A published release without an image is an error. A local build differs from the tested image, and
+  # the updater would not replace it.
   printf '%s\n' "$pull_output" | tail -n 5 | sed 's/^/    /' >&2
   die "Could not pull the images for version $version. See the Docker error above. The existing installation was not changed." "Check the VPS connection and ghcr.io status. If the version just shipped, wait a few minutes for its images. Try docker pull $(image_ref panel "$version") before running the installer again. To build this checkout, run bash install/install.sh --build."
 fi
-# Só agora, com as imagens em mãos, a versão é gravada.
+# Write the version only after the images are available.
 env_set "$ENV_FILE" DESKVOICE_VERSION "$version"
 
 if whatsapp_calls_enabled && ! wacalls_build; then
@@ -556,11 +552,10 @@ if whatsapp_calls_enabled && ! wacalls_build; then
 fi
 
 if [ -n "$adopt_from" ]; then
-  # Os contêineres guardam a pasta de onde foram criados (e, nela, os arquivos montados): só
-  # recriados daqui passam a ser desta pasta. O Compose não recria um contêiner cuja configuração
-  # não mudou (o do banco), então todos saem antes. Os dados ficam nos volumes do projeto, cujo nome
-  # vem do nome fixo do projeto (`name: deskvoice` no docker-compose.yml), e não da pasta: `down`
-  # sem -v não os apaga, e os contêineres de daqui os encontram.
+  # Containers retain their original creation directory and bind mounts. Recreate them from this
+  # directory, taking them down first so Compose also recreates services whose configuration did not
+  # change, such as the database. The volumes belong to the fixed Compose project name `deskvoice`, not
+  # the directory. `down` without -v preserves them for the new containers.
   info "Replacing containers managed from the old directory and keeping their data volumes..."
   dc down --remove-orphans || die "Could not remove the containers from the old directory." "Read the error above and run DESKVOICE_ADOPT=yes bash install/install.sh again."
 fi
@@ -572,7 +567,7 @@ dc run --rm migrate || { show_logs migrate; die "Database migrations failed." "R
 ok "Estrutura do banco aplicada"
 
 if [ "$create_owner" = 1 ] && ! owner_exists; then
-  # A senha vai pela entrada padrão: nunca aparece em lista de processos nem em log.
+  # Pass the password through stdin so it cannot appear in the process list or logs.
   printf '%s' "$owner_password" | dc run --rm -T migrate pnpm --filter @deskvoice/routines run create-owner -- \
       --email "$owner_email" --name "$owner_name" --organization "$org_name" --password-stdin >/dev/null \
     || die "Could not create the owner account." "Run the installer again. If it fails again, run bash install/diagnose.sh."
@@ -580,15 +575,15 @@ if [ "$create_owner" = 1 ] && ! owner_exists; then
   ok "Created the organization and owner account ($owner_email)"
   login_strict=1
 elif [ "$create_owner" = 1 ]; then
-  # A instalação estava parada (ou sem os arquivos de ambiente) e o banco já tinha um dono.
+  # The installation was stopped or missing environment files, and the database already had an owner.
   ok "The database already contains an owner account. Reused it with its existing password."
 fi
 
 info "Subindo painel, voz, rotinas e telefonia..."
 dc up -d --remove-orphans || die "Docker could not start the services." "Read the error above, run bash install/healthcheck.sh, and then run the installer again."
-# Reinstalação (ou `git pull` seguido do instalador, em instalação construída aqui): o Caddy e o
-# Asterisk que já estavam de pé seguem com a configuração antiga. O Caddy reinicia se o Caddyfile
-# mudou; o Asterisk recarrega o que mudou (ver converge_asterisk).
+# After reinstalling or running the installer after git pull on a local build, the existing Caddy and
+# Asterisk may still read previous settings. Restart Caddy if the Caddyfile differs and reload changed
+# Asterisk modules through converge_asterisk.
 converge_caddy
 converge_asterisk
 
@@ -606,9 +601,9 @@ until NO_COLOR=1 bash "$KIT_DIR/healthcheck.sh" --essential >/dev/null 2>&1; do
   sleep 5; waited=$((waited + 5))
 done
 ok "Dashboard, database, Asterisk, voice worker, and routines are responding"
-# O agente de atualização passa a cada minuto: é o que deixa o painel oferecer "atualizar".
+# The update agent runs every minute so the panel can offer upgrades.
 install_agent_schedule
-# A entrada única é o que você de fato abre: confere antes de anunciar o endereço.
+# Check the actual dashboard entry point before announcing its address.
 entry_line="$(NO_COLOR=1 bash "$KIT_DIR/healthcheck.sh" 2>/dev/null | grep 'Web entry point' || true)"
 if [ "$(printf '%s\n' "$entry_line" | awk '{ print $1 }')" = ok ]; then ok "Web entry point verified: the dashboard and browser audio share the same address"
 else
@@ -616,10 +611,10 @@ else
   info "${entry_line:-(the health check did not report the web entry point)}"
 fi
 
-# ── A prova final, pelo caminho de quem usa: a porta publicada responde, e a tela de entrada
-#    aceita o usuário. Só depois disso o instalador diz "pronto". ──
-outside_down=0   # 1 = o endereço de fora (domínio em HTTPS) não abriu; a porta local responde
-reach=""   # 200 = respondeu; vazio = não deu para conferir (sem curl); outro = não respondeu
+# The final check requires a response through the published port and a valid dashboard sign-in before
+# the installer reports completion.
+outside_down=0   # 1 means the HTTPS domain failed to respond while the local port responded.
+reach=""   # 200 means success. Empty means curl was unavailable. Other values indicate failure.
 if have curl; then
   entry_wait="$timeout"; [ "$entry_wait" -le 90 ] || entry_wait=90; waited=0
   while :; do
@@ -628,11 +623,10 @@ if have curl; then
     sleep 5; waited=$((waited + 5))
   done
   if [ "$reach" != 200 ] && [ "$exposure" = domain ] && [ "$entry_mode" = caddy ]; then
-    # Quem não respondeu foi o endereço DE FORA. O caso mais comum é o de quem instala com domínio
-    # pela primeira vez: o DNS ainda não aponta para cá (ou a VPS não alcança o próprio endereço
-    # público). Não é instalação quebrada: confere se o Caddy responde na porta 80 DESTA máquina
-    # (com domínio ele redireciona para o HTTPS; qualquer resposta serve) e segue, sem dar o
-    # endereço como certo. Só a porta local sem resposta é defeito de verdade.
+    # Failure at the public address may mean the domain's DNS has not propagated or the VPS cannot
+    # reach its own public IP. Check for any response on the host's local port 80. Caddy redirects
+    # domains to HTTPS. If the local port responds, continue without treating the public address as
+    # validated. A failed local response is an installation defect.
     local_reach="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 -H "Host: $domain" "http://127.0.0.1/api/v1/system/health" 2>/dev/null || true)"
     case "$local_reach" in
       ""|000) unset owner_password
@@ -652,14 +646,14 @@ fi
 
 login_state=skipped
 if [ -n "$owner_password" ]; then
-  # Uma tentativa só (o painel limita tentativas por e-mail). E-mail e senha seguem pela entrada
-  # padrão: nunca em argumento de processo, nunca na tela.
+  # Try once because the panel rate-limits sign-ins per email. Pass both values through stdin and keep
+  # them out of process arguments and output.
   login_result="$(try_login "$owner_email" "$owner_password")"
   login_state="${login_result%%|*}"; login_detail="${login_result#*|}"
 fi
 unset owner_password
-# Com o endereço de fora sem abrir, o certificado pode não ter saído ainda, e aí nem por dentro a
-# sonda chega à tela de entrada. Isso é consequência do mesmo problema, e não outro defeito.
+# If the public address is not reachable, the certificate may still be pending. That can also stop the
+# internal probe at the same entry point.
 if [ "$outside_down" = 1 ] && [ "$login_state" != ok ] && [ "$login_state" != rejected ] && [ "$login_state" != session ] && [ "$login_state" != limited ] && [ "$login_state" != skipped ]; then
   warn "Sign-in not tested: without an HTTPS certificate the sign-in page does not respond internally either (${login_result:-no probe response}). Once the address is reachable, sign in through your browser."
   login_state=untested

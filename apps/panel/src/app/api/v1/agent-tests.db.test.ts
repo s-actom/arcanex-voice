@@ -1,7 +1,7 @@
-// A tela dos testes do agente (item 7, fatia 7c, seção 6.1 de docs/specs/2026-11-21-testes-do-agente.md),
-// pelas rotas do painel contra o processo de voz de verdade: a API interna, o executor da 7b e o
-// motor simulado em modo texto. O teste é criado pelo formulário (os campos da tela viram o corpo por
-// `toTurns`), roda pelo botão e é lido como a tela lê, até a rodada acabar.
+// Agent test page flow (item 7, slice 7c, section 6.1 of docs/specs/2026-11-21-testes-do-agente.md) through
+// panel routes and the real voice process. It covers internal API, the 7b runner, and the simulated engine
+// in text mode. Create a test through the form using `toTurns` to build its body, use the run button, and
+// read the run as the panel does until it ends.
 import { withOrg, withSystem } from "@deskvoice/core";
 import { loadTools } from "@deskvoice/tools";
 import { createSimulatedEngine, SIMULATED_PREFIX, type SimulatedScript } from "@deskvoice/voice-engine";
@@ -29,7 +29,7 @@ const clock = fakeClock();
 const deps: AgentTestDeps = {
   db: panel.app,
   clock,
-  // O simulado roda teste; o motor manual, não (não tem `textMode`).
+  // The simulated engine runs tests. The manual engine lacks `textMode` and cannot run them.
   engines: new Map([
     ["simulated", createSimulatedEngine()],
     ["manual", manualEngine({ keyless: true }).engine],
@@ -38,7 +38,7 @@ const deps: AgentTestDeps = {
   schedule: timers.schedule,
 };
 const started: Promise<unknown>[] = [];
-// A mesma ligação do `server.ts`: a rodada segue em segundo plano, e a rota devolve só o id.
+// Use the same wiring as `server.ts`. The run continues in the background and the route returns only its ID.
 const voice = await startInternalApi({
   port: 0,
   host: "127.0.0.1",
@@ -73,7 +73,7 @@ afterAll(async () => {
 });
 
 const script = (steps: SimulatedScript): string => SIMULATED_PREFIX + JSON.stringify(steps);
-/** O "modelo" do simulado: anota a pendência da Marina e confirma. `title` muda na sabotagem. */
+/** Simulated "modelo" creates Marina's follow-up and confirms it. `title` changes during the sabotage case. */
 const marina = (title = "Remarcar a limpeza de pele da Marina", closing = "Pronto, a recepção retorna."): SimulatedScript => [
   { expectUserAudio: 1000 },
   { say: "Vou anotar o pedido para a recepção." },
@@ -81,7 +81,7 @@ const marina = (title = "Remarcar a limpeza de pele da Marina", closing = "Pront
   { say: closing },
 ];
 
-/** O teste como quem edita o agente preenche o formulário: uma fala, uma ferramenta, um campo e um trecho. */
+/** Fill the agent test as an editor would: an utterance, a tool, a field, and a snippet. */
 function formDraft(): TestDraft {
   const draft = blankTest();
   draft.name = "Remarcação da Marina";
@@ -110,7 +110,7 @@ const create = (cookie: string, agentId: string, draft: TestDraft = formDraft())
 const run = (cookie: string, agentId: string, testId: string) => call(runTest, { method: "POST", cookie, params: { id: agentId, testId } });
 const read = (cookie: string, agentId: string, testId: string, runId: string) => call(readRun, { cookie, params: { id: agentId, testId, runId } });
 
-/** Roda pelo botão e consulta como a tela consulta (`pollRun`), até a rodada acabar. */
+/** Run from the button and poll the same way as the panel (`pollRun`) until it finishes. */
 async function runAndFollow(cookie: string, agentId: string, testId: string): Promise<RunDetail> {
   const answer = await run(cookie, agentId, testId);
   expect(answer.status).toBe(200);
@@ -127,8 +127,8 @@ async function runAndFollow(cookie: string, agentId: string, testId: string): Pr
   return outcome.run;
 }
 
-describe("a tela dos testes do agente, pelas rotas", { timeout: 180_000 }, () => {
-  it("quem edita cria pelo formulário, roda e vê 'passou'; o teste gravado é o do formulário", async () => {
+describe("Agent test panel through the routes", { timeout: 180_000 }, () => {
+  it("An editor creates and runs the test from the form and sees 'passou'. The saved test matches the form", async () => {
     const org = await organization("agent-tests-pass");
     const created = await create(org.admin.cookie, org.agentId);
     expect(created.status).toBe(200);
@@ -148,12 +148,12 @@ describe("a tela dos testes do agente, pelas rotas", { timeout: 180_000 }, () =>
         verdict: { passed: true, failures: [] },
       }),
     ]);
-    // O retrato da rodada é o que a lista diz ser o de agora.
+    // The run snapshot is the one the list reports as current.
     expect(result.configHash).toBe(before.configHash);
     expect((await list(org.admin.cookie, org.agentId)).tests[0]).toMatchObject({ lastRun: { id: result.id, status: "passed" }, stale: false });
   });
 
-  it("o roteiro que muda o argumento reprova, com o esperado e o que veio para a tela pôr lado a lado", async () => {
+  it("A script that changes the argument fails and returns expected and actual values for side-by-side display", async () => {
     const org = await organization("agent-tests-fail", { steps: marina("Remarcar a limpeza de pele") });
     const testId = ((await create(org.admin.cookie, org.agentId)).data as { id: string }).id;
 
@@ -171,29 +171,29 @@ describe("a tela dos testes do agente, pelas rotas", { timeout: 180_000 }, () =>
     ]);
   });
 
-  it("mudar as instruções faz aparecer 'não rodado com a configuração atual', e rodar de novo faz sumir", async () => {
+  it("Editing the instructions shows 'não rodado com a configuração atual', and rerunning the test clears it", async () => {
     const org = await organization("agent-tests-stale");
     const testId = ((await create(org.admin.cookie, org.agentId)).data as { id: string }).id;
     await runAndFollow(org.admin.cookie, org.agentId, testId);
     expect((await list(org.admin.cookie, org.agentId)).tests[0]?.stale).toBe(false);
 
-    // A mudança pela tela do agente, como quem edita faria.
+    // Apply the change from the agent page like an editor would.
     const patched = await call(patchAgent, { method: "PATCH", cookie: org.admin.cookie, params: { id: org.agentId }, body: { instructions: script(marina(undefined, "Pronto, a recepção retorna ainda hoje.")) } });
     expect(patched.status).toBe(200);
     const changed = await list(org.admin.cookie, org.agentId);
     expect(changed.tests[0]?.stale).toBe(true);
-    // Quem só vê o agente vê o mesmo aviso.
+    // Users who can only view the agent see the same warning.
     expect((await list(org.operator.cookie, org.agentId)).tests[0]?.stale).toBe(true);
 
-    // A segunda rodada começa depois da primeira, como na vida: com o relógio parado, as duas teriam o
-    // mesmo `started_at` e a "última" sairia do desempate pelo id, ao acaso.
+    // Start the second run later than the first. With a fixed time, both runs would share `started_at` and
+    // "última" would be picked by the ID tiebreaker arbitrarily.
     clock.advance(60_000);
     const again = await runAndFollow(org.admin.cookie, org.agentId, testId);
     expect(again.configHash).toBe(changed.configHash);
     expect((await list(org.admin.cookie, org.agentId)).tests[0]).toMatchObject({ lastRun: { id: again.id }, stale: false });
   });
 
-  it("quem só vê o agente vê os testes e os resultados; criar, editar, rodar e apagar respondem 403 e nada muda", async () => {
+  it("Read-only users see the tests and results. Create, edit, run, and delete return 403 without changing anything", async () => {
     const org = await organization("agent-tests-viewer");
     const testId = ((await create(org.admin.cookie, org.agentId)).data as { id: string }).id;
     const result = await runAndFollow(org.admin.cookie, org.agentId, testId);
@@ -219,7 +219,7 @@ describe("a tela dos testes do agente, pelas rotas", { timeout: 180_000 }, () =>
     expect(after.tests.map((test) => [test.name, test.lastRun?.id])).toEqual([["Remarcação da Marina", result.id]]);
   });
 
-  it("quem edita edita e apaga; as rodadas vão junto, e a outra organização não vê nem roda o teste", async () => {
+  it("An editor updates and deletes a test and its runs. Another organization cannot see or run it", async () => {
     const org = await organization("agent-tests-edit");
     const other = await organization("agent-tests-edit-other");
     const testId = ((await create(org.admin.cookie, org.agentId)).data as { id: string }).id;
@@ -228,7 +228,7 @@ describe("a tela dos testes do agente, pelas rotas", { timeout: 180_000 }, () =>
     expect((await call(editTest, { method: "PATCH", cookie: org.admin.cookie, params: { id: org.agentId, testId }, body: { name: renamed.name, turns: toTurns(renamed) } })).status).toBe(200);
     expect((await list(org.admin.cookie, org.agentId)).tests.map((test) => test.name)).toEqual(["Marina, sexta"]);
 
-    // A outra organização: nem pelo agente dela, nem pelo agente desta.
+    // The other organization cannot access it through its own agent or this organization's agent.
     expect((await call(listTests, { cookie: other.admin.cookie, params: { id: org.agentId } })).status).toBe(404);
     expect((await run(other.admin.cookie, other.agentId, testId)).status).toBe(404);
     expect((await run(other.admin.cookie, org.agentId, testId)).status).toBe(404);
@@ -241,7 +241,7 @@ describe("a tela dos testes do agente, pelas rotas", { timeout: 180_000 }, () =>
     expect(runsLeft?.n).toBe(0);
   });
 
-  it("o formulário que a tela deixaria passar e o banco recusa volta 400; o 21º teste do agente volta 409 com o teto", async () => {
+  it("A form the panel accepts but the database rejects returns 400. Agent test number 21 returns 409 with the limit", async () => {
     const org = await organization("agent-tests-limits");
     const invalid = await call(createTest, { method: "POST", cookie: org.admin.cookie, params: { id: org.agentId }, body: { name: "Vazio", turns: [] } });
     expect([invalid.status, invalid.code]).toEqual([400, "validation_error"]);
@@ -252,7 +252,7 @@ describe("a tela dos testes do agente, pelas rotas", { timeout: 180_000 }, () =>
     expect(JSON.parse(over.text).error.detail).toEqual({ limit: 20 });
   });
 
-  it("num motor sem textMode a lista diz `textMode: false` e rodar volta a recusa do processo de voz, sem criar rodada", async () => {
+  it("For an engine without textMode, the list shows `textMode: false` and the run returns the voice process refusal without creating a run", async () => {
     const org = await organization("agent-tests-no-text", { engine: "manual" });
     const testId = ((await create(org.admin.cookie, org.agentId)).data as { id: string }).id;
 
@@ -264,7 +264,7 @@ describe("a tela dos testes do agente, pelas rotas", { timeout: 180_000 }, () =>
     expect(runs?.n).toBe(0);
   });
 
-  it("com o processo de voz fora do ar, a lista ainda abre, sem afirmar que a configuração mudou", async () => {
+  it("When the voice process is down, the list still loads without claiming that the configuration changed", async () => {
     const org = await organization("agent-tests-voice-down");
     const testId = ((await create(org.admin.cookie, org.agentId)).data as { id: string }).id;
     await runAndFollow(org.admin.cookie, org.agentId, testId);
@@ -275,7 +275,7 @@ describe("a tela dos testes do agente, pelas rotas", { timeout: 180_000 }, () =>
     expect(listed.tests[0]).toMatchObject({ lastRun: { status: "passed" }, stale: false });
   });
 
-  it("a consulta para na rodada fechada como `process_restarted`, e a tela não fica girando", async () => {
+  it("Polling stops when the run closes as `process_restarted` and the panel stops spinning", async () => {
     const org = await organization("agent-tests-orphan");
     const testId = ((await create(org.admin.cookie, org.agentId)).data as { id: string }).id;
     const runId = await withOrg(panel.app, org.organizationId, async (q) => {
@@ -289,7 +289,7 @@ describe("a tela dos testes do agente, pelas rotas", { timeout: 180_000 }, () =>
     const poll = pollRun(
       async () => {
         reads += 1;
-        // Na segunda leitura, o processo de voz já reiniciou e fechou a rodada órfã.
+        // On the second read, voice has restarted and closed the orphaned run.
         if (reads === 2) {
           await withOrg(panel.app, org.organizationId, (q) =>
             q.exec("update agent_test_runs set status = 'error', error_code = 'process_restarted', finished_at = $2 where id = $1", [runId, new Date("2026-03-01T14:08:00Z")]),

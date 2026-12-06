@@ -1,12 +1,10 @@
 import { z } from "zod";
 
 /**
- * O analista ao vivo (desenho `docs/specs/2026-11-17-analistas-ao-vivo.md`, seção 3.1): configuração
- * do operador, com o modelo de decisão que ele usa, a temperatura e as objeções com a orientação que
- * o agente recebe. A regra mora aqui, num lugar só: a rota valida com ela ao salvar, e a ligação
- * valida de novo ao ler (`analystObjectionsOf`).
- *
- * Sem dependência de banco: a tela pode importar este arquivo direto.
+ * Live analyst configuration (design `docs/specs/2026-11-17-analistas-ao-vivo.md`, section 3.1):
+ * the operator's decision model, temperature, and objections with guidance for the agent. One rule
+ * validates when the route saves and again when the call reads (`analystObjectionsOf`). The panel
+ * can import this file directly because it has no database dependency.
  */
 
 export const ANALYST_NAME_MAX = 40;
@@ -14,7 +12,7 @@ export const ANALYST_OBJECTIONS_MAX = 8;
 export const ANALYST_OBJECTION_KEY = /^[a-z0-9_]{1,30}$/;
 export const ANALYST_LABEL_MAX = 60;
 export const ANALYST_GUIDANCE_MAX = 280;
-/** A opção "nenhuma objeção" da pergunta ao modelo. Nenhuma objeção do operador pode ter essa chave. */
+/** The model's "no objection" option. Operators cannot use this key for an objection. */
 export const ANALYST_NO_OBJECTION = "none";
 
 export const analystObjectionSchema = z.object({
@@ -35,8 +33,8 @@ export const analystObjectionsSchema = z
 export const analystNameSchema = z.string().trim().min(1).max(ANALYST_NAME_MAX);
 
 /**
- * Os campos que o operador escreve. `decisionModel` aqui é só o formato: se o modelo está instalado
- * quem confere é a rota, que conhece os modelos desta instalação.
+ * Fields the operator writes. `decisionModel` checks the format only. The route checks which models
+ * are installed.
  */
 export const analystFieldsSchema = z.object({
   name: analystNameSchema,
@@ -47,9 +45,8 @@ export const analystFieldsSchema = z.object({
 export type AnalystFields = z.output<typeof analystFieldsSchema>;
 
 /**
- * As objeções gravadas, conferidas de novo ao ler. Linha que não passa (posta por fora da API, ou de
- * uma regra mais antiga) vale como nenhuma objeção: a ligação segue sem orientação, nunca com um texto
- * que a regra recusaria.
+ * Revalidates stored objections on read. Treat an invalid row, such as a write outside the API or
+ * data from an older rule, as having no objections. The call proceeds without guidance.
  */
 export function analystObjectionsOf(stored: unknown): AnalystObjection[] {
   const parsed = analystObjectionsSchema.safeParse(stored);

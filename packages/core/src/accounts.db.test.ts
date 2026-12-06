@@ -32,15 +32,15 @@ const now = new Date("2026-03-01T15:00:00.000Z");
 
 const { app, owner } = openTestDbs();
 afterAll(async () => {
-  // Não deixa lista explícita para os arquivos seguintes: o produto nunca a apaga, e eles contam com
-  // a regra da fundadora.
+  // Leave no explicit list for later files. The product never deletes it, and those tests rely on the
+  // founding organization rule.
   await clearInstallationState();
   await app.close();
   await owner.close();
 });
 
-// Quem administra a instalação é estado GLOBAL. Os arquivos de banco rodam em série, e cada teste
-// daqui começa sem fundadora e sem lista explícita. Só o dono do schema apaga: o produto nunca apaga.
+// Installation administrators are global state. Database test files run serially, and each test here starts
+// without a founding organization or explicit list. Only the schema owner can delete that state.
 const clearInstallationState = async (): Promise<void> => {
   await owner.pool.query("delete from installation_settings where key = any ($1)", [[FOUNDING_ORGANIZATION_KEY, ADMINS_EXPLICIT_KEY]]);
 };
@@ -56,7 +56,7 @@ async function member(organizationId: string, role: TeamRole, passwordHash = "se
 }
 const admin = (accountId: string): Promise<boolean> => isInstallationAdmin(app, accountId);
 
-describe("isInstallationAdmin: estado gravado, nunca a contagem de organizações (seção 3.2)", () => {
+describe("isInstallationAdmin: uses stored status regardless of the organization count (section 3.2)", () => {
   beforeEach(clearInstallationState);
 
   it("lets the owner and the admin of the founding organization administer, and never an operator or a disabled member", async () => {
@@ -75,12 +75,13 @@ describe("isInstallationAdmin: estado gravado, nunca a contagem de organizaçõe
   it("gives nothing to anyone for an organization inserted by direct SQL", async () => {
     const founding = await createOrganization(app, "Fundadora");
     await withSystem(app, (q) => recordFoundingOrganization(q, founding));
-    // Pela VPS, sem passar por packages/core: não é a fundadora e não muda o estado.
+    // This operation runs on the VPS outside packages/core. The organization is not the founder and the
+    // operation leaves that state untouched.
     const direct = await createOrganization(app, "Inserida por SQL");
     const [owner_, admin_] = await Promise.all([member(direct, "owner"), member(direct, "admin")]);
     expect(await admin(owner_.accountId)).toBe(false);
     expect(await admin(admin_.accountId)).toBe(false);
-    // E a fundadora não se troca depois de gravada.
+    // Once recorded, the founding organization stays the same.
     expect(await withSystem(app, (q) => recordFoundingOrganization(q, direct))).toBe(false);
     expect(await admin(owner_.accountId)).toBe(false);
   });
@@ -94,11 +95,11 @@ describe("isInstallationAdmin: estado gravado, nunca a contagem de organizaçõe
     expect(await admin(foundingOwner.accountId)).toBe(true);
     expect(await admin(remainingOwner.accountId)).toBe(false);
 
-    // Suspensa: a contagem de organizações ativas caiu para uma, e nada muda de dono.
+    // Suspension leaves one active organization and does not change ownership.
     await owner.pool.query("update organizations set suspended_at = $2, suspended_reason = 'teste de suspensão' where id = $1", [founding, now]);
     expect(await admin(remainingOwner.accountId)).toBe(false);
 
-    // Excluída: sobrou uma organização só, e ela continua sem dar papel a ninguém.
+    // Deleting the other organization leaves one organization without granting a role to anyone.
     await owner.pool.query("delete from users where organization_id = $1", [founding]);
     await owner.pool.query("delete from organizations where id = $1", [founding]);
     expect(await admin(remainingOwner.accountId)).toBe(false);
@@ -113,7 +114,7 @@ describe("isInstallationAdmin: estado gravado, nunca a contagem de organizaçõe
 
     expect(await admin(owner_.accountId)).toBe(true);
     expect(await admin(admin_.accountId)).toBe(false);
-    // O papel de sistema não apaga a marca da lista explícita.
+    // The system role cannot remove the explicit-list marker.
     await expect(withSystem(app, (q) => q.exec("delete from installation_settings where key = $1", [ADMINS_EXPLICIT_KEY]))).rejects.toMatchObject({ code: "42501" });
   });
 
@@ -122,7 +123,8 @@ describe("isInstallationAdmin: estado gravado, nunca a contagem de organizaçõe
     await withSystem(app, (q) => recordFoundingOrganization(q, founding));
     const outsider = await withSystem(app, (q) => createAccount(q, { email: `suporte-${randomUUID()}@example.test`, passwordHash: "senha" }));
     if (!outsider) throw new Error("account not created");
-    // Nenhum código cria vínculo `support` nesta fatia; o dono do schema o grava para provar a regra.
+    // This slice creates no `support` memberships in product code. Insert one as the schema owner to
+    // exercise the rule.
     await owner.pool.query("insert into users (organization_id, account_id, kind, email, name, role) values ($1, $2, 'support', $3, 'Suporte', 'admin')", [
       founding,
       outsider,
@@ -133,7 +135,7 @@ describe("isInstallationAdmin: estado gravado, nunca a contagem de organizaçõe
   });
 });
 
-describe("grantInstallationAdmin (a saída de emergência)", () => {
+describe("grantInstallationAdmin (emergency fallback)", () => {
   beforeEach(clearInstallationState);
 
   it("marks the account once, records it in the installation audit, and says when the e-mail has no account", async () => {
@@ -209,9 +211,9 @@ describe("the account behind sign-in and password", () => {
   });
 });
 
-// A atualização de uma instalação de antes desta fatia, com dados (critério 4 do desenho do R8).
-// O banco é próprio: aplica as migrations anteriores a esta, grava o que uma instalação real tem e
-// aplica o resto por cima, com o executor de verdade.
+// Test upgrading a populated installation from before this slice (R8 design criterion 4). Use a dedicated
+// database, apply the older migrations, insert representative rows, and run the actual migration runner for
+// the remaining migrations.
 describe("deleteAccountIfOrphan (removing the last link)", () => {
   const accountRow = (accountId: string) => withSystem(app, (q) => q.one("select id from accounts where id = $1", [accountId]));
   const dropLink = (organizationId: string, userId: string) => withOrg(app, organizationId, (q) => q.exec("delete from users where id = $1", [userId]));
@@ -220,7 +222,7 @@ describe("deleteAccountIfOrphan (removing the last link)", () => {
     const org = await createOrganization(app, "Órfã");
     const other = await createOrganization(app, "Órfã, outra");
     const person = await member(org, "operator");
-    // O segundo vínculo é `support`: ele também segura a conta.
+    // The second membership is `support`, which also keeps the account from being orphaned.
     await withOrg(app, other, (q) =>
       q.exec("insert into users (organization_id, account_id, kind, email, name, role) values ($1, $2, 'support', $3, 'Suporte', 'operator')", [
         other,
@@ -257,8 +259,8 @@ describe("deleteAccountIfOrphan (removing the last link)", () => {
   });
 });
 
-// Fatia 3 do R8: a mesma conta em várias organizações.
-describe("one account in several organizations (fatia 3)", () => {
+// R8 slice 3: one account in several organizations.
+describe("one account in several organizations (slice 3)", () => {
   const link = (organizationId: string, accountId: string, role: TeamRole = "operator") =>
     withSystem(app, (q) => addMembership(q, { organizationId, accountId, name: `Vínculo ${role}`, role }));
   const openSession = async (userId: string): Promise<string> => {
@@ -339,7 +341,7 @@ describe("one account in several organizations (fatia 3)", () => {
     const before = await sessionRow(session);
 
     for (const target of [none, disabledOrg, supportOrg, randomUUID()]) expect(await switchOrganization(app, session, person.accountId, target)).toBe(false);
-    // A sessão de outra conta não muda, nem para uma organização em que a conta tem vínculo.
+    // A different account’s session remains unchanged, even for an organization that account belongs to.
     const stranger = await member(a, "operator");
     const strangerSession = await openSession(stranger.userId);
     const target = await createOrganization(app, "Recusa alheia");
@@ -448,14 +450,15 @@ describe("upgrade over a database with data", () => {
         expect(await verifyPassword("senha-de-antes", account?.passwordHash ?? ""), role).toBe(true);
         expect(await isInstallationAdmin(product, account?.accountId ?? ""), role).toBe(role !== "operator");
       }
-      // A fundadora é a única organização; a lista não ficou explícita e ninguém recebeu marca.
+      // The founding organization is the only one. The list is still implicit and no one received an
+      // explicit marker.
       const settings = await db.pool.query<{ key: string; value: unknown }>("select key, value from installation_settings order by key");
       expect(settings.rows).toEqual([{ key: FOUNDING_ORGANIZATION_KEY, value: orgs[0] }]);
       expect((await db.pool.query("select 1 from accounts where installation_admin_at is not null")).rows).toEqual([]);
-      // As sessões abertas continuam valendo, agora com a conta.
+      // Open sessions continue to work and now carry the account.
       const sessions = await db.pool.query<{ ok: boolean }>("select s.account_id = u.account_id as ok from sessions s join users u on u.id = s.user_id");
       expect(sessions.rows).toEqual([{ ok: true }, { ok: true }, { ok: true }]);
-      // A senha saiu do vínculo, que a organização lê.
+      // Remove the password from the organization-readable membership record.
       await expect(withOrg(product, orgs[0] ?? "", (q) => q.many("select password_hash from users"))).rejects.toMatchObject({ code: "42703" });
       await expect(withOrg(product, orgs[0] ?? "", (q) => q.many("select password_hash from accounts"))).rejects.toMatchObject({ code: "42501" });
     } finally {

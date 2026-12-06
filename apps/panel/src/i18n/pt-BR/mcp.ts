@@ -1,7 +1,6 @@
 import type { McpDictionary } from "../en/mcp";
 
-// Os servidores de ferramentas (MCP) em Configurações → Integrações, e as caixas deles na tela do
-// agente (item 8, fatia 8b).
+// Tool servers (MCP) in Settings → Integrations and their checkboxes on the agent page (item 8, slice 8b).
 const mcp: McpDictionary = {
   title: "Servidores de ferramentas (MCP)",
   lead: "Um servidor MCP oferece ferramentas para os agentes. A ligação oferece ao agente as ferramentas liberadas aqui e marcadas na tela dele. O Arcanex Voice guarda um retrato do que o servidor oferece, e só vale o que você marcar aqui. Ferramenta que muda no servidor volta desmarcada.",

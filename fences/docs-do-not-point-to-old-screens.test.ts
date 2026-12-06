@@ -1,12 +1,12 @@
 // dono: @s-actom
-// motivo: depois da central de configuração (parte 8) não há mais "Configurações → Sistema", e o
-//   aviso, o guia, os READMEs e a skill seguiram mandando a pessoa para lá até o ajuste do #518; o
-//   texto quebrado em duas linhas escapava de uma busca linha a linha.
+// motivo: Settings consolidation (part 8) removed the old "Configurações → Sistema" screen.
+//   The notice, guide, READMEs and skill still pointed there before #518. A line-by-line search
+//   missed navigation paths broken across lines.
 // revisar em: 2027-05-23
 import { describe, it, expect } from "vitest";
 import { REPO_ROOT, expectClean, fixture, listFiles, read } from "./_lib";
 
-/** Telas de Configurações que não existem mais, nos três idiomas: o nome de cada uma, palavra por palavra. */
+/** Settings screens removed in each of the three languages, with each title split into words. */
 const OLD_SCREENS = [
   ["Sistema"],
   ["System"],
@@ -24,7 +24,8 @@ const OLD_PATH = new RegExp(
   "gu",
 );
 
-// Os registros da fundação copiam o que a tela dizia no dia: são prova, e não guia.
+// Foundation records preserve contemporaneous interface text as evidence and are exempt from the
+// navigation check.
 const isGuide = (file: string): boolean => file.endsWith(".md") && !file.startsWith("docs/fundacao/registros/");
 const GUIDES = (root: string): string[] => [
   ...listFiles(root, ".", (file) => /^README[^/]*\.md$/.test(file)),
@@ -39,28 +40,28 @@ function check(root: string): string[] {
     const text = read(root, file);
     for (const match of text.matchAll(OLD_PATH)) {
       const line = text.slice(0, match.index).split("\n").length;
-      violations.push(`${file}:${line}: \`${match[0].replace(/\s+/g, " ")}\` é uma tela que não existe mais`);
+      violations.push(`${file}:${line}: \`${match[0].replace(/\s+/g, " ")}\` is no longer a settings page`);
     }
   }
   return violations;
 }
 
 describe("docs-do-not-point-to-old-screens", () => {
-  it("nenhum README, documento ou skill manda a pessoa para uma tela antiga de Configurações", () => {
+  it("checks that READMEs, docs, and skills point to current settings pages", () => {
     expectClean(
       check(REPO_ROOT),
-      "Aponte para onde a tela mora hoje: a atualização fica em Administrar a instalação → Atualização, e as chaves dos motores em Configurações → Inteligência artificial.",
+      "Use Manage installation → Update for upgrades and Settings → Artificial intelligence for engine keys.",
     );
   });
 
-  it("reprova a tela antiga numa linha só, com quebra de linha no meio e em qualquer dos três idiomas, e deixa os registros e a tela nova", () => {
+  it("rejects old settings pages across line breaks in all three languages and accepts records and current pages", () => {
     expect(check(fixture("docs-do-not-point-to-old-screens"))).toEqual([
-      "README.en.md:3: `Settings → Version and update` é uma tela que não existe mais",
-      "README.md:3: `Configurações → Sistema` é uma tela que não existe mais",
-      "README.md:4: `Configurações → Chaves` é uma tela que não existe mais",
-      "docs/guia.md:3: `Configurações → Versão e atualização` é uma tela que não existe mais",
-      "docs/guia.md:6: `Configuración › Sistema` é uma tela que não existe mais",
-      ".agents/skills/exemplo/SKILL.md:4: `Settings → Keys` é uma tela que não existe mais",
+      "README.en.md:3: `Settings → Version and update` is no longer a settings page",
+      "README.md:3: `Configurações → Sistema` is no longer a settings page",
+      "README.md:4: `Configurações → Chaves` is no longer a settings page",
+      "docs/guia.md:3: `Configurações → Versão e atualização` is no longer a settings page",
+      "docs/guia.md:6: `Configuración › Sistema` is no longer a settings page",
+      ".agents/skills/exemplo/SKILL.md:4: `Settings → Keys` is no longer a settings page",
     ]);
   });
 });

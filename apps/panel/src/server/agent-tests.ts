@@ -1,18 +1,18 @@
-// Os testes do agente no painel (item 7 da pesquisa Vapi, fatia 7c, seção 5.6 de
-// docs/specs/2026-11-21-testes-do-agente.md). O painel grava e lê os testes e as rodadas; quem roda
-// é o processo de voz (`POST /agent-tests/run`), e quem diz o retrato da configuração de agora e se o
-// motor roda teste também (`POST /agent-tests/state`): as ferramentas oferecidas ao motor moram lá.
+// Agent tests in the panel (Vapi research item 7, slice 7c, section 5.6 of
+// docs/specs/2026-11-21-testes-do-agente.md). The panel stores and reads tests and runs. The voice process
+// (`POST /agent-tests/run`) runs tests and reports the current configuration snapshot and engine test
+// support (`POST /agent-tests/state`) because it owns the tools offered to the engine.
 import { agentTestTurns, type OrgQuery } from "@deskvoice/core";
 import { z } from "zod";
 import { ApiError, notFound, type ServerDeps } from "./context";
 import { voiceRequest } from "./voice";
 
-/** Quantos testes cada agente tem, no máximo (seção 5.4). */
+/** Maximum tests per agent (section 5.4). */
 export const AGENT_TESTS_PER_AGENT = 20;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** O id de um segmento da rota que o `handle` não confere (ele só olha `id`). Malformado é 404. */
+/** ID from a route segment that `handle` does not validate because it checks only `id`. Return 404 for a malformed ID. */
 export function segmentId(value: string | undefined): string {
   if (value === undefined || !UUID.test(value)) throw notFound();
   return value;
@@ -44,7 +44,7 @@ export async function requireAgentTest(q: OrgQuery, agentId: string, testId: str
   if (!(await q.one("select 1 from agent_tests where id = $1 and agent_id = $2", [testId, agentId]))) throw notFound();
 }
 
-/** Os testes do agente, cada um com a última rodada. */
+/** The agent's tests, each with its most recent run. */
 export async function listAgentTests(q: OrgQuery, agentId: string) {
   return q.many<{ id: string; name: string; turns: unknown; updatedAt: string; lastRun: AgentTestRunSummary | null }>(
     `select t.id, t.name, t.turns, t.updated_at as "updatedAt",
@@ -65,8 +65,8 @@ export async function agentTestRun(q: OrgQuery, testId: string, runId: string): 
 const stateSchema = z.object({ textMode: z.boolean(), configHash: z.string().nullable() });
 
 /**
- * O que o processo de voz diz do agente agora. Fora do ar, a tela ainda mostra os testes e os
- * resultados: `textMode` e `configHash` vêm nulos, e o aviso de configuração mudada não aparece.
+ * Current agent state reported by voice. If the process is down, the panel still shows tests and results.
+ * `textMode` and `configHash` are null and the configuration change warning is hidden.
  */
 export async function agentTestState(deps: ServerDeps, organizationId: string, agentId: string): Promise<{ textMode: boolean | null; configHash: string | null }> {
   try {

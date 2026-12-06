@@ -32,8 +32,8 @@ export default defineTool({
       .max(300)
       .describe("The request not to be recorded, in the caller’s own words. The call history keeps it until the retention period expires."),
   }),
-  // O motivo é a fala de quem ligou: fica só em `calls` e no evento da parada, que o prazo de
-  // guarda alcança, e não nos argumentos gravados na linha do tempo.
+  // The reason quotes the caller. Keep it in `calls` and in the stop event, where retention covers
+  // it. Omit it from recorded timeline arguments.
   personalTextArgs: true,
   async run(input, ctx) {
     return RESULTS[await ctx.telephony.pauseRecording(input.reason)];

@@ -8,7 +8,7 @@ import ptBR from "../i18n/pt-BR/timeline";
 import type { CallEvent } from "./types";
 import { Timeline } from "./timeline";
 
-/** Os dois desfechos da entrega do relatório, como `deliver_webhook` os grava. */
+/** Both outcomes of report delivery, as recorded by `deliver_webhook`. */
 const delivered = {
   id: "1",
   kind: "webhook_delivered",
@@ -31,8 +31,8 @@ const visible = (locale: "pt-BR" | "en" | "es", events: CallEvent[]): string =>
     .replace(/&quot;/g, '"')
     .replace(/&amp;/g, "&");
 
-describe("linha do tempo: o relatório da ligação entregue ou não ao webhook", () => {
-  it("a entrega aparece com a frase própria, o nome do webhook e o HTTP, nos três idiomas", () => {
+describe("Timeline: webhook delivery of the call report", () => {
+  it("Successful delivery shows distinct text, the webhook name, and HTTP in all three languages", () => {
     for (const [locale, dict] of [["pt-BR", ptBR], ["en", en], ["es", es]] as const) {
       const html = visible(locale, [delivered]);
       expect(html).toContain(fill(dict.events.webhook_delivered, { name: "crm", status: "202" }));
@@ -41,11 +41,12 @@ describe("linha do tempo: o relatório da ligação entregue ou não ao webhook"
     }
   });
 
-  it("a falha aparece com a frase própria, o motivo traduzido e a última tentativa, nos três idiomas", () => {
+  it("Delivery failure shows distinct text, the localized reason, and the last attempt in all three languages", () => {
     for (const [locale, dict] of [["pt-BR", ptBR], ["en", en], ["es", es]] as const) {
       const html = visible(locale, [failed]);
       expect(html).toContain(fill(dict.events.webhook_failed, { name: "crm" }));
-      // O dicionário de motivos é um Record<string, string>: sem a frase de `http`, o teste para aqui.
+      // The reason dictionary is a Record<string, string>. The test stops here if it lacks wording for
+      // `http`.
       const http = dict.events.webhook_failed_reasons.http;
       if (http === undefined) throw new Error(`${locale}: falta webhook_failed_reasons.http no dicionário`);
       expect(html).toContain(fill(http, { status: "500" }));

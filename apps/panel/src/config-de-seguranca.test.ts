@@ -4,14 +4,13 @@ import { describe, expect, it } from "vitest";
 import config from "../next.config";
 
 /**
- * Os cabeçalhos vivem na configuração do Next, que só é exercitada num servidor de verdade: um erro
- * aqui não aparece em teste de componente nem em typecheck, e chegaria em produção com o painel
- * aceitando ser embutido. Este teste lê a mesma função que o Next lê no boot.
+ * Next evaluates headers when a real server starts. Component tests and type checking would miss a mistake
+ * that let the panel be embedded in production. Read the same function Next calls at startup.
  */
-describe("cabeçalhos de segurança do painel", () => {
+describe("Panel security headers", () => {
   it("protege toda resposta contra iframe, MIME adivinhado e formulário forjado", async () => {
     const grupos = (await config.headers?.()) ?? [];
-    // Um `source` mais estreito deixaria rotas sem cabeçalho sem ninguém notar.
+    // A narrower `source` would silently leave routes without headers.
     const todas = grupos.find((grupo) => grupo.source === "/:path*");
     const porNome = new Map((todas?.headers ?? []).map((h) => [h.key.toLowerCase(), h.value]));
 
@@ -20,11 +19,11 @@ describe("cabeçalhos de segurança do painel", () => {
     expect(csp).toContain("frame-ancestors 'none'");
     expect(csp).toContain("base-uri 'self'");
     expect(csp).toContain("form-action 'self'");
-    // A CSP é curta de propósito: restringir script-src sem nonce quebraria o bootstrap do Next.
+    // Keep CSP short. Adding script-src restrictions without a nonce would break Next startup.
     expect(csp).not.toContain("script-src");
 
     expect(porNome.get("x-content-type-options")).toBe("nosniff");
-    // Sem includeSubDomains: o painel não decide pelos outros subdomínios de quem instala.
+    // Omit includeSubDomains because the panel cannot choose the operator's policy for other subdomains.
     expect(porNome.get("strict-transport-security")).toMatch(/^max-age=\d{8,}$/);
 
     // "Falar com o agente" pede o microfone na própria origem: `microphone=()` desligaria a tela.
@@ -34,12 +33,12 @@ describe("cabeçalhos de segurança do painel", () => {
     expect(permissoes).toContain("geolocation=()");
   });
 
-  it("manda a política de referência em toda tela, menos no link público, que declara no-referrer", async () => {
+  it("Sends the referrer policy on every page except the public link, which sets no-referrer", async () => {
     const grupos = (await config.headers?.()) ?? [];
     const comReferencia = grupos.filter((grupo) => grupo.headers.some((h) => h.key.toLowerCase() === "referrer-policy"));
     expect(comReferencia.flatMap((grupo) => grupo.headers.map((h) => [h.key, h.value]))).toEqual([["Referrer-Policy", "strict-origin-when-cross-origin"]]);
 
-    // O mesmo casamento que o Next monta para um `source` de cabeçalho (server/lib/router-utils/filesystem.js).
+    // Match URLs as Next does for a header rule's `source` (server/lib/router-utils/filesystem.js).
     const casa = getPathMatch(comReferencia[0]?.source ?? "", { strict: true, removeUnnamedParams: true, regexModifier: (regex) => modifyRouteRegex(regex) });
     for (const caminho of ["/", "/calls", "/calls/talk", "/settings", "/sobre", "/api/v1/calls"]) expect(casa(caminho), caminho).not.toBe(false);
     for (const caminho of ["/s/abc", "/s/abc/audio"]) expect(casa(caminho), caminho).toBe(false);

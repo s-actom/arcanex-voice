@@ -1,23 +1,21 @@
 /**
- * As amostras de voz do botão "Ouvir" (DESA-397, fatia 1b): cada voz de cada motor diz uma frase
- * fixa por idioma, **pelo próprio motor** de `packages/voice-engine`, o mesmo modelo e o mesmo
- * caminho de áudio da ligação (PCM16 a 8 kHz, a linha telefônica). Não é o modelo de TTS.
+ * Voice samples for the Listen button (DESA-397, slice 1b). Generate each engine voice’s fixed
+ * phrase for each language using `packages/voice-engine` and the same model and PCM16 8 kHz path
+ * as phone calls. The standalone TTS model does not generate these samples.
  *
- * Script manual, fora do CI e da imagem. Quem roda é o Rafael, no Mac dele, com a chave dele
- * (`scripts/amostras-de-voz/README.md`). Aqui fica só a lógica, testada sem rede e sem chave
- * (`amostras.test.ts`, com um motor falso); `gerar.ts` liga às peças de verdade.
+ * Run manually outside CI and the image. The original owner workflow uses Rafael’s Mac and API
+ * key (see `scripts/amostras-de-voz/README.md`). `amostras.test.ts` uses a stub engine without network
+ * or credentials. `gerar.ts` wires in the actual components.
  *
- * - **Teto.** `--teto-usd` é obrigatório e vai de 0 a 2. Antes de cada pedido, o pior caso dele é
- *   reservado (`Orcamento` da bancada); se não cabe, o script para ali, antes de gastar, e diz o que
- *   ficou de fora. A reserva vira o custo do `usage` ao fechar; se a resposta não terminou, nunca
- *   menos que o pior caso, porque o `usage` pode ser parcial. Se o custo real passar do pior caso,
- *   o pior caso deixou de valer e nenhum pedido novo sai.
- * - **Chave.** Só `AMOSTRAS_OPENAI_API_KEY` e `AMOSTRAS_GEMINI_API_KEY`. Provedor sem chave sai como
- *   "não gerado: chave não entregue", sem abrir sessão. Toda linha impressa e todo texto gravado no
- *   manifesto passa por `semAsChaves` (a mesma da bancada).
- * - **Divergente.** O texto que o motor de fato falou (a transcrição da fala do agente) é comparado
- *   com a frase pedida. Se foge dela, o arquivo é gravado com `.divergente.mp3`, para ouvir, e fica
- *   fora do mapa de `sample`.
+ * - Spending cap: `--teto-usd` is required and allows 0 to 2. Reserve the worst-case cost through
+ *   `Orcamento` before each request. When the remaining budget is too low, stop and report skipped
+ *   samples. Finalize the reservation using `usage`. When a response is incomplete, charge the full
+ *   reservation because usage may be partial. Stop new requests if actual cost exceeds the estimate.
+ * - Keys: use `AMOSTRAS_OPENAI_API_KEY` and `AMOSTRAS_GEMINI_API_KEY`. For a missing key, report
+ *   "not generated (API key missing)" without opening a session. Redact text in all output and
+ *   the manifest via `semAsChaves`.
+ * - Divergence: compare the provided transcript with the requested phrase. Save a mismatch with the
+ *   `.divergente.mp3` suffix for listening and exclude it from the `sample` mapping.
  */
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
@@ -26,38 +24,45 @@ import { Orcamento, type Reserva } from "../bancada-de-voz/orcamento";
 import { semAsChaves } from "../bancada-de-voz/rodada";
 import { custoEmDolares } from "../bancada-de-voz/servicos/_motor-de-hoje";
 
-/** O maior teto que o script aceita: a proposta da DESA-398, à espera do sim do Rafael. */
+/**
+ * The highest spend cap this script accepts, as proposed in DESA-398 and pending Rafael’s approval.
+ */
 export const TETO_MAXIMO_USD = 2;
 
 export const IDIOMAS = ["pt-BR", "en", "es"] as const;
 export type Idioma = (typeof IDIOMAS)[number];
 
-/** A frase fixa de cada idioma. */
+/** Fixed sample phrase for each language. */
 export const FRASES: Record<Idioma, string> = {
   "pt-BR": "Olá, aqui é a assistente da sua empresa. Como posso ajudar?",
   en: "Hi, this is your company's assistant. How can I help?",
   es: "Hola, soy la asistente de tu empresa. ¿En qué puedo ayudarte?",
 };
 
-/** O `language` da sessão de cada idioma: o motor pede a fala "in <language>". */
+/** The session `language` for each locale. The engine requests speech “in <language>”. */
 export const IDIOMA_DA_SESSAO: Record<Idioma, string> = { "pt-BR": "pt-BR", en: "en-US", es: "es-MX" };
 
-/** As instruções da sessão. A fala vem de `say`, o mesmo pedido de fala literal da ligação. */
+/** The session instructions. `say` requests a literal phrase just as it does in a call. */
 export const INSTRUCOES = "You are recording a voice sample for a phone assistant. Say only what you are asked to say, exactly, and nothing else.";
 
 const BYTES_POR_SEGUNDO = 8000 * 2;
-/** Mais fala que isto é o motor falando outra coisa: a sessão fecha e o item sai como `cortado`. */
+/**
+ * If the engine speaks past this limit, assume it has strayed from the phrase. Close the session
+ * and mark the sample `cortado`.
+ */
 export const MAXIMO_DE_FALA_S = 20;
-/** Prazo para a fala inteira (o texto do agente) chegar, contado do pedido. */
+/** Wait this long from the request for the complete transcript of the agent’s speech. */
 export const PRAZO_DA_FALA_MS = 30_000;
-/** Depois do texto, quanto se espera pelo `usage` da resposta (o custo). */
+/**
+ * After the transcript arrives, wait this long for the response `usage` so we can record the cost.
+ */
 export const PRAZO_DO_USO_MS = 5_000;
 
 /**
- * O pior caso de um pedido, em tokens, para o teto. A fala tem uns 4 s, e o corte é em
- * `MAXIMO_DE_FALA_S`. Supõe 100 tokens de áudio por segundo de fala, mais que o dobro do que os
- * dois provedores documentam (não conferido contra a fatura: veja "Não medido" no README); a entrada
- * inteira cobrada como áudio, que é o preço maior; e uma folga de texto na saída.
+ * Reserve a worst-case token count for each request. The phrase lasts about 4 s, and
+ * `MAXIMO_DE_FALA_S` limits the output. Assume 100 audio tokens per second of speech, more than
+ * twice either provider’s published figure and unverified against billing (see the README’s “Not
+ * measured” section). Price all input as audio at the higher rate and leave room for text output.
  */
 export const PIOR_CASO_POR_PEDIDO: Usage = {
   outputTokens: MAXIMO_DE_FALA_S * 100,
@@ -68,11 +73,14 @@ export const PIOR_CASO_POR_PEDIDO: Usage = {
 export interface MotorDasAmostras {
   /** O `id` do motor (`openai-realtime`, `gemini-live`): a pasta das amostras. */
   id: string;
-  /** O modelo de voz em tempo real que `connect` abre sem `model` (o padrão do motor). */
+  /** The engine’s default realtime voice model, which `connect` opens when no `model` is set. */
   modelo: string;
   variavelDaChave: string;
   carregar(): Promise<VoiceEngine>;
-  /** Só nos testes: o endereço de um provedor falso. Nunca `model`: a amostra é do modelo da ligação. */
+  /**
+   * Tests can point to a stub provider. Leave `model` alone so samples come from the model used for
+   * calls.
+   */
   baseUrl?: string;
 }
 
@@ -80,20 +88,34 @@ export interface Pecas {
   motores: readonly MotorDasAmostras[];
   /** Grava o PCM16 mono de 8 kHz em MP3 mono no destino. */
   codificar(pcm16_8k: Buffer, destino: string): Promise<void>;
-  /** Confere o codificador antes de qualquer pedido pago: o motivo, se não dá; nulo, se dá. */
+  /**
+   * Check the encoder before any billable request. Return null if available, or the reason it
+   * cannot run.
+   */
   conferirCodificador(): Promise<string | null>;
   esperar(ms: number): Promise<void>;
   agora(): Date;
   saida(linha: string): void;
   ambiente: NodeJS.ProcessEnv;
-  /** A pasta padrão de `--saida`: `apps/panel/public/voice-samples` do repositório. */
+  /** Without `--saida`, use `apps/panel/public/voice-samples` in the repository. */
   saidaPadrao: string;
 }
 
 export type Situacao = "ok" | "divergente" | "cortado" | "sem fala" | "falhou";
 
+const STATUS_LABELS: Record<Situacao, string> = {
+  ok: "ok",
+  divergente: "transcript mismatch",
+  cortado: "cut off",
+  "sem fala": "no speech",
+  falhou: "failed",
+};
+
 export interface EntradaDoManifesto {
-  /** Relativo à pasta de saída: `<motor>/<voz>.<idioma>.mp3` (ou `.divergente.mp3`). Ausente sem áudio. */
+  /**
+   * Path relative to the output directory, `<motor>/<voz>.<idioma>.mp3` or `.divergente.mp3`. Omit
+   * when there is no audio.
+   */
   arquivo?: string;
   motor: string;
   voz: string;
@@ -101,11 +123,14 @@ export interface EntradaDoManifesto {
   modelo: string;
   data: string;
   frase: string;
-  /** O texto que o motor de fato falou (a transcrição da fala do agente que o provedor devolve). */
+  /** The provider’s transcript of the phrase the engine actually spoke. */
   falado: string;
   situacao: Situacao;
   custoUsd: number;
-  /** O custo é o pior caso reservado: o provedor não devolveu `usage` a tempo, ou a resposta não terminou. */
+  /**
+   * Use the worst-case reservation if the provider did not return `usage` in time or the response
+   * did not finish.
+   */
   custoEstimado: boolean;
   erro?: string;
 }
@@ -115,7 +140,10 @@ export interface Manifesto {
   amostras: EntradaDoManifesto[];
 }
 
-/** Minúsculas, sem acento, sem pontuação e com um espaço entre palavras: o que conta é a fala. */
+/**
+ * Compare the spoken words after lowercasing, stripping accents and punctuation, and collapsing
+ * spaces between words.
+ */
 export function normalizarFala(texto: string): string {
   return texto
     .normalize("NFD")
@@ -138,12 +166,12 @@ function lista(argv: readonly string[], nome: string): string[] | undefined {
   return valor === undefined ? undefined : valor.split(",").map((parte) => parte.trim()).filter(Boolean);
 }
 
-/** O teto pedido, ou o erro que o script imprime antes de tudo. */
+/** The requested cap, or the first error message the script should print. */
 export function lerTeto(argv: readonly string[]): number | string {
   const texto = argumento(argv, "teto-usd");
-  if (texto === undefined) return `--teto-usd é obrigatório (no máximo ${TETO_MAXIMO_USD})`;
+  if (texto === undefined) return `--teto-usd is required (maximum ${TETO_MAXIMO_USD})`;
   const teto = Number(texto);
-  if (!Number.isFinite(teto) || teto < 0 || teto > TETO_MAXIMO_USD) return `--teto-usd vai de 0 a ${TETO_MAXIMO_USD} (recebeu ${texto})`;
+  if (!Number.isFinite(teto) || teto < 0 || teto > TETO_MAXIMO_USD) return `--teto-usd must be between 0 and ${TETO_MAXIMO_USD} (received ${texto})`;
   return teto;
 }
 
@@ -152,7 +180,10 @@ const nomeDoArquivo = (motor: string, voz: string, idioma: Idioma, situacao: Sit
 
 const chave = (entrada: Pick<EntradaDoManifesto, "motor" | "voz" | "idioma">): string => `${entrada.motor}/${entrada.voz}/${entrada.idioma}`;
 
-/** Uma voz num idioma: abre a sessão, pede a frase e junta o áudio, o texto falado e o custo. */
+/**
+ * Open one voice and language session, ask for the phrase, and collect audio, spoken text, and
+ * cost.
+ */
 async function falar(
   motor: VoiceEngine,
   opcoes: ConnectOptions,
@@ -194,7 +225,8 @@ async function falar(
     sessao.say(FRASES[idioma]);
     const parada = await Promise.race([acabou, pecas.esperar(PRAZO_DA_FALA_MS).then(() => "sem fala" as const)]);
     if (parada === null) {
-      // O texto chegou: espera o `usage` da resposta, e um pouco mais, para o custo entrar inteiro.
+      // Once the text arrives, wait for the response `usage` and leave a little extra time to
+      // capture the full cost.
       if (!comUso) await Promise.race([usoChegou, pecas.esperar(PRAZO_DO_USO_MS)]);
       await pecas.esperar(500);
     }
@@ -208,7 +240,9 @@ async function falar(
   }
 }
 
-/** O trecho de `sample` de cada motor, para a fatia 1c colar nas vozes do motor. */
+/**
+ * The `sample` excerpt for each engine. Slice 1c copies this into the engine’s voice definitions.
+ */
 export function trechoDeSample(manifesto: Manifesto): string[] {
   const linhas: string[] = [];
   const motores = [...new Set(manifesto.amostras.map((a) => a.motor))];
@@ -218,7 +252,7 @@ export function trechoDeSample(manifesto: Manifesto): string[] {
       if (a.motor !== motor || a.situacao !== "ok" || !a.arquivo) continue;
       porVoz.set(a.voz, { ...porVoz.get(a.voz), [a.idioma]: `voice-samples/${a.arquivo}` });
     }
-    linhas.push(`// ${motor}: ${porVoz.size} voz(es) com amostra`);
+    linhas.push(`// ${motor}: ${porVoz.size} voices with samples`);
     for (const [voz, sample] of porVoz) {
       const partes = IDIOMAS.filter((idioma) => sample[idioma]).map((idioma) => `${idioma === "pt-BR" ? '"pt-BR"' : idioma}: "${sample[idioma]}"`);
       linhas.push(`{ id: "${voz}", sample: { ${partes.join(", ")} } },`);
@@ -236,7 +270,7 @@ async function lerManifesto(caminho: string): Promise<Manifesto> {
   }
 }
 
-/** A rodada inteira. Devolve o código de saída. */
+/** Run the full sample batch and return its exit code. */
 export async function gerarAmostras(argv: readonly string[], pecas: Pecas): Promise<number> {
   const print = (linha = ""): void => pecas.saida(semAsChaves(linha, pecas.ambiente));
   const teto = lerTeto(argv);
@@ -250,7 +284,7 @@ export async function gerarAmostras(argv: readonly string[], pecas: Pecas): Prom
   const motores = pecas.motores.filter((m) => !motoresPedidos || motoresPedidos.includes(m.id));
   const desconhecidos = (motoresPedidos ?? []).filter((id) => !pecas.motores.some((m) => m.id === id));
   if (desconhecidos.length > 0) {
-    print(`motor desconhecido: ${desconhecidos.join(", ")} (há ${pecas.motores.map((m) => m.id).join(", ")})`);
+    print(`Unknown engine: ${desconhecidos.join(", ")}. Choose from ${pecas.motores.map((m) => m.id).join(", ")}.`);
     return 2;
   }
 
@@ -261,17 +295,17 @@ export async function gerarAmostras(argv: readonly string[], pecas: Pecas): Prom
   const foraDoTeto: string[] = [];
   let codificadorConferido = false;
 
-  print(`Amostras de voz — teto US$ ${teto.toFixed(2)}, saída ${saida}`);
+  print(`Voice samples. Budget cap US$ ${teto.toFixed(2)}. Output directory ${saida}.`);
   for (const m of motores) {
     const chaveDaApi = pecas.ambiente[m.variavelDaChave];
     if (!chaveDaApi) {
-      naoGerados.push(`${m.id}: não gerado: chave não entregue (${m.variavelDaChave})`);
+      naoGerados.push(`${m.id}: Not generated. API key missing (${m.variavelDaChave}).`);
       continue;
     }
     const motor = await m.carregar();
     const vozes = (motor.voices ?? []).map((v) => v.id).filter((id) => !vozesPedidas || vozesPedidas.includes(id));
     const piorCaso = custoEmDolares(motor.pricing, PIOR_CASO_POR_PEDIDO);
-    print(`${m.id} (${m.modelo}): ${vozes.length} voz(es) × ${IDIOMAS.length} idiomas, pior caso US$ ${piorCaso.toFixed(4)} por pedido`);
+    print(`${m.id} (${m.modelo}): ${vozes.length} voices × ${IDIOMAS.length} languages, worst case US$ ${piorCaso.toFixed(4)} per request`);
     for (const voz of vozes) {
       for (const idioma of IDIOMAS) {
         const item = `${m.id}/${voz}.${idioma}`;
@@ -280,10 +314,11 @@ export async function gerarAmostras(argv: readonly string[], pecas: Pecas): Prom
           continue;
         }
         if (!codificadorConferido) {
-          // Antes do primeiro pedido pago: sem codificador, o gasto viraria áudio jogado fora.
+          // Check the encoder before the first billable request to avoid paying for audio we cannot
+          // save.
           const motivo = await pecas.conferirCodificador();
           if (motivo) {
-            print(`sem codificador de MP3: ${motivo}. Nada foi pedido.`);
+            print(`MP3 encoder unavailable (${motivo}). No requests were made.`);
             return 1;
           }
           codificadorConferido = true;
@@ -295,10 +330,10 @@ export async function gerarAmostras(argv: readonly string[], pecas: Pecas): Prom
           continue;
         }
         const fala = await falar(motor, m.baseUrl ? { baseUrl: m.baseUrl } : {}, chaveDaApi, voz, idioma, pecas);
-        // Sem `usage`, o custo é o pior caso reservado: nunca menos do que pode ter custado. Quando a
-        // resposta não terminou (cortada, sem fala ou falhou), o `usage` que chegou pode ser parcial (o
-        // Gemini manda `usageMetadata` no meio da fala), e o provedor cobra o que gerou: o custo fechado
-        // nunca fica abaixo do pior caso.
+        // If `usage` is missing, charge the full worst-case reservation. An unfinished response
+        // (cut off, silent, or failed) may contain only partial `usage`. Gemini can send
+        // `usageMetadata` during speech, and providers charge for everything generated. Finalize
+        // the cost at no less than the worst-case reservation.
         const terminou = fala.situacao === "ok" || fala.situacao === "divergente";
         const custoUsd = fala.comUso ? (terminou ? fala.custoUsd : Math.max(fala.custoUsd, piorCaso)) : piorCaso;
         const custoEstimado = !fala.comUso || custoUsd !== fala.custoUsd;
@@ -310,10 +345,11 @@ export async function gerarAmostras(argv: readonly string[], pecas: Pecas): Prom
             await mkdir(dirname(destino), { recursive: true });
             await pecas.codificar(fala.audio, destino);
           } catch (falha) {
-            // O pedido já foi pago: o item fica no manifesto como falhou, sem arquivo, e a rodada segue.
+            // The request has already incurred a charge. Record the failed item in the manifest
+            // without a file and continue the batch.
             arquivo = undefined;
             fala.situacao = "falhou";
-            fala.erro = `MP3 não gravado: ${(falha as Error).message}`;
+            fala.erro = `Could not write MP3: ${(falha as Error).message}`;
           }
         }
         const entrada: EntradaDoManifesto = {
@@ -331,7 +367,7 @@ export async function gerarAmostras(argv: readonly string[], pecas: Pecas): Prom
           ...(fala.erro ? { erro: semAsChaves(fala.erro, pecas.ambiente) } : {}),
         };
         manifesto.amostras = [...manifesto.amostras.filter((a) => chave(a) !== chave(entrada)), entrada];
-        print(`${item}: ${fala.situacao}, US$ ${custoUsd.toFixed(4)}${entrada.custoEstimado ? (fala.comUso ? " (estimado: resposta não terminou)" : " (estimado: sem usage)") : ""}${fala.situacao === "ok" ? "" : ` — falou: "${entrada.falado}"`}${entrada.erro ? ` — erro: ${entrada.erro}` : ""}`);
+        print(`${item}: ${STATUS_LABELS[fala.situacao]}, US$ ${custoUsd.toFixed(4)}${entrada.custoEstimado ? (fala.comUso ? " (estimated: incomplete response)" : " (estimated: usage unavailable)") : ""}${fala.situacao === "ok" ? "" : `. Spoke: "${entrada.falado}"`}${entrada.erro ? `. Error: ${entrada.erro}` : ""}`);
       }
     }
   }
@@ -343,12 +379,12 @@ export async function gerarAmostras(argv: readonly string[], pecas: Pecas): Prom
 
   print();
   for (const linha of naoGerados) print(linha);
-  if (foraDoTeto.length > 0) print(`Fora do teto (${foraDoTeto.length}, não pedidos): ${foraDoTeto.join(", ")}`);
-  print(`Gasto total: US$ ${orcamento.gasto.toFixed(4)} de US$ ${teto.toFixed(2)}`);
+  if (foraDoTeto.length > 0) print(`Skipped at the budget cap (${foraDoTeto.length}): ${foraDoTeto.join(", ")}`);
+  print(`Total spend: US$ ${orcamento.gasto.toFixed(4)} of US$ ${teto.toFixed(2)}`);
   for (const [servico, gasto] of orcamento.porServico()) print(`  ${servico}: US$ ${gasto.toFixed(4)}`);
-  if (orcamento.excesso > 0) print(`O custo real passou do pior caso em US$ ${orcamento.excesso.toFixed(6)}: revise PIOR_CASO_POR_PEDIDO.`);
+  if (orcamento.excesso > 0) print(`Actual cost exceeded the worst case by US$ ${orcamento.excesso.toFixed(6)}. Review PIOR_CASO_POR_PEDIDO.`);
   print();
-  print("Trecho de `sample` (só as amostras ok do manifesto; as divergentes ficam de fora):");
+  print("`sample` entries for matching utterances in the manifest:");
   for (const linha of trechoDeSample(manifesto)) print(linha);
   return 0;
 }

@@ -1,12 +1,15 @@
 // dono: @s-actom
-// motivo: `pull_request_target` roda com o token do repositório de destino. Fazer checkout do código
-//   do fork ou chamar action de terceiros ali entrega esse token a código que ninguém revisou
-//   (a classe de ataque "pwn request").
+// motivo: `pull_request_target` runs with the destination repository's token. Checking out
+//   fork code or invoking a third-party action there exposes that token to unreviewed code
+//   (the "pwn request" class).
 // revisar em: 2027-05-10
 import { describe, it, expect } from "vitest";
 import { REPO_ROOT, asRecord, expectClean, fixture, jobs, loadWorkflows, triggers } from "./_lib";
 
-/** Só actions mantidas pelo GitHub, e nunca o checkout (ação local também exige checkout). */
+/**
+ * Allow only GitHub-maintained actions that do not require a checkout. Local actions also need a
+ * checkout.
+ */
 function allowed(uses: string): boolean {
   return /^(actions|github)\//.test(uses) && !uses.startsWith("actions/checkout");
 }
@@ -18,7 +21,7 @@ function check(root: string): string[] {
     for (const [name, job] of jobs(doc)) {
       const steps = Array.isArray(job.steps) ? job.steps.map(asRecord) : [];
       for (const uses of [job.uses, ...steps.map((step) => step.uses)]) {
-        if (typeof uses === "string" && !allowed(uses)) violations.push(`${file}: job \`${name}\` usa \`${uses}\``);
+        if (typeof uses === "string" && !allowed(uses)) violations.push(`${file}: job \`${name}\` uses \`${uses}\``);
       }
     }
   }
@@ -26,18 +29,18 @@ function check(root: string): string[] {
 }
 
 describe("welcome-does-not-checkout", () => {
-  it("workflow de pull_request_target não baixa código nem chama action de terceiros", () => {
+  it("keeps code checkout and third-party actions out of pull_request_target workflows", () => {
     expectClean(
       check(REPO_ROOT),
-      "Workflow com `pull_request_target` só comenta ou etiqueta, com `gh api` num passo `run`. Se precisa do código do PR, o lugar é o ci.yml (`pull_request`), que roda sem segredo e sem escrita.",
+      "Use `gh api` in a `run` step to comment or label from `pull_request_target`. Use the `pull_request` workflow in ci.yml when the job needs PR code. It runs without secrets or write permissions.",
     );
   });
 
-  it("reprova checkout, action de terceiros e action local", () => {
+  it("rejects checkout, third-party actions, and local actions", () => {
     expect(check(fixture("welcome-does-not-checkout"))).toEqual([
-      ".github/workflows/welcome.yml: job `greet` usa `actions/checkout@v4`",
-      ".github/workflows/welcome.yml: job `greet` usa `someone/comment-action@v1`",
-      ".github/workflows/welcome.yml: job `greet` usa `./.github/actions/setup`",
+      ".github/workflows/welcome.yml: job `greet` uses `actions/checkout@v4`",
+      ".github/workflows/welcome.yml: job `greet` uses `someone/comment-action@v1`",
+      ".github/workflows/welcome.yml: job `greet` uses `./.github/actions/setup`",
     ]);
   });
 });

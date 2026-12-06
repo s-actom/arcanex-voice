@@ -4,40 +4,39 @@ import { z } from "zod";
 import type { ServerDeps } from "./context";
 
 /**
- * Atualizar pela tela. O painel roda em contêiner e nunca toca no Docker da máquina: ele só
- * registra o pedido. Quem atualiza é o agente do kit (`install/agent.sh`), que passa a cada
- * minuto, anuncia a versão instalada e recebe de volta três booleanos: se há atualização pedida, se
- * esta instalação quer o serviço de WhatsApp, e se quer o de ligação pelo WhatsApp. Nenhum deles é
- * comando, versão, imagem ou endereço.
+ * The containerized panel records an update request without accessing host Docker. The kit agent
+ * (`install/agent.sh`) checks every minute, reports the installed version, and receives three booleans: an
+ * update is requested, WhatsApp is wanted, and calling over WhatsApp is wanted. It receives no command,
+ * version, image, or address.
  *
- * A atualização é da instalação, não de uma organização. Por isso o que está aqui usa
- * `withSystem`: ouvir o agente e vencer pedido parado valem para todas.
+ * Updates affect the whole installation. Use `withSystem` because agent reports and stale request expiration
+ * apply to all organizations.
  */
 
-/** Pedido que o agente nunca pegou vence aqui: é sinal de que o agente não está passando. */
+/** Expire a request that the agent never picked up. This indicates the agent is not checking in. */
 export const PICKUP_MINUTES = 15;
-/** Pedido que o agente aceitou e não concluiu vence aqui, e outro pode ser feito. */
+/** Expire a request the agent accepted without completing it so another can be made. */
 export const RUN_MINUTES = 30;
-/** O agente passa a cada minuto; calado por mais que isto, a tela diz que ele não responde. */
+/** The agent checks in every minute. After this interval, the panel reports it as unresponsive. */
 export const AGENT_SILENT_MINUTES = 5;
 
 export const REQUEST_COLUMNS = `id, status, from_version as "fromVersion", target_version as "targetVersion", to_version as "toVersion", detail, output_kept as "outputKept",
   requested_at as "requestedAt", accepted_at as "acceptedAt", finished_at as "finishedAt"`;
 
 export const WHATSAPP_SERVICE_STATES = ["absent", "running", "failed"] as const;
-/** Por que ligar ou desligar o serviço falhou: a imagem não baixou, o serviço não subiu, o contêiner não saiu. */
+/** Reasons an optional service could not be enabled or disabled: image pull failed, service failed to start, or container failed to stop. */
 export const WHATSAPP_SERVICE_REASONS = ["no_disk", "pull_failed", "start_failed", "remove_failed"] as const;
-/** O que acompanha o estado sem ser falha: instalado com pouca memória; removido, mas a imagem ficou no disco. */
+/** Status details that are not failures: installed with low memory, or removed with the image still on disk. */
 export const WHATSAPP_SERVICE_WARNINGS = ["low_memory", "image_kept"] as const;
 const megabytes = z.number().int().min(0).max(100_000_000);
 
-/** O relato de um serviço opcional. Códigos fora da lista valem como ausentes. */
+/** Optional service report. Treat unknown codes as absent. */
 const serviceReport = z
   .object({
     state: z.enum(WHATSAPP_SERVICE_STATES),
     reason: z.enum(WHATSAPP_SERVICE_REASONS).optional().catch(undefined),
     warning: z.enum(WHATSAPP_SERVICE_WARNINGS).optional().catch(undefined),
-    // Só números: quanto havia de disco e quanto o serviço pede, quando faltou espaço.
+    // Numbers only. Disk space available and required when the service ran out of space.
     freeDiskMb: megabytes.optional().catch(undefined),
     neededDiskMb: megabytes.optional().catch(undefined),
   })
@@ -45,28 +44,28 @@ const serviceReport = z
   .catch(undefined);
 
 /**
- * Um serviço opcional da instalação (WhatsApp por QR Code, ligação pelo WhatsApp), como a tela o vê:
- * `absent` (não pedido), `preparing` (pedido; o agente ainda não o subiu), `running`, `failed` (o
- * agente tentou e não conseguiu) e `removing` (não é mais querido e ainda está de pé).
+ * Optional installation service (WhatsApp through QR Code, or calling through WhatsApp) as shown by the
+ * panel. `absent` means not requested. `preparing` means requested and not started yet. `running` is active.
+ * `failed` means the agent tried and failed. `removing` means no longer requested but still running.
  */
 export type ServiceState = "absent" | "preparing" | "running" | "failed" | "removing";
 export interface ServiceView {
   service: ServiceState;
   /** Só em `failed`: o código que o agente contou. */
   serviceReason: string | null;
-  /** Aviso que acompanha o estado: `low_memory` (instalado com pouca memória) ou `image_kept` (removido; a imagem ficou no disco). */
+  /** Status warning: `low_memory` means installed with low memory and `image_kept` means removed with the image still on disk. */
   serviceWarning: string | null;
-  /** Só com `serviceReason: "no_disk"`: quanto havia e quanto o serviço pede, em MB. */
+  /** Only with `serviceReason: "no_disk"`. Space available and required, in MB. */
   disk: { freeMb: number; neededMb: number } | null;
-  /** O agente do servidor, que é quem instala e remove o serviço: falando, calado, ou nunca falou. */
+  /** The server agent that installs and removes the service is responding, silent, or has never checked in. */
   agent: "responding" | "silent" | "never";
 }
-/** As colunas do relato de um serviço em `update_agent_status`: `whatsapp` ou `whatsapp_calls`. */
+/** Service report columns in `update_agent_status`, for either `whatsapp` or `whatsapp_calls`. */
 type ServiceColumn = "whatsapp" | "whatsapp_calls";
 
-/** O que o pedido da organização e a última fala do agente dizem do serviço, juntos. */
+/** Combine the organization's desired service state with the agent's last report. */
 export async function readServiceView(q: OrgQuery, column: ServiceColumn, wanted: boolean, now: Date): Promise<ServiceView> {
-  // O que o agente contou na última fala. A mesma linha vale para toda organização da instalação.
+  // The agent's last report. Every organization in the installation reads the same row.
   const told = await q.one<{ lastSeenAt: Date; service: string | null; reason: string | null; warning: string | null; freeMb: number | null; neededMb: number | null }>(
     `select last_seen_at as "lastSeenAt", ${column}_service as service, ${column}_service_reason as reason, ${column}_service_warning as warning,
             ${column}_service_free_mb as "freeMb", ${column}_service_needed_mb as "neededMb" from update_agent_status`,
@@ -75,7 +74,8 @@ export async function readServiceView(q: OrgQuery, column: ServiceColumn, wanted
   return {
     service,
     serviceReason: service === "failed" ? (told?.reason ?? null) : null,
-    // Cada aviso só faz sentido no seu estado: pouca memória com o serviço de pé, imagem que ficou com ele fora.
+    // Show warnings only in the relevant state: low memory while the service is running, or image retained
+    // while it is stopped.
     serviceWarning: (service === "running" && told?.warning === "low_memory") || (service === "absent" && told?.warning === "image_kept") ? told.warning : null,
     disk: service === "failed" && told?.reason === "no_disk" && told.freeMb !== null && told.neededMb !== null ? { freeMb: told.freeMb, neededMb: told.neededMb } : null,
     agent: !told ? "never" : now.getTime() - told.lastSeenAt.getTime() > AGENT_SILENT_MINUTES * 60_000 ? "silent" : "responding",
@@ -86,39 +86,39 @@ const DETAIL_MAX = 8000;
 const short = (max: number) => z.string().transform((value) => value.slice(0, max));
 
 /**
- * O que o agente manda. Quem fala é sempre o agente da versão ANTERIOR à do painel (é ele que
- * roda a atualização e relata o fim dela para o painel novo): campo novo entra opcional, e campo
- * existente nunca muda de sentido. Os textos são cortados em vez de recusados, para um relato
- * grande demais não ficar preso sendo reenviado para sempre.
+ * What the agent sends. It always reports from the version before the panel's because it runs the update and
+ * reports the result to the newly updated panel. New fields must be optional, and existing meanings remain
+ * stable. Truncate text instead of rejecting an oversized report that would otherwise be retried
+ * indefinitely.
  */
 export const agentReport = z.object({
   version: short(40),
-  /** Para qual versão o servidor iria agora. Vazio ou ausente = já está na mais recente que ele enxerga. */
+  /** Version the server would update to now. Empty or absent means the server is already on the latest version it sees. */
   target: short(40).optional(),
   result: z
     .object({
       outcome: z.enum(["succeeded", "nothing_to_do", "rolled_back", "failed"]),
       toVersion: short(40).optional(),
-      /** O agente guardou a saída inteira no servidor, em deploy/agent/last-update.log. Ausente = não guardou. */
+      /** The agent saved full output on the server in deploy/agent/last-update.log. If absent, it did not save it. */
       outputKept: z.boolean().optional(),
       detail: z.string().default("").transform((value) => value.slice(-DETAIL_MAX)),
     })
     .optional(),
   lastFailure: z.object({ at: z.string(), detail: short(500) }).optional(),
   /**
-   * O estado do serviço de WhatsApp no servidor, em códigos fechados. Ausente = agente de uma
-   * versão que não cuida do serviço. Valor que este painel não conhece vale como ausente: um
-   * relato do WhatsApp nunca pode fazer o relato da atualização ser recusado.
+   * Server state for WhatsApp using a closed set of codes. Absent means the agent predates support for the
+   * service. Treat codes this panel does not know as absent so a WhatsApp report cannot cause the update
+   * result to be rejected.
    */
   whatsapp: serviceReport,
-  /** O mesmo, para o serviço de ligação pelo WhatsApp (WaCalls). Ausente = agente anterior a ele. */
+  /** The same for calls over WhatsApp (WaCalls). Absent means the agent predates the service. */
   whatsappCalls: serviceReport,
 });
 export type AgentReport = z.output<typeof agentReport>;
 
 const digest = (value: string): Buffer => createHash("sha256").update(value).digest();
 
-/** Confere o segredo do agente em tempo constante. Sem segredo configurado, ninguém passa. */
+/** Compare the agent secret in constant time. With no configured secret, reject every request. */
 export function isAgent(request: Request, deps: ServerDeps): boolean {
   if (deps.agentToken === "") return false;
   const header = request.headers.get("authorization") ?? "";
@@ -138,7 +138,7 @@ export const FINISHED: Record<NonNullable<AgentReport["result"]>["outcome"] | "e
 
 interface Notice {
   body: string;
-  /** Só o aviso de atualização tem assunto: é ele que ganha, no sino, o link para quem administra a instalação. */
+  /** Only update notices have a subject, which gives installation admins a link in the notification bell. */
   subject?: "installation_update";
 }
 
@@ -154,13 +154,13 @@ const SERVICE_NOTICE: Record<"whatsapp" | "whatsappCalls", Record<(typeof WHATSA
     absent: "WhatsApp calling was removed from this server.",
   },
 };
-/** Onde mora o pedido de cada serviço, e o prefixo das colunas do relato do agente. */
+/** Where each service request is stored and the prefix of its agent report columns. */
 const SERVICES = [
   { key: "whatsapp", table: "whatsapp_sessions", column: "whatsapp" },
   { key: "whatsappCalls", table: "whatsapp_call_sessions", column: "whatsapp_calls" },
 ] as const;
 
-/** Vence os pedidos parados, de qualquer organização. Devolve os avisos a deixar no painel. */
+/** Expire stalled requests across organizations and return the notices to show in the panel. */
 async function expireStale(q: OrgQuery, now: Date): Promise<Notice[]> {
   const minutesAgo = (minutes: number): Date => new Date(now.getTime() - minutes * 60_000);
   const expired = await q.exec(
@@ -171,7 +171,7 @@ async function expireStale(q: OrgQuery, now: Date): Promise<Notice[]> {
   return expired > 0 ? [{ body: FINISHED.expired(""), subject: "installation_update" }] : [];
 }
 
-/** O aviso vai para o painel de toda organização: a atualização derruba o sistema de todas. */
+/** Notify every organization because updating the installation interrupts them all. */
 async function leaveNotices(deps: ServerDeps, notices: Notice[]): Promise<void> {
   if (notices.length === 0) return;
   const now = deps.clock.now();
@@ -189,16 +189,16 @@ async function leaveNotices(deps: ServerDeps, notices: Notice[]): Promise<void> 
   }
 }
 
-/** Para as rotas da tela: antes de ler ou de pedir, o que venceu vira falha visível. */
+/** For panel routes, make expired requests show as failures before reading or requesting an update. */
 export async function expireStaleUpdates(deps: ServerDeps): Promise<void> {
   await leaveNotices(deps, await withSystem(deps.db, (q) => expireStale(q, deps.clock.now())));
 }
 
 /**
- * Uma passada do agente: grava que ele falou, fecha o pedido com o resultado que ele trouxe e
- * diz se há pedido esperando e se cada serviço opcional é querido. A resposta são só os três
- * booleanos: nada do que o painel devolve é comando, versão, imagem ou endereço. Para qual versão
- * ir, o agente descobre sozinho, nas tags do repositório; as imagens dos serviços são as do Compose dele.
+ * On an agent check-in, record the check-in, close the request with its reported outcome, and return whether
+ * an update is waiting and which optional services are requested. Return only those three booleans. The
+ * panel sends no command, version, image, or address. The agent determines the version from repository tags
+ * and gets service images from its Compose file.
  */
 export async function agentCheckIn(deps: ServerDeps, report: AgentReport): Promise<{ update: boolean; whatsapp: boolean; whatsappCalls: boolean }> {
   const now = deps.clock.now();
@@ -206,7 +206,8 @@ export async function agentCheckIn(deps: ServerDeps, report: AgentReport): Promi
   const target = report.target || null;
   const outcome = await withSystem(deps.db, async (q) => {
     const notices: Notice[] = [];
-    // Cada serviço opcional é da instalação: basta uma organização querer. São os booleanos depois do primeiro.
+    // Optional services belong to the installation and run if at least one organization requests them. These
+    // are the last two booleans.
     const wanted = { whatsapp: false, whatsappCalls: false };
     const told: unknown[] = [];
     for (const { key, table, column } of SERVICES) {
@@ -215,7 +216,7 @@ export async function agentCheckIn(deps: ServerDeps, report: AgentReport): Promi
       const service = report[key]?.state ?? null;
       const reason = (service === "failed" && report[key]?.reason) || null;
       const noDisk = reason === "no_disk";
-      // Só o que mudou vira aviso, e "fora" só é notícia para quem tinha o serviço de pé.
+      // Notify only on changes. "fora" is relevant only to organizations that had the service running.
       if (service !== null && service !== (before?.service ?? null) && (service !== "absent" || before?.service === "running")) notices.push({ body: SERVICE_NOTICE[key][service] });
       told.push(service, reason, report[key]?.warning ?? null, noDisk ? (report[key]?.freeDiskMb ?? null) : null, noDisk ? (report[key]?.neededDiskMb ?? null) : null);
     }
@@ -236,8 +237,8 @@ export async function agentCheckIn(deps: ServerDeps, report: AgentReport): Promi
     );
 
     if (report.result) {
-      // O resultado é do último pedido que o agente aceitou. Se ele já tinha vencido, vale o que
-      // de fato aconteceu: uma atualização que terminou depois do prazo não fica como "venceu".
+      // The result belongs to the last request the agent accepted. If it already expired, use the actual
+      // outcome so a late successful update does not stay "venceu".
       const closed = await q.exec(
         `update update_requests set status = $1, finished_at = $2, to_version = $3, detail = $4, output_kept = $5
           where id = (select id from update_requests where accepted_at is not null and status in ('running', 'expired') order by accepted_at desc limit 1)`,
@@ -247,9 +248,9 @@ export async function agentCheckIn(deps: ServerDeps, report: AgentReport): Promi
     }
 
     notices.push(...(await expireStale(q, now)));
-    // Quem compara é o painel, para o agente continuar recebendo só o booleano. O pedido guarda a
-    // versão que a pessoa confirmou; se o servidor agora iria para outra, o pedido termina aqui e
-    // a resposta é "não". Sem alvo nenhum, o servidor já chegou lá por outro caminho.
+    // Compare in the panel so the agent still gets a boolean. The request stores the version the person
+    // confirmed. If the server would update to a different version now, end the request here and return
+    // "não". With no target, the server already reached it another way.
     const outdated = await q.many<{ status: "superseded" | "nothing_to_do" }>(
       `update update_requests set status = case when $2::text is null then 'nothing_to_do' else 'superseded' end, finished_at = $1
         where status = 'requested' and target_version is distinct from $2 returning status`,
@@ -260,7 +261,8 @@ export async function agentCheckIn(deps: ServerDeps, report: AgentReport): Promi
     if (accepted > 0) notices.push({ body: STARTED, subject: "installation_update" });
     return { update: accepted > 0, ...wanted, notices };
   });
-  // O pedido já foi aceito: um aviso que não entrou não pode custar a resposta ao agente.
+  // The agent has accepted the request. Failure to deliver a notice must not prevent the agent from
+  // receiving its response.
   await leaveNotices(deps, outcome.notices).catch((error: unknown) => {
     process.stderr.write(`[panel] could not leave the update notice: ${error instanceof Error ? error.message : String(error)}\n`);
   });

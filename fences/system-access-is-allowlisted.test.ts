@@ -1,14 +1,14 @@
 // dono: @s-actom
-// motivo: a cerca de SQL cru só barrava `pg` e `.query(`. Uma rota nova que chamasse `withSystem`
-//   lia e gravava dados de todas as organizações e passava em tudo (achado da revisão fria de
-//   2026-11-11). O acesso que atravessa organizações só vale em arquivo listado, com o motivo.
+// motivo: The raw SQL check blocked `pg` and `.query(`, so a new route using `withSystem`
+//   could read and write across organizations and pass all checks (independent review, November
+//   11, 2026). Cross-organization access requires a file entry with a reason.
 // revisar em: 2027-05-11
 import { describe, it, expect } from "vitest";
 import { REPO_ROOT, expectClean, fixture, isSource, isTest, listFiles, read } from "./_lib";
 import { SYSTEM_ACCESS_ALLOWLIST } from "./system-access-allowlist";
 
 const USES_SYSTEM = /\bwithSystem\b/;
-// Auxiliares de teste montam organizações inteiras: ficam fora, como os próprios testes.
+// Exclude test helpers as well as tests because they create whole organizations.
 const isTestSupport = (file: string): boolean => isTest(file) || /(^|\/)testing\//.test(file);
 
 function check(root: string, allowlist: Record<string, string>): string[] {
@@ -18,32 +18,32 @@ function check(root: string, allowlist: Record<string, string>): string[] {
   );
   const users = new Set(files.filter((file) => USES_SYSTEM.test(read(root, file))));
   for (const file of users) {
-    if (!(file in allowlist)) violations.push(`${file}: usa \`withSystem\` e não está na lista`);
+    if (!(file in allowlist)) violations.push(`${file}: uses \`withSystem\` without an allowlist entry`);
   }
   for (const [file, reason] of Object.entries(allowlist)) {
-    if (!users.has(file)) violations.push(`${file}: está na lista e não usa mais \`withSystem\` (remova a linha)`);
-    if (reason.trim().length < 15) violations.push(`${file}: o motivo na lista é curto demais para explicar o uso`);
+    if (!users.has(file)) violations.push(`${file}: no longer uses \`withSystem\`. Remove its allowlist entry.`);
+    if (reason.trim().length < 15) violations.push(`${file}: the allowlist reason is too short to explain the use`);
   }
   return violations.sort();
 }
 
 describe("system-access-is-allowlisted", () => {
-  it("fora de packages/core, `withSystem` só aparece em arquivo listado com motivo", () => {
+  it("requires a documented allowlist entry for withSystem outside packages/core", () => {
     expectClean(
       check(REPO_ROOT, SYSTEM_ACCESS_ALLOWLIST),
-      "`withSystem` atravessa organizações. Dentro de uma rota ou de uma ferramenta, use `withOrg` com a organização da sessão ou da chamada. Se a operação de fato atravessa organizações, prefira criar a função em packages/core, com teste de isolamento. Só em último caso acrescente o arquivo em fences/system-access-allowlist.ts, com o motivo, e explique no PR.",
+      "`withSystem` can access multiple organizations. In a route or tool, use `withOrg` with the session or call organization. If the operation spans organizations, prefer a function in packages/core with an isolation test. If the file needs an exception, give the reason in fences/system-access-allowlist.ts and explain it in the PR.",
     );
   });
 
-  it("reprova arquivo fora da lista, entrada que sobrou na lista e motivo vazio", () => {
+  it("rejects unlisted files, unused allowlist entries, and missing reasons", () => {
     const root = fixture("system-access-is-allowlisted");
-    expect(check(root, { "apps/routines/src/runner.ts": "a fila atravessa organizações" })).toEqual([
-      "apps/panel/src/app/api/v1/reports/route.ts: usa `withSystem` e não está na lista",
+    expect(check(root, { "apps/routines/src/runner.ts": "the queue spans organizations" })).toEqual([
+      "apps/panel/src/app/api/v1/reports/route.ts: uses `withSystem` without an allowlist entry",
     ]);
-    expect(check(root, { "apps/routines/src/runner.ts": "fila", "apps/voice/src/gone.ts": "arquivo que já não existe mais" })).toEqual([
-      "apps/panel/src/app/api/v1/reports/route.ts: usa `withSystem` e não está na lista",
-      "apps/routines/src/runner.ts: o motivo na lista é curto demais para explicar o uso",
-      "apps/voice/src/gone.ts: está na lista e não usa mais `withSystem` (remova a linha)",
+    expect(check(root, { "apps/routines/src/runner.ts": "fila", "apps/voice/src/gone.ts": "file that no longer exists" })).toEqual([
+      "apps/panel/src/app/api/v1/reports/route.ts: uses `withSystem` without an allowlist entry",
+      "apps/routines/src/runner.ts: the allowlist reason is too short to explain the use",
+      "apps/voice/src/gone.ts: no longer uses `withSystem`. Remove its allowlist entry.",
     ]);
   });
 });

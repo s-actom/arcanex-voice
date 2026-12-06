@@ -2,7 +2,8 @@ import { PrivacyPanel } from "../privacy-panel";
 import { RecordingNoticePanel } from "../recording-notice-panel";
 
 export default function PrivacySettings() {
-  // O aviso fica fora do `PrivacyPanel`, que some para quem não configura: o operador continua lendo o texto.
+  // Keep the notice outside `PrivacyPanel` so operators can still read it when that section is hidden from
+  // them.
   return (
     <>
       <RecordingNoticePanel />

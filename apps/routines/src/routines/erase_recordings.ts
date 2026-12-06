@@ -2,10 +2,10 @@ import { ERASE_RECORDINGS_TASK, removeErasedRecordings } from "@deskvoice/core";
 import type { Routine } from "../types";
 
 /**
- * Apaga os arquivos de gravação das chamadas apagadas a pedido do titular. Quem enfileira é o
- * próprio apagamento, na mesma transação: a tarefa só existe depois que o banco confirmou. O
- * arquivo que não sai fica contado no registro da organização (`caller_recordings_erased`), e a
- * tarefa falha para a fila tentar de novo; um novo pedido também enfileira outra passagem.
+ * Deletes recordings from calls erased at the data subject's request. Erasure queues the task in
+ * its own transaction, so the job exists only after commit. If a file cannot be removed, include it
+ * in the organization's `caller_recordings_erased` event and fail the task so the queue retries. A
+ * new request also schedules another pass.
  */
 const routine: Routine = {
   kind: ERASE_RECORDINGS_TASK,

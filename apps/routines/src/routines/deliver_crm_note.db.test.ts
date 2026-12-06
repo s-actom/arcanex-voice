@@ -10,7 +10,10 @@ afterAll(async () => {
   await owner.close();
 });
 
-/** O token do conector, em claro: o teste procura este texto onde ele não pode aparecer. */
+/**
+ * The plaintext connector token. The test checks that it is absent from output where it must never
+ * appear.
+ */
 const TOKEN = "dsk_token-de-teste-do-crm";
 const CRM = "https://crm.exemplo.com";
 const TELEFONE = "+14155550123";
@@ -19,7 +22,7 @@ const CONVERSA = "d1e2f3a4-b5c6-4d7e-8f9a-0b1c2d3e4f55";
 const conectaCrm = (org: string): Promise<void> => putSetting(app, org, "whatsapp.connector", { type: "deskcomm", url: CRM, token: encryptSecret(TOKEN, secretKey), crmUrl: CRM });
 const ligaNota = (org: string): Promise<void> => putSetting(app, org, CRM_CALL_NOTE_SETTING, true);
 
-/** Uma ligação de entrada terminada, com agente em inglês, número de quem ligou e duas falas. */
+/** A completed inbound call with an English-speaking agent, the caller's number, and two utterances. */
 const ligacao = async (label: string): Promise<{ org: string; callId: string }> => {
   const org = await createOrganization(app, label);
   const callId = await createCall(app, org, t0);
@@ -49,8 +52,8 @@ const crmQueResponde = (nota = 201) =>
       : new Response("{}", { status: nota }),
   );
 
-describe("deliver_crm_note: o resumo da ligação como nota no CRM (#330, fatia 3)", () => {
-  it("ponta a ponta: o resumo é gravado, a nota entra na fila e cai na conversa de quem ligou, sem o token no corpo", async () => {
+describe("deliver_crm_note: call summary as a CRM note (#330, slice 3)", () => {
+  it("stores the summary, queues the note, and adds it to the caller's CRM conversation without putting the token in the body", async () => {
     const { org, callId } = await ligacao("nota ponta a ponta");
     await conectaCrm(org);
     await ligaNota(org);
@@ -74,14 +77,14 @@ describe("deliver_crm_note: o resumo da ligação como nota no CRM (#330, fatia 
     expect(await eventos(callId, "crm_note_sent")).toEqual([{ status: 201, attempt: 1 }]);
   });
 
-  it("desligado de fábrica: com o conector do CRM e sem a opção, nada entra na fila", async () => {
+  it("with a CRM connector and the default disabled setting, queues nothing", async () => {
     const { org, callId } = await ligacao("nota desligada");
     await conectaCrm(org);
     await summarizeCall.run(task(org, "summarize_call", {}, callId), depsFor(app));
     expect(await notas(org)).toEqual([]);
   });
 
-  it("uma vez por ligação: o resumo que roda de novo não enfileira outra nota, nem depois de a tarefa sair da tabela", async () => {
+  it("queues one note per call even if the summary reruns after the task leaves the table", async () => {
     const { org, callId } = await ligacao("nota uma vez");
     await conectaCrm(org);
     await ligaNota(org);
@@ -95,7 +98,7 @@ describe("deliver_crm_note: o resumo da ligação como nota no CRM (#330, fatia 
     expect(await notas(org)).toEqual([]);
   });
 
-  it("o CRM falha (5xx): a linha do tempo diz que vem nova tentativa, e a última desiste sem lançar", async () => {
+  it("for CRM failures (5xx), records the retry in the timeline and gives up on the last attempt without throwing", async () => {
     const { org, callId } = await ligacao("nota com falha");
     await conectaCrm(org);
     await ligaNota(org);
@@ -111,7 +114,7 @@ describe("deliver_crm_note: o resumo da ligação como nota no CRM (#330, fatia 
     ]);
   });
 
-  it("sem conversa no CRM (sem canal): diz o motivo e não repete", async () => {
+  it("explains the missing CRM conversation (no channel) and does not retry", async () => {
     const { org, callId } = await ligacao("nota sem conversa");
     await conectaCrm(org);
     await ligaNota(org);
@@ -140,7 +143,7 @@ describe("deliver_crm_note: o resumo da ligação como nota no CRM (#330, fatia 
     expect(await eventos(callId, "crm_note_failed")).toEqual([{ reason: motivo, status: null, attempt: 1, retrying: false }]);
   });
 
-  it("o conector deixou de apontar para o CRM: vale como desligado, nada sai e não há cartão de falha", async () => {
+  it("treats a connector that no longer points to the CRM as disabled and sends nothing or creates a failure card", async () => {
     const { org, callId } = await ligacao("nota sem crm");
     await putSetting(app, org, "whatsapp.connector", { type: "deskcomm", url: CRM, token: encryptSecret(TOKEN, secretKey) });
     await ligaNota(org);
@@ -156,7 +159,7 @@ describe("deliver_crm_note: o resumo da ligação como nota no CRM (#330, fatia 
   it.each<[number, string, string]>([
     [429, "rate_limited", "o teto de escrita do token"],
     [409, "channel_unavailable", "o canal desligado ou fora do ar"],
-  ])("o CRM recusa abrir a conversa com %i (%s, %s): repete, com o motivo próprio", async (status, motivo) => {
+  ])("when the CRM refuses to open the conversation with %i (%s, %s), retries with the specific reason", async (status, motivo) => {
     const { org, callId } = await ligacao(`nota ${motivo}`);
     await conectaCrm(org);
     await ligaNota(org);
@@ -170,7 +173,7 @@ describe("deliver_crm_note: o resumo da ligação como nota no CRM (#330, fatia 
 
 describe("noteBody", () => {
   const base = { direction: "outbound" as const, started_at: t0, ended_at: new Date(t0.getTime() + 20_000), summary: "Retorno do pedido de orçamento." };
-  it("cabeçalho no idioma do agente, com a duração de pelo menos 1 minuto", () => {
+  it("uses the agent's language for the header and shows a duration of at least 1 minute", () => {
     const quando = `${t0.toISOString().slice(0, 16).replace("T", " ")} UTC`;
     expect(noteBody({ ...base, language: "pt-BR" })).toBe(`Ligação pelo Arcanex Voice · feita · ${quando} · 1 min\n\nRetorno do pedido de orçamento.`);
     expect(noteBody({ ...base, language: "es" })).toBe(`Llamada por Arcanex Voice · realizada · ${quando} · 1 min\n\nRetorno do pedido de orçamento.`);

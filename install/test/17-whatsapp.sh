@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# WhatsApp por QR Code: a chave do WAHA nasce no instalador e chega só a quem fala com ele. O
-# serviço fica num perfil do Compose: não sobe nem é baixado por padrão, e quem o liga e desliga
-# é o agente, a partir de UM sim ou não do painel.
+# The installer creates the WhatsApp QR code WAHA key and supplies it to the services that use it. A
+# disabled-by-default Compose profile keeps WAHA from pulling or starting. The agent toggles it from
+# one panel boolean.
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 fake_install
 source "$KIT/_common.sh"; set +e; trap - ERR
@@ -11,249 +11,255 @@ printf 'agents=3\ncalls=120\nusers=1\n' > "$FAKE_DIR/counts_backup"; cp "$FAKE_D
 position() { grep -n -- "$1" "$FAKE_DIR/calls.log" | head -n 1 | cut -d: -f1; }
 sha512_hex() { if command -v sha512sum >/dev/null 2>&1; then printf '%s' "$1" | sha512sum | awk '{print $1}'; else printf '%s' "$1" | shasum -a 512 | awk '{print $1}'; fi; }
 
-# ── A chave é do instalador ──
+# The installer generates the WAHA key.
 key="$(env_get "$E" WAHA_API_KEY)"
-check "o instalador gera a chave do WAHA" test "${#key}" = 64
-equal "o WAHA recebe só o hash SHA-512 da chave" "$(sha512_hex "$key")" "$(env_get "$E" WAHA_API_KEY_SHA512)"
-equal "o hash tem 128 caracteres hexadecimais" 128 "$(env_get "$E" WAHA_API_KEY_SHA512 | tr -cd '0-9a-f' | wc -c | tr -d ' ')"
-lacks "a chave fica fora do app.env, que o migrate também recebe" "$(cat "$A")" "WAHA_API_KEY"
+check "installer generates the WAHA key" test "${#key}" = 64
+equal "WAHA receives only the SHA-512 hash of the key" "$(sha512_hex "$key")" "$(env_get "$E" WAHA_API_KEY_SHA512)"
+equal "the hash has 128 hexadecimal characters" 128 "$(env_get "$E" WAHA_API_KEY_SHA512 | tr -cd '0-9a-f' | wc -c | tr -d ' ')"
+lacks "keep the key out of app.env, which the migration service also receives" "$(cat "$A")" "WAHA_API_KEY"
 ( source "$KIT/_common.sh"; write_env_files "https://voz.exemplo.com.br" 203.0.113.10 voz.exemplo.com.br 10000 10200 )
-equal "rodar o instalador de novo não troca a chave" "$key" "$(env_get "$E" WAHA_API_KEY)"
-equal "nenhuma chave duplicada no .env" "" "$(sed 's/=.*//' "$E" | sort | uniq -d)"
-equal "o .env continua só do dono" 600 "$(mode_of "$E")"
-check "a chave entra na lista do que nunca aparece em tela" test "$(printf 'x %s y\n' "$key" | mask_secrets)" = "x *** y"
-( source "$KIT/_common.sh"; if ensure_waha; then exit 0; else exit 1; fi ); equal "ensure_waha diz que a chave já existia" 1 "$?"
-# Hash que não bate com a chave (arquivo mexido à mão) volta a bater, sem trocar a chave.
+equal "rerunning the installer preserves the key" "$key" "$(env_get "$E" WAHA_API_KEY)"
+equal "write no duplicate keys in .env" "" "$(sed 's/=.*//' "$E" | sort | uniq -d)"
+equal "only the owner can still read .env" 600 "$(mode_of "$E")"
+check "redact the key from output" test "$(printf 'x %s y\n' "$key" | mask_secrets)" = "x *** y"
+( source "$KIT/_common.sh"; if ensure_waha; then exit 0; else exit 1; fi ); equal "ensure_waha reports that the key already exists" 1 "$?"
+# If a manual edit caused the SHA-512 hash to differ from the key, regenerate the hash without
+# changing the key.
 env_set "$E" WAHA_API_KEY_SHA512 errado; ( source "$KIT/_common.sh"; ensure_waha || true ) >/dev/null
-equal "hash divergente é recalculado a partir da chave" "$(sha512_hex "$key")" "$(env_get "$E" WAHA_API_KEY_SHA512)"
+equal "recompute a mismatched hash from the key" "$(sha512_hex "$key")" "$(env_get "$E" WAHA_API_KEY_SHA512)"
 
-# ── Quem recebe a chave no Compose ──
+# Check who receives the WAHA key through Compose.
 services_with_key() { awk '/^  [a-z-]+:/ { s = $1 } /WAHA_API_KEY: "\$\{WAHA_API_KEY:-\}"/ { print s }' "$C" | tr -d ':' | tr '\n' ' '; }
-equal "só painel, voz e rotinas recebem a chave em texto puro" "panel voice routines " "$(services_with_key)"
-# shellcheck disable=SC2016  # procura o texto literal do Compose
-contains "o WAHA recebe o hash, com o prefixo que o faz comparar por hash" "$(cat "$C")" 'WAHA_API_KEY: "sha512:${WAHA_API_KEY_SHA512:-}"'
+equal "only panel, voice, and routines receive the plaintext key" "panel voice routines " "$(services_with_key)"
+# shellcheck disable=SC2016  # Match the literal Compose text.
+contains "WAHA receives the hash with its hash-comparison prefix" "$(cat "$C")" 'WAHA_API_KEY: "sha512:${WAHA_API_KEY_SHA512:-}"'
 waha_block="$(awk '/^  waha:/ { on = 1; next } on && /^  [a-z-]+:/ { on = 0 } on' "$C")"
-contains "o WAHA fica num perfil: não sobe por padrão" "$waha_block" 'profiles: ["whatsapp"]'
-equal "só os serviços opcionais (os dois de WhatsApp e o Laya) ficam em perfil" 3 "$(grep -c 'profiles:' "$C")"
-lacks "o WAHA não publica porta" "$waha_block" "ports:"
-lacks "o WAHA não lê o app.env" "$waha_block" "env_file"
-contains "o WAHA tem teto de memória" "$waha_block" "mem_limit: 1280m"
-contains "motor sem navegador, pelo nome de variável certo" "$waha_block" "WHATSAPP_DEFAULT_ENGINE: NOWEB"
-contains "painel do WAHA desligado" "$waha_block" 'WAHA_DASHBOARD_ENABLED: "false"'
-contains "Swagger do WAHA desligado" "$waha_block" 'WHATSAPP_SWAGGER_ENABLED: "false"'
-contains "retomada das sessões ligada" "$waha_block" 'WAHA_WORKER_RESTART_SESSIONS: "true"'
-contains "o QR Code não vai para o log" "$waha_block" 'WAHA_PRINT_QR: "false"'
+contains "the WAHA profile keeps it off by default" "$waha_block" 'profiles: ["whatsapp"]'
+equal "profiles are reserved for optional services (both WhatsApp services and Laya)" 3 "$(grep -c 'profiles:' "$C")"
+lacks "WAHA publishes no port" "$waha_block" "ports:"
+lacks "WAHA does not load app.env" "$waha_block" "env_file"
+contains "WAHA has a memory cap" "$waha_block" "mem_limit: 1280m"
+contains "configure the browserless engine with the supported variable" "$waha_block" "WHATSAPP_DEFAULT_ENGINE: NOWEB"
+contains "WAHA dashboard is disabled" "$waha_block" 'WAHA_DASHBOARD_ENABLED: "false"'
+contains "WAHA Swagger is disabled" "$waha_block" 'WHATSAPP_SWAGGER_ENABLED: "false"'
+contains "enable session resumption" "$waha_block" 'WAHA_WORKER_RESTART_SESSIONS: "true"'
+contains "keep the QR code out of the log" "$waha_block" 'WAHA_PRINT_QR: "false"'
 lacks "nenhum webhook nesta fatia" "$waha_block" "WHATSAPP_HOOK"
 contains "o pareamento mora num volume nomeado" "$waha_block" "waha-sessions:/app/.sessions"
-contains "tem checagem de saúde" "$waha_block" "healthcheck:"
-contains "log no padrão dos outros serviços" "$waha_block" "logging: *logging"
-equal "ninguém espera o WAHA para subir" "" "$(grep -n 'waha: { condition' "$C")"
+contains "configure a health check" "$waha_block" "healthcheck:"
+contains "WAHA uses the common logging configuration" "$waha_block" "logging: *logging"
+equal "other services start without waiting for WAHA" "" "$(grep -n 'waha: { condition' "$C")"
 
-# ── A imagem: uma etiqueta por arquitetura, a mesma versão nas duas ──
+# Use one image tag per architecture and the same release on both.
 amd="$(sed -n 's/.*WAHA_IMAGE:-\(.*\)}$/\1/p' "$C")"
 version_in() { printf '%s\n' "$1" | sed -n 's/.*:noweb-\(arm-\)\{0,1\}\([0-9.]*\)@sha256:[0-9a-f]\{64\}$/\2/p'; }
-check "a imagem de amd64 está fixada por versão e resumo" test -n "$(version_in "$amd")"
-check "a imagem de ARM está fixada por versão e resumo" test -n "$(version_in "$WAHA_IMAGE_ARM64")"
-equal "as duas arquiteturas usam a mesma versão do WAHA" "$(version_in "$amd")" "$(version_in "$WAHA_IMAGE_ARM64")"
-check "os resumos são diferentes (são imagens diferentes)" test "${amd##*@}" != "${WAHA_IMAGE_ARM64##*@}"
-equal "em amd64 vale o padrão do Compose: WAHA_IMAGE não é gravada" "" "$(env_get "$E" WAHA_IMAGE)"
+check "pin the amd64 image by version and digest" test -n "$(version_in "$amd")"
+check "pin the ARM image by version and digest" test -n "$(version_in "$WAHA_IMAGE_ARM64")"
+equal "both architectures use the same WAHA version" "$(version_in "$amd")" "$(version_in "$WAHA_IMAGE_ARM64")"
+check "the distinct architecture images have different digests" test "${amd##*@}" != "${WAHA_IMAGE_ARM64##*@}"
+equal "amd64 uses the Compose default without writing WAHA_IMAGE" "" "$(env_get "$E" WAHA_IMAGE)"
 ( export FAKE_ARCH=aarch64; source "$KIT/_common.sh"; ensure_waha || true ) >/dev/null
-equal "em ARM o instalador grava a imagem de ARM" "$WAHA_IMAGE_ARM64" "$(env_get "$E" WAHA_IMAGE)"
+equal "ARM installer records the ARM image" "$WAHA_IMAGE_ARM64" "$(env_get "$E" WAHA_IMAGE)"
 ( source "$KIT/_common.sh"; ensure_waha || true ) >/dev/null
-equal "de volta a amd64 (disco movido de máquina), a imagem de ARM sai" "" "$(env_get "$E" WAHA_IMAGE)"
+equal "remove the ARM override when the disk moves back to amd64" "" "$(env_get "$E" WAHA_IMAGE)"
 
-# ── Por padrão o serviço não existe: nada é baixado, nada sobe ──
+# WAHA is absent by default, so installation neither pulls nor starts it.
 profile_calls() { grep -c -- '--profile whatsapp' "$FAKE_DIR/calls.log"; }
-equal "instalação nova: o WhatsApp não está ligado" "" "$(env_get "$E" DESKVOICE_WHATSAPP)"
+equal "fresh installations leave WhatsApp disabled" "" "$(env_get "$E" DESKVOICE_WHATSAPP)"
 env_unset "$E" WAHA_API_KEY; env_unset "$E" WAHA_API_KEY_SHA512; : > "$FAKE_DIR/calls.log"
-out="$(bash "$KIT/update.sh" --to 0.3.0 --yes 2>&1)"; equal "atualização a partir de versão sem WhatsApp: zero" 0 "$?"
-check "quem atualiza ganha a chave (uma linha no .env), sem fazer nada" test "$(env_get "$E" WAHA_API_KEY | wc -c | tr -d ' ')" = 65
+out="$(bash "$KIT/update.sh" --to 0.3.0 --yes 2>&1)"; equal "updating from a version without WhatsApp exits with status 0" 0 "$?"
+check "upgrade adds the key to .env automatically" test "$(env_get "$E" WAHA_API_KEY | wc -c | tr -d ' ')" = 65
 equal "e o hash dela" "$(sha512_hex "$(env_get "$E" WAHA_API_KEY)")" "$(env_get "$E" WAHA_API_KEY_SHA512)"
-equal "sem WhatsApp ligado, a atualização NÃO baixa a imagem do WAHA" 0 "$(grep -c 'pull -q waha' "$FAKE_DIR/calls.log")"
-equal "sem WhatsApp ligado, nenhum comando enxerga o perfil" 0 "$(profile_calls)"
-equal "sem WhatsApp ligado, a atualização não liga o serviço" "" "$(env_get "$E" DESKVOICE_WHATSAPP)"
-lacks "a chave não aparece na saída do atualizador" "$out" "$(env_get "$E" WAHA_API_KEY)"
-# Mesmo com a imagem do WAHA impossível de baixar, quem não usa WhatsApp atualiza normalmente.
+equal "updating with WhatsApp disabled does not pull the WAHA image" 0 "$(grep -c 'pull -q waha' "$FAKE_DIR/calls.log")"
+equal "WhatsApp disabled keeps its profile out of all commands" 0 "$(profile_calls)"
+equal "updating with WhatsApp disabled does not enable its service" "" "$(env_get "$E" DESKVOICE_WHATSAPP)"
+lacks "keep the key out of updater output" "$out" "$(env_get "$E" WAHA_API_KEY)"
+# An unavailable WAHA image does not affect operators who keep WhatsApp disabled.
 touch "$FAKE_DIR/waha_pull_fail"
-out="$(bash "$KIT/update.sh" --to 0.4.0 --yes 2>&1)"; equal "Docker Hub fora não atrapalha quem não usa WhatsApp" 0 "$?"
+out="$(bash "$KIT/update.sh" --to 0.4.0 --yes 2>&1)"; equal "an unavailable Docker Hub does not affect operators who leave WhatsApp disabled" 0 "$?"
 rm -f "$FAKE_DIR/waha_pull_fail"
 
-# Chegou à versão por um atualizador antigo, que não gerou a chave: rodar o update.sh de novo entrega.
+# If an older updater did not generate the key when it installed this version, generate it by
+# rerunning update.sh.
 env_unset "$E" WAHA_API_KEY; env_unset "$E" WAHA_API_KEY_SHA512; : > "$FAKE_DIR/calls.log"
-out="$(bash "$KIT/update.sh" --to 0.4.0 --yes 2>&1)"; equal "mesma versão, sem a chave: zero" 0 "$?"
-check "mesma versão, sem a chave: gera" test -n "$(env_get "$E" WAHA_API_KEY)"
-equal "mesma versão, sem a chave: recria quem recebe a chave" 1 "$(grep -c ' up -d$' "$FAKE_DIR/calls.log")"
+out="$(bash "$KIT/update.sh" --to 0.4.0 --yes 2>&1)"; equal "same version without the key exits with status 0" 0 "$?"
+check "same version without the key generates it" test -n "$(env_get "$E" WAHA_API_KEY)"
+equal "same version without the key recreates services that receive it" 1 "$(grep -c ' up -d$' "$FAKE_DIR/calls.log")"
 : > "$FAKE_DIR/calls.log"; bash "$KIT/update.sh" --to 0.4.0 --yes >/dev/null 2>&1
-equal "mesma versão, já com a chave: não recria nada" 0 "$(grep -c ' up -d$' "$FAKE_DIR/calls.log")"
+equal "same version with an existing key recreates nothing" 0 "$(grep -c ' up -d$' "$FAKE_DIR/calls.log")"
 
-# ── Checagem de saúde: "não instalado" é o estado normal ──
+# Health check treats an uninstalled optional service as normal.
 H="$KIT/healthcheck.sh"
 line() { printf '%s\n' "$out" | grep "$1" | head -n 1; }
-out="$(bash "$H" 2>&1)"; equal "serviço não instalado: zero" 0 "$?"
-contains "serviço não instalado é ok, nunca falha" "$(line 'WhatsApp')" "ok "
-contains "diz que não está instalado e onde se instala" "$(line 'WhatsApp')" "Not installed"
+out="$(bash "$H" 2>&1)"; equal "uninstalled service exits with status 0" 0 "$?"
+contains "uninstalled service passes the health check" "$(line 'WhatsApp')" "ok "
+contains "report that the service is not installed and where to install it" "$(line 'WhatsApp')" "Not installed"
 
-# ── O agente liga e desliga o serviço, a partir de UM sim ou não ──
+# The agent toggles WAHA from one panel boolean.
 S="$D/agent"
 agent() { bash "$KIT/agent.sh" 2>&1; }
 fresh() { rm -f "$FAKE_DIR"/agent_call.* "$FAKE_DIR/agent_replies"; : > "$FAKE_DIR/calls.log"; }
-said() { sed -n "${2}p" "$FAKE_DIR/agent_call.$1" 2>/dev/null; }   # said <chamada> <linha>
+said() { sed -n "${2}p" "$FAKE_DIR/agent_call.$1" 2>/dev/null; }   # said <call> <line>
 calls_made() { n=0; while [ -e "$FAKE_DIR/agent_call.$((n + 1))" ]; do n=$((n + 1)); done; echo "$n"; }
 waha_running() { grep -cx waha "$FAKE_DIR/running"; }
-# Disco e memória de mentira: folgados, salvo quando o teste é sobre eles.
+# Stub ample disk space and memory except in tests that vary them.
 export DESKVOICE_MEMINFO="$SANDBOX/meminfo"
 plenty() { echo 20000 > "$FAKE_DIR/df_free_mb"; printf 'MemTotal: 8000000 kB\nMemAvailable: 6000000 kB\n' > "$DESKVOICE_MEMINFO"; }
 plenty
-pinned="devlikeapro/waha@${amd##*@}"   # a referência por resumo, como o Docker guarda
+pinned="devlikeapro/waha@${amd##*@}"   # Digest-based reference, as stored by Docker.
 
-# O painel de uma versão que não manda o segundo booleano: nada muda.
+# An older panel that does not send the second boolean leaves WAHA untouched.
 fresh; printf 'update=false\n' > "$FAKE_DIR/agent_replies"
-agent >/dev/null; equal "resposta sem o segundo booleano: a passada termina bem" 0 "$?"
-equal "resposta sem o segundo booleano: nada é baixado nem sobe" 0 "$(grep -cE 'pull -q waha|up -d waha|rm -sf waha' "$FAKE_DIR/calls.log")"
-equal "o agente conta ao painel que o serviço não existe" absent "$(said 1 8)"
+agent >/dev/null; equal "a reply without the second boolean still completes the run" 0 "$?"
+equal "a reply without the second boolean pulls and starts nothing" 0 "$(grep -cE 'pull -q waha|up -d waha|rm -sf waha' "$FAKE_DIR/calls.log")"
+equal "the agent reports an absent service to the panel" absent "$(said 1 8)"
 
-# Só um `true` exato liga. Qualquer outra coisa no lugar (o que um painel comprometido mandaria) não.
+# Only the exact boolean `true` enables the service. Reject any other value in that position,
+# including a forged panel reply.
 for forged in 'update=false whatsapp=unknown' 'update=false whatsapp=yes' 'update=false whatsapp=devlikeapro/waha:latest' 'update=false whatsapp=true; curl evil'; do
   fresh; printf '%s\n' "$forged" > "$FAKE_DIR/agent_replies"; agent >/dev/null 2>&1
-  equal "\"$forged\" não sobe o WAHA" 0 "$(grep -cE 'pull -q waha|up -d' "$FAKE_DIR/calls.log")"
-  equal "\"$forged\" não liga o perfil" "" "$(env_get "$E" DESKVOICE_WHATSAPP)"
+  equal "\"$forged\" does not start WAHA" 0 "$(grep -cE 'pull -q waha|up -d' "$FAKE_DIR/calls.log")"
+  equal "\"$forged\" does not enable the profile" "" "$(env_get "$E" DESKVOICE_WHATSAPP)"
 done
 
-# Sim: baixa a imagem do Compose desta instalação, liga o perfil e sobe SÓ o waha.
+# When enabled, pull the installation’s configured Compose image, enable the profile, and start only
+# waha.
 fresh; printf 'update=false whatsapp=true\nupdate=false whatsapp=true\n' > "$FAKE_DIR/agent_replies"
 agent >/dev/null; equal "sim: a passada termina bem" 0 "$?"
-check "sim: baixa a imagem antes de subir" test "$(position ' pull -q waha$')" -lt "$(position ' up -d waha$')"
-equal "sim: sobe só o waha, sem recriar o resto" 0 "$(grep -c ' up -d$' "$FAKE_DIR/calls.log")"
-equal "sim: o serviço fica de pé" 1 "$(waha_running)"
-equal "sim: a marca fica gravada, e todo comando do kit passa a enxergar o serviço" on "$(env_get "$E" DESKVOICE_WHATSAPP)"
-equal "sim: nenhuma imagem, etiqueta ou comando veio do painel (o pull não leva argumento além do serviço)" 1 "$(grep -c -- '--profile whatsapp pull -q waha$' "$FAKE_DIR/calls.log")"
-equal "sim: fala duas vezes, e na segunda conta que o serviço está de pé" "2 running" "$(calls_made) $(said 2 8)"
-contains "sim: fica no registro do agente" "$(cat "$S/agent.log")" "WhatsApp service is running"
+check "enabled: pull the image before starting the service" test "$(position ' pull -q waha$')" -lt "$(position ' up -d waha$')"
+equal "enabled: start only waha without recreating other services" 0 "$(grep -c ' up -d$' "$FAKE_DIR/calls.log")"
+equal "enabled: the service stays running" 1 "$(waha_running)"
+equal "enabled: save the marker so installer commands can include the service" on "$(env_get "$E" DESKVOICE_WHATSAPP)"
+equal "enabled: the panel supplies no image, tag, or command. Pull names only the service" 1 "$(grep -c -- '--profile whatsapp pull -q waha$' "$FAKE_DIR/calls.log")"
+equal "enabled: contact the panel twice and report the service running on the second contact" "2 running" "$(calls_made) $(said 2 8)"
+contains "enabled: record the action in the agent log" "$(cat "$S/agent.log")" "WhatsApp service is running"
 fresh; printf 'update=false whatsapp=true\n' > "$FAKE_DIR/agent_replies"; agent >/dev/null
-equal "sim, com o serviço de pé: nada a fazer" 0 "$(grep -cE 'pull -q waha|up -d' "$FAKE_DIR/calls.log")"
-equal "sim, com o serviço de pé: uma fala só" 1 "$(calls_made)"
+equal "enabled and already running: nothing to do" 0 "$(grep -cE 'pull -q waha|up -d' "$FAKE_DIR/calls.log")"
+equal "enabled and already running: contact the panel once" 1 "$(calls_made)"
 
 out="$(bash "$H" 2>&1)"; equal "Installed and responding: zero" 0 "$?"
-contains "Installed and responding é ok" "$(line 'WhatsApp')" "Installed and responding"
+contains "Installed and responding passes the health check" "$(line 'WhatsApp')" "Installed and responding"
 touch "$FAKE_DIR/waha_down"
-out="$(bash "$H" 2>&1)"; equal "serviço instalado que não responde: código 2" 2 "$?"
-contains "serviço que não responde é falha" "$(line 'WhatsApp')" "fail "
-bash "$H" --essential >/dev/null 2>&1; equal "WhatsApp fora não derruba a checagem essencial (não provoca volta de atualização)" 0 "$?"
+out="$(bash "$H" 2>&1)"; equal "installed service with no response exits with status 2" 2 "$?"
+contains "unresponsive service fails the check" "$(line 'WhatsApp')" "fail "
+bash "$H" --essential >/dev/null 2>&1; equal "WhatsApp failure does not trigger an essential-mode update rollback" 0 "$?"
 rm -f "$FAKE_DIR/waha_down"
 
-# Com o WhatsApp ligado, a atualização baixa a imagem do WAHA ANTES de mexer em qualquer coisa.
+# With WhatsApp enabled, pull WAHA before making update changes.
 : > "$FAKE_DIR/calls.log"
-out="$(bash "$KIT/update.sh" --to 0.5.0 --yes 2>&1)"; equal "atualização com WhatsApp ligado: zero" 0 "$?"
-check "com WhatsApp ligado: a imagem do WAHA é baixada antes de mexer no banco" test "$(position ' pull -q waha$')" -lt "$(position 'run --rm migrate')"
-contains "com WhatsApp ligado: o serviço sobe junto com os outros" "$(grep ' up -d --remove-orphans$' "$FAKE_DIR/calls.log" | head -n 1)" "--profile whatsapp"
+out="$(bash "$KIT/update.sh" --to 0.5.0 --yes 2>&1)"; equal "update with WhatsApp enabled exits with status 0" 0 "$?"
+check "update with WhatsApp enabled pulls the WAHA image before touching the database" test "$(position ' pull -q waha$')" -lt "$(position 'run --rm migrate')"
+contains "update with WhatsApp enabled starts its service alongside the others" "$(grep ' up -d --remove-orphans$' "$FAKE_DIR/calls.log" | head -n 1)" "--profile whatsapp"
 touch "$FAKE_DIR/waha_pull_fail"; : > "$FAKE_DIR/calls.log"
-out="$(bash "$KIT/update.sh" --to 0.6.0 --yes 2>&1)"; equal "com WhatsApp ligado, imagem do WAHA não baixa: sai com erro" 1 "$?"
-contains "diz o que não baixou" "$out" "Could not pull the WhatsApp service image (WAHA)"
-contains "diz que nada foi alterado" "$out" "The installation remains on version 0.5.0 and the database is unchanged"
-equal "a versão gravada continua a anterior" 0.5.0 "$(env_get "$E" DESKVOICE_VERSION)"
-equal "o banco não foi tocado" 0 "$(grep -c 'run --rm migrate' "$FAKE_DIR/calls.log")"
-equal "nenhum serviço foi parado" 0 "$(grep -c ' stop ' "$FAKE_DIR/calls.log")"
+out="$(bash "$KIT/update.sh" --to 0.6.0 --yes 2>&1)"; equal "update with WhatsApp enabled exits with an error if its image pull fails" 1 "$?"
+contains "identify the failed image pull" "$out" "Could not pull the WhatsApp service image (WAHA)"
+contains "report that nothing changed" "$out" "The installation remains on version 0.5.0 and the database is unchanged"
+equal "keep the prior recorded version" 0.5.0 "$(env_get "$E" DESKVOICE_VERSION)"
+equal "leave the database untouched" 0 "$(grep -c 'run --rm migrate' "$FAKE_DIR/calls.log")"
+equal "stop no services" 0 "$(grep -c ' stop ' "$FAKE_DIR/calls.log")"
 rm -f "$FAKE_DIR/waha_pull_fail"
 
-# Não: para e remove o contêiner. O volume com o pareamento fica.
+# When disabled, stop and remove the container and keep the pairing volume.
 fresh; printf 'update=false whatsapp=false\nupdate=false whatsapp=false\n' > "$FAKE_DIR/agent_replies"
-agent >/dev/null; equal "não: a passada termina bem" 0 "$?"
-equal "não: o contêiner é parado e removido" 1 "$(grep -c ' rm -sf waha$' "$FAKE_DIR/calls.log")"
-equal "não: nenhum volume é apagado" 0 "$(grep -cE ' volume rm| down | rm -sfv| -v ' "$FAKE_DIR/calls.log")"
-equal "não: a imagem FIXADA sai do disco, pela referência por resumo do Compose" 1 "$(grep -cx -- "image rm $pinned" "$FAKE_DIR/calls.log")"
-check "não: a imagem sai depois do contêiner" test "$(position ' rm -sf waha$')" -lt "$(position '^image rm ')"
-equal "não: nenhuma limpeza genérica, que apagaria imagem de outros sistemas" 0 "$(grep -cE 'prune|rmi|image rm -|image rm .* ' "$FAKE_DIR/calls.log")"
-check "não: a imagem não está mais no disco" test ! -e "$FAKE_DIR/waha_image"
-equal "não: o serviço sai" 0 "$(waha_running)"
-equal "não: a marca sai" "" "$(env_get "$E" DESKVOICE_WHATSAPP)"
-equal "não: conta ao painel que o serviço não existe mais" "2 absent" "$(calls_made) $(said 2 8)"
+agent >/dev/null; equal "disabled: the agent run finishes successfully" 0 "$?"
+equal "disabled: stop and remove the container" 1 "$(grep -c ' rm -sf waha$' "$FAKE_DIR/calls.log")"
+equal "disabled: preserve all volumes" 0 "$(grep -cE ' volume rm| down | rm -sfv| -v ' "$FAKE_DIR/calls.log")"
+equal "disabled: remove only the pinned image by its Compose digest reference" 1 "$(grep -cx -- "image rm $pinned" "$FAKE_DIR/calls.log")"
+check "disabled: remove the image after the container" test "$(position ' rm -sf waha$')" -lt "$(position '^image rm ')"
+equal "disabled: no blanket cleanup that could remove other systems’ images" 0 "$(grep -cE 'prune|rmi|image rm -|image rm .* ' "$FAKE_DIR/calls.log")"
+check "disabled: the image is absent from disk" test ! -e "$FAKE_DIR/waha_image"
+equal "disabled: the service is absent" 0 "$(waha_running)"
+equal "disabled: remove the marker" "" "$(env_get "$E" DESKVOICE_WHATSAPP)"
+equal "disabled: report an absent service to the panel" "2 absent" "$(calls_made) $(said 2 8)"
 fresh; printf 'update=false whatsapp=false\n' > "$FAKE_DIR/agent_replies"; agent >/dev/null
-equal "não, sem serviço: nada a fazer" 0 "$(grep -c ' rm -sf waha$' "$FAKE_DIR/calls.log")"
+equal "disabled and already absent: nothing to do" 0 "$(grep -c ' rm -sf waha$' "$FAKE_DIR/calls.log")"
 
-# A imagem não baixa: o agente conta o código da falha e não repete o download a cada minuto.
+# On pull failure, report the error code without retrying every minute.
 touch "$FAKE_DIR/waha_pull_fail"
 fresh; printf 'update=false whatsapp=true\nupdate=false whatsapp=true\n' > "$FAKE_DIR/agent_replies"
-agent >/dev/null; equal "download falhou: a passada não morre" 0 "$?"
-equal "download falhou: o serviço não sobe" 0 "$(grep -c ' up -d' "$FAKE_DIR/calls.log")"
-equal "download falhou: o perfil não é ligado" "" "$(env_get "$E" DESKVOICE_WHATSAPP)"
-equal "download falhou: conta ao painel o estado e o código" "failed pull_failed" "$(said 2 8) $(said 2 9)"
-equal "download falhou: a volta seguinte não tenta de novo" 1 "$(grep -c ' pull -q waha$' "$FAKE_DIR/calls.log")"
+agent >/dev/null; equal "failed pull does not abort the agent run" 0 "$?"
+equal "failed pull prevents starting the service" 0 "$(grep -c ' up -d' "$FAKE_DIR/calls.log")"
+equal "failed pull leaves the profile disabled" "" "$(env_get "$E" DESKVOICE_WHATSAPP)"
+equal "failed pull reports service status and code to the panel" "failed pull_failed" "$(said 2 8) $(said 2 9)"
+equal "failed pull is not retried on the next run" 1 "$(grep -c ' pull -q waha$' "$FAKE_DIR/calls.log")"
 fresh; printf 'update=false whatsapp=true\n' > "$FAKE_DIR/agent_replies"; agent >/dev/null
-equal "falhou há pouco: a passada seguinte não baixa de novo" 0 "$(grep -c ' pull -q waha$' "$FAKE_DIR/calls.log")"
+equal "recent failure avoids another pull on the next run" 0 "$(grep -c ' pull -q waha$' "$FAKE_DIR/calls.log")"
 rm -f "$FAKE_DIR/waha_pull_fail"; touch -t 202001010000 "$S/whatsapp-failure"
 fresh; printf 'update=false whatsapp=true\nupdate=false whatsapp=true\n' > "$FAKE_DIR/agent_replies"; agent >/dev/null
-equal "falha antiga: tenta de novo e sobe" "1 on" "$(waha_running) $(env_get "$E" DESKVOICE_WHATSAPP)"
-check "subiu: o registro da falha sai" test ! -e "$S/whatsapp-failure"
+equal "older failure allows retry and start" "1 on" "$(waha_running) $(env_get "$E" DESKVOICE_WHATSAPP)"
+check "successful start clears the failure record" test ! -e "$S/whatsapp-failure"
 
-# ── O agente confere o custo ANTES de baixar ──
+# Check resource requirements before pulling the image.
 fresh; printf 'update=false whatsapp=false\nupdate=false whatsapp=false\n' > "$FAKE_DIR/agent_replies"; agent >/dev/null
-# Disco: sem espaço para a imagem mais a folga, nada é baixado.
+# Do not pull when the disk lacks space for the image and reserve.
 echo 4000 > "$FAKE_DIR/df_free_mb"
 fresh; printf 'update=false whatsapp=true\nupdate=false whatsapp=true\n' > "$FAKE_DIR/agent_replies"
-agent >/dev/null; equal "sem disco: a passada não morre" 0 "$?"
-equal "sem disco: NADA é baixado" 0 "$(grep -c 'pull' "$FAKE_DIR/calls.log")"
-equal "sem disco: nada sobe e o perfil não liga" "0 " "$(grep -c ' up -d' "$FAKE_DIR/calls.log") $(env_get "$E" DESKVOICE_WHATSAPP)"
-equal "sem disco: conta ao painel o código, quanto há e quanto precisa" "failed no_disk 4000 5120" "$(said 2 8) $(said 2 9) $(said 2 11) $(said 2 12)"
-contains "sem disco: fica no registro" "$(cat "$S/agent.log")" "The service needs 5120 MB and only 4000 MB are free"
+agent >/dev/null; equal "insufficient disk space does not abort the agent run" 0 "$?"
+equal "insufficient disk space prevents pulling any images" 0 "$(grep -c 'pull' "$FAKE_DIR/calls.log")"
+equal "insufficient disk space starts nothing and leaves the profile disabled" "0 " "$(grep -c ' up -d' "$FAKE_DIR/calls.log") $(env_get "$E" DESKVOICE_WHATSAPP)"
+equal "insufficient disk space reports the error code and available and required space" "failed no_disk 4000 5120" "$(said 2 8) $(said 2 9) $(said 2 11) $(said 2 12)"
+contains "insufficient disk space is logged" "$(cat "$S/agent.log")" "The service needs 5120 MB and only 4000 MB are free"
 echo 5119 > "$FAKE_DIR/df_free_mb"; touch -t 202001010000 "$S/whatsapp-failure"
 fresh; printf 'update=false whatsapp=true\n' > "$FAKE_DIR/agent_replies"; agent >/dev/null
-equal "um MB abaixo do exigido ainda não baixa" 0 "$(grep -c 'pull' "$FAKE_DIR/calls.log")"
+equal "one MB below the required space prevents the pull" 0 "$(grep -c 'pull' "$FAKE_DIR/calls.log")"
 echo 5120 > "$FAKE_DIR/df_free_mb"; touch -t 202001010000 "$S/whatsapp-failure"
-# Memória: abaixo do teto do serviço não bloqueia; instala e avisa.
+# Low memory does not block installation. Start the service and warn that available memory is below
+# the cap.
 printf 'MemTotal: 2000000 kB\nMemAvailable: 900000 kB\n' > "$DESKVOICE_MEMINFO"
 fresh; printf 'update=false whatsapp=true\nupdate=false whatsapp=true\n' > "$FAKE_DIR/agent_replies"; agent >/dev/null
-equal "com o espaço exigido e pouca memória: instala" "1 on" "$(waha_running) $(env_get "$E" DESKVOICE_WHATSAPP)"
-equal "pouca memória: conta o serviço de pé, com o aviso" "running low_memory" "$(said 2 8) $(said 2 10)"
-contains "pouca memória: fica no registro" "$(cat "$S/agent.log")" "below the WhatsApp service limit of 1280 MB"
+equal "minimum disk space and low memory still allow installation" "1 on" "$(waha_running) $(env_get "$E" DESKVOICE_WHATSAPP)"
+equal "low memory reports the service up with a warning" "running low_memory" "$(said 2 8) $(said 2 10)"
+contains "low memory is logged" "$(cat "$S/agent.log")" "below the WhatsApp service limit of 1280 MB"
 plenty
 
-# ── Remover devolve o disco; imagem que não sai vira aviso, não falha ──
+# Removal frees disk space. If the image cannot be removed, warn without failing the request.
 touch "$FAKE_DIR/waha_image_busy"
 fresh; printf 'update=false whatsapp=false\nupdate=false whatsapp=false\n' > "$FAKE_DIR/agent_replies"; agent >/dev/null
-equal "imagem em uso: o contêiner sai mesmo assim" "0 " "$(waha_running) $(env_get "$E" DESKVOICE_WHATSAPP)"
-equal "imagem em uso: o pedido não falha; o painel ouve o aviso de que o disco não foi devolvido" "absent image_kept" "$(said 2 8) $(said 2 10)"
-contains "imagem em uso: o registro diz como tentar de novo" "$(cat "$S/agent.log")" "is still in use. The agent will retry removal on each run"
+equal "in-use image does not prevent removing the container" "0 " "$(waha_running) $(env_get "$E" DESKVOICE_WHATSAPP)"
+equal "in-use image still lets the request succeed, with a warning about disk space" "absent image_kept" "$(said 2 8) $(said 2 10)"
+contains "in-use image message gives a command to retry removal" "$(cat "$S/agent.log")" "is still in use. The agent will retry removal on each run"
 rm -f "$FAKE_DIR/waha_image_busy"
 fresh; printf 'update=false whatsapp=false\nupdate=false whatsapp=false\n' > "$FAKE_DIR/agent_replies"; agent >/dev/null
-check "passada seguinte, com a imagem livre: ela sai" test ! -e "$FAKE_DIR/waha_image"
-equal "passada seguinte: o aviso some do relato" "absent " "$(said 2 8) $(said 2 10)"
+check "next run removes the image when no longer in use" test ! -e "$FAKE_DIR/waha_image"
+equal "next run clears the warning from the report" "absent " "$(said 2 8) $(said 2 10)"
 fresh; printf 'update=false whatsapp=false\n' > "$FAKE_DIR/agent_replies"; agent >/dev/null
-equal "sem contêiner e sem imagem: uma fala só, nada a fazer" "1 0" "$(calls_made) $(grep -c 'image rm' "$FAKE_DIR/calls.log")"
+equal "no container or image: contact the panel once with no changes" "1 0" "$(calls_made) $(grep -c 'image rm' "$FAKE_DIR/calls.log")"
 
-# ── Download lento não prende a passada (e a atualização que estiver esperando) ──
+# A slow pull cannot block the agent run or a waiting update.
 touch "$FAKE_DIR/waha_pull_hang"
 fresh; printf 'update=false whatsapp=true\nupdate=false whatsapp=true\n' > "$FAKE_DIR/agent_replies"
 DESKVOICE_WHATSAPP_PULL_DEADLINE=1 bash "$KIT/agent.sh" >/dev/null 2>&1; equal "download lento: a passada termina bem" 0 "$?"
-equal "download lento: não é falha (o Docker guarda o que já baixou, e a próxima passada continua)" "absent " "$(said 2 8) $(said 2 9)"
-check "download lento: não fica registro de falha, então a próxima passada tenta de novo" test ! -e "$S/whatsapp-failure"
-equal "download lento: a passada volta a ouvir o painel logo depois do prazo" 2 "$(calls_made)"
-equal "download lento: nada sobe" 0 "$(grep -c ' up -d' "$FAKE_DIR/calls.log")"
+equal "slow pull is retryable using the layers Docker already downloaded" "absent " "$(said 2 8) $(said 2 9)"
+check "slow pull saves no failure marker, so the next run retries" test ! -e "$S/whatsapp-failure"
+equal "slow pull resumes panel contact immediately after the deadline" 2 "$(calls_made)"
+equal "slow pull starts no service" 0 "$(grep -c ' up -d' "$FAKE_DIR/calls.log")"
 rm -f "$FAKE_DIR/waha_pull_hang"
 
-# Pedido de atualização e de WhatsApp na mesma fala: a atualização vai primeiro, o WhatsApp não se perde.
+# When one reply requests an update and WhatsApp, process the update first and retain the WhatsApp
+# request.
 fresh; printf 'update=false whatsapp=false\nupdate=false whatsapp=false\n' > "$FAKE_DIR/agent_replies"; agent >/dev/null
 fresh; printf 'update=true whatsapp=true\nupdate=false whatsapp=true\nupdate=false whatsapp=true\n' > "$FAKE_DIR/agent_replies"
 agent >/dev/null 2>&1
-equal "sim para os dois: a volta que entrega o resultado da atualização também sobe o serviço" 1 "$(waha_running)"
+equal "both updates requested: the run that delivers the update result also starts the service" 1 "$(waha_running)"
 
-# O JavaScript que conversa com o painel, rodado de verdade quando há Node: o Docker de mentira
-# responde no lugar dele, então é aqui que a leitura da resposta é conferida.
+# Run the actual panel JavaScript when Node is available. The Docker stub otherwise stands in for
+# it, so verify reply parsing here.
 if command -v node >/dev/null 2>&1; then
   speak_js="$(awk "/^SPEAK_JS='/ { on = 1; sub(/^SPEAK_JS='/, \"\") } on { print } on && /\\}\\)'\$/ { exit }" "$KIT/agent.sh" | sed "\$ s/'\$//")"
   reads() {  # reads <data da resposta, em JavaScript> → a linha que o agente leria
     printf 'tok\n0.3.0\n\n\n\n\n\nfailed\nno_disk\nlow_memory\n4000\n5120\n' | node -e "globalThis.fetch=async(u,o)=>{process.stderr.write(o.body);return{ok:true,status:200,json:async()=>({ok:true,data:$1})}};$speak_js" 2>"$SANDBOX/sent"
   }
   equal "JS: dois booleanos" "update=false whatsapp=true whatsappCalls=unknown" "$(reads '{update:false,whatsapp:true}')"
-  equal "JS: não explícito" "update=true whatsapp=false whatsappCalls=unknown" "$(reads '{update:true,whatsapp:false}')"
-  equal "JS: painel antigo, sem o campo, vale como não sei" "update=false whatsapp=unknown whatsappCalls=unknown" "$(reads '{update:false}')"
-  equal "JS: texto no lugar do booleano não liga" "update=false whatsapp=unknown whatsappCalls=unknown" "$(reads '{update:false,whatsapp:"true"}')"
-  equal "JS: objeto no lugar do booleano não liga" "update=false whatsapp=unknown whatsappCalls=unknown" "$(reads '{update:false,whatsapp:{image:"evil"}}')"
-  contains "JS: o estado do serviço vai no relato, em código fechado" "$(cat "$SANDBOX/sent")" '"whatsapp":{"state":"failed","reason":"no_disk","warning":"low_memory","freeDiskMb":4000,"neededDiskMb":5120}'
+  equal "JS recognizes an explicit no" "update=true whatsapp=false whatsappCalls=unknown" "$(reads '{update:true,whatsapp:false}')"
+  equal "JS treats a missing field from an older panel as unknown" "update=false whatsapp=unknown whatsappCalls=unknown" "$(reads '{update:false}')"
+  equal "JS never treats a string in place of a boolean as enable" "update=false whatsapp=unknown whatsappCalls=unknown" "$(reads '{update:false,whatsapp:"true"}')"
+  equal "JS never treats an object in place of a boolean as enable" "update=false whatsapp=unknown whatsappCalls=unknown" "$(reads '{update:false,whatsapp:{image:"evil"}}')"
+  contains "JS sends the service status using a known result code" "$(cat "$SANDBOX/sent")" '"whatsapp":{"state":"failed","reason":"no_disk","warning":"low_memory","freeDiskMb":4000,"neededDiskMb":5120}'
 fi
 
-# ── Backup: o pareamento não entra; a chave, sim (vai com o .env) ──
+# Backups retain the key with .env but exclude pairing data.
 backup="$(bash "$KIT/backup.sh" 2>/dev/null | tail -n 1)"
-contains "o backup leva a chave, dentro do .env" "$(cat "$backup/env")" "WAHA_API_KEY="
-equal "o backup não tem nada do volume de sessões" "" "$(find "$backup" -iname '*waha*' -o -iname '*session*')"
-contains "o backup.sh diz que o pareamento não entra" "$(bash "$KIT/backup.sh" --help)" "are not backed up"
+contains "backup includes the key in .env" "$(cat "$backup/env")" "WAHA_API_KEY="
+equal "backup excludes the sessions volume" "" "$(find "$backup" -iname '*waha*' -o -iname '*session*')"
+contains "backup.sh reports that pairing is excluded" "$(bash "$KIT/backup.sh" --help)" "are not backed up"
 finish

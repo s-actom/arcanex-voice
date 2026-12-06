@@ -3,8 +3,8 @@ import agents from "../../src/i18n/en/agents";
 import common from "../../src/i18n/en/common";
 import { signIn, unique } from "./session";
 
-// Teto de custo zero é "sem teto" (#610, 3.5): a tela do agente diz isso embaixo do campo, avisa em
-// destaque quando o valor digitado vai sem teto, e o salvar continua mandando zero, como antes.
+// A zero cost cap means "sem teto" (#610, 3.5). The agent page explains this under the field, highlights
+// values that will save without a cap, and still sends zero when saved.
 
 test("shows that a zero cost ceiling is unlimited and preserves it when saved", async ({ page }) => {
   await signIn(page);

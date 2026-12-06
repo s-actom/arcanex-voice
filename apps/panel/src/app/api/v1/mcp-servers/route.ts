@@ -1,5 +1,5 @@
 import { handle } from "../../../../server/context";
 import { listServers } from "../../../../server/mcp-servers";
 
-/** Os servidores MCP da organização. Do segredo, só `{ configured }`. Só para quem administra. */
+/** The organization's MCP servers. Return only `{ configured }` for the secret. Admin access only. */
 export const GET = handle({ configure: true }, ({ q, deps }) => listServers(q, deps));

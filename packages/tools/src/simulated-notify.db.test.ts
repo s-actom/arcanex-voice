@@ -12,7 +12,7 @@ afterAll(async () => {
   await owner.close();
 });
 
-/** Uma chamada simulada (o teste da equipe) numa central com WhatsApp e alguém da equipe com número. */
+/** A team simulation on an installation with WhatsApp and a member with a number. */
 async function simulated(label: string): Promise<FakeContext> {
   const ctx = await createFixture(app, label, { onWait: async () => "denied" });
   await withOrg(app, ctx.organizationId, (q) => q.exec("update calls set channel = 'simulated' where id = $1", [ctx.callId]));
@@ -23,8 +23,8 @@ async function simulated(label: string): Promise<FakeContext> {
 
 const outbound = async (ctx: FakeContext) => (await notificationsOf(app, ctx.organizationId)).filter((notification) => notification.channel !== "panel");
 
-describe("na chamada simulada, os avisos à equipe não saem pelo WhatsApp", () => {
-  it("notify_human avisa só o painel e a linha do tempo grava que o WhatsApp teria saído", async () => {
+describe("simulated calls keep team notifications off WhatsApp", () => {
+  it("notify_human notifies only the panel and records the suppressed WhatsApp delivery", async () => {
     const ctx = await simulated("simulada notify");
     const result = await runTool(notifyHuman, { message: "João pediu retorno." }, ctx);
 
@@ -36,7 +36,7 @@ describe("na chamada simulada, os avisos à equipe não saem pelo WhatsApp", () 
     expect(notified?.payload).toEqual({ message: "João pediu retorno.", urgency: "normal", channels: ["panel"], withheld: ["whatsapp"] });
   });
 
-  it("request_approval pede a aprovação no painel, sem WhatsApp, e o approval_requested grava o que teria saído", async () => {
+  it("request_approval asks in the panel and records the suppressed delivery in approval_requested", async () => {
     const ctx = await simulated("simulada approval");
     const result = await runTool(requestApproval, { question: "Posso dar desconto?", context: "Cliente antiga." }, ctx);
 
@@ -46,7 +46,7 @@ describe("na chamada simulada, os avisos à equipe não saem pelo WhatsApp", () 
     expect(requested?.payload.withheld).toEqual(["whatsapp"]);
   });
 
-  it("a ligação de verdade, na mesma configuração, sai pelo WhatsApp e não grava withheld", async () => {
+  it("a real call with the same settings sends WhatsApp and does not record withheld", async () => {
     const ctx = await createFixture(app, "real notify");
     await putWhatsAppConnector(app, ctx.organizationId);
     await createUser(app, ctx.organizationId, "+5531988887777");
@@ -56,7 +56,7 @@ describe("na chamada simulada, os avisos à equipe não saem pelo WhatsApp", () 
     expect((await eventsOf(app, ctx.callId)).find((event) => event.kind === "human_notified")?.payload).not.toHaveProperty("withheld");
   });
 
-  it("simulada sem ninguém com WhatsApp não grava withheld: nada teria saído", async () => {
+  it("a simulated call with no WhatsApp recipients does not record withheld because it had nothing to send", async () => {
     const ctx = await createFixture(app, "simulada sem numero");
     await withOrg(app, ctx.organizationId, (q) => q.exec("update calls set channel = 'simulated' where id = $1", [ctx.callId]));
     await putWhatsAppConnector(app, ctx.organizationId);

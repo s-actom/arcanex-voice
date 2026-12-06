@@ -6,28 +6,27 @@ import type { Me } from "./types";
 
 export const MeContext = createContext<Me | null>(null);
 
-/** Se quem está na tela pode alterar configuração. A API confere de novo; isto só evita o botão que falharia. */
+/** Whether the user can edit settings. API checks again. This only hides controls that would fail. */
 export const useCanConfigure = (): boolean => useContext(MeContext)?.role !== "operator";
 
-/** Quem está na tela, para as regras que dependem do papel (o que oferecer na tela de equipe). */
+/** Current user for role-based rules, such as which actions to show on the Team page. */
 export const useMe = (): Me | null => useContext(MeContext);
 
 /**
- * Se quem está na tela administra a instalação: é quem vê "Administrar a instalação" e o botão de
- * atualizar. A API confere de novo.
+ * Installation admins can see "Administrar a instalação" and the update button. API verifies access again.
  */
 export const useInstallationAdmin = (): boolean => useContext(MeContext)?.installationAdmin === true;
 
 /**
- * Onde mora a tela de atualizar: só na área da instalação, com a lista de quem a administra explícita
- * ou não (central de configuração, parte 8). `null`: esta pessoa não administra a instalação, e o
- * indicador mostra a versão sem link.
+ * The update page is only in the installation area, regardless of whether its admin list is explicit
+ * (settings hub, part 8). `null` means the person is not an installation admin, so show the version without
+ * a link.
  */
 export function updatePath(me: Me | null): string | null {
   return me?.installationAdmin ? "/installation/update" : null;
 }
 
-/** Uma organização em que a conta tem vínculo ativo (`GET /auth/organizations`). */
+/** An organization where the account has an active membership (`GET /auth/organizations`). */
 export interface Membership {
   organizationId: string;
   organizationName: string;
@@ -35,9 +34,8 @@ export interface Membership {
 }
 
 /**
- * As organizações para o seletor do topo, ou `null` quando ele não aparece: com um vínculo ativo só
- * (o caso de quase todo mundo), enquanto a lista carrega e se ela falhar. Quem tem um cliente só
- * não vê nada novo.
+ * Organizations for the header selector, or `null` when there is only one active membership or the list is
+ * loading or failed. A single-customer user sees no new control.
  */
 export function useOrganizationChoices(): Membership[] | null {
   const { data } = useApi<Membership[]>("/auth/organizations");

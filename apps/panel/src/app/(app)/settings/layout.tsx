@@ -27,9 +27,9 @@ import { ReadOnlyNotice } from "../../../ui/errors";
 import { PageHeader } from "../../../ui/kit";
 import { LimitsNotice } from "./limits-notice";
 
-// As subtelas de Configurações e o nome de cada uma, que vira o título da tela (central de
-// configuração, parte 4: a barra de abas saiu, e quem chega volta pela central). A central tem um
-// cartão para cada uma, salvo "Sua conta", que mora no bloco da conta do menu como "Minha conta".
+// Settings pages and their names, which become headings (settings hub, part 4). The hub replaces the tab bar
+// and provides a return path. It has a card for every page except "Sua conta", which lives in the account
+// menu as "Minha conta".
 const SECTIONS = [
   { href: "/settings/ai", key: "ai" },
   { href: "/settings/after-call", key: "afterCall" },
@@ -48,20 +48,19 @@ const ACCOUNT = "/settings/account";
 
 export default function SettingsLayout({ children }: { children: ReactNode }) {
   const t = useDict(ptBR, en, es);
-  // O nome da seção de cérebros mora no dicionário dela, junto com a tela.
+  // The Brains section name lives in its own dictionary with the page.
   const brains = useDict(brainsPtBR, brainsEn, brainsEs);
   const speechFilter = useDict(speechFilterPtBR, speechFilterEn, speechFilterEs);
   const analysts = useDict(analystsPtBR, analystsEn, analystsEs);
   const voice = useDict(voicePtBR, voiceEn, voiceEs);
-  // O nome de "Depois da ligação" é o do cartão que leva a ela, sem um segundo texto para o mesmo lugar.
+  // Use the linking card's name for "Depois da ligação" so both locations have the same wording.
   const sectionLabel = (key: (typeof SECTIONS)[number]["key"]): string => (key === "brains" ? brains.menu : key === "voice" ? voice.menu : key === "speechFilter" ? speechFilter.menu : key === "analysts" ? analysts.menu : key === "afterCall" ? t.hub.cards.outcome.title : t.sections[key]);
   const common = useDict(commonPtBR, commonEn, commonEs);
   const pathname = usePathname();
   const section = SECTIONS.find(({ href }) => pathname === href || pathname.startsWith(`${href}/`));
   return (
     <>
-      {/* Na central, o título e o resumo de Configurações. Numa subtela, o caminho de volta à central
-          em cima, e o nome da subtela como título: sem a barra de abas, é ele que diz onde se está. */}
+      {/* Show the Settings title and summary in the hub. On a child page, show a return link above its heading, which identifies the page now that the tab bar is gone. */}
       {section ? (
         <div className="grid gap-2">
           <Link href="/settings" className="inline-flex w-fit items-center gap-1.5 rounded-xs text-[0.93rem] text-muted underline-offset-4 hover:text-ink hover:underline">
@@ -73,9 +72,9 @@ export default function SettingsLayout({ children }: { children: ReactNode }) {
       ) : (
         <PageHeader title={t.title} lead={t.lead} />
       )}
-      {/* O próprio contato e a senha qualquer papel edita; nas outras seções, quem não configura só lê. */}
+      {/* Any role can change its own contact details and password. Users without configuration access can only read other sections. */}
       {pathname === ACCOUNT ? null : <ReadOnlyNotice />}
-      {/* Os limites da organização, definidos pela administração da instalação; sem nenhum, nada aparece. */}
+      {/* Show organization limits set by installation administrators when any exist. */}
       {pathname === ACCOUNT ? null : <LimitsNotice />}
       {children}
     </>

@@ -5,7 +5,7 @@ import { defineTool } from "../define-tool";
 import { configSecretKey, type ToolDeps } from "../deps";
 import { SafeFetchTimeoutError } from "../net/safe-fetch";
 
-/** JSON com as chaves dos objetos em ordem, em todo nível: a mesma entrada dá o mesmo texto. */
+/** JSON with object keys sorted at every level so the same input produces the same text. */
 export function canonicalJson(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map((item) => canonicalJson(item === undefined ? null : item)).join(",")}]`;
   if (value !== null && typeof value === "object") {
@@ -17,17 +17,17 @@ export function canonicalJson(value: unknown): string {
 }
 
 /**
- * A chave de idempotência: a mesma ligação, a mesma integração e os mesmos dados dão a mesma chave.
- * Quem repete o pedido depois de um "não sei" manda a mesma chave, e o sistema que a respeita não duplica.
+ * Idempotency key derived from the call, integration, and data. A retry after an unknown result
+ * sends the same key, so receivers that honor it avoid duplicates.
  */
 export function webhookIdempotencyKey(callId: string, name: string, payload: Record<string, unknown>): string {
   return createHash("sha256").update(`${callId}\n${name}\n${canonicalJson(payload)}`).digest("hex");
 }
 
 /**
- * O que o modelo ouve quando a integração não responde a tempo. Só manda prometer que alguém vai
- * conferir quando há quem confira: a pendência (`create_task`) ou o aviso à equipe (`notify_human`),
- * e só se o motor recebeu a ferramenta neste trecho. Sem nenhuma das duas, não promete retorno.
+ * What the model hears when the integration times out. Promise that someone will check only if that
+ * can be arranged through a follow-up (`create_task`) or a team notification (`notify_human`) and
+ * the engine has that tool in the current segment. Without either tool, do not promise a response.
  */
 export function unknownMessage(name: string, offeredTools: ReadonlySet<string> = new Set()): string {
   const head = `Integration "${name}" timed out. The request may have been recorded. Do not retry without confirming with the caller.`;
@@ -53,8 +53,8 @@ export function createCallWebhook(deps: ToolDeps = {}) {
       const hooks = await loadAllowedWebhooks(ctx.q, (deps.secretKey ?? configSecretKey)());
       const hook = hooks.find((candidate) => candidate.name === input.name);
       if (!hook) {
-        // Só diz que o nome não existe: a resposta não lista as integrações cadastradas, que o
-        // agente não recebeu nas instruções e quem está na linha não precisa conhecer.
+        // Report only that the name is unknown. The agent was not given the registered integration
+        // list and the caller does not need it.
         return {
           ok: false,
           noEffect: true,
@@ -64,11 +64,13 @@ export function createCallWebhook(deps: ToolDeps = {}) {
       const key = webhookIdempotencyKey(ctx.callId, hook.name, input.payload);
       let response;
       try {
-        // O `callId` da ligação vem por último: o modelo não o troca mandando um `callId` no payload.
+        // Append the actual `callId` last so a model cannot override it with a `callId` in the
+        // payload.
         response = await postToWebhook(hook, { ...input.payload, callId: ctx.callId }, deps, key);
       } catch (error) {
         if (!(error instanceof SafeFetchTimeoutError)) throw error;
-        // Sem resposta não é falha: o pedido pode ter sido registrado. O modelo não pode repetir às cegas.
+        // A timeout leaves the outcome unknown because the request may have been recorded. The
+        // model must not retry blindly.
         return { ok: false, outcome: "unknown", message: unknownMessage(hook.name, ctx.offeredTools) };
       }
       const data = { status: response.status, body: response.body, truncated: response.truncated };

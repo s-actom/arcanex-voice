@@ -27,8 +27,8 @@ interface Created {
 }
 
 /**
- * O link para quem ligou baixar a gravação (registro 0019). Só aparece para dono e administrador,
- * e só com a gravação no disco. O endereço é mostrado uma vez, na criação: o banco guarda só o hash.
+ * The link a caller can use to download the recording (record 0019). Owners and administrators see this only
+ * for recordings still on disk. The address appears once at creation and the database keeps only a hash.
  */
 export function ShareSection({ id }: { id: string }) {
   const t = useDict(ptBR, en, es);
@@ -38,7 +38,7 @@ export function ShareSection({ id }: { id: string }) {
   const state = useApi<ShareLinks>(`/calls/${id}/share`);
   const creator = useAction();
   const revoker = useAction();
-  // O endereço só existe aqui, na memória desta tela: a API não o devolve de novo.
+  // The address exists only in this page's memory. The API does not return it again.
   const [created, setCreated] = useState<Created | null>(null);
   const [copied, setCopied] = useState(false);
   const [confirming, setConfirming] = useState(false);

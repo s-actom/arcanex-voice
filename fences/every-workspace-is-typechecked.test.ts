@@ -1,11 +1,10 @@
 // dono: @s-actom
-// motivo: o `tsconfig.json` da raiz exclui `apps/panel`, e o CI só roda o `pnpm typecheck` da raiz.
-//   O `next build` confere os tipos pelo `tsconfig.build.json`, que deixa os testes de fora. Assim a
-//   main ficou verde com um erro de tipo em `apps/panel/src/ui/timeline-webhook.test.ts` (DESA-389).
-//   Conferir o texto do script não basta: `tsc -p tsconfig.build.json`, `||` no lugar de `&&` e um
-//   `echo` na frente da chamada passavam com tudo verde (DESA-393). Por isso a cerca resolve os
-//   tsconfigs que o `pnpm typecheck` da raiz de fato usa e confere arquivo por arquivo que todo
-//   `src/**/*.ts(x)` de cada pacote, testes incluídos, está coberto.
+// motivo: CI runs the root `pnpm typecheck`, but the root `tsconfig.json` excludes `apps/panel`.
+//   `next build` uses `tsconfig.build.json`, which excludes tests. Consequently, main passed with a
+//   type error in `apps/panel/src/ui/timeline-webhook.test.ts` (DESA-389). Checking the script text
+//   alone also missed use of `tsc -p tsconfig.build.json`, substitution of `||` for `&&`, and a check
+//   prefixed with `echo` (DESA-393). This check resolves the configs used by the root command and
+//   verifies coverage of every package's `src/**/*.ts(x)`, including tests.
 // revisar em: 2027-05-27
 import fs from "node:fs";
 import path from "node:path";
@@ -25,9 +24,9 @@ interface Steps {
 }
 
 /**
- * Lê um script `typecheck` com gramática fechada: só `tsc -p <tsconfig>` e, na raiz,
- * `pnpm --filter ./<pacote> typecheck`, encadeados por `&&`. Qualquer outro trecho (`||`, `;`,
- * `echo`, aspas, um `tsc` com outras opções) volta em `bad`, porque a cerca não sabe o que ele cobre.
+ * Allow only `tsc -p <tsconfig>` and root commands `pnpm --filter ./<pacote> typecheck` linked with
+ * `&&` in `typecheck`. Return other segments as `bad`, including `||`, `;`, `echo`, quoting, and
+ * `tsc` with other options, because their coverage cannot be determined.
  */
 function parseScript(script: string, allowFilter: boolean): Steps {
   const steps: Steps = { configs: [], filtered: [], bad: [] };
@@ -44,9 +43,9 @@ function parseScript(script: string, allowFilter: boolean): Steps {
 /** Arquivos que `tsc -p <config>` confere, relativos a `root`, com `include`, `exclude` e `extends` resolvidos. */
 function filesOf(root: string, config: string): Set<string> | string {
   const abs = path.join(root, config);
-  if (!exists(root, config)) return `${config} não existe`;
+  if (!exists(root, config)) return `${config} does not exist`;
   const parsed = ts.readConfigFile(abs, ts.sys.readFile);
-  if (parsed.error) return `${config} não abre: ${ts.flattenDiagnosticMessageText(parsed.error.messageText, " ")}`;
+  if (parsed.error) return `cannot open ${config}: ${ts.flattenDiagnosticMessageText(parsed.error.messageText, " ")}`;
   const content = ts.parseJsonConfigFileContent(parsed.config, ts.sys, path.dirname(abs), undefined, abs);
   return new Set(content.fileNames.map((f) => path.relative(root, f).split(path.sep).join("/")));
 }
@@ -55,7 +54,7 @@ function check(root: string): string[] {
   const violations: string[] = [];
   const rootSteps = parseScript(String(scriptsOf(root, "package.json").typecheck ?? ""), true);
   for (const segment of rootSteps.bad) {
-    violations.push(`package.json da raiz: o trecho \`${segment}\` do script \`typecheck\` não é \`tsc -p <tsconfig>\` nem \`pnpm --filter ./<pacote> typecheck\`; encadeie só com \`&&\`, sem \`||\`, \`;\`, \`echo\` nem aspas`);
+    violations.push(`root package.json: the segment \`${segment}\` in \`typecheck\` must be \`tsc -p <tsconfig>\` or \`pnpm --filter ./<package> typecheck\`. Chain commands with \`&&\` only, without \`||\`, \`;\`, \`echo\`, or quotes`);
   }
 
   const covered = new Set<string>();
@@ -71,12 +70,12 @@ function check(root: string): string[] {
   for (const dir of rootSteps.filtered) {
     const own = scriptsOf(root, `${dir}/package.json`).typecheck;
     if (typeof own !== "string") {
-      violations.push(`${dir}: o \`typecheck\` da raiz chama \`pnpm --filter ./${dir} typecheck\`, mas o pacote não tem script \`typecheck\``);
+      violations.push(`${dir}: the root \`typecheck\` calls \`pnpm --filter ./${dir} typecheck\`, but the package has no \`typecheck\` script`);
       continue;
     }
     const steps = parseScript(own, false);
     for (const segment of steps.bad) {
-      violations.push(`${dir}: o trecho \`${segment}\` do script \`typecheck\` do pacote não é \`tsc -p <tsconfig>\`; encadeie só com \`&&\``);
+      violations.push(`${dir}: the segment \`${segment}\` in the package \`typecheck\` must be \`tsc -p <tsconfig>\`. Chain commands with \`&&\` only`);
     }
     const configs = steps.configs.map((c) => path.posix.join(dir, c));
     ownConfig.set(dir, configs);
@@ -98,7 +97,7 @@ function check(root: string): string[] {
   return violations;
 }
 
-/** Cópia da fixture boa com o script `typecheck` de um package.json trocado. */
+/** Copy the valid fixture and replace one package.json `typecheck` script. */
 function withScript(file: string, typecheck: string): string {
   const root = fixture("every-workspace-is-typechecked");
   const pkg = asRecord(JSON.parse(read(root, file)));
@@ -107,39 +106,39 @@ function withScript(file: string, typecheck: string): string {
 }
 
 describe("every-workspace-is-typechecked", () => {
-  it("o pnpm typecheck da raiz confere os tipos de todo pacote, testes incluídos", () => {
-    expectClean(check(REPO_ROOT), "Todo `src/**/*.ts(x)` de cada pacote, testes incluídos, tem de estar num tsconfig que o `pnpm typecheck` da raiz roda, encadeado só com `&&`.");
+  it("type-checks every package and its tests from the root", () => {
+    expectClean(check(REPO_ROOT), "Cover every package’s `src/**/*.ts(x)` file, including tests, with a tsconfig checked by the root `pnpm typecheck`. Chain commands with `&&` only.");
   });
 
-  it("a fixture boa passa", () => {
+  it("accepts the valid fixture", () => {
     expect(check(fixture("every-workspace-is-typechecked"))).toEqual([]);
   });
 
-  it("reprova o painel conferido pelo tsconfig.build.json, que exclui os testes (Q8)", () => {
+  it("rejects dashboard type-checking through tsconfig.build.json because it excludes tests (Q8)", () => {
     expect(check(withScript("apps/panel/package.json", "tsc -p tsconfig.build.json"))).toEqual([
       "apps/panel: 1 arquivo(s) de `src`, 1 de teste, fora do `pnpm typecheck` da raiz (ex.: `apps/panel/src/page.test.tsx`); o `typecheck` do pacote usa `apps/panel/tsconfig.build.json`, que deixa esses arquivos de fora: aponte o script para um tsconfig que inclua `src` com os testes (o `tsconfig.build.json` do painel exclui os testes)",
     ]);
   });
 
-  it("reprova `||` no lugar de `&&` no script da raiz (Q9)", () => {
+  it("rejects || in place of && in the root script (Q9)", () => {
     const violations = check(withScript("package.json", "tsc -p tsconfig.json || pnpm --filter ./apps/panel typecheck"));
-    expect(violations[0]).toMatch(/^package\.json da raiz: o trecho `tsc -p tsconfig\.json \|\| pnpm --filter \.\/apps\/panel typecheck`/);
+    expect(violations[0]).toMatch(/^root package\.json: the segment `tsc -p tsconfig\.json \|\| pnpm --filter \.\/apps\/panel typecheck`/);
     expect(violations.some((v) => v.startsWith("apps/panel: ") && v.includes("`&& pnpm --filter ./apps/panel typecheck`"))).toBe(true);
   });
 
-  it("reprova a chamada do painel dentro de um `echo` (Q7)", () => {
+  it("rejects a dashboard command inside echo (Q7)", () => {
     expect(check(withScript("package.json", "tsc -p tsconfig.json && echo pnpm --filter ./apps/panel typecheck"))).toEqual([
-      "package.json da raiz: o trecho `echo pnpm --filter ./apps/panel typecheck` do script `typecheck` não é `tsc -p <tsconfig>` nem `pnpm --filter ./<pacote> typecheck`; encadeie só com `&&`, sem `||`, `;`, `echo` nem aspas",
+      "root package.json: the segment `echo pnpm --filter ./apps/panel typecheck` in `typecheck` must be `tsc -p <tsconfig>` or `pnpm --filter ./<package> typecheck`. Chain commands with `&&` only, without `||`, `;`, `echo`, or quotes",
       "apps/panel: 2 arquivo(s) de `src`, 1 de teste, fora do `pnpm typecheck` da raiz (ex.: `apps/panel/src/page.test.tsx`); inclua `apps/panel/src` no tsconfig.json da raiz, ou acrescente `&& pnpm --filter ./apps/panel typecheck` ao script `typecheck` da raiz, com um `typecheck` no pacote",
     ]);
   });
 
-  it("reprova pacote fora do tsconfig da raiz sem chamada, e chamada a pacote sem typecheck", () => {
+  it("rejects unchecked packages and package invocations without typecheck", () => {
     const root = withScript("package.json", "tsc -p tsconfig.json && pnpm --filter ./apps/panel typecheck && pnpm --filter ./apps/orphan typecheck");
     fs.mkdirSync(path.join(root, "apps/orphan/src"));
     fs.writeFileSync(path.join(root, "apps/orphan/src/main.ts"), "export const x = 1;\n");
     expect(check(root)).toEqual([
-      "apps/orphan: o `typecheck` da raiz chama `pnpm --filter ./apps/orphan typecheck`, mas o pacote não tem script `typecheck`",
+      "apps/orphan: the root `typecheck` calls `pnpm --filter ./apps/orphan typecheck`, but the package has no `typecheck` script",
       "apps/orphan: 1 arquivo(s) de `src` fora do `pnpm typecheck` da raiz (ex.: `apps/orphan/src/main.ts`); inclua `apps/orphan/src` no tsconfig.json da raiz, ou acrescente `&& pnpm --filter ./apps/orphan typecheck` ao script `typecheck` da raiz, com um `typecheck` no pacote",
     ]);
   });

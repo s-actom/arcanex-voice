@@ -19,7 +19,7 @@ const channel = (trunkId: string): AriChannel => ({ id: "canal-1", name: `PJSIP/
 
 type Logged = Array<{ level: string; message: string }>;
 
-/** Uma ligação recebida, esperando a gravação de onde ela veio, que corre por fora. */
+/** An incoming call, waiting for origin metadata to be recorded separately. */
 async function receive(trunkId: string, options: { remote?: string; ari?: (ari: FakeAri) => void; clock?: Clock } = {}) {
   const ari = fakeAri();
   if (options.remote !== undefined) ari.variables[REMOTE_ADDR_VARIABLE] = options.remote;
@@ -46,8 +46,8 @@ async function line(label: string, options: { authMode?: "register" | "ip"; host
 
 const seenOf = async (trunkId: string): Promise<unknown> => (await withSystem(app, (q) => q.one<{ inbound_seen: unknown }>("select inbound_seen from trunks where id = $1", [trunkId])))?.inbound_seen;
 
-describe("de onde vieram as ligações recebidas (T3, T4)", { timeout: 120_000 }, () => {
-  it("linha por registro: grava o endereço de onde a ligação veio, e a ligação segue como sempre", async () => {
+describe("origins of inbound calls (T3, T4)", { timeout: 120_000 }, () => {
+  it("a registration line records the inbound address and continues the normal call path", async () => {
     const { organizationId, trunkId } = await line("seen-register");
     const clock = fakeClock();
     const first = await receive(trunkId, { remote: "203.0.113.9:5060", clock });
@@ -62,7 +62,7 @@ describe("de onde vieram as ligações recebidas (T3, T4)", { timeout: 120_000 }
     expect(await callsOf(app, organizationId)).toHaveLength(3);
   });
 
-  it("a ligação recusada também conta: a central aceitou de lá", async () => {
+  it("counts even a refused call because the PBX accepted it from that address", async () => {
     const { organizationId, trunkId } = await line("seen-refused", { agent: false });
     const { ari } = await receive(trunkId, { remote: "203.0.113.9:5060" });
     expect(ari.log).toEqual(["hangup canal-1"]);
@@ -70,7 +70,7 @@ describe("de onde vieram as ligações recebidas (T3, T4)", { timeout: 120_000 }
     expect(await seenOf(trunkId)).toMatchObject({ "203.0.113.9": { calls: 1 } });
   });
 
-  it("linha por IP: não lê nem grava nada", async () => {
+  it("an IP-authenticated line reads and records no origin", async () => {
     const { trunkId } = await line("seen-ip", { authMode: "ip" });
     const { ari } = await receive(trunkId, { remote: "203.0.113.9:5060" });
     expect(ari.reads).toEqual([]);
@@ -78,14 +78,14 @@ describe("de onde vieram as ligações recebidas (T3, T4)", { timeout: 120_000 }
     expect(await seenOf(trunkId)).toEqual({});
   });
 
-  it("endereço vazio ou ilegível: nada é gravado", async () => {
+  it("ignores a blank or invalid address", async () => {
     const { trunkId } = await line("seen-empty");
     await receive(trunkId, { remote: "" });
     await receive(trunkId, { remote: "sip.operadora.example:5060" });
     expect(await seenOf(trunkId)).toEqual({});
   });
 
-  it("a ARI que falha na leitura não muda a ligação: um aviso, e nada gravado", async () => {
+  it("if the ARI lookup fails, logs a warning, records no address, and continues the call", async () => {
     const calm = await line("seen-ari-calm");
     const broken = await line("seen-ari-broken");
     const without = await receive(calm.trunkId, { remote: "203.0.113.9:5060" });
@@ -102,7 +102,7 @@ describe("de onde vieram as ligações recebidas (T3, T4)", { timeout: 120_000 }
     expect(await seenOf(broken.trunkId)).toEqual({});
   });
 
-  it("a ARI que nunca responde não segura a ligação", async () => {
+  it("a hung ARI lookup does not hold up the call", async () => {
     const { organizationId, trunkId } = await line("seen-ari-hangs");
     let release: (value: string) => void = () => undefined;
     const ari = fakeAri();
@@ -119,7 +119,7 @@ describe("de onde vieram as ligações recebidas (T3, T4)", { timeout: 120_000 }
     expect(await seenOf(trunkId)).toMatchObject({ "203.0.113.9": { calls: 1 } });
   });
 
-  it("isolamento: a ligação na linha da organização A não escreve na linha da B, nem com o mesmo host", async () => {
+  it("with the same host in two organizations, an inbound call for A writes nothing to B's line", async () => {
     const a = await line("seen-org-a", { host: "sip.mesma.example" });
     const b = await line("seen-org-b", { host: "sip.mesma.example" });
     await receive(a.trunkId, { remote: "203.0.113.9:5060" });
@@ -130,7 +130,7 @@ describe("de onde vieram as ligações recebidas (T3, T4)", { timeout: 120_000 }
     expect(Object.keys((await seenOf(b.trunkId)) as object)).toEqual(["198.51.100.7"]);
   });
 
-  it("duas ligações juntas não perdem contagem", async () => {
+  it("counts both concurrent calls without losing an increment", async () => {
     const { trunkId } = await line("seen-together");
     await Promise.all(Array.from({ length: 5 }, () => receive(trunkId, { remote: "203.0.113.9:5060" })));
     expect(await seenOf(trunkId)).toMatchObject({ "203.0.113.9": { calls: 5 } });

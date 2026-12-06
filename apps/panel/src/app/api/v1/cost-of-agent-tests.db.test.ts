@@ -1,10 +1,9 @@
-// O custo do teste do agente no extrato (fatia 7b, seção 5.5 de docs/specs/2026-11-21-testes-do-agente.md).
-// A linha do teste tem `source = 'test'` e nenhuma ligação. O aceite: o total do mês (`costTotal`)
-// é a soma das linhas de Custos (por dia, por agente e por motor) e o número da visão da
-// instalação. Apagar a rodada não apaga a linha nem muda o total.
-//
-// Sabotagem: com `join calls` no lugar do `left join` em `system/costs`, a linha do teste some da
-// lista por agente, e a soma dela deixa de bater com o total.
+// Agent test cost in the ledger (slice 7b, section 5.5 of docs/specs/2026-11-21-testes-do-agente.md). The
+// test entry has `source = 'test'` and no call. The monthly total (`costTotal`) must match each Costs
+// grouping (day, agent, or engine) and the installation overview. Deleting a run does not delete its ledger
+// entry or change the total.
+// Sabotage: replacing `left join` with `join calls` in `system/costs` drops the test from the agent list,
+// which no longer matches the total.
 import { costTotal, withOrg, withSystem } from "@deskvoice/core";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { clearInstallationState as clear, openTestDbs } from "../../../../../../packages/core/test/helpers";
@@ -40,12 +39,12 @@ interface Costs {
 }
 
 describe("o custo do teste do agente no extrato", () => {
-  it("total do mês = soma das linhas de Custos = visão da instalação, antes e depois de apagar a rodada", async () => {
+  it("The monthly total matches the sum of Cost rows and the installation view before and after the run is deleted", async () => {
     const organizationId = await createOrganization(panel.app, "custo do teste do agente");
     const person = await createUser(panel.app, organizationId, "owner");
     const agentId = ((await call(createAgent, { method: "POST", cookie: person.cookie, body: { name: "Lia", engine: "simulated" } })).data as { id: string }).id;
 
-    // Uma ligação com 3 centavos, e uma rodada de teste com 7 centavos em duas linhas.
+    // A call costing 3 cents and a test run costing 7 cents across two entries.
     const callId = await insert(
       panel.app,
       organizationId,
@@ -89,14 +88,15 @@ describe("o custo do teste do agente no extrato", () => {
       expect(sum(read.byDay)).toBe(10);
       expect(sum(read.byAgent)).toBe(10);
       expect(sum(read.byEngine)).toBe(10);
-      // A visão da instalação soma o mês pela mesma função.
+      // The installation overview uses the same monthly sum function.
       const view = (await call(overview, { cookie: admin.cookie })).data as { organizations: { id: string; cost: { cents: number } }[] };
       expect(view.organizations.find((row) => row.id === organizationId)?.cost.cents).toBe(10);
       return read;
     };
 
     const before = await check();
-    // O teste sai numa linha própria do motor, sem minutos; o agente conta só a ligação.
+    // Test usage gets a separate engine row with no minutes. Only the call counts toward the agent's call
+    // count.
     expect(before.byEngine).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ engine: "openai-realtime", source: null, costCents: 3, callSeconds: 120 }),
@@ -105,7 +105,7 @@ describe("o custo do teste do agente no extrato", () => {
     );
     expect(before.byAgent).toEqual([expect.objectContaining({ agentId, costCents: 10, calls: 1 })]);
 
-    // Apagar a rodada: passa, e as linhas ficam sem ligação e sem rodada, com o total igual.
+    // Delete the run. Its entries remain with no call or run, and the total is unchanged.
     await withOrg(panel.app, organizationId, (q) => q.exec("delete from agent_test_runs where id = $1", [runId]));
     const lines = await withSystem(panel.app, (q) =>
       q.many<{ call_id: string | null; test_run_id: string | null; organization_id: string }>(
@@ -119,12 +119,12 @@ describe("o custo do teste do agente no extrato", () => {
     ]);
     await check();
 
-    // Apagar o teste, que leva as rodadas, também não muda o total.
+    // Deleting the test also deletes its runs without changing the total.
     await withOrg(panel.app, organizationId, (q) => q.exec("delete from agent_tests where id = $1", [testId]));
     await check();
   });
 
-  it("a forma da linha: a de teste não tem ligação, e a de ligação não tem rodada", async () => {
+  it("Test entries lack a call, and call entries lack a test run", async () => {
     const organizationId = await createOrganization(panel.app, "forma da linha do extrato");
     const callId = await insert(
       panel.app,

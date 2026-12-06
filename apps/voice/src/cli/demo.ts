@@ -1,6 +1,6 @@
-// `pnpm demo`: uma chamada inteira no terminal, sem tronco, sem chave de IA e sem Asterisk.
-// Sobe um Postgres descartável (o mesmo dos testes de banco), roda a chamada simulada em processo
-// e imprime a linha do tempo que o painel mostraria.
+// `pnpm demo` runs a full call in the terminal without a trunk, AI key, or Asterisk. It starts the
+// disposable PostgreSQL used by database tests, runs the simulator in process, and prints the
+// dashboard timeline.
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { systemClock, withOrg, type Db } from "@deskvoice/core";
@@ -67,16 +67,16 @@ function printVerdict(outcome: AgentTestOutcome): void {
   for (const [index, turn] of outcome.turns.entries()) {
     for (const failure of turn.verdict.failures) {
       print(`  Turn ${index + 1}: ${failure.reason}`);
-      print(`    esperado: ${json(failure.detail.expected)}`);
-      print(`    veio:     ${json(failure.detail.got)}`);
+      print(`    expected: ${json(failure.detail.expected)}`);
+      print(`    got:      ${json(failure.detail.got)}`);
     }
   }
 }
 
 /**
- * O teste do agente (item 7, fatia 7a): uma conversa escrita, com o que se espera da Lia em cada
- * turno, rodada no motor simulado em modo texto. Nenhuma ferramenta roda: o teste devolve o
- * resultado escrito nele.
+ * The agent test (item 7, slice 7a) runs a written conversation and per-turn expectations for Lia
+ * against the simulated text engine. No real tool runs. The test returns the configured tool
+ * result.
  */
 async function runLiaTest(db: Db, organizationId: string, agentId: string, engines: Map<string, VoiceEngine>, tools: Map<string, Tool>): Promise<void> {
   const test = await withOrg(db, organizationId, (q) =>
@@ -103,7 +103,7 @@ async function run(db: Db): Promise<void> {
   const agent = await withOrg(db, organizationId, (q) =>
     q.one<{ id: string }>(
       `insert into agents (organization_id, name, role_label, instructions, greeting, engine, tools, transfer_to_e164)
-       values ($1, 'Lia', 'Recepção', 'Você é a Lia, da recepção da Clínica Bem Viver.', 'Clínica Bem Viver, bom dia. Aqui é a Lia, assistente virtual da recepção. Como posso ajudar?', 'simulated', $2, $3)
+       values ($1, 'Lia', 'Reception', 'You are Lia, the receptionist at Clínica Bem Viver.', 'Good morning, this is Lia, the virtual receptionist at Clínica Bem Viver. How can I help?', 'simulated', $2, $3)
        returning id`,
       [organizationId, ["create_task", "notify_human", "request_approval", "transfer_to_human", "end_call"], TRANSFER_TO],
     ),
@@ -113,13 +113,13 @@ async function run(db: Db): Promise<void> {
   const approvals = await createApprovalWaiter(db);
   try {
     const [engines, tools] = await Promise.all([loadEngines(), loadTools()]);
-    // A chave só decifra segredos de `settings`, e a demonstração não guarda nenhum.
+    // The key only decrypts `settings` secrets. The demo has none.
     const started = await startSimulatedCall({ db, clock: systemClock, engines, tools, secretKey: randomBytes(32), approvals }, { organizationId, agentId: agent.id });
     if (!("callId" in started)) throw new Error(`${started.code}: ${started.message}`);
     const { callId, session } = started;
     print(`Simulated call ${callId} is running without a phone connection.`);
 
-    // No produto, é aqui que alguém abre o painel e decide. A demonstração decide sozinha.
+    // In a real call, a person decides in the dashboard. The demo automatically makes the decision.
     const decide = (async (): Promise<void> => {
       for (;;) {
         const pending = await withOrg(db, organizationId, (q) => q.one<{ id: string; question: string }>("select id, question from approvals where call_id = $1 and status = 'pending'", [callId]));

@@ -4,14 +4,14 @@ import { offeredSynthesizer, removeSynthesizerKey, saveSynthesizerKey, storedSyn
 
 interface Saved {
   synthesizer: SpeechSynthesizer;
-  /** A chave em vigor, cifrada: é testada depois da gravação e nunca vai na resposta. */
+  /** Test the current encrypted key after saving it. The response never includes the key. */
   stored: string;
 }
 
 /**
- * Grava a chave da voz, com a confirmação nomeando o fornecedor (desenho R5, seção 9.1), e a testa em
- * seguida, fora da transação. Sem a confirmação, 422 e nada é gravado. O teste nunca impede a
- * gravação; `check: null` diz que o limite de testes o adiou.
+ * Save the voice key with confirmation naming the provider (design R5, section 9.1), then test it outside
+ * the transaction. Without confirmation, return 422 and save nothing. The test never blocks saving.
+ * `check: null` means the test limit deferred it.
  */
 export const PUT = handle(
   {
@@ -26,7 +26,7 @@ export const PUT = handle(
   },
 );
 
-/** Testa de novo a chave salva. Não pede confirmação e não grava recibo: a chave é a mesma. */
+/** Retest the saved key. The key is unchanged, so there is no confirmation or receipt. */
 export const POST = handle(
   {
     configure: true,
@@ -40,7 +40,7 @@ export const POST = handle(
   },
 );
 
-/** Remove a chave, o último teste e a confirmação. O recibo da confirmação fica no Registro. */
+/** Remove the key, most recent test, and confirmation. Keep the confirmation receipt in the Log. */
 export const DELETE = handle({ configure: true }, async ({ q, params }) => {
   await removeSynthesizerKey(q, await offeredSynthesizer(params.synthesizer ?? ""));
   return { configured: false };

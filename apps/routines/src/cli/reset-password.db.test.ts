@@ -28,7 +28,7 @@ const sessionsOf = async (userId: string): Promise<number> =>
   (await withSystem(app, (q) => q.many("select 1 from sessions where user_id = $1", [userId]))).length;
 
 describe("resetPassword", () => {
-  it("troca a senha e encerra as sessões abertas do usuário", async () => {
+  it("resets the password and closes the user's active sessions", async () => {
     const user = await newOwner();
     await withSystem(app, (q) =>
       q.exec("insert into sessions (organization_id, user_id, account_id, token_hash, expires_at) select $1, $2, account_id, $3, $4 from users where id = $2", [
@@ -48,19 +48,19 @@ describe("resetPassword", () => {
     expect(await sessionsOf(user.userId)).toBe(0);
   });
 
-  it("não altera nada quando o e-mail não existe", async () => {
+  it("leaves the database unchanged when the email address does not exist", async () => {
     const result = await resetPassword(app, { email: `ninguem-${randomUUID()}@example.com`, password: "senha-nova-bem-longa" });
     expect(result).toEqual({ changed: false, reason: "email_not_found" });
   });
 
-  it("recusa senha curta sem tocar na senha atual", async () => {
+  it("rejects short passwords without changing the existing password", async () => {
     const user = await newOwner();
     const before = await passwordHashOf(user.userId);
     await expect(resetPassword(app, { email: user.email, password: "curta" })).rejects.toThrow(/at least 10 characters/);
     expect(await passwordHashOf(user.userId)).toBe(before);
   });
 
-  it("não mexe na senha nem nas sessões de outro usuário", async () => {
+  it("preserves another user's password and sessions", async () => {
     const target = await newOwner();
     const other = await newOwner();
     const otherBefore = await passwordHashOf(other.userId);

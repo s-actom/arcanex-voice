@@ -1,11 +1,10 @@
-// A sessão de suporte da instalação (`users.kind = 'support'`, R8 seção 3.6) entra como `admin`, mas
-// não convida, não mexe na equipe nem na conta e não cria nada que dure mais que ela. As rotas vêm
-// da tabela `fences/support-session-routes.ts`, nunca de uma lista copiada aqui: cada linha `forbid`
-// é chamada com a sessão de suporte, que recebe 403 sem o banco mudar, e com um `admin` da equipe
-// igual, que não recebe essa recusa. Sem o par, o teste passaria com tudo recusado.
-//
-// O vínculo e a sessão de suporte nascem como em produção: a conta que administra a instalação
-// entra pela própria sessão, de outra organização, com `startSupportAccess`.
+// An installation support session (`users.kind = 'support'`, R8 section 3.6) enters as `admin` but cannot
+// invite, change the team or account, or create access that outlives it. Read routes from
+// `fences/support-session-routes.ts`. Call each `forbid` route with support, expecting 403 and no database
+// changes, and with an equivalent team `admin` that must avoid that refusal. Without the control, every
+// route could reject and still pass.
+// Create membership and support session as in production. The installation admin enters through their own
+// session from another organization with `startSupportAccess`.
 import { createHash, randomUUID } from "node:crypto";
 import path from "node:path";
 import { mkdir, writeFile } from "node:fs/promises";
@@ -40,8 +39,8 @@ afterAll(async () => {
 
 type Handler = (request: Request, context: RouteContext) => Promise<Response>;
 
-// O servidor MCP falso das linhas `mcp-servers/**`: o `admin` da equipe descobre, grava, busca de novo
-// e descadastra de verdade. Qualquer outro destino segue recusando a conexão, como antes.
+// Fake MCP server for `mcp-servers/**`. The team's `admin` discovers, saves, refreshes, and unregisters a
+// server through the real routes. Connections to all other destinations remain refused.
 const MCP_URL = "https://mcp.example.test/mcp";
 const MCP_TOOL = mcpTool("consultar_pedido");
 const MCP_FINGERPRINT = mcpToolFingerprint({ name: MCP_TOOL.name, description: MCP_TOOL.description, inputSchema: MCP_TOOL.inputSchema });
@@ -51,21 +50,21 @@ panel.voice.respond = (url, init) => {
 };
 
 async function handlerOf(row: SupportSessionRoute): Promise<Handler> {
-  // O caminho vem da tabela: o import com variável precisa do caminho inteiro.
+  // Use the table's full path because a variable import requires it.
   const module = (await import(/* @vite-ignore */ path.join(import.meta.dirname, row.route, "route.ts"))) as Partial<Record<string, Handler>>;
   const handler = module[row.method];
   if (!handler) throw new Error(`${row.method} ${row.route}: the route does not export this method`);
   return handler;
 }
 
-/** Marca a conta como quem administra a instalação: o vínculo de suporte, na 5c, é de uma conta assim. */
+/** Mark the account as an installation admin, which is required for a support membership in slice 5c. */
 async function administers(accountId: string): Promise<void> {
   await withSystem(panel.app, (q) => q.exec("update accounts set installation_admin_at = $2 where id = $1", [accountId, NOW]));
 }
 
 /**
- * Uma organização com um `admin` da equipe e um vínculo de suporte `admin` com sessão, os dois
- * criados aqui, e mais o que as rotas precisam encontrar (pessoas da equipe, convite, ligação).
+ * An organization with a team `admin` and a support membership `admin` with a session, both created here,
+ * plus the required team members, invitation, and call.
  */
 async function scene(label: string) {
   const org = await createOrganization(panel.app, `Suporte ${label}`);
@@ -74,7 +73,7 @@ async function scene(label: string) {
   const memberAccount = (await withSystem(panel.app, (q) => q.one<{ id: string }>("select account_id as id from users where id = $1", [member.id])))?.id ?? "";
   await administers(memberAccount);
 
-  // Quem dá suporte é `member` de outra organização (a de casa) e entra nesta pela própria sessão.
+  // Support is a `member` from another home organization and enters this one through its own session.
   const home = await createOrganization(panel.app, `Casa ${label}`);
   const supporter = await createUser(panel.app, home, "owner");
   const supportAccount = (await withSystem(panel.app, (q) => q.one<{ id: string }>("select account_id as id from users where id = $1", [supporter.id])))?.id ?? "";
@@ -86,7 +85,7 @@ async function scene(label: string) {
 
   const operator = await createUser(panel.app, org, "operator");
   const callId = await createCall(panel.app, org, NOW);
-  // O link público só se cria para ligação com gravação no disco.
+  // Creating a public link requires a recording on disk.
   const audio = recordingPath(panel.deps.recordingsDir, org, callId);
   await mkdir(path.dirname(audio), { recursive: true });
   await writeFile(audio, Buffer.from("RIFF"));
@@ -95,7 +94,7 @@ async function scene(label: string) {
   const other = await createOrganization(panel.app, `Outra ${label}`);
   const trunk = await insert(panel.app, org, "insert into trunks (organization_id, name, host, auth_mode) values ($1, 'Operadora', '203.0.113.62', 'ip') returning id", [org]);
   const agent = await insert(panel.app, org, "insert into agents (organization_id, name, engine) values ($1, 'Recepção', 'simulated') returning id", [org]);
-  // Um servidor MCP gravado, para o `admin` gravar por cima, buscar de novo e descadastrar.
+  // An existing MCP server for the `admin` to overwrite, refresh, and unregister.
   const mcpServer = {
     slug: "erp",
     label: "ERP",
@@ -122,13 +121,13 @@ type Scene = Awaited<ReturnType<typeof scene>>;
 interface Prepared {
   params: Record<string, string>;
   body?: unknown;
-  /** O `admin` da equipe consegue: o pedido é de verdade, e só a sessão de suporte é recusada. */
+  /** The team `admin` succeeds on the real request. Only the support session is refused. */
   works?: true;
 }
 
 /**
- * O pedido de cada linha que precisa de um registro de verdade para valer. Não é a lista de rotas:
- * a linha que não está aqui é chamada com `id` sorteado e corpo vazio, e precisa ser recusada igual.
+ * Supply real records to the routes that require them. Routes absent here still run with a random `id` and
+ * empty body, and must return the same refusal.
  */
 const REQUESTS: Record<string, (s: Scene) => Prepared> = {
   "POST team/invites": () => ({ params: {}, body: { email: `invited-${randomUUID()}@example.test`, name: "Nova", role: "admin" }, works: true }),
@@ -145,7 +144,8 @@ const REQUESTS: Record<string, (s: Scene) => Prepared> = {
   "PUT brains/[brain]/key": () => ({ params: { brain: "openrouter" }, body: { apiKey: "sk-or-key-for-the-test" }, works: true }),
   "PUT synthesizers/[synthesizer]/key": () => ({ params: { synthesizer: "elevenlabs" }, body: { apiKey: "el-key-for-the-test", confirmedProvider: "elevenlabs" }, works: true }),
   "PUT speech-filter/[model]/key": () => ({ params: { model: "jev" }, body: { apiKey: "ts-key-for-the-test" }, works: true }),
-  // `confirmOverlap`: cada cena cria a mesma linha em outra organização (o aviso tem teste próprio).
+  // `confirmOverlap`: each scenario creates the same line in another organization. A separate test covers
+  // the overlap warning.
   "POST trunks": () => ({ params: {}, body: { name: "Nova operadora", host: "203.0.113.61", authMode: "ip", confirmOverlap: true }, works: true }),
   "PATCH trunks/[id]": (s) => ({ params: { id: s.trunk }, body: { name: "Operadora renomeada" }, works: true }),
   "POST agents": () => ({ params: {}, body: { name: "Vendas", engine: "simulated" }, works: true }),
@@ -165,8 +165,8 @@ function fallback(row: SupportSessionRoute): Prepared {
 }
 
 /**
- * Uma impressão de todo o banco: cada tabela que o papel de sistema lê, linha a linha. Os testes com
- * banco rodam um arquivo de cada vez, então o que mudar entre duas leituras foi a requisição.
+ * Snapshot every row of every table the system role can read. Database test files run one at a time, so
+ * differences between snapshots come from this request.
  */
 async function fingerprint(): Promise<Record<string, string>> {
   return withSystem(panel.app, async (q) => {
@@ -206,7 +206,7 @@ describe("a support session", () => {
     const refused = await sent(handler, row.method, s.support.cookie, request);
     expect([refused.status, refused.code]).toEqual([403, SUPPORT_SESSION_FORBIDDEN]);
     expect(await fingerprint()).toEqual(before);
-    // Nada saiu para o processo de voz, o WAHA ou o agente: a recusa vem antes do `before` e do `after`.
+    // No requests went to voice, WAHA, or the agent. Refusal comes before `before` and `after`.
     expect(panel.voice.requests).toEqual([]);
 
     const answered = await sent(handler, row.method, s.member.cookie, request);
@@ -215,7 +215,7 @@ describe("a support session", () => {
     panel.voice.requests.length = 0;
   });
 
-  // Duas linhas `allow`, lidas da tabela: a sessão de suporte faz o trabalho de um `admin` ali.
+  // Read two `allow` rows from the table. The support session can do `admin` work there.
   const allowed = (route: string, method: string): SupportSessionRoute => {
     const row = SUPPORT_SESSION_ROUTES.find((r) => r.route === route && r.method === method);
     expect(row?.rule).toBe("allow");
@@ -242,8 +242,8 @@ describe("a support session", () => {
     const result = await call(me, { cookie: s.support.cookie });
     expect(result.status).toBe(200);
   });
-  // A leitura também tem régua: a sessão de suporte vê o estado dos canais, mas nunca recebe o
-  // material de pareamento. As duas conexões ficam em "qr" de verdade, pedidas pelo `admin` da equipe.
+  // Reads let support see channel status while keeping pairing material private. Both real channels are in
+  // "qr" at the request of the team `admin`.
   it("sees both WhatsApp channels waiting for the QR Code, but never gets the code; a team admin does", async () => {
     const s = await scene("pairing");
     const respond = panel.voice.respond;
@@ -269,8 +269,8 @@ describe("a support session", () => {
         expect([id, (member.data as WhatsAppView | WhatsAppCallsView).status]).toEqual([id, "qr"]);
         expect([id, (member.data as WhatsAppView | WhatsAppCallsView).qr]).toEqual([id, id.endsWith("whatsapp") ? `data:image/png;base64,${QR_PNG}` : expect.stringMatching(/^data:image\/svg\+xml;base64,/)]);
       }
-      // `connect` e `service` devolvem o estado com o QR Code a quem pode parear. Com as duas
-      // conexões em "qr" de verdade, a sessão de suporte é recusada antes de qualquer resposta.
+      // `connect` and `service` return status with the QR code to people who can pair. With both real
+      // connections in "qr", support is refused before a response can include the code.
       const pairing = { "POST whatsapp/connect": connectWhatsApp, "POST whatsapp-calls/connect": connectCalls, "POST whatsapp/service": whatsappService, "POST whatsapp-calls/service": callsService };
       for (const [id, route] of Object.entries(pairing)) {
         const refused = await call(route, { method: "POST", cookie: s.support.cookie, body: id.endsWith("service") ? { wanted: true } : {} });
@@ -280,7 +280,7 @@ describe("a support session", () => {
       panel.deps.waha = { apiKey: "" };
       panel.voice.respond = respond;
       panel.voice.requests.length = 0;
-      // O banco é um só para os testes de banco: o pedido dos serviços não vaza para os outros arquivos.
+      // Database tests share one database, so do not let service requests leak into other files.
       await withSystem(panel.app, async (q) => {
         await q.exec("update whatsapp_sessions set service_wanted = false");
         await q.exec("update whatsapp_call_sessions set service_wanted = false");

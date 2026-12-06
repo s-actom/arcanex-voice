@@ -1,6 +1,6 @@
-// O vínculo de suporte da instalação (`users.kind = 'support'`, R8 seção 3.6) nunca recebe o resumo
-// da ligação nem o lembrete da pendência pelo WhatsApp. O mesmo caso com um `member` igual mostra
-// que ele recebe: sem o par, o teste passaria com ninguém recebendo nada.
+// Installation support memberships (`users.kind = 'support'`, R8 section 3.6) never receive call
+// summaries or follow-up reminders on WhatsApp. The paired `member` case proves that eligible
+// members still receive them.
 import { randomUUID } from "node:crypto";
 import { createAccount, createFollowUp, endSupportAccess, startSupportAccess, withOrg, withSystem, type ClaimedTask } from "@deskvoice/core";
 import { afterAll, describe, expect, it } from "vitest";
@@ -14,12 +14,13 @@ afterAll(async () => {
   await owner.close();
 });
 
-// `support` é o vínculo no pior caso, por SQL. `support-live` e `support-ended` são o vínculo de
-// verdade, criado por `startSupportAccess` (fatia 5c): durante o acesso e depois do prazo.
+// Inserts a worst-case `support` membership through SQL. Test cases `support-live` and
+// `support-ended` are actual memberships created by `startSupportAccess` (slice 5c), both during
+// access and after expiration.
 type Kind = "member" | "support" | "support-live" | "support-ended";
 const WHATSAPP = "+5531988880077";
 
-/** O vínculo no pior caso: com telefone, WhatsApp e ativo (`disabled_at` nulo). */
+/** Worst-case membership with a phone, WhatsApp, and active status (`disabled_at` is null). */
 async function link(organizationId: string, kind: Kind, role: "owner" | "admin"): Promise<string> {
   if (kind === "support-live" || kind === "support-ended") return started(organizationId, kind === "support-ended");
   const id = randomUUID();
@@ -34,7 +35,10 @@ async function link(organizationId: string, kind: Kind, role: "owner" | "admin")
   return id;
 }
 
-/** O vínculo de suporte como a produção o cria: a conta tem WhatsApp no vínculo de casa, e ele não vem. */
+/**
+ * The production support membership does not inherit the WhatsApp number from the account's home
+ * membership.
+ */
 async function started(organizationId: string, ended: boolean): Promise<string> {
   const home = await createOrganization(app, "Casa do suporte");
   const email = `${randomUUID()}@example.com`;
@@ -84,7 +88,8 @@ describe.each<Kind>(["support", "support-live", "support-ended", "member"])("a %
     const person = await link(org, kind, "admin");
     const callId = await createCall(app, org, t0);
     const created = await withOrg(app, org, (q) => createFollowUp(q, { callId, agentId: null, title: "Retornar", details: "Detalhe.", dueAt: t0 }, t0));
-    // Gravado direto, sem passar pela escolha de responsável: a rotina confere de novo na hora de avisar.
+    // Inserts the recipient directly without using the assignment flow. Delivery checks eligibility
+    // again.
     await withSystem(app, (q) => q.exec("update follow_ups set owner_user_id = $2 where id = $1", [created.id, person]));
     const row = (await tasksOf(app, org)).find((candidate) => candidate.kind === "follow_up");
     if (!row) throw new Error("no follow_up task queued");
@@ -93,7 +98,8 @@ describe.each<Kind>(["support", "support-live", "support-ended", "member"])("a %
     await followUp.run(claimed, depsFor(app, { clock: { now: () => t0 } }));
 
     expect(await whatsappTargets(org)).toEqual(reached ? [WHATSAPP] : []);
-    // O painel recebe nos dois casos: o lembrete existe, só não vai ao WhatsApp do vínculo de suporte.
+    // The reminder appears in the dashboard in both cases. It never goes to the support
+    // membership's WhatsApp.
     expect((await notificationsOf(app, org)).some((notification) => notification.channel === "panel")).toBe(true);
   });
 });

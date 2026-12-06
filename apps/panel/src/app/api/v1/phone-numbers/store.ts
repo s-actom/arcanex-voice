@@ -1,6 +1,6 @@
 import { ApiError } from "../../../../server/context";
 
-/** Número repetido na organização é erro de quem digitou, não conflito de servidor. */
+/** A duplicate number in the organization is an input error, rather than a server conflict. */
 export async function refusingDuplicates<T>(write: () => Promise<T>): Promise<T> {
   try {
     return await write();

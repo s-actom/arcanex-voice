@@ -19,9 +19,9 @@ const DEFAULT_HEADER = "Authorization";
 
 type Change = NonNullable<McpLookup["changes"]>[number]["change"];
 
-/** O servidor sendo cadastrado ou editado, como está nos campos. */
+/** Form values for the server being added or edited. */
 interface Draft {
-  /** `null`: servidor novo. */
+  /** `null` for a new server. */
   original: McpServer | null;
   slug: string;
   label: string;
@@ -29,7 +29,7 @@ interface Draft {
   headerName: string;
   secret: string;
   timeoutSeconds: string;
-  /** As ferramentas da última busca, com as marcas; `null` enquanto ninguém buscou. */
+  /** Tools from the last discovery with selection markers, or `null` before discovery. */
   tools: McpTool[] | null;
   changes: Record<string, Change>;
   gone: string[];
@@ -63,7 +63,7 @@ const fromServer = (server: McpServer): Draft => ({
   tools: server.tools,
 });
 
-/** A descoberta e a busca de novo marcam o que veio; a tela nunca marca `supported: false`. */
+/** Initial discovery and rediscovery supply selection markers. The panel never selects `supported: false` itself. */
 const marked = (lookup: McpLookup): McpTool[] =>
   lookup.tools.map((tool) => ({
     ...tool,
@@ -72,7 +72,7 @@ const marked = (lookup: McpLookup): McpTool[] =>
     needsApproval: tool.needsApproval ?? false,
   }));
 
-/** Servidores de ferramentas (MCP), abaixo dos webhooks. Só quem administra a organização vê. */
+/** Tool servers (MCP) appear below webhooks for organization administrators only. */
 export function McpServers() {
   const t = useDict(ptBR, en, es);
   const locale = useLocale();
@@ -98,7 +98,7 @@ export function McpServers() {
 
   const lookUp = async (current: Draft): Promise<void> => {
     setRedirect(null);
-    // O mesmo endereço, sem segredo novo: a busca de novo usa o segredo guardado e diz o que mudou.
+    // Rediscovering the same address without a new secret uses the stored secret and reports changes.
     const again = current.original !== null && current.original.url === current.url && current.secret === "";
     await look.run(async () => {
       let lookup: McpLookup;
@@ -120,7 +120,7 @@ export function McpServers() {
               },
             });
       } catch (error) {
-        // O redirecionamento não é seguido: a tela mostra o endereço que o servidor pediu.
+        // Do not follow redirects. Show the address requested by the server.
         if (error instanceof ApiFailure && error.code === "mcp_redirect") setRedirect(String(error.detail?.location ?? ""));
         throw error;
       }
@@ -150,7 +150,7 @@ export function McpServers() {
         needsApproval: tool.needsApproval,
       })),
       ...(confirm !== undefined && { confirm }),
-      // "Adicionar" é pedido de criação: a API recusa um `slug` que já existe, em vez de gravar por cima.
+      // "Adicionar" is a creation request. API rejects an existing `slug` instead of overwriting it.
       ...(current.original === null && { create: true }),
     };
     let refusal: ApiFailure | undefined;
@@ -184,7 +184,7 @@ export function McpServers() {
         : current,
     );
 
-  // No "Adicionar", o identificador de um servidor já cadastrado é avisado antes de buscar ou salvar.
+  // In "Adicionar", warn before discovery or saving if the identifier already belongs to a server.
   const taken = draft !== null && draft.original === null && (servers.data ?? []).some((server) => server.slug === draft.slug);
 
   const changeText = (change: Change | undefined): string | null => (change === "new" ? t.changeNew : change === "changed" ? t.changeChanged : null);
@@ -333,7 +333,7 @@ export function McpServers() {
             </div>
             <div className="grid gap-3 md:grid-cols-[minmax(0,1.5fr)_minmax(0,0.8fr)_minmax(0,1fr)_minmax(0,0.5fr)]">
               <Field label={t.url}>
-                {/* Endereço novo pede a busca de novo, e o segredo guardado não vai para ele. */}
+                {/* A new address requires rediscovery and must not receive the stored secret. */}
                 <TextInput
                   mono
                   type="url"

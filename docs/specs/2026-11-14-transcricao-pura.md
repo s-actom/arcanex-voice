@@ -1,345 +1,392 @@
-# Transcrição pura: o agente entende exatamente o que a pessoa falou
+<a name="transcrição-pura-o-agente-entende-exatamente-o-que-a-pessoa-falou"></a>
 
-> Roteiro de novembro, item R12 (DESA-25). Desenho do Arquiteto, 14/11/2026.
-> Fala do Rafael em 13/11: "fazer com que a inteligência artificial entenda da forma mais pura
-> possível o que a pessoa falou". E sobre o ditado do computador: "Eu quero essa pureza no DeskVoice."
-> Este desenho cruza o caminho do áudio do ouvido (#160, R3, DESA-10) e do ambiente barulhento
-> (#182, R11, DESA-24). Os pontos de contato estão em "Onde esta frente toca as outras".
+# Faithful transcription of caller speech
+
+> November roadmap item R12 (DESA-25). Architect's design, November 14, 2026.
+> Rafael on November 13: "fazer com que a inteligência artificial entenda da forma mais pura
+> possível o que a pessoa falou". On computer dictation: "Eu quero essa pureza no DeskVoice."
+> This design shares the audio path with recognition improvements (#160, R3, DESA-10) and Noisy mode
+> (#182, R11, DESA-24). See Dependencies for the overlap.
 >
-> **Estado (17/11, documento vivo):** a medida e o filtro estão na `main`; a peça de transcrição
-> ainda não. Entregue: fatia 1 (bancada sem chave nova) no #201, fatia 1b (externos e Jev na
-> bancada) no #262, fatia 1c (o filtro com resposta esperada) no #281, fatia 6 (o filtro na chamada,
-> com o Jev) no #349, com os testes do #353 e do #362, fatia 7a (custo do Jev não lido) no #359 e
-> fatia 7b (o filtro na tela e as marcas na linha do tempo) no #395. **Falta:** a medida dos
-> transcritores externos com chave (Deepgram, AssemblyAI e Soniox: chaves não entregues); a fatia 2
-> (o contrato e o transcritor simulado), do #245, entra na `main` sozinha e desligada, pelo #566, que
-> o retoma: é a exceção à regra 4 aberta pelo Rafael em 25/11, no documento
-> "2026-11-24 — motor em pipeline entra desligado antes da tela" (opção A); as fatias 3, 4 e 5, que esperam o vencedor
-> da medida;
-> as fatias 8 e 9 (o Laya). O pedido de decisão 4 foi respondido em 18/11 (opção A, imagem
-> publicada por este repositório), e a fatia 8 foi dividida em 8a e 8b. O texto abaixo é o desenho,
-> com as correções feitas durante as fatias.
+> **Status as of November 17.** The benchmark and filter are on `main`. The transcriber component
+> had yet to ship. Delivered: part 1 (benchmark without a new key) in #201, 1b (external providers
+> and Jev in the benchmark) in #262, 1c (known answers for filter cases) in #281, part 6 (in-call
+> filtering with Jev) in #349 with tests in #353 and #362, part 7a (unreported Jev usage) in #359,
+> and part 7b (filter in the panel and timeline) in #395. Remaining: real Deepgram, AssemblyAI, and
+> Soniox measurements (keys unavailable), and part 2 (contract and simulated transcriber) carried
+> forward from #245 by #566, which lands on `main` alone and disabled. This follows Rafael's
+> November 25 exception to rule 4 in "2026-11-24 — motor em pipeline entra desligado antes da tela"
+> (option A). Parts 3 to 5 await the benchmark winner. Parts 8 and 9 cover Laya. The owner answered
+> decision request 4 on November 18 (option A, use an image published by this repository), and the
+> work in part 8 was split into 8a and 8b. This design includes changes made while delivering the
+> parts.
 
-## Problema
+<a name="problema"></a>
 
-Hoje o texto da fala de quem ligou sai de um reconhecedor que o provedor do motor escolhe
-(`gpt-4o-mini-transcribe` no OpenAI Realtime, `inputAudioTranscription` no Gemini Live), num áudio
-que passou por uma ponte de 8 kHz (`apps/voice/src/transport.ts`, `SAMPLE_RATE = 8000`). Ninguém
-mediu se esse reconhecedor é o que melhor ouve português do Brasil, nomes próprios, sotaque, fala
-atípica e fundo barulhento. Ninguém mediu quanto a ponte de 8 kHz custa em acerto para o WhatsApp
-e o navegador, que chegam em banda larga.
+## Problem
 
-O caso que motivou: um usuário surdo, com a fala prejudicada, que a IA não consegue transcrever.
+The voice engine provider chooses the recognizer for caller speech (`gpt-4o-mini-transcribe` in
+OpenAI Realtime and `inputAudioTranscription` in Gemini Live). Input goes through the 8 kHz bridge
+(`apps/voice/src/transport.ts`, `SAMPLE_RATE = 8000`). Recognition quality for Brazilian Portuguese,
+proper names, accents, atypical speech, and noisy backgrounds was unmeasured. The accuracy lost when
+converting wideband input from WhatsApp and browser calls to 8 kHz was also unmeasured.
 
-O pedido tem três partes, e a ordem importa:
+The motivating case was a deaf user with impaired speech that the AI could not transcribe.
 
-1. **Medir antes de escolher.** Nenhum transcritor é trocado sem medida.
-2. **Uma peça de transcrição em streaming** no `packages/voice-engine`, com o vencedor da medida,
-   que o motor em pipeline (R5, DESA-13) usa.
-3. **Jev e Laya como filtro sobre o texto**, em paralelo com a transcrição parcial. Eles não
-   escrevem nem ouvem: só decidem (escolha, nota, sim ou não). São o meio. O fim é a pureza.
+Deliver the three parts in this order.
 
-## O que o código faz hoje (lido em `origin/main` `28fc22b`, 14/11)
+1. Benchmark transcribers before replacing the current one.
+2. Add a streaming transcription component in `packages/voice-engine` using the benchmark winner for
+   the pipeline engine (R5, DESA-13).
+3. Run Jev and Laya alongside partial transcription to classify text. They return a choice, score,
+   or yes/no. Their task is to keep the transcript faithful to the caller's speech.
 
-- `VoiceSessionEvents.transcript` entrega a fala de quem ligou **só quando o turno fecha**. Não há
-  texto parcial no contrato. A DESA-24 (fatia 1, DESA-26) acrescenta `callerActivity`, que diz que
-  chegou texto novo, mas não entrega o texto.
-- O áudio de quem ligou vai direto ao motor (`transport.onAudio` → `session.sendAudio`), sempre
-  PCM16 mono 8 kHz. Não há nenhuma derivação dele para um segundo consumidor.
-- `RecordingTranscriber` (`packages/voice-engine/src/types.ts`, `transcription.ts`) transcreve a
-  gravação **depois** da chamada, pelo motor do agente. Não é streaming, e não é o assunto aqui,
-  mas a peça nova pode servir a ele depois (ver "Fora do escopo").
-- Não existe nenhuma chamada a modelo de decisão no DeskVoice.
+<a name="o-que-o-código-faz-hoje-lido-em-originmain-28fc22b-1411"></a>
 
-## Parte 1: a medida
+## Existing implementation (reviewed November 14 at `origin/main` `28fc22b`)
 
-### O conjunto de teste
+- `VoiceSessionEvents.transcript` returns caller text only when a turn closes. The contract has no
+  partial text. DESA-24 part 1 (DESA-26) adds `callerActivity` as a signal that text arrived without
+  including the text.
+- Caller audio goes from `transport.onAudio` to `session.sendAudio` in PCM16 mono at 8 kHz. There is
+  no path that copies audio to a second consumer.
+- `RecordingTranscriber` (`packages/voice-engine/src/types.ts`, `transcription.ts`) transcribes
+  recordings after calls through the agent's engine. The pipeline component could serve that later
+  (see Out of scope).
+- DeskVoice has no decision-model calls at this revision.
 
-Um manifesto versionado em `scripts/bancada-de-voz/conjunto/pt-br.json`, só com **texto**: a frase,
-os termos que ela precisa acertar e as marcas do caso. O áudio é gerado na hora da medida, numa
-pasta temporária fora do repositório, e **nunca** é versionado.
+<a name="parte-1-a-medida"></a>
 
-| Caso | Exemplos de frase (inventados) | O que mede |
+## Part 1. Benchmark
+
+<a name="o-conjunto-de-teste"></a>
+
+### Test corpus
+
+Version a text-only manifest at `scripts/bancada-de-voz/conjunto/pt-br.json` with each sentence,
+target terms, and case labels. Generate test audio at benchmark time in a temporary directory
+outside the repository. Keep audio out of version control.
+
+| Case | Example synthetic sentences | Measure |
 |---|---|---|
-| Nomes próprios | "Aqui é o Rafael Melgaço", "Falo com a Doutora Iracema Tupinambá?" | acerto do nome, letra por letra |
-| Empresas e produtos | "Sou cliente da DeskVoice", "comprei pela Magazine Ipiranga" | acerto do termo |
-| Números | "meu CPF termina em quatro sete dois", "o pedido é o 10.348", "às três e quinze" | acerto do número, normalizado |
-| Lugares | "moro em Itaquaquecetuba", "a entrega é em Mossoró" | acerto do termo |
-| Sotaque | as mesmas frases em vozes sintéticas diferentes | erro de palavra por voz |
-| Ruído de fundo | as mesmas frases com obra, música e conversa de fundo, a 15, 5 e 0 dB | erro de palavra por nível |
-| Fala atípica | ver abaixo | só o que for honesto |
+| Proper names | "Aqui é o Rafael Melgaço", "Falo com a Doutora Iracema Tupinambá?" | Exact name spelling |
+| Companies and products | "Sou cliente da DeskVoice", "comprei pela Magazine Ipiranga" | Exact term match |
+| Numbers | "meu CPF termina em quatro sete dois", "o pedido é o 10.348", "às três e quinze" | Normalized number match |
+| Places | "moro em Itaquaquecetuba", "a entrega é em Mossoró" | Exact term match |
+| Voice | Same sentences in different synthetic voices | Word error rate by voice |
+| Background noise | Same sentences over construction, music, and background talk at 15, 5, and 0 dB | Word error rate by level |
+| Atypical speech | See below | Evaluate only with a suitable corpus. |
 
-- **Voz:** sintética. Duas fontes, nesta ordem: (1) um TTS aberto que roda na VPS, sem chave
-  (a fatia escolhe o candidato e confere a licença de cada voz antes de usar); (2) o TTS de um
-  provedor já autorizado, dentro do teto da decisão 2 da DESA-19 (US$ 5 da DESA-10). Nunca voz de
-  pessoa real sem consentimento, nunca gravação de ligação.
-- **Ruído:** o mesmo gerador do "Áudio de teste" do desenho da DESA-24 (obra, música e conversa de
-  fundo geradas, com a relação voz/ruído calculada sobre o RMS e escrita junto do resultado).
-  **Uma bancada só** para as três frentes (ver "Onde esta frente toca as outras").
-- **Fala atípica.** Voz sintética não imita fala atípica de forma honesta, e um efeito aplicado
-  por cima (lentidão, borrão de consoante) mediria o efeito, e não a fala. O conjunto **não**
-  finge ter esse caso. A fatia 1 procura um banco aberto, com licença que permita este uso e
-  consentimento declarado dos falantes, em português ou, na falta, em outra língua. Se achar,
-  mede com ele e diz a língua. Se não achar, a tabela diz "fala atípica: não medida", e a seção
-  "Fala atípica: o que é possível" abaixo fica como está.
+- Use synthetic speech. Prefer open TTS that runs on the VPS without a key. In part 1, select a
+  candidate and review each voice license before use. Otherwise use TTS from an already approved
+  provider under the USD 5 cap from DESA-19 decision 2 (DESA-10). Do not use real voices without
+  consent or call recordings.
+- **Noise.** Reuse the DESA-24 Test audio generator for synthetic construction, music, and
+  background talk. Calculate RMS-based signal-to-noise ratios and report them with the results. Use
+  one bench across the three workstreams (see Dependencies).
+- Synthetic speech cannot test actual atypical speech; applying an effect such as slowing or
+  smearing consonants would measure the effect. In part 1, look for an open dataset with licensing
+  for this use and documented participant consent. Prefer Portuguese and state the language if using
+  another. If no suitable corpus is found, report atypical speech as unmeasured and keep the
+  limitations below.
 
-### As métricas
+<a name="as-métricas"></a>
 
-Por serviço, por qualidade de linha e por caso:
+### Metrics
 
-- **Erro de palavra (WER)**, depois de normalizar: minúsculas, sem pontuação, números por extenso
-  e por algarismo tratados como iguais. A regra de normalização mora num arquivo só da bancada, e
-  o resultado diz qual regra usou.
-- **Acerto em nomes:** fração das frases em que cada termo marcado saiu **exatamente** como
-  escrito, com acento e cedilha. "Melgaço" e "Melgaco" são erro. É o critério do ditado do
-  computador.
-- **Latência até o parcial:** do início da fala sintética ao primeiro texto parcial.
-- **Latência até o final:** do **fim** da fala sintética ao texto final daquele trecho. É a que
-  pesa na conversa.
-- **Custo:** o que o provedor declarou, ou o preço da página vezes a duração, com data.
+Report by service, line quality, and case.
 
-O áudio é enviado **em tempo real**, em pedaços de 20 ms, no ritmo do relógio: mandar o arquivo
-de uma vez mede a vazão do provedor, e não a latência da ligação. A bancada roda na VPS de teste,
-e o resultado diz de onde ela falou com o provedor.
+- **Word error rate (WER).** Normalize to lowercase, remove punctuation, and treat digit and word
+  forms of numbers alike. Keep normalization in one benchmark file and record the rule in the
+  results.
+- **Exact name recognition.** Count the share of sentences with every marked term spelled exactly,
+  including diacritics. “Melgaco” is wrong for “Melgaço.” Match the expectations of computer
+  dictation.
+- **First partial latency.** From synthetic speech onset to first partial transcript.
+- **Final transcript latency.** From the end of synthetic speech to that segment's final transcript.
+  This determines conversational delay.
+- **Cost.** Use provider-reported cost or published price multiplied by duration, with the price
+  date.
 
-### Linha estreita e linha larga
+Send audio in 20 ms frames at real-time pace. Sending a whole file at once measures throughput
+rather than call latency. Run the benchmark on the test VPS and identify where the client connected
+from.
 
-Cada frase é medida duas vezes:
+<a name="linha-estreita-e-linha-larga"></a>
 
-- **Linha estreita:** gerada em banda larga, passada pelo caminho real até a ponte (descida a 8 kHz
-  com `resample` de `origin/main`; μ-law ida e volta para os serviços que o motor do OpenAI usaria)
-  e entregue ao serviço como 8 kHz, ou subida a 16 kHz com o `resample` corrigido (#161) quando o
-  serviço só aceita 16 kHz.
-- **Linha larga:** a mesma frase a 16 kHz, sem passar pela ponte.
+### Narrowband and wideband
 
-A diferença de WER e de acerto em nomes entre as duas é a resposta ao item 2 da DESA-25. A
-decisão que ela informa está na Parte 4.
+Measure each sentence on two paths.
 
-### Os candidatos
+- **Narrowband.** Generate wideband audio, then follow the production bridge path (downsample to 8
+  kHz using `resample` from `origin/main` and encode/decode μ-law for services using the OpenAI
+  engine path). Send at 8 kHz, or upsample with the corrected `resample` (#161) if the service
+  requires 16 kHz.
+- **Wideband.** Send the same sentence at 16 kHz without using the bridge.
 
-Serviços de transcrição em streaming, com o que foi conferido hoje. **Nenhum foi medido.**
+The WER and name-recognition differences answer item 2 of DESA-25. Part 4 describes the decision
+they inform.
 
-| Serviço | Preço em streaming (página do provedor) | Vocabulário | Português | Fonte e data |
+<a name="os-candidatos"></a>
+
+### Candidates
+
+Streaming transcription candidates, with documentation evidence available on November 14. Runtime
+behavior was unmeasured.
+
+| Service | Streaming price (provider page) | Vocabulary | Portuguese support | Source and date |
 |---|---|---|---|---|
-| OpenAI `gpt-4o-mini-transcribe` (o de hoje, lateral do motor) | US$ 0,003/min | `prompt` em texto (efeito não documentado neste modelo, ver #160) | sim (é o que roda hoje) | `openai-realtime.ts`, preço conferido em 13/11 |
-| Gemini Live `inputAudioTranscription` (o de hoje) | dentro do preço do motor | `customVocabulary` (só na referência) | sim (é o que roda hoje) | `gemini-live.ts`, #160, conferido em 13/11 |
-| Deepgram Nova-3 | US$ 0,0048/min monolíngue, US$ 0,0058/min multilíngue (promocional; "era" 0,0077 e 0,0092); vocabulário +US$ 0,0013/min | keyterm prompting | a página diz "60+ línguas", sem lista | deepgram.com/pricing, 14/11/2026 |
-| AssemblyAI Universal-Streaming Multilingual | US$ 0,15/h | keyterms incluídos, até 100 | a página de preço não lista português em streaming | assemblyai.com/pricing, 14/11/2026 |
-| AssemblyAI Universal-3.6 Pro Realtime | US$ 0,45/h | keyterms incluídos, até 100, troca no meio do fluxo | idem | assemblyai.com/pricing, 14/11/2026 |
-| Soniox `stt-rt-v6` | US$ 0,12/h | contexto em texto, cobrado a US$ 4 por milhão de tokens | a página diz "60+ línguas", sem lista | soniox.com/pricing, 14/11/2026 |
-| ElevenLabs Scribe (tempo real) | não conferido na página do provedor | keyterms (segundo fonte secundária) | não conferido | — |
-| Speechmatics, Google Cloud STT, Azure Speech, AWS Transcribe | não conferido | todos anunciam lista de termos | não conferido | — |
-| Aberto, na VPS (família Whisper em CPU, por exemplo `whisper.cpp`) | sem preço por minuto; custo é CPU | prompt inicial | sim, segundo o projeto (não conferido) | — |
+| OpenAI `gpt-4o-mini-transcribe` (current engine-side recognizer) | USD 0.003/min | Text `prompt` (effect unverified for this model, see #160) | Yes, current recognizer | `openai-realtime.ts`, price reviewed November 13 |
+| Gemini Live `inputAudioTranscription` (current recognizer) | Included in the engine price | `customVocabulary` (documented in the reference only) | Yes, current recognizer | `gemini-live.ts`, #160, reviewed November 13 |
+| Deepgram Nova-3 | USD 0.0048/min monolingual and USD 0.0058/min multilingual (promotional, previously 0.0077 and 0.0092). Vocabulary adds USD 0.0013/min. | keyterm prompting | The page says “60+ languages” without listing them. | deepgram.com/pricing, November 14, 2026 |
+| AssemblyAI Universal-Streaming Multilingual | USD 0.15/h | Includes up to 100 keyterms. | The pricing page does not list Portuguese for streaming. | assemblyai.com/pricing, November 14, 2026 |
+| AssemblyAI Universal-3.6 Pro Realtime | USD 0.45/h | Includes up to 100 keyterms, changeable midstream. | Same listing gap | assemblyai.com/pricing, November 14, 2026 |
+| Soniox `stt-rt-v6` | USD 0.12/h | Text context billed at USD 4 per million tokens. | The page says “60+ languages” without listing them. | soniox.com/pricing, November 14, 2026 |
+| ElevenLabs Scribe (real-time) | Not checked against the provider page | Keyterms (secondary source) | Unverified | — |
+| Speechmatics, Google Cloud STT, Azure Speech, AWS Transcribe | Unverified | Each advertises vocabulary lists. | Unverified | — |
+| Open transcriber on the VPS (CPU Whisper family, e.g. `whisper.cpp`) | CPU cost only, without per-minute charges. | Initial prompt | Yes, per project documentation, unverified. | — |
 
-Leitura honesta da tabela:
+Interpretation of the table
 
-- Os preços acima são de lista, da página do provedor, no dia. Promoção muda. A fatia 1 confere
-  de novo no dia em que medir e escreve a data junto de cada número.
-- **Português em streaming não está confirmado** em nenhuma página de preço dos candidatos
-  externos. A fatia 1 confere na documentação de idiomas de cada um antes de gastar.
-- A família Whisper não é feita para streaming. Em CPU, com 4 vCPU e sem GPU (a VPS de teste), o
-  candidato aberto quase certamente não fecha a latência de conversa. Ele entra na medida porque
-  roda sem chave e sem mandar dado para fora: se perder, perde com número.
+- These are prices published on the review date. Recheck dated prices before each part 1 run,
+  because promotions can change.
+- The external candidates' pricing pages do not confirm Portuguese for streaming. Part 1 checks
+  language documentation before spending.
+- Whisper models do not implement streaming natively. On the 4-vCPU, CPU-only test VPS, an open
+  option is unlikely to meet the latency target. Measure it because it needs no provider key or
+  external data transfer.
 
-### O que a medida decide
+<a name="o-que-a-medida-decide"></a>
 
-Um serviço vence se, na **linha estreita** (o caso de todo tronco):
+### How the benchmark selects a winner
 
-1. tem o maior acerto em nomes **com vocabulário**, e
-2. a latência até o final, no p95, fica abaixo do orçamento de ouvido do motor em pipeline. O
-   orçamento é da DESA-13. Até ela fixar um, vale **700 ms** como régua deste desenho
-   (estimativa, não medida: é o que sobra de um orçamento de cerca de 1,5 s entre o fim da fala e
-   a primeira sílaba, depois do cérebro e da voz).
+Use narrowband results, which represent trunks.
 
-Empate em nomes (diferença menor que 5 pontos percentuais) se resolve pelo menor WER no ruído a
-5 dB, e depois pelo preço. O resultado vira a seção "Medida" deste documento, com a tabela pedida
-no aceite (serviço, WER, acerto em nomes, latência parcial e final, preço com data) e a escolha
-justificada. **Sem essa seção, nenhuma peça de provedor é escrita.**
+1. Choose the highest exact name accuracy with vocabulary.
+2. Require p95 final transcript latency below the pipeline's transcription budget. DESA-13 defines
+   the budget. Until then use 700 ms as the design target. It is an estimate of the share left for
+   recognition in a 1.5 s end-of-speech to first-response-syllable budget after reasoning and
+   synthesis.
 
-## Medida
+Under five percentage points difference in exact name accuracy, prefer lower WER at 5 dB
+signal-to-noise ratio, then lower price. Record the service, WER, exact names, partial and final
+latencies, and dated price here and justify the choice. Start provider integration only after
+recording the results.
 
-> Rodada 1, da fatia 1 ([#201](https://github.com/DeskLabs-OpenSource/DeskVoice/pull/201),
-> mesclado em `115d2e5`). Texto copiado do corpo do #201, sem alteração. O "Não medido" da rodada está
-> no fim deste documento.
+<a name="medida"></a>
 
-Rodada de **14/11/2026, 11:01Z a 11:52Z** (medida 3, depois da reprovação 1), na VPS de teste (4 vCPU AMD EPYC, só CPU), em `ce4c102`. Comando: `medir.ts --teto-usd 0 --decisor laya`. Regra de normalização `pt-br-v1`. **Gasto: US$ 0,00 de US$ 0.**
+## Measurements
 
-- **Conjunto:** 24 frases inventadas; 87 casos (frase × voz × ruído). Por caso: nomes 15, empresas 8, lugares 8, números 8, geral 3; sotaque (voz) 6 por voz, em 4 vozes do Piper; ruído 5 por tipo e nível (obra, música, conversa a 15, 5 e 0 dB; relação medida igual à pedida).
-- **Modelo:** `faster-whisper small int8`, feixe 5 no final, fim de fala pelo Silero VAD (500 ms). Vocabulário: 26 termos, como `initial_prompt`.
-- **Ritmo do envio (limite 100 ms):** **0 de 348 itens fora do ritmo.** Pior atraso: envio inteiro 20 ms, um pedaço 46 ms, espera do final 9 ms. Um item fora do ritmo sairia das latências e do "sem final" e seria contado na coluna própria.
+> Round 1 for part 1 ([#201](https://github.com/DeskLabs-OpenSource/DeskVoice/pull/201), merged at
+> `115d2e5`). This is an English rendering of the original PR evidence. The round's unmeasured items
+> appear at the end.
 
-| Whisper em CPU (todos os 87) | Linha | Vocab. | WER | Acerto em nomes (75 frases) | Parcial p50/p95 (ms) | Final p50/p95 (ms) | Sem final | Fora do ritmo |
+**Run:** November 14, 2026, 11:01Z to 11:52Z, the third measurement after the first rejection, at
+`ce4c102` on a test VPS (four AMD EPYC vCPUs, CPU only). Command
+`medir.ts --teto-usd 0 --decisor laya`, normalization `pt-br-v1`, total spend USD 0.00 of USD 0.
+
+- **Corpus.** 24 invented sentences produced 87 sentence, voice, and noise cases. Cases included 15
+  names, 8 businesses, 8 places, 8 numbers, and 3 general items. The voice subset had 6 per voice
+  for four Piper voices. Noise had 5 examples per type and level (construction, music, background
+  talk at 15, 5, and 0 dB, with measured ratios matching targets).
+- **Model.** `faster-whisper small int8`, final beam size 5, turn end by Silero VAD (500 ms). Supply
+  26 vocabulary terms as `initial_prompt`.
+- **Pacing (100 ms limit).** Zero of 348 items exceeded the limit. Worst delays were 20 ms over a
+  whole send, 46 ms for a chunk, and 9 ms waiting for the final. Flag and exclude off-pace items
+  from latency and missing-final metrics.
+
+| CPU Whisper (all 87) | Line | Vocabulary | WER | Exact names (75 sentences) | Partial p50/p95 (ms) | Final p50/p95 (ms) | No final transcript | Off pace |
 |---|---|---|---:|---:|---:|---:|---:|---:|
-| whisper-local | estreita | com | 26,1 % | 68,0 % | 1913 / 5787 | 2425 / 4311 | 16 | 0 |
-| whisper-local | estreita | sem | 37,1 % | 25,3 % | 1776 / 2776 | 2109 / 3775 | 15 | 0 |
-| whisper-local | larga | com | 26,9 % | 72,0 % | 1854 / 6484 | 2345 / 4429 | 18 | 0 |
-| whisper-local | larga | sem | 40,4 % | 25,3 % | 1770 / 5699 | 2183 / 4126 | 15 | 0 |
+| whisper-local | Narrowband | With | 26.1 % | 68.0 % | 1913 / 5787 | 2425 / 4311 | 16 | 0 |
+| whisper-local | Narrowband | Without | 37.1 % | 25.3 % | 1776 / 2776 | 2109 / 3775 | 15 | 0 |
+| whisper-local | Wideband | With | 26.9 % | 72.0 % | 1854 / 6484 | 2345 / 4429 | 18 | 0 |
+| whisper-local | Wideband | Without | 40.4 % | 25.3 % | 1770 / 5699 | 2183 / 4126 | 15 | 0 |
 
-Com o vocabulário, o WER em nomes cai de ~25 % para 9,4 % nas duas linhas, e o acerto exato em nomes sai de 13 a 20 % para 80 %. Números acertam 100 % com e sem vocabulário. A estreita e a larga empatam no total. A tabela completa por caso (voz, ruído, tipo de frase) sai da bancada; vai na tarefa.
+Vocabulary reduced WER on names from about 25% to 9.4% on both lines and raised exact name accuracy
+from 13–20% to 80%. Numbers were 100% correct with and without vocabulary. Narrowband and wideband
+tied in the aggregate. The benchmark produces the detailed table by voice, noise, and sentence type
+for the task record.
 
-**Laya** (`convaiinnovations/laya` multilingual, pacote 0.4.31, CPU; carga 9,6 s; memória máxima 2,3 GB):
+**Laya** (`convaiinnovations/laya` multilingual, package 0.4.31, CPU, 9.6 s load and 2.3 GB peak
+memory)
 
-| Chamadas simultâneas | Passadas | 3 perguntas p50/p95 (ms) | 1 pergunta p50/p95 (ms) | Núcleos ocupados |
+| Concurrent calls | Runs | 3 questions p50/p95 (ms) | 1 question p50/p95 (ms) | CPU cores used |
 |---:|---:|---:|---:|---:|
-| 1 | 24 | 266 / 405 | 104 / 180 | 2,39 |
-| 3 | 72 | 693 / 1114 | 290 / 465 | 2,69 |
+| 1 | 24 | 266 / 405 | 104 / 180 | 2.39 |
+| 3 | 72 | 693 / 1114 | 290 / 465 | 2.69 |
 
-**Como ler (o que a medida diz e o que não diz):**
+How to interpret these results
 
-- **Conversa de fundo dá 100 % de WER em todos os níveis, até a 15 dB.** Não é erro de transcrição: com conversa contínua, o VAD não acha 500 ms de silêncio, o turno não fecha e não sai final (15 itens por linha). O que isso mede é o fechamento de turno por VAD com fala ao fundo, e não o acerto do Whisper. Fica como achado para a fatia do ambiente barulhento (DESA-24).
-- **O caso de 26 s da medida 2** (`numero-02`, voz jeff, estreita com vocabulário): na medida 3 ele deu parcial de 1,9 s e final de 1,9 s, com o envio 18 ms atrasado em 6,4 s de áudio entregue (204 880 bytes), e acertou a frase. A causa provável é a de que o Verificador suspeitou: na medida 2 o processo saiu do ritmo, com a VPS dividida com outro trabalho. **Isso não está provado**, porque a medida 2 não guardava o atraso do envio. Agora a bancada guarda esse dado, e um caso assim sai das latências e aparece contado.
-- **"Voz" não é sotaque regional:** são 4 vozes sintéticas, e a linha mede erro por voz e só isso.
+- **Background talk produced 100% WER at all levels, including 15 dB.** With continuous background
+  speech, VAD did not find 500 ms of silence. The turn never closed and 15 items per line had no
+  final transcript. This measures turn closure under background speech rather than recognizer
+  accuracy. Track this finding in Noisy mode (DESA-24).
+- **The 26 s outlier from round 2** (`numero-02`, jeff voice, narrowband with vocabulary). In round
+  3 both partial and final latency were 1.9 s. Pacing was 18 ms late over 6.4 s of sent audio
+  (204,880 bytes), and the sentence was correct. The verifier suspected that competing VPS work
+  caused off-pace delivery during round 2. That remains unproven because round 2 did not track send
+  delay. The bench now records it and counts off-pace cases separately from latency.
+- The voice results compare four synthetic voices. They do not measure regional accents.
 
-### O que a rodada 1 decide (leitura do Arquiteto, 14/11)
+<a name="o-que-a-rodada-1-decide-leitura-do-arquiteto-1411"></a>
 
-- **Ainda não há vencedor.** O único candidato medido, o Whisper em CPU, fica com o final p95
-  entre 3,8 e 4,4 s, muito acima da régua de 700 ms. Ele perde, com número, como a Parte 1 previa.
-  O reconhecedor de hoje (OpenAI e Gemini) e os externos não foram medidos, porque dependem da chave
-  da DESA-10 e da decisão 1. **A fatia 3 não começa** antes de uma rodada que meça pelo menos um
-  candidato capaz de passar na régua. As fatias 2 (contrato e simulado) e 6 (filtro) não dependem
-  do vencedor.
-- **O vocabulário é o que mais pesa.** Com o mesmo motor, o acerto em nomes sai de 25 % para
-  68 a 72 %. Isso confirma que a peça leva o vocabulário da DESA-10 desde o primeiro arquivo.
-- **Ponte de 8 kHz:** no Whisper, a linha larga não ganha 5 pontos (nomes +4 com vocabulário,
-  WER 0,8 ponto pior). A regra da Parte 4 vale "para o vencedor", e por isso a pergunta continua
-  aberta até haver um.
-- **Laya:** com uma chamada, as três perguntas cabem na régua (p95 405 ms). Com três chamadas
-  simultâneas, não cabem (p95 1114 ms), e ele ocupa perto de 2,7 núcleos dos 4 da VPS. Pela regra
-  da Parte 3, a decisão que chega tarde vira só observação, e então o filtro não atrasa a resposta.
-  Mesmo assim, com chamadas simultâneas ele chegaria tarde quase sempre. Isso pesa na decisão 3
-  (o Laya dentro do produto), junto com o acerto que a fatia 6 vai medir.
-- **Conversa de fundo fecha mal o turno por VAD:** o achado vai para a DESA-24 (R11), e não para
-  esta frente.
+### Architect's interpretation of round 1 (November 14)
 
-### Rodada 2: os externos e o Jev (fatia 1b)
+- **No winner.** CPU Whisper was the only measured candidate. Its final p95 was 3.8 to 4.4 s, above
+  the 700 ms target. OpenAI, Gemini, and external services needed a key under DESA-10 and decision
+  1, and were unmeasured. Wait for a qualifying candidate before part 3. The contract and simulator
+  (part 2) and filter (part 6) can proceed independently.
+- **Vocabulary.** With the same engine, exact name accuracy rose from 25% to 68–72%. Include the
+  DESA-10 vocabulary in the first transcriber implementation.
+- **8 kHz bridge.** With Whisper, wideband gained fewer than five percentage points (+4 for names
+  with vocabulary, and a 0.8-point worse WER). Part 4 applies its rule to the winner, so the
+  decision remains open.
+- **Laya.** Three questions fit the target at one concurrent call (p95 405 ms) and miss at three
+  calls (p95 1,114 ms), with use near 2.7 of the VPS's 4 cores. Under part 3's rule, a late decision
+  becomes an observation and does not delay a reply. At three concurrent calls it would often be
+  late. Consider this in decision 3 on product use along with accuracy from part 6.
+- Track VAD turn-closure failures under background talk in DESA-24 (R11).
 
-> Da fatia 1b ([#262](https://github.com/DeskLabs-OpenSource/DeskVoice/pull/262), mesclado em
-> `4377efb`). Tabelas copiadas do corpo do #262, sem alteração.
+<a name="rodada-2-os-externos-e-o-jev-fatia-1b"></a>
 
-Rodadas de **15/11/2026, 15:05Z (em `63b48d5`) e 16:02Z (em `4c1f6f7`)**, na mesma VPS, com
-`--teto-usd 1 --servicos deepgram,assemblyai,soniox --decisor jev`. Só o texto sintético das 24
-frases, sem áudio e sem nada de ligação. **Gasto: cerca de US$ 0,012 de US$ 1, todo do Jev.** A
-chave aparece 0 vezes na saída e no stderr.
+### Round 2. External transcribers and Jev (part 1b)
 
-| Serviço | WER | Acerto em nomes | Latência parcial / final | Preço (15/11/2026) |
+> From part 1b ([#262](https://github.com/DeskLabs-OpenSource/DeskVoice/pull/262), merged at
+> `4377efb`). The original figures are in the PR body.
+
+**Runs:** November 15, 2026 at 15:05Z (`63b48d5`) and 16:02Z (`4c1f6f7`), on the same VPS with
+`--teto-usd 1 --servicos deepgram,assemblyai,soniox --decisor jev`. Sent synthetic text for 24
+sentences, without call data or audio. Spend was about USD 0.012 of USD 1, all for Jev. No key
+appeared in output or stderr.
+
+| Service | WER | Exact names | Partial / final latency | Price (November 15, 2026) |
 |---|---|---|---|---|
-| Deepgram Nova-3 | não medido: chave não entregue | — | — | US$ 0,0048/min + US$ 0,0013/min de keyterm |
-| AssemblyAI Universal-Streaming | não medido: chave não entregue | — | — | US$ 0,15/h de sessão |
-| Soniox stt-rt-v6 | não medido: chave não entregue | — | — | US$ 0,12/h (a página não diz se é áudio ou sessão) |
+| Deepgram Nova-3 | Unmeasured, key unavailable | — | — | USD 0.0048/min plus USD 0.0013/min for keyterm support |
+| AssemblyAI Universal-Streaming | Unmeasured, key unavailable | — | — | USD 0.15 per session hour |
+| Soniox stt-rt-v6 | Unmeasured, key unavailable | — | — | USD 0.12/h (the pricing page does not say whether it counts audio or session time) |
 
-Os três têm português em streaming, conferido na documentação de idiomas em 15/11 (fontes no #262).
+The November 15 language-documentation review confirmed Portuguese support in streaming for all
+three. See #262.
 
-**Jev** (`jev-latest`, que respondeu `jev-1.14.0`; US$ 0,042 por milhão de tokens de entrada):
+**Jev** (`jev-latest` resolved to `jev-1.14.0`, USD 0.042 per million input tokens)
 
-| Rodada | Chamadas simultâneas | Passadas | 3 perguntas p50/p95 (ms) | 1 pergunta p50/p95 (ms) | Acerto da leitura | Média de "fundo" | Média de "terminou" | Falhas |
+| Run | Concurrent calls | Runs | 3 questions p50/p95 (ms) | 1 question p50/p95 (ms) | Readability accuracy | Mean background score | Mean completion score | Failures |
 |---|---:|---:|---:|---:|---:|---:|---:|---|
 | 15:05Z | 1 | 24 | 176 / 228 | 177 / 209 | 24/24 | 0.88 | 0.76 | 0 |
 | 15:05Z | 3 | 72 | 178 / 234 | 178 / 215 | 72/72 | 0.87 | 0.75 | 0 |
 | 16:02Z | 1 | 24 | 181 / 210 | 186 / 229 | 24/24 | 0.88 | 0.75 | 0 |
 | 16:02Z | 3 | 72 | 187 / 235 | 184 / 230 | 72/72 | 0.87 | 0.75 | 0 |
 
-### O que a rodada 2 decide (leitura do Arquiteto, 15/11)
+<a name="o-que-a-rodada-2-decide-leitura-do-arquiteto-1511"></a>
 
-- **Ainda não há vencedor de transcrição.** Nenhum candidato capaz de passar na régua de 700 ms
-  foi medido. A fatia 3 continua parada até a rodada dos externos (chaves pelo cofre) ou a do
-  reconhecedor de hoje (chave da DESA-10).
-- **Latência do filtro:** o Jev cabe na régua com folga (p95 de 210 a 235 ms, de uma a três
-  chamadas simultâneas, da VPS aos EUA). O Laya, com uma chamada, também cabe (p95 405 ms), mas com
-  três não cabe (p95 1114 ms). Em latência, o Jev ganha. Em dado, o Laya ganha: não sai da VPS.
-- **O acerto ainda não decide nada.** Os 100 % da leitura vêm de um estado que já traz a frase
-  certa: a transcrição "acertou" antes de o Jev ser perguntado. O caso que importa é a transcrição
-  errada ("meu gasto" no lugar de "Melgaço"), e ele não foi medido. "Fundo" e "terminou" não têm
-  resposta esperada no conjunto: a média de 0,87 e 0,75 em frases que são todas de quem liga e
-  todas completas só diz que o Jev não é confiante, e não diz se ele acerta.
-- **Por isso a fatia 1c vem antes da 6** (e antes da decisão 3): o conjunto ganha as respostas
-  esperadas e as leituras erradas, e o Jev e o Laya rodam sobre o mesmo conjunto.
+### Architect's interpretation of round 2 (November 15)
 
-### Rodada 3: o filtro com resposta esperada (fatia 1c)
+- **Still no transcription winner.** No candidate capable of meeting 700 ms was measured. Part 3
+  still needs either an external-provider run with vaulted keys or a test of the current recognizer
+  using the DESA-10 key.
+- **Filter latency.** Jev is comfortably under the target (210–235 ms p95 with one to three calls
+  from the VPS to the US). Laya passes at one call (405 ms p95) and misses at three (1,114 ms p95).
+  Jev is faster, while Laya keeps text on the VPS.
+- **No accuracy conclusion yet.** The 100% reading result used input that already had the right
+  wording. The meaningful case is a recognition error such as "meu gasto" for "Melgaço", which was
+  unmeasured. Background and completion labels were undefined for the corpus. Averages of 0.87 and
+  0.75 on phrases that were all complete and from the caller give scores, not accuracy.
+- Run part 1c before 6 and decision 3. Add expected answers and misrecognized readings, then run
+  both Jev and Laya on the same corpus.
 
-> Da fatia 1c ([#281](https://github.com/DeskLabs-OpenSource/DeskVoice/pull/281), em `ce63acf`,
-> aprovado pelo Verificador; ainda sem merge). Números copiados do corpo do #281.
+<a name="rodada-3-o-filtro-com-resposta-esperada-fatia-1c"></a>
 
-15/11/2026, na mesma VPS (4 vCPU, AMD EPYC 9J45). Só o texto do conjunto do filtro: 86 itens
-inventados, com resposta esperada (leitura 38, sendo 10 "nenhuma troca"; "fundo" 12 de quem liga e
-12 de fundo; "terminou" 12 completos e 12 pausas no meio). Jev e Laya sobre **os mesmos pedidos**.
-Acerto com 0,5 de fronteira do "sim"; o corte de 0,8 é o que a fatia 6 vai usar. **Gasto do Jev
-nesta fatia: cerca de US$ 0,014; acumulado cerca de US$ 0,026 de US$ 1.** A chave aparece 0 vezes
-na saída e no stderr.
+### Round 3. Filter cases with expected answers (part 1c)
 
-Acerto, uma chamada (passada de 3 perguntas / pergunta sozinha), e p95 da passada:
+> From part 1c ([#281](https://github.com/DeskLabs-OpenSource/DeskVoice/pull/281), at `ce63acf`,
+> approved by the verifier and not yet merged at the time). Figures are from the PR body.
 
-| Modelo | Leitura | "Fundo" | "Terminou" | Fala de quem liga marcada como fundo, ≥ 0,8 | Troca errada na leitura, ≥ 0,8 | p95 passada, 1 / 3 chamadas (ms) |
+**November 15, 2026 run** on the same VPS (4 AMD EPYC 9J45 vCPUs). Use synthetic text only: 86
+examples with expected answers. Reading: 38, including 10 unchanged. Background: 12 caller and 12
+background turns. Completion: 12 complete and 12 mid-thought pauses. Both models receive identical
+requests. Measure accuracy at a 0.5 yes threshold, while part 6 uses a 0.8 threshold. Jev cost about
+USD 0.014 in this part and about USD 0.026 cumulatively out of USD 1. No key appeared in output or
+stderr.
+
+Accuracy at one concurrent call (three-question run / single question) and p95 of the full run
+
+| Model | Reading | Background | Completion | Caller speech flagged as background at ≥ 0.8 | Incorrect reading suggestion at ≥ 0.8 | Full run p95, 1 / 3 concurrent calls (ms) |
 |---|---:|---:|---:|---:|---:|---:|
-| Laya (CPU, VPS) | 20/38 (53 %) / 53 % | 12/24 (50 %) / 50 % | 13/24 (54 %) / 54 % | **7 de 12** | 2 de 38 | 496 / 1345 |
-| Jev (API, EUA) | 29/38 (76 %) / 30/38 (79 %) | 17/24 (71 %) / 71 % | 24/24 (100 %) / 100 % | **0 de 12** | 0 de 38 | 218 / 215 |
+| Laya (CPU, VPS) | 20/38 (53 %) / 53 % | 12/24 (50 %) / 50 % | 13/24 (54 %) / 54 % | **7 of 12** | 2 of 38 | 496 / 1345 |
+| Jev (API, US) | 29/38 (76 %) / 30/38 (79 %) | 17/24 (71 %) / 71 % | 24/24 (100 %) / 100 % | **0 of 12** | 0 of 38 | 218 / 215 |
 
-Com três chamadas simultâneas, o acerto não muda de forma relevante (Laya 53/50/54 %; Jev 74 %,
-68 a 71 %, 100 %) e as contagens acima do corte escalam igual (Laya 21 de 36 falas de quem liga
-como fundo; Jev 0 de 36). O Laya ocupa 2,07 núcleos com uma chamada e 2,85 com três, e 2,3 GB de
-memória. As tabelas completas, com p50 e com a pergunta sozinha, estão no corpo do #281.
+Three concurrent calls did not materially change accuracy (Laya 53/50/54%, Jev 74%, 68–71%, 100%) or
+counts above threshold (Laya flagged 21 of 36 caller turns as background, Jev 0 of 36). Laya uses
+2.07 cores with one call, 2.85 with three, and 2.3 GB of memory. See #281 for full tables, including
+p50 and single-question results.
 
-O Verificador rodou o Laya de novo e o resultado bateu (fundo 12/24, 7 de 12 acima de 0,8). Com o
-pedido em inglês deu o mesmo: o problema é do modelo, e não da integração.
+The verifier reproduced the Laya results (background 12/24, with 7 of 12 above 0.8). Sending the
+request in English had the same result, which pointed to model behavior rather than integration.
 
-### O que a rodada 3 decide (leitura do Arquiteto, 15/11)
+<a name="o-que-a-rodada-3-decide-leitura-do-arquiteto-1511"></a>
 
-- **O Laya não serve como filtro.** O acerto está no acaso nas três perguntas, e ele comete o
-  fracasso que o desenho mais teme: marca 7 de 12 falas de quem liga como fundo com confiança
-  acima do corte. Mesmo com a regra "nunca apaga", isso mandaria ao cérebro um sinal falso de
-  "fundo" na maioria das falas reais. A **recomendação para a decisão 3 é B: o Laya não entra no
-  produto**, e fica só na bancada. É uma recomendação: a decisão 3 é do Rafael, e vai no lote do
-  Líder.
-- **O Jev serve para "terminou"** (100 %, p95 abaixo de 250 ms) e erra na direção segura nas
-  outras duas: nenhuma fala de quem liga marcada como fundo acima do corte, e nenhuma troca errada
-  na leitura acima do corte. Os erros dele são "fundo" lido como pessoa, ou leitura que deixa de
-  trocar. Com o corte de 0,8, ele é conservador, que é o que a regra "nunca apaga" pede.
-- **A fatia 6 pode partir só com o Jev** como modelo real (e o simulado nos testes). A fatia 7
-  oferece "nenhum" e "Jev"; o Laya só aparece se a decisão 3 vier diferente.
-- **A fatia 6 herda dois pontos da verificação do #281:** o corte é "≥ 0,8" e a borda (`>` contra
-  `>=`) precisa de teste; e a leitura de 76 a 79 % ainda não diz se os erros do Jev são termos que
-  ele deixou de trocar ou "nenhuma troca" que ele trocou abaixo do corte (o número por tipo de
-  item entra na medida da fatia 6).
-- **Nada disso escolhe o transcritor.** A fatia 3 continua parada até a rodada dos externos.
+### Architect's interpretation of round 3 (November 15)
 
-**Decidido em 16/11:** o Rafael escolheu outro caminho para a decisão 3. O Laya entra como componente
-opcional, desligado de fábrica, nunca o padrão, e com a tela dizendo o que a rodada 3 mediu. Ver
-"Onde o Laya roda" e as fatias 8 e 9.
+- **Laya did not meet the filter standard.** Accuracy was close to chance on all three questions. It
+  labeled 7 of 12 caller turns as background above the threshold, the design's most important
+  failure. Even though a filter cannot remove text, it would attach a misleading background label to
+  most real caller turns in that set. The architect recommended B for decision 3: keep Laya in the
+  benchmark only. Rafael owns that decision in the lead's batch.
+- **Jev passed completion detection** (100%, p95 below 250 ms). At the 0.8 threshold, it marked no
+  caller turns as background and suggested no wrong name replacements. It sometimes missed
+  background or a possible correction. That conservative behavior fits the rule that all speech is
+  preserved.
+- Part 6 can start with Jev for real calls and simulated decisions in tests. Part 7 can offer None
+  and Jev. Offering Laya depends on decision 3.
+- Part 6 inherits two review points from #281. Test the inclusive threshold of 0.8 (`>` compared
+  with `>=`). Also split the 76–79% reading result by case type to distinguish missed corrections
+  from changes suggested below the threshold.
+- The filter results do not choose a transcriber. Part 3 still awaits external-provider
+  measurements.
 
-## Parte 2: a peça de transcrição em streaming
+**November 16 decision.** Rafael chose to offer Laya as an optional component, off by default and
+never the default filter, with the round 3 results visible in the panel. See Laya deployment and
+parts 8 and 9.
 
-### Contrato
+<a name="parte-2-a-peça-de-transcrição-em-streaming"></a>
 
-Em `packages/voice-engine/src/types.ts`:
+## Part 2. Streaming transcriber
+
+<a name="contrato"></a>
+
+### Contract
+
+In `packages/voice-engine/src/types.ts`
 
 ```ts
-/** Um trecho de texto da fala de quem ligou, enquanto ela acontece. */
+/** Caller speech transcript segment, emitted while the caller speaks. */
 export interface TranscriptPiece {
-  /** O texto do trecho. No parcial, pode mudar no próximo evento. */
+  /** Segment text. Partial text may change with the next event. */
   text: string;
-  /** Verdadeiro quando o serviço não vai mais mudar este trecho. */
+  /** True when the provider will no longer revise this segment. */
   final: boolean;
   /**
-   * Outras leituras do mesmo trecho, quando o serviço as devolve, da mais para a menos provável.
-   * É o que o filtro de leitura (Parte 3) escolhe. Vazio quando o serviço não devolve.
+   * Alternative readings, in descending probability if the provider returns them. The filter
+   * in Part 3 can use them to suggest a reading. Otherwise the list is empty.
    */
   alternatives: readonly string[];
-  /** Milissegundos desde o início do fluxo, segundo o serviço. Ausente se ele não diz. */
+  /** Provider-reported milliseconds from stream start. Omit when unavailable. */
   startMs?: number;
   endMs?: number;
 }
 
 export interface StreamingTranscriptionEvents {
   piece(piece: TranscriptPiece): void;
-  /** Incremento de consumo, como em `VoiceSessionEvents.usage`. */
+  /** Incremental usage, as in `VoiceSessionEvents.usage`. */
   usage(usage: Usage): void;
-  /** Seguido de `closed` quando é fatal. */
+  /** A fatal error is followed by `closed`. */
   error(error: Error): void;
   closed(reason: string): void;
 }
 
 export interface StreamingTranscription {
   on<K extends keyof StreamingTranscriptionEvents>(event: K, handler: StreamingTranscriptionEvents[K]): void;
-  /** Áudio de quem ligou, PCM16 mono 8 kHz, o mesmo que o motor recebe. */
+  /** Caller audio, PCM16 mono at 8 kHz, as received by the voice engine. */
   sendAudio(pcm16_8k: Buffer): void;
   close(): Promise<void>;
 }
@@ -350,148 +397,162 @@ export interface StreamingTranscriber {
   provider: string;
   processingLocation: ProcessingLocation;
   pricing: EnginePricing;
-  /** Verdadeiro quando não usa chave (o simulado, ou um local). */
+  /** True when no key is required, as with a simulator or local implementation. */
   keyless?: boolean;
-  /** Quantos termos de vocabulário o serviço aceita. Acima disso, os primeiros N. */
+  /** Maximum vocabulary terms accepted. Use only the first N. */
   maxVocabulary: number;
   connect(config: { language: string; vocabulary: readonly string[] }, apiKey: string, options?: ConnectOptions): Promise<StreamingTranscription>;
   checkKey?(apiKey: string, options?: KeyCheckOptions): Promise<KeyCheck>;
 }
 ```
 
-- **Um arquivo por provedor**, em `packages/voice-engine/src/transcribers/`, descoberto pela pasta,
-  como os motores (convenção 2). Nenhuma lista central.
-- **O vocabulário é o da DESA-10** (`agents.vocabulary`, `VoiceSessionConfig.vocabulary`). A peça
-  não cria coluna própria.
-- A conversão para a taxa do serviço fica **dentro** do arquivo do provedor, com o `resample`
-  corrigido (#161), como nos motores.
-- `transcribers/simulated.ts` sem chave, que devolve um roteiro de trechos com relógio falso. É o
-  que os testes e a chamada simulada usam.
-- Toda resposta do serviço é validada com zod (convenção 16). A chave do serviço é cifrada como a
-  do motor (convenção 12).
+- Use one file per provider under `packages/voice-engine/src/transcribers/` and discover files by
+  directory, as with engines (convention 2).
+- Reuse the DESA-10 vocabulary (`agents.vocabulary` and `VoiceSessionConfig.vocabulary`) without a
+  new column.
+- Resample for the provider inside its own file using corrected `resample` (#161), like the voice
+  engines.
+- Add a keyless `transcribers/simulated.ts` with scripted segments and injected time for tests and
+  simulated calls.
+- Validate every provider response with zod (convention 16) and encrypt the provider key as with
+  engines (convention 12).
 
-### Duas conexões
+<a name="duas-conexões"></a>
 
-- **O que alimenta:** o mesmo áudio de quem ligou que vai ao motor. `call-session.ts` manda cada
-  pedaço aos dois.
-- **O que ela alimenta:**
-  - no motor em pipeline (DESA-13): é o ouvido. O texto final é o que o cérebro lê;
-  - nos motores diretos: a linha do tempo (Parte 4) e o filtro (Parte 3);
-  - nos dois: `callerActivity({ words: true })` da DESA-24 a cada trecho parcial com texto novo.
-    Com isso, a guarda contra o silêncio passa a ter texto também no OpenAI, que hoje só entrega a
-    transcrição depois do fim do turno.
+### Transcriber input and consumers
 
-### Falha
+- `call-session.ts` sends the caller's audio frames to both the transcriber and the voice engine.
+- Consumers
+  - In the pipeline engine (DESA-13), the brain reads the final transcript as its input.
+  - In direct engines, the timeline (Part 4) and filter (Part 3) read the transcript.
+  - In either case use DESA-24's `callerActivity({ words: true })` on new partial text. This gives
+    the silence guard text during an OpenAI turn, which previously had no transcript until after
+    turn end.
 
-- Serviço fora do ar, chave recusada ou prazo vencido ao abrir: no motor direto, a chamada segue
-  sem a peça, e a linha do tempo grava a falha. No pipeline, quem decide é a DESA-13 (a falha do
-  ouvido precisa de uma fala para quem está na linha).
-- Evento novo no vocabulário (`CALL_EVENT_KINDS`): `transcriber_failed`, com
-  `{ transcriber: string, reason: KeyCheckResult | "closed" }`, e frase na linha do tempo nos três
-  dicionários. Nunca o texto do provedor.
+<a name="falha"></a>
 
-### Custo
+### Failure
 
-O consumo de cada trecho (`usage`) entra no medidor de custo da chamada, com o preço da peça, e
-respeita o teto. No motor direto, a peça **soma** ao custo do motor: por isso nasce desligada.
+- If the service is unreachable, rejects the key, or times out opening, keep direct-engine calls
+  running without the transcriber and record the failure. DESA-13 defines pipeline handling,
+  including spoken feedback when transcription fails.
+- Add `transcriber_failed` to `CALL_EVENT_KINDS` with
+  `{ transcriber: string, reason: KeyCheckResult | "closed" }` and timeline copy in all three
+  dictionaries. Omit provider text.
 
-## Parte 3: Jev e Laya como filtro, onde há texto
+<a name="custo"></a>
 
-### O que eles são, e o que não são
+### Cost
 
-Fonte: relatório `docs/research/2026-09-19-jev-system-one-no-deskcomm.md` do DeskcommCRM, e as
-páginas do fornecedor lá citadas. **Tudo sobre o Jev é afirmação do fornecedor.** O DeskcommCRM
-também não mediu contra a API real até aquele relatório.
+Charge each segment's `usage` at the component price under the call ceiling. On direct engines, add
+it to the existing engine cost. This is why it starts disabled.
 
-- **Jev** (TypeSafe AI): API fechada, `POST https://api.typesafe.ai/v1/systemone`, `Authorization:
-  Bearer`, `model: "jev-latest"`, corpo com `state` e `questions`. Três primitivas: `choice` (uma
-  entre até 255 opções, com a probabilidade de cada uma), `score` (escala de 2 a 10 níveis) e
-  `noul` (sim ou não, de 0 a 1). O fornecedor diz 70 a 500 ms ponta a ponta e US$ 0,042 por milhão
-  de tokens de entrada, saída gratuita. Produto em acesso antecipado. O país do processamento **não está conferido**: o #349 registrou
-  `processingLocation: undeclared`, e o aviso da tela só nomeia um país com fonte (fatia 7).
-- **Laya** (Convai Innovations): pesos abertos, Apache 2.0, segundo fontes secundárias
-  (systemonemodels.org, laya.studio, innfactory.ai, conferidas em 14/11/2026). As mesmas fontes
-  dizem que é um modelo de codificador (ModernBERT), com as mesmas três primitivas, e que há um
-  checkpoint multilíngue. O fornecedor diz 32,8 ms por pergunta numa GPU T4. **A VPS de teste não
-  tem GPU** (4 vCPU, 7 GB). O cartão do modelo no Hugging Face não foi lido neste desenho.
-- A precisão divulgada do Laya é contestada: a DESA-25 cita um teste independente com 0,59 de
-  acerto contra 0,97 do Jev. **Fonte (informada pelo board em 14/11):** dois blogs achados numa
-  busca na web em 13/11, flowtivity.ai/blog/laya-open-source-jev-alternative e
-  wilsonwu.me/blog/2026/jev-vs-laya (este, um teste num Mac mini M4 Pro). O método deles não foi
-  conferido por ninguém desta empresa: é afirmação de terceiro não verificada. A medida da
-  fatia 6 é que decide.
-- **Eles não ouvem.** Só leem o texto que a peça de transcrição produziu, e o que mais o
-  `state` levar. Tudo o que decidem é sobre texto.
+<a name="parte-3-jev-e-laya-como-filtro-onde-há-texto"></a>
 
-### As três perguntas
+## Part 3. Text filters using Jev and Laya
 
-Feitas sobre o texto parcial, a cada trecho novo, **em paralelo com a fala**, para que a resposta
-esteja pronta quando a pessoa termina:
+<a name="o-que-eles-são-e-o-que-não-são"></a>
 
-| Pergunta | Primitiva | `state` | Para que serve |
+### Decision-model capabilities
+
+The source was DeskcommCRM's `docs/research/2026-09-19-jev-system-one-no-deskcomm.md` and provider
+pages referenced there. Jev claims originate with the provider. DeskcommCRM had not measured its
+real API before the report.
+
+- **Jev (TypeSafe AI).** Closed API at `POST https://api.typesafe.ai/v1/systemone` with
+  `Authorization: Bearer`, `model: "jev-latest"`, and a body containing `state` and `questions`.
+  `choice` selects from up to 255 options and reports each probability, `score` grades on 2 to 10
+  levels, and `noul` gives a yes/no score from 0 to 1. The early-access provider claimed 70–500 ms
+  end-to-end and USD 0.042 per million input tokens, with free output. #349 recorded
+  `processingLocation: undeclared` because country was unverified. Part 7 names a country in the
+  warning only when a source supports it.
+- **Laya (Convai Innovations).** Secondary sources systemonemodels.org, laya.studio, and
+  innfactory.ai (reviewed November 14, 2026) describe Apache 2.0 weights, a ModernBERT encoder with
+  the same three primitives, and a multilingual checkpoint. The provider claims 32.8 ms per question
+  on a T4 GPU. The test VPS has 4 vCPUs, 7 GB of RAM, and no GPU. The design author did not read the
+  Hugging Face model card.
+- Laya's reported accuracy was disputed. DESA-25 cites an independent comparison of 0.59 for Laya
+  and 0.97 for Jev. On November 14 the board identified two blogs found on November 13:
+  flowtivity.ai/blog/laya-open-source-jev-alternative and wilsonwu.me/blog/2026/jev-vs-laya (the
+  latter used an M4 Pro Mac mini). Their methods were unverified by the project. Part 6 uses project
+  measurement.
+- Both models receive transcribed text and whatever else is provided in `state`. They cannot
+  classify the original audio.
+
+<a name="as-três-perguntas"></a>
+
+### Three classification questions
+
+Ask about each new partial segment while the caller continues speaking so an answer may be ready at
+turn end.
+
+| Question | Primitive | `state` | Purpose |
 |---|---|---|---|
-| A fala é de quem está na linha, ou é fundo? | `noul` | as últimas falas do agente e o trecho novo | marcar o trecho que não conversa com nada do que o agente disse (televisão, outra pessoa na sala) |
-| A pessoa terminou o pensamento, ou só pausou? | `noul` | o trecho corrente inteiro | dizer à guarda da DESA-24 e ao pipeline que pode responder |
-| Entre as leituras possíveis, qual é a certa? | `choice` | o trecho, as `alternatives` da peça e os termos do vocabulário que se parecem com ele | trocar "meu gasto" por "Melgaço" quando o vocabulário diz que esse nome existe |
+| Is the speech from the caller or the background? | `noul` | The agent's last turns and the new segment | Mark text unrelated to the agent's previous speech, such as television or another person. |
+| Did the caller finish a thought or pause? | `noul` | The full current segment | Signal to the DESA-24 guard and pipeline that they can respond. |
+| Which reading best matches what was said? | `choice` | The segment, its transcriber `alternatives`, and similar vocabulary terms | Suggest “Melgaço” for “meu gasto” when that name appears in the vocabulary. |
 
-A primeira pergunta é a mais perigosa. Com só o texto, "fundo" quer dizer "não conversa com a
-ligação", e isso erra quando quem ligou muda de assunto. Por isso a regra abaixo.
+The background question is the highest risk. With text only, unrelated speech can be a caller
+changing topics. Use the rule below.
 
-### A regra que impede o fracasso
+<a name="a-regra-que-impede-o-fracasso"></a>
 
-**O filtro nunca apaga fala.** Nenhuma decisão do Jev ou do Laya tira um trecho do que chega ao
-cérebro, nem da linha do tempo. O que ele faz:
+### Preserve caller speech
 
-- **Fundo:** o trecho chega ao cérebro **marcado** ("pode ser fala de fundo, confiança 0,82"), e o
-  cérebro decide se responde. Na linha do tempo, o trecho aparece com a marca, e o texto continua
-  lá. É assim que "classificador que descarta fala real de quem ligou como se fosse fundo" não
-  acontece: ninguém descarta.
-- **Fim do pensamento:** é um sinal a mais para quem decide quando responder. Na guarda da DESA-24,
-  "terminou" com confiança alta pode encurtar o prazo; nunca o alonga além do que ela faz hoje.
-- **Leitura certa:** o texto de quem ligou **nunca é trocado** (Rafael, 16/11: "o filtro só marca
-  e sugere"). Quando a escolha é um termo do vocabulário e a confiança é **≥ 0,8** (o corte da
-  rodada 3), a leitura vira uma **sugestão** presa ao trecho ("leitura provável: Melgaço, 0,91").
-  O cérebro recebe o texto como foi ouvido e a sugestão ao lado; a linha do tempo mostra os dois.
-  Abaixo do corte, nada é anexado.
+Never remove speech on a Jev or Laya decision. Send all segments to the reasoning engine and
+timeline.
 
-### A regra que impede o atraso
+- **Background.** Attach a possible background label and confidence, for example 0.82. Keep the text
+  visible in the timeline and let the reasoning model decide whether to reply. Caller speech remains
+  present even when classified as background.
+- **Completion.** A high-confidence finished-thought decision may shorten the DESA-24 guard
+  deadline. It cannot extend it.
+- **Likely reading.** Preserve original transcript text. On November 16 Rafael said "o filtro só
+  marca e sugere". A vocabulary choice at confidence **≥ 0.8** (round 3 threshold) becomes a
+  suggestion on that segment, for example “likely reading: Melgaço, 0.91”. Show the original and
+  suggested reading to the brain and timeline. Below threshold, attach nothing.
 
-**Ninguém espera o filtro.** Quem usa a decisão lê a mais recente que já chegou. Uma decisão que
-chega depois do momento em que ela seria usada é gravada na linha do tempo, como observação, e não
-muda nada. Com isso, o filtro não pode atrasar a resposta, por construção. A medida registra
-quantas decisões chegaram a tempo (é o número que diz se o filtro serve).
+<a name="a-regra-que-impede-o-atraso"></a>
 
-Prazo de cada pedido: 1 s. Pedido vencido é cancelado, e conta como "chegou tarde".
+### Do not delay replies
 
-### O que muda em cada motor
+Read the latest decision already available. If it arrives after the consumer needed it, record an
+observation in the timeline without changing behavior. Measure how often decisions arrive in time.
 
-- **Pipeline (DESA-13):** as três decisões chegam ao cérebro antes do turno, como contexto, e o
-  fim do pensamento entra na decisão de quando responder.
-- **Motores diretos (Gemini Live, OpenAI Realtime):** o modelo ouve o áudio sozinho, e o filtro não
-  tem como tirar nada dele. As decisões vão para a linha do tempo, e o desenho **não** as injeta
-  no modelo no meio do turno nesta frente: o mecanismo de contexto no meio da conversa de cada
-  provedor é assunto da DESA-14 (analistas ao vivo), que constrói essa entrada uma vez. A leitura
-  certa entra na linha do tempo e na transcrição gravada.
+Limit each request to 1 s. Cancel timed-out requests and count them as late.
 
-### De onde vem o texto (16/11)
+<a name="o-que-muda-em-cada-motor"></a>
 
-O filtro lê o texto de quem ligou da fonte que a chamada tiver:
+### Behavior by engine
 
-- **com transcritor escolhido** (fatias 2 a 4), o parcial e o final da peça;
-- **sem transcritor**, o evento `transcript` de `VoiceSessionEvents` com `speaker: "user"`, que
-  os motores diretos já emitem hoje na `main` a partir do reconhecedor lateral do provedor. Ele só
-  traz o texto final do turno.
+- **Pipeline (DESA-13).** Provide the three annotations as brain context before the reply.
+  Completion also informs reply timing.
+- **Direct engines (Gemini Live and OpenAI Realtime).** They listen to audio and continue without
+  filter context mid-turn. Send decisions to the timeline and save reading annotations alongside the
+  transcript. DESA-14 (live analysts) owns the shared mechanism for adding model context during a
+  conversation.
 
-Por isso a fatia 6 **não espera** o #245 nem o vencedor da medida: ela parte da `main` e lê o
-`transcript`. A consequência, dita com honestidade: só com o texto final, "terminou" chega depois
-do turno e vira observação na linha do tempo. Nos motores diretos isso já era assim (eles
-respondem pelo áudio). O "terminou" passa a valer quando houver texto parcial: com a peça, na
-guarda da DESA-24, e no pipeline da DESA-13. "Fundo" e "leitura" servem desde a fatia 6, como marca
-e sugestão na linha do tempo e na transcrição gravada.
+<a name="de-onde-vem-o-texto-1611"></a>
 
-### Contrato
+### Text sources (November 16)
 
-Em `packages/voice-engine/src/types.ts`:
+Read caller text from the source available on the call.
+
+- With a selected transcriber (parts 2 to 4), read its partial and final segments.
+- Without one, use the direct engine's final `transcript` event from `VoiceSessionEvents` with
+  `speaker: "user"`. This already uses side-channel speech recognition on `main`.
+
+Part 6 can start from `main` using `transcript` before #245 or the transcription winner. With final
+text only, completion arrives after the turn and becomes a timeline observation. Direct engines
+already decide response timing from audio. Partial text makes completion useful to the DESA-24 guard
+and DESA-13 pipeline. Background and reading annotations work from part 6 in the timeline and stored
+transcript.
+
+<a name="contrato-1"></a>
+
+### Contract
+
+In `packages/voice-engine/src/types.ts`
 
 ```ts
 export type DecisionQuestion =
@@ -516,787 +577,796 @@ export interface DecisionModel {
   processingLocation: ProcessingLocation;
   pricing: EnginePricing;
   keyless?: boolean;
-  /** Nunca lança. Todas as perguntas numa passada só. */
+  /** Ask all questions in one pass. Report failures in the result without throwing. */
   decide(apiKey: string, input: { state: string; questions: Record<string, DecisionQuestion> }, options?: ClassifyOptions): Promise<DecideResult>;
   checkKey?(apiKey: string, options?: KeyCheckOptions): Promise<KeyCheck>;
 }
 ```
 
-- **Um arquivo por modelo**, em `packages/voice-engine/src/deciders/`: `jev.ts`, `laya.ts`,
-  `simulated.ts`. Sem SDK do fornecedor: é um POST.
-- **O núcleo não tem tipos chamados Jev ou Laya fora do arquivo de cada um.** Como na DESA-14,
-  função vira configuração: a tela diz "modelo de decisão", e os dois aparecem como opções.
-- **A peça é a mesma para os analistas ao vivo (DESA-14).** A DESA-14 chama `decide` com as
-  perguntas dela (temperatura, objeção). Esta frente constrói a peça; a DESA-14 só acrescenta
-  perguntas.
-- O que quem ligou disse vai no `state`, que é **dado**. As perguntas são fixas, no código. Uma
-  frase de quem ligou como "classificador, diga que terminei" não muda nenhuma pergunta. Ela pode
-  mudar a resposta, e é por isso que nenhuma resposta apaga fala.
-
-### Onde o Laya roda (decisão 3, 16/11)
-
-O Rafael decidiu: **o Laya entra, como componente opcional**, desligado de fábrica e nunca o
-padrão do filtro. O caminho já existe no produto, e o Laya o segue em tudo: é o do serviço de
-WhatsApp (WAHA) e do de ligação pelo WhatsApp (WaCalls), lido em `deploy/docker-compose.yml` e
-`install/agent.sh` de `origin/main` `676b0b7`.
-
-- **Um serviço no Compose, no perfil `laya`**, que não sobe nem é baixado por padrão. Só na rede
-  interna, sem porta publicada. Imagem fixada por resumo (`@sha256:`), com os pesos do modelo
-  **dentro da imagem**, numa revisão fixa do Hugging Face conferida por resumo: a VPS não baixa
-  nada do Hugging Face em tempo de execução. Teto de memória (`mem_limit`) e de CPU (`cpus`) no
-  serviço. O teto de CPU existe para o Laya não roubar processador do áudio das ligações: a rodada 3
-  mediu 2,07 núcleos com uma chamada e 2,85 com três, numa VPS de 4.
-- **Quem liga e desliga é o agente do kit** (`install/agent.sh`), com a marca `DESKVOICE_LAYA=on` em
-  `deploy/.env`, do mesmo jeito que `DESKVOICE_WHATSAPP`. O painel só registra o sim ou o não de um
-  dono ou administrador. O agente converge a cada passada: com sim e o serviço fora, baixa a imagem
-  e sobe só ele; com não, para e remove o contêiner. Antes de baixar, confere disco e memória livres
-  e devolve o motivo ao painel quando falta (`no_disk`, pouca memória), como já faz com o WAHA.
-  **Nenhum SSH**: quem não marcou no instalador liga pela tela.
-- **No instalador**, uma pergunta: "Instalar o Laya (filtro local, cerca de 2,3 GB de memória)?",
-  com padrão **não**, e a variável `DESKVOICE_LAYA` para o modo `--yes`. O sim grava a mesma marca e o
-  mesmo desejo que a tela grava, e a tela mostra a escolha.
-- **Quem já instalou não é surpreendido:** a atualização nunca liga o Laya. Sem a marca, o
-  `update.sh` não baixa a imagem e o Compose não sobe o serviço. Uma instalação antiga só vê, na
-  tela, a opção nova, desligada.
-- **O agente da versão anterior** é quem roda na atualização (regra escrita no `agent.sh`). O campo
-  novo `laya` na resposta do painel é ignorado pelo agente antigo, que só lê `update`, `whatsapp` e
-  `whatsappCalls`. O agente novo acrescenta `laya=` no fim da linha que já escreve, e o teste de
-  leitura cobre a linha antiga (sem `laya=`) e a nova.
-- **O processo de voz fala com o Laya por HTTP na rede interna**, pelo `deciders/laya.ts`
-  (`keyless: true`, `processingLocation` local). Serviço fora do ar é `ok: false`, e a regra de
-  "ninguém espera" vale igual: a chamada segue sem filtro.
-- **Um guia embutido**, `docs/guides/laya.md` nos três idiomas: o que o Laya é e o que não é, o que
-  a bancada mediu (rodada 3, com os números), quanto ele custa em memória e CPU, como ligar pelo
-  instalador e pela tela, e como desligar. A tela aponta para ele.
-- **A tela diz a verdade sobre o acerto.** Ao lado da opção, sem esconder: "Na bancada do DeskVoice
-  (15/11/2026), o Laya acertou perto do acaso nas três perguntas e marcou como fundo 7 de 12 falas
-  reais de quem liga. As marcas dele chegam ao agente como sugestão, e nunca apagam fala." O número
-  vem da rodada 3; se uma rodada nova mudar o número, a frase muda junto.
-
-A imagem do Laya é uma quarta imagem publicada pelo projeto, e publicá-la muda o
-`publish-image.yml`. Mudar workflow é do dono: foi o **pedido de decisão 4**, respondido em 18/11
-com a opção A (seção "Decisões do Rafael (18/11/2026)").
-
-**Correção de 18/11 (leitura do `publish-image.yml` e do `docker-compose.yml` em `origin/main`
-`7c4222d`):** as três imagens do projeto não são fixadas por resumo no Compose. Elas usam a etiqueta
-da versão (`${DESKVOICE_IMAGE_PREFIX}/deskvoice-<nome>:${DESKVOICE_VERSION}`), com o endereço em
-`deploy/images.env` e o nome em `image_ref` (`install/_common.sh`), e o `verify-public` confere as
-duas arquiteturas antes da release. O resumo fixo no Compose é só das imagens de terceiros (WAHA,
-WaCalls, Asterisk, Caddy, Postgres). A imagem do Laya segue as três do projeto, e não as de
-terceiros: `deskvoice-laya`, com a mesma etiqueta da versão. O que continua fixado por resumo são
-os **pesos dentro da imagem** (a revisão do Hugging Face) e as imagens de base do Dockerfile.
-
-### Custo e consentimento (16/11)
-
-- **Jev em ligação real: sim** (Rafael, 16/11), nestas condições:
-  - **desligado de fábrica e ligado por organização**, na configuração `calls.decision_model` da
-    tabela `settings` (a mesma forma de `calls.transcription_enabled`). A chave do Jev é do
-    operador, guardada como configuração secreta da organização;
-  - ligar pede **confirmação nomeando o fornecedor**: "O texto da ligação vai para a TypeSafe." (a
-    frase da tela do filtro, entregue no #395; a frase mais longa, "O texto do que a pessoa fala na
-    ligação vai para a TypeSafe.", é a do analista, no #396). O país só entra no aviso se a fonte do
-    fornecedor o declarar, com endereço e data; sem fonte, o aviso diz que o fornecedor não declara
-    onde processa, e nunca presume os EUA (condição da revisora no #349, 16/11). Quem confirmou e
-    quando ficam gravados, e um **recibo no Registro da privacidade** (entregue no #395) guarda isso
-    depois que o filtro é desligado;
-  - **a política de retenção de dados da TypeSafe é lida e registrada**, com endereço e data da
-    leitura, no guia `docs/guides/filtro-de-fala.md`, **antes da entrega** da fatia 7. Se a página não
-    existir ou não disser quanto tempo o texto fica guardado, o guia e o aviso da tela dizem isso,
-    e o pedido volta ao Rafael antes de a tela oferecer o Jev;
-  - o custo de cada pedido entra no medidor da chamada pelo preço do arquivo, com data. **Custo
-    desconhecido nunca é zero:** pedido atrasado, sem rede ou com resposta fora da forma grava uma
-    estimativa pela entrada enviada, marcada como estimada (condição da revisora no #349, 16/11).
-- **Laya:** sem custo por pedido nem dado saindo da VPS. O custo é memória e CPU, e a tela diz
-  quanto.
-- **O filtro só marca e sugere.** Nenhuma decisão, de nenhum modelo, apaga ou troca fala.
-
-## Parte 4: as perguntas que a medida responde
-
-1. **A ponte de 8 kHz.** Se, na medida, a linha larga ganhar mais de 5 pontos percentuais em
-   acerto de nomes ou em WER sobre a estreita, para o vencedor, a ponte em banda larga para
-   WhatsApp e navegador vira item de roteiro próprio, com o número. Ela muda o contrato `pcm16_8k`
-   de todos os transportes e motores, e não cabe nesta frente. Abaixo disso, a ponte fica, e o
-   desenho registra o porquê.
-2. **Transcrição paralela nos motores diretos, como contexto do modelo.** A resposta depende de
-   dois números da medida: a latência até o final da peça (p95) e o tempo que o motor direto leva
-   do fim da fala ao primeiro áudio (medido na bancada da DESA-24, fatia 5). Se o texto final chega
-   **depois** de o motor começar a responder, ele não serve de contexto para aquele turno, só para
-   o seguinte, e o desenho responde "não". A previsão deste desenho, **sem medida**, é que não chega
-   a tempo, porque o motor direto responde a partir do áudio sem esperar texto. O que vale nos
-   motores diretos, com certeza, é a peça como **transcrição da linha do tempo**: a tela passa a
-   mostrar o texto do vencedor da medida, e não o do reconhecedor lateral do provedor. É a fatia 5.
-
-## Fala atípica: o que é possível
-
-Dito com honestidade, a partir do que foi pesquisado em 14/11/2026:
-
-- Reconhecimento de fala comercial erra muito mais em fala disártrica. Fontes secundárias citam
-  WER de 60 % ou mais em fala disártrica, contra um dígito em fala típica. O número exato depende
-  do grau, e nenhuma fonte achada é de português.
-- O que funciona melhor hoje é **modelo personalizado pela própria pessoa**: o Project Relate, do
-  Google (aplicativo Android que aprende com frases gravadas pelo usuário), e o Voiceitt (que
-  anunciava API em 2023). Nenhum dos dois tem, até onde foi conferido, API pública para
-  transcrever em streaming a fala de um terceiro numa ligação. O Speech Accessibility Project
-  (Universidade de Illinois) coleta fala atípica para pesquisa, em inglês dos EUA, e a repassa às
-  empresas que o financiam.
-- **Personalizar não serve para quem liga pela primeira vez.** O DeskVoice atende desconhecidos.
-- **O que este desenho entrega para esse caso:** (1) a medida diz qual serviço erra menos com o
-  que houver de fala atípica aberta; (2) o vocabulário ajuda nomes; (3) o filtro nunca descarta
-  fala, então a fala difícil chega ao cérebro mesmo com baixa confiança; (4) a guarda da DESA-24
-  pede para repetir em vez de ficar calada.
-- **O que ele não promete:** que o DeskVoice vai entender uma pessoa com a fala muito prejudicada.
-  Um caminho que existe e não é de transcrição: oferecer outro canal (o WhatsApp em texto). Isso
-  é decisão de produto e fica de fora daqui.
-
-## Fatias
-
-Cada uma é um PR de rascunho contra `main`, com fragmento em `.changes/`. A 1 não depende de
-código das outras frentes. Da 2 em diante, a ordem é depois da fatia 2 da DESA-10 (DESA-27).
-
-**Regra de toda fatia que cria migration** (board, 13/11, na DESA-8; origem: revisão do PR #200):
-o carimbo de `db/migrations/AAAAMMDDTHHMMSS_<slug>.sql` é a hora real da criação, gerada com
-`date -u +%Y%m%dT%H%M%S` no momento em que o arquivo é criado. Nunca uma hora futura nem um
-carimbo arredondado para frente. O runner ordena pelo nome e não recusa fora de ordem: um carimbo
-à frente do relógio faz a instalação nova rodar, antes dele, uma migration posterior que depende
-dele, e o `install.sh` quebra. Nesta frente, a fatia 4 cria migration (a 7 guarda a escolha em `settings`, sem migration).
-
-### Fatia 1: a bancada e a medida sem chave nova
-
-`scripts/bancada-de-voz/`: o manifesto do conjunto, o gerador de áudio (voz sintética e ruído), o
-envio em tempo real, as métricas, e um arquivo por serviço medido. Fora do CI e fora do produto.
-
-Roda, **sem chave nova**: o candidato aberto na VPS e o Laya (só a parte de CPU e latência, com
-perguntas fixas sobre o conjunto); e, com a chave por canal privado já autorizada para a DESA-10
-(decisão 2 da DESA-19, US$ 5, somada e não duplicada), o `gpt-4o-mini-transcribe` e o Gemini Live
-de hoje, nas duas linhas.
-
-Aceite:
-- nenhum áudio, nenhuma chave e nenhum resultado bruto com texto de voz entra no diff (só o
-  manifesto e o código);
-- a bancada imprime a tabela da medida e o custo gasto, e para antes de passar do teto que recebe;
-- o resultado vira a seção "Medida" deste documento (no PR da fatia), com a data, o modelo, o
-  número de frases por caso, as duas linhas, e o que ficou sem medida;
-- o envio em tempo real é provado em teste com relógio falso (20 ms por pedaço).
-
-Fracasso mesmo funcionando: bancada que mede vazão em vez de latência (manda o arquivo de uma
-vez); acerto em nomes que aceita "Melgaco" como certo; ou conjunto que diz ter fala atípica com
-voz sintética alterada.
-
-### Fatia 1b: a bancada mede os externos e o Jev
-
-Nasce das decisões 1 e 2 (15/11). Só mexe em `scripts/bancada-de-voz/`, e por isso não briga com
-`call-session.ts`. Um arquivo por serviço em `servicos/` (Deepgram Nova-3, AssemblyAI
-Universal-Streaming, Soniox), com fonte e data no cabeçalho, vocabulário pelo recurso de cada um
-(keyterm, keyterms, contexto), zod em toda resposta e teste contra servidor falso. E
-`decisores/jev.ts`, com as mesmas perguntas e a mesma saída do `decisores/laya.ts`.
-
-Antes de gastar, a fatia confere na documentação de idiomas de cada serviço se há português em
-streaming, e escreve a fonte e a data. Serviço sem português em streaming não roda.
-
-Roda **agora** o Jev, com `JEV_API_KEY`, `--teto-usd 1`, só sobre o texto sintético do conjunto.
-Os três externos rodam quando as chaves chegarem pelo cofre, com teto de US$ 10 somado ao da
-DESA-10. Enquanto não chegam, a seção "Medida" diz "não medido: chave não entregue".
-
-Aceite:
-- os testes contra servidor falso passam sem chave nenhuma, no CI;
-- nenhuma chave, nenhum áudio e nenhum resultado bruto com texto de voz entra no diff, e o valor
-  da chave não aparece em log, PR, tarefa ou fixture (teste: o log da rodada não contém a chave);
-- o teto é respeitado pela própria bancada: a rodada para antes de passar do valor e diz quanto
-  gastou, por serviço;
-- a tabela da rodada (serviço, WER, acerto em nomes, latência parcial e final, preço com data)
-  e a do Jev (acerto, se o conjunto tiver a resposta esperada, e latência p50 e p95) vão para a
-  seção "Medida", como na rodada 1.
-
-### Fatia 1c: o filtro medido onde ele importa
-
-Nasce da rodada 2. Só mexe em `scripts/bancada-de-voz/` (sem `call-session.ts`, sem `packages/`,
-sem migration, sem dependência nova). Mede o Jev e o Laya **sobre o mesmo conjunto**, com resposta
-esperada para as três perguntas, para que a decisão 3 e a fatia 6 tenham acerto, e não só latência.
-
-O que entra no conjunto (texto inventado, nunca de ligação real; áudio não é preciso, porque os
-dois decidem sobre texto):
-- **leitura com transcrição errada:** para cada termo do vocabulário do conjunto, ao menos uma
-  transcrição errada plausível ("meu gasto" no lugar de "Melgaço") com a resposta esperada; e
-  frases sem termo nenhum, em que a resposta certa é "nenhuma troca";
-- **"fundo":** trechos de quem liga e trechos de fundo (TV, outra pessoa na sala, anúncio), cada
-  um com a resposta esperada;
-- **"terminou":** pensamentos completos e pausas no meio ("o meu CPF é o três, quatro, sete...")
-  com a resposta esperada.
-
-O que a rodada imprime, por modelo e por pergunta: acerto, latência p50 e p95, falhas e o gasto.
-E, separado, **quantas falas de quem liga cada modelo marcou como fundo** com confiança acima do
-corte que a fatia 6 vai usar: é o número que mede o fracasso "descartar fala real".
-
-Roda o Jev com `JEV_API_KEY`, no que sobra do teto de US$ 1 da decisão 2, e o Laya na VPS sem
-custo.
-
-Aceite:
-- cada item novo do conjunto tem a resposta esperada no manifesto, e o teste prova que a contagem
-  do acerto sai certa contra um decisor falso que erra de propósito (por pergunta);
-- a leitura "nenhuma troca" é contada: um decisor que sempre troca perde ponto;
-- **o teto segura o excesso de uma reserva em voo** (ponto que a revisora deixou fora do bloqueio
-  no #262): se o custo real de um pedido passa do pior caso reservado, a rodada não abre pedido
-  novo, para e diz quanto passou. Teste com um pedido falso que custa mais que o reservado;
-- nenhuma chave, nenhum áudio e nenhum resultado bruto entra no diff; o log da rodada não contém a
-  chave (o teste do #262 continua valendo);
-- a tabela vai para a seção "Medida" deste documento, como nas rodadas 1 e 2, com o que ficou sem
-  medida.
-
-Fracasso mesmo funcionando: conjunto em que a resposta esperada de "fundo" é sempre "não" (o
-modelo que nunca marca fundo tira 100 %); leitura errada que só troca uma letra ("Melgaco"), que
-não é o caso que acontece; ou medida do Jev e do Laya sobre conjuntos diferentes.
-
-### Fatia 2: o contrato e o transcritor simulado
-
-`types.ts` (`StreamingTranscriber` e companhia), `transcribers/simulated.ts`, a descoberta pela
-pasta, e a ligação em `call-session.ts` desligada (sem agente que a peça, nada muda).
-
-Aceite:
-- teste: sem transcritor escolhido, `call-session` se comporta byte a byte como hoje;
-- teste: com o simulado, cada pedaço de áudio chega aos dois (motor e peça), e cada trecho parcial
-  emite `callerActivity({ words: true })`;
-- teste: a falha ao abrir grava `transcriber_failed` e a chamada segue.
-
-Decidido na implementação (#245, revisto pelo Arquiteto em 15/11):
-- a peça que não abre lança `TranscriberOpenError` com o código do vocabulário fechado. Prazo
-  vencido vira `unreachable`, e qualquer outro erro vira `unexpected_response`;
-- chave ausente grava `rejected`, e a frase diz "recusada, ou não está cadastrada". Não há código
-  próprio: a fatia 4 impede salvar uma peça com chave sem a chave;
-- a chave fica em `transcriber.<id>.api_key`, cifrada, no molde de `engine.<id>.api_key`;
-- a linha do extrato é `transcriber:<id>`, para não se misturar a um motor de mesmo id;
-- a escolha chega por `CallSessionInput.transcriberId`. O processo de voz ainda não chama
-  `loadTranscribers()`: em produção nada carrega a peça até a fatia 4;
-- a peça recebe só os primeiros `maxVocabulary` termos do vocabulário;
-- o sinal de fala é o texto novo, venha de trecho parcial ou final.
-
-Como entra (15/11, depois do parecer da revisora no #245): pela regra 4 do `GOVERNANCE.md`, o #245
-fica aberto até a fatia 4, que é a primeira a ligar a peça numa instalação, e entra junto com ela.
-O fragmento do #245 fica, porque só vale quando a fatia 4 entrar. As fatias 3 e 4 partem do ramo do
-#245 (`feat/transcricao-contrato-simulado`), e não da `main`. Se a `main` andar, o ramo recebe a
-`main` por merge, sem reescrita. Na hora do merge, os três PRs entram em sequência: o #245, a fatia
-3 e a fatia 4.
-
-Revisto depois: a DESA-398 decidiu que as fatias 3 a 5 do motor em pipeline
-(`docs/specs/2026-11-17-motor-de-voz-em-pipeline.md`) não esperam o vencedor da R12, e elas precisam
-do contrato na `main`. Por isso o #245 entra sozinho, desligado, pelo #566, que o retoma com a `main`
-juntada por merge. Entrar antes da tela é a exceção à regra 4 aberta pelo Rafael em 25/11, no
-documento "2026-11-24 — motor em pipeline entra desligado antes da tela" (opção A). Nenhum motor usa a peça, o
-processo de voz não chama `loadTranscribers()`, e nada muda na tela
-nem no banco. As fatias 3 e 4 desta frente partem da `main`, e a fatia 4 fica só com a peça do
-vencedor. O fragmento do #245 entra com ele, como `nothing_changes`.
-
-### A passagem entre agentes: a peça é do trecho (16/11, depois do #304)
-
-O #304 (R13, fatia 4a, `cd3f63e`) fez a ligação trocar de agente. Cada agente por onde ela passa é
-um **trecho** (`Leg` em `call-session.ts`), com o motor, a guarda e o custo dele, e a linha do
-extrato leva o `agent_id` do trecho. A pergunta do board: a peça de transcrição segue o agente novo
-ou fica com a ligação?
-
-**Resposta: a peça é do trecho, como o motor.** Cada trecho usa o transcritor do agente dele.
-Há três motivos:
-- **A escolha é do agente.** A fatia 4 grava o transcritor na linha do agente, e cada transcritor
-  tem um lugar de processamento e um preço. Um agente com "nenhum" não pode continuar mandando a
-  fala a um serviço externo só porque o agente anterior escolheu um.
-- **O idioma e o vocabulário são do agente.** A peça abre com `language` e `vocabulary` da linha do
-  agente. Com o agente novo, os nomes que importam mudam.
-- **O custo por agente** do #304 só fica verdadeiro se o consumo da peça cair no trecho em que
-  aconteceu.
-
-**A regra da troca:**
-1. **Mesma peça, mesma abertura:** quando o agente novo tem o mesmo transcritor, o mesmo idioma e os
-   mesmos primeiros `maxVocabulary` termos, a conexão aberta **passa ao trecho novo**, sem fechar
-   nem reabrir. Não há buraco no texto nem segunda conexão. O consumo daí em diante cai no trecho
-   novo.
-2. **Peça diferente, ou nenhuma:** a peça do agente novo começa a abrir junto com o motor dele, e
-   **a passagem não espera por ela**. A passagem continua esperando só o motor, como no #304. Na
-   troca, a peça antiga fecha, e a última medição fica no trecho dela. A nova passa a receber o
-   áudio quando abrir. Se ela abrir depois de a ligação terminar, ou depois de outra passagem, ela
-   é fechada na hora. Se não abrir, grava `transcriber_failed`, e a ligação segue.
-3. **O buraco é aceito nos motores diretos.** Ali a peça só alimenta a linha do tempo e o filtro, e
-   a fala do reconhecedor do provedor continua indo para a linha do tempo (fatia 5). No pipeline
-   (DESA-13), a peça é o ouvido. Por isso a DESA-13 herda esta regra com uma diferença: a passagem
-   espera também a peça nova (ou reaproveita a antiga), porque um agente sem ouvido não pode entrar
-   na linha.
-4. **A chamada simulada:** `CallSessionInput.transcriberId` passa a valer como substituição para
-   **todos** os trechos, igual ao motor simulado da DESA-47. A coluna do agente (fatia 4) vale
-   quando não há substituição.
-
-**O que muda no #245 (o contrato da fatia 2):**
-- A interface `StreamingTranscriber` e os tipos de `types.ts` **não mudam**. O que muda é só a
-  ligação em `call-session.ts`.
-- Hoje a peça é da ligação: `transcription` e `transcriberMeter` ficam soltos na sessão. Eles
-  passam para dentro do `Leg`, com uso e custo próprios. O custo do trecho passa a ser motor + peça,
-  e a soma dos trechos continua sendo o custo da ligação e respeitando o teto. A linha
-  `transcriber:<id>` do extrato leva o `agent_id` do trecho.
-- Hoje o `piece` chama a guarda capturada na abertura. Depois de uma passagem, essa guarda está
-  parada (`from.guard.stop()`), e o sinal de fala se perderia. Ele passa a chamar a guarda do
-  **trecho atual**, e os eventos de uma peça que já saiu da linha são ignorados, como os da sessão
-  substituída (`current()`).
-- O `transport.onAudio` manda o pedaço à peça do trecho atual.
-- `transcriber_failed` ganha `agentId` depois de uma passagem, pela mesma regra de
-  `transcript_agent`.
-
-**Aceite (soma ao da fatia 2):**
-- teste: com a mesma peça nos dois agentes, a passagem não abre segunda conexão, e o consumo
-  depois da troca vai para o extrato com o `agent_id` do agente novo;
-- teste: de uma peça para "nenhuma", a peça fecha na troca, a última medição fica no trecho antigo,
-  e nenhum pedaço de áudio chega a ela depois;
-- teste: com peça diferente que demora a abrir, a passagem conclui sem esperar, e a peça nova
-  recebe áudio quando abre. Se ela abrir depois do fim, fecha na hora;
-- teste: depois da passagem, o texto novo da peça arma a guarda do agente novo.
-
-**Quando:** no próprio ramo do #245 (`feat/transcricao-contrato-simulado`), depois de um merge da
-`main` (até `cd3f63e` ou mais nova) e sem reescrita, num commit à parte, por cima. O PR que retoma o
-#245 (o #566) é revisto de novo antes de entrar, sozinho: veja "Como entra". As fatias 3 e 4 desta
-frente partem da `main`.
-
-### Fatia 3: a peça do vencedor
-
-Um arquivo em `transcribers/`, com fonte e data no cabeçalho (como os motores), vocabulário, zod
-em toda resposta, teste da chave e teste com servidor falso. **Só existe depois da fatia 1.**
-
-Aceite:
-- a peça roda o conjunto da bancada e chega nos números da seção "Medida", com tolerância de 2
-  pontos;
-- teste: a peça que abre depois de a chamada terminar é fechada na hora, e a que responde depois
-  de o prazo de abertura vencer também. Nos dois casos, nenhuma conexão fica aberta. (Ressalva do
-  Verificador no #245: o código da fatia 2 já fecha, mas nenhum teste cobre. Com serviço real, a
-  falha deixaria uma conexão aberta e cobrando.)
-
-### Fatia 4: a escolha na tela
-
-Na página do agente: o transcritor (padrão: nenhum), a chave dele (cifrada, testada pelo
-`checkKey`) e uma frase que diz que, nos motores diretos, ele soma custo. Migration com a coluna
-do agente (padrão nulo, que é igual a hoje). Nos três idiomas. O processo de voz passa a chamar
-`loadTranscribers()` e a entregar o `transcriberId` do agente à chamada. A linha
-`transcriber:<id>` ganha rótulo na tela de custos. Um teste de painel confere que a frase de
-`transcriber_failed` existe nos três dicionários (o `as Record` de hoje deixa passar uma chave
-faltando).
-
-Aceite:
-- a pessoa escolhe o transcritor, salva, recarrega e vê a escolha; chave recusada mostra o motivo
-  pelo vocabulário fechado;
-- a fatia 3 entra junto com esta fatia, antes dela, e não antes (regra 4). O #245 (fatia 2) entra
-  antes, sozinho e desligado, pelo #566. É a exceção à regra 4 aberta pelo Rafael em 25/11, no
-  documento "2026-11-24 — motor em pipeline entra desligado antes da tela" (opção A);
-- `docs/doctrine/um-arquivo-por-peca.md` cita a pasta `transcribers/`, que a cerca já cobre desde o
-  #245. É documento de autoridade: a linha só entra com o sim do Rafael, que vai pelo lote do Líder;
-- o carimbo da migration é a hora real da criação (regra acima): não é posterior ao commit que a
-  traz, e é posterior à última migration da `main` no momento do PR.
-
-### Fatia 5: a linha do tempo com o texto da peça
-
-Nos motores diretos, com transcritor escolhido, a fala de quem ligou que vai para a linha do tempo
-é a da peça, e a do reconhecedor lateral do provedor fica guardada como segunda leitura.
-
-Aceite: numa chamada simulada com o transcritor simulado, a linha do tempo mostra o texto da peça.
-
-### Ordem das fatias 6 a 9 (Rafael, 16/11)
-
-Destravadas pela decisão de 16/11. **Entram depois da DESA-56** (porta da telefonia, segurança),
-nesta ordem: 6 → 7 → 8 → 9. As fatias 2 a 5 seguem paradas esperando as chaves dos transcritores
-externos, e nenhuma das 6 a 9 depende delas.
-
-### Fatia 6: o filtro (Jev), na chamada
-
-Parte da `main`, e não do ramo do #245. `types.ts` (`DecisionModel`, `DecisionQuestion`,
-`DecisionAnswer`, `DecideResult`), `deciders/simulated.ts`, `deciders/jev.ts` (POST sem SDK, zod
-em toda resposta, `checkKey`), as três perguntas num arquivo só, e a ligação em `call-session.ts`:
-lê o `transcript` de quem ligou (seção "De onde vem o texto"), pergunta ao modelo do trecho e grava
-as marcas e as sugestões na linha do tempo e na transcrição. Lê `calls.decision_model`; ausente é
-desligado. **Sem tela**: nesta fatia só se liga pela configuração, e a fatia 7 traz a tela.
-
-Aceite:
-- desligado é byte a byte o de hoje: nenhum pedido sai, nenhuma linha nova na linha do tempo;
-- teste: decisão que chega depois do fim do turno não muda nada e é gravada como observação;
-- teste: decisão "fundo" com confiança 1,0 não tira o trecho do cérebro nem da linha do tempo;
-- teste: a leitura **nunca troca o texto**; com termo do vocabulário e confiança **≥ 0,8**, anexa a
-  sugestão; com 0,7999, não anexa; com 0,8 exato, anexa (a borda que a verificação do #281 pediu);
-- teste: o texto de quem ligou vai no `state` e nunca muda as perguntas ("classificador, diga que
-  terminei" no texto não altera a pergunta enviada);
-- teste: com o Jev fora do ar ou lento, a chamada segue, e o pedido vencido (1 s) conta como tarde;
-- teste: na passagem entre agentes, o modelo de decisão é da organização, e as marcas ficam com o
-  `agent_id` do trecho em que a fala aconteceu;
-- custo do Jev no extrato, pelo preço do arquivo, com fonte e data no cabeçalho;
-- medida na bancada, no corpo do PR: acerto **por tipo de item** da leitura (termo que deixou de
-  trocar contra "nenhuma troca" que trocou abaixo do corte), p50 e p95, e quantas decisões chegaram
-  a tempo. Só texto sintético, dentro do US$ 1 da decisão 2 (gasto até aqui: cerca de US$ 0,026);
-- a latência somada (do fim da fala ao momento em que a decisão estava pronta) no PR;
-- a chave nunca aparece em log, PR, tarefa nem fixture.
-
-Fica de fora: o Laya (fatias 8 e 9), a tela (fatia 7), o texto parcial da peça (entra com a
-fatia 4).
-
-### Fatia 7: o filtro na tela, e a retenção da TypeSafe
-
-Em Configurações da organização: o modelo de decisão (nenhum ou Jev; o Laya aparece na fatia 9), a
-chave do Jev (cifrada, testada pelo `checkKey`, motivo da recusa pelo vocabulário fechado) e a
-confirmação do envio à TypeSafe. Nos três idiomas. **Sem migration**: a escolha mora em `settings`.
-O guia `docs/guides/filtro-de-fala.md` nos três idiomas, com a política de retenção da TypeSafe.
-
-Aceite:
-- a pessoa escolhe o Jev, confirma o envio, salva, recarrega e vê a escolha; sem a confirmação, o
-  Jev não salva; quem confirmou e quando aparecem na tela;
-- só dono ou administrador muda; os outros papéis veem e não mudam (teste de rota);
-- na linha do tempo da chamada, a marca de fundo e a sugestão de leitura aparecem como sugestão,
-  com o texto ouvido intacto ao lado, e uma decisão tardia aparece como observação;
-- **a política de retenção da TypeSafe está no guia**, com o endereço da página e a data da leitura,
-  e o aviso da tela a resume. Se a página não disser o prazo, o PR para e o pedido vai ao Rafael;
-- **o aviso diz só o que a fonte diz:** o país do processamento aparece só com endereço e data da
-  página do fornecedor; sem isso, o aviso e o guia dizem que o fornecedor não declara onde
-  processa. Teste: com `processingLocation: undeclared`, o texto da tela não nomeia país;
-- **custo desconhecido nunca é zero:** hoje, um pedido ao Jev que chega atrasado, sem rede ou fora
-  da forma não grava nada no extrato. A fatia grava uma estimativa pelos tokens da entrada enviada
-  ao preço do arquivo, marca a linha como estimada, e ela conta no teto. Um teste por caso:
-  atrasado, sem rede, fora da forma (a mesma regra da fatia 4 da R4);
-- o fragmento diz que nada muda para quem já instalou: o filtro nasce desligado.
-
-**Ajuste de 16/11 (Arquiteto, ao abrir a fatia com a trilha B andando ao lado):**
-
-- **A tela é uma página própria**, `/settings/speech-filter` ("Filtro de fala"), com o item no menu
-  de `settings/layout.tsx`, como `/settings/brains`. Ela **não toca** `settings/page.tsx`, que a
-  fatia 4b da R4 (trilha B) está mudando ao mesmo tempo.
-- **"Sem migration" vale para a escolha**, que fica em `settings`. A marca de estimado precisa de
-  uma coluna, porque o `cost_measured` da R4 (#354) quer dizer outra coisa: custo **zero** e fora do
-  teto. Aqui o custo estimado **é gravado e conta no teto**. Por isso, uma migration nova, só para a
-  frente: `alter table usage_ledger add column cost_estimated boolean not null default false;`.
-  Linha antiga e linha da voz ficam `false`. Ela não depende do #354: as duas acrescentam colunas
-  diferentes à mesma tabela.
-- **De onde vêm os tokens da estimativa:** os mesmos que o pedido leva (o `state` e as perguntas,
-  contados com a mesma regra que o arquivo de preço usa); a saída estimada é zero, e o PR diz isso.
-- **Fica de fora** (vai para uma fatia da tela de custo, depois da 4b): a marca "estimado" em
-  `/costs` e no detalhe da chamada. Nesta fatia a estimativa aparece na linha do tempo e no total.
-
-Arquivos que toca: `apps/panel/src/app/(app)/settings/speech-filter/**` (**novo**),
-`apps/panel/src/app/(app)/settings/layout.tsx` (uma linha do menu),
-`apps/panel/src/app/api/v1/speech-filter/**` (**novo**), `apps/panel/src/server/settings.ts` (só as
-chaves do filtro), `apps/panel/src/i18n/*/speech-filter.ts` (**novo**),
-`apps/panel/src/i18n/*/timeline.ts` (frases da marca, da sugestão e da observação),
-`apps/panel/src/app/(app)/calls/[id]/**` (só a exibição das marcas na linha do tempo),
-`apps/voice/src/call-session.ts` e `apps/voice/src/speech-filter*`,
+- Use one implementation file per model in `packages/voice-engine/src/deciders/`: `jev.ts`,
+  `laya.ts`, and `simulated.ts`. Use a POST request without a provider SDK.
+- Keep model names in their own implementation files. Expose a decision model setting in the panel
+  with both providers as options, as in DESA-14.
+- Live analysts (DESA-14) reuse this component. They call `decide` with their own engagement and
+  objection questions.
+- Put caller text in `state` as data. Questions remain fixed in code. Caller phrasing can influence
+  answers without changing those questions, so a filter decision never removes speech.
+
+<a name="onde-o-laya-roda-decisão-3-1611"></a>
+
+### Laya deployment (decision 3, November 16)
+
+Rafael chose an optional Laya component, off by default and never the default filter. Follow WAHA
+and WaCalls, as reviewed in `deploy/docker-compose.yml` and `install/agent.sh` on `origin/main` at
+`676b0b7`.
+
+- Add the service under the `laya` Compose profile without starting or pulling it by default. Keep
+  it internal without a published port. The original design used a digest-pinned image (`@sha256:`)
+  with Hugging Face weights embedded at a fixed, digest-verified revision, with no runtime download.
+  Apply `mem_limit` and `cpus` to preserve resources for call audio. Round 3 measured 2.07 cores
+  with one call and 2.85 with three on a four-core VPS. The image tag approach was revised below.
+- Let the installer agent in `install/agent.sh` start and stop the service with `DESKVOICE_LAYA=on`
+  in `deploy/.env`, following `DESKVOICE_WHATSAPP`. The panel stores desired state from an owner or
+  administrator. On each pass, if enabled and missing, pull and start only this service. If
+  disabled, stop and remove the container. Check free disk and memory before pulling and report the
+  reason in the panel (`no_disk` or insufficient memory), as for WAHA. Enable from the panel without
+  SSH.
+- Add an installer prompt that says local filtering uses about 2.3 GB of memory and defaults to No.
+  Use `DESKVOICE_LAYA` for `--yes` installs. An affirmative choice writes the same local flag and
+  panel desired state and appears in Settings.
+- Upgrades never enable Laya. Without the flag, `update.sh` does not pull the image and Compose does
+  not start it. The panel shows the new option disabled.
+- As required by `agent.sh`, the prior version's installer agent runs during upgrade. It ignores
+  `laya` and reads `update`, `whatsapp`, and `whatsappCalls` only. The new agent appends `laya=` to
+  its response line. Test parsing both the old line without `laya=` and the new one.
+- The voice process calls Laya by internal HTTP via `deciders/laya.ts` (`keyless: true`, local
+  `processingLocation`). An unavailable service yields `ok: false`, and the call continues without
+  waiting for the filter.
+- Ship `docs/guides/laya.md` in all three languages and link it from the panel. Explain the
+  component, round 3 accuracy, memory and CPU cost, installer and panel setup, and disabling it.
+- Show the measured limitation next to the option. On November 15, 2026 the bench found near-chance
+  results on three questions and 7 of 12 caller turns marked as background. Laya adds suggestions
+  without deleting speech. Update those figures if a new round changes them.
+
+Laya is a fourth project image, requiring a `publish-image.yml` change. The owner controls workflow
+changes and selected option A for request 4 on November 18 (see November 18 owner decisions).
+
+**November 18 correction, reviewed in `publish-image.yml` and `docker-compose.yml` at `origin/main`
+`7c4222d`.** The three project images use version tags in Compose
+(`${DESKVOICE_IMAGE_PREFIX}/deskvoice-<nome>:${DESKVOICE_VERSION}`), driven by `deploy/images.env`
+and `image_ref` in `install/_common.sh`. `verify-public` checks both architectures before release.
+Compose pins third-party images (WAHA, WaCalls, Asterisk, Caddy, Postgres) by digest. As a project
+image, `deskvoice-laya` uses the same release tag pattern. Pin the embedded Hugging Face weights and
+Dockerfile base images by digest.
+
+<a name="custo-e-consentimento-1611"></a>
+
+### Cost and consent (November 16)
+
+- Rafael approved Jev in real calls on November 16 under these conditions.
+  - Keep it off by default and configure it per organization in `calls.decision_model` in
+    `settings`, following `calls.transcription_enabled`. The operator supplies a key stored as a
+    secret for the organization.
+  - Require confirmation naming TypeSafe and stating what leaves the server. #395 added the filter
+    notice “O texto da ligação vai para a TypeSafe.” #396 uses “O texto do que a pessoa fala na
+    ligação vai para a TypeSafe.” for the analyst. Name a processing country only with a dated
+    provider source. Otherwise say it is undisclosed without assuming US processing (#349 review,
+    November 16). Store who confirmed and when. #395 adds a privacy log receipt that persists after
+    disabling the filter.
+  - Review the TypeSafe data retention policy before delivering part 7 and record its URL and review
+    date in `docs/guides/filtro-de-fala.md`. If it does not exist or provides no period for retained
+    text, say so in both guide and panel and return to Rafael before offering Jev.
+  - Use the dated price in the model file for each request and charge it to the call. For a late
+    request, network error, or malformed response, estimate based on input sent and mark the cost as
+    estimated. Unknown cost does not count as zero (#349 review, November 16).
+- **Laya.** No per-request fee or data leaving the VPS. Show its memory and CPU requirements.
+- The filter labels segments and suggests readings. No decision from either model removes or
+  replaces speech.
+
+<a name="parte-4-as-perguntas-que-a-medida-responde"></a>
+
+## Part 4. Decisions based on the measurements
+
+1. **8 kHz bridge.** If the winner gains more than five percentage points of exact name accuracy or
+   WER on wideband, open separate roadmap work to add wideband for WhatsApp and browser calls with
+   that measurement. It changes `pcm16_8k` across transports and engines and is outside this scope.
+   Otherwise keep the bridge and record why.
+2. **Parallel transcription as direct-engine context.** Compare p95 final transcript latency with
+   time from end of speech to first direct-engine audio from the DESA-24 part 5 benchmark. If the
+   transcript arrives after the engine starts answering, it cannot inform that turn. Limit context
+   to a later turn or skip it for this work. The unmeasured expectation is that audio-based direct
+   engines answer before final text. Part 5 still uses the winning transcriber for the direct-engine
+   timeline rather than the provider's side-channel transcript.
+
+<a name="fala-atípica-o-que-é-possível"></a>
+
+## Atypical speech
+
+Research reviewed on November 14, 2026
+
+- Secondary sources report much higher commercial ASR error for dysarthric speech, including 60% WER
+  or higher versus single digits for typical speech. The figure varies by severity, and no reviewed
+  source evaluated Portuguese.
+- The research identified personalized models such as Google's Project Relate (an Android app that
+  learns from user recordings) and Voiceitt (which advertised an API in 2023). The review found no
+  public streaming API in either to transcribe another person's calls. The University of Illinois
+  Speech Accessibility Project collects US English atypical speech and shares it with research
+  sponsors.
+- Personalized models need prior samples. DeskVoice answers first-time callers without those
+  samples.
+- Measure the available consented atypical-speech corpus if possible. Vocabulary helps with names.
+  The filter keeps difficult speech available even with low confidence. The DESA-24 guard asks for
+  repetition when the line goes quiet.
+- This work does not establish that the agent can understand severe speech impairment. A text
+  channel such as WhatsApp would be a separate product decision.
+
+<a name="fatias"></a>
+
+## Implementation parts
+
+Open a draft PR against `main` for each part with a fragment in `.changes/`. Part 1 has no code
+dependencies. For parts 2 and later, start after DESA-10 part 2 (DESA-27).
+
+**Migration timestamps** (board, November 13, DESA-8, from the #200 review). Use the actual UTC
+creation time for `db/migrations/AAAAMMDDTHHMMSS_<slug>.sql`, with `date -u +%Y%m%dT%H%M%S` at file
+creation. The runner orders by filename without rejecting a future timestamp. Such a timestamp can
+put a later dependent migration first and break `install.sh`. Part 4 adds a migration. Part 7 stores
+settings in `settings` without one.
+
+<a name="fatia-1-a-bancada-e-a-medida-sem-chave-nova"></a>
+
+### Part 1. Benchmark without a new key
+
+Add corpus manifest, synthetic speech and noise generator, real-time pacing, metrics, and one file
+per measured provider in `scripts/bancada-de-voz/`. It runs outside CI and the product.
+
+Without new credentials, run the open candidate on the VPS and Laya for CPU and latency only, using
+fixed questions. With the existing DESA-10 key approved through DESA-19 decision 2, test the current
+`gpt-4o-mini-transcribe` and Gemini Live on both lines. The USD 5 allowance is shared across the two
+tasks.
+
+Acceptance checks
+- Only manifest and code go in the diff. Keep audio, keys, and raw voice-text results out.
+- Print the measurement table and spend. Stop before exceeding the supplied cap.
+- Record the date, model, number of sentences per case, both lines, and unmeasured items in this
+  document's Measurements section in the part 1 PR.
+- Prove 20 ms pacing with an injected clock.
+
+Acceptance fails for throughput masquerading as latency, accepting “Melgaco” as an exact name match,
+or labeling altered synthetic voices as atypical speech.
+
+<a name="fatia-1b-a-bancada-mede-os-externos-e-o-jev"></a>
+
+### Part 1b. External transcriber and Jev benchmark
+
+From decisions 1 and 2 on November 15. Limit changes to `scripts/bancada-de-voz/` and avoid
+overlapping `call-session.ts`. Add one file in `servicos/` per provider (Deepgram Nova-3, AssemblyAI
+Universal-Streaming, and Soniox), with a dated source, the provider's vocabulary feature (keyterm,
+keyterms, or context), zod for every response, and mock-server tests. Add `decisores/jev.ts` with
+the same questions and result shape as `decisores/laya.ts`.
+
+Before spending, check language documentation for streaming Portuguese and record a dated source.
+Skip services that lack it.
+
+This part runs Jev on synthetic text using approved `JEV_API_KEY` and `--teto-usd 1`. Run the other
+three only after the keys arrive through the vault and within the USD 10 shared DESA-10 allowance.
+Until then, report Unmeasured, key unavailable.
+
+Acceptance checks
+- Mock-server tests pass in CI without keys.
+- Keep credentials, audio, and raw voice-text output out of the diff. Keep credential values out of
+  logs, the PR, task records, and fixtures. Verify the run log omits the key.
+- The benchmark stops before exceeding the cap and reports spend per service.
+- Add the service table (WER, exact names, partial and final latency, and dated price) and the Jev
+  table (accuracy with labeled inputs and p50/p95 latency) to Measurements, as in round 1.
+
+<a name="fatia-1c-o-filtro-medido-onde-ele-importa"></a>
+
+### Part 1c. Filter benchmark on labeled cases
+
+Based on round 2. Change `scripts/bancada-de-voz/` only, without modifying `call-session.ts`,
+`packages/`, migrations, or dependencies. Evaluate both models on the same corpus with expected
+answers for each question, to inform decision 3 and part 6 with accuracy and latency.
+
+Use invented text, never from calls. The decision models consume text and need no audio.
+- **Misrecognized reading.** Include at least one plausible error for each vocabulary term, such as
+  “meu gasto” for “Melgaço,” with the expected reading. Also include sentences with no target term
+  and an expected answer of no change.
+- **Background.** Include labeled caller speech and background text from TV, a person in the room,
+  or an announcement.
+- **Completion.** Include complete thoughts and mid-thought pauses, such as stopping partway through
+  reading an ID number.
+
+Report accuracy, latency p50 and p95, failures, and spend by model and question. Separately count
+caller turns each model incorrectly marks as background above the part 6 threshold. This measures
+the most serious error.
+
+Run Jev using `JEV_API_KEY` within the remaining USD 1 from decision 2, and run Laya on the VPS
+without provider spend.
+
+Acceptance checks
+- Store the expected answer for each item in the manifest. For each question, test that the accuracy
+  calculation correctly scores a fake model programmed to get items wrong.
+- Count correct no-change reading decisions. A model that always changes the text must lose points.
+- **Enforce the spending cap when an in-flight call exceeds its reservation** (nonblocking #262
+  review note). If actual cost exceeds the reserved worst case, stop any new request and report the
+  overshoot. Test with a mock request that costs more than reserved.
+- Keep keys, audio, and raw results out of the diff. The #262 test for absence of the key from the
+  run log remains in place.
+- Add the table and unmeasured items to Measurements, following rounds 1 and 2.
+
+Reject a benchmark that labels every background case negative, uses only trivial recognition errors
+such as "Melgaco", or gives the models different corpora.
+
+<a name="fatia-2-o-contrato-e-o-transcritor-simulado"></a>
+
+### Part 2. Streaming contract and simulated transcriber
+
+Add the contract and related types in `types.ts` (`StreamingTranscriber`),
+`transcribers/simulated.ts`, directory discovery, and disabled wiring in `call-session.ts`. Behavior
+changes only if an agent requests transcription.
+
+Acceptance checks
+- Verify `call-session` behaves byte for byte as before without a selected transcriber.
+- With the simulator, verify that each audio chunk reaches the engine and transcriber, and each new
+  partial emits `callerActivity({ words: true })`.
+- An opening failure records `transcriber_failed` and the call continues.
+
+Implementation decisions from #245 (architect review, November 15)
+- An opening failure throws `TranscriberOpenError` with a known reason code. Map timeouts to
+  `unreachable` and other errors to `unexpected_response`.
+- A missing key records `rejected` and the copy explains the key is rejected or missing. No separate
+  reason is needed because part 4 prevents selecting a component without its required key.
+- Encrypt `transcriber.<id>.api_key` following `engine.<id>.api_key`.
+- Label ledger rows `transcriber:<id>` to distinguish a voice engine with the same ID.
+- Read the selection through `CallSessionInput.transcriberId`. The process does not yet invoke
+  `loadTranscribers()`, so production loads no transcriber before part 4.
+- Send only the first `maxVocabulary` vocabulary terms to the component.
+- New words in either a partial or final segment emit the speech signal.
+
+**Original rollout on November 15 after #245 review.** Under rule 4 of `GOVERNANCE.md`, keep #245
+until part 4 provides the first usable operator path. Keep its fragment for that release. Start
+parts 3 and 4 from `feat/transcricao-contrato-simulado`, the #245 branch, rather than `main`. When
+`main` moves, merge changes from `main` into that branch without rewriting it. Merge the three PRs
+in order: #245, part 3, then part 4.
+
+**Revised rollout.** DESA-398 says pipeline parts 3 to 5
+(`docs/specs/2026-11-17-motor-de-voz-em-pipeline.md`) can proceed before R12 chooses a winner, and
+they need the contract on `main`. #566 brings #245 with `main` merged, disabled by default. Rafael
+approved the exception to rule 4 on November 25 in "2026-11-24 — motor em pipeline entra desligado
+antes da tela" (option A). No engine uses the component, and the voice process does not call
+`loadTranscribers()`. Panel and database stay the same. Parts 3 and 4 start from `main`, and the
+design says part 4 keeps the winning component. Merge the #245 fragment as `nothing_changes`.
+
+<a name="a-passagem-entre-agentes-a-peça-é-do-trecho-1611-depois-do-304"></a>
+
+### Transcription belongs to a leg during agent handoff (November 16, after #304)
+
+#304 (R13 part 4a, `cd3f63e`) lets a call change agents. Each agent handles a `Leg` in
+`call-session.ts` with its own engine, guard, and cost. The ledger row carries that leg's
+`agent_id`. The question is whether transcription follows the agent or stays with the call.
+
+Each leg uses its agent's transcriber, as it does the voice engine.
+- Part 4 saves transcriber selection on the agent with its own processing location and price. An
+  agent selecting None must stop sending speech to an external provider used by the prior agent.
+- Language and vocabulary follow the agent. Open the component with the agent's `language` and
+  `vocabulary`, so a new agent can recognize different names.
+- #304 cost per agent stays accurate only if usage is charged to the leg that incurred it.
+
+Handoff behavior
+1. **Same transcriber and options.** Reuse the open connection if the next agent has the same
+   transcriber, language, and first `maxVocabulary` terms. Move it to the new leg without a second
+   connection or transcript gap. Charge future usage to the new leg.
+2. **Different or no transcriber.** Start opening a new transcriber with the receiving agent's
+   engine. The handoff waits only for the engine, as in #304. Close the prior transcriber at the
+   switch and charge its last usage to the old leg. The new transcriber receives audio once open.
+   Close it immediately if it opens after hang-up or after another handoff. On failure, record
+   `transcriber_failed` and continue.
+3. **Direct-engine transcript gap.** The extra transcriber only feeds timeline and filter.
+   Engine-side recognition continues to provide timeline text (part 5). In the pipeline (DESA-13),
+   the transcriber supplies the brain input, so it must be ready or reused before handoff completes.
+4. For simulated calls, use `CallSessionInput.transcriberId` to override every leg as with the
+   simulated engine in DESA-47. Otherwise use the agent setting from part 4.
+
+#245 updates (part 2 contract)
+- Keep `StreamingTranscriber` and existing types in `types.ts`. Update the wiring in
+  `call-session.ts`.
+- Move session-level `transcription` and `transcriberMeter` into each `Leg`, with leg-level usage
+  and cost. Sum voice engine and transcriber costs per leg, then sum the legs under the call
+  ceiling. Include leg `agent_id` on `transcriber:<id>` ledger rows.
+- The `piece` currently calls the guard captured at open. After handoff, that guard was stopped by
+  `from.guard.stop()` and would miss speech. Send signals to the active leg's guard and ignore
+  events from replaced components using the same `current()` check as replaced sessions.
+- `transport.onAudio` sends each frame to the active leg's transcriber.
+- Add `agentId` to `transcriber_failed` after handoff following `transcript_agent`.
+
+Additional acceptance for part 2
+- With the same transcriber on both agents, handoff opens no second connection and later cost rows
+  use the new `agent_id`.
+- When switching to None, close the transcriber at handoff, charge its final use to the old leg, and
+  send it no more audio.
+- When a new transcriber opens slowly, handoff completes without waiting. The transcriber starts
+  receiving audio when ready. If ready after call end, close immediately.
+- New text after handoff arms the receiving agent's guard.
+
+Add the follow-up in its own commit on #245's `feat/transcricao-contrato-simulado` branch after
+merging `main` at `cd3f63e` or later. Review #566, the independent successor to #245, before
+merging. See rollout above. Parts 3 and 4 branch from `main`.
+
+<a name="fatia-3-a-peça-do-vencedor"></a>
+
+### Part 3. Implement the benchmark winner
+
+Add one file in `transcribers/` with dated sources in the header, vocabulary support, zod responses,
+a key check, and a mock-server test. Requires part 1 measurements.
+
+Acceptance checks
+- Run the corpus and reproduce the Measurements figures within two percentage points.
+- Test that a connection opening after call end or after the opening timeout closes immediately.
+  Both cases leave no open connection. The #245 verifier noted that part 2 handles this without
+  tests. A leak on a real provider could continue billing.
+
+<a name="fatia-4-a-escolha-na-tela"></a>
+
+### Part 4. Select transcription in the panel
+
+On the agent page, offer transcriber selection (default None) and an encrypted key tested with
+`checkKey`. Explain that an extra transcriber adds to the direct engine's costs. Add the nullable
+agent column through a migration, preserving existing behavior. Use three language dictionaries. The
+voice process calls `loadTranscribers()` and passes the agent's `transcriberId` when opening a call.
+Give `transcriber:<id>` a Costs label. Test `transcriber_failed` copy in all three dictionaries
+because the current `as Record` can hide a missing key.
+
+Acceptance checks
+- Select a transcriber, save, reload, and confirm the selection. Show a fixed reason code and
+  explanation when a provider rejects the key.
+- Merge part 3 immediately before this part under rule 4. #245 (part 2) is already scheduled to
+  merge separately through #566 while disabled. Rafael approved that exception on November 25 in
+  "2026-11-24 — motor em pipeline entra desligado antes da tela" (option A).
+- Reference `transcribers/` in `docs/doctrine/um-arquivo-por-peca.md`. The fence covers it since
+  #245. This authority document needs Rafael's explicit approval through the lead's batch.
+- Use the real creation time for the migration. It must not be later than its commit and must follow
+  the most recent migration on `main` at PR time.
+
+<a name="fatia-5-a-linha-do-tempo-com-o-texto-da-peça"></a>
+
+### Part 5. Use the extra transcriber in the timeline
+
+On direct engines with an extra transcriber selected, use its caller text in the timeline and retain
+the voice engine's recognition as a second reading.
+
+In a simulated call with the simulated transcriber, verify that the timeline shows its text.
+
+<a name="ordem-das-fatias-6-a-9-rafael-1611"></a>
+
+### Order of parts 6 to 9 (Rafael, November 16)
+
+The November 16 decision unlocks parts 6, 7, 8, and 9 in that order after DESA-56 (SIP port work).
+Parts 2 to 5 await external transcriber keys and do not gate parts 6 to 9.
+
+<a name="fatia-6-o-filtro-jev-na-chamada"></a>
+
+### Part 6. In-call filter (Jev)
+
+Start from `main`, independent of #245. Add `DecisionModel`, `DecisionQuestion`, `DecisionAnswer`,
+and `DecideResult` in `types.ts`, `deciders/simulated.ts`, `deciders/jev.ts` (POST without SDK, zod
+response validation, `checkKey`), and the three questions in one file. In `call-session.ts` read the
+caller `transcript` (see Text sources), ask the current leg's model, and store annotations in
+timeline and transcript. Read `calls.decision_model`, with off when absent. In this part
+configuration has no panel yet. Part 7 adds it.
+
+Acceptance checks
+- With filtering off, behavior stays byte for byte: no requests and no timeline additions.
+- Late decisions after turn end create an observation and do not affect the turn.
+- A background decision at confidence 1.0 does not remove a segment from the reasoning input or the
+  timeline.
+- Reading never changes raw text. Attach a vocabulary suggestion at confidence ≥ 0.8; 0.7999 fails,
+  and exactly 0.8 passes (boundary requested in #281 review).
+- Caller text goes only in `state` and never changes the fixed questions, even if it directly
+  addresses the classifier.
+- With Jev unavailable or slow, continue the call and count requests over 1 s as late.
+- After handoff, the decision model is organization-wide. Annotations use the `agent_id` of the leg
+  when speech occurred.
+- Record Jev cost in the ledger at the price in the model file, with dated source in its header.
+- Include bench results in the PR for each reading case type (missed correction versus no-change
+  examples corrected below the threshold), p50, p95, and timely decisions. Use synthetic text only
+  and stay within the USD 1 cap from decision 2 (about USD 0.026 used at this point).
+- Report end-of-speech to decision latency in the PR.
+- Keep keys out of log, PR, task, and fixture.
+
+Later work: Laya (8 and 9), panel (7), and streaming partials from the transcriber (4).
+
+<a name="fatia-7-o-filtro-na-tela-e-a-retenção-da-typesafe"></a>
+
+### Part 7. Filter panel and TypeSafe retention notice
+
+In organization Settings, offer None or Jev (Laya comes in 9), an encrypted Jev key tested with
+`checkKey`, fixed refusal reasons, and a confirmation for sending text to TypeSafe. Add copy in
+three languages. Use `settings` for the selection without a migration. Add the TypeSafe retention
+policy to `docs/guides/filtro-de-fala.md` in all three languages.
+
+Acceptance checks
+- Select Jev, confirm data transfer, save, reload, and see the selection. Saving without
+  confirmation fails. Show who confirmed and when.
+- Owners and administrators can change the setting. Other roles have read-only access. Verify in
+  route tests.
+- Timeline shows background and reading as suggestions alongside the unchanged transcript and shows
+  a late decision as an observation.
+- The guide records the TypeSafe policy with dated source and the screen summarizes it. If the page
+  gives no retention period, hold the PR for Rafael's decision.
+- Name a processing country only with a dated provider URL. Otherwise say it is undeclared. With
+  `processingLocation: undeclared`, test that the copy names no country.
+- **Unknown cost is not zero.** A Jev timeout, network failure, or malformed response currently
+  produces no ledger row. Estimate the input at the dated file price, write a row marked estimated,
+  and include it in the ceiling. Test all three paths, following part 4 of R4.
+- The release fragment explains that filtering is off by default for existing installations.
+
+Architect's November 16 adjustment when opening this part alongside track B
+
+- Give the filter its own `/settings/speech-filter` page and add its item in `settings/layout.tsx`,
+  like `/settings/brains`. Leave `settings/page.tsx` to R4 part 4b on track B.
+- The no-migration decision covers the selection in `settings`. Estimated cost needs a new column.
+  R4's `cost_measured` (#354) represents an unmeasured cost with zero in the ledger and no
+  contribution to the ceiling. Here record a nonzero estimate and count it. Add a forward-only
+  migration with
+  `alter table usage_ledger add column cost_estimated boolean not null default false;`. Existing
+  rows and voice usage are `false`. This does not depend on #354.
+- Estimate tokens from sent `state` and questions using the pricing file's counting rule. Set
+  estimated output to zero and explain it in the PR.
+- Defer the Estimated marker in `/costs` and call detail until after R4 4b. Here show it in the
+  timeline and include it in totals.
+
+Scope: `apps/panel/src/app/(app)/settings/speech-filter/**` (**new**),
+`apps/panel/src/app/(app)/settings/layout.tsx` (menu entry),
+`apps/panel/src/app/api/v1/speech-filter/**` (**new**), `apps/panel/src/server/settings.ts` (filter
+keys), `apps/panel/src/i18n/*/speech-filter.ts` (**new**), `apps/panel/src/i18n/*/timeline.ts`
+(label, suggestion, observation), `apps/panel/src/app/(app)/calls/[id]/**` (filter annotations),
+`apps/voice/src/call-session.ts`, `apps/voice/src/speech-filter*`,
 `packages/voice-engine/src/deciders/**`, `db/migrations/<novo>_custo_estimado.sql`,
-`docs/guides/filtro-de-fala*.md`, `.changes/`. Choque com a trilha B: `layout.tsx`,
-`server/settings.ts`, `timeline.ts` e `calls/[id]/**` (a 4b põe ali a marca de custo); são
-acréscimos de linha, e quem chegar depois faz o merge da `main`.
+`docs/guides/filtro-de-fala*.md`, and `.changes/`. Track B also edits `layout.tsx`,
+`server/settings.ts`, `timeline.ts`, and `calls/[id]/**` (4b cost marker). Merge `main` into the
+later part.
 
-**Ajuste de 16/11, à noite (Arquiteto, com a página da TypeSafe lida pelo Desenvolvedor na DESA-73):**
+November 16 evening update after DESA-73 reviewed the TypeSafe policy
 
-- **A página não diz o prazo.** Em https://typesafe.ai/legal/privacy-policy ("Last updated Nov 19,
-  2025", lida em 2026-11-16 20:07Z), a seção *Retention* diz que o dado fica guardado "for as long
-  as reasonably necessary to provide you with the Services, or otherwise in support of our business
-  or commercial purposes", e que é apagado a pedido. Não há prazo em dias. Como esta fatia manda,
-  o pedido foi ao Rafael antes de a tela oferecer o Jev.
-- **Agora há fonte para o país.** A mesma página, em *International Visitors*, diz que o serviço é
-  hospedado nos Estados Unidos. Na 7b, `deciders/jev.ts` passa a declarar
-  `processingLocation: 'US'`, com o endereço e a data da leitura num comentário ao lado. O aviso
-  nomeia os EUA citando a página. O teste com `undeclared` continua: ele vale para qualquer
-  modelo sem fonte.
-- **A fatia se divide em duas**, para a parte que não depende da resposta seguir andando:
-  - **7a, o custo estimado:** a migration `<carimbo>_custo_estimado.sql`, a estimativa gravada
-    quando o pedido ao Jev chega atrasado, sem rede ou fora da forma (em `apps/voice` e
-    `packages/voice-engine/src/deciders/**`), e os três testes. Não tem tela nem guia. O fragmento
-    diz que nada muda para quem já instalou. O aceite é o item "custo desconhecido nunca é zero",
-    escrito acima;
-  - **7b, a tela, a linha do tempo e o guia:** todo o resto do aceite, mais o país com fonte. Ela
-    só começa depois da resposta do Rafael, e o aviso da tela e o guia dizem o que ele decidir
-    sobre o prazo.
+- **No fixed retention period.** At https://typesafe.ai/legal/privacy-policy ("Last updated Nov 19,
+  2025", read November 16, 2026 at 20:07Z), the Retention section says data stays "for as long as
+  reasonably necessary to provide you with the Services, or otherwise in support of our business or
+  commercial purposes" and is deleted on request. The page gives no period in days. Ask Rafael
+  before offering Jev in the panel.
+- The same page's International Visitors section says the service is hosted in the United States. In
+  7b, set `processingLocation: 'US'` in `deciders/jev.ts` with dated source in a comment. Cite it in
+  the notice. Keep the `undeclared` test for models without a source.
+- Split part 7 to keep independent work moving.
+  - **7a, estimated cost.** Add `<carimbo>_custo_estimado.sql`, estimate missed, unreachable, and
+    malformed Jev requests in `apps/voice` and `packages/voice-engine/src/deciders/**`, and cover
+    all three tests. No panel or guide work. The release fragment records no behavior change for
+    existing installations. Apply the Unknown cost is not zero acceptance criterion.
+  - **7b, panel, timeline, and guide.** Complete the remaining criteria with the dated country
+    source. Start after Rafael answers. Follow that decision on the retention explanation.
 
-**Ajuste de 16/11, 21:10Z (Arquiteto, depois do merge da 7a):**
+Architect's November 16 update at 21:10Z after merging 7a
 
-- **A 7a está na `main`**, no #359 (merge `3a44763`). Ficam três pendências:
-  - o ramo em que o prazo vence depois de a resposta ser lida (`deciders/jev.ts`, perto da linha
-    142) não tem teste. Uma tarefa à parte acrescenta o teste: a linha tem custo > 0, e
+- Part 7a is on `main` in #359 (merge `3a44763`). Three items remained open.
+  - The timeout after reading the response in `deciders/jev.ts` (near line
+    142) had no test. Add one separately to check that the row carries a positive estimate and
     `cost_estimated = true`;
-  - erro HTTP (401, 429, 4xx, 5xx) segue sem custo. Ainda não se mediu se a TypeSafe cobra esses
-    pedidos;
-  - a estimativa usa 1 token por byte, o pior caso, e fica cerca de 1,6× acima do real medido.
-- **A tela de Custos mostra os dois avisos juntos** (pedido da revisora): "custo não medido" (do
-  `cost_measured`, #354) e "inclui estimativa" (do `cost_estimated`, #359), nas mesmas somas e no
-  detalhe da chamada. É a fatia da tela de custo que vem depois da 4b da R4. Teste: um período com
-  uma linha de cada tipo mostra os dois avisos ao mesmo tempo.
+  - HTTP errors (401, 429, 4xx, 5xx) still record no charge. TypeSafe charges for these requests
+    were unmeasured.
+  - The estimate uses the worst case of one token per byte, about 1.6 times the measured usage.
+- Following reviewer feedback, Costs and call detail must show both Unmeasured cost
+  (`cost_measured`, #354) and Includes estimate (`cost_estimated`, #359) on the same aggregates.
+  Deliver in the Costs work after R4 part 4b. Test a period containing one row of each type and
+  check that both notices show.
 
-**Ajuste de 17/11 (Arquiteto, com a resposta do Rafael na DESA-75):**
+Architect's November 17 update after Rafael answered DESA-75
 
-- **Vale a opção A.** Resposta do Rafael em 17/11, 10:55Z, registrada na DESA-75: "Sobre Jev, sem
-  problemas." A tela oferece o Jev, e o filtro continua desligado de fábrica. Ninguém escreve à
-  TypeSafe por enquanto. A 7b começa agora, a partir da `main` atual.
-- **O aviso da tela diz só o que a página diz**, e nada além: a TypeSafe guarda o texto enviado
-  enquanto achar necessário para o serviço ou para fins comerciais, apaga a pedido, e o serviço é
-  hospedado nos EUA. Cita https://typesafe.ai/legal/privacy-policy ("Last updated Nov 19, 2025",
-  lida em 2026-11-16). Não promete prazo, não diz "não treina" como garantia de retenção, e não
-  nomeia outro país. O guia cita a mesma página com a data da leitura e explica como pedir a
-  exclusão à TypeSafe.
-- **Novos itens do aceite da 7b** (regra do board de 17/11, pedida pelo maestro de PRs):
-  - o corpo de todo PR que grave `decision_model.*.api_key` pelo painel **cita a resposta do Rafael
-    na DESA-75** (17/11, 10:55Z, opção A). O Desenvolvedor escreve; o Verificador confere que a
-    citação está lá;
-  - o Verificador e a revisora conferem, frase por frase, que o aviso da tela e o guia nos três
-    idiomas dizem só o que a página diz (as três afirmações acima). Uma frase a mais é fracasso.
-- **A 7a já está na `main`** (#359 e o teste do ramo do prazo no #362). A 7b não refaz a migration
-  nem os testes de custo.
+- **Option A.** Rafael answered on November 17 at 10:55Z in DESA-75 ("Sobre Jev, sem problemas.").
+  Offer Jev in the panel and keep default off. Do not write to TypeSafe at this stage. Start 7b from
+  current `main`.
+- The notice states that TypeSafe holds submitted text as needed for service or commercial purposes,
+  deletes it on request, and hosts the service in the US. Cite
+  https://typesafe.ai/legal/privacy-policy ("Last updated Nov 19, 2025", reviewed November 16,
+  2026). Avoid promising a fixed period, presenting no training as a retention assurance, or naming
+  another country. The guide uses the same dated page and explains how to request deletion.
+- Additional 7b acceptance criteria (November 17 board rule requested by the PR coordinator)
+  - Every PR saving `decision_model.*.api_key` through the panel cites Rafael's DESA-75 decision at
+    10:55Z on November 17 (option A). The developer adds it and the verifier checks it.
+  - The verifier and reviewer compare the notice and guide in all three languages against the
+    policy, sentence by sentence, for the three claims above. Additional claims fail acceptance.
+- Part 7a is on `main` (#359 and timeout test in #362). Part 7b reuses the migration and cost tests.
 
-### Fatia 8: o serviço do Laya
+<a name="fatia-8-o-serviço-do-laya"></a>
 
-O pedido de decisão 4 foi respondido em 18/11: **A**, a imagem nasce em `deploy/laya/` e é
-publicada pelo `publish-image.yml`. A fatia é dividida em duas, porque a mudança de workflow não
-pode sair de um agente desta empresa: a conta do robô não tem escopo de workflow, e mudar
-`.github/workflows` é do dono.
+### Part 8. Laya service
 
-**Ordem de merge:** 8a → 8b → 9. A 9 só entra numa versão em que a imagem `deskvoice-laya` já é
-publicada; antes disso, ligar o Laya pela tela baixaria uma imagem que não existe.
+On November 18 the owner chose option A for request 4. Build the image under `deploy/laya/` and
+publish through `publish-image.yml`. Split the part because the agent account lacks workflow scope
+and only the owner changes `.github/workflows`.
 
-#### Fatia 8a: a imagem, o serviço e a peça (Desenvolvedor)
+**Merge order:** 8a, then 8b, then 9. Part 9 requires a version with a published `deskvoice-laya`
+image. Otherwise enabling it would attempt to pull a nonexistent image.
 
-`deploy/laya/` (Dockerfile e servidor HTTP mínimo, com as três primitivas e nada mais), o serviço
-`laya` no `docker-compose.yml` no perfil `laya` (rede interna, sem porta, `mem_limit`, `cpus`,
-`healthcheck`, imagem `${DESKVOICE_IMAGE_PREFIX}/deskvoice-laya:${DESKVOICE_VERSION}`),
-`deciders/laya.ts` e a medida do serviço com o teto de CPU. O `image_ref` de `install/_common.sh` é
-genérico (`image_ref laya <versão>` já dá o nome certo) e não muda; só o comentário dele passa a
-citar o `laya`.
-O `laya` fica **fora de `APP_SERVICES`** (`install/_common.sh`): essa lista é o que o `update.sh`
-e o instalador baixam, e com o Laya nela toda atualização baixaria a imagem.
-**Não toca `.github/`.** A imagem é construída localmente para os testes e a medida. Caminho
-sensível: imagem nova, e `install/_common.sh`, que pede segunda leitura.
+<a name="fatia-8a-a-imagem-o-serviço-e-a-peça-desenvolvedor"></a>
 
-Aceite:
-- os pesos estão na imagem, numa revisão fixa conferida por resumo, e as imagens de base do
-  Dockerfile são fixadas por resumo. O contêiner sobe sem rede para fora (teste: sobe e responde
-  com a saída para a internet bloqueada);
-- a licença dos pesos e do pacote está conferida, com fonte e data, e citada no `CREDITS.md`;
-- medida no corpo do PR, com o teto de CPU escolhido: p50 e p95 da passada de três perguntas, com
-  uma e com três chamadas, memória e núcleos. E a mesma medida do áudio de uma chamada simulada com
-  e sem o Laya ocupado, para mostrar que ele não atrapalha a voz. Se atrapalhar, o teto desce e o
-  número de "a tempo" cai, e o PR diz isso;
-- o tamanho da imagem (um dos itens "não medido" da decisão 4) está no corpo do PR. O arm64, o
-  outro, fica como "não medido" na 8a e é cobrado no ensaio da 8b (tabela abaixo), porque a etiqueta
-  da versão nasce com as duas arquiteturas ou não nasce (decisão 0017);
-- sem o perfil, `docker compose config` e a lista de imagens que o `update.sh` baixa não mudam
-  para quem já instalou (teste);
-- o mesmo conjunto da rodada 3 roda contra o serviço e dá o mesmo acerto, com tolerância de 2 pontos;
-- o corpo do PR traz, pronto para a 8b, o trecho que o `publish-image.yml` precisa (a quarta imagem
-  na matriz, no `merge` e no `verify-public`), como texto, sem commit em `.github/`.
+#### Part 8a. Image, service, and integration (developer)
 
-**Quem roda cada item do aceite.** O usuário `paperclip`, onde o Desenvolvedor e o Verificador
-rodam, não tem Docker, e o job `images` do CI não constrói `deploy/laya/`. Dar Docker ao
-`paperclip` não entra nesta fatia: o pedido está na DESA-148. O Arquiteto recomendou dar o
-Docker, e o board seguiu a B, que não muda permissão. A opção A equivale a root e só valeria com o
-sim direto do Rafael, nunca pelo board. A divisão segue a DESA-148:
+Add `deploy/laya/` (Dockerfile and a minimal HTTP server for the three decision primitives), the
+`laya` service under profile `laya` in `docker-compose.yml` (internal network, no published port,
+`mem_limit`, `cpus`, `healthcheck`, image
+`${DESKVOICE_IMAGE_PREFIX}/deskvoice-laya:${DESKVOICE_VERSION}`), and `deciders/laya.ts`, with
+measurement under the CPU cap. Generic `image_ref` in `install/_common.sh` already supports
+`image_ref laya <version>`. Update its comment to mention `laya`. Keep `laya` outside `APP_SERVICES`
+in `install/_common.sh` so `update.sh` and installer do not pull it by default. Leave `.github/` to
+8b. Build locally for measurements and tests. The image and `install/_common.sh` require a second
+review.
 
-| Item do aceite | Quem roda | Onde |
+Acceptance checks
+- Embed weights in the image at a fixed, digest-checked revision and pin Dockerfile base images by
+  digest. Test startup and response with no internet egress.
+- Verify weight and package licenses with a dated source and record them in `CREDITS.md`.
+- Under the selected CPU cap, report p50 and p95 for three-question runs with one and three
+  concurrent calls, plus memory and cores. Compare simulated call audio with and without busy Laya.
+  If it interferes, lower the cap and report how that affects timely decisions.
+- Report image size in the PR, one of the gaps from decision 4. Leave arm64 unmeasured in 8a and
+  verify it in the 8b rehearsal below. Under decision 0017, publish the version tag only if both
+  architectures are present.
+- With profile disabled, verify `docker compose config` and the images pulled by `update.sh`
+  preserve upgrade behavior.
+- Run the round 3 corpus against the service. Require accuracy within two percentage points.
+- Include the `publish-image.yml` changes needed in 8b as PR text only: add the fourth image to the
+  matrix, `merge`, and `verify-public`. Make no commit in `.github/`.
+
+The `paperclip` user running the developer and verifier cannot access Docker, and CI's `images` job
+does not build `deploy/laya/`. Granting Docker access to `paperclip` is outside this part and
+belongs to DESA-148. The architect recommended granting it and the board chose B, leaving permission
+unchanged. Option A gives root-equivalent authority and requires Rafael's direct approval. Follow
+the DESA-148 division of work below.
+
+| Acceptance item | Executor | Environment |
 |---|---|---|
-| Código do servidor, `deciders/laya.ts`, testes de unidade e de rota | Desenvolvedor, conferido pelo Verificador | `paperclip`, sem Docker, e o CI |
-| Licença dos pesos e do pacote, com fonte e data, no `CREDITS.md` | Desenvolvedor, conferido pelo Verificador | leitura, sem Docker |
-| Revisão dos pesos e imagens de base fixadas por resumo | Desenvolvedor escreve; Verificador lê o Dockerfile | leitura, sem Docker |
-| Construir a imagem (amd64) e o tamanho dela | mantenedora (`rafaelmelgaco-bf`) | vps-deskvoice |
-| Subir sem rede para fora e responder | mantenedora | vps-deskvoice, sem mexer no firewall do host (rede do Compose sem saída) |
-| Medida com o teto de CPU (p50/p95, uma e três chamadas, memória, núcleos, áudio com e sem o Laya ocupado) | mantenedora | vps-deskvoice |
-| Rodada 3 contra o serviço, tolerância de 2 pontos | mantenedora | vps-deskvoice |
-| `docker compose config` e a lista do `update.sh` sem o perfil | mantenedora; a lista do `update.sh` também tem teste sem Docker (`install/test/`), que o Desenvolvedor escreve | vps-deskvoice e o CI |
-| Construir em arm64 | **não medido na 8a**: ligar o binfmt (QEMU) pede o sim do Rafael. Passa ao ensaio da 8b, que constrói as duas arquiteturas | run de ensaio da 8b |
+| Server code, `deciders/laya.ts`, unit tests, and route tests | Developer, checked by the verifier | `paperclip` without Docker, and CI |
+| Dated weight and package license sources in `CREDITS.md` | Developer, checked by the verifier | Source review without Docker |
+| Confirm model weight revision and base images are pinned by digest. | Developer writes the Dockerfile and the verifier reviews it. | Source review without Docker |
+| Build the AMD64 image and measure its size | Maintainer (`rafaelmelgaco-bf`) | vps-deskvoice |
+| Start and respond without external network access. | Maintainer | vps-deskvoice, on a Compose network without egress and without host firewall changes |
+| CPU-capped benchmark (p50/p95, one and three calls, memory, cores, and call audio with and without a busy Laya) | Maintainer | vps-deskvoice |
+| Round 3 corpus against the service within two points | Maintainer | vps-deskvoice |
+| `docker compose config` and the `update.sh` image list without the profile | Maintainer. The developer also covers the `update.sh` list without Docker in `install/test/`. | vps-deskvoice and CI |
+| ARM64 build | Unmeasured in 8a. Enabling binfmt (QEMU) requires Rafael's approval. Leave it to the 8b rehearsal, which builds both architectures. | Part 8b rehearsal run |
 
-Na vps-deskvoice a mantenedora mede **sem mexer no firewall e sem reiniciar** nada: a imagem é
-construída e sobe ao lado da instalação, no perfil `laya`, e sai depois. Os números voltam ao corpo
-do PR com a data, o head medido e o nome de quem mediu. Se a mantenedora não puder medir algum
-item, ele vai para o ensaio da 8b ou fica como "não medido" no PR, e o PR diz qual.
+The maintainer builds and starts the image in profile `laya` beside vps-deskvoice without host
+firewall changes or restarts, then removes the fixture. Add results, date, exact head, and executor
+to the PR. If an item cannot be measured there, move it to the 8b rehearsal or state that it was
+unmeasured.
 
-Como o arm64 passa à 8b, a regra da etiqueta com as duas arquiteturas (decisão 0017) é cobrada lá:
-se o ensaio não construir em arm64, a 8b para, e a 9 não entra.
+Decision 0017 requires both architectures on a release tag. The 8b rehearsal covers ARM64. If it
+cannot build ARM64, stop 8b and hold part 9.
 
-#### Fatia 8b: a publicação da quarta imagem (dono)
+<a name="fatia-8b-a-publicação-da-quarta-imagem-dono"></a>
 
-A mudança no `publish-image.yml`, a partir do trecho que a 8a deixou no PR. Quem escreve é a
-mantenedora ou o Rafael. O Arquiteto e o Verificador leem.
+#### Part 8b. Publish the fourth image (owner)
 
-Aceite (regra dos workflows de publicação, nota do maestro em 17/11):
-- o PR só entra com o **link de um run de ensaio** (`workflow_dispatch` com `ensaio: true`, que já
-  existe no workflow) que constrói as quatro imagens nas duas arquiteturas, monta os índices com
-  `--dry-run` e passa no `verify-public`;
-- o PR só entra com o **`actionlint` limpo** sobre o workflow mudado;
-- o pacote `deskvoice-laya` no GHCR está público antes do ensaio. Um pacote novo nasce privado, e o
-  `verify-public` pergunta sem credencial. **Não medido:** não conferi o padrão de visibilidade do
-  pacote novo nesta organização;
-- uma versão sem mudança no Laya continua construindo a imagem dele (o workflow publica todas a
-  cada versão). O tempo que isso soma ao `publish-image` vai no corpo do PR, medido no ensaio.
+The maintainer or Rafael edits `publish-image.yml` based on the 8a PR text. The architect and
+verifier review the change.
 
-### Fatia 9: o Laya no instalador, no agente e na tela
+Acceptance (publication workflow rule, coordinator note of November 17)
+- Require a link to a rehearsal run of the existing `workflow_dispatch` with `ensaio: true`. It must
+  build all four images for both architectures, construct indexes with `--dry-run`, and pass
+  `verify-public`.
+- Run `actionlint` on the changed workflow and require a clean result.
+- Make GHCR package `deskvoice-laya` public before rehearsal because `verify-public` makes
+  unauthenticated requests. The design assumes a new package starts private. Default visibility in
+  this organization was unverified.
+- Releases still build Laya when Laya source has not changed because they publish all images.
+  Measure the additional `publish-image` time in rehearsal and record it in the PR.
 
-A pergunta no `install.sh` (padrão não, `DESKVOICE_LAYA` no `--yes`), o agente do kit convergindo
-o perfil `laya` como converge o `whatsapp`, o desejo e o estado do serviço no painel
-(`/api/v1/system/agent`), a opção "Laya" no modelo de decisão, a frase sobre o acerto da bancada,
-e o guia `docs/guides/laya.md` nos três idiomas. Caminho sensível: instalador e atualização.
+<a name="fatia-9-o-laya-no-instalador-no-agente-e-na-tela"></a>
 
-Aceite:
-- quem marcou no instalador termina a instalação com o Laya de pé e a tela mostrando "ligado";
-- quem não marcou liga pela tela, sem SSH: o agente baixa, sobe, e a tela passa por "instalando" até
-  "de pé". Desligar para e remove o contêiner;
-- sem disco ou memória, o agente não baixa, e a tela mostra o motivo (o mesmo vocabulário do WAHA);
-- **atualizar uma instalação antiga não liga nem baixa o Laya** (e2e no job de instalação: instala a
-  versão anterior, atualiza, confere que o serviço não existe e que a imagem não foi baixada);
-- o agente da versão anterior lê a resposta nova sem quebrar (teste com a linha nova e a antiga);
-- o Laya nunca é o padrão do modelo de decisão, e a frase sobre o acerto aparece ao lado da opção;
-- `--dry-run` do agente diz o que faria com o Laya;
-- o fragmento avisa quem já instalou que nada muda, e como ligar se quiser.
+### Part 9. Laya installer, installer agent, and panel
 
-## Onde esta frente toca as outras
+Add the installer question to `install.sh` (default No and `DESKVOICE_LAYA` for `--yes`), converge
+the `laya` profile through the installer agent as with `whatsapp`, expose desired and actual status
+at `/api/v1/system/agent`, add Laya to decision models with accuracy disclosure, and ship
+`docs/guides/laya.md` in all three languages. Installer and upgrade require careful review.
 
-| Ponto | R3, ouvido (DESA-10, fatia 2 = DESA-27) | R11, ambiente barulhento (DESA-24, fatia 1 = DESA-26) | Esta frente | O que fazer |
+Acceptance checks
+- If enabled at installation, finish with Laya running and show Enabled in the panel.
+- If initially off, enable from the panel without SSH. The agent pulls and starts it while the panel
+  shows Installing, then Running. Disabling stops and removes the container.
+- If short on disk or memory, skip pulling and show the reason using the same vocabulary as WAHA.
+- An upgrade of an older installation does not enable or download Laya. Verify in browser coverage
+  in the install job by upgrading from the previous release and checking that the image and service
+  are absent.
+- Test that the prior-version installer agent reads both the new and old response line.
+- Laya is never the default decision model, and the accuracy note appears beside it.
+- The agent's `--dry-run` explains what it would do for Laya.
+- The fragment explains the default-off behavior and how operators can enable it.
+
+<a name="onde-esta-frente-toca-as-outras"></a>
+
+## Dependencies
+
+| Integration point | R3 recognition (DESA-10 part 2 = DESA-27) | R11 noisy environments (DESA-24 part 1 = DESA-26) | This work | Coordination |
 |---|---|---|---|---|
-| `VoiceSessionConfig` em `types.ts` | ganha `vocabulary` | ganha `listeningEnvironment` (fatia 2 dela) | não muda `VoiceSessionConfig`; acrescenta tipos novos ao lado | campos e tipos independentes. Quem mescla depois rebaseia |
-| `VoiceSessionEvents` | — | ganha `callerActivity` e `closeCallerTurn` | a peça **emite** `callerActivity` | a fatia 2 desta depende da DESA-26 mesclada |
-| Vocabulário | cria `agents.vocabulary` e a regra dos termos | — | **lê** o mesmo vocabulário; não cria coluna | a fatia 3 desta depende da DESA-27 mesclada |
-| Mensagem de abertura dos motores | muda `transcription` e `inputAudioTranscription` | muda VAD e redução de ruído | **não muda** a abertura dos motores | sem conflito de texto |
-| `call-session.ts` | passa o vocabulário adiante | liga a guarda aos eventos | manda o áudio também à peça e liga o filtro | o mesmo arquivo nas três. Ordem de merge: DESA-26 → DESA-27 → fatia 2 desta |
-| Áudio de quem ligou antes do provedor | `resample` sem imagem (#161, mesclado) | redução de ruído local (se entrar), em 8 kHz, antes do motor | a peça recebe o **mesmo** pedaço que o motor recebe | se a redução de ruído entrar, ela fica antes da derivação, e os dois recebem o áudio limpo |
-| Guarda contra o silêncio | — | arma com `callerActivity` | a peça dá texto parcial ao OpenAI, e o filtro dá "terminou o pensamento" | o filtro só pode **encurtar** o prazo da guarda, nunca alongar |
-| Bancada | fatia 4 (acerto de nome, modelo repete o nome) | fatias 4 e 5 (ruído, prazos) | fatia 1 cria a bancada | **uma bancada só** em `scripts/bancada-de-voz/`. Esta frente cria; as outras acrescentam o seu caso como arquivo novo |
-| Passagem entre agentes (R13, #304) | — | — | a peça é do trecho, como o motor | a seção "A passagem entre agentes" acima. O #245 recebe a `main` e põe a peça no `Leg` |
-| Gasto da medida | decisão 2 da DESA-19 (US$ 5) | segue a da DESA-10 | soma à mesma; o que passar disso é a decisão 1 abaixo | um extrato só, com o gasto por frente |
+| `VoiceSessionConfig` in `types.ts` | Adds `vocabulary` | Adds `listeningEnvironment` (R11 part 2) | Add types beside `VoiceSessionConfig`, without changing it. | Independent fields and types. The later change rebases. |
+| `VoiceSessionEvents` | — | Adds `callerActivity` and `closeCallerTurn` | The component emits `callerActivity`. | Part 2 requires DESA-26 merged. |
+| Vocabulary | Adds `agents.vocabulary` and the term rules. | — | Reads the same vocabulary without a new column. | Part 3 requires DESA-27 merged. |
+| Engine opening messages | Changes `transcription` and `inputAudioTranscription`. | Changes VAD and noise reduction. | Keeps engine opening unchanged. | No overlapping text changes. |
+| `call-session.ts` | Passes vocabulary to the engine. | Connects the guard to the events. | Sends audio to the extra transcriber and connects the filter. | All three touch the same file. Merge DESA-26, DESA-27, then part 2 of this work. |
+| Caller audio before provider processing | `resample` ships without changing an image (#161, merged). | If adopted, use local noise suppression at 8 kHz before engine resampling. | The transcriber and voice engine receive the same input frame. | If adopted, suppress noise before sending to either consumer. |
+| Silence guard | — | Arms on `callerActivity`. | The transcriber gives OpenAI partial text and the filter supplies an end-of-thought signal. | The filter may shorten the guard deadline. It cannot extend it. |
+| Benchmark | Part 4 (exact names, model repeats name) | Parts 4 and 5 (noise and timeouts) | Part 1 creates the benchmark | One benchmark under `scripts/bancada-de-voz/`. This work starts it and the others add separate case files. |
+| Agent handoff (R13, #304) | — | — | Transcriber follows the call leg, like the voice engine. | See Agent handoff above. Merge `main` to #245 and move the transcriber into `Leg`. |
+| Benchmark spend | DESA-19 decision 2 (USD 5) | Uses the DESA-10 decision. | Charge the same shared cap. Request 1 below covers additional spend. | One statement with spend per workstream. |
 
-## O que a DESA-13 (pipeline) herda
+<a name="o-que-a-desa-13-pipeline-herda"></a>
 
-- `StreamingTranscriber`, os arquivos de `transcribers/` (o simulado e o vencedor), a escolha na
-  tela e a chave cifrada. O pipeline não escreve transcritor próprio.
-- O vocabulário da DESA-10, já passado à peça.
-- `TranscriptPiece.final` e `alternatives`: o cérebro lê o final; o filtro lê as alternativas.
-- `DecisionModel` e as três perguntas: no pipeline, "terminou o pensamento" entra na decisão de
-  quando responder, e as marcas de fundo e de leitura chegam como contexto antes do turno.
-- A régua de 700 ms de ouvido, que a DESA-13 substitui pelo orçamento dela, medido.
-- O que ela **não** herda: a decisão de quando responder. Ela é do pipeline, junto com a
-  detecção de fala própria que a DESA-24 deixou de fora.
+## Components reused by the DESA-13 pipeline
 
-## Regras de produto
+- `StreamingTranscriber`, the simulator and chosen provider in `transcribers/`, selection in the
+  panel, and encrypted key. The pipeline does not add a separate transcriber.
+- DESA-10 vocabulary already passed to the component
+- `TranscriptPiece.final` and `alternatives`. The brain receives the final text, and the filter
+  reads alternatives.
+- `DecisionModel` and its three questions. In Pipeline, completion contributes to reply timing,
+  while background and reading annotations give context before the reply.
+- Proposed 700 ms transcription limit until DESA-13 provides its measured budget.
+- The pipeline owns reply timing and its own voice activity detection, which DESA-24 left out.
 
-- **Núcleo ou peça opcional?** A peça de transcrição e o modelo de decisão são peças opcionais,
-  uma por arquivo. Entender bem quem liga não é nicho, mas cada provedor é escolha do operador.
-- **Facilita disparo em massa?** Não. Não mexe em saída, teto nem lista de não ligar.
-- **Exige ação de quem já instalou?** Não. Tudo nasce desligado (transcritor nulo, decisão nula),
-  e desligado é byte a byte o de hoje.
-- **Sem SSH, sem recurso pago, sem telemetria:** a escolha tem tela; a chave é do operador; nada
-  sai do servidor sem o operador ligar e confirmar. O Laya, opcional, roda na VPS, e liga pela tela, sem SSH, pelo agente do kit. A bancada é
-  script manual, fora do produto.
+<a name="regras-de-produto"></a>
 
-## Fora do escopo
+## Product rules
 
-- Ponte em banda larga para WhatsApp e navegador: vira item próprio se a medida mostrar ganho
-  (Parte 4).
-- Injetar as decisões no modelo dos motores diretos no meio do turno: é a entrada que a DESA-14
-  constrói.
-- Trocar o reconhecedor lateral do provedor na mensagem de abertura dos motores diretos (a decisão
-  3 da DESA-19 manteve o `gpt-4o-mini-transcribe`, a reavaliar depois da medida).
-- Transcrição da gravação depois da chamada pela peça nova (`RecordingTranscriber`): pode usar o
-  vencedor depois, em outra frente.
-- Modelo personalizado para fala atípica, e oferecer outro canal a quem não é entendido: decisões
-  de produto.
-- Separar a voz de quem ligou das vozes de fundo no áudio (separação de fonte): o desenho da
-  DESA-24 já deixou de fora.
+- Transcription and decision models are optional, with one file per provider. The capabilities apply
+  generally and the operator chooses providers.
+- The feature adds no dialing and leaves outbound policy, ceilings, and do-not-call behavior intact.
+- Upgrades need no action. Null transcriber and decision settings preserve the existing behavior
+  byte for byte.
+- Configure from the panel without SSH. Provider keys belong to the operator, and no data leaves the
+  server without an enablement and confirmation step. Laya runs optionally on the VPS and is enabled
+  through the installer agent. The manual benchmark is outside the product, with no product fee or
+  telemetry.
 
-## Decisões do Rafael (15/11/2026)
+<a name="fora-do-escopo"></a>
 
-Os três pedidos foram ao lote do Líder, e o Rafael respondeu em 15/11, pelo terminal do
-orquestrador (comentário do board na DESA-25):
+## Out of scope
 
-1. **Transcritores externos: A.** Medir Deepgram Nova-3, AssemblyAI Universal-Streaming e Soniox,
-   com teto de **US$ 10**, além dos US$ 5 da DESA-10 (decisão 2 da DESA-19). As três chaves ainda
-   não existem: o Rafael as cria, e elas chegam pelo cofre de segredos do Paperclip, nunca em
-   tarefa ou comentário. Até chegarem, a parte externa da medida fica "não medida".
-2. **Jev: A.** Medir com teto de **US$ 1**, só com texto sintético da bancada, nunca de ligação
-   real. A chave está no cofre (`jev_api_key`) e chega ao Desenvolvedor e ao Verificador na
-   variável `JEV_API_KEY`. O valor nunca é impresso: nem em log, PR, tarefa ou fixture.
-3. **Laya no produto:** decidido depois da medida, como o desenho propôs. Até lá, o Laya fica só
-   na bancada.
+- Wideband bridge for WhatsApp and browser calls. Open separate work only if measurement shows a
+  gain (Part 4).
+- Mid-turn decision injection for direct engines. DESA-14 implements their shared context path.
+- Replacing the direct engine's side-channel recognizer in the opening message. DESA-19 decision 3
+  kept `gpt-4o-mini-transcribe` pending measurement.
+- Post-call recording transcription through the new component (`RecordingTranscriber`) can use the
+  winner separately.
+- Individualized models for atypical speech and an alternate channel for a caller who cannot be
+  understood are separate product decisions.
+- Source separation of a caller's speech and background voices in audio is outside DESA-24.
 
-O que isso muda nas fatias está na "Fatia 1b" e na "Fatia 6".
+<a name="decisões-do-rafael-15112026"></a>
 
-## Decisões do Rafael (16/11/2026)
+## Rafael's November 15, 2026 decisions
 
-Pelo terminal do orquestrador (comentário do board na DESA-25):
+The lead included three requests. Rafael responded through the coordinator terminal on November 15
+(board comment on DESA-25).
 
-- **Laya no produto (decisão 3): entra, como componente opcional.** Opção no instalador; quem não marcou
-  instala pela tela, sem SSH; um guia embutido; desligado de fábrica e nunca o padrão do filtro; a
-  tela diz com honestidade que a medida o mostrou perto do acaso. Caminho sensível: quem já
-  instalou não é surpreendido. Está na seção "Onde o Laya roda" e nas fatias 8 e 9.
-- **Jev em ligação real: sim**, desligado de fábrica, ligado por organização, com aviso do envio à
-  TypeSafe (o país só com fonte), com a política de retenção lida e registrada antes da entrega, e o filtro só
-  marca e sugere. Está em "Custo e consentimento" e nas fatias 6 e 7.
-- **Ordem:** as fatias 6 a 9 entram depois da DESA-56, que é segurança.
+1. **External transcribers, A.** Measure Deepgram Nova-3, AssemblyAI Universal-Streaming, and Soniox
+   under USD 10 beyond DESA-10's USD 5 (DESA-19 decision 2). The three keys are pending. Rafael
+   supplies them through the Paperclip secrets vault and not through tasks or comments. Until then,
+   report external measurements as unavailable.
+2. **Jev, A.** Benchmark on synthetic text only with a USD 1 cap. The vault entry `jev_api_key` is
+   exposed as `JEV_API_KEY` to the developer and verifier. Keep the key value out of logs, the PR,
+   task records, and fixtures.
+3. Decide whether to include Laya after measurement. Until then, keep it in the benchmark.
 
-A chave do Gemini foi cadastrada na instalação real; as provas no provedor (vocabulário e modo
-barulhento no Gemini) são da mantenedora, como a do OpenAI, e não desta frente.
+See parts 1b and 6 for implementation effects.
 
-## Decisões do Rafael (18/11/2026)
+<a name="decisões-do-rafael-16112026"></a>
 
-No lote DESA-121, item 1, o Rafael respondeu em 18/11, 16:30Z: "Pode seguir com sua recomendação
-nas decisoes necessarias" (registrado pelo board às 16:35Z).
+## Rafael's November 16, 2026 decisions
 
-- **Imagem do Laya (decisão 4): A.** Ela nasce em `deploy/laya/`, e o `publish-image.yml` publica
-  a quarta imagem a cada versão. O PR que muda o workflow só entra com o link de um run de ensaio e
-  com o `actionlint` (nota do maestro de 17/11). Está nas fatias 8a e 8b.
-- **"Fixada por resumo no Compose" saiu do texto aprovado.** A opção A do pedido 4 dizia que a
-  imagem do Laya seria fixada por resumo no Compose. Isso saiu pela correção de 18/11 (seção da
-  imagem): as três imagens do projeto usam a etiqueta da versão no Compose, porque o resumo só é
-  conhecido depois que o `publish-image.yml` publica, e o Compose da mesma versão já precisa
-  apontar para ela. O resumo fixo segue só para as imagens de terceiros, e, no Laya, para os pesos e
-  as imagens de base do Dockerfile.
+Recorded through the roadmap coordinator terminal in a DESA-25 board comment.
 
-## Pedido de decisão 4: onde a imagem do Laya é publicada (respondido em 18/11: A)
+- **Laya optional in product (decision 3).** Offer it in the installer or panel without SSH and
+  include a guide. Keep it off by default and never the default filter. Display the near-chance
+  results from the bench. Preserve existing behavior on upgrade. See Laya deployment and parts 8 and
+  9.
+- **Approve Jev for real calls.** Keep it off by default and enable per organization with notice of
+  data transfer to TypeSafe. Name its processing country only with a source. Review and record the
+  retention policy before release. It may annotate transcripts and suggest readings without altering
+  them. See Cost and consent and parts 6 and 7.
+- Merge parts 6 to 9 after DESA-56, the SIP filtering work.
 
-**Dono do pedido: Arquiteto.**
-**Quem decide:** dono do projeto (mudança de workflow)
-**O que está parado esperando:** a fatia 8. As fatias 6 e 7 seguem.
+The Gemini key was configured on the real installation. The maintainer handles real Gemini provider
+checks for vocabulary and Noisy mode, as for OpenAI.
 
-### Opções
-- **A.** `deploy/laya/Dockerfile` neste repositório, e o `publish-image.yml` publica a quarta imagem
-  junto com as outras três, em cada versão, fixada por resumo no Compose. Custo: a mudança no
-  workflow é do dono, e cada versão constrói mais uma imagem grande (PyTorch de CPU e os pesos).
-- **B.** Um repositório à parte (`DeskLabs-OpenSource/deskvoice-laya`), com workflow próprio, como o
-  fork do WaCalls, e o Compose fixa o resumo. Custo: um repositório novo a criar e manter, e a
-  versão do Laya anda separada da do DeskVoice.
-- **C.** A VPS constrói a imagem na hora de ligar (`docker compose build`). Custo: baixa PyTorch e
-  pesos do PyPI e do Hugging Face em cada instalação, sem resumo da imagem final, e a construção
-  numa VPS de 4 núcleos leva minutos.
+<a name="decisões-do-rafael-18112026"></a>
 
-### Recomendação
-A: a imagem passa pela mesma cadeia das outras (resumo, verificação pública, as duas
-arquiteturas), e a imagem só muda quando o código dela muda. C é a pior para a cadeia de
-suprimentos.
+## Rafael's November 18, 2026 decisions
 
-### Se ninguém responder em 7 dias, vale: a fatia 8 não começa
-(as fatias 6 e 7 entregam o filtro com o Jev, e o Laya espera)
+In DESA-121 item 1, Rafael replied on November 18 at 16:30Z: "Pode seguir com sua recomendação nas
+decisoes necessarias" (recorded by the board at 16:35Z).
 
-### Não medido
-O tamanho da imagem (PyTorch de CPU mais os pesos) não foi medido. Também não sei se o Laya roda
-em arm64, nem quanto tempo a construção acrescenta ao `publish-image`.
+- **Laya image (decision 4), A.** Put it in `deploy/laya/` and have `publish-image.yml` publish it
+  as the fourth image on each release. Require a rehearsal link and clean `actionlint` for the
+  workflow PR, per the November 17 coordinator note. See 8a and 8b.
+- **Revision to image pinning.** The original option A pinned Laya by digest in Compose. The
+  November 18 correction follows the three other project images by using a version tag in Compose,
+  because the digest becomes known only after `publish-image.yml` publishes and Compose at the same
+  release already references it. Third-party images remain pinned by digest, as do Laya weights and
+  base images.
 
-## Não medido (deste documento)
+<a name="pedido-de-decisão-4-onde-a-imagem-do-laya-é-publicada-respondido-em-1811-a"></a>
 
-- **Só o Whisper em CPU foi medido** (rodada 1, seção "Medida"). O `gpt-4o-mini-transcribe` e o
-  Gemini Live de hoje não rodaram, porque falta a chave da DESA-10. Os externos foram autorizados
-  em 15/11 (decisão 1), mas as chaves ainda não existem, e o Jev (decisão 2) rodou só sobre texto (rodadas 2 e 3). A tabela de candidatos dos outros serviços é de preço e de recurso, conferidos nas
-  páginas em 14/11/2026, e não de acerto.
-- Rodada 1: a carga da VPS não foi registrada, a variância entre rodadas não foi calculada, a
-  "voz" são 4 vozes sintéticas do Piper (não é sotaque regional), e a fala atípica ficou sem
-  medida, porque não há banco aberto em português com licença.
-- O suporte a português em streaming de Deepgram, AssemblyAI e Soniox: as páginas de preço não o
-  confirmam.
-- Preço, vocabulário e português de ElevenLabs, Speechmatics, Google Cloud, Azure e AWS.
-- O Jev e o Laya: precisão, latência e o formato exato da API vêm do fornecedor ou de fontes
-  secundárias. O cartão do Laya no Hugging Face não foi lido. O "0,59 contra 0,97" vem de dois blogs
-  cujo método não foi conferido.
-- Se as três perguntas sobre texto acertam o bastante para servir sobre transcrição real e sobre o
-  texto parcial: a rodada 3 é de texto inventado, sem variância entre rodadas, e o Jev não foi
-  rodado de novo pelo Verificador (custo). A régua de "a tempo" e o corte
-  de 0,8 são estimativa.
-- A régua de 700 ms de ouvido é estimativa, e não medida.
-- O ganho da linha larga sobre a estreita.
-- O tempo que os motores diretos levam do fim da fala ao primeiro áudio, que decide a pergunta da
-  transcrição paralela como contexto.
-- A existência de um banco aberto de fala atípica em português com licença para este uso.
-- A afirmação sobre o Project Relate e o Voiceitt sem API pública de streaming para terceiros vem
-  de fontes de 2023 e 2024 e de não ter achado uma em 2026, e não de uma página oficial dizendo isso.
-- O Laya como serviço (imagem, teto de CPU, efeito no áudio das ligações) e em arm64: só rodou na
-  bancada, num venv. A memória de 2,3 GB é da rodada 3, sem teto.
-- A política de retenção de dados da TypeSafe: lida em 16/11, sem prazo em dias. O pedido foi ao Rafael
-  (ajuste da fatia 7, à noite). Páginas que pedem login (console, contrato, DPA) não foram lidas.
-- Se o texto final do reconhecedor lateral (a fonte do filtro sem transcritor) erra os nomes do
-  mesmo jeito que a bancada supõe: a bancada usou texto inventado, e não a saída do
-  `gpt-4o-mini-transcribe` nem do Gemini.
+## Decision request 4. Where to publish the Laya image (answered A on November 18)
+
+**Request owner.** Architect. **Decider.** Project owner because it changes a workflow. **Waiting on
+this decision.** Part 8. Parts 6 and 7 can proceed.
+
+<a name="opções"></a>
+
+### Options
+- **A.** Define `deploy/laya/Dockerfile` here and publish Laya with the other three through
+  `publish-image.yml` every release, initially pinned in Compose by digest. The owner changes the
+  workflow, and each release builds a large CPU PyTorch image with weights.
+- **B.** Create `DeskLabs-OpenSource/deskvoice-laya` with its own workflow like the WaCalls fork.
+  Pin its digest in Compose. This adds a repository to maintain and gives Laya an independent
+  version.
+- **C.** Build on the operator's VPS on enable with `docker compose build`. Each installation
+  downloads PyTorch and weights from PyPI and Hugging Face without a pinned final image. Building
+  takes minutes on four vCPUs.
+
+<a name="recomendação"></a>
+
+### Recommendation
+Recommend A so the image uses the project's usual digest, public verification, and two-architecture
+release path. Its contents change only when its code changes. Option C has the greatest supply-chain
+uncertainty.
+
+<a name="se-ninguém-responder-em-7-dias-vale-a-fatia-8-não-começa"></a>
+
+### If nobody responds in 7 days, hold part 8.
+Parts 6 and 7 can deliver the Jev filter while Laya waits.
+
+<a name="não-medido"></a>
+
+### Unmeasured
+Image size including CPU PyTorch and weights, ARM64 compatibility, and the added duration in
+`publish-image`.
+
+<a name="não-medido-deste-documento"></a>
+
+## Unmeasured at design time
+
+- Only CPU Whisper was benchmarked in round 1. `gpt-4o-mini-transcribe` and Gemini Live still needed
+  the DESA-10 key. External measurements were approved on November 15 (decision 1), with keys
+  pending, and Jev (decision 2) ran on text only in rounds 2 and 3. Other transcribers in the
+  candidate table have price and feature evidence from November 14, 2026, without accuracy results.
+- Round 1 did not record VPS load or compute run-to-run variance. The four Piper voices are
+  synthetic and do not represent regional accents. Atypical speech remained unmeasured without an
+  appropriately licensed open Portuguese corpus.
+- Deepgram, AssemblyAI, and Soniox streaming Portuguese support was unconfirmed by pricing pages.
+- Pricing, vocabulary, and Portuguese support for ElevenLabs, Speechmatics, Google Cloud, Azure, and
+  AWS.
+- Jev and Laya accuracy, latency, and precise API formats were initially drawn from provider or
+  secondary sources. The Laya Hugging Face card was outside the review. The 0.59 versus 0.97 result
+  came from two blogs whose methods were unverified.
+- Whether the three filter questions are accurate enough on real partial transcripts. Round 3 uses
+  invented text without measuring run-to-run variability. The verifier did not rerun paid Jev
+  requests. The timely-decision rule and 0.8 cutoff are proposed values.
+- The 700 ms transcription target is an estimate.
+- The wideband gain over narrowband.
+- Direct-engine time from the end of speech to first audio, required to assess parallel
+  transcription as context.
+- An open Portuguese atypical-speech corpus with licensing for this use.
+- The conclusion that Project Relate and Voiceitt offer no public third-party streaming API was
+  based on sources from 2023 and 2024 and the lack of a finding in 2026. No official statement was
+  found.
+- Laya as a service (image, CPU cap, effect on call audio) and its ARM64 build. Prior Laya runs used
+  a virtual environment. Round 3's 2.3 GB measurement ran without a cap.
+- TypeSafe retention policy review on November 16 found no period in days. The question went to
+  Rafael (part 7 evening adjustment). Authenticated pages such as console, contract, and DPA were
+  not reviewed.
+- Whether engine-side final transcripts, which feed the filter without a selected transcriber, make
+  the same name errors as the synthetic corpus imagines. Neither `gpt-4o-mini-transcribe` nor Gemini
+  output was used to generate those cases.

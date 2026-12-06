@@ -3,15 +3,15 @@ import { ApiError, handle, notFound } from "../../../../../../server/context";
 import { testEngineKey } from "../../../../../../server/engine-key";
 import { engineKeySetting, listEngines } from "../../../../../../server/pieces";
 
-/** O motor e a chave salva dele, cifrada (`null` no motor que não pede chave). Nunca vai na resposta. */
+/** Return the engine and its saved encrypted key internally (`null` for a keyless engine). Never include the key in the response. */
 interface Target {
   engine: VoiceEngine;
   stored: string | null;
 }
 
 /**
- * Testa a chave salva de um motor, sem abrir sessão de voz: só dono e administrador, e com limite
- * por motor. A resposta é o código do resultado, o modelo conferido e quando; nunca a chave.
+ * Test the engine's saved key without opening a voice session. Owners and admins only, with a limit per
+ * engine. Return the result code, tested model, and time. Never return the key.
  */
 export const POST = handle(
   {

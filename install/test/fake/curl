@@ -1,13 +1,10 @@
 #!/usr/bin/env bash
-# curl de mentira: nenhum teste fala com a internet. Devolve o IP de $FAKE_DIR/public_ip.
-# A conferência da porta publicada (rota de saúde) fica registrada em calls.log e responde o
-# código de $FAKE_DIR/host_probe; sem o arquivo, 200.
-# O endereço de fora (HTTPS, pelo domínio) responde o código de $FAKE_DIR/outside_probe; sem o
-# arquivo, 200.
-# O registro de imagens (ghcr.io): o token anônimo e o índice da etiqueta pedida. O índice é o de
-# $FAKE_DIR/registry_index; sem o arquivo, um índice só com amd64, como o das versões de antes da
-# 0017. $FAKE_DIR/registry_status troca o código (404 = etiqueta que não existe), e
-# $FAKE_DIR/registry_down faz o registro não responder.
+# curl stub: never use the network. Return the public IP from $FAKE_DIR/public_ip. Log published
+# health probes in calls.log and return $FAKE_DIR/host_probe or 200. For the domain HTTPS probe use
+# $FAKE_DIR/outside_probe or 200. For ghcr.io return an anonymous token and the requested index. Use
+# $FAKE_DIR/registry_index or an amd64-only index matching versions before 0017. Override status
+# with $FAKE_DIR/registry_status (404 means missing tag), and fail the request with
+# $FAKE_DIR/registry_down.
 case "$*" in
   *"https://ghcr.io/token?"*|*"https://ghcr.io/v2/"*) echo "curl $*" >> "$FAKE_DIR/calls.log"; [ ! -f "$FAKE_DIR/registry_down" ] || exit 7
     case "$*" in *"/token?"*) echo '{"token":"token-de-teste"}'; exit 0 ;; esac

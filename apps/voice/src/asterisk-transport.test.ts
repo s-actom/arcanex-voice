@@ -2,10 +2,10 @@ import { describe, expect, it } from "vitest";
 import { AsteriskCalls, type AsteriskCallsDeps } from "./asterisk-transport";
 import type { AudioSocketConnection } from "./audiosocket";
 
-// `attach` só fala com a conexão; o resto das dependências não é tocado aqui.
+// `attach` talks only to the connection. Other dependencies are unused here.
 const calls = () => new AsteriskCalls({} as AsteriskCallsDeps);
 
-/** Dublê de AudioSocket: só o que `attach` liga ao transporte, com o tocado controlado pelo teste. */
+/** Mock AudioSocket provides only the parts `attach` connects to transport. The test controls what has played. */
 function connection(id: string, spoken: { ms: number }): AudioSocketConnection {
   return {
     id,
@@ -22,7 +22,7 @@ function connection(id: string, spoken: { ms: number }): AudioSocketConnection {
 }
 
 describe("AsteriskCalls.attach", () => {
-  it("o transporte diz quanto tocou pelo spokenMs da conexão (é o que o motor usa para cortar a fala interrompida)", () => {
+  it("transport reports played audio through connection spokenMs so the engine trims interrupted speech", () => {
     const asterisk = calls();
     asterisk.expect({ callId: "call-1", channelId: "chan-1", organizationId: "org-1", agentId: "agent-1", trunkId: "trunk-1" });
     const spoken = { ms: 0 };

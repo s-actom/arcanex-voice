@@ -1,5 +1,5 @@
-// O texto que o banco não guarda (`U+0000`, surrogate sozinho), vindo do modelo ou da fala, é limpo
-// antes de gravar: a ferramenta age, e a linha do tempo mostra a tentativa e a fala.
+// Clean model or transcript text the database rejects (`U+0000` and lone surrogates) before writing so the
+// tool acts and the timeline shows tool attempts and speech.
 import { withSystem } from "@deskvoice/core";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 import { openTestDbs } from "../../../packages/core/test/helpers";
@@ -34,8 +34,8 @@ async function answered(label: string, agent: AgentOptions, manual: ManualEngine
 
 const payloadsOf = async (callId: string, kind: string) => (await eventsOf(app, callId)).filter((event) => event.kind === kind).map((event) => event.payload);
 
-describe("o texto que o banco não guarda", { timeout: 120_000 }, () => {
-  it("end_call com U+0000 no motivo encerra a ligação, e o tool_called mostra o motivo limpo", async () => {
+describe("text that cannot be stored in PostgreSQL", { timeout: 120_000 }, () => {
+  it("end_call with U+0000 in the reason still ends the call and tool_called shows the sanitized reason", async () => {
     const manual = manualEngine({ keyless: true });
     const { callId, transport, session } = await answered("storable-end", { tools: ["end_call"] }, manual);
     manual.emit("toolCall", { id: "t1", name: "end_call", args: { reason: "Fim\u0000." } });
@@ -46,7 +46,7 @@ describe("o texto que o banco não guarda", { timeout: 120_000 }, () => {
     expect(await payloadsOf(callId, "tool_called")).toEqual([{ name: "end_call", args: { reason: "Fim." } }]);
   });
 
-  it("create_task com U+0000 nos detalhes cria a pendência com o texto limpo", async () => {
+  it("create_task with U+0000 in the details creates a follow-up with sanitized text", async () => {
     const manual = manualEngine({ keyless: true });
     const { callId, transport, session } = await answered("storable-task", { tools: ["create_task"] }, manual);
     manual.emit("toolCall", { id: "t1", name: "create_task", args: { title: "Retornar", details: "Ligar\u0000 para Maria." } });
@@ -59,7 +59,7 @@ describe("o texto que o banco não guarda", { timeout: 120_000 }, () => {
     await session.done;
   });
 
-  it("a fala de quem ligou com U+0000 entra na linha do tempo, sem o caractere", async () => {
+  it("removes U+0000 from caller speech before storing it in the timeline", async () => {
     const manual = manualEngine({ keyless: true });
     const { callId, transport, session } = await answered("storable-speech", {}, manual);
     manual.emit("transcript", { speaker: "user", text: "Oi\u0000 tudo bem" });
@@ -69,7 +69,7 @@ describe("o texto que o banco não guarda", { timeout: 120_000 }, () => {
     await session.done;
   });
 
-  it("transfer_to_agent com U+0000 no resumo registra a passagem com o resumo limpo, e o agente novo não recebe o caractere", async () => {
+  it("transfer_to_agent with U+0000 in the summary records the handoff and passes the summary without that character", async () => {
     const manual = manualEngine({ keyless: true });
     const { callId, transport, session } = await answered("storable-handoff", {}, manual, { name: "Vendas", engine: "manual", greeting: null, tools: [] });
     manual.emit("toolCall", { id: "t1", name: "transfer_to_agent", args: { agent: "Vendas", reason: "comprar", summary: "Quer\u0000 vendas." } });

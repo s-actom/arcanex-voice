@@ -1,11 +1,11 @@
 import { z } from "zod";
 
 /**
- * Quem lê a ligação de um agente (o desfecho e a análise depois que ela termina), gravado em
- * `agents.analysis_brain`. Nula é "segue a organização" (`calls.analysis_brain`). `engine` é o motor
- * do próprio agente, mesmo com um cérebro escolhido na organização; `brain` é um cérebro e um modelo
- * da lista guardada dele. Validada na escrita (painel) e na leitura (rotina): fora da forma, a ligação
- * não é lida, e nunca cai na escolha da organização nem no motor.
+ * Provider that reads the agent's call to produce the outcome and analysis after it ends, stored in
+ * `agents.analysis_brain`. A null value follows the organization (`calls.analysis_brain`). `engine`
+ * uses the agent's own engine even when the organization selected a brain. `brain` names a brain
+ * and a model from its saved list. The panel validates on write and the routine validates on read.
+ * An invalid selection skips call analysis without falling back to the organization or the engine.
  */
 export const agentAnalysisBrain = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("engine") }).strict(),

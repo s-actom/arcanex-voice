@@ -1,4 +1,4 @@
-// `import.meta.glob` existe no Turbopack (painel) e no Vite (testes); o TypeScript não conhece nenhum dos dois.
+// `import.meta.glob` exists in Turbopack for the panel and Vite for tests. TypeScript knows neither.
 interface ImportMeta {
   glob<T>(patterns: string | string[]): Record<string, () => Promise<T>>;
 }

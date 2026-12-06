@@ -7,30 +7,30 @@ import type { Db, OrgQuery } from "./types";
 import { withSystem } from "./with-org";
 
 /**
- * A religação da ligação que caiu (desenho 2026-11-16-follow-up-da-ligacao-que-caiu, seção 3.6, fatia
- * 3). O caminho tem três donos, e só o último fala com o Asterisk:
- *
- * 1. a revisão (`review_call`, modo `call_back`) agenda a tentativa 1 (`scheduleCallBack`);
- * 2. a rotina `call_back`, na hora marcada, passa a linha a `due` e avisa no canal `call_backs`;
- * 3. o processo de voz reivindica a linha `due` e chama `startOutboundCall`, que confere a política de
- *    saída (`checkOutboundAllowed`) na mesma transação que cria a chamada.
- *
- * O resultado de cada tentativa vai para a linha do tempo da ligação original
- * (`drop_follow_up_result`, seção 3.7) por `settleCallBack`, que também abre a pendência de reserva
- * quando a religação não acontece. Religação nunca gera religação: a revisão de uma ligação com
- * `calls.call_back_of` só chega aqui.
+ * Callback after a dropped call (2026-11-16-follow-up-da-ligacao-que-caiu design, section 3.6,
+ * slice 3). Three steps own the flow, and only the last talks to Asterisk. 1. Review
+ * (`review_call`, mode `call_back`) schedules attempt 1 with `scheduleCallBack`. 2. At the
+ * scheduled time, routine `call_back` sets the row to `due` and notifies the `call_backs` channel.
+ * 3. The voice process claims the `due` row and calls `startOutboundCall`. It checks outbound
+ * policy (`checkOutboundAllowed`) in the same transaction that creates the call. `settleCallBack`
+ * writes each attempt's outcome to the original timeline (`drop_follow_up_result`, section 3.7) and
+ * opens a fallback follow-up when the callback does not happen. A callback never triggers another
+ * callback. Review of a call with `calls.call_back_of` ends here.
  */
 
-/** A tarefa da fila que passa a linha a `due` (`apps/routines/src/routines/call_back.ts`). */
+/** Queue task that sets the row to `due` (`apps/routines/src/routines/call_back.ts`). */
 export const CALL_BACK_TASK = "call_back";
-/** O canal do `pg_notify` que acorda o processo de voz. */
+/** The `pg_notify` channel that wakes the voice process. */
 export const CALL_BACKS_CHANNEL = "call_backs";
 
 export type CallBackStatus = "scheduled" | "due" | "placed" | "refused" | "expired" | "cancelled";
 
-/** As recusas de `startOutboundCall` que acontecem antes de existir a linha em `calls`. */
+/** `startOutboundCall` refusals before a `calls` row exists. */
 export const CALL_BACK_REFUSALS_BEFORE_CALL = ["invalid_number", "agent_not_found", "agent_disabled", "no_line"] as const;
-/** Todo código que `call_backs.refusal_code` aceita: os da política, os de antes da chamada e a falha de originar. */
+/**
+ * All values allowed by `call_backs.refusal_code`: policy codes, pre-call refusals, and origination
+ * failure.
+ */
 export const CALL_BACK_REFUSAL_CODES = [
   "organization_suspended",
   "outbound_disabled",
@@ -46,10 +46,13 @@ export const CALL_BACK_REFUSAL_CODES = [
 export type CallBackRefusalCode = (typeof CALL_BACK_REFUSAL_CODES)[number];
 export const isCallBackRefusalCode = (code: unknown): code is CallBackRefusalCode => (CALL_BACK_REFUSAL_CODES as readonly unknown[]).includes(code);
 
-/** As ações de `drop_follow_up_result` da religação. */
+/** Actions for a callback's `drop_follow_up_result`. */
 export type CallBackResultAction = "call_back_placed" | "call_back_refused" | "call_back_expired" | "call_back_answered" | "call_back_not_answered";
 
-/** O payload de `drop_follow_up_result` da religação: só campos fixos, nenhum texto e nenhum número. */
+/**
+ * Payload for a callback's `drop_follow_up_result`: fixed fields only, with no free text or phone
+ * numbers.
+ */
 export interface CallBackResultPayload {
   action: CallBackResultAction;
   attempt: number;
@@ -58,7 +61,10 @@ export interface CallBackResultPayload {
   costCents?: number;
 }
 
-/** O motivo, em frase fixa, da pendência de reserva "Retornar para <número>: the callback was not made: <motivo>". */
+/**
+ * Fixed reason used in the fallback follow-up title, "Call back <number>: the callback was not
+ * made: <reason>".
+ */
 export const CALL_BACK_FAILED_REASON: Record<CallBackRefusalCode | "not_answered" | "expired", string> = {
   not_answered: "no one answered",
   expired: "the voice service did not dial in time",
@@ -84,7 +90,7 @@ export const CALL_BACK_FAILED_DETAILS =
 
 const MINUTE_MS = 60 * 1000;
 
-/** Uma linha de `call_backs`, como os três donos do caminho a leem. */
+/** A `call_backs` row as read by the three owners of this flow. */
 export interface CallBackRow {
   id: string;
   origin_call_id: string;
@@ -98,9 +104,9 @@ export interface CallBackRow {
 export const CALL_BACK_COLUMNS = "id, origin_call_id, agent_id, to_e164, attempt, due_at, status, result_call_id";
 
 /**
- * Insere a tentativa `attempt` e enfileira a tarefa `call_back` para `dueAt`, na transação de `q`. O
- * relógio é a fila (`run_at`). Tentativa acima do teto fixo não nasce, e o índice único por
- * (ligação original, tentativa) segura a repetição.
+ * Inserts `attempt` and queues `call_back` for `dueAt` in the transaction of `q`. The queue's
+ * `run_at` provides the timing. Skip attempts above the fixed cap. The unique index on the original
+ * call and attempt prevents duplicates.
  */
 export async function scheduleCallBack(q: OrgQuery, input: { originCallId: string; agentId: string | null; toE164: string; attempt: number; dueAt: Date }, now: Date): Promise<string> {
   if (input.attempt < 1 || input.attempt > CALL_BACK_ATTEMPTS) throw new Error(`Call-back attempt ${input.attempt} is outside 1..${CALL_BACK_ATTEMPTS}`);
@@ -114,7 +120,7 @@ export async function scheduleCallBack(q: OrgQuery, input: { originCallId: strin
   return row.id;
 }
 
-/** O que aconteceu com uma tentativa, para `settleCallBack`. */
+/** Attempt outcome passed to `settleCallBack`. */
 export type CallBackOutcome =
   | { action: "call_back_placed"; callId: string }
   | { action: "call_back_refused"; refusalCode: CallBackRefusalCode; callId?: string }
@@ -123,18 +129,15 @@ export type CallBackOutcome =
   | { action: "call_back_not_answered"; callId: string; costCents: number };
 
 /**
- * Grava o resultado da tentativa na ligação original e decide o que vem depois (seção 3.6, passo 5),
- * na transação de `q`, que já segura a linha de `call_backs`:
- *
- * - `placed`: só registra; o fim da religação volta aqui pela revisão dela;
- * - atendida: fim. Mesmo que caia de novo, não há nova tentativa;
- * - não atendida com tentativa sobrando: agenda a próxima, `agora + intervalo`;
- * - não atendida na última tentativa, recusada (menos `do_not_call`) ou expirada: a pendência de
- *   reserva, a mesma do supervisor (`source = 'review_call'`, uma por ligação);
- * - recusada por `do_not_call`: só registra. Quem pediu para não ser ligado também não recebe ligação
- *   de uma pessoa da equipe.
- *
- * Ligação original apagada a pedido do titular não recebe pendência: ela traria o número de volta.
+ * Records the attempt result on the original call and decides what follows (section 3.6, step 5).
+ * The transaction of `q` already holds the `call_backs` row.
+ * - `placed`: record the attempt and let the callback's review report its end here. - Answered:
+ *   stop, even if the callback drops. - Unanswered with an attempt left: schedule the next attempt
+ *   at `now + interval`. - Unanswered on the last attempt, refused except for `do_not_call`, or
+ *   expired: create the same fallback follow-up as the supervisor (`source = 'review_call'`, one
+ *   per call). - Refused with `do_not_call`: record only. Someone on the do-not-call list should
+ *   not be called by staff either. If the original call was deleted at the data subject's request,
+ *   skip the follow-up because it would restore the number.
  */
 export async function settleCallBack(q: OrgQuery, row: CallBackRow, outcome: CallBackOutcome, now: Date): Promise<void> {
   const { erased } = await lockCall(q, row.origin_call_id);
@@ -181,9 +184,9 @@ export async function settleCallBack(q: OrgQuery, row: CallBackRow, outcome: Cal
 }
 
 /**
- * As religações `due` de todas as organizações, as mais antigas primeiro: a varredura do processo de
- * voz. Só o id e a organização; cada linha é reivindicada depois, dentro de `withOrg` da organização
- * dela (`for update skip locked`). É a única leitura da religação que atravessa organizações.
+ * Lists `due` callbacks across organizations, oldest first, for the voice process to scan. Returns
+ * only the ID and organization. The process later claims each row inside that organization's
+ * `withOrg` using `for update skip locked`. This is the only cross-organization callback read.
  */
 export async function dueCallBacks(db: Db, limit: number): Promise<Array<{ id: string; organizationId: string }>> {
   const rows = await withSystem(db, (q) => q.many<{ id: string; organization_id: string }>("select id, organization_id from call_backs where status = 'due' order by due_at, id limit $1", [limit]));

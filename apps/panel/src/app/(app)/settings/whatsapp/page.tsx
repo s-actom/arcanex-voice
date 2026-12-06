@@ -19,10 +19,10 @@ import { DeskcommCrm } from "../deskcomm-crm";
 import { URL_PREFIX, put } from "../setting-api";
 import { WhatsAppPanel } from "../whatsapp-panel";
 
-// `waha` é o número conectado por QR Code: não tem endereço e não se edita por este formulário.
-// O `deskcomm` com `crmUrl` fala o contrato do CRM (#330, fatia 2); sem ele, manda para a `url`.
+// `waha` is a number connected by QR Code, with no address or editing through this form. `deskcomm` with
+// `crmUrl` uses the CRM contract (#330, slice 2). Otherwise it sends to `url`.
 type Connector = { type: "deskcomm" | "webhook"; url: string; crmUrl?: string; channelSessionId?: string; channelLabel?: string } | { type: "waha" };
-// Como o `deskcomm` fala: pelo contrato do CRM, ou pelo formato antigo, num endereço próprio.
+// `deskcomm` uses either the CRM contract or the legacy format at its own address.
 type Mode = "crm" | "legacy";
 const sameAddress = (a: string, b: string): boolean => a.replace(/\/+$/, "") === b.replace(/\/+$/, "");
 
@@ -37,7 +37,7 @@ export default function WhatsAppSettings() {
   const ownerNotice = useApi<Setting<boolean>>("/settings/whatsapp.notify_owner_on_call_end");
   const saveOwnerNotice = useAction();
   const [whatsapp, setWhatsapp] = useState<{ type: string; url: string; token: string; mode: Mode }>({ type: "deskcomm", url: "", token: "", mode: "crm" });
-  // A remoção espera confirmação: o botão só abre o pedido, nunca remove.
+  // The removal button opens confirmation. Deletion waits for confirmation.
   const [removingConnector, setRemovingConnector] = useState(false);
 
   useEffect(() => {
@@ -50,7 +50,7 @@ export default function WhatsAppSettings() {
   const savedConnector = connectorValue && connectorValue.type !== "waha" ? connectorValue : undefined;
   const toCrm = whatsapp.type === "deskcomm" && whatsapp.mode === "crm";
   const savedCrm = savedConnector?.type === "deskcomm" && savedConnector.crmUrl !== undefined ? { ...savedConnector, crmUrl: savedConnector.crmUrl } : undefined;
-  // O destino do token: o tipo, o endereço e se o endereço é do CRM, como no servidor.
+  // The token target includes type, address, and whether it is a CRM address, as on the server.
   const connectorMoved =
     savedConnector != null && (savedConnector.type !== whatsapp.type || !sameAddress(savedConnector.crmUrl ?? savedConnector.url, whatsapp.url) || (savedConnector.crmUrl !== undefined) !== toCrm);
 
@@ -59,7 +59,7 @@ export default function WhatsAppSettings() {
       <WhatsAppPanel onChanged={connector.reload} />
 
       <Panel title={t.whatsappTitle} description={t.whatsappLead}>
-        {/* O conector externo e "Confiar no número": no Avançado, fechado ao abrir a tela. O aviso do agente aponta para #avancado. */}
+        {/* The external connector and "Confiar no número" live under Advanced, closed by default. The agent's notice points to #avancado. */}
         <Advanced>
           {connectedByQr ? (
             <Notice>{t.connectorIsWaha}</Notice>
@@ -69,7 +69,7 @@ export default function WhatsAppSettings() {
               onSubmit={(event) => {
                 event.preventDefault();
                 const { token, type, url } = whatsapp;
-                // O canal continua enquanto o CRM for o mesmo; outro CRM começa pela regra dele.
+                // Keep the channel while CRM stays the same. A different CRM starts with its own defaults.
                 const channel = toCrm && savedCrm && sameAddress(savedCrm.crmUrl, whatsapp.url) && savedCrm.channelSessionId ? { channelSessionId: savedCrm.channelSessionId, ...(savedCrm.channelLabel && { channelLabel: savedCrm.channelLabel }) } : {};
                 void saveConnector.run(() => put("whatsapp.connector", { type, url, ...(toCrm && { crmUrl: whatsapp.url, ...channel }), ...(token && { token }) })).then(connector.reload);
               }}
@@ -137,7 +137,7 @@ export default function WhatsAppSettings() {
               ) : null}
             </form>
           )}
-          {/* A `key` pelo CRM gravado: outro CRM recomeça o bloco, sem a conferência e o canal do anterior. */}
+          {/* `key` uses the saved CRM. A new CRM resets the block without carrying over the previous check or channel. */}
           {savedCrm && !connectedByQr ? <DeskcommCrm key={savedCrm.crmUrl.replace(/\/+$/, "")} saved={savedCrm} canConfigure={canConfigure} onSaved={connector.reload} /> : null}
           <div className="grid gap-3 border-t border-line pt-5">
             <h3 className="font-bold">{t.trustCallerTitle}</h3>

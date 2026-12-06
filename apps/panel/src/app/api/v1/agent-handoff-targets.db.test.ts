@@ -1,6 +1,6 @@
-// "Pode passar a ligação para" pela API do agente (fatia 4b do desenho de 13/11, seção 4.2; registro
-// 0020): a escrita confere os destinos com motivo legível, sempre dentro da organização (`withOrg`),
-// e apagar um agente tira o id dele da lista dos outros.
+// "Pode passar a ligação para" through the agent API (slice 4b of 13/11, section 4.2, record 0020). Writes
+// check targets with readable refusal reasons within the organization (`withOrg`). Deleting an agent removes
+// its ID from other agents' lists.
 import { createDb, withOrg, withSystem } from "@deskvoice/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { forceHandoffTargets } from "../../../../../../packages/core/test/helpers";
@@ -10,7 +10,7 @@ import { DELETE as deleteAgent, GET as getAgent, PATCH as patchAgent } from "./a
 import { GET as listAgents, POST as createAgent } from "./agents/route";
 
 const panel = startPanel();
-// O dono do schema: só ele desliga o gatilho de checagem, para plantar o caso que não existe por construção.
+// Only the schema owner can disable the checking trigger to create a case the schema normally forbids.
 const schemaOwner = createDb(process.env.TEST_MIGRATION_DATABASE_URL ?? "");
 let org: string;
 let otherOrg: string;
@@ -40,8 +40,8 @@ const newAgent = async (cookie: string, name: string, extra: Record<string, unkn
 const targetsOf = (organizationId: string, id: string): Promise<string[] | undefined> =>
   withOrg(panel.app, organizationId, async (q) => (await q.one<{ agent_handoff_targets: string[] }>("select agent_handoff_targets from agents where id = $1", [id]))?.agent_handoff_targets);
 
-describe("Pode passar a ligação para", () => {
-  it("vem vazia de fábrica, e quem pode editar o agente marca e desmarca os destinos", async () => {
+describe("Allowed handoff targets", () => {
+  it("Defaults to an empty list and lets agent editors select and clear targets", async () => {
     const recepcao = await newAgent(owner, "Recepção");
     const vendas = await newAgent(owner, "Vendas");
     const agenda = await newAgent(owner, "Agenda");
@@ -50,22 +50,22 @@ describe("Pode passar a ligação para", () => {
     const saved = await call(patchAgent, { method: "PATCH", cookie: owner, params: { id: recepcao }, body: { agentHandoffTargets: [vendas, agenda, vendas] } });
     expect([saved.status, saved.data]).toMatchObject([200, { agentHandoffTargets: [vendas, agenda] }]);
     expect(await targetsOf(org, recepcao)).toEqual([vendas, agenda]);
-    // Mudar outro campo não mexe na lista.
+    // Editing an unrelated field keeps the list intact.
     expect((await call(patchAgent, { method: "PATCH", cookie: owner, params: { id: recepcao }, body: { name: "Recepção!" } })).data).toMatchObject({ agentHandoffTargets: [vendas, agenda] });
-    // A administradora também marca; a lista de agentes devolve o campo.
+    // The admin can set it too and the agent list returns the field.
     expect((await call(patchAgent, { method: "PATCH", cookie: admin, params: { id: recepcao }, body: { agentHandoffTargets: [agenda] } })).status).toBe(200);
     expect((await call(listAgents, { cookie: owner })).data).toContainEqual(expect.objectContaining({ id: recepcao, agentHandoffTargets: [agenda] }));
-    // A criação também aceita.
+    // Creation accepts it as well.
     const nova = await newAgent(owner, "Triagem", { agentHandoffTargets: [vendas] });
     expect(await targetsOf(org, nova)).toEqual([vendas]);
-    // O operador lê, mas não muda.
+    // The operator can read it but cannot edit it.
     const refused = await call(patchAgent, { method: "PATCH", cookie: operator, params: { id: recepcao }, body: { agentHandoffTargets: [] } });
     expect([refused.status, refused.code]).toEqual([403, "forbidden"]);
     expect(await targetsOf(org, recepcao)).toEqual([agenda]);
     expect((await call(patchAgent, { method: "PATCH", cookie: owner, params: { id: recepcao }, body: { agentHandoffTargets: [] } })).data).toMatchObject({ agentHandoffTargets: [] });
   });
 
-  it("o próprio agente, um que não existe e um de outra organização voltam erro legível, e nada é gravado", async () => {
+  it("Rejects the same agent, an unknown agent, and an agent from another organization with readable errors and saves none", async () => {
     const recepcao = await newAgent(owner, "Recepção B");
     const vendas = await newAgent(owner, "Vendas B");
     const intruso = await newAgent(otherOwner, "Intruso");
@@ -79,23 +79,23 @@ describe("Pode passar a ligação para", () => {
     expect(await targetsOf(org, recepcao)).toEqual([vendas]);
     const onCreate = await call(createAgent, { method: "POST", cookie: owner, body: { name: "Nova B", engine: "simulated", agentHandoffTargets: [intruso] } });
     expect([onCreate.status, onCreate.code]).toEqual([400, "handoff_target_invalid"]);
-    // Um texto que não é id é erro de validação, também com motivo.
+    // A value that is not an ID also fails validation with a reason.
     const malformed = await call(patchAgent, { method: "PATCH", cookie: owner, params: { id: recepcao }, body: { agentHandoffTargets: ["vendas"] } });
     expect([malformed.status, malformed.code]).toEqual([400, "validation_error"]);
-    // A outra organização também não marca um agente desta.
+    // A different organization cannot select this organization's agent.
     const reverse = await call(patchAgent, { method: "PATCH", cookie: otherOwner, params: { id: intruso }, body: { agentHandoffTargets: [vendas] } });
     expect([reverse.status, reverse.code]).toEqual([400, "handoff_target_invalid"]);
     expect(await targetsOf(otherOrg, intruso)).toEqual([]);
   });
 
-  it("apagar um destino pelo painel tira o id dele da lista, e o agente que o tinha continua editável", async () => {
+  it("Deleting a target in the panel removes its ID and leaves the referring agent editable", async () => {
     const recepcao = await newAgent(owner, "Recepção C");
     const vendas = await newAgent(owner, "Vendas C");
     const agenda = await newAgent(owner, "Agenda C");
     await call(patchAgent, { method: "PATCH", cookie: owner, params: { id: recepcao }, body: { agentHandoffTargets: [vendas, agenda] } });
     await call(patchAgent, { method: "PATCH", cookie: owner, params: { id: agenda }, body: { agentHandoffTargets: [vendas] } });
-    // Um agente de outra organização com o mesmo id na lista não existe por construção; plantado
-    // por fora do gatilho, ele mostra que a limpeza não sai da organização de quem foi apagado.
+    // An agent from another organization carrying this ID is normally impossible. Insert it with the trigger
+    // disabled to verify deletion cleanup stays scoped to the deleted agent's organization.
     const intruso = await newAgent(otherOwner, "Intruso C");
     await forceHandoffTargets(schemaOwner, intruso, [vendas]);
 
@@ -109,7 +109,7 @@ describe("Pode passar a ligação para", () => {
     const both = await call(patchAgent, { method: "PATCH", cookie: owner, params: { id: agenda }, body: { name: "Agenda C2", agentHandoffTargets: [recepcao] } });
     expect([both.status, both.data]).toMatchObject([200, { agentHandoffTargets: [recepcao] }]);
   });
-  it("pelo caminho de sistema, que atravessa o isolamento por linha, a limpeza continua só na organização de quem foi apagado", async () => {
+  it("System deletion bypasses row isolation but cleans up only the deleted agent's organization", async () => {
     const recepcao = await newAgent(owner, "Recepção D");
     const vendas = await newAgent(owner, "Vendas D");
     await call(patchAgent, { method: "PATCH", cookie: owner, params: { id: recepcao }, body: { agentHandoffTargets: [vendas] } });
@@ -120,7 +120,7 @@ describe("Pode passar a ligação para", () => {
     expect(await targetsOf(otherOrg, intruso)).toEqual([vendas]);
   });
 
-  it("apagar dois destinos numa instrução só tira os dois da lista, e os que ficam mantêm a ordem (ressalva do PR 306)", async () => {
+  it("Deleting two targets in one statement removes both and preserves the order of the rest (PR 306 caveat)", async () => {
     const recepcao = await newAgent(owner, "Recepção E");
     const vendas = await newAgent(owner, "Vendas E");
     const agenda = await newAgent(owner, "Agenda E");
@@ -128,11 +128,12 @@ describe("Pode passar a ligação para", () => {
     const triagem = await newAgent(owner, "Triagem E");
     await call(patchAgent, { method: "PATCH", cookie: owner, params: { id: recepcao }, body: { agentHandoffTargets: [vendas, suporte, agenda] } });
     await call(patchAgent, { method: "PATCH", cookie: owner, params: { id: triagem }, body: { agentHandoffTargets: [agenda, vendas] } });
-    // Antes, a limpeza de Vendas deixava Agenda (já apagada) na lista, e a checagem recusava com `check_violation`.
+    // Previously, cleaning up Vendas left Agenda, which was already deleted, in the list, and validation
+    // returned `check_violation`.
     expect(await withOrg(panel.app, org, (q) => q.exec("delete from agents where id = any($1::uuid[])", [[vendas, agenda]]))).toBe(2);
     expect(await targetsOf(org, recepcao)).toEqual([suporte]);
     expect(await targetsOf(org, triagem)).toEqual([]);
-    // Pelo caminho de sistema também, com o próprio dono da lista na mesma instrução.
+    // Repeat through the system path with the list owner in the same statement.
     const outro = await newAgent(owner, "Outro E");
     await call(patchAgent, { method: "PATCH", cookie: owner, params: { id: suporte }, body: { agentHandoffTargets: [outro, recepcao] } });
     await withSystem(panel.app, (q) => q.exec("delete from agents where id = any($1::uuid[])", [[outro, recepcao, triagem]]));
@@ -140,11 +141,11 @@ describe("Pode passar a ligação para", () => {
   });
 });
 
-/** Alguém do banco espera uma trava numa consulta que contém `text`. */
+/** Find a database session waiting on a lock in a query containing `text`. */
 async function someoneWaitsOn(text: string, timeoutMs = 3000): Promise<boolean> {
   const deadline = performance.now() + timeoutMs;
   while (performance.now() < deadline) {
-    // Pelo papel da aplicação, o mesmo das duas transações: só ele lê o texto da consulta delas.
+    // Use the application role shared by both transactions because only it can read their query text.
     const waiting = await withOrg(panel.app, org, (q) =>
       q.one<{ n: number }>("select count(*)::int as n from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock' and position($1 in query) > 0", [text]),
     );
@@ -155,14 +156,15 @@ async function someoneWaitsOn(text: string, timeoutMs = 3000): Promise<boolean> 
 }
 
 describe("a corrida entre marcar um destino e apagá-lo (ressalva do PR 306)", () => {
-  it("o destino conferido fica travado até a escrita acabar: o apagamento espera e depois o tira da lista", async () => {
+  it("Keeps a validated target locked until the write finishes, after which deletion removes it from the list", async () => {
     const recepcao = await newAgent(owner, "Recepção F");
     const vendas = await newAgent(owner, "Vendas F");
     let release: () => void = () => undefined;
     let checked: () => void = () => undefined;
     const held = new Promise<void>((resolve) => (release = resolve));
     const didCheck = new Promise<void>((resolve) => (checked = resolve));
-    // A escrita do agente, como na rota: confere os destinos, e só depois grava. Entre as duas, alguém apaga o destino.
+    // Write the agent as the route does: validate destinations, then save. Delete a target concurrently
+    // between those steps.
     const saving = withOrg(panel.app, org, async (q) => {
       await requireHandoffTargets(q, recepcao, [vendas]);
       checked();
@@ -172,15 +174,15 @@ describe("a corrida entre marcar um destino e apagá-lo (ressalva do PR 306)", (
     await didCheck;
     const deleting = call(deleteAgent, { method: "DELETE", cookie: owner, params: { id: vendas } });
     try {
-      // Com a trava, o apagamento espera a escrita. Sem ela, apagaria antes, e a escrita cairia em
-      // `check_violation`, que a pessoa leria como erro cru.
+      // With the lock, deletion waits for the write. Without it, deletion happens first and the write fails
+      // with a raw `check_violation` error.
       expect(await someoneWaitsOn("delete from agents")).toBe(true);
     } finally {
       release();
     }
     await saving;
     expect((await deleting).status).toBe(200);
-    // O apagamento veio depois da escrita, e a limpeza tirou o destino da lista.
+    // Deletion followed the write and cleanup removed the destination from the list.
     expect(await targetsOf(org, recepcao)).toEqual([]);
   });
 });

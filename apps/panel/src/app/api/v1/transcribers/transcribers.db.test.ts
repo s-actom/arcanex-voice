@@ -1,8 +1,7 @@
-// A confirmação da transcrição de fora do servidor pela tela (desenho do pipeline, seção 9.1, fatia 6):
-// a transcrição da OpenAI não tem chave própria (usa a do motor OpenAI Realtime), e a confirmação tem
-// rota própria. Ela pede o fornecedor por extenso (sem ele, 422 e nenhum recibo), grava o recibo
-// `transcriber_provider_confirmed` uma vez, e apagar deixa o recibo. A lista diz se a chave existe,
-// e nunca o valor, e cada organização tem a sua.
+// Consent for transcription off-server (pipeline design, section 9.1, slice 6). OpenAI transcription shares
+// the OpenAI Realtime engine key and uses its own confirmation route. Require the exact provider, or return
+// 422 without a receipt. Write a `transcriber_provider_confirmed` receipt only once and retain it after
+// removal. Each organization's list reports its own key availability without returning the value.
 import { encryptSecret, withOrg } from "@deskvoice/core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { NOW, SECRET_KEY, call, createOrganization, createUser, startPanel } from "../../../../../test/kit";
@@ -38,13 +37,13 @@ const receipts = (organizationId: string) =>
 const confirm = (cookie: string, body: object) => call(putConsent, { method: "PUT", cookie, params: { transcriber: "openai" }, body });
 const list = async (cookie: string) => (await call(listAll, { cookie })).data as Array<Record<string, unknown>>;
 
-describe("a confirmação da transcrição de fora do servidor (fatia 6)", () => {
-  it("a lista traz só as de verdade (sem a simulada), sem chave e sem confirmação", async () => {
+describe("Confirmation for transcription outside the server (slice 6)", () => {
+  it("Lists only real transcribers with neither a key nor confirmation", async () => {
     const all = await list(owner.cookie);
     expect(all).toEqual([{ id: "openai", label: "OpenAI (gpt-4o-mini-transcribe)", provider: "openai", processingLocation: { kind: "undeclared" }, keyConfigured: false, consent: null }]);
   });
 
-  it("a chave é a do motor OpenAI Realtime da organização, e só se diz que existe", async () => {
+  it("Uses the organization's OpenAI Realtime engine key and exposes only whether it exists", async () => {
     await withOrg(panel.app, org, (q) =>
       q.exec("insert into settings (organization_id, key, value, secret) values ($1, 'engine.openai-realtime.api_key', $2, true)", [org, JSON.stringify(encryptSecret(ENGINE_KEY, SECRET_KEY))]),
     );
@@ -54,7 +53,7 @@ describe("a confirmação da transcrição de fora do servidor (fatia 6)", () =>
     expect((await list(otherOwner))[0]?.keyConfigured).toBe(false);
   });
 
-  it("sem o fornecedor por extenso, 422 e nada é gravado", async () => {
+  it("Missing the provider's full name returns 422 without saving", async () => {
     for (const [body, code] of [
       [{}, "provider_confirmation_required"],
       [{ confirmedProvider: "elevenlabs" }, "provider_confirmation_invalid"],
@@ -66,11 +65,11 @@ describe("a confirmação da transcrição de fora do servidor (fatia 6)", () =>
     expect(await receipts(org)).toEqual([]);
   });
 
-  it("só quem configura confirma", async () => {
+  it("Only users who can configure transcribers can confirm", async () => {
     expect((await confirm(operator.cookie, { confirmedProvider: "openai" })).status).toBe(403);
   });
 
-  it("confirmar grava quem e quando, com um recibo só, mesmo confirmando de novo; e não vale para a outra organização", async () => {
+  it("Saves who confirmed and when with one receipt, even on repeat confirmation, and applies only to the current organization", async () => {
     expect((await confirm(owner.cookie, { confirmedProvider: "openai" })).data).toEqual({ confirmed: true });
     expect((await confirm(owner.cookie, { confirmedProvider: "openai" })).status).toBe(200);
     expect((await list(owner.cookie))[0]?.consent).toEqual({ name: ownerName, at: NOW.toISOString() });
@@ -80,7 +79,7 @@ describe("a confirmação da transcrição de fora do servidor (fatia 6)", () =>
     expect(privacy.history.map((event) => event.kind)).toContain("transcriber_provider_confirmed");
   });
 
-  it("apagar tira a confirmação e deixa o recibo; a peça que não existe é 404", async () => {
+  it("Deletion clears confirmation and keeps the receipt. An unknown component returns 404", async () => {
     expect((await call(removeConsent, { method: "DELETE", cookie: owner.cookie, params: { transcriber: "openai" } })).data).toEqual({ confirmed: false });
     expect((await list(owner.cookie))[0]?.consent).toBeNull();
     expect(await receipts(org)).toHaveLength(1);

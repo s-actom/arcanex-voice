@@ -3,28 +3,27 @@ import { isIP } from "node:net";
 export const UNKNOWN_IP = "unknown";
 
 /**
- * Quantos proxies confiáveis ficam à frente do painel.
+ * Number of trusted proxies in front of the panel.
  *
- * Padrão 0: sem saber que há um proxy nosso na frente, o cabeçalho é de quem chamou e não vale
- * nada. O instalador grava 1 quando sobe o Caddy da instalação ou quando o painel só é alcançável
- * por um proxy local; painel exposto direto fica em 0.
+ * Default to 0. Without a trusted proxy, the caller controls the header. The installer writes 1 when it
+ * starts the installation's Caddy or the panel can be reached only through a local proxy. Keep 0 for a
+ * directly exposed panel.
  */
 export function trustedProxyHops(env: Record<string, string | undefined>): number {
   const raw = env.TRUSTED_PROXY_HOPS ?? "0";
-  // Valor que não é um inteiro pequeno vira 0: na dúvida, não confiar em cabeçalho nenhum.
+  // Treat anything other than a small integer as 0 so no header is trusted.
   return /^\d$/.test(raw) ? Number(raw) : 0;
 }
 
 /**
- * O endereço de quem chamou, a partir de `x-forwarded-for`.
+ * Find the caller's address from `x-forwarded-for`.
  *
- * O cliente escreve o que quiser nesse cabeçalho; cada proxy só ACRESCENTA, no fim, o endereço de
- * quem falou com ele. Então o único item confiável é o que o nosso proxy mais externo escreveu:
- * o `hops`-ésimo contado da direita. Ler o primeiro item deixava qualquer um trocar de "IP" a
- * cada tentativa de login e escapar do limite.
+ * The client can set any value. Each proxy only appends the address of its incoming connection. Trust the
+ * entry written by our outermost proxy, the `hops` item from the right. Reading the first item let a caller
+ * rotate its "IP" between sign-in attempts to escape the limit.
  *
- * Sem proxy confiável, sem cabeçalho, com menos itens do que saltos ou com item que não é um
- * endereço, devolve `unknown` em vez de confiar no que veio.
+ * Return `unknown` when there is no trusted proxy or header, there are fewer entries than hops, or the
+ * selected entry is not an address.
  */
 export function clientIp(forwardedFor: string | null, hops: number): string {
   if (hops < 1 || !forwardedFor) return UNKNOWN_IP;
@@ -34,10 +33,10 @@ export function clientIp(forwardedFor: string | null, hops: number): string {
 }
 
 /**
- * O endereço como o limite de tentativas o conta. IPv4 conta inteiro. IPv6 conta pelo prefixo /64:
- * quem tem uma VPS costuma receber um /64 inteiro, e contar o endereço inteiro daria a essa pessoa
- * 2^64 "endereços" de graça para fugir do limite. IPv4 escrito como IPv6 (`::ffff:a.b.c.d`) conta
- * como o IPv4. Qualquer coisa que não seja endereço volta como veio (é o caso de `unknown`).
+ * Normalize the address for the attempt limit. Count the full IPv4 address. For IPv6, count the /64 prefix
+ * because a VPS often gets a full /64, and counting full addresses would give that user 2^64 free
+ * "addresses" to evade the limit. Treat IPv4 mapped to IPv6 (`::ffff:a.b.c.d`) as IPv4. Keep values that are
+ * not addresses as supplied, including `unknown`.
  */
 export function addressBucket(ip: string): string {
   const mapped = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/i.exec(ip);

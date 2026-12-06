@@ -1,9 +1,7 @@
-// O teste do agente no OpenAI Realtime em texto, pela rota interna (fatia 7b, seções 5.3 a 5.5 de
-// docs/specs/2026-11-21-testes-do-agente.md), contra o banco e um servidor falso do provedor.
-//
-// Cada recusa de antes de começar passa pela rota, e o servidor falso confere que nenhuma abriu
-// conexão. A rodada inteira grava o custo no extrato (`source = 'test'`), e o teto da rodada para a
-// conversa antes do turno seguinte.
+// Text-mode agent test with OpenAI Realtime via the internal route (slice 7b, sections 5.3 to 5.5 of
+// docs/specs/2026-11-21-testes-do-agente.md), with the database and a mock provider server.
+// Send every pre-run refusal through the route and verify that none opens a connection. A full run writes
+// cost to the ledger (`source = 'test'`), and its cap stops the conversation before the next turn.
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -57,8 +55,8 @@ afterEach(async () => {
   await fakeGemini.stop();
 });
 
-// Chamado quando a rodada fecha a sessão, antes do quadro de fechamento sair: o que o provedor falso
-// manda aqui chega enquanto a sessão fecha, como o `response.done` de uma resposta já em curso.
+// Called when the run closes the session, before the close frame is sent. The mock provider can deliver an
+// event such as `response.done` for a response in progress while the session is closing.
 let whenClosing: (() => void) | undefined;
 afterEach(() => {
   whenClosing = undefined;
@@ -68,7 +66,7 @@ async function voiceServer() {
   const clock = fakeClock();
   const timers = testSchedule();
   const scratch = await mkdtemp(path.join(tmpdir(), "deskvoice-agent-test-openai-"));
-  // Os motores de verdade, só com o endereço trocado pelo do servidor falso.
+  // Use real engines with only their provider address swapped for the mock server.
   const openai: VoiceEngine = {
     ...openaiRealtime,
     connect: async (config, apiKey) => {
@@ -161,7 +159,7 @@ const ledgerOf = (organizationId: string) =>
 const callsOf = async (organizationId: string): Promise<number> =>
   (await withSystem(app, (q) => q.one<{ n: number }>("select count(*)::int as n from calls where organization_id = $1", [organizationId])))?.n ?? -1;
 
-/** Abre a sessão do lado do provedor e devolve o `session.update` que o motor mandou. */
+/** Open the provider-side session and return the `session.update` sent by the engine. */
 async function acceptSession(): Promise<Message> {
   const update = await fake.waitFor(ofType("session.update"));
   fake.send({ type: "session.updated", session: {} });
@@ -169,8 +167,8 @@ async function acceptSession(): Promise<Message> {
 }
 
 /**
- * A abertura: como na ligação recebida, o agente fala primeiro o aviso de gravação (aqui o padrão, sem
- * saudação no agente). O pedido traz o aviso, e a resposta conta no extrato como qualquer outra.
+ * As on incoming calls, the agent opens with the recording notice. With no agent greeting configured, use
+ * the default. The request contains the notice and its response counts in the ledger like any other.
  */
 async function answerOpening(spent: { input: number; output: number }): Promise<void> {
   const opening = await fake.waitFor(ofType("response.create"));
@@ -187,8 +185,8 @@ const usage = (text: { input: number; cached?: number; output: number }) => ({
   output_token_details: { text_tokens: text.output, audio_tokens: 0 },
 });
 
-describe("teste do agente no OpenAI Realtime em texto, pela rota interna", { timeout: 120_000 }, () => {
-  it("a rodada inteira: sessão em texto, a fala como `input_text`, a ferramenta com o resultado do teste, o custo no extrato com `source = 'test'`", async () => {
+describe("OpenAI Realtime text mode agent test through the internal route", { timeout: 120_000 }, () => {
+  it("runs in text mode, sends speech as `input_text`, returns the test tool result, and records cost with `source = 'test'`", async () => {
     const lia = await agentWithTest("agent-test-openai-pass");
     const voice = await voiceServer();
     try {
@@ -196,7 +194,7 @@ describe("teste do agente no OpenAI Realtime em texto, pela rota interna", { tim
       expect(started.status).toBe(200);
       const runId = started.body.runId;
 
-      // A sessão do teste: as instruções e as ferramentas da ligação, sem nada de áudio.
+      // A text test session gets the call instructions and tools without audio.
       const update = await acceptSession();
       const session = update.session as Record<string, unknown>;
       expect(session).toMatchObject({ type: "realtime", output_modalities: ["text"], instructions: expect.stringMatching(/^Você é a Lia/) });
@@ -204,7 +202,7 @@ describe("teste do agente no OpenAI Realtime em texto, pela rota interna", { tim
       expect((session.tools as { name: string }[]).map((tool) => tool.name)).toEqual(["create_task", "end_call"]);
       await answerOpening({ input: 200, output: 30 });
 
-      // Turno 1: o texto de quem liga, a ferramenta pedida, e a resposta depois do resultado.
+      // Turn 1 includes the caller text, tool request, and the reply after the tool result.
       const first = await fake.waitFor(userText);
       expect(first.item).toEqual({ type: "message", role: "user", content: [{ type: "input_text", text: TURNS[0]?.user }] });
       await fake.waitFor(ofType("response.create"));
@@ -235,38 +233,39 @@ describe("teste do agente no OpenAI Realtime em texto, pela rota interna", { tim
         ["Até logo!", [], true],
       ]);
 
-      // Quatro `response.done` (a abertura e três respostas), quatro linhas: sem ligação, com a rodada e o agente, no preço de texto.
+      // Four `response.done` events (opening plus three replies) yield four rows with the run and agent, no
+      // call, and text pricing.
       const lines = await ledgerOf(lia.organizationId);
       expect(lines).toEqual([
         // A abertura: 200 × US$ 4/M + 30 × US$ 24/M = 0,152 centavo.
         { source: "test", call_id: null, test_run_id: runId, agent_id: lia.agentId, engine: "openai-realtime", input_tokens: 200, output_tokens: 30, cost_microcents: "152000" },
         // 3 000 × US$ 4/M + 40 × US$ 24/M = 1,296 centavo.
         { source: "test", call_id: null, test_run_id: runId, agent_id: lia.agentId, engine: "openai-realtime", input_tokens: 3000, output_tokens: 40, cost_microcents: "1296000" },
-        // 100 × 4 + 3 000 × 0,40 (cache) + 20 × 24, por milhão: 0,208 centavo.
+        // 100 × 4 + 3 000 × 0,40 (cached) + 20 × 24, per million, gives 0,208 cents.
         { source: "test", call_id: null, test_run_id: runId, agent_id: lia.agentId, engine: "openai-realtime", input_tokens: 3100, output_tokens: 20, cost_microcents: "208000" },
         { source: "test", call_id: null, test_run_id: runId, agent_id: lia.agentId, engine: "openai-realtime", input_tokens: 3150, output_tokens: 10, cost_microcents: "168000" },
       ]);
-      // Teste não é ligação.
+      // A test run is separate from call records.
       expect(await callsOf(lia.organizationId)).toBe(0);
     } finally {
       await voice.close();
     }
   });
 
-  it("o teto da rodada: o `usage` acima do `cost_ceiling_cents` termina em error/cost_ceiling, e o turno seguinte não sai", async () => {
+  it("when `usage` exceeds `cost_ceiling_cents`, ends the run with error/cost_ceiling before sending the following turn", async () => {
     const lia = await agentWithTest("agent-test-openai-ceiling", { costCeilingCents: 1 });
     const voice = await voiceServer();
     try {
       const started = await voice.run({ organizationId: lia.organizationId, testId: lia.testId });
       expect(started.status).toBe(200);
       await acceptSession();
-      // A abertura gasta 0,04 centavo, abaixo do teto de 1: a rodada segue para o turno 1.
+      // The opening costs 0,04 cents, below the cap of 1, so the run continues to turn 1.
       await answerOpening({ input: 100, output: 0 });
       await fake.waitFor(userText);
       await fake.waitFor(ofType("response.create"));
       fake.send({ type: "response.created" });
       fake.send({ type: "response.output_text.done", text: "Claro, vou anotar para a recepção." });
-      // 5 000 × US$ 4/M = 2 centavos, acima do teto de 1.
+      // 5 000 × US$ 4/M comes to 2 cents, above the 1-cent cap.
       fake.send({ type: "response.done", response: { output: [{ type: "message" }], usage: usage({ input: 5000, output: 0 }) } });
 
       const [row] = await waitFor(async () => {
@@ -275,7 +274,7 @@ describe("teste do agente no OpenAI Realtime em texto, pela rota interna", { tim
       }, "the run to stop");
       expect(row).toMatchObject({ status: "error", error_code: "cost_ceiling" });
       expect(row?.turns.map((turn) => turn.user)).toEqual([TURNS[0]?.user]);
-      // A fala do turno 2 nunca chegou ao provedor.
+      // The utterance for turn 2 never reached the provider.
       expect(fake.hasUnread(userText)).toBe(false);
       expect(await ledgerOf(lia.organizationId)).toMatchObject([
         { source: "test", cost_microcents: "40000" },
@@ -286,7 +285,7 @@ describe("teste do agente no OpenAI Realtime em texto, pela rota interna", { tim
     }
   });
 
-  describe("o `response.done` que chega enquanto a sessão fecha entra no extrato e no total do mês", () => {
+  describe("records `response.done` received during session shutdown in the ledger and monthly total", () => {
     const late = { input: 1000, output: 100 };
     // 1 000 × US$ 4/M + 100 × US$ 24/M = 0,64 centavo.
     const LATE_MICROCENTS = "640000";
@@ -303,7 +302,7 @@ describe("teste do agente no OpenAI Realtime em texto, pela rota interna", { tim
       return row;
     };
 
-    it("depois do turn_timeout", async () => {
+    it("after turn_timeout", async () => {
       const lia = await agentWithTest("agent-test-openai-late-timeout");
       const voice = await voiceServer();
       try {
@@ -314,7 +313,7 @@ describe("teste do agente no OpenAI Realtime em texto, pela rota interna", { tim
         await fake.waitFor(userText);
         await fake.waitFor(ofType("response.create"));
         fake.send({ type: "response.created" });
-        // A resposta demora além do prazo do turno, e o `response.done` dela chega com a sessão fechando.
+        // The response exceeds the turn deadline and its `response.done` arrives while the session closes.
         whenClosing = lateDone;
         await waitFor(async () => (voice.timers.held().includes(AGENT_TEST_TURN_TIMEOUT_MS) ? true : undefined), "the turn timeout");
         expect(voice.timers.fire(AGENT_TEST_TURN_TIMEOUT_MS)).toBe(1);
@@ -330,7 +329,7 @@ describe("teste do agente no OpenAI Realtime em texto, pela rota interna", { tim
       }
     });
 
-    it("depois do tool_loop", async () => {
+    it("after tool_loop", async () => {
       const lia = await agentWithTest("agent-test-openai-late-loop");
       const voice = await voiceServer();
       try {
@@ -342,7 +341,7 @@ describe("teste do agente no OpenAI Realtime em texto, pela rota interna", { tim
         await fake.waitFor(ofType("response.create"));
         fake.send({ type: "response.created" });
         whenClosing = lateDone;
-        // Uma ferramenta a mais que o limite do turno, sem o `response.done` da resposta.
+        // Request one more tool than the turn limit allows, without the response's `response.done`.
         for (let call = 0; call <= AGENT_TEST_MAX_TOOL_CALLS_PER_TURN; call++) {
           fake.send({ type: "response.function_call_arguments.done", call_id: `c${call}`, name: "create_task", arguments: JSON.stringify({ title: "Marina", details: "de novo" }) });
         }
@@ -358,7 +357,7 @@ describe("teste do agente no OpenAI Realtime em texto, pela rota interna", { tim
       }
     });
 
-    it("depois do cost_ceiling", async () => {
+    it("after cost_ceiling", async () => {
       const lia = await agentWithTest("agent-test-openai-late-ceiling", { costCeilingCents: 1 });
       const voice = await voiceServer();
       try {
@@ -369,7 +368,8 @@ describe("teste do agente no OpenAI Realtime em texto, pela rota interna", { tim
         await fake.waitFor(userText);
         await fake.waitFor(ofType("response.create"));
         fake.send({ type: "response.created" });
-        // A resposta que passa do teto, e a seguinte, já em curso, termina com a sessão fechando.
+        // One response pushes spending over the cap. The next is already in progress and finishes while the
+        // session closes.
         whenClosing = lateDone;
         fake.send({ type: "response.done", response: { output: [{ type: "message" }], usage: usage({ input: 5000, output: 0 }) } });
 
@@ -386,7 +386,7 @@ describe("teste do agente no OpenAI Realtime em texto, pela rota interna", { tim
     });
   });
 
-  describe("as recusas de antes de começar: nenhuma cria rodada, nenhuma abre o motor", () => {
+  describe("rejects before creating a test run or opening an engine", () => {
     it.each([
       ["spend_cap_reached", { cap: true }],
       ["engine_no_text_mode", { engine: "gemini-live" }],
@@ -399,7 +399,7 @@ describe("teste do agente no OpenAI Realtime em texto, pela rota interna", { tim
         ...("key" in options && { key: options.key }),
         ...("turns" in options && { turns: options.turns }),
       });
-      // Teto zero: qualquer gasto, nenhum inclusive, já alcança.
+      // A zero cap is reached at any spend, including zero.
       if ("cap" in options) await withSystem(app, (q) => q.exec("insert into organization_limits (organization_id, monthly_spend_cap_cents) values ($1, 0)", [lia.organizationId]));
       const voice = await voiceServer();
       try {
@@ -414,7 +414,7 @@ describe("teste do agente no OpenAI Realtime em texto, pela rota interna", { tim
       }
     });
 
-    it("test_run_busy: com uma rodada `running` de 1 minuto atrás, recusa, e a de antes continua `running`", async () => {
+    it("test_run_busy: rejects a new run while a 1-minute-old run is `running` and leaves that run active", async () => {
       const lia = await agentWithTest("agent-test-refuse-busy");
       const voice = await voiceServer();
       try {
@@ -434,7 +434,7 @@ describe("teste do agente no OpenAI Realtime em texto, pela rota interna", { tim
     });
   });
 
-  it("a rodada `running` de 8 minutos atrás foi perdida: a rota aceita a nova e fecha a velha como process_restarted", async () => {
+  it("accepts a new run and closes an abandoned 8-minute-old `running` run as process_restarted", async () => {
     expect(AGENT_TEST_STALE_MS).toBe(7 * 60_000);
     const lia = await agentWithTest("agent-test-stale");
     const voice = await voiceServer();
@@ -458,7 +458,7 @@ describe("teste do agente no OpenAI Realtime em texto, pela rota interna", { tim
       await voice.close();
     }
   });
-  it("a retenção apaga a rodada mais velha, e a linha dela no extrato fica, sem rodada, com o total do mês igual", async () => {
+  it("prunes the oldest run while preserving its unlinked cost ledger entry and the monthly total", async () => {
     const lia = await agentWithTest("agent-test-retention-ledger");
     const voice = await voiceServer();
     try {

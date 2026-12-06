@@ -8,14 +8,14 @@ import { ApiFailure } from "../../../ui/api";
 import { useState } from "react";
 import { useErrorText, type Action } from "../../../ui/errors";
 
-/** A frase de uma falha da área: as recusas próprias dela vêm do dicionário dela, as outras do comum. */
+/** Use the installation area's dictionary for its own refusals and the shared dictionary for other failures. */
 export function useInstallationErrorText(): (error: unknown) => string {
   const t = useDict(ptBR, en, es).errors;
   const common = useErrorText();
   return (error) => (error instanceof ApiFailure && Object.hasOwn(t, error.code) ? t[error.code as keyof typeof t] : common(error));
 }
 
-/** `useAction` com as frases da área. */
+/** `useAction` with installation area messages. */
 export function useInstallationAction(): Action {
   const errorText = useInstallationErrorText();
   const [state, setState] = useState({ busy: false, error: "", done: false });

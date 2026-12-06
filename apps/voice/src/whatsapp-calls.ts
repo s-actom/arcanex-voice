@@ -42,17 +42,15 @@ import {
 import { openWhatsAppTransport, type CallerAudio, type WhatsAppTransport } from "./whatsapp-transport";
 
 /**
- * A ligação pelo WhatsApp, do lado do processo de voz: conectar o número por QR Code, dizer o estado,
- * desconectar e atender as ligações recebidas.
- *
- * O pareamento não grava nada no banco: este processo diz ao painel o que o WaCalls diz agora, e o
- * painel compara com o que tinha gravado e avisa, como faz com o WAHA. O QR Code só chega pelo SSE,
- * então é aqui que ele fica guardado, em memória, por sessão do WaCalls; o painel o pede pela API
- * interna. A ligação recebida, sim, vira linha em `calls`, como a que chega pela operadora.
+ * Voice-side WhatsApp operations pair by QR Code, report status, disconnect, and answer incoming
+ * calls. Pairing itself does not write to the database. The voice process passes current WaCalls
+ * status to the dashboard, which compares it with saved status and notifies the operator like it
+ * does for WAHA. QR Code only arrives through SSE, so keep it in memory by WaCalls session and
+ * expose it through the internal API. An incoming call creates a `calls` row like a carrier call.
  */
 export type WhatsAppCallsStatus = "starting" | "qr" | "connected" | "logged_out";
 export interface WhatsAppCallsState {
-  /** `null`: não há sessão desta organização no WaCalls. */
+  /** `null` means the organization has no WaCalls session. */
   session: { id: string; status: WhatsAppCallsStatus; qr: string | null; phone: string | null } | null;
 }
 export type WhatsAppCallsRefusal = { code: "wacalls_not_configured" | "wacalls_unreachable" | "wacalls_refused"; message: string };
@@ -63,43 +61,49 @@ export interface WhatsAppCallsHandlers {
   disconnect(input: { organizationId: string }): Promise<WhatsAppCallsState | WhatsAppCallsRefusal>;
 }
 
-/** Quanto `connect` espera o SSE abrir antes de criar a sessão, para o primeiro QR Code não se perder. */
+/**
+ * Maximum wait for the SSE connection in `connect` before creating a session, so the first QR Code
+ * is not lost.
+ */
 const READY_WAIT_MS = 3000;
 
 interface Pairing {
   qr: string | null;
-  /** O WaCalls disse `logged_out`: o código venceu sem leitura, ou o aparelho foi desvinculado. */
+  /**
+   * WaCalls returned `logged_out` because the code expired before scanning or the device was
+   * unpaired.
+   */
   ended: boolean;
 }
 
-/** O que é preciso para atender. Sem isto (os testes do pareamento), nenhuma ligação é atendida. */
+/** Incoming call dependencies. Without them, as in pairing tests, the process answers no calls. */
 export interface WhatsAppAnswerDeps {
   db: Db;
   clock: Clock;
-  /** Relógio monotônico em ms, para a cadência do áudio. */
+  /** Monotonic clock in milliseconds for audio pacing. */
   now: () => number;
   session: CallSessionDeps;
-  /** Cada conversa iniciada, para o processo encerrá-la ao sair. */
+  /** Tracks each active conversation so process shutdown can end it. */
   onSession(session: CallSession): void;
-  /** Só para teste: o par WebRTC falso escuta no loopback. */
+  /** Test only: the fake WebRTC peer listens on loopback. */
   peerConfig?: Partial<PeerConfig>;
 }
 
 export interface WhatsAppCalls extends WhatsAppCallsHandlers {
-  /** Passa a ouvir o WaCalls já (na partida, quando alguma organização pediu o serviço). */
+  /** Begins listening to WaCalls at startup when any organization enabled the service. */
   listen(): void;
   close(): void;
 }
 
 export function createWhatsAppCalls(options: WacallsOptions, deps: { schedule: Schedule; log: Logger; answer?: WhatsAppAnswerDeps }): WhatsAppCalls {
   const answering = deps.answer ? createAnswering(options, deps.answer, deps.schedule, deps.log) : null;
-  // Por id de sessão do WaCalls, de toda organização: o SSE é um só para a instalação. Quem lê só
-  // recebe o da própria organização, porque a sessão é achada pelo nome com o id dela.
+  // Track QR Code state by WaCalls session ID. One SSE stream serves the installation, but lookup
+  // uses the session name with the requesting organization's ID.
   const pairing = new Map<string, Pairing>();
   let events: WacallsEvents | null = null;
 
-  // O SSE só abre quando alguém usa a ligação pelo WhatsApp: em instalação sem o serviço, um processo
-  // tentando de 30 em 30 segundos falar com um contêiner que não existe só faria barulho no registro.
+  // Start SSE when WhatsApp calling is in use. An idle installation without the service should not
+  // log a failed connection every 30 seconds.
   const listening = (): WacallsEvents => {
     events ??= listenWacalls(
       options,
@@ -128,7 +132,7 @@ export function createWhatsAppCalls(options: WacallsOptions, deps: { schedule: S
     return { session: { id: session.id, status: known?.qr ? "qr" : "starting", qr: known?.qr ?? null, phone: null } };
   }
 
-  /** Falha do WaCalls como recusa que o painel sabe traduzir. Outro erro é defeito e sobe. */
+  /** Map WaCalls failures to a refusal the dashboard can translate. Unexpected errors propagate. */
   async function guarded(run: () => Promise<WhatsAppCallsState>): Promise<WhatsAppCallsState | WhatsAppCallsRefusal> {
     try {
       return await run();
@@ -145,7 +149,7 @@ export function createWhatsAppCalls(options: WacallsOptions, deps: { schedule: S
     state: ({ organizationId }) =>
       guarded(async () => {
         const sessions = await ours(organizationId);
-        // Sessão em pareamento depois de este processo reiniciar: o código só chega pelo SSE.
+        // For pairing across a voice process restart, the code still arrives only over SSE.
         if (sessions.length > 0) listening();
         return stateOf(sessions);
       }),
@@ -162,7 +166,8 @@ export function createWhatsAppCalls(options: WacallsOptions, deps: { schedule: S
             resolve();
           });
         });
-        // Sessão que nunca pareou (código vencido, tentativa anterior) é apagada e criada de novo.
+        // Delete and recreate a session that never paired, such as a prior attempt with an expired
+        // code.
         for (const stale of current) {
           await wacallsDeleteSession(options, stale.id);
           pairing.delete(stale.id);
@@ -174,7 +179,8 @@ export function createWhatsAppCalls(options: WacallsOptions, deps: { schedule: S
     disconnect: ({ organizationId }) =>
       guarded(async () => {
         for (const session of await ours(organizationId)) {
-          // Nesta ordem, como no DeskcommCRM: sair com a sessão pareada é o que tira o aparelho do celular.
+          // Follow the DeskcommCRM order. Log out while the session is paired to unlink the device
+          // on the phone.
           if (isPaired(session)) await wacallsLogoutSession(options, session.id);
           await wacallsDeleteSession(options, session.id);
           pairing.delete(session.id);
@@ -204,47 +210,40 @@ const NOTICE: Record<Refusal, (from: string, to: string, limit: number) => strin
 };
 
 /**
- * Quanto tempo conectada, sem nenhuma amostra diferente de zero de quem ligou, faz a ligação gravar
- * `caller_audio_missing` (DESA-591). Quem ligou e ficou calado esse tempo todo também grava: com o
- * DTX do WhatsApp, o quadro inativo vira silêncio exato. Por isso o evento é aviso, não falha.
+ * Minimum connected time without a nonzero caller sample before recording `caller_audio_missing`
+ * (DESA-591). A silent caller also qualifies because WhatsApp DTX inactive frames become exact
+ * zeros. This is a warning rather than a failure.
  */
 export const CALLER_AUDIO_MIN_CONNECTED_MS = 10_000;
 
-/** O dono que este processo dá a cada ligação que atende: é por ele que reconhece as suas no `call-list`. */
+/** Owner identifier for each call this process answers, used to identify it in `call-list`. */
 const CLIENT_PREFIX = "deskvoice-call-";
 
-/** O que este processo sabe de uma ligação do WaCalls que ele está atendendo. */
+/** Data kept by this process for a WaCalls call it is answering. */
 interface Live {
   transport: WhatsAppTransport | null;
-  /** O WaCalls disse que ela acabou antes de o atendimento terminar. */
+  /** WaCalls reported hang-up before the answer flow finished. */
   ended: boolean;
 }
 
 /**
- * Atende as ligações recebidas pelo WhatsApp. O agente atende na hora (decisão 4A do desenho).
- *
- * A organização sai do nome da sessão no WaCalls (`deskvoice_<id da organização>`), que só este
- * processo cria, com o token: nada é procurado atravessando organizações. Agente ausente ou
- * desligado, ou teto de recebidas atingido: a chamada fica recusada na linha do tempo, o painel
- * recebe o aviso, e o WaCalls não é tocado. A ligação continua tocando no celular e nos aparelhos
- * de quem trabalha (recusar pelo aparelho vinculado poderia encerrá-la em todos; não medido).
- *
- * Atendendo: primeiro a troca de SDP, depois o atendimento, como o DeskcommCRM. Se o WaCalls recusar
- * uma das duas, nada foi atendido, e a ligação segue tocando no celular.
- *
- * Organização suspensa, antes de olhar o agente: a chamada nasce recusada (`organization_suspended`)
- * e, pelo mesmo transporte, quem ligou ouve a fala de indisponível e a ligação desliga
- * (`unavailable.ts`). Nenhum motor abre.
- *
- * Teto de gasto do mês atingido (fatia 7c), logo depois da suspensão: a mesma recusa, com
- * `spend_cap_reached`, e um aviso no painel por janela de 10 minutos. Sem teto, nada é somado.
+ * Answers incoming WhatsApp calls immediately (design decision 4A). Derive the organization from
+ * the WaCalls session name (`deskvoice_<organization id>`), created by this process using the
+ * token, without searching across organizations. If no enabled agent can answer or concurrency is
+ * full, record refusal and notify the dashboard without touching WaCalls, so the call still rings
+ * on the phone. Rejecting from a linked device might end it everywhere, which was not tested.
+ * Exchange SDP and then answer, as in DeskcommCRM. If either fails, the phone keeps ringing. Check
+ * suspension before agent selection. A suspended call is recorded as `organization_suspended`;
+ * answer only to play the unavailable prompt and hang up (`unavailable.ts`), without an engine.
+ * Then check monthly spend (slice 7c). At the cap use `spend_cap_reached` and send one dashboard
+ * notice per 10-minute window. Without a cap, skip summing spend.
  */
 function createAnswering(options: WacallsOptions, deps: WhatsAppAnswerDeps, schedule: Schedule, log: Logger) {
   const { db, clock } = deps;
   const live = new Map<string, Live>();
-  // Toda ligação que este processo já tentou atender, atendida ou recusada: o `incoming` e o retrato
-  // da volta do SSE podem trazer a mesma, e a recusada segue tocando (não sai do retrato). Sai daqui
-  // quando some do retrato.
+  // Track every call the process tried to answer, including refusals. `incoming` and an SSE
+  // reconnect snapshot can repeat it, and refused calls keep ringing in snapshots. Remove it once
+  // absent from the snapshot.
   const seen = new Set<string>();
 
   function admit(event: { sessionId: string; id: string; peer: string; peerPhone?: string }): void {
@@ -263,7 +262,10 @@ function createAnswering(options: WacallsOptions, deps: WhatsAppAnswerDeps, sche
     );
   }
 
-  /** A ligação que este processo criou e não chegou à conversa: fecha a linha, para ela não segurar vaga no teto. */
+  /**
+   * Close the row of a call created here that never reached a conversation so it cannot hold a
+   * concurrency slot.
+   */
   async function closeUnanswered(organizationId: string, callId: string, reason: string, notice?: string): Promise<void> {
     await withOrg(db, organizationId, async (q) => {
       const closed = await q.exec("update calls set status = 'failed', end_reason = $2, ended_at = $3 where id = $1 and status = 'ringing'", [callId, reason, clock.now()]);
@@ -273,19 +275,19 @@ function createAnswering(options: WacallsOptions, deps: WhatsAppAnswerDeps, sche
   }
 
   /**
-   * Abre o transporte e atende: primeiro a troca de SDP, depois o atendimento. Se algo falhar, solta o
-   * que abriu e lança; nada foi atendido, e a ligação segue tocando no celular.
+   * Open the transport, exchange SDP, then answer. On failure release resources and throw, leaving
+   * the call ringing on the phone.
    */
   async function answer(event: { sessionId: string; id: string }, entry: Live, callId: string, onReleased?: (heard: CallerAudio) => void): Promise<WhatsAppTransport> {
-    // Um dono por ligação no WaCalls: com um id só para o processo, a segunda ligação ao mesmo tempo
-    // receberia 409 (`handlers_call.go:113-116`).
+    // Use a separate WaCalls owner per call. Reusing the process ID would cause concurrent answers
+    // to get 409 (`handlers_call.go:113-116`).
     const clientId = `${CLIENT_PREFIX}${callId}`;
     let answered = false;
     try {
       const transport = await openWhatsAppTransport(
         {
           exchange: (offer) => wacallsAttachPeer(options, event.sessionId, event.id, clientId, offer),
-          // Sem atendimento não há o que desligar: a ligação segue tocando no celular.
+          // If the call was never answered, leave it ringing on the phone.
           end: async () => {
             if (answered) await wacallsEndCall(options, event.sessionId, event.id);
           },
@@ -304,19 +306,19 @@ function createAnswering(options: WacallsOptions, deps: WhatsAppAnswerDeps, sche
   }
 
   /**
-   * A ligação para a sessão de uma organização que não existe mais (fatia 9b2). Nada vai para
-   * `calls` nem `call_events`; a auditoria da instalação registra o fato, sem número nenhum e sem id
-   * do WaCalls. Quem ligou ouve a fala de indisponível no idioma padrão (o agente sumiu junto), e,
-   * depois dela, a sessão é desfeita no WaCalls: ela não tem mais dona.
+   * Handles a call to a deleted organization's session (slice 9b2). Write nothing to `calls` or
+   * `call_events`. Installation audit records the event without number or WaCalls ID. Play the
+   * unavailable prompt in the default language because the agent is gone. Then unpair the session
+   * because it has no owner.
    */
   async function answerDeleted(event: { sessionId: string; id: string }, entry: Live, organizationId: string, session: WacallsSession): Promise<boolean> {
     await recordCallToDeletedOrganization(db, organizationId, clock.now());
-    // Sem chamada no banco, a referência da ligação (e do dono no WaCalls) é um id novo.
+    // Without a database call row, allocate a new reference and WaCalls owner ID.
     const reference = randomUUID();
     log("info", "WhatsApp call to a deleted organization: playing the unavailable notice", { organizationId, reference });
     const unpair = async (): Promise<void> => {
       try {
-        // Nesta ordem: sair com a sessão pareada é o que tira o aparelho do celular.
+        // Log out before removing the paired session so the phone unlinks the device.
         if (isPaired(session)) await wacallsLogoutSession(options, session.id);
         await wacallsDeleteSession(options, session.id);
       } catch (error) {
@@ -338,9 +340,9 @@ function createAnswering(options: WacallsOptions, deps: WhatsAppAnswerDeps, sche
   }
 
   /**
-   * A ligação atendida pelo agente terminou: se ficou conectada 10 s ou mais sem nenhuma amostra
-   * diferente de zero de quem ligou, grava `caller_audio_missing`. Sem isto, o caso de 30/11 (o áudio
-   * de quem liga parou de chegar, e a gravação ficou em zero exato) não deixava rastro nenhum.
+   * After an agent-answered call ends, record `caller_audio_missing` if it had at least 10 s
+   * connected without a nonzero caller sample. In the 30/11 case, inbound audio stopped and only
+   * exact zeros appeared in the recording, with no report of the failure.
    */
   async function callerAudioMissing(organizationId: string, callId: string, heard: CallerAudio): Promise<void> {
     if (heard.connectedMs === null || heard.connectedMs < CALLER_AUDIO_MIN_CONNECTED_MS || heard.nonZero > 0) return;
@@ -350,23 +352,27 @@ function createAnswering(options: WacallsOptions, deps: WhatsAppAnswerDeps, sche
     await withOrg(db, organizationId, (q) => recordEvent(q, callId, "caller_audio_missing", { channel: "whatsapp", messages, samples, connectedSeconds }, clock.now()));
   }
 
-  /** Resolve `true` quando a conversa começou: dali em diante, quem tira a ligação de `live` é o fim dela. */
+  /**
+   * Resolves `true` once the conversation starts. From then on finalization removes the call from
+   * `live`.
+   */
   async function take(event: { sessionId: string; id: string; peer: string; peerPhone?: string }, entry: Live): Promise<boolean> {
     const session = (await wacallsListSessions(options)).find((candidate) => candidate.id === event.sessionId);
     const organizationId = organizationOfSession(session?.name);
-    // O número conectado é o destino: é por ele que a ligação conta no teto das recebidas.
+    // The connected number is the destination. Use it for inbound concurrency accounting.
     const to = phoneOfJid(session?.jid);
     if (!organizationId || !to) {
       log("error", "WhatsApp call on a session this installation did not create, or without its number; not answering", { wacallsSession: event.sessionId });
       return false;
     }
-    // Com o número oculto (`@lid`), vale o telefone que a oferta informa. O WhatsApp não o confirma,
-    // como a operadora não confirma o número de quem liga: os dois chegam ao mesmo `from_e164`.
+    // For hidden `@lid` numbers, use the phone number supplied in the offer. WhatsApp does not
+    // confirm the value, just as a carrier may not confirm caller ID. Both feed `from_e164`.
     const callerPhone = phoneOfJid(event.peer) ?? phoneOfJid(event.peerPhone);
     const from = callerPhone ? toE164(callerPhone) : null;
 
-    // A organização já foi apagada, e a sessão dela ainda tocou (o WaCalls voltou depois de a
-    // exclusão seguir sem ele, ou uma corrida). Antes de qualquer `withOrg`: a chave de `calls` cairia.
+    // The organization was deleted but its session still rang, for example after WaCalls recovered
+    // or during a race. Handle it before `withOrg` because there is no organization row for `calls`
+    // to reference.
     if (session && (await organizationGone(db, organizationId))) return answerDeleted(event, entry, organizationId, session);
 
     const outcome = await withOrg(db, organizationId, async (q) => {
@@ -377,7 +383,7 @@ function createAnswering(options: WacallsOptions, deps: WhatsAppAnswerDeps, sche
       if (suspended || cap?.reached) {
         const reason = suspended ? "organization_suspended" : SPEND_CAP_REACHED;
         const capCents = cap?.reached ? cap.capCents : undefined;
-        // O agente só é lido pelo idioma da fala: ligado ou não, não atende.
+        // Read the agent only for the prompt language. It will not answer even if enabled.
         const spoken = agentId ? await q.one<{ language: string | null }>("select language from agents where id = $1", [agentId]) : null;
         const call = await q.one<{ id: string }>(
           `insert into calls (organization_id, agent_id, direction, channel, from_e164, to_e164, status, end_reason, started_at, ended_at)
@@ -386,7 +392,8 @@ function createAnswering(options: WacallsOptions, deps: WhatsAppAnswerDeps, sche
         );
         if (!call) throw new Error("WhatsApp call was not created");
         await recordEvent(q, call.id, "call_refused", { reason, from, to, channel: "whatsapp", ...(capCents !== undefined && { capCents }) }, clock.now());
-        // A suspensa não avisa (quem olharia o painel é quem a suspensão tirou dele); o teto avisa uma vez por janela.
+        // A suspended organization gets no dashboard notice because its users no longer have
+        // dashboard access. A cap refusal gets one notice per window.
         if (capCents !== undefined && !(await limitNoticedLately(q, clock, SPEND_CAP_REACHED))) {
           await panelNotice(q, clock, call.id, SPEND_CAP_NOTICE(`${to}, pelo WhatsApp`, capCents));
         }
@@ -421,7 +428,8 @@ function createAnswering(options: WacallsOptions, deps: WhatsAppAnswerDeps, sche
       try {
         transport = await answer(event, entry, callId);
       } catch (error) {
-        // A chamada já está recusada: sem atendimento, só não houve fala, e ela segue tocando no celular.
+        // The call is already refused. If the answer attempt failed, the prompt did not play and
+        // the phone keeps ringing.
         log("error", "could not answer a WhatsApp call to play the unavailable notice", { callId, error: messageOf(error) });
         return false;
       }
@@ -436,7 +444,8 @@ function createAnswering(options: WacallsOptions, deps: WhatsAppAnswerDeps, sche
 
     let transport: WhatsAppTransport;
     try {
-      // Só aqui, no atendimento pelo agente: a fala de indisponível não espera ouvir ninguém.
+      // Check this only for an agent-answered call because the unavailable prompt never waits for
+      // caller audio.
       transport = await answer(event, entry, callId, (heard) => {
         callerAudioMissing(organizationId, callId, heard).catch((error: unknown) => {
           log("error", "could not record that a WhatsApp call had no caller audio", { callId, error: messageOf(error) });
@@ -462,18 +471,19 @@ function createAnswering(options: WacallsOptions, deps: WhatsAppAnswerDeps, sche
   return {
     onEvent(event: Exclude<WacallsEvent, { type: "auth-state" }>): void {
       if (event.type === "call-list") {
-        // Atendida por este processo antes de ele cair (o fim sem SIGTERM não desliga nada): o WaCalls
-        // segura a ligação até a janela de volta vencer, e quem ligou ouve silêncio. A linha já foi
-        // fechada como `process_restarted` na partida; aqui só se desliga no WhatsApp. A que ainda toca
-        // fica: o WaCalls grava o dono antes de atender (`handlers_call.go:118-127`), então o
-        // atendimento que falhou deixa `ringing` com o nosso dono, e ela segue tocando no celular.
+        // A call answered before this process died can remain open in WaCalls until its reconnect
+        // window expires (shutdown without SIGTERM cannot hang up). The caller hears silence. The
+        // startup path already closed the row as `process_restarted`; hang up on WhatsApp here.
+        // Leave calls still ringing alone. WaCalls assigns the owner before answering
+        // (`handlers_call.go:118-127`), so a failed answer can leave our owner on a `ringing` call
+        // that still rings on the phone.
         const present = new Set(event.calls.map((call) => call.callId));
         for (const id of seen) if (!present.has(id)) seen.delete(id);
         for (const call of event.calls) {
           const leftover = call.owner?.startsWith(CLIENT_PREFIX) && call.status !== "ringing" && call.status !== "ended";
-          // Tocou com a escuta caída: o `incoming` dela se perdeu, e só o retrato da volta a mostra. Os
-          // retratos de cada mudança ficam de fora: o da ligação nova chega antes do `incoming` dela
-          // (`session.go:101-106`), e nele o `incoming` é quem decide.
+          // If a call rang during SSE downtime, its `incoming` event was lost and the reconnect
+          // snapshot is the only notice. Ignore ordinary change snapshots. New calls appear there
+          // before their own `incoming` event (`session.go:101-106`), which handles the answer.
           if (event.initial && !call.owner && call.direction === "inbound" && call.status === "ringing" && call.peer) {
             admit({ sessionId: call.sessionId, id: call.callId, peer: call.peer, ...(call.peerPhone && { peerPhone: call.peerPhone }) });
             continue;

@@ -8,19 +8,18 @@ import type { WhatsAppView } from "./whatsapp";
 import type { WhatsAppCallsView } from "./whatsapp-calls";
 
 /**
- * A saúde que o painel confere de dentro: uma função por linha, cada uma pura sobre o que a rota
- * leu. Quem lê (banco, processo de voz, WAHA) é a rota; aqui só se decide o estado.
+ * Each check decides one health row from observations that the route reads from the database, voice process,
+ * or WAHA.
  *
- * A ordem é a de quem procura um defeito, de fora para dentro, e é uma decisão de produto: por
- * isso é uma lista escrita aqui, e não descoberta por pasta. Linha nova é peça nova do sistema
- * (contêiner, ligação), que já pede mudança no Compose e no `install/healthcheck.sh`.
+ * The order follows troubleshooting from the outside in. Add each new system component explicitly and update
+ * Compose and `install/healthcheck.sh` alongside it.
  */
 export const HEALTH_ORDER = ["panel", "database", "voice", "telephony", "routines", "agent", "trunk", "engine", "whatsapp", "whatsapp_calls"] as const;
 export type HealthId = (typeof HEALTH_ORDER)[number];
 export type HealthStatus = "ok" | "warn" | "fail";
 type Params = Record<string, string | number>;
 
-/** Em falha, o "o que fazer" é obrigatório: `fail` só aceita motivo que tem ação no dicionário. */
+/** The `fail` helper accepts only reasons that have a suggested action in the dictionary. */
 export interface HealthCheck {
   status: HealthStatus;
   reason: HealthReason;
@@ -39,10 +38,9 @@ const warn = (reason: HealthReason, params: Params = {}): HealthCheck => ({ stat
 const fail = (reason: HealthReason & HealthAction, params: Params = {}): HealthCheck => ({ status: "fail", reason, params, action: reason });
 
 /**
- * Fila atrasada e fila parada. Cada rotina leva no máximo uns 10 s (o prazo das chamadas de rede
- * do WAHA e do webhook), e o processo pega uma tarefa vencida em instantes: esperar 2 minutos é
- * uma dúzia de tarefas na frente, o que só acontece num pico. Dez minutos é o mesmo prazo em que
- * o próprio processo de rotinas dá por abandonada uma tarefa em execução.
+ * A routine can take up to about 10 seconds, as bounded by WAHA and webhook timeouts. The worker claims
+ * overdue tasks promptly. A two-minute delay amounts to about a dozen tasks ahead and usually signals a
+ * spike. At ten minutes, the worker treats an active task as abandoned.
  */
 export const ROUTINES_LATE_MINUTES = 2;
 export const ROUTINES_STUCK_MINUTES = 10;
@@ -53,7 +51,7 @@ export const panelLine = (): HealthCheck => ok("panel_ok");
 
 export const databaseLine = (answered: boolean): HealthCheck => (answered ? ok("database_ok") : fail("database_down"));
 
-/** `null`: o processo de voz não respondeu. */
+/** `null` means the voice process did not respond. */
 export const voiceLine = (voice: VoiceHealth | null): HealthCheck => (voice ? ok("voice_ok") : fail("voice_down"));
 
 export function telephonyLine(voice: VoiceHealth | null): HealthCheck {
@@ -61,7 +59,7 @@ export function telephonyLine(voice: VoiceHealth | null): HealthCheck {
   return voice.asterisk.status === "ok" ? ok("telephony_ok") : fail("telephony_down");
 }
 
-/** `null`: o banco não respondeu. Escuta conta antes da fila: processo morto com a fila vazia também é falha. */
+/** `null` means the database did not respond. Check listeners first, since an empty queue can still have a stopped consumer. */
 export function routinesLine(queue: { listeners: number; oldestDueAt: Date | null } | null, now: Date): HealthCheck {
   if (!queue) return warn("needs_database");
   if (queue.listeners === 0) return fail("routines_not_listening");
@@ -73,8 +71,8 @@ export function routinesLine(queue: { listeners: number; oldestDueAt: Date | nul
 }
 
 /**
- * `null`: o banco não respondeu. Nunca é falha: sem o agente a instalação funciona inteira, e a
- * atualização continua pelo terminal (a mesma regra do `install/healthcheck.sh`).
+ * `null` means the database did not respond. A missing update agent is a warning because the installation
+ * remains usable and terminal updates still work, as in `install/healthcheck.sh`.
  */
 export function agentLine(agent: { lastSeenAt: Date | null } | null, now: Date): HealthCheck {
   if (!agent) return warn("needs_database");
@@ -93,9 +91,9 @@ export function trunkLine(voice: VoiceHealth | null): HealthCheck {
 }
 
 export interface EngineKeys {
-  /** Quantas chaves de motor estão salvas. */
+  /** Number of stored engine keys. */
   keys: number;
-  /** O último teste de cada chave testada (o teste some quando a chave muda), com o nome do motor. */
+  /** The latest check for each tested key, with the engine name. Changing a key clears its check. */
   checks: Array<{ engine: string; check: KeyCheckView }>;
 }
 
@@ -103,7 +101,7 @@ const KEY_CHECK_LINE: Record<KeyCheckView["result"], "fail" | "warn" | "ok"> = {
   rejected: "fail",
   model_unavailable: "fail",
   no_credit: "fail",
-  // Falha, e não aviso: a ligação com esse motor é recusada do mesmo jeito, e não passa sozinha.
+  // Treat this as a failure because calls on this engine will be refused until someone intervenes.
   region_unavailable: "fail",
   rate_limited: "warn",
   unreachable: "warn",
@@ -114,9 +112,9 @@ const KEY_CHECK_LINE: Record<KeyCheckView["result"], "fail" | "warn" | "ok"> = {
 };
 
 /**
- * `null`: o banco não respondeu. Usa o último teste guardado de cada chave, e nunca testa: a
- * conferência roda a cada minuto em cada aba aberta. A pior chave decide; chave nunca testada vale
- * como antes do teste existir (cadastrada é `ok`).
+ * `null` means the database did not respond. Use the latest stored check for each key. Open tabs refresh
+ * every minute, so reading health must not trigger another check. The worst result determines the status. A
+ * saved key without a check counts as `ok`.
  */
 export function engineLine(engines: EngineKeys | null): HealthCheck {
   if (engines === null) return warn("needs_database");
@@ -135,8 +133,8 @@ export function engineLine(engines: EngineKeys | null): HealthCheck {
 }
 
 /**
- * A linha do motor para quem não tem sessão: a rota é pública e soma a instalação inteira, então
- * diz o estado e o que fazer, mas não o provedor, o modelo nem a data, que são de uma organização.
+ * The unauthenticated route aggregates installation health. It reports the status and the suggested action
+ * while keeping each organization's provider, model, and check date private.
  */
 export function anonymousEngineLine(line: HealthCheck): HealthCheck {
   if (line.reason === "engine_key_accepted") return ok("engine_ok");
@@ -145,9 +143,9 @@ export function anonymousEngineLine(line: HealthCheck): HealthCheck {
 }
 
 /**
- * O estado que o bloco WhatsApp de Configurações calcula (`observe`). `"down"`: o WAHA não
- * respondeu; `null`: o banco não respondeu. Não instalado é o padrão, e é `ok`; instalado e
- * caído é aviso, porque ligações e o resto do sistema seguem sem ele.
+ * WhatsApp settings provides the connection state through `observe`. `"down"` means WAHA did not respond,
+ * and `null` means the database did not respond. The service is optional, so absent is `ok` and an installed
+ * service that is down is a warning.
  */
 export function whatsappLine(view: WhatsAppView | "down" | null): HealthCheck {
   if (!view) return warn("needs_database");
@@ -161,13 +159,13 @@ export function whatsappLine(view: WhatsAppView | "down" | null): HealthCheck {
 }
 
 /**
- * A ligação pelo WhatsApp, no mesmo molde: não instalado é o padrão e é `ok`; instalado e sem
- * resposta, sem número, ou com o número desconectado é aviso, porque o resto segue sem ele.
- * `"down"`: o processo de voz ou o WaCalls não responderam; `null`: o banco não respondeu.
+ * WhatsApp calling is optional, so an absent service is `ok`. A service that is down, has no number, or has
+ * lost its connection is a warning. `"down"` means the voice process or WaCalls did not respond. `null`
+ * means the database did not respond.
  *
- * Pareado e com agente não prova que a ligação chega: o WhatsApp decide, do lado dele, em que
- * aparelhos ela toca, e pode entregá-la só ao celular (#489). Por isso `ok` só depois de uma
- * ligação pelo WhatsApp registrada desde a conexão (`lastCallAt`); antes disso, aviso.
+ * WhatsApp may deliver calls only to the phone even when its device is paired and has an assigned agent
+ * (#489). The check is `ok` after a call has arrived since connection (`lastCallAt`). Until then it reports
+ * a warning.
  */
 export function whatsappCallsLine(view: WhatsAppCallsView | "down" | null, lastCallAt: Date | null = null): HealthCheck {
   if (!view) return warn("needs_database");
@@ -184,7 +182,7 @@ export function whatsappCallsLine(view: WhatsAppCallsView | "down" | null, lastC
   return view.status === "failed" ? warn("whatsapp_calls_dropped") : warn("whatsapp_calls_no_number");
 }
 
-/** As linhas na ordem de depuração e o pior estado entre elas. Linha ausente (sem sessão) fica de fora. */
+/** Keep the rows in troubleshooting order and report the worst status. Omit rows unavailable to the current session. */
 export function healthReport(lines: Partial<Record<HealthId, HealthCheck>>): { worst: HealthStatus; checks: HealthLine[] } {
   const checks = HEALTH_ORDER.flatMap((id) => {
     const line = lines[id];

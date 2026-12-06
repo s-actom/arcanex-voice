@@ -18,7 +18,7 @@ test("saves vocabulary terms and restores them on reload", async ({ page }) => {
   const agentId = await createAgent(page);
   await page.goto(`/agents/${agentId}`);
 
-  // O campo está à vista, com a frase que diz para que serve, e começa vazio.
+  // The field is visible, explains its purpose, and starts empty.
   await expect(page.getByText(agents.vocabularyLead)).toBeVisible();
   const field = page.getByLabel(agents.vocabularyField);
   await expect(field).toHaveValue("");
@@ -35,7 +35,7 @@ test("saves vocabulary terms and restores them on reload", async ({ page }) => {
   await expect(page.getByLabel(agents.vocabularyField)).toHaveValue("Melgaço\nArcanex Voice");
   expect(await stored(page, agentId)).toEqual(["Melgaço", "Arcanex Voice"]);
 
-  // Apagar tudo volta para a lista vazia, igual a quem nunca preencheu.
+  // Clearing the field returns an empty list, the same as never having filled it.
   await page.getByLabel(agents.vocabularyField).fill("");
   await page.getByRole("button", { name: common.actions.save, exact: true }).click();
   await expect(page.getByRole("status").filter({ hasText: common.actions.saved })).toHaveText(common.actions.saved);

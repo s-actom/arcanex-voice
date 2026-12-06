@@ -1,7 +1,7 @@
 "use client";
 
-// O endereço antigo dos testes do agente (fatia 7c). Desde a fatia 1 das abas (desenho 2026-11-26,
-// seção 4.4), os testes são a aba Testes da tela do agente: o favorito de quem já tinha continua abrindo.
+// Legacy address for agent tests (slice 7c). Since tab slice 1 (design 2026-11-26, section 4.4), existing
+// bookmarks open the Tests tab on the agent page.
 import { useRouter } from "next/navigation";
 import { use, useEffect } from "react";
 import { Skeleton } from "../../../../../ui/kit";

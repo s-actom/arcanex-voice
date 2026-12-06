@@ -1,7 +1,7 @@
-// A peça simulada do pipeline (a transcrição e a voz de teste) só é aceita na escolha do agente por
-// configuração de teste (`ServerDeps.simulatedPieces`, fatia 5b-2 do pipeline). Nenhuma variável de
-// ambiente a liga num servidor instalado: o painel montado pelo ambiente sai sem ela, e nenhum código fora
-// dos testes a escreve.
+// Test-only configuration permits simulated pipeline transcription and voice in an agent's selector
+// (`ServerDeps.simulatedPieces`, pipeline slice 5b-2). No environment variable enables it on an installed
+// server. Building the panel's runtime dependencies from the environment leaves it disabled, and only test
+// code writes the flag.
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -9,7 +9,7 @@ import { serverDeps, setServerDeps } from "./context";
 
 const ROOT = path.resolve(import.meta.dirname, "../../../..");
 
-/** Um ambiente de produção válido, mais as variáveis que alguém poderia achar que ligam o simulado. */
+/** A valid production environment with the extra variables someone might expect to enable simulation. */
 const PRODUCTION_ENV: Record<string, string> = {
   DATABASE_URL: "postgres://deskvoice_app:senha@127.0.0.1:1/nada",
   SYSTEM_DATABASE_URL: "postgres://deskvoice_system:senha@127.0.0.1:1/nada",
@@ -34,7 +34,7 @@ afterEach(async () => {
   Object.assign(process.env, saved);
 });
 
-/** Os arquivos de código de `apps/*\/src` e `packages/*\/src`, sem os de teste. */
+/** Source files under `apps/*\/src` and `packages/*\/src`, excluding tests. */
 async function sources(): Promise<string[]> {
   const found: string[] = [];
   async function walk(dir: string): Promise<void> {
@@ -56,8 +56,8 @@ async function sources(): Promise<string[]> {
   return found;
 }
 
-describe("a peça simulada do pipeline só por configuração de teste", () => {
-  it("o painel montado pelo ambiente de produção sai sem `simulatedPieces`, mesmo com variáveis de teste e de CI", () => {
+describe("Simulated Pipeline components require test configuration", () => {
+  it("The production panel omits `simulatedPieces` even with test and CI variables set", () => {
     Object.assign(process.env, PRODUCTION_ENV);
     setServerDeps(undefined);
     const deps = serverDeps();
@@ -66,7 +66,7 @@ describe("a peça simulada do pipeline só por configuração de teste", () => {
     expect("simulatedPieces" in deps).toBe(false);
   });
 
-  it("fora dos testes, `simulatedPieces` só aparece na declaração, na leitura de `requirePipeline` e na da abertura da sessão de voz (fatia 5c)", async () => {
+  it("Outside tests, `simulatedPieces` appears only at its declaration, the `requirePipeline` read, and the voice session startup read (slice 5c)", async () => {
     const uses: string[] = [];
     for (const file of await sources()) {
       const lines = (await readFile(file, "utf8")).split("\n");

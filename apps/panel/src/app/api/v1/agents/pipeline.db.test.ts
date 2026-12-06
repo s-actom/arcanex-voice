@@ -1,8 +1,8 @@
-// O servidor grava `agents.pipeline` (desenho do pipeline, fatia 5a, com a seção 9.1): uma escolha
-// válida grava e volta no GET, e `null` limpa; cada recusa é 422, diz qual peça, e não grava nada; a
-// voz que leva o texto para fora do servidor só passa com a confirmação da fatia 1b; o simulado só nos
-// testes; e o agente sem `pipeline` fica como era. A recusa na abertura da ligação (a coluna fora da
-// forma, a L2 da DESA-421) está em `apps/voice/src/call-session-pipeline.db.test.ts`.
+// The server writes `agents.pipeline` (pipeline design, slice 5a, section 9.1). A valid selection saves and
+// appears in GET, and `null` clears it. Refusals return 422, identify the component, and save nothing. A
+// voice that sends text off-server needs slice 1b confirmation. Simulation works only in tests. Agents
+// without `pipeline` behave as before. Call startup refusal for malformed stored data (L2 of DESA-421) is
+// covered in `apps/voice/src/call-session-pipeline.db.test.ts`.
 import type * as brainsModule from "../../../../server/brains";
 import type * as synthesizersModule from "../../../../server/synthesizers";
 import type * as transcribersModule from "../../../../server/transcribers";
@@ -17,8 +17,9 @@ import { GET as listEngines } from "../engines/route";
 import { PUT as putSetting } from "../settings/[key]/route";
 import { GET as listAgents, POST as createAgent } from "./route";
 
-// As peças reais têm todas `chat` e preço, e nenhuma transcrição é de fora: as recusas 2, 3 e a da
-// transcrição de fora pedem peças falsas, que só entram na pasta quando o teste liga `fakes.on`.
+// All real components have `chat` and pricing, and none of these transcription components sends data
+// off-server. Refusals 2 and 3 and off-server transcription consent need fake components, which appear only
+// when the test enables `fakes.on`.
 const fakes = vi.hoisted(() => ({ on: false }));
 vi.mock("../../../../server/brains", async (importOriginal) => {
   const original = await importOriginal<typeof brainsModule>();
@@ -64,15 +65,15 @@ afterEach(() => {
 });
 
 const PRICE = { centsPerMillionInputTokens: 5, centsPerMillionOutputTokens: 40, source: "https://exemplo.invalid/precos", checkedOn: "2026-03-01" };
-/** A escolha válida: a transcrição simulada (só nos testes), o cérebro com preço e a ElevenLabs confirmada. */
+/** Valid choice: test-only simulated transcription, priced brain, and confirmed ElevenLabs. */
 const CHOICE = { transcriber: "simulated", brain: "openai", model: "com-preco", synthesizer: "elevenlabs", voiceId: "v-ze" };
 
 const put = (q: OrgQuery, org: string, key: string, value: unknown, secret = false) =>
   q.exec("insert into settings (organization_id, key, value, secret) values ($1, $2, $3, $4)", [org, key, JSON.stringify(value), secret]);
 
 /**
- * Uma organização pronta para o pipeline, como as telas gravam: a chave e a lista do cérebro (um modelo
- * com preço, um sem) e a chave da ElevenLabs com a confirmação nomeando o fornecedor (fatia 1b).
+ * An organization ready for the pipeline as configured through the panel: brain key and list with a priced
+ * and unpriced model, and a ElevenLabs key with provider-specific consent (slice 1b).
  */
 async function setup(label: string, options: { consent?: boolean } = {}) {
   const org = await createOrganization(panel.app, label);
@@ -91,17 +92,17 @@ type Agent = { id: string; name: string; pipeline: unknown } & Record<string, un
 const create = (cookie: string, body: object) => call(createAgent, { method: "POST", cookie, body: { name: "Recepção", engine: "simulated", ...body } });
 const patch = (cookie: string, id: string, body: object) => call(patchAgent, { method: "PATCH", cookie, params: { id }, body });
 const read = async (cookie: string, id: string) => (await call(readAgent, { cookie, params: { id } })).data as Agent;
-/** O valor da coluna e se ela é o nulo do SQL (e não o `null` do JSON). */
+/** Stored column value and whether it is a SQL null as opposed to `null` in JSON. */
 const stored = (org: string, id: string) =>
   withOrg(panel.app, org, async (q) => q.one<{ pipeline: unknown; sql_null: boolean }>("select pipeline, pipeline is null as sql_null from agents where id = $1", [id]));
 const detail = (result: { text: string }) => (JSON.parse(result.text) as { error?: { detail?: Record<string, string> } }).error?.detail;
 
-describe("agents.pipeline: a escolha das peças pela API (fatia 5a)", () => {
-  it("a pasta dos transcritores do painel acha as mesmas peças que a da sessão", async () => {
+describe("agents.pipeline: component selection through API (slice 5a)", () => {
+  it("The panel's transcriber directory discovers the same components as the session", async () => {
     expect((await listTranscribers()).map((piece) => piece.id).sort()).toEqual([...(await loadTranscribers()).keys()].sort());
   });
 
-  it("uma escolha válida grava e volta no GET, pelo POST e pelo PATCH; `null` limpa, com o nulo do SQL", async () => {
+  it("A valid choice persists and round-trips through GET using POST and PATCH. `null` clears it, with null from SQL", async () => {
     panel.deps.simulatedPieces = true;
     const { org, cookie } = await setup("pipeline valido");
     const created = await create(cookie, { pipeline: CHOICE });
@@ -120,12 +121,12 @@ describe("agents.pipeline: a escolha das peças pela API (fatia 5a)", () => {
     expect((await read(cookie, agent.id)).pipeline).toBeNull();
     expect(await stored(org, agent.id)).toEqual({ pipeline: null, sql_null: true });
 
-    // Gravar `pipeline` não troca o `engine`: os dois convivem, e quem decide na ligação é a sessão.
+    // Writing `pipeline` keeps `engine`. Both coexist and the session decides which to use during a call.
     expect((await patch(cookie, agent.id, { pipeline: CHOICE })).status).toBe(200);
     expect((await read(cookie, agent.id)).engine).toBe("simulated");
   });
 
-  it("o texto que o banco não guarda na escolha é limpo, no POST e no PATCH: sai o nulo, o surrogate sozinho vira U+FFFD", async () => {
+  it("POST and PATCH sanitize text before storage by removing null characters and replacing a lone surrogate with U+FFFD", async () => {
     panel.deps.simulatedPieces = true;
     const { org, cookie } = await setup("pipeline texto limpo");
     const created = await create(cookie, { pipeline: { ...CHOICE, voiceId: "v-\u0000ze\uD800" } });
@@ -137,7 +138,7 @@ describe("agents.pipeline: a escolha das peças pela API (fatia 5a)", () => {
     expect((await stored(org, agent.id))?.pipeline).toEqual({ ...CHOICE, voiceId: "v-\uFFFDbia" });
   });
 
-  it("salvar outro campo não regrava a escolha, nem a fora da forma gravada à mão", async () => {
+  it("Saving another field leaves the choice intact, including a malformed choice saved manually", async () => {
     panel.deps.simulatedPieces = true;
     const { org, cookie } = await setup("pipeline outro campo");
     const agent = (await create(cookie, { pipeline: CHOICE })).data as Agent;
@@ -150,7 +151,7 @@ describe("agents.pipeline: a escolha das peças pela API (fatia 5a)", () => {
     expect((await stored(org, agent.id))?.pipeline).toEqual(handWritten);
   });
 
-  it("a escolha fora da forma não passa da validação, e nada é gravado", async () => {
+  it("Validation rejects a malformed choice and saves nothing", async () => {
     panel.deps.simulatedPieces = true;
     const { org, cookie } = await setup("pipeline forma");
     const agent = (await create(cookie, { pipeline: CHOICE })).data as Agent;
@@ -162,8 +163,8 @@ describe("agents.pipeline: a escolha das peças pela API (fatia 5a)", () => {
   });
 });
 
-describe("agents.pipeline: as recusas, 422 com a peça, e nada gravado", () => {
-  /** Cada recusa pelo PATCH (a escolha válida de antes fica) e pelo POST (nenhum agente novo). */
+describe("agents.pipeline: rejections return 422 with the component and save nothing", () => {
+  /** Check every refusal through PATCH (the previous valid choice remains) and POST (no new agent). */
   async function refused(label: string, choice: object, expected: { code: string; piece: string; pieceId: string; model?: string; says: string[] }, options: { consent?: boolean } = {}) {
     const { org, cookie } = await setup(label, options);
     panel.deps.simulatedPieces = true;
@@ -182,25 +183,25 @@ describe("agents.pipeline: as recusas, 422 com a peça, e nada gravado", () => {
   }
   const CHOICE_SIMULATED = { ...CHOICE };
 
-  it("1: a peça que não está na pasta, cada uma das três", async () => {
+  it("1: rejects an undiscovered component for each of the three types", async () => {
     await refused("pipeline sem transcricao", { ...CHOICE, transcriber: "deepgram" }, { code: "pipeline_piece_unknown", piece: "transcriber", pieceId: "deepgram", says: ['"deepgram"', "transcriber"] });
     await refused("pipeline sem cerebro", { ...CHOICE, brain: "cerebro-novo" }, { code: "pipeline_piece_unknown", piece: "brain", pieceId: "cerebro-novo", says: ['"cerebro-novo"', "brain"] });
     await refused("pipeline sem voz", { ...CHOICE, synthesizer: "voz-nova" }, { code: "pipeline_piece_unknown", piece: "synthesizer", pieceId: "voz-nova", says: ['"voz-nova"', "voice"] });
   });
 
-  it("2: o cérebro sem `chat`, e o modelo fora da lista ou nela sem preço (a regra da 3b-2)", async () => {
+  it("2: rejects a brain without `chat` and a model outside the list or with no price (rule 3b-2)", async () => {
     fakes.on = true;
     await refused("pipeline cerebro mudo", { ...CHOICE, brain: "mudo" }, { code: "pipeline_brain_cannot_chat", piece: "brain", pieceId: "mudo", says: ['"mudo"', "conversation"] });
     await refused("pipeline modelo sem preco", { ...CHOICE, model: "sem-preco" }, { code: "pipeline_piece_unpriced", piece: "brain", pieceId: "openai", model: "sem-preco", says: ['"sem-preco"', '"openai"', "no known price"] });
     await refused("pipeline modelo fora", { ...CHOICE, model: "fora-da-lista" }, { code: "pipeline_piece_unpriced", piece: "brain", pieceId: "openai", model: "fora-da-lista", says: ['"fora-da-lista"', "no known price"] });
   });
 
-  it("3: a voz sem preço para o modelo padrão dela", async () => {
+  it("3: rejects a voice whose default model has no price", async () => {
     fakes.on = true;
     await refused("pipeline voz sem preco", { ...CHOICE, synthesizer: "sem-preco" }, { code: "pipeline_piece_unpriced", piece: "synthesizer", pieceId: "sem-preco", model: "simulated", says: ['"sem-preco"', "no known price"] });
   });
 
-  it("4 (9.1): a peça que leva o dado de quem ligou para fora sem confirmação gravada diz qual é e onde confirmar", async () => {
+  it("4 (9.1): a component that sends caller data outside without saved confirmation reports which component and where to confirm", async () => {
     await refused(
       "pipeline voz sem confirmacao",
       CHOICE,
@@ -211,7 +212,7 @@ describe("agents.pipeline: as recusas, 422 com a peça, e nada gravado", () => {
     await refused("pipeline transcricao de fora", { ...CHOICE, transcriber: "de-fora" }, { code: "pipeline_piece_unconfirmed", piece: "transcriber", pieceId: "de-fora", says: ["Transcrição de fora", "caller's audio", "outside this server", "Pipeline block"] });
   });
 
-  it("4b (9.1, fatia 6): a transcrição da OpenAI passa com a confirmação gravada; sem ela, a recusa diz qual é", async () => {
+  it("4b (9.1, slice 6): OpenAI transcription is accepted with saved confirmation. Without it, the refusal identifies the component", async () => {
     const { org, cookie } = await setup("pipeline transcricao openai");
     const choice = { ...CHOICE, transcriber: "openai" };
     const refusedResult = await create(cookie, { pipeline: choice });
@@ -225,11 +226,11 @@ describe("agents.pipeline: as recusas, 422 com a peça, e nada gravado", () => {
     expect((created.data as Agent).pipeline).toEqual(choice);
   });
 
-  it("5: o transcritor simulado fora do ambiente de teste (a instalação nunca o liga)", async () => {
+  it("5: rejects the simulated transcriber outside the test environment, where installations never enable it", async () => {
     await refused("pipeline simulado", CHOICE_SIMULATED, { code: "pipeline_piece_test_only", piece: "transcriber", pieceId: "simulated", says: ["simulated transcriber", "tests"] });
   });
 
-  it("5b: a voz simulada fora do ambiente de teste, com uma transcrição que não é a simulada (S3b da DESA-435)", async () => {
+  it("5b: rejects a simulated voice outside the test environment even when transcription is not simulated (S3b of DESA-435)", async () => {
     fakes.on = true;
     const { org, cookie } = await setup("pipeline voz simulada");
     const choice = { ...CHOICE, transcriber: "local", synthesizer: "simulated", voiceId: "simulated" };
@@ -239,44 +240,45 @@ describe("agents.pipeline: as recusas, 422 com a peça, e nada gravado", () => {
       expect(result.message).toContain("simulated voice");
     }
     expect(await withOrg(panel.app, org, (q) => q.many("select id from agents"))).toEqual(before);
-    // Nos testes, a mesma escolha passa: a recusa é da voz simulada, e não da transcrição local.
+    // With test components enabled, the same choice passes. The refused component is the simulated voice
+    // rather than local transcription.
     panel.deps.simulatedPieces = true;
     expect((await create(cookie, { pipeline: choice })).status).toBe(200);
   });
 
-  it("o preço vem da lista do cérebro escolhido, e não da de outro (S14 da DESA-435)", async () => {
+  it("Uses the selected brain's price list (S14 of DESA-435)", async () => {
     panel.deps.simulatedPieces = true;
     const { org, cookie } = await setup("pipeline segundo cerebro");
-    // O modelo só tem preço na lista da Anthropic; a da OpenAI não o tem.
+    // The model is priced only on Anthropic's list and does not appear on OpenAI's list.
     await withOrg(panel.app, org, (q) => put(q, org, "brain.anthropic.models", { fetchedAt: "2026-03-01T15:00:00.000Z", models: [{ id: "so-na-anthropic", label: "Só na Anthropic", price: PRICE }] }));
     const anthropic = { ...CHOICE, brain: "anthropic", model: "so-na-anthropic" };
     const created = await create(cookie, { pipeline: anthropic });
     expect(created.status).toBe(200);
     expect((await stored(org, (created.data as Agent).id))?.pipeline).toEqual(anthropic);
-    // E ao contrário: o modelo com preço na lista da OpenAI não tem preço na Anthropic.
+    // The converse case: the model priced on OpenAI's list has no Anthropic price.
     const crossed = await create(cookie, { pipeline: { ...CHOICE, brain: "anthropic", model: "com-preco" } });
     expect([crossed.status, crossed.code, detail(crossed)]).toEqual([422, "pipeline_piece_unpriced", { piece: "brain", pieceId: "anthropic", model: "com-preco" }]);
     const wrongWay = await create(cookie, { pipeline: { ...CHOICE, model: "so-na-anthropic" } });
     expect([wrongWay.status, wrongWay.code, detail(wrongWay)]).toEqual([422, "pipeline_piece_unpriced", { piece: "brain", pieceId: "openai", model: "so-na-anthropic" }]);
   });
 
-  it("a confirmação apagada depois de gravar: a próxima gravação recusa, e o agente gravado fica como está", async () => {
+  it("Deleting confirmation after a save causes the next save to fail and leaves the saved agent intact", async () => {
     panel.deps.simulatedPieces = true;
     const { org, cookie } = await setup("pipeline confirmacao apagada");
     const agent = (await create(cookie, { pipeline: CHOICE })).data as Agent;
-    // A confirmação sai com a chave (fatia 1b): é a única forma de a tela apagá-la.
+    // Removing the voice key clears confirmation (slice 1b), which is the panel's only way to clear it.
     expect((await call(removeVoiceKey, { method: "DELETE", cookie, params: { synthesizer: "elevenlabs" } })).status).toBe(200);
     const again = await patch(cookie, agent.id, { pipeline: CHOICE });
     expect([again.status, again.code, detail(again)]).toEqual([422, "pipeline_piece_unconfirmed", { piece: "synthesizer", pieceId: "elevenlabs" }]);
-    // O agente gravado não é tocado: a abertura da ligação recusa pela chave que falta (a recusa que já existe).
+    // The saved agent stays unchanged. Call startup gives the existing missing-key refusal.
     expect((await stored(org, agent.id))?.pipeline).toEqual(CHOICE);
     expect((await patch(cookie, agent.id, { name: "Vendas" })).status).toBe(200);
     expect((await stored(org, agent.id))?.pipeline).toEqual(CHOICE);
   });
 });
 
-describe("o agente sem pipeline fica como era", () => {
-  it("criado e editado sem `pipeline`: a coluna fica no nulo do SQL, e a resposta só ganha `pipeline: null`", async () => {
+describe("An agent without Pipeline behaves as before", () => {
+  it("Creating and editing without `pipeline` keeps the column at the SQL null value and adds only `pipeline: null` to the response", async () => {
     const { org, cookie } = await setup("pipeline ausente");
     const created = await create(cookie, { instructions: "Atenda bem." });
     expect(created.status).toBe(200);
@@ -286,7 +288,7 @@ describe("o agente sem pipeline fica como era", () => {
     expect((await patch(cookie, agent.id, { name: "Vendas", engine: "simulated", maxCallSeconds: 300 })).status).toBe(200);
     const after = await read(cookie, agent.id);
     expect(await stored(org, agent.id)).toEqual({ pipeline: null, sql_null: true });
-    // Os campos de antes da 5a, todos, e nenhum outro além de `pipeline`.
+    // All pre-5a fields appear, with only `pipeline` added.
     expect(Object.keys(after).sort()).toEqual(
       [
         "id",
@@ -321,8 +323,8 @@ describe("o agente sem pipeline fica como era", () => {
   });
 });
 
-describe("o motor pipeline na pasta: listado desligado, e nunca o motor de um agente (fatia 5b-1)", () => {
-  /** Os campos de cada motor antes da 5b-1: os outros motores saem exatamente com eles. */
+describe("The discovered Pipeline engine is listed as disabled and assigned to no agent (slice 5b-1)", () => {
+  /** Each non-pipeline engine has exactly its pre-5b-1 fields. */
   const ENGINE_FIELDS = [
     "id",
     "label",
@@ -343,7 +345,7 @@ describe("o motor pipeline na pasta: listado desligado, e nunca o motor de um ag
   ].sort();
   type EngineView = Record<string, unknown> & { id: string };
 
-  it("`/api/v1/engines` devolve o pipeline com a marca de indisponível e o motivo, e os outros motores sem campo novo", async () => {
+  it("`/api/v1/engines` lists Pipeline with its unavailable marker and reason, while the other engines keep their existing fields", async () => {
     const { cookie } = await setup("pipeline na lista");
     const engines = (await call(listEngines, { cookie })).data as EngineView[];
     expect(engines.map((engine) => engine.id).sort()).toEqual(["gemini-live", "openai-realtime", "pipeline", "simulated"]);
@@ -353,21 +355,21 @@ describe("o motor pipeline na pasta: listado desligado, e nunca o motor de um ag
     for (const engine of engines.filter((each) => each.id !== "pipeline")) expect(Object.keys(engine).sort(), engine.id).toEqual(ENGINE_FIELDS);
   });
 
-  it("com a transcrição da OpenAI na pasta, a marca sai quando a organização tem a chave do motor OpenAI Realtime, e só nela (fatia 6)", async () => {
+  it("With the OpenAI transcriber installed, clears the unavailable marker only for the organization with an OpenAI Realtime key (slice 6)", async () => {
     const { org, cookie } = await setup("pipeline com transcricao real");
     const other = await setup("pipeline sem a chave");
     const before = ((await call(listEngines, { cookie })).data as EngineView[]).find((engine) => engine.id === "pipeline");
     expect(before?.unavailable).toEqual({ reason: "no_transcriber_key" });
-    // A chave de outro nome não liga nada: só a que a peça declara.
+    // A key under a different name has no effect. Use the key declared by the component.
     await withOrg(panel.app, org, (q) => put(q, org, "transcriber.openai.api_key", encryptSecret("chave-inventada", SECRET_KEY), true));
     expect(((await call(listEngines, { cookie })).data as EngineView[]).find((engine) => engine.id === "pipeline")?.unavailable).toEqual({ reason: "no_transcriber_key" });
     await withOrg(panel.app, org, (q) => put(q, org, "engine.openai-realtime.api_key", encryptSecret("chave-inventada-do-motor", SECRET_KEY), true));
     expect(((await call(listEngines, { cookie })).data as EngineView[]).find((engine) => engine.id === "pipeline")?.unavailable).toBeNull();
-    // A chave é da organização: a outra continua desligada.
+    // Keys belong to one organization. The other organization stays disabled.
     expect(((await call(listEngines, { cookie: other.cookie })).data as EngineView[]).find((engine) => engine.id === "pipeline")?.unavailable).toEqual({ reason: "no_transcriber_key" });
   });
 
-  it("ninguém grava o pipeline como motor: nem no POST, nem no PATCH, nem como o motor padrão; e nada muda", async () => {
+  it("Cannot save Pipeline as an engine through POST or PATCH or as the default. No settings change", async () => {
     const { org, cookie } = await setup("pipeline como motor");
     const refused = await create(cookie, { engine: "pipeline" });
     expect([refused.status, refused.code]).toEqual([400, "validation_error"]);
@@ -385,7 +387,7 @@ describe("o motor pipeline na pasta: listado desligado, e nunca o motor de um ag
     expect((await put("openai-realtime")).status).toBe(200);
   });
 
-  it("antes e depois: um agente com Gemini ou com OpenAI salva exatamente igual, com a voz dele", async () => {
+  it("Agents with Gemini or OpenAI still save exactly as before, including their voice", async () => {
     const { org, cookie } = await setup("pipeline antes e depois");
     for (const [engine, voiceId] of [["gemini-live", "Kore"], ["openai-realtime", "marin"]] as const) {
       const agent = (await create(cookie, { engine, voiceId, instructions: "Atenda bem." })).data as Agent;

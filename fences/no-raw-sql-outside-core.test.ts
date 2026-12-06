@@ -1,6 +1,6 @@
 // dono: @s-actom
-// motivo: no Deskcomm cada consulta filtrava a empresa à mão e as que esqueciam vazavam dado entre
-//   empresas. Aqui `withOrg` (packages/core) é a única porta para o banco.
+// motivo: Deskcomm queries applied organization filters by hand and exposed data when a
+//   query omitted the filter. Here, use `withOrg` in `packages/core` to access the database.
 // revisar em: 2027-05-10
 import { describe, it, expect } from "vitest";
 import { REPO_ROOT, expectClean, fixture, isSource, listFiles, read } from "./_lib";
@@ -20,14 +20,14 @@ function check(root: string): string[] {
 }
 
 describe("no-raw-sql-outside-core", () => {
-  it("fora de packages/core ninguém fala direto com o Postgres", () => {
+  it("keeps direct Postgres access inside packages/core", () => {
     expectClean(
       check(REPO_ROOT),
-      "Use `withOrg(db, organizationId, (q) => q.many(...))` de @deskvoice/core. Se a operação atravessa organizações (login, fila, roteamento), a função nova nasce dentro de packages/core, com teste de isolamento.",
+      "Use `withOrg(db, organizationId, (q) => q.many(...))` from @deskvoice/core. For operations across organizations, such as sign-in, queuing, or routing, add the function and an isolation test in packages/core.",
     );
   });
 
-  it("reprova import de pg e pool.query fora do core, e aceita os dois dentro dele", () => {
+  it("rejects pg imports and pool.query outside core and accepts both inside core", () => {
     expect(check(fixture("no-raw-sql-outside-core"))).toEqual([
       "apps/voice/src/leak.ts: importa `pg`",
       "apps/voice/src/leak.ts: chama `.query(`",

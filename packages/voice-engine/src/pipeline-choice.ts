@@ -3,9 +3,9 @@ import type { BrainPrice } from "./brain";
 import type { SpeechSynthesizer, StreamingTranscriber } from "./types";
 
 /**
- * A escolha gravada em `agents.pipeline` (desenho do pipeline, seção 3.3 e fatia 3): uma forma só,
- * a que a sessão lê na abertura e a que a rota do agente grava (fatia 5a). Fora da forma (gravada à
- * mão), o pipeline não abre, e a ligação é recusada com o motivo.
+ * Selection stored in `agents.pipeline` (pipeline design, section 3.3 and slice 3). The session
+ * reads the shape on startup and the agent route writes it (slice 5a). A malformed value, for
+ * example written by hand, blocks opening the pipeline and refuses the call with a reason.
  */
 export const pipelineChoice = z.object({
   transcriber: z.string().min(1),
@@ -16,7 +16,10 @@ export const pipelineChoice = z.object({
 });
 export type PipelineChoice = z.infer<typeof pipelineChoice>;
 
-/** O preço do modelo, como a tela grava a lista em `brain.<id>.models` (a mesma forma de `apps/panel/src/server/brains.ts`). */
+/**
+ * Model price as stored by the panel in `brain.<id>.models`, using the same shape as
+ * `apps/panel/src/server/brains.ts`.
+ */
 const cents = z.number().finite().nonnegative();
 const storedBrainPrices = z.object({
   models: z.array(
@@ -36,25 +39,25 @@ const storedBrainPrices = z.object({
 });
 
 /**
- * O preço de um modelo na lista do cérebro (`brain.<id>.models`, como a tela grava e a rota de modelos
- * devolve), ou `undefined`. É a regra do cérebro em `pricePipeline`, e a que a tela do agente usa para
- * oferecer só modelo com preço (fatia 5b-1).
+ * Model price from the brain list (`brain.<id>.models`, as saved by the panel and returned by the
+ * models route), or `undefined`. `pricePipeline` uses this rule, and the agent screen uses it to
+ * offer only priced models (slice 5b-1).
  */
 export const brainPriceOf = (brainModels: unknown, modelId: string): BrainPrice | undefined => storedBrainPrices.safeParse(brainModels).data?.models.find((model) => model.id === modelId)?.price;
 
-/** Os modelos da lista que têm preço conhecido, na ordem dela. */
+/** Models in the list with known prices, in list order. */
 export const pricedBrainModels = (brainModels: unknown): string[] =>
   (storedBrainPrices.safeParse(brainModels).data?.models ?? []).filter((model) => model.price !== undefined).map((model) => model.id);
 
-/** A peça sem preço conhecido, e o modelo dela. */
+/** Unpriced component and its model. */
 export type UnpricedPiece = { kind: "brain" | "synthesizer"; id: string; model: string };
 
 /**
- * A regra de `pipeline_piece_unpriced` (3b-2), uma só para a abertura da ligação e para a gravação
- * do agente (fatia 5a). O preço do cérebro vem só da lista que a tela gravou (`brainModels`, o valor
- * de `brain.<id>.models`): o modelo fora dela, ou nela sem preço, não tem preço conhecido. A voz cobra
- * pelo modelo dela, e a escolha não traz modelo: vale o padrão da peça. A transcrição tem `pricing`
- * obrigatório, e nunca fica sem preço.
+ * Shared `pipeline_piece_unpriced` rule (3b-2) for call startup and saving an agent (slice 5a). The
+ * brain price comes only from the panel's stored list (`brainModels`, the value of
+ * `brain.<id>.models`). Missing or unpriced models have no known price. The synthesizer's default
+ * model supplies the voice price because the selection has no synthesis model. Transcription
+ * requires `pricing` and always has a price.
  */
 export function pricePipeline(
   choice: Pick<PipelineChoice, "brain" | "model">,
@@ -68,20 +71,24 @@ export function pricePipeline(
 }
 
 /**
- * A confirmação nomeando o fornecedor (seção 9.1, fatia 1b), como a tela grava em
- * `synthesizer.<id>.consent`: quem confirmou e quando. Uma forma só, para a tela, para a gravação do
- * agente (fatia 5a) e para a abertura da ligação (fatia 5b-1). Fora da forma, não há confirmação.
+ * Confirmation naming the provider (section 9.1, slice 1b) as saved by the panel in
+ * `synthesizer.<id>.consent`: who confirmed and when. One shape for the panel, agent save (slice
+ * 5a), and call startup (slice 5b-1). A malformed value counts as no confirmation.
  */
 const storedConsent = z.object({ userId: z.string(), confirmedAt: z.string() });
 export type PieceConsent = z.infer<typeof storedConsent>;
 export const readConsent = (value: unknown): PieceConsent | null => storedConsent.safeParse(value).data ?? null;
-/** Onde a tela grava a confirmação da voz. Sai junto com a chave. */
+/** Where the panel stores voice confirmation. Removed with the key. */
 export const synthesizerConsentSetting = (id: string): string => `synthesizer.${id}.consent`;
 /**
- * Onde a tela grava a confirmação da transcrição de fora do servidor (seção 9.1, fatia 6): "O áudio da
- * pessoa na ligação vai para <fornecedor>". Na mesma forma da voz. A transcrição da OpenAI não tem
- * chave própria (usa a do motor), e por isso a confirmação tem rota própria, e não sai com a chave.
+ * Where the panel stores confirmation for transcription outside the server (section 9.1, slice 6),
+ * identifying the provider that receives the caller's audio. Uses the same shape as voice consent.
+ * The OpenAI transcriber uses the engine's key, so its confirmation has a dedicated route and is
+ * not removed with the key.
  */
 export const transcriberConsentSetting = (id: string): string => `transcriber.${id}.consent`;
-/** A chave da organização que a transcrição usa: a declarada pela peça (`keySetting`), ou `transcriber.<id>.api_key`. */
+/**
+ * Organization key used by transcription: the component's `keySetting`, or
+ * `transcriber.<id>.api_key`.
+ */
 export const transcriberKeySettingOf = (piece: Pick<StreamingTranscriber, "id" | "keySetting">): string => piece.keySetting ?? `transcriber.${piece.id}.api_key`;

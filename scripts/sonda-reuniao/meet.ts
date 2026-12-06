@@ -1,9 +1,12 @@
-// A entrada no Google Meet como convidado: o link aceito, o nome com "(IA)" e os passos na tela.
-// Os passos dependem da página do Google, que muda sem aviso. Por isso cada passo tem um nome no
-// relatório e uma captura de tela quando falha: quem rodar vê em qual deles a entrada quebrou.
+// Join Google Meet as a guest. Validate the link, append “(IA)” to the name, and run the browser
+// steps. Google may change its page, so name each step in the report and take a screenshot on
+// failure to show where it stopped.
 import type { Page } from "./dependencias";
 
-/** Só o endereço de uma reunião do Meet (`https://meet.google.com/abc-defg-hij`). Qualquer outro é recusado antes de abrir o navegador. */
+/**
+ * Accept only a Meet meeting URL such as `https://meet.google.com/abc-defg-hij`. Reject other URLs
+ * before opening the browser.
+ */
 export function meetingCode(link: string): string | null {
   let url: URL;
   try {
@@ -16,10 +19,10 @@ export function meetingCode(link: string): string | null {
   return code ?? null;
 }
 
-/** O código da reunião abre a sala: no relatório, só as pontas aparecem. */
+/** The meeting code grants room access. Show only its ends in the report. */
 export const maskCode = (code: string): string => `${code.slice(0, 3)}-****-${code.slice(-3)}`;
 
-/** O nome de exibição sempre termina com "(IA)" (seção 6 do desenho). O sufixo não sai. */
+/** Always end the display name with “(IA)” as required by section 6 of the design. */
 export function displayName(name: string): string {
   const clean = name.replace(/\s*\(IA\)\s*$/i, "").trim() || "Arcanex Voice Probe";
   return `${clean} (IA)`;
@@ -34,7 +37,7 @@ export interface Step {
   detail?: string;
 }
 
-// Inglês e português: a língua da tela segue o navegador (`--lang`), mas o Google às vezes ignora.
+// Browser `--lang` requests English or Portuguese. Google can ignore it.
 const JOIN = /^(Ask to join|Pedir para participar|Join now|Participar agora|Participar)$/i;
 const LEAVE = /Leave call|Sair da chamada/i;
 const DENIED = /denied your request|recusou (o seu|seu) pedido|You can't join this video call|Não é possível participar desta videochamada|removed you|removeu você/i;
@@ -42,7 +45,10 @@ const DISMISS = /^(Got it|Entendi|Dismiss|Dispensar|Fechar|Close)$/i;
 const NAME = /Your name|Seu nome|Qual é o seu nome|What's your name/i;
 const CAMERA_OFF = /Turn off camera|Desativar câmera|Desligar câmera/i;
 
-/** Abre o link, escreve o nome, desliga a câmera e pede para entrar. Espera o anfitrião até `waitMs`. */
+/**
+ * Open the link, enter the name, disable the camera, and ask to join. Wait up to `waitMs` for
+ * admission.
+ */
 export async function join(page: Page, link: string, name: string, waitMs: number, now: () => number, steps: Step[]): Promise<Admission> {
   const step = (stepName: string, ok: boolean, detail?: string): void => {
     steps.push({ name: stepName, atMs: now(), ok, ...(detail ? { detail } : {}) });
@@ -53,12 +59,12 @@ export async function join(page: Page, link: string, name: string, waitMs: numbe
   const nameBox = page.getByRole("textbox", { name: NAME }).first();
   const hasName = await nameBox.waitFor({ timeout: 20_000 }).then(() => true, () => false);
   if (hasName) await nameBox.fill(name);
-  step("escreveu_o_nome", hasName, hasName ? undefined : "sem caixa de nome: a página pode estar pedindo login");
+  step("escreveu_o_nome", hasName, hasName ? undefined : "The name field is missing. The meeting page may require sign-in.");
   const camera = page.getByRole("button", { name: CAMERA_OFF }).first();
   if (await camera.isVisible().catch(() => false)) await camera.click().catch(() => undefined);
   const joinButton = page.getByRole("button", { name: JOIN }).first();
   if (!(await joinButton.waitFor({ timeout: 20_000 }).then(() => true, () => false))) {
-    step("pediu_para_entrar", false, "sem botão de pedir para entrar");
+    step("pediu_para_entrar", false, "The button to request admission is missing.");
     return "no_join_button";
   }
   await joinButton.click();
@@ -71,7 +77,9 @@ export async function join(page: Page, link: string, name: string, waitMs: numbe
   return outcome;
 }
 
-/** Sai pelo botão da reunião. Se o botão sumiu (a reunião acabou), a página fecha mesmo assim. */
+/**
+ * Leave using the meeting button. If it is gone because the meeting ended, close the page anyway.
+ */
 export async function leave(page: Page): Promise<boolean> {
   const button = page.getByRole("button", { name: LEAVE }).first();
   return button.click({ timeout: 5000 }).then(() => true, () => false);

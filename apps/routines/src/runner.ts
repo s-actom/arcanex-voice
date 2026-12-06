@@ -3,26 +3,32 @@ import type { Logger } from "./log";
 import { createOrganizationDeletions } from "./organization-deletions";
 import type { Routine, RoutineDeps } from "./types";
 
-/** Agenda `fn` para daqui a `delayMs` e devolve como cancelar. Injetável: teste não espera tempo real. */
+/**
+ * Schedules `fn` for `delayMs` in the future and returns a cancel callback. Injectable so tests
+ * need not wait for wall-clock time.
+ */
 export type Schedule = (fn: () => void, delayMs: number) => () => void;
 
 export interface RunnerOptions extends RoutineDeps {
   routines: Map<string, Routine>;
   schedule?: Schedule;
   log?: Logger;
-  /** A escuta da fila caiu e o runner não acorda mais sozinho. Sem isto, o erro derruba o processo. */
+  /**
+   * The queue listener dropped and the runner will no longer wake on its own. Without this
+   * callback, the error terminates the process.
+   */
   onFatal?: (error: Error) => void;
 }
 
 export interface Runner {
-  /** Para de reivindicar, espera a tarefa em curso terminar e não deixa timer vivo. */
+  /** Stops claiming jobs, waits for the current one to finish, and removes any timer. */
   close(): Promise<void>;
 }
 
 const STALE_RUNNING_MINUTES = 10;
 const DONE_RETENTION_DAYS = 7;
 const RETRY_AFTER_ERROR_MS = 5000;
-// Maior atraso que `setTimeout` aceita; tarefa mais distante que isso só rearma o timer.
+// Largest delay `setTimeout` accepts. For a job farther away, the timer just rearms.
 const MAX_TIMER_MS = 2 ** 31 - 1;
 
 const realSchedule: Schedule = (fn, delayMs) => {
@@ -33,8 +39,8 @@ const realSchedule: Schedule = (fn, delayMs) => {
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 /**
- * Consome a fila: acorda quando uma tarefa entra (NOTIFY) e quando chega a hora da próxima
- * agendada (timer), nunca por polling. Executa uma tarefa de cada vez.
+ * Wakes on queue NOTIFY or at the next scheduled time. Processes one task at a time without
+ * polling.
  */
 export async function startRunner(options: RunnerOptions): Promise<Runner> {
   const { db, clock, routines } = options;
@@ -75,7 +81,8 @@ export async function startRunner(options: RunnerOptions): Promise<Runner> {
         recordEvent(q, callId, "task_finished", { taskId: task.id, kind: task.kind, outcome, attempt: task.attempts, ...(error !== undefined && { error }) }, clock.now()),
       );
     } catch (cause) {
-      // A tarefa já tem o desfecho gravado; a linha do tempo incompleta não justifica repeti-la.
+      // The task outcome has already been stored. An incomplete timeline does not justify rerunning
+      // it.
       log("error", "could not record task_finished", { taskId: task.id, error: messageOf(cause) });
     }
   }
@@ -84,14 +91,14 @@ export async function startRunner(options: RunnerOptions): Promise<Runner> {
     while (wakeRequested && !closed) {
       wakeRequested = false;
       try {
-        // A exclusão de organização com lápide (R8, fatia 9b): na partida e a cada volta, antes da
-        // fila. A que parou (o WAHA fora do ar) só é tentada de novo em 1 minuto.
+        // Finishes deletions for organizations with a tombstone (R8 slice 9b) at startup and on
+        // each pass before claiming jobs. Wait 1 minute to retry when WAHA is down.
         const deletionIn = await deletions.run();
         for (let task = await claimTask(db, clock.now()); task !== null && !closed; task = await claimTask(db, clock.now())) {
           await execute(task);
         }
-        // Tarefa agendada e tarefa reagendada depois de falha não avisam quando a hora chega:
-        // o runner dorme até a mais próxima que ele pode pegar (a de organização suspensa espera).
+        // Scheduled tasks, including retries, send no notification when due. Wait for the next
+        // claimable task. Tasks from suspended organizations can remain deferred.
         const next = await nextTaskRunAt(db);
         const taskIn = next ? next.getTime() - clock.now().getTime() : undefined;
         arm(deletionIn === undefined ? taskIn : Math.min(taskIn ?? deletionIn, deletionIn));
@@ -110,18 +117,17 @@ export async function startRunner(options: RunnerOptions): Promise<Runner> {
     });
   }
 
-  // Tarefa que ficou `running` porque o processo morreu no meio volta para a fila.
-  // Teto conhecido: `tasks` não guarda quando a tarefa foi reivindicada, então a idade é medida
-  // pelo `run_at`. Uma tarefa atrasada há mais de 10 minutos que outro runner acabou de pegar
-  // seria devolvida e rodaria duas vezes; por isso toda rotina precisa ser segura de repetir.
-  // O conserto de verdade é uma coluna `claimed_at` gravada pelo `claimTask`.
+  // Requeues tasks left `running` when a process dies. shortcut: `tasks` does not track claim time,
+  // so age uses `run_at` . An overdue task more than 10 minutes old can be requeued just after
+  // another runner claims it. All routines must be safe to repeat. To remove the ambiguity, have
+  // `claimTask` write a `claimed_at` column.
   const recovered = await withSystem(db, (q) =>
     q.exec(`update tasks set status = 'queued', run_at = $1 where status = 'running' and run_at < $1::timestamptz - make_interval(mins => $2)`, [clock.now(), STALE_RUNNING_MINUTES]),
   );
   if (recovered > 0) log("info", "stale running tasks returned to the queue", { count: recovered });
 
-  // Faxina barata, uma vez por partida: tarefa concluída ou cancelada há mais de 7 dias não serve
-  // mais a ninguém. A idade é medida pelo `run_at`, que é o que a tabela guarda.
+  // Cheap startup cleanup. Removes completed or cancelled tasks older than 7 days, using `run_at`
+  // because that is the stored timestamp.
   const purged = await withSystem(db, (q) =>
     q.exec(`delete from tasks where status in ('done', 'canceled') and run_at < $1::timestamptz - make_interval(days => $2)`, [clock.now(), DONE_RETENTION_DAYS]),
   );

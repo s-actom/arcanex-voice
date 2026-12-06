@@ -10,8 +10,8 @@ import { DELETE as remove, PUT as save } from "./mcp-servers/[slug]/route";
 import { POST as refresh } from "./mcp-servers/[slug]/refresh/route";
 
 /**
- * As rotas dos servidores MCP (fatia 8b do item 8, spec 2026-11-22 seção 5.6). O servidor MCP é o
- * falso da 8a, ligado ao `fetch` do painel: toda busca passa pela `safeFetch` de verdade.
+ * MCP server routes (slice 8b of item 8, spec 2026-11-22 section 5.6). MCP is the 8a mock connected to the
+ * panel's `fetch`. Each discovery goes through the real `safeFetch`.
  */
 const panel = startPanel();
 afterAll(() => panel.close());
@@ -75,7 +75,7 @@ const body = (extra: Record<string, unknown> = {}) => ({
 });
 
 describe("as rotas dos servidores MCP", () => {
-  it("descobrem sem gravar, e o segredo só volta como { configured }", async () => {
+  it("Discovery does not save, and the secret returns only as { configured }", async () => {
     const s = await scene("descobre");
     const found = await call(discover, {
       method: "POST",
@@ -112,7 +112,7 @@ describe("as rotas dos servidores MCP", () => {
       ["consultar_pedido", true, false, false],
       ["cancelar_pedido", true, true, false],
     ]);
-    // Nem o valor, nem o cifrado saem pela API; no banco, só o cifrado.
+    // API returns neither the secret nor ciphertext. Only ciphertext is stored in the database.
     const raw = JSON.stringify((await stored(s.org))?.value);
     expect(raw).not.toContain(SECRET);
     const cipher = ((await stored(s.org))?.value as Array<{ secret: string }>)[0]?.secret ?? "";
@@ -123,7 +123,7 @@ describe("as rotas dos servidores MCP", () => {
     }
   });
 
-  it("mantém o segredo no mesmo endereço, e o apaga quando o endereço muda", async () => {
+  it("Keeps the secret for the same address and clears it when the address changes", async () => {
     const s = await scene("segredo");
     await call(save, {
       method: "PUT",
@@ -155,13 +155,13 @@ describe("as rotas dos servidores MCP", () => {
     expect((moved.data as { secret: unknown }).secret).toEqual({
       configured: false,
     });
-    // O endereço novo nunca recebeu a chave do antigo.
+    // The new address never receives the old key.
     expect(mcp.requests.length).toBeGreaterThan(0);
     expect(mcp.requests.every((r) => r.url === URL_B && r.headers.authorization === undefined)).toBe(true);
     expect(((await stored(s.org))?.value as Array<Record<string, unknown>>)[0]).not.toHaveProperty("secret");
   });
 
-  it("o pedido de criação com um slug que já existe é recusado com 409, sem buscar, e o servidor gravado não muda", async () => {
+  it("Creating a duplicate slug returns 409 without discovery and leaves the stored server unchanged", async () => {
     const s = await scene("criar");
     const created = await call(save, {
       method: "PUT",
@@ -181,7 +181,7 @@ describe("as rotas dos servidores MCP", () => {
     });
     expect(again.status).toBe(409);
     expect(again.text).toContain("mcp_server_exists");
-    // Recusado antes da busca: o endereço digitado não recebe nada.
+    // Reject before discovery so the entered address receives no request.
     expect(mcp.requests).toHaveLength(0);
     const after = (await stored(s.org))?.value as Array<Record<string, unknown>>;
     expect(after).toEqual(before);
@@ -190,8 +190,8 @@ describe("as rotas dos servidores MCP", () => {
     expect(decryptSecret(after[0]?.secret as string, panel.deps.secretKey)).toBe(SECRET);
   });
 
-  describe("duas gravações ao mesmo tempo na mesma organização", () => {
-    /** Alguém do banco espera a transação de `pid` terminar. */
+  describe("Concurrent writes in the same organization", () => {
+    /** Find a database session waiting for the `pid` transaction to finish. */
     async function someoneWaitsFor(org: string, pid: number, timeoutMs = 5000): Promise<boolean> {
       const deadline = performance.now() + timeoutMs;
       while (performance.now() < deadline) {
@@ -203,8 +203,8 @@ describe("as rotas dos servidores MCP", () => {
     }
 
     /**
-     * A primeira gravação grava e fica com a transação aberta; só então a segunda sai, pela rota. A
-     * primeira só termina depois que a segunda espera por ela no banco.
+     * The first write keeps its transaction open. Then send the second through the route. Commit the first
+     * only once the second is waiting on it in the database.
      */
     async function race(org: string, cookie: string, first: string, second: string) {
       const looked = { secret: SECRET, list: await lookTools(panel.deps, { slug: first, url: URL_A, secret: SECRET }) };
@@ -229,7 +229,7 @@ describe("as rotas dos servidores MCP", () => {
       return { waited, first: await one, second: await other };
     }
 
-    it("com o mesmo slug, a segunda espera a primeira e recebe o 409, e a primeira fica", async () => {
+    it("For the same slug, the second write waits for the first and returns 409. The first remains saved", async () => {
       const s = await scene("corrida mesmo");
       const { waited, second } = await race(s.org, s.admin.cookie, "erp", "erp");
       expect(waited).toBe(true);
@@ -238,7 +238,7 @@ describe("as rotas dos servidores MCP", () => {
       expect(after.map((server) => [server.slug, server.label])).toEqual([["erp", "ERP"]]);
     });
 
-    it("com slugs diferentes, as duas ficam gravadas", async () => {
+    it("With different slugs, both writes persist", async () => {
       const s = await scene("corrida outro");
       const { waited, second } = await race(s.org, s.admin.cookie, "erp", "loja");
       expect(waited).toBe(true);
@@ -250,7 +250,7 @@ describe("as rotas dos servidores MCP", () => {
       ]);
     });
 
-    it("o descadastro de um e a gravação de outro ao mesmo tempo: fica só o gravado", async () => {
+    it("Deleting one server while saving another leaves only the newly saved server", async () => {
       const s = await scene("corrida descadastro");
       expect((await call(save, { method: "PUT", cookie: s.admin.cookie, params: { slug: "erp" }, body: body({ create: true }) })).status).toBe(200);
       let release = (): void => undefined;
@@ -279,7 +279,7 @@ describe("as rotas dos servidores MCP", () => {
     });
   });
 
-  it("recusa a impressão digital que não bate com a busca, e nada muda", async () => {
+  it("Rejects a fingerprint that differs from discovery and makes no changes", async () => {
     const s = await scene("retrato");
     await call(save, {
       method: "PUT",
@@ -289,7 +289,7 @@ describe("as rotas dos servidores MCP", () => {
     });
     const before = await stored(s.org);
 
-    // O servidor trocou a descrição depois que a tela mostrou.
+    // The server changed the description after the panel displayed it.
     serve(
       fakeMcp({
         pages: [
@@ -310,7 +310,7 @@ describe("as rotas dos servidores MCP", () => {
     });
     expect([refused.status, refused.code]).toEqual([409, "mcp_snapshot_changed"]);
     expect(detail(refused)?.tools).toBe("consultar_pedido");
-    // Ferramenta que o servidor não lista também não entra.
+    // Also exclude tools that the server does not list.
     const invented = await call(save, {
       method: "PUT",
       cookie: s.admin.cookie,
@@ -329,7 +329,7 @@ describe("as rotas dos servidores MCP", () => {
     expect(await stored(s.org)).toEqual(before);
   });
 
-  it("grava a descrição e o esquema da busca, nunca os da tela", async () => {
+  it("Saves descriptions and schemas from discovery and ignores the panel's copies", async () => {
     const s = await scene("descricao");
     await call(save, {
       method: "PUT",
@@ -357,7 +357,7 @@ describe("as rotas dos servidores MCP", () => {
     ]);
   });
 
-  it("não deixa marcar ferramenta fora do subconjunto", async () => {
+  it("Prevents selecting a tool outside the permitted subset", async () => {
     const s = await scene("subconjunto");
     const weird = {
       type: "object",
@@ -392,7 +392,7 @@ describe("as rotas dos servidores MCP", () => {
     expect(await stored(s.org)).toBeNull();
   });
 
-  it("mostra o endereço pedido no redirecionamento, sem seguir", async () => {
+  it("Reports the redirect destination without following it", async () => {
     const s = await scene("redireciona");
     serve(
       fakeMcp({
@@ -413,7 +413,7 @@ describe("as rotas dos servidores MCP", () => {
     expect(mcp.requests).toHaveLength(1);
   });
 
-  it("a busca de novo diz o que mudou, sem gravar, e a que mudou volta desmarcada", async () => {
+  it("Rediscovery reports changes without saving and clears selection for the changed tool", async () => {
     const s = await scene("refresh");
     await call(save, {
       method: "PUT",
@@ -468,7 +468,7 @@ describe("as rotas dos servidores MCP", () => {
     ).toBe(404);
   });
 
-  it("gravar a busca de novo como ela veio grava a que mudou com allowed: false e a digital nova, e a tira do agente", async () => {
+  it("Saving rediscovery as returned stores allowed: false and the new fingerprint for the changed tool and removes it from the agent", async () => {
     const s = await scene("refresh-grava");
     await call(save, { method: "PUT", cookie: s.admin.cookie, params: { slug: "erp" }, body: body() });
     const agent = await insert(panel.app, s.org, "insert into agents (organization_id, name, engine, tools) values ($1, 'Recepção', 'simulated', $2) returning id", [
@@ -477,7 +477,7 @@ describe("as rotas dos servidores MCP", () => {
     ]);
     serve(fakeMcp({ pages: [[tool("consultar_pedido"), tool("cancelar_pedido", { description: "Agora apaga" })]] }));
     const fresh = await call(refresh, { method: "POST", cookie: s.admin.cookie, params: { slug: "erp" } });
-    // Como a tela grava: as marcas e as digitais que a busca devolveu, sem mexer.
+    // Save as the panel does, preserving the selections and discovery fingerprints.
     const looked = (fresh.data as { tools: Array<{ name: string; fingerprint: string; allowed: boolean; writes: boolean }> }).tools;
     const again = body({ secret: undefined, tools: looked.map(({ name, fingerprint, allowed, writes }) => ({ name, fingerprint, allowed, writes })) });
     const asked = await call(save, { method: "PUT", cookie: s.admin.cookie, params: { slug: "erp" }, body: again });
@@ -494,7 +494,7 @@ describe("as rotas dos servidores MCP", () => {
     expect(await agentTools(s.org, agent)).toEqual(["erp__consultar_pedido"]);
   });
 
-  it("a aprovação humana começa desligada, grava a marca da tela e volta desligada na ferramenta que mudou (fatia 8c)", async () => {
+  it("Human approval defaults to off, saves the panel setting, and resets to off when a tool changes (slice 8c)", async () => {
     const s = await scene("aprovacao");
     const marks = async () =>
       Object.fromEntries(
@@ -514,7 +514,7 @@ describe("as rotas dos servidores MCP", () => {
     const read = await call(list, { cookie: s.admin.cookie });
     expect((read.data as Array<{ tools: Array<{ name: string; needsApproval: boolean }> }>)[0]?.tools.find((t) => t.name === "cancelar_pedido")?.needsApproval).toBe(true);
 
-    // Sem a marca no pedido, a da ferramenta que não mudou fica.
+    // With no selection in the request, keep it for unchanged tools.
     expect((await put(both())).status).toBe(200);
     expect(await marks()).toEqual({ consultar_pedido: false, cancelar_pedido: true });
     // Desmarcar desliga.
@@ -522,7 +522,7 @@ describe("as rotas dos servidores MCP", () => {
     expect(await marks()).toEqual({ consultar_pedido: false, cancelar_pedido: false });
     expect((await put(both({ cancelar: { needsApproval: true } }))).status).toBe(200);
 
-    // A busca de novo guarda a marca da igual e desliga a da que mudou.
+    // Refresh keeps the unchanged tool selected and clears the changed tool's selection.
     serve(fakeMcp({ pages: [[tool("consultar_pedido"), tool("cancelar_pedido", { description: "Agora apaga" })]] }));
     const fresh = await call(refresh, { method: "POST", cookie: s.admin.cookie, params: { slug: "erp" } });
     expect(Object.fromEntries((fresh.data as { tools: Array<{ name: string; needsApproval: boolean }> }).tools.map((t) => [t.name, t.needsApproval]))).toEqual({
@@ -533,13 +533,13 @@ describe("as rotas dos servidores MCP", () => {
     const same = await call(refresh, { method: "POST", cookie: s.admin.cookie, params: { slug: "erp" } });
     expect((same.data as { tools: Array<{ name: string; needsApproval: boolean }> }).tools.find((t) => t.name === "cancelar_pedido")?.needsApproval).toBe(true);
 
-    // Gravada com a impressão digital nova e sem marca no pedido, a que mudou fica desligada.
+    // Saving with the new fingerprint and no selection keeps the changed tool unselected.
     serve(fakeMcp({ pages: [[tool("consultar_pedido"), tool("cancelar_pedido", { description: "Agora apaga" })]] }));
     expect((await put(both({ cancelar: { fingerprint: fp("cancelar_pedido", { description: "Agora apaga" }) } }))).status).toBe(200);
     expect(await marks()).toEqual({ consultar_pedido: false, cancelar_pedido: false });
   });
 
-  it("desmarcar ferramenta que um agente usa pede o slug, nomeia os agentes e tira o nome deles", async () => {
+  it("deselecting a tool in use asks for its slug, names affected agents, and removes it from them", async () => {
     const s = await scene("desmarca");
     await call(save, {
       method: "PUT",
@@ -592,7 +592,7 @@ describe("as rotas dos servidores MCP", () => {
     expect(await agentTools(s.org, agent)).toEqual(["erp__consultar_pedido", "end_call"]);
   });
 
-  it("descadastra só com o slug digitado, e tira <slug>__* de todo agente da organização, e só dela", async () => {
+  it("Removal requires typing the slug and removes <slug>__* from every agent in the current organization only", async () => {
     const a = await scene("descadastro A");
     const b = await scene("descadastro B");
     for (const s of [a, b])
@@ -647,7 +647,7 @@ describe("as rotas dos servidores MCP", () => {
     expect(await stored(a.org)).toBeNull();
     expect(await agentTools(a.org, a1)).toEqual(["erpx__outra", "end_call"]);
     expect(await agentTools(a.org, a2)).toEqual([]);
-    // A outra organização não perde nada: nem o servidor, nem os nomes dos agentes.
+    // The other organization keeps its server and agent names.
     expect(await agentTools(b.org, b1)).toEqual(tools);
     expect(((await stored(b.org))?.value as Array<{ slug: string }>).map((server) => server.slug)).toEqual(["erp"]);
     expect(
@@ -662,7 +662,7 @@ describe("as rotas dos servidores MCP", () => {
     ).toBe(404);
   });
 
-  it("são só de quem administra a organização", async () => {
+  it("Only organization administrators can perform these operations", async () => {
     const s = await scene("papel");
     const requests = [
       call(list, { cookie: s.operator.cookie }),

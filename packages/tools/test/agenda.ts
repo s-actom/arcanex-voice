@@ -1,23 +1,23 @@
 import type { AgendaAppointment, AgendaClient, AgendaFreeSlots, AgendaSlot, BookRequest, FreeSlotsRequest, RescheduleRequest } from "../src/connectors/agenda";
 import type { ToolContext } from "../src/types";
 
-/** O momento da ligação nos testes: um instante fixo, nunca o relógio da máquina. */
+/** Use a fixed call timestamp rather than the host clock. */
 export const AGORA = new Date("2026-11-17T12:00:00-03:00");
 
-/** Dois horários livres na quarta seguinte, no fuso da agenda. */
+/** Two free slots on the following Wednesday in the calendar’s time zone. */
 export const HORARIOS_LIVRES: AgendaSlot[] = [
   { startsAt: "2026-11-18T09:00:00-03:00", endsAt: "2026-11-18T10:00:00-03:00" },
   { startsAt: "2026-11-18T14:00:00-03:00", endsAt: "2026-11-18T15:00:00-03:00" },
 ];
 
 /**
- * O CRM simulado: guarda o que as ferramentas pedirem, como o servidor do CRM guardaria. Serve para
- * provar a escrita — e a ausência dela — sem HTTP, sem rede e sem depender do CRM de verdade.
+ * The CRM stub stores tool requests like the CRM server. Use it to verify whether a write happened without
+ * HTTP, network traffic, or a real CRM.
  */
 export interface CrmSimulado extends AgendaClient {
   readonly pedidos: { horarios: FreeSlotsRequest[]; marcacoes: BookRequest[]; remarcacoes: RescheduleRequest[] };
   readonly compromissos: Map<string, AgendaAppointment>;
-  /** Derruba o CRM simulado: a próxima chamada, e as seguintes, falham como servidor fora do ar. */
+  /** Set the CRM stub offline so every subsequent request fails as unavailable. */
   foraDoAr(motivo?: string | Error): void;
 }
 
@@ -65,12 +65,12 @@ export function crmSimulado(options: { slots?: AgendaSlot[]; timezone?: string; 
   };
 }
 
-/** Quem ligou, no registro da ligação de teste. */
+/** Caller identity in the test’s call record. */
 export const QUEM_LIGOU = "+5531999998888";
 
 /**
- * Contexto de uma ligação: relógio fixo, `say` gravado e banco que só responde o registro da ligação
- * (de onde a marcação lê quem ligou). Qualquer outra consulta reprova o teste.
+ * Use a fixed clock, capture `say`, and have the database return only the call record for booking caller
+ * identity. Fail the test on other queries.
  */
 export function contextoDaAgenda(
   language = "pt-BR",

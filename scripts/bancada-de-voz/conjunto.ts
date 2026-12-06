@@ -1,4 +1,4 @@
-/** Leitura e conferência do manifesto do conjunto (`conjunto/<idioma>.json`). Só texto. */
+/** Read and validate the text-only dataset manifest at `conjunto/<idioma>.json`. */
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
@@ -9,9 +9,9 @@ export interface Frase {
   id: string;
   texto: string;
   casos: Caso[];
-  /** Comparados letra por letra (acento, cedilha e maiúscula). */
+  /** Compare exactly, including accents, cedillas, and case. */
   termos: string[];
-  /** Comparados depois da normalização. */
+  /** Compare after normalization. */
   numeros: string[];
 }
 
@@ -40,7 +40,10 @@ export function carregarConjunto(idioma = "pt-br"): Conjunto {
   return conferirConjunto(JSON.parse(readFileSync(fileURLToPath(new URL(`./conjunto/${idioma}.json`, import.meta.url)), "utf8")));
 }
 
-/** O vocabulário da medida "com vocabulário": todos os termos do conjunto, como os cadastraria um agente. */
+/**
+ * For the vocabulary-enabled measurement, give the service every term in the dataset as an agent
+ * would register it.
+ */
 export function vocabularioDoConjunto(conjunto: Conjunto): string[] {
   return [...new Set(conjunto.frases.flatMap((f) => f.termos))];
 }

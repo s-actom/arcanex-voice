@@ -1,20 +1,22 @@
 """
-Ajudante do serviço `whisper-local` da bancada de voz (scripts/bancada-de-voz/servicos/whisper-local.ts).
+Worker for the voice benchmark’s `whisper-local` service (scripts/bancada-de-voz/servicos/whisper-local.ts).
 
-Roda faster-whisper em CPU, fora do produto, num venv à parte. Conversa por linhas JSON:
-  entrada  {"tipo":"inicio","id":"...","idioma":"pt","vocabulario":["..."]}
-           {"tipo":"audio","id":"...","b64":"<PCM16 mono 16 kHz>"}
-           {"tipo":"fim","id":"..."}
-  saída    {"tipo":"pronto"} | {"tipo":"parcial","id":"...","texto":"..."} | {"tipo":"final","id":"...","texto":"..."}
-           {"tipo":"erro","mensagem":"..."}
+Run faster-whisper on the CPU in a separate virtual environment outside the product. Exchange
+newline-delimited JSON:
+  input   {"tipo":"inicio","id":"...","idioma":"pt","vocabulario":["..."]}
+          {"tipo":"audio","id":"...","b64":"<mono PCM16 at 16 kHz>"}
+          {"tipo":"fim","id":"..."}
+  output  {"tipo":"pronto"} | {"tipo":"parcial","id":"...","texto":"..."} | {"tipo":"final","id":"...","texto":"..."}
+          {"tipo":"erro","mensagem":"..."}
 
-A família Whisper não é feita para fluxo. Aqui o fluxo é montado assim, sem oráculo (a bancada não
-avisa quando a fala acaba):
-  - a cada PARCIAL_S segundos de áudio novo com fala, transcreve o trecho pendente inteiro e manda o parcial;
-  - o fim da fala é o Silero VAD (o que vem no faster-whisper) sobre o trecho pendente: com fala e
-    SILENCIO_MS de silêncio depois dela, transcreve o trecho e manda o final.
-A leitura do áudio corre numa linha à parte: o que chega enquanto o modelo trabalha espera na fila,
-e a latência medida inclui esse tempo, como numa ligação.
+Whisper has no native streaming mode. The benchmark supplies no advance information about the
+end of speech. To produce streaming results:
+  - after PARCIAL_S seconds of new audio containing speech, transcribe all pending audio and
+    send the partial transcript.
+  - run the faster-whisper Silero VAD on pending audio. When speech is followed by SILENCIO_MS
+    of silence, transcribe the audio and send the final transcript.
+A separate thread reads audio and queues arrivals during transcription. Measured latency includes
+that wait, as in a real call.
 """
 import base64
 import json
@@ -65,7 +67,7 @@ def main():
         return " ".join(s.text.strip() for s in segmentos).strip()
 
     while True:
-        # Drena a fila inteira antes de decidir: a decisão vale para o áudio mais recente.
+        # Drain the queue before deciding so the decision uses the latest audio.
         mensagens = [fila.get()]
         while True:
             try:
@@ -98,7 +100,7 @@ def main():
         pendente = sessao["pendente"]
         falas = get_speech_timestamps(pendente, opcoes_vad)
         if not falas:
-            # Sem fala: guarda só o último segundo, para não transcrever silêncio.
+            # Without speech, keep only the latest second to avoid transcribing silence.
             sessao["pendente"] = pendente[-TAXA:]
             sessao["desde_parcial"] = 0
             continue
@@ -116,6 +118,6 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except Exception as erro:  # o processo morre; a bancada registra
+    except Exception as erro:  # Exit the worker after the benchmark receives the error.
         falar({"tipo": "erro", "mensagem": str(erro)})
         raise

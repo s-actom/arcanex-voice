@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { SpeechUsage } from "../types";
 import simulatedDefault, { createSimulatedSynthesizer, toneFor } from "./simulated";
 
-/** Agendador manual: o teste decide quando o áudio sai. */
+/** The manual scheduler lets the test decide when audio emits. */
 function manual() {
   const queue: Array<() => void> = [];
   return { schedule: (task: () => void) => queue.push(task), run: () => queue.splice(0).forEach((task) => task()) };
@@ -20,19 +20,19 @@ async function open() {
 }
 
 describe("voz simulada", () => {
-  it("é keyless, sem rede, e se apresenta como peça", async () => {
+  it("declares itself as a local component without a key or network", async () => {
     expect(simulatedDefault.keyless).toBe(true);
     expect(await simulatedDefault.checkKey("")).toEqual({ result: "not_needed" });
     expect(simulatedDefault.pricing.checkedOn).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     expect(await simulatedDefault.listVoices("")).toMatchObject({ ok: true, voices: [{ id: "simulated" }] });
   });
 
-  it("gera um tom curto por caractere, PCM16 mono 8 kHz, 10 ms por caractere", () => {
+  it("generates a short 10 ms tone per character as 8 kHz mono PCM16", () => {
     expect(toneFor(3)).toHaveLength(3 * 80 * 2);
     expect(toneFor(1).readInt16LE(2)).not.toBe(0);
   });
 
-  it("push com flush gera áudio, spoken acumula, end termina com done depois do áudio", async () => {
+  it("push with flush emits audio, spoken accumulates, and end emits done after audio", async () => {
     const { speech, seen, clock } = await open();
     speech.push("Oi", { flush: true });
     speech.push("tudo");
@@ -48,7 +48,7 @@ describe("voz simulada", () => {
     ]);
   });
 
-  it("cancel descarta o áudio que não saiu e não emite done", async () => {
+  it("cancel discards unsent audio and does not emit done", async () => {
     const { speech, seen, clock } = await open();
     speech.push("Uma frase", { flush: true });
     speech.cancel();

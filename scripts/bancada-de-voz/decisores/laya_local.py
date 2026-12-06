@@ -1,17 +1,17 @@
 """
-Ajudante da medida do Laya na bancada de voz (scripts/bancada-de-voz/decisores/laya.ts).
+Laya voice benchmark worker (scripts/bancada-de-voz/decisores/laya.ts).
 
-Não monta pergunta nenhuma: executa os pedidos (estado e perguntas) que o `laya.ts` manda, e que
-são os mesmos que o Jev recebe (`filtro.ts`). Assim os dois respondem ao mesmo conjunto, com as
-mesmas perguntas. Lê um JSON na entrada e devolve um JSON na saída:
-  entrada {"pedidos": [{"estado": "...", "perguntas": {...}}], "aquecimento": 3, "concorrencias": [1, 3]}
-  saída   {"versao", "modelo", "carregamento_s", "memoria_mb",
-           "por_concorrencia": {"1": {"nucleos_ocupados", "resultados": [{"i", "ms", "respostas" | "erro"}]}}}
+Execute the state and questions supplied by `laya.ts`. Jev receives the same requests through
+`filtro.ts`, so both models answer the same questions in the same dataset. Read one JSON document
+and write one JSON result:
+  input  {"pedidos": [{"estado": "...", "perguntas": {...}}], "aquecimento": 3, "concorrencias": [1, 3]}
+  output {"versao", "modelo", "carregamento_s", "memoria_mb",
+          "por_concorrencia": {"1": {"nucleos_ocupados", "resultados": [{"i", "ms", "respostas" | "erro"}]}}}
 
-Com N chamadas simultâneas, cada uma das N linhas executa todos os pedidos, como no Jev.
+For N concurrent calls, each of the N threads executes all requests, as with Jev.
 
-Laya: pacote `laya` (Apache 2.0) e o checkpoint `convaiinnovations/laya` (subpasta multilingual,
-Apache 2.0), conferidos em huggingface.co e no PyPI em 14/11/2026.
+The `laya` package and `convaiinnovations/laya` checkpoint (multilingual subdirectory) use Apache
+2.0. Checked on huggingface.co and PyPI on November 14, 2026.
 """
 import json
 import resource
@@ -35,7 +35,7 @@ def main():
     router = Router()
     router.predict("Agente: Em que posso ajudar?", {"x": {"type": "noul", "instructions": "teste"}}, model="multilingual")
     carregamento = time.perf_counter() - inicio
-    # Aquece: os primeiros pedidos não contam.
+    # Warm up the model before measuring requests.
     for pedido in pedidos[: entrada["aquecimento"]]:
         router.predict(pedido["estado"], pedido["perguntas"], model="multilingual")
 
@@ -50,7 +50,7 @@ def main():
                 try:
                     saida = router.predict(pedido["estado"], pedido["perguntas"], model="multilingual")
                     registro = {"i": i, "respostas": saida.get("answers", {})}
-                except Exception as erro:  # a falha conta, com o tipo do erro, e a medida segue
+                except Exception as erro:  # Record the failure type and continue measuring.
                     registro = {"i": i, "erro": type(erro).__name__}
                 registro["ms"] = (time.perf_counter() - t) * 1000
                 with trava:

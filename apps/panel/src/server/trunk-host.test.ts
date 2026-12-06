@@ -45,7 +45,7 @@ describe("isTrunkHost", () => {
 });
 
 describe("inboundAddressProblem", () => {
-  // Os blocos que a Twilio publica para sinalização (https://www.twilio.com/docs/sip-trunking/ip-addresses, 14/11/2026).
+  // Twilio signaling ranges (https://www.twilio.com/docs/sip-trunking/ip-addresses, 14/11/2026).
   const twilio = ["54.172.60.0/30", "54.244.51.0/30", "54.171.127.192/30", "35.156.191.128/30", "54.65.63.192/30", "54.169.127.128/30", "54.252.254.64/30", "177.71.206.192/30"];
 
   it.each([...twilio, "203.0.113.20", "203.0.113.20:5080", "198.051.100.099:5080", "198.51.0.0/16", "2001:db8::1", "[2001:db8::1]:5060", "2001:db8::/32", "::ffff:198.51.0.0/112"])(

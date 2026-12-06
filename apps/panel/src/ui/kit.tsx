@@ -24,7 +24,7 @@ export function Button({
   className,
   ...rest
 }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; busy?: boolean; icon?: ReactNode }) {
-  // Ocupado desabilita: clique duplo não manda dois pedidos.
+  // Disable while busy so double-clicking cannot send two requests.
   return (
     <button type="button" {...rest} disabled={busy || rest.disabled} className={buttonClass(variant, className)}>
       {busy ? <CircleNotch size={18} className="animate-spin" aria-hidden /> : icon}
@@ -147,7 +147,7 @@ export function Notice({ tone = "neutral", children }: { tone?: Exclude<Tone, "a
   );
 }
 
-/** Estado vazio que ensina: o que está acontecendo, por quê, e o próximo passo. */
+/** An empty state explains what is happening, why, and what to do next. */
 export function EmptyState({ icon, title, children, action }: { icon: ReactNode; title: string; children?: ReactNode; action?: ReactNode }) {
   return (
     <div className="grid justify-items-start gap-3 rounded-md border border-dashed border-line-strong px-6 py-8">
@@ -159,7 +159,7 @@ export function EmptyState({ icon, title, children, action }: { icon: ReactNode;
   );
 }
 
-/** Bloco de espera: mantém a altura da tela enquanto os dados chegam. */
+/** Placeholder that preserves the page height while data loads. */
 export function Skeleton({ lines = 3 }: { lines?: number }) {
   return (
     <div className="grid gap-3" aria-hidden>
@@ -170,7 +170,7 @@ export function Skeleton({ lines = 3 }: { lines?: number }) {
   );
 }
 
-/** A aba que uma tecla escolhe, pelo padrão de abas da ARIA (ativação automática); `null` quando a tecla não é das abas. */
+/** Which tab a key selects under the ARIA tab pattern with automatic activation. Return `null` for unrelated keys. */
 export function tabKeyTarget(key: string, index: number, count: number): number | null {
   if (count === 0) return null;
   if (key === "ArrowRight") return (index + 1) % count;
@@ -184,9 +184,9 @@ export const tabDomId = (base: string, id: string): string => `${base}-tab-${id}
 export const tabPanelDomId = (base: string, id: string): string => `${base}-panel-${id}`;
 
 /**
- * A lista de abas (desenho 2026-11-26, seção 4.3). Só a aba ativa entra no Tab; as setas, Home e End
- * trocam de aba. A ativa é marcada por um traço na cor do texto, nunca em cobre. Em tela estreita, a
- * lista rola na horizontal, e a ativa rola para a vista.
+ * Tab list (design 2026-11-26, section 4.3). Only the active tab is in the Tab order. Arrows, Home, and End
+ * switch tabs. Mark the active tab with a line in the text color and keep copper for other uses. On narrow
+ * screens the list scrolls horizontally, and the active tab scrolls into view.
  */
 export function Tabs({ label, base, items, active, onSelect }: { label: string; base: string; items: readonly { id: string; label: string }[]; active: string; onSelect(id: string): void }) {
   const list = useRef<HTMLDivElement>(null);
@@ -227,7 +227,7 @@ export function Tabs({ label, base, items, active, onSelect }: { label: string; 
   );
 }
 
-/** O painel de uma aba. Fechado, ele continua montado (com `hidden`, sem a classe de grade que o mostraria): o que está nele não se perde. */
+/** Keep a closed tab panel mounted using `hidden` without its layout grid class so its contents persist. */
 export function TabPanel({ base, id, active, children }: { base: string; id: string; active: boolean; children: ReactNode }) {
   return (
     <div role="tabpanel" id={tabPanelDomId(base, id)} aria-labelledby={tabDomId(base, id)} data-tab={id} tabIndex={0} hidden={!active} className={active ? "grid gap-6" : undefined}>

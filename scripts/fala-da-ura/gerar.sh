@@ -1,22 +1,22 @@
 #!/usr/bin/env bash
-# Gera as falas de falha do menu por teclas (apps/voice/assets/ivr-notice/<idioma>/{no-choice,failed}.wav).
+# Generate keypad menu failure prompts at
+# apps/voice/assets/ivr-notice/<language>/{no-choice,failed}.wav.
 #
-# Mesmo molde da fala de indisponível (scripts/fala-de-indisponivel/gerar.sh): áudio já gravado, que
-# não depende de chave nem de provedor, porque a URA atende sem chave de IA. Toda falha da URA tem
-# uma fala (apps/voice/src/ivr-session.ts):
-#   no-choice  quem ligou não escolheu uma opção válida, e o menu manda desligar;
-#   failed     o menu não pôde atender (anúncio que não se lê, menu sem saída para uma pessoa,
-#              agente desligado na hora da escolha).
-# Este script roda fora do produto e do CI: nada daqui vai para a imagem além dos seis WAV.
+# Use the same prerecorded approach as scripts/fala-de-indisponivel/gerar.sh. IVR works without an AI
+# key or provider. Each error has a prompt (apps/voice/src/ivr-session.ts).
+# no-choice: the caller made no valid choice and the menu will hang up.
+# failed: the menu could not answer, for example because it could not read the prompt, has no path to a
+# person, or the selected agent went offline.
+# The script runs outside the product and CI. Only the six WAV files go into the image.
 #
-# Ferramenta e vozes: as mesmas do aviso da caixa postal (Piper, pacote piper-tts 1.8.0, GPL-3.0,
-# fora do repositório; vozes de huggingface.co/rhasspy/piper-voices, licenças lá anotadas).
-#   pt-BR  pt_BR-cadu-medium     es  es_ES-davefx-medium     en  en_US-ljspeech-medium
+# Use the same Piper release and voices as the voicemail notice (piper-tts 1.8.0, GPL-3.0, kept outside
+# the repository). Licenses are listed at huggingface.co/rhasspy/piper-voices.
+# pt-BR: pt_BR-cadu-medium. es: es_ES-davefx-medium. en: en_US-ljspeech-medium.
 #
-# Pede: ffmpeg, acesso a huggingface.co e, para o Piper, Docker (com acesso a pypi.org) ou o
-# programa já instalado, apontado por PIPER_BIN (um venv com `pip install piper-tts==1.8.0`).
-#   bash scripts/fala-da-ura/gerar.sh
-#   PIPER_BIN=/caminho/do/venv/bin/piper bash scripts/fala-da-ura/gerar.sh
+# Requires ffmpeg, access to huggingface.co, and Docker with access to pypi.org, or a local Piper
+# binary configured through PIPER_BIN (e.g. `pip install piper-tts==1.8.0` in a virtual environment).
+# bash scripts/fala-da-ura/gerar.sh
+# PIPER_BIN=/path/to/venv/bin/piper bash scripts/fala-da-ura/gerar.sh
 set -euo pipefail
 
 repo=$(cd "$(dirname "$0")/../.." && pwd)
@@ -24,7 +24,7 @@ out="$repo/apps/voice/assets/ivr-notice"
 work=${AVISO_WORK:-$(mktemp -d)}
 voices="https://huggingface.co/rhasspy/piper-voices/resolve/main"
 
-piper() { # modelo, saída; a frase vem pela entrada
+piper() { # model and output, with speech read from stdin
   if [ -n "${PIPER_BIN:-}" ]; then
     (cd "$work" && "$PIPER_BIN" -m "$1" -f "$2")
     return
@@ -41,7 +41,7 @@ say() { # idioma, caminho da voz, nome da fala, frase
   done
   printf '%s' "$text" | piper "$name.onnx" "$lang-$kind.wav"
   mkdir -p "$out/$lang"
-  # A linha telefônica: PCM16 mono a 8 kHz, cabeçalho de 44 bytes, sem metadados.
+  # Telephony format: mono PCM16 at 8 kHz, with a 44-byte header and no metadata.
   ffmpeg -loglevel error -y -i "$work/$lang-$kind.wav" -ac 1 -ar 8000 -c:a pcm_s16le -map_metadata -1 -fflags +bitexact -flags:a +bitexact "$out/$lang/$kind.wav"
 }
 

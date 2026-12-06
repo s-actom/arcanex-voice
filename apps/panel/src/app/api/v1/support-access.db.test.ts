@@ -1,6 +1,6 @@
-// O acesso de suporte da instalação pelas rotas (R8 seção 3.6, fatia 5c), sem tela: entrar com
-// motivo e prazo, encerrar, e o que acontece depois do prazo. A conta que dá suporte é `member` em A
-// e entra em B; C é uma terceira organização.
+// Installation support access through routes (R8 section 3.6, slice 5c), without the panel. Cover entering
+// with a reason and duration, ending access, and expiration. The support account is `member` in A and enters
+// B. C is a third organization.
 import { randomUUID } from "node:crypto";
 import { withOrg, withSystem, type ClaimedTask } from "@deskvoice/core";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
@@ -36,7 +36,7 @@ async function accountOf(userId: string): Promise<string> {
   return (await withSystem(panel.app, (q) => q.one<{ id: string }>("select account_id as id from users where id = $1", [userId])))?.id ?? "";
 }
 
-/** A, B e C; em A, quem administra a instalação (`owner`, com a marca) e um `admin` sem a marca. */
+/** A, B, and C. In A, the installation admin is `owner` with the flag and a `admin` without it. */
 async function scene(label: string) {
   const a = await createOrganization(panel.app, `A ${label}`);
   const b = await createOrganization(panel.app, `B ${label}`);
@@ -54,7 +54,7 @@ const whereAmI = async (cookie: string) => {
   const result = await call(me, { cookie });
   return result.status === 200 ? (result.data as { organizationName: string }).organizationName : result.status;
 };
-/** A tarefa `end_support_access` da organização, como a fila a entregaria (a fila é de todos os testes). */
+/** Read the organization's `end_support_access` task as the shared queue would deliver it. */
 async function queuedEnd(organizationId: string): Promise<ClaimedTask> {
   const row = await withOrg(panel.app, organizationId, (q) =>
     q.one<{ id: string; payload: Record<string, unknown>; runAt: Date }>(`select id, payload, run_at as "runAt" from tasks where kind = 'end_support_access' and status = 'queued'`),
@@ -67,7 +67,7 @@ const orgEvents = (organizationId: string, kind: string) =>
 const installationEventsOf = (organizationId: string, kind: string) =>
   withSystem(panel.app, (q) => q.many<{ payload: Record<string, unknown> }>("select payload from installation_events where organization_id = $1 and kind = $2", [organizationId, kind]));
 const clearsCookie = (result: Result) => expect(result.headers.get("set-cookie")).toMatch(/^dv_session=; .*Max-Age=0/);
-/** O acesso, o vínculo e as sessões da conta, pelo papel de sistema. */
+/** Use the system role to inspect access, membership, and account sessions. */
 function accessState(organizationId: string, accountId: string) {
   return withSystem(panel.app, (q) =>
     q.one<{ endedAt: Date | null; disabled: boolean; sessions: number }>(
@@ -77,7 +77,7 @@ function accessState(organizationId: string, accountId: string) {
     ),
   );
 }
-/** O fim do acesso nas duas pontas: a causa, e quem, de cada lado. */
+/** Check the termination reason and actor in both audit logs. */
 const endTrail = async (organizationId: string) => ({
   organization: await withOrg(panel.app, organizationId, (q) =>
     q.many<{ actor: string | null; cause: unknown }>("select actor_user_id as actor, payload->>'cause' as cause from organization_events where kind = 'support_access_ended'"),
@@ -155,7 +155,7 @@ describe("ending the support access", () => {
     panel.clock.at = after(5);
     expect(refusal(await call(endSupport, { method: "POST", cookie: s.supporter.cookie }))).toEqual([200, undefined]);
     expect(await whereAmI(s.supporter.cookie)).toBe("A end");
-    // A sessão é de `member` de novo: encerrar outra vez é 404, e nada se grava.
+    // The session belongs to `member` again. Ending support again returns 404 and writes nothing.
     expect(refusal(await call(endSupport, { method: "POST", cookie: s.supporter.cookie }))).toEqual([404, "not_found"]);
     expect(await orgEvents(s.b, "support_access_ended")).toEqual([{ payload: expect.objectContaining({ cause: "ended", ended_at: after(5).toISOString() }) }]);
     expect(await installationEventsOf(s.b, "support_access_ended")).toEqual([{ payload: expect.objectContaining({ cause: "ended" }) }]);
@@ -178,7 +178,7 @@ describe("ending the support access", () => {
       ),
     );
     expect(state).toEqual({ endedAt: after(5), disabled: true, sessions: 0 });
-    // A tarefa da fila, que roda depois, não acha nada para encerrar.
+    // The queued task runs later and finds no support access to close.
     await endSupportAccessRoutine.run(await queuedEnd(s.b), { db: panel.app, clock: { now: () => after(31) }, secretKey: SECRET_KEY });
     expect(await orgEvents(s.b, "support_access_ended")).toEqual([{ payload: expect.objectContaining({ cause: "ended", ended_at: after(5).toISOString() }) }]);
     expect(await installationEventsOf(s.b, "support_access_ended")).toEqual([{ payload: expect.objectContaining({ cause: "ended" }) }]);
@@ -236,8 +236,9 @@ describe("ending the support access", () => {
 });
 
 describe("a support session without a live access", () => {
-  // Estados que o código não produz (o fim move a sessão na mesma transação), montados por SQL: a
-  // conferência da sessão não depende de o fim ter dado certo.
+  // Construct states through SQL that normal code cannot create because ending support moves the session in
+  // the same transaction. Session validation must work even when access termination did not complete
+  // successfully.
   it.each([
     ["the access was ended but the session still points to it", "update support_accesses set ended_at = started_at where organization_id = $1"],
     ["the support link's session lost its access", "update sessions set support_access_id = null where organization_id = $1"],
@@ -257,23 +258,23 @@ describe("after the deadline", () => {
     expect(await whereAmI(s.supporter.cookie)).toBe("B deadline");
 
     panel.clock.at = after(16);
-    // A primeira requisição depois do prazo não é atendida em B: dá 401, e a sessão já voltou para A.
+    // The first request after expiry is rejected in B with 401. The session has already returned to A.
     const first = await call(me, { cookie: s.supporter.cookie });
     expect(first.status).toBe(401);
     expect(await whereAmI(s.supporter.cookie)).toBe("A deadline");
     expect((await call(team, { cookie: s.supporter.cookie })).text).not.toContain(s.clientOwner.id);
 
-    // A tarefa da fila roda depois, como em produção.
+    // Run the queued task later, as in production.
     await endSupportAccessRoutine.run(await queuedEnd(s.b), { db: panel.app, clock: { now: () => after(17) }, secretKey: SECRET_KEY });
 
     expect(await orgEvents(s.b, "support_access_ended")).toEqual([{ payload: expect.objectContaining({ cause: "expired", ended_at: after(15).toISOString() }) }]);
     expect(await installationEventsOf(s.b, "support_access_ended")).toEqual([{ payload: expect.objectContaining({ cause: "expired" }) }]);
     const link = await withSystem(panel.app, (q) => q.one<{ id: string; disabled: boolean }>("select id, disabled_at is not null as disabled from users where organization_id = $1 and kind = 'support'", [s.b]));
     expect(link?.disabled).toBe(true);
-    // Nem a escolha de responsável de B alcança o vínculo.
+    // B's owner selection cannot target the support membership either.
     const offered = (await call(owners, { cookie: s.clientOwner.cookie })).data as Array<{ id: string }>;
     expect(offered.map((row) => row.id)).not.toContain(link?.id);
-    // Nunca `last_organization_id` em B.
+    // `last_organization_id` must never be set to B.
     const last = await withSystem(panel.app, async (q) => q.one<{ id: string | null }>("select last_organization_id as id from accounts where id = $1", [await accountOf(s.supporter.id)]));
     expect(last?.id).not.toBe(s.b);
   });
@@ -282,7 +283,8 @@ describe("after the deadline", () => {
     const s = await scene("queue only");
     await enter(s.supporter.cookie, s.b, { reason: REASON, minutes: 15 });
     const queued = await queuedEnd(s.b);
-    // Antes do prazo, a tarefa não encerra nada (a fila só a entrega no `run_at`, mas a rotina confere).
+    // The task does not terminate access before its deadline. The queue delivers it only at `run_at`, but
+    // the routine also checks.
     await endSupportAccessRoutine.run(queued, { db: panel.app, clock: { now: () => after(14) }, secretKey: SECRET_KEY });
     expect(await orgEvents(s.b, "support_access_ended")).toEqual([]);
     await endSupportAccessRoutine.run(queued, { db: panel.app, clock: { now: () => after(15) }, secretKey: SECRET_KEY });
@@ -294,7 +296,7 @@ describe("after the deadline", () => {
 });
 
 describe("losing what support needs ends the access", () => {
-  /** `admin`, um segundo dono em A, e a conta de quem dá suporte. */
+  /** `admin`, a second owner in A, and the support person's account. */
   async function revocable(label: string) {
     const s = await scene(label);
     const otherOwner = await createUser(panel.app, s.a, "owner");
@@ -307,7 +309,7 @@ describe("losing what support needs ends the access", () => {
   it("another admin revokes the account: the access ends at once, revoked, with who revoked on the installation side", async () => {
     const s = await revocable("revoke");
     expect(refusal(await call(revokeAdmin, { method: "DELETE", cookie: s.plain.cookie, params: { id: s.account } }))).toEqual([200, undefined]);
-    // Sem nenhum pedido da sessão de suporte.
+    // No requests from a support session.
     expect(await accessState(s.b, s.account)).toEqual({ endedAt: after(5), disabled: true, sessions: 1 });
     expect(await endTrail(s.b)).toEqual({ organization: [{ actor: null, cause: "revoked" }], installation: [{ actor: await accountOf(s.plain.id), cause: "revoked" }] });
     expect(await whereAmI(s.supporter.cookie)).toBe("A revoke");

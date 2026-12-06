@@ -1,13 +1,10 @@
-// A cerca da configuração igual (fatia 7b, seção 5.4 de docs/specs/2026-11-21-testes-do-agente.md):
-// para o mesmo agente, a sessão que a ligação recebida abre e a que o teste do agente abre só diferem
-// em `mode`. As duas montam por `session-config.ts`; se uma das pontas passar a montar diferente (uma
-// ferramenta a mais, a abertura sem o aviso, a voz de outro lugar), o teste do agente deixa de provar
-// o que a ligação faz, e este teste quebra.
-//
-// Teto: a ligação recebida pelo telefone, no começo, sem memória do número (o teste não tem número;
-// com a chave da memória ligada, a ligação ganha o bloco lembrado e o teste não). A ligação feita por
-// nós (sem saudação), a religação e o trecho depois de uma passagem ou de uma transferência que voltou
-// montam de outro jeito, e ficam fora.
+// Matching session configuration check (slice 7b, section 5.4 of docs/specs/2026-11-21-testes-do-agente.md).
+// For the same agent, inbound calls and agent tests differ only in `mode`. Both use `session-config.ts`. If
+// either starts assembling an extra tool, omitting the notice, or using another voice source, agent tests no
+// longer represent calls and this check fails.
+// Scope: an incoming phone call at startup with phone memory off. A test has no number. With memory on, the
+// call adds a block the test cannot include. Outbound calls without greetings, callbacks, and segments after
+// a handoff or returning transfer build their configuration differently and are outside this check.
 import { withOrg } from "@deskvoice/core";
 import type { VoiceEngine, VoiceSessionConfig } from "@deskvoice/voice-engine";
 import { afterAll, describe, expect, it } from "vitest";
@@ -34,8 +31,8 @@ async function lia(label: string, notice?: string) {
     engine: ENGINE,
     instructions: "Você é a Lia, da recepção da Clínica Bem Viver.",
     greeting: "  Clínica Bem Viver, bom dia. Aqui é a Lia.  ",
-    // `transfer_to_human` entra nas duas: a ligação pelo telefone transfere, e o teste oferece a
-    // ferramenta para registrar o pedido. `no_such_tool` não está instalada e some nas duas.
+    // Both sessions have `transfer_to_human`. Phone calls can transfer, and agent tests offer the tool to
+    // record the request. `no_such_tool` is not installed and is absent from both.
     tools: ["create_task", "notify_human", "transfer_to_human", "end_call", "no_such_tool"],
     transferTo: "+5511999990000",
     vocabulary: ["limpeza de pele", "Bem Viver"],
@@ -55,7 +52,7 @@ async function lia(label: string, notice?: string) {
   return { organizationId, agentId, testId: test.id };
 }
 
-/** A configuração que a ligação recebida entrega ao motor. */
+/** Engine configuration for the incoming call. */
 async function callConfig(organizationId: string, agentId: string): Promise<VoiceSessionConfig> {
   const manual = manualEngine({ id: ENGINE, keyless: true });
   const harness = await sessionHarness(app, [manual.engine]);
@@ -71,7 +68,7 @@ async function callConfig(organizationId: string, agentId: string): Promise<Voic
   return config;
 }
 
-/** A configuração que o teste do agente entrega ao motor. O motor recusa logo depois de guardá-la. */
+/** Engine configuration for the agent test. The engine saves it and then refuses to start. */
 async function testConfig(organizationId: string, testId: string): Promise<VoiceSessionConfig> {
   const manual = manualEngine({ id: ENGINE, keyless: true, connectError: "guardou a configuração" });
   const engine: VoiceEngine = { ...manual.engine, textMode: true };
@@ -85,20 +82,20 @@ async function testConfig(organizationId: string, testId: string): Promise<Voice
   return config;
 }
 
-describe("a ligação e o teste do mesmo agente abrem a mesma sessão", { timeout: 60_000 }, () => {
-  it("só diferem em `mode`: as mesmas instruções, a mesma abertura com o aviso padrão, as mesmas ferramentas, voz, língua, vocabulário e ambiente", async () => {
+describe("a call and a test for the same agent open the same session configuration", { timeout: 60_000 }, () => {
+  it("differs only in `mode`, with the same instructions, default recording notice, tools, voice, language, vocabulary, and environment", async () => {
     const { organizationId, agentId, testId } = await lia("session-config-same-default");
     const call = await callConfig(organizationId, agentId);
     const test = await testConfig(organizationId, testId);
     expect(call.mode).toBeUndefined();
     expect(test).toEqual({ ...call, mode: "text" });
-    // O que se compara não é vazio: o aviso abre, e as ferramentas e o resto chegaram.
+    // The compared configurations contain the opening notice, tools, and other settings.
     expect(call.greeting).toBe("Esta ligação é atendida por uma assistente virtual e a conversa fica registrada. Clínica Bem Viver, bom dia. Aqui é a Lia.");
     expect(call.tools.map((tool) => tool.name)).toEqual(["create_task", "notify_human", "transfer_to_human", "end_call"]);
     expect(call).toMatchObject({ voiceId: "marin", language: "pt-BR", vocabulary: ["limpeza de pele", "Bem Viver"], listeningEnvironment: "noisy" });
   });
 
-  it("com destino de passagem, as duas têm a lista nas instruções e `transfer_to_agent`", async () => {
+  it("with a handoff destination, both include the instruction list and `transfer_to_agent`", async () => {
     const { organizationId, agentId, testId } = await lia("session-config-same-handoff");
     const scheduling = await createAgent(app, organizationId, { name: "Agendamento", roleLabel: "marca e remarca horários", engine: ENGINE });
     expect(await setHandoffTargets(app, agentId, [scheduling])).toBe(1);
@@ -109,7 +106,7 @@ describe("a ligação e o teste do mesmo agente abrem a mesma sessão", { timeou
     expect(call.tools.map((tool) => tool.name)).toContain("transfer_to_agent");
   });
 
-  it("com o aviso que o operador escreveu, as duas abrem com ele", async () => {
+  it("both sessions open with the operator's custom recording notice", async () => {
     const { organizationId, agentId, testId } = await lia("session-config-same-notice", "  Ligação gravada pela Clínica Bem Viver.  ");
     const call = await callConfig(organizationId, agentId);
     const test = await testConfig(organizationId, testId);

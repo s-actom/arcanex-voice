@@ -17,12 +17,12 @@ import { LocaleSelect } from "./shell";
 import type { Me } from "./types";
 
 /**
- * O painel de quem está numa organização suspensa (seção 3.3 do desenho do R8). Quem só tem vínculo
- * com ela vê o nome, o motivo e mais nada; quem tem outras organizações troca para elas. Quem
- * administra a instalação continua alcançando a área da instalação, para reativá-la estando nela.
+ * Panel for an organization that is suspended (section 3.3 of the R8 design). Users with only this
+ * membership see the name and reason. Those with other memberships can switch. Installation admins can still
+ * enter the installation area to reactivate it.
  *
- * Não desenha a `Shell`: a navegação, os avisos, os pedidos de aprovação e a saúde são da organização,
- * e a API responde 409 `organization_suspended` para eles.
+ * Skip `Shell`. Navigation, notifications, approvals, and health belong to the organization, and API returns
+ * 409 `organization_suspended` for them.
  */
 export function SuspendedShell({ me, organization, children }: { me: Me; organization: { name: string; reason: string | null }; children: ReactNode }) {
   const t = useDict(ptBR, en, es);

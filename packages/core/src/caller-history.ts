@@ -3,17 +3,18 @@ import { PURGED_SUMMARY_TEXT } from "./events";
 import type { OrgQuery } from "./types";
 
 /**
- * A memória do número para a equipe (fatia 2 do desenho de 13/11, registro 0020, item 1): o que a
- * organização já sabe sobre o telefone do outro lado de uma chamada. É só leitura do que a equipe já
- * vê na lista de Chamadas e em Pendências, mais as notas do agente (fatia 3), e nunca chega ao modelo:
- * quem lê são a tela da chamada e os avisos de `transfer_to_human` e `notify_human`, que nunca
- * mostram o texto das notas.
- *
- * A chave é (organização, telefone): o telefone é o do outro lado, pelo mesmo critério do apagamento
- * a pedido do titular (`callerSideSql`). Chamada sem número não lembra nem é lembrada.
+ * The team's history for a number (13/11 design, slice 2, decision 0020, item 1). Read what the
+ * team already sees in Calls and Follow-ups, plus agent notes (slice 3). The call screen and
+ * `transfer_to_human` and `notify_human` notifications consume it. Notifications never show notes,
+ * and the model never receives this history. The key is organization and remote number, which
+ * `callerSideSql` selects using the same rule as deletion at the data subject's request. A call
+ * without a number neither retrieves history nor appears in it.
  */
 
-/** Quantas ligações anteriores, pendências abertas e notas a tela lista. A contagem é sempre a inteira. */
+/**
+ * Maximum earlier calls, open follow-ups, and notes listed in the panel. Counts always include all
+ * items.
+ */
 export const CALLER_HISTORY_LIMIT = 10;
 
 export interface CallerHistoryCall {
@@ -23,14 +24,18 @@ export interface CallerHistoryCall {
   direction: "inbound" | "outbound";
   status: string;
   outcome: string | null;
-  /** `null` quando a chamada foi apagada a pedido do titular, ou quando o resumo saiu com o prazo. */
+  /**
+   * `null` if the call was deleted at the data subject's request or its summary was removed by
+   * retention.
+   */
   summary: string | null;
   summaryPurged: boolean;
   erased: boolean;
   /**
-   * Chamada simulada (`channel = 'simulated'`): um teste da equipe, e não a pessoa ligando. A rota de
-   * simular não pede papel, então qualquer pessoa da equipe pode simular com o número de um cliente.
-   * A tela a lista com a marca "Simulada", e os avisos não a contam (`simulatedCallCount`).
+   * Simulated call (`channel = 'simulated'`), a team test without a real caller. The simulation
+   * route does not require a specific role, so any team member can simulate with a customer's
+   * number. The panel marks the call "Simulated", and notifications exclude it from the real call
+   * count (`simulatedCallCount`).
    */
   simulated: boolean;
 }
@@ -41,33 +46,45 @@ export interface CallerHistoryFollowUp {
   title: string;
   dueAt: Date;
   ownerName: string | null;
-  /** Nasceu numa chamada simulada. A criada pela tela, sem chamada, conta como real. */
+  /**
+   * Created during a simulated call. A follow-up created in the panel without a call counts as
+   * real.
+   */
   simulated: boolean;
 }
 
-/** Uma nota do agente sobre este número (`caller_notes`), com a ligação em que nasceu. */
+/**
+ * An agent's note about this number (`caller_notes`), with the call during which the note was
+ * created.
+ */
 export interface CallerHistoryNote {
   id: string;
   callId: string;
   text: string;
   createdAt: Date;
-  /** Nasceu numa chamada simulada: a tela a marca, e os avisos nunca a contam. */
+  /** Created during a simulated call. The panel marks it, and notifications never count it. */
   simulated: boolean;
 }
 
 export interface CallerHistory {
   phone: string;
-  /** Todas as ligações anteriores do número nesta organização; `calls` traz só as mais novas. */
+  /** All earlier calls from the number in this organization. `calls` contains only the latest ones. */
   callCount: number;
-  /** Quantas de `callCount` são simuladas. O aviso diz "já ligou" só com as outras. */
+  /**
+   * Number of simulated calls in `callCount`. Notifications report prior calls using the real calls
+   * only.
+   */
   simulatedCallCount: number;
   calls: CallerHistoryCall[];
   openFollowUpCount: number;
-  /** Quantas de `openFollowUpCount` nasceram numa simulada. O aviso conta só as outras (#291). */
+  /**
+   * Number of simulated follow-ups in `openFollowUpCount`. Notifications only count the other
+   * follow-ups (#291).
+   */
   simulatedOpenFollowUpCount: number;
-  /** As reais primeiro, depois as de simulada; em cada grupo, pelo prazo. */
+  /** Real follow-ups first, followed by simulated ones. Within each group, sort by due date. */
   openFollowUps: CallerHistoryFollowUp[];
-  /** Todas as notas do número nesta organização; `notes` traz só as mais novas. */
+  /** All notes for the number in this organization. `notes` contains only the latest ones. */
   noteCount: number;
   /** Quantas de `noteCount` nasceram numa simulada. */
   simulatedNoteCount: number;
@@ -75,13 +92,12 @@ export interface CallerHistory {
 }
 
 /**
- * As ligações anteriores à chamada `callId` do mesmo telefone, as pendências abertas e as notas do
- * agente sobre ele. O que nasceu numa chamada simulada vem marcado (`simulated`) e contado à parte:
- * a tela o mostra com a marca, e os avisos não o contam (#291). `null`
- * quando a chamada não existe nesta organização ou não tem número do outro lado.
- *
- * Só dentro de `withOrg`: a RLS é o que impede o mesmo número de trazer a ligação de outra
- * organização, e numa transação de sistema ela não vale.
+ * Earlier calls from the same number before `callId`, open follow-ups, and agent notes about the
+ * number. Items created during simulated calls carry `simulated` and are counted separately. The
+ * panel marks those items and notifications exclude them (#291). Return `null` for a call outside
+ * this organization or without a remote number. Use only inside `withOrg`. RLS prevents the same
+ * number from pulling in another organization's calls and does not apply inside system
+ * transactions.
  */
 export async function callerHistory(q: OrgQuery, callId: string): Promise<CallerHistory | null> {
   if (q.organizationId === "") throw new Error("callerHistory runs inside withOrg, never withSystem: it would read every organization");
@@ -92,8 +108,9 @@ export async function callerHistory(q: OrgQuery, callId: string): Promise<Caller
   if (!current?.phone) return null;
   const phone = current.phone;
 
-  // A apagada a pedido do titular perde o telefone (`eraseCaller`) e já não casa; a que ainda o tiver
-  // aparece sem resumo, como a tela da chamada a mostra.
+  // `eraseCaller` removes the number on calls deleted at the data subject's request, so they no
+  // longer match. If a deleted call still has a number, show it without a summary, as on the call
+  // screen.
   const before = `${callerSideSql("c.")} and c.started_at < $2 and c.id <> $3`;
   const calls = await q.many<{
     id: string;
@@ -122,8 +139,8 @@ export async function callerHistory(q: OrgQuery, callId: string): Promise<Caller
   const callCount = Number(counted?.n ?? 0);
   const simulatedCallCount = Number(counted?.simulated ?? 0);
 
-  // A pendência apagada a pedido do titular fica sem telefone; o marcador no título é a defesa a mais.
-  // A pendência sem chamada (criada pela tela) conta como real.
+  // A follow-up deleted at the data subject's request has no phone number. Its title marker is an
+  // additional safeguard. A follow-up created in the panel without a call counts as real.
   const openWhere = "f.caller_e164 = $1 and f.status = 'open' and f.title <> $2";
   const followUpSimulated = "coalesce(oc.channel = 'simulated', false)";
   const followUps = await q.many<{ id: string; call_id: string | null; title: string; due_at: Date; owner_name: string | null; simulated: boolean }>(
@@ -139,8 +156,8 @@ export async function callerHistory(q: OrgQuery, callId: string): Promise<Caller
     [phone, ERASED_TEXT],
   );
 
-  // As notas do número, de qualquer ligação dele (inclusive desta). O texto é dado: a tela o mostra
-  // como texto puro, e nada daqui vai para aviso nem para o modelo.
+  // Notes about the number from any of its calls, including this one. The panel displays the text
+  // as plain data. It never goes to notifications or the model.
   const notes = await q.many<{ id: string; call_id: string; text: string; created_at: Date; simulated: boolean }>(
     `select n.id, n.call_id, n.text, n.created_at, nc.channel = 'simulated' as simulated
        from caller_notes n join calls nc on nc.id = n.call_id

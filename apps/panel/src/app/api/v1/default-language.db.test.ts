@@ -25,11 +25,11 @@ const FOUNDING_KEY = "installation.founding_organization_id";
 const accountOf = async (userId: string): Promise<string> =>
   (await withSystem(panel.app, (q) => q.one<{ id: string }>("select account_id as id from users where id = $1", [userId])))?.id ?? "";
 const system = <T>(sql: string, params: unknown[] = []): Promise<T[]> => withSystem(panel.app, (q) => q.many<T & Record<string, unknown>>(sql, params));
-/** O idioma gravado na organização. */
+/** Language saved for this organization. */
 const languageOf = async (org: string): Promise<string | null> => (await system<{ language: string | null }>("select language from organizations where id = $1", [org]))[0]?.language ?? null;
 const storedDefault = async (): Promise<unknown[]> => (await system<{ value: unknown }>("select value from installation_settings where key = 'defaults.language'")).map((row) => row.value);
 
-/** O que o formulário de agente novo (e o de menu novo) propõe a uma pessoa da organização: o `/auth/me` dela pela `proposedLanguage`. */
+/** Default suggested in the new agent and keypad menu forms: the organization's `/auth/me` through `proposedLanguage`. */
 async function proposedFor(org: string): Promise<string> {
   const person = await createUser(panel.app, org, "owner");
   const response = await call(me, { cookie: person.cookie });
@@ -37,14 +37,14 @@ async function proposedFor(org: string): Promise<string> {
   return proposedLanguage((response.data as { organizationLanguage?: unknown }).organizationLanguage);
 }
 
-/** A fundadora, com uma pessoa dona que administra a instalação, e outra organização que já existe. */
+/** The founding organization with an owner who is an installation admin, plus another existing organization. */
 async function scene() {
   const founding = await createOrganization(panel.app, `Fundadora ${randomUUID().slice(0, 8)}`);
   await system("insert into installation_settings (key, value) values ($1, to_jsonb($2::text)) returning key", [FOUNDING_KEY, founding]);
   const admin = await createUser(panel.app, founding, "owner");
   await withSystem(panel.app, async (q) => q.exec("update accounts set installation_admin_at = now() where id = $1", [await accountOf(admin.id)]));
   const existing = await createOrganization(panel.app, `Já existe ${randomUUID().slice(0, 8)}`);
-  /** Cria pela área da instalação, confirmando a lista que a tela mostraria. */
+  /** Create through the installation area and confirm the list the panel would display. */
   const create = async (name = `Nova ${randomUUID().slice(0, 8)}`): Promise<string> => {
     const { creation } = (await call(listOrganizations, { cookie: admin.cookie })).data as { creation: { granted: { accountId: string }[]; losing: { accountId: string }[] } };
     const shown = { granted: creation.granted.map((p) => p.accountId), losing: creation.losing.map((p) => p.accountId) };

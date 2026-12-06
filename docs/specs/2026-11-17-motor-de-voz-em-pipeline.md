@@ -1,54 +1,63 @@
-# Motor de voz em pipeline: transcrição, cérebro e voz escolhíveis, com ElevenLabs (R5)
+<a name="motor-de-voz-em-pipeline-transcrição-cérebro-e-voz-escolhíveis-com-elevenlabs-r5"></a>
 
-> Desenho do Arquiteto, 17/11/2026. Roteiro de novembro, item R5 (DESA-13). Depende da R4 (catálogo de
-> cérebros, concluída) e da R12 (transcrição pura, em andamento). A R3 (vocabulário) já está na `main`
-> no campo `VoiceSessionConfig.vocabulary`.
+# Voice pipeline with configurable transcription, reasoning, and synthesis (R5)
+
+> Architect's design, November 17, 2026. November roadmap item R5 (DESA-13). Depends on R4 (model
+> catalog, completed) and R12 (transcription, in progress). R3 vocabulary is already on `main`
+> through `VoiceSessionConfig.vocabulary`.
 >
-> **Estado (17/11, documento vivo):** fatia 1a (a voz atrás de uma interface, #393) e fatia 1b (a
-> chave e as vozes na tela, #412) na `main`. Fatia 2 (`Brain.chat` em streaming, #419) na `main`,
-> com um ajuste ao contrato da seção 3.2 (o consumo nunca fica sem número). A latência do cérebro na
-> 3.5 segue **não medida**: a bancada existe, e faltaram as chaves. Fatia 2b (`Brain.chat` na
-> Anthropic, com o transporte do streaming separado do formato de cada API, #423) na `main`; fatia 2c
-> (`Brain.chat` no Gemini, com o campo `providerState` para a assinatura de raciocínio) no #425.
-> Fatias 3 a 6 não começaram.
+> **Status as of November 17.** Parts 1a (synthesis interface, #393) and 1b (key and voices in the
+> panel, #412) are on `main`. Part 2 (streaming `Brain.chat`, #419) is on `main` with the section
+> 3.2 usage contract updated to account for every sent request. Brain latency in 3.5 remains
+> **unmeasured** because the benchmark lacked keys. Part 2b (`Brain.chat` on Anthropic, with
+> streaming transport separate from API format, #423) is on `main`. Part 2c (`Brain.chat` on Gemini,
+> with `providerState` for thought signatures) is in #425. Parts 3 to 6 had not started at this
+> point.
 
-## 1. O problema
+<a name="1-o-problema"></a>
 
-Os motores diretos (Gemini Live, OpenAI Realtime) amarram ouvido, cérebro e voz a um provedor só.
-O Rafael pediu três coisas que essa amarração impede: "Adicionar ElevenLabs como modelo de voz", um
-cérebro que responda melhor e um ouvido melhor. O pipeline separa as três peças. Cada uma é escolhida
-na tela do agente, tem o próprio preço e falha sozinha.
+## 1. Problem
 
-O risco número um é a **latência**. Num motor direto, o modelo ouve e fala no mesmo processo. No
-pipeline, cada fala passa por três provedores em série. Se ninguém medir esse tempo, a conversa
-fica lenta sem ninguém perceber.
+Direct engines (Gemini Live and OpenAI Realtime) bundle transcription, reasoning, and synthesis
+under one provider. Rafael asked for ElevenLabs synthesis ("Adicionar ElevenLabs como modelo de
+voz"), better reasoning, and better speech recognition. The pipeline gives each component its own
+panel selection, pricing, and failure handling.
 
-## 2. O que já existe e o que falta
+**Latency** is the main risk. A direct engine listens and speaks in one process. A pipeline turn
+goes through three providers in series. Measure the combined delay to detect slow conversations.
 
-| Peça | Onde está | O que falta para o pipeline |
+<a name="2-o-que-já-existe-e-o-que-falta"></a>
+
+## 2. Existing components and missing work
+
+| Component | Source | Pipeline requirements |
 |---|---|---|
-| Ouvido em streaming | Contrato `StreamingTranscriber` + transcritor simulado do **#245** (R12, fatia 2), entra na `main` antes desta frente, sozinho e desligado, pelo #566, que o retoma (exceção à regra 4 aberta pelo Rafael em 25/11, no documento "2026-11-24 — motor em pipeline entra desligado antes da tela" (opção A); a DESA-398 decidiu que as fatias 3 a 5 não esperam o vencedor da R12). A fatia 4 da R12 fica só com a peça do vencedor | Um transcritor real, escolhido pela medida da R12 |
-| Vocabulário | `VoiceSessionConfig.vocabulary` (R3, na `main`); `StreamingTranscriber.maxVocabulary` (#245) | Nada: o pipeline repassa o campo à peça de transcrição |
-| Cérebro | `Brain` em `packages/voice-engine/src/brains/` (R4, na `main`): `listModels` e `completeJson` | **Conversa em streaming com ferramentas.** Hoje o cérebro só faz um pedido JSON fechado, sem ferramentas e sem streaming |
-| Voz | Não existe. A fala é do motor direto | **Contrato de voz** + a ElevenLabs |
-| Custo e teto | `meter` em `apps/voice/src/call-session.ts` aplica um preço por trecho (`engine.pricing`), grava o extrato em `usage_ledger` (com `model`, `cost_measured` e `cost_estimated`) e confere `reachCeiling` | Três linhas por trecho (ouvido, cérebro e voz), cada uma com o próprio preço |
-| Fala de falha | Motor que cai: `engine_failed` + **tom** de falha (`failureTone`). A voz morreu junto e não sobra quem fale | No pipeline, a voz continua viva quando cai o ouvido ou o cérebro. Ela precisa falar |
+| Streaming transcription | The `StreamingTranscriber` contract and simulated transcriber from **#245** (R12 part 2) go to `main` first in #566, which picks up the earlier work, disabled by default. Rafael approved an exception to rule 4 on November 25 through "2026-11-24 — motor em pipeline entra desligado antes da tela" (option A). DESA-398 says parts 3 to 5 need not wait for the real R12 transcriber choice. R12 part 4 adds that choice. | A real transcriber selected from R12 measurements |
+| Vocabulary | `VoiceSessionConfig.vocabulary` (R3, on `main`); `StreamingTranscriber.maxVocabulary` (#245) | Pass the field through to transcription. |
+| Brain | `Brain` in `packages/voice-engine/src/brains/` (R4, on `main`): `listModels` and `completeJson` | **Streaming conversation with tools.** The current brain sends one non-streaming request for JSON without tool calls. |
+| Synthesis | Available only in the direct engine | **Synthesis contract** and ElevenLabs implementation |
+| Cost and ceiling | `meter` in `apps/voice/src/call-session.ts` applies a price per leg (`engine.pricing`), writes to `usage_ledger` (including `model`, `cost_measured`, and `cost_estimated`), and checks `reachCeiling`. | Separate ledger rows for transcription, reasoning, and synthesis in each leg, using each component's price. |
+| Spoken failure response | If the engine fails, it emits `engine_failed` and plays a `failureTone` because that engine can no longer speak. | Pipeline synthesis can still speak when transcription or reasoning fails. Play the spoken failure message. |
 
-## 3. O contrato
+<a name="3-o-contrato"></a>
 
-### 3.1 A voz: `SpeechSynthesizer`, uma peça por arquivo em `packages/voice-engine/src/synthesizers/`
+## 3. Contract
 
-Descoberta pela pasta (`loadSynthesizers`), no mesmo molde de `loadTranscribers` do #245. A cerca
-`fences/one-file-per-piece.test.ts` passa a cobrir a pasta, e a régua de
-`docs/doctrine/um-arquivo-por-peca.md` ganha a linha "Voz do pipeline".
+<a name="31-a-voz-speechsynthesizer-uma-peça-por-arquivo-em-packagesvoice-enginesrcsynthesizers"></a>
+
+### 3.1 Synthesis: `SpeechSynthesizer`, one implementation file per component in `packages/voice-engine/src/synthesizers/`
+
+Discover implementations by directory with `loadSynthesizers`, following `loadTranscribers` from
+#245. Extend `fences/one-file-per-piece.test.ts` to cover the directory, and add Pipeline synthesis
+to the list in `docs/doctrine/um-arquivo-por-peca.md`.
 
 ```ts
 export interface SynthesizerVoice {
   id: string;
   name: string;
-  /** Idiomas que o provedor declara verificados para a voz (`pt-BR`, ...). Vazio quando não declara. */
+  /** Provider-verified voice languages (for example `pt-BR`), or empty if undeclared. */
   languages: readonly string[];
-  /** Amostra que o provedor hospeda: tocar não gasta crédito. */
+  /** Provider-hosted sample. Playback uses no credit. */
   previewUrl?: string;
 }
 
@@ -56,31 +65,31 @@ export type SynthesizerVoicesResult =
   | { ok: true; voices: SynthesizerVoice[] }
   | { ok: false; failure: BrainFailure; status: number | null };
 
-/** O preço por caractere, que é como a ElevenLabs cobra. */
+/** Character-based pricing, as used by ElevenLabs. */
 export interface SynthesizerPricing {
   centsPerThousandCharacters: number;
   source: string;
-  checkedOn: string; // AAAA-MM-DD
+  checkedOn: string; // YYYY-MM-DD
 }
 
 export interface SpeechEvents {
-  /** PCM16 mono 8 kHz, como `VoiceSessionEvents.audio`. */
+  /** PCM16 mono at 8 kHz, as in `VoiceSessionEvents.audio`. */
   audio(pcm16_8k: Buffer): void;
-  /** O que já virou áudio, em caracteres, para cortar a fala do agente na interrupção (fatia 4). */
+  /** Characters converted to audio, used to truncate interrupted speech (part 4). */
   spoken(chars: number): void;
-  /** Incremento do que foi ENVIADO ao provedor, com o custo. É por aqui que o `cancel` cobra. */
+  /** Incremental usage and cost for text sent to the provider, including on `cancel`. */
   usage(usage: SpeechUsage): void; // { characters; costMicrocents?; estimated: true }
-  /** Esta fala terminou de gerar. Não vem depois de `cancel`. */
+  /** Synthesis finished. This event does not follow `cancel`. */
   done(): void;
   error(error: Error): void;
 }
 
 export interface Speech {
   on<K extends keyof SpeechEvents>(event: K, handler: SpeechEvents[K]): void;
-  /** Texto em pedaços, como o cérebro entrega. `flush` força a geração do que já chegou. */
+  /** Text chunks from the brain. `flush` forces generation for text already received. */
   push(text: string, options?: { flush?: boolean }): void;
   end(): void;
-  /** Interrupção: para de gerar e descarta o que não saiu. O que já foi enviado ao provedor é cobrado. */
+  /** Stop synthesis and discard unsent text. Text already sent still incurs a charge. */
   cancel(): void;
 }
 
@@ -89,41 +98,43 @@ export interface SpeechSynthesizer {
   label: string;
   provider: string;
   processingLocation: ProcessingLocation;
-  /** O modelo usado quando a escolha não diz outro. */
+  /** Use this model unless the caller chooses another. */
   defaultModel: string;
-  /** O preço do modelo padrão. */
+  /** Price for the default model. */
   pricing: SynthesizerPricing;
-  /** O preço de um modelo; `undefined` é "sem preço conhecido", nunca zero. */
+  /** Price for a model. `undefined` represents an unknown price. */
   pricingOf(model: string): SynthesizerPricing | undefined;
   keyless?: boolean;
-  /** Onde a pessoa pega a chave (o link da tela). */
+  /** Panel link for obtaining the provider key. */
   keyUrl?: string;
   listVoices(apiKey: string, options?: KeyCheckOptions): Promise<SynthesizerVoicesResult>;
   checkKey(apiKey: string, options?: KeyCheckOptions): Promise<KeyCheck>;
-  /** Abre uma fala. Lança `SynthesizerOpenError` com o motivo no vocabulário fechado. */
+  /** Open a speech stream. Throw a `SynthesizerOpenError` with a defined reason. */
   speak(config: { voiceId: string; language: string; model?: string }, apiKey: string, options?: ConnectOptions): Promise<Speech>;
 }
 ```
 
-O custo da voz é **caracteres enviados × preço**. A API de streaming da ElevenLabs não devolve o
-consumo na resposta (fonte na seção 7). Por isso a linha do extrato sai com `cost_estimated = true`,
-até uma rodada com a conta real comparar a contagem com o consumo da conta (fatia 1, item 7). Se a
-contagem bater, a marca vira `false` num PR à parte, com a medida.
+Calculate synthesis cost from characters sent times price. ElevenLabs streaming responses do not
+report usage (source in section 7). Store `cost_estimated = true` until a live-account run compares
+local character counts with the account's usage (part 1, item 7). If it matches, switch to `false`
+in a separate PR with the measurement.
 
-### 3.2 O cérebro conversa: `Brain.chat`, opcional
+<a name="32-o-cérebro-conversa-brainchat-opcional"></a>
+
+### 3.2 Optional streaming conversation through `Brain.chat`
 
 ```ts
-/** `providerState`: opaco; devolva como veio. Hoje só o Gemini usa (assinatura de raciocínio). Fatia 2c. */
+/** Return opaque `providerState` unchanged. Gemini uses it for thought signatures (part 2c). */
 export interface BrainToolCall { id: string; name: string; args: string; providerState?: string }
 
 export interface BrainChatMessage { role: "system" | "user" | "assistant" | "tool"; content: string; toolCallId?: string; toolCalls?: BrainToolCall[] }
 
 export interface BrainChatEvents {
-  /** Texto da resposta, em pedaços, assim que chega. */
+  /** Reply text chunks as they arrive. */
   text(delta: string): void;
-  /** O modelo pediu uma ferramenta. `args` é texto: quem executa valida com zod (convenção 16). */
+  /** Tool requested. The caller validates the `args` string with zod (convention 16). */
   toolCall(call: BrainToolCall): void;
-  /** Consumo do pedido: exatamente um por pedido que saiu. `estimated` diz se o provedor declarou. */
+  /** Exactly one usage event per sent request. `estimated` indicates usage not reported by the provider. */
   usage(usage: Usage, estimated: boolean): void;
   done(): void;
   error(failure: BrainFailure, status: number | null): void;
@@ -131,777 +142,798 @@ export interface BrainChatEvents {
 
 export interface BrainChat {
   on<K extends keyof BrainChatEvents>(event: K, handler: BrainChatEvents[K]): void;
-  /** Interrupção: aborta o pedido em voo. */
+  /** Abort the in-flight request. */
   cancel(): void;
 }
 
-// Em Brain:
+// In Brain:
 chat?(apiKey: string, request: { model: string; messages: BrainChatMessage[]; tools: ToolSpec[]; timeoutMs: number }, options: { fetch?: typeof fetch }): BrainChat;
 ```
 
-**O consumo nunca fica sem número (ajuste da fatia 2, DESA-113).** Todo pedido que saiu emite
-**exatamente um** `usage` antes do fim (`done`, `error`, ou depois do `cancel`). Quando o provedor
-declarou o consumo no último pedaço, vai `estimated: false`. Quando não declarou (corte, prazo,
-`cancel`, provedor que não manda), vai `estimated: true`, pela regra do Jev (`deciders/jev.ts`): a
-entrada é um token por byte UTF-8 de `messages` + `tools` enviados, e a saída, um por byte do texto, do
-raciocínio e dos `args` já recebidos. A resposta de erro HTTP (fora de 2xx) é recusa e vem com
-`usage({}, false)`, como no Jev. Esse `{}` com `false` só vale custo zero quando o fim é `error` com
-status fora de 2xx; em qualquer outro fim (`done`, `cancel`, ou `error` com status 200 ou `null`), é
-**custo não medido**, nunca zero (no #423: a escrita em cache que a Anthropic declarar). Quem soma o
-custo lê o `usage` junto com o fim, como o `brainCost` da R4 lê o status. O pedido que nem saiu (a rede recusou a conexão, ou `cancel` no
-mesmo giro de `chat`) não tem `usage`. `stream_options.include_usage` vai à OpenAI e à DeepSeek, que o
-documentam, e não ao OpenRouter, que o marca como obsoleto e sem efeito (o consumo vem sempre).
+**Account for each sent request** (part 2 adjustment, DESA-113). A dispatched request emits exactly
+one `usage` before it finishes with `done` or `error`, or after `cancel`. When the provider reports
+usage in the final chunk, set `estimated: false`. Otherwise, including interruption, timeout,
+`cancel`, or no provider `usage`, use `estimated: true` and the Jev method (`deciders/jev.ts`): one
+token per UTF-8 byte in sent `messages` and `tools`, and one per byte of received text, reasoning,
+and `args`. An HTTP response outside 2xx is a refusal and yields `usage({}, false)`, as with Jev.
+Accept `{}` with `false` as measured zero only when the final state is `error` with non-2xx status.
+For `done`, `cancel`, or `error` with status 200 or `null`, it represents unmeasured cost, as in
+Anthropic cache writes reported in #423. When totaling, interpret usage alongside the end state, as
+R4's `brainCost` considers status. A request that never left the process (connection refused or
+`cancel` on the same turn of `chat`) emits no `usage`. Send `stream_options.include_usage` to OpenAI
+and DeepSeek, which document it. OpenRouter marks it obsolete and sends usage regardless.
 
-Opcional como `classifyOutcome`: cérebro sem `chat` não aparece na lista do pipeline. Primeiro entram
-os três que falam `/chat/completions` com `stream: true` e `tools` (OpenAI, OpenRouter e DeepSeek),
-por um caminho comum em `brain-http.ts`. Anthropic entrou na 2b, e o Gemini na 2c. Na 2b o
-caminho comum foi dividido em transporte (`chatTransport`: o pedido, o prazo, o SSE, o `usage` único e
-a estimativa) e formato (`ChatFormat`: o corpo e a leitura de cada `data:`), e a Anthropic usa o
-transporte com o formato da API de mensagens. O `toolCall` sai quando a ferramenta fecha, antes do fim:
-pode vir `toolCall` e depois `error`, e isso é válido no contrato.
+`chat` is optional, like `classifyOutcome`. Exclude brains lacking it from Pipeline. Start with
+OpenAI, OpenRouter, and DeepSeek, which accept `/chat/completions` with `stream: true` and `tools`,
+through the common path in `brain-http.ts`. Anthropic joined in 2b and Gemini in 2c. Part 2b split
+the transport (`chatTransport`: request, timeout, SSE, a single `usage` event, and estimation) from
+the format (`ChatFormat`: request body and parsing each `data:`). Anthropic uses the transport with
+its Messages API format. Emit `toolCall` as soon as the tool payload is complete. A later `error`
+after `toolCall` is still valid.
 
-**O Gemini e o campo `providerState` (fatia 2c).** O Gemini usa o mesmo transporte, com o formato de
-`POST /v1beta/models/{model}:streamGenerateContent?alt=sse` e a chave só em `x-goog-api-key`. A fonte
-(https://aistudio.google.com/docs/thought-signatures.md?generate-content=true, lida em 17/11/2026) diz
-que a assinatura de raciocínio é obrigatória: "If you omit a `thought_signature` for the first
-`functionCall` part in any step of the current turn, the request will fail with a 400 error". Ela vem
-**na parte** da `functionCall` (nas paralelas, só na primeira) e volta "exactly as received". Por isso o
-`toolCall` e o `toolCalls[]` ganharam `providerState?: string`: texto opaco do provedor, que quem chama
-devolve na mensagem `assistant` seguinte, junto da chamada, sem ler nem alterar. OpenAI, OpenRouter,
-DeepSeek e Anthropic não emitem e ignoram o campo. A tradução:
-- `system` vai para `systemInstruction`, uma parte por mensagem, na ordem;
-- `assistant` vira `role: "model"`, com uma parte `functionCall` por chamada e a `thoughtSignature` na
-  mesma parte. A primeira `functionCall` de cada passo do turno atual que chega sem `providerState`
-  (histórico de outro cérebro, troca de cérebro no meio da ligação) leva a assinatura fictícia
-  `skip_thought_signature_validator`, que a FAQ da mesma página permite e diz "strongly discouraged".
-  A fictícia nunca vai numa chamada com assinatura de verdade;
-- os `tool` seguidos viram uma só mensagem `user` com uma `functionResponse` cada, na ordem das
-  chamadas e depois de todas elas (intercalar dá 400). O `name` sai da chamada; o `response` é o
-  `content` se for objeto JSON, senão `{ result: content }`;
-- as ferramentas vão em `functionDeclarations[].parametersJsonSchema`, o JSON Schema do `ToolSpec`
-  como está (https://aistudio.google.com/api-reference/generate-content, lida em 17/11/2026);
-- na leitura, `functionCall.args` (objeto) vira texto com `JSON.stringify`, a única exceção a "args como
-  veio". Sem `functionCall.id`, o id é gerado aqui e não volta ao Gemini. A parte `thought: true` conta
-  só na saída estimada. O `usageMetadata` vale o último pedaço, e a saída soma `candidatesTokenCount` e
-  `thoughtsTokenCount`. `STOP` e `MAX_TOKENS` terminam em `done`; os outros `finishReason` (bloqueio,
-  chamada mal formada, assinatura ausente) e o `promptFeedback.blockReason` terminam em
+**Gemini and `providerState` (part 2c).** Gemini uses the shared transport with
+`POST /v1beta/models/{model}:streamGenerateContent?alt=sse` and sends the key only in
+`x-goog-api-key`. The source
+(https://aistudio.google.com/docs/thought-signatures.md?generate-content=true, reviewed November 17,
+2026) says "If you omit a `thought_signature` for the first `functionCall` part in any step of the
+current turn, the request will fail with a 400 error". The signature is in the `functionCall` part
+(the first in parallel calls) and must be returned "exactly as received". Add
+`providerState?: string` to `toolCall` and `toolCalls[]`. Treat it as opaque and return it with the
+original call in the next `assistant` message. OpenAI, OpenRouter, DeepSeek, and Anthropic do not
+emit it and ignore it if present. Map fields as follows.
+- Map `system` to `systemInstruction` with one part per message, preserving order.
+- Map `assistant` to `role: "model"`, with one `functionCall` part per call and `thoughtSignature`
+  on the same part. If the first `functionCall` in a step of the current turn has no `providerState`
+  (history from another brain or brain changes mid-call), use `skip_thought_signature_validator`,
+  which the source FAQ allows but calls "strongly discouraged". Keep real signatures when present.
+- Group consecutive `tool` messages into one `user` message with one `functionResponse` per tool, in
+  call order, after all calls. Interleaving yields 400. Take `name` from the call. For `response`,
+  use `content` as-is if it is a JSON object and `{ result: content }` otherwise.
+- Pass each `ToolSpec` JSON Schema as-is in `functionDeclarations[].parametersJsonSchema`
+  (https://aistudio.google.com/api-reference/generate-content, reviewed November 17, 2026).
+- On read, turn the `functionCall.args` object into text with `JSON.stringify`. This is the only
+  exception to keeping arguments as received. When there is no `functionCall.id`, create one locally
+  and keep it out of Gemini requests. Count `thought: true` parts only in estimated output. Use the
+  last `usageMetadata` and add `candidatesTokenCount` and `thoughtsTokenCount` for output. `STOP`
+  and `MAX_TOKENS` end in `done`. Other `finishReason` values (including blocked output, malformed
+  calls, or missing signature) and `promptFeedback.blockReason` produce
   `error("unexpected_response", 200)`.
 
-### 3.3 O motor: `packages/voice-engine/src/engines/pipeline.ts` (desde a fatia 5b-1; antes, `src/pipeline-engine.ts`)
+<a name="33-o-motor-packagesvoice-enginesrcenginespipelinets-desde-a-fatia-5b-1-antes-srcpipeline-enginets"></a>
 
-Implementa `VoiceEngine` com `id: "pipeline"`. **Mora fora de `engines/` até a fatia 5** (decisão B da
-DESA-418): `loadEngines()` e o painel oferecem como motor tudo o que está naquela pasta, e o pipeline
-não pode aparecer antes da tela que o escolhe. Quem o abre é `call-session.ts`, por
-`createPipelineEngine()`, só para o agente com `agents.pipeline` preenchida. O `connect` recebe, além do `VoiceSessionConfig`, a
-escolha do agente: `{ transcriber, brain, model, synthesizer, voiceId }` e uma chave por peça. As
-chaves são as que já existem: `brain.<id>.api_key` (R4), a do transcritor (R12, fatia 4) e
-`synthesizer.<id>.api_key` (fatia 1b), todas cifradas (convenção 12). A forma exata de passar as
-três chaves sem alargar o `connect` de todos os motores é decisão da fatia 3: a sugestão é um
-`PipelineConnectOptions` que só o pipeline lê.
+### 3.3 Engine: `packages/voice-engine/src/engines/pipeline.ts` (from part 5b-1, previously `src/pipeline-engine.ts`)
 
-O laço de um turno:
+Implement `VoiceEngine` with `id: "pipeline"`. Keep it outside `engines/` until part 5 (DESA-418
+decision B). `loadEngines()` and the panel offer everything in that directory, and the pipeline must
+stay hidden until the selection UI exists. `call-session.ts` opens it through
+`createPipelineEngine()` for an agent with `agents.pipeline` set. `connect` receives
+`VoiceSessionConfig`, the selection `{ transcriber, brain, model, synthesizer, voiceId }`, and the
+keys for each component. Reuse encrypted keys: `brain.<id>.api_key` (R4), the transcriber's key (R12
+part 4), and `synthesizer.<id>.api_key` (part 1b), under convention 12. Part 3 decides how to pass
+them without expanding `connect` for every engine. The suggested approach is a
+`PipelineConnectOptions` only the pipeline reads.
 
-1. O áudio de quem ligou vai à peça de transcrição. Trecho com texto novo vira `callerActivity({ words: true })`.
-2. O fim do turno é o trecho `final` da peça. Na falta dele, vale a guarda contra o silêncio (R11) pelo
-   `closeCallerTurn`, que o pipeline atende pedindo à peça o fechamento ou usando o último parcial.
-3. A fala final vai ao cérebro (`chat`), com o histórico, as instruções e as ferramentas.
-4. Cada pedaço de texto do cérebro vai direto à voz (`push`), com `flush` no fim de frase. A voz não
-   espera a resposta inteira.
-5. Pedido de ferramenta: o pipeline emite `toolCall`. A resposta volta por `sendToolResult` e reabre o
-   cérebro. Enquanto a ferramenta roda, não há fala de espera na v1 (fica de fora).
-6. `say(text)` vai direto à voz, sem passar pelo cérebro.
-7. `guide(text)` (R6) entra como mensagem `system` no próximo pedido ao cérebro.
+Turn lifecycle
 
-**Custo por peça.** Um evento novo e opcional em `VoiceSessionEvents`:
+1. Send caller audio to the transcriber. Emit `callerActivity({ words: true })` for a new text
+   segment.
+2. A transcriber `final` segment closes the turn. Otherwise use the R11 silence guard through
+   `closeCallerTurn`, asking the transcriber to close or falling back to the last partial segment.
+3. Send the final utterance to `chat` with history, instructions, and tools.
+4. Send each text segment straight to speech synthesis with `push` and `flush` at sentence
+   boundaries. Start speaking before the full reply arrives.
+5. Emit `toolCall` for a tool request. Receive the result through `sendToolResult` and open another
+   brain request. V1 includes no waiting phrase while the tool runs.
+6. Route `say(text)` directly to synthesis without a brain request.
+7. Handle `guide(text)` (R6) by passing a `system` message on the next brain request.
+
+**Per-component cost.** Add an optional event to `VoiceSessionEvents`.
 
 ```ts
-/** Só motores com peças separadas. Incremento de uma peça, já com o custo calculado pelo preço dela. */
+/** Component engines only. Incremental use with cost based on that component's pricing. */
 pieceUsage(line: { piece: "transcriber" | "brain" | "synthesizer"; id: string; model?: string; usage: Usage; characters?: number; costMicrocents?: number; estimated: boolean }): void;
 ```
 
-**`costMicrocents` é opcional:** ausente é custo **não medido** (a peça sem preço conhecido), nunca
-zero. O cérebro que termina sem declarar consumo (o `{}` fora da recusa HTTP, como a escrita em cache
-da Anthropic) sai, com o preço conhecido, **estimado** pelo que foi e voltou, um token por byte (a
-regra do Jev), com `estimated: true`. O `{}` da recusa HTTP é zero medido.
+An absent `costMicrocents` means unmeasured cost for a component without a known price. If the brain
+ends without usage (the `{}` outside an HTTP refusal, as for Anthropic cache writes), estimate using
+the known price and bytes sent and received (one token per byte, following Jev) and set
+`estimated: true`. For an HTTP refusal, `{}` represents measured zero.
 
-O `call-session.ts` grava uma linha de `usage_ledger` por evento (`chargePiece`): `engine` =
-`<peça>:<id>` (o mesmo rótulo `transcriber:<id>` do #245), `model`, `cost_microcents`,
-`cost_estimated` e `cost_measured` (falso quando `costMicrocents` veio ausente). Cada linha conta para
-o teto, como o filtro e o analista. A linha que chega depois do `closed` (o cérebro cancelado no fim)
-também entra. Motor que não emite `pieceUsage` continua no caminho de `usage`, sem mudança.
+In `call-session.ts`, write a `usage_ledger` row for each component event through `chargePiece`.
+Include `engine` as `<component>:<id>` (following `transcriber:<id>` from #245), `model`,
+`cost_microcents`, `cost_estimated`, and `cost_measured` (false when `costMicrocents` is absent).
+Count each row toward the ceiling, as with filtering and analysis. Include rows arriving after
+`closed`, such as a brain cancelled at the end. Engines without `pieceUsage` keep using `usage`.
 
-**A escolha das peças** fica em `agents.pipeline` (fatia 3). A sessão as monta pela pasta
-(`loadTranscribers`, `loadBrains`, `loadSynthesizers`, lidas na primeira ligação que pede o pipeline),
-com a chave de cada uma na organização (`transcriber.`, `brain.` e `synthesizer.<id>.api_key`) e o
-preço do modelo do cérebro na lista `brain.<id>.models`. Peça não instalada, cérebro sem `chat` ou
-chave que falta é recusa de abertura (`call_refused` com `piece`). A recusa de uma peça ao abrir
-(`PipelineOpenError`) traz o que a abertura já gastou, as falas fixas sintetizadas antes de a outra
-peça recusar, e esse custo entra no extrato da tentativa.
+Store component choices in `agents.pipeline` (part 3). The session discovers them with
+`loadTranscribers`, `loadBrains`, and `loadSynthesizers` on the first pipeline call. Use
+organization keys (`transcriber.`, `brain.`, and `synthesizer.<id>.api_key`) and brain pricing from
+`brain.<id>.models`. An absent component, brain without `chat`, or absent key yields `call_refused`
+with `piece`. Return any opening cost, such as a phrase synthesized before another component
+refused, in `PipelineOpenError` and put it in the ledger for the attempt.
 
-**Teto.** O `reachCeiling` de hoje dispara a despedida. No pipeline, a despedida também custa voz.
-Por isso as falas fixas da ligação (`FAREWELL.costCeiling`, a fala de falha da seção 3.4 e, só
-quando o trecho transfere, `costCeilingTransfer`) são **sintetizadas na abertura** e guardadas em
-memória. A despedida que promete transferência segue a mesma regra de `transferOnFailure` (o agente
-com `transfer_to_e164`, o canal que transfere, a ligação que não voltou de uma transferência): sem
-ela, o teto toca a que não promete, e as falas prontas não crescem (fatia 4, ponta da 3c-2). Na hora
-do teto, o áudio já está pronto e não há gasto novo. O custo dessa síntese entra no extrato da
-ligação que a fez, **mesmo quando a sessão nunca entra na linha**: a abertura que termina durante ou
-logo depois do fim da ligação (o trecho de volta da transferência, a passagem) fecha emitindo esse
-custo, e a sessão o grava, depois do `call_ended` se for o caso. O custo que saiu do provedor
-aparece; a linha de zero medido (o ouvido que fechou sem ouvir nada) não entra. Um cache por processo, com a chave `(organização, sintetizador, voz, modelo, texto)`, evita
-pagar de novo na ligação seguinte com a mesma voz. **O cache não atravessa organizações:** cada
-organização paga e usa só o que a chave dela sintetizou, mesmo quando duas usam o mesmo `voiceId`.
-E a abertura confere a chave da organização a cada ligação, mesmo quando todas as falas vêm do
-cache: chave recusada é recusa de abertura, com ou sem cache. As duas despedidas chegam ao motor por
-`PipelineConnectOptions.fixedSpeech`, e o `reachCeiling` de hoje as toca por `say` com o mesmo texto:
-o motor acha o áudio pronto e não abre fala nova.
+**Cost ceiling.** The existing `reachCeiling` triggers a farewell. In the pipeline, synthesis would
+generate a new charge. Pre-synthesize fixed phrases at open and keep them in memory:
+`FAREWELL.costCeiling`, the failure speech from 3.4, and `costCeilingTransfer` only for legs that
+can transfer. A transfer promise follows `transferOnFailure`: the agent has `transfer_to_e164`, the
+channel supports transfer, and the leg is not returning from a transfer. Otherwise play the
+non-transfer version and avoid preparing extra speech (part 4, end of 3c-2). At the ceiling, play
+the prepared audio at no additional cost. Record its synthesis cost even when the session never
+reaches the call. A returning transfer or handoff that finishes opening during or after hang-up
+emits that cost on close, and the session records it even after `call_ended`. Omit measured-zero
+rows for components such as a transcriber that processed nothing. Use a process cache keyed by organization, synthesizer, voice, model, and text, avoiding another charge for that organization when the same phrase and voice
+recur. Organizations never share cached phrases or costs, even for the same `voiceId`. Check the
+organization's voice key on each call even if every phrase is cached. A refused key still aborts
+opening. Supply both farewell variants through `PipelineConnectOptions.fixedSpeech`. `reachCeiling`
+uses `say` with the same text and the engine plays the prepared audio without a new synthesis
+request.
 
-**A nota da chave: quanto pesa a abertura (3c-1).** Uma vez por ligação de pipeline, o `call_answered`
-leva `opening`: `{ transcriberMs, fixedSpeechMs, keyCheckMs, fixedSpeech, fromCache, totalMs }`, em ms,
-pelo `Clock` da sessão (`PipelineConnectOptions.clock`). As duas etapas correm juntas: a transcrição
-abrindo (é o que prova a chave dela) e as falas prontas. Sem cache, a própria síntese prova a chave da
-voz, e não há conferência à parte (`keyCheckMs: null`). Com alguma fala no cache, o `checkKey` da voz
-roda junto, e `keyCheckMs` é o tempo dele: é esse o pedido a mais que a nota da revisora no #390
-apontou. A chave do cérebro não é conferida na abertura: ela se prova no primeiro pedido. O trecho de
-volta da transferência e a passagem para outro agente abrem de novo, mas não gravam outra nota. Sem
-`clock`, o motor não mede, e a nota não sai. **Não medido:** o valor real de cada etapa contra um
-provedor, sem chave (seção 6.1). Os testes só provam a conta com o relógio falso.
+**Opening timings (3c-1).** Once per pipeline call, include `opening` in `call_answered`:
+`{ transcriberMs, fixedSpeechMs, keyCheckMs, fixedSpeech, fromCache, totalMs }`, in milliseconds
+from the session's `Clock` (`PipelineConnectOptions.clock`). Open transcription (which tests its
+key) and prepare speech concurrently. With no cached phrases, synthesis itself tests the voice key
+(`keyCheckMs: null`). If any phrase is cached, run `checkKey` in parallel and report its time in
+`keyCheckMs`. This is the extra request raised by the #390 reviewer. The brain key is proved on its
+first request. A returning leg or handoff opens a new session and produces no additional timing
+record. Without `clock`, omit the record. Actual provider timing remains unmeasured without keys
+(section 6.1), and tests verify arithmetic with a fake clock.
 
-**O pior caso antes de cada pedido ao cérebro (3b-2).** Todo pedido de `chat` leva
-`BrainChatRequest.maxTokens`, que o motor preenche com `PIPELINE_BRAIN_MAX_TOKENS` = 4 096, e cada
-cérebro o manda no campo do provedor: `max_completion_tokens` na OpenAI, `max_tokens` no DeepSeek, no
-OpenRouter e na Anthropic (no lugar dos 16 000 fixos, só no `chat`), e `generationConfig.maxOutputTokens`
-no Gemini. O `completeJson` (a análise e o desfecho) não muda de corpo. Antes de cada pedido, inclusive
-o que reabre o cérebro depois de uma ferramenta, o motor soma a entrada estimada (um token por byte do
-que vai em `messages` e `tools`, a regra do Jev) e `maxTokens`, pelo preço do modelo, e confere contra
-o que sobra do teto, que a sessão entrega por `PipelineConnectOptions.ceiling` (o teto menos o custo
-somado da ligação, em micro-centavos, sem arredondar). Se passar, o pedido não sai, e a sessão toca a
-despedida do teto pronta, como o `reachCeiling` de hoje (`cost_ceiling_reached` com
-`brainWorstCase: true` e o `brainWorstCaseMicrocents`). Isso resolve, no pipeline, a pendência da R12
-"reserva em voo que passa do pior caso". Sem teto, nada é conferido. **Não medido:** os nomes dos
-campos num provedor real, e se 4 096 tokens cortam alguma resposta de ligação.
+**Worst-case cost before each brain request (3b-2).** Set `BrainChatRequest.maxTokens` to
+`PIPELINE_BRAIN_MAX_TOKENS` (4,096) for all `chat` requests. Map it to `max_completion_tokens` on
+OpenAI, `max_tokens` on DeepSeek, OpenRouter, and Anthropic (replacing the fixed 16,000 for `chat`
+only), and `generationConfig.maxOutputTokens` on Gemini. Leave the body for `completeJson` (analysis
+and outcomes) as it is. Before each request, including after a tool, price estimated input (one
+token per byte of outgoing `messages` and `tools`, following Jev) plus `maxTokens`. Compare against
+`PipelineConnectOptions.ceiling` from the session (ceiling minus accrued call cost in microcents,
+unrounded). If exceeded, skip the request and play the prepared ceiling farewell as for
+`reachCeiling`. Emit `cost_ceiling_reached` with `brainWorstCase: true` and
+`brainWorstCaseMicrocents`. This covers the R12 issue of an in-flight reservation exceeding the
+worst case. When no ceiling is set, skip the check. The provider field names and effects of a
+4,096-token cap on live answers were unmeasured.
 
-**A peça sem preço (3b-2).** A sessão recusa abrir o pipeline quando uma peça não tem preço conhecido,
-com ou sem teto: o modelo do cérebro fora da lista `brain.<id>.models` com preço, ou a voz sem
-`pricingOf` para o modelo dela (a escolha não traz modelo da voz: vale o `defaultModel`). Sem teto, a
-linha do extrato sairia sem custo; com teto, a promessa dele não se cumpriria. A transcrição tem
-`pricing` obrigatório no contrato. A recusa é `call_refused` com `piece`, `pieceId`, `model` e o motivo
-`pipeline_piece_unpriced` (o fim da chamada também), com frase na linha do tempo nos três idiomas e
-uma linha no `diagnostico.md` das duas cópias da skill. O motivo **fica fora** de `KEY_CHECK_RESULTS`,
-como o `brain_unmeasured_without_ceiling` da rotina: uma chave não fica "sem preço". Para quem já
-instalou, nada muda (a coluna está nula). Na fatia 5, a tela só oferece modelo e voz com preço, e a
-recusa fica como rede de proteção. O motor, por sua vez, não faz pedido com teto e sem preço do
-cérebro: o pior caso não tem conta.
+**Unpriced component (3b-2).** Reject opening a pipeline when any component lacks a known price,
+even without a ceiling. This includes a brain model without a price in `brain.<id>.models` and voice
+without `pricingOf` for the chosen model (the selection uses `defaultModel`). Unknown cost leaves
+the ledger incomplete and prevents reliable enforcement of a configured ceiling. Transcription
+requires `pricing`. Use `call_refused` with `piece`, `pieceId`, `model`, and
+`pipeline_piece_unpriced` as both refusal and end reason. Add timeline text in all three languages
+and a line in `diagnostico.md` in both skill copies. Keep this reason outside `KEY_CHECK_RESULTS`,
+like `brain_unmeasured_without_ceiling`, because it concerns price. Existing installations have a
+null selection. In part 5 the panel offers only priced models and voices, with refusal as a
+safeguard. With a ceiling and unknown brain price, the engine also skips the request because it
+cannot check the worst case.
 
-### 3.4 A falha (antipadrão 15)
+<a name="34-a-falha-antipadrão-15"></a>
 
-| Peça que falha | Quem ligou ouve | O painel recebe |
+### 3.4 Failure path (antipattern 15)
+
+| Failing component | What the caller hears | Panel event |
 |---|---|---|
-| Voz, ao abrir | O tom de falha (o caminho de hoje: `call_refused`/`engine_refused`) | `call_refused`, com `detail` dizendo que foi a voz |
-| Voz, no meio | A fala de falha **pré-sintetizada** e depois o tom. A fala não depende da voz estar viva | `engine_failed` com `piece: "synthesizer"` e o motivo no vocabulário fechado |
-| Ouvido, ao abrir | O tom de falha | `call_refused` com `piece: "transcriber"` e o motivo |
-| Ouvido, no meio (`closed`) | A fala de falha **pré-sintetizada**, como na voz: não depende de nenhuma fala aberta | `engine_failed` com `piece: "transcriber"` e o motivo do último `error`, se ele veio tipado |
-| Ouvido, `error` sem `closed` | Nada: a conversa segue | `pipeline_turn_failed` com `piece: "transcriber"` e o motivo |
-| Cérebro, um pedido (prazo, 5xx, 429) | "Desculpe, não consegui responder agora. Pode repetir, por favor?" e a conversa segue | `pipeline_turn_failed` com `piece: "brain"` e o motivo |
-| Cérebro, duas vezes seguidas | A fala de falha | `engine_failed` com `piece: "brain"` |
+| Synthesis at open | The failure tone (existing `call_refused`/`engine_refused` path) | `call_refused`, with `detail` identifying synthesis |
+| Synthesis during the call | Pre-synthesized failure message followed by the failure tone, without requiring working synthesis | `engine_failed` with `piece: "synthesizer"` and a defined reason code |
+| Transcription at open | Failure tone | `call_refused` with `piece: "transcriber"` and reason |
+| Transcription during the call (`closed`) | Pre-synthesized failure message, as with synthesis. It does not depend on an open synthesis request. | `engine_failed` with `piece: "transcriber"` and the last typed `error` reason, if present |
+| Transcription `error` without `closed` | No additional audio. The conversation continues. | `pipeline_turn_failed` with `piece: "transcriber"` and reason |
+| One brain request fails (timeout, 5xx, or 429) | Ask the caller to repeat after saying the agent could not respond. Continue the conversation. | `pipeline_turn_failed` with `piece: "brain"` and reason |
+| Two consecutive brain failures | Spoken failure message | `engine_failed` with `piece: "brain"` |
 
-A fala de falha (texto fixo, no padrão de `FAREWELL`) é: "Estou com um problema técnico e não vou
-conseguir continuar. Se puder, ligue de novo em alguns minutos. Obrigado." Quando há
-`transfer_to_e164` (e o canal transfere, e a ligação não voltou de uma transferência), quem ligou ouve
-no lugar dela a **fala de transferência**, também pré-sintetizada: "Estou com um problema técnico e não
-vou conseguir continuar. Vou transferir você para uma pessoa da equipe. Um instante, por favor." Depois,
-a ligação é transferida. A sessão pede essa fala no `connect` (`transferOnFailure`), e ela fica pronta
-**no lugar** da fala de falha, com o mesmo cache por organização. O custo dela entra no extrato e no
-teto como o das outras falas prontas. Sem `transfer_to_e164` (ou no canal que não transfere, ou no
-trecho de volta), ela não é sintetizada, nem a despedida do teto que promete transferência (fatia 4,
-ponta da 3c-2).
-O `error` da transcrição sozinho não é fatal (o contrato de `StreamingTranscriptionEvents`): só o
-`closed` derruba a sessão. Os eventos levam `piece`, `pieceId` e `detail` (o código). Os eventos usam o vocabulário de
-`KEY_CHECK_RESULTS` e nunca repassam o texto do provedor (o texto vai só ao log). Há frase na linha
-do tempo nos três idiomas: o CI reprova motivo sem frase.
+Use fixed failure speech in the `FAREWELL` style. Explain that a technical issue prevents continuing
+and invite the caller to try again in a few minutes. If `transfer_to_e164` is configured, the
+channel supports transfer, and the leg is not returning from transfer, play the pre-synthesized
+transfer message instead. It explains the problem and says the caller will be transferred to a
+teammate. Then transfer. Request the transfer phrase through `connect` (`transferOnFailure`) and
+synthesize it in place of the failure speech, using the organization cache. Count its cost in the
+ledger and ceiling. Without `transfer_to_e164` or transfer support, or on a returning leg,
+synthesize neither it nor the ceiling farewell that promises a transfer (part 4, end of 3c-2). Under
+`StreamingTranscriptionEvents`, `error` alone does not end the session. Only `closed` does. Events
+include `piece`, `pieceId`, and `detail` with a code from `KEY_CHECK_RESULTS`. Keep provider text in
+logs only. Include timeline copy in all three languages. CI rejects codes with missing copy.
 
-### 3.5 A latência: orçamento e como medir
+<a name="35-a-latência-orçamento-e-como-medir"></a>
 
-**O que se mede:** o tempo entre o **fim da fala de quem ligou** e a **primeira amostra de áudio do
-agente entregue ao transporte**. O fim da fala é o `endMs` do trecho final da peça de transcrição,
-convertido para o relógio do pipeline. Quando a peça não informa `endMs`, vale a hora em que o trecho
-final chegou, e o evento leva a marca `endFromArrival: true`.
+### 3.5 Latency budget and measurement
 
-**Evento por turno:** `pipeline_turn_latency`, com `{ endpointMs, brainFirstTextMs, voiceFirstAudioMs, totalMs, endFromArrival }`.
-`endpointMs` vai do fim da fala ao trecho final. `brainFirstTextMs` vai do pedido ao primeiro texto.
-`voiceFirstAudioMs` vai do primeiro `push` ao primeiro áudio. O relógio é o `Clock` da sessão
-(convenção 10).
+Measure from the end of caller speech to the first agent audio sample delivered to the transport.
+Convert the final transcription segment's `endMs` into pipeline clock time. If `endMs` is missing,
+use final-segment arrival time and set `endFromArrival: true`.
 
-**Como o evento sai (3c-1).** Quem mede é o motor, com o `Clock` que a sessão passa em
-`PipelineConnectOptions.clock`. O motor emite `pipelineTurnLatency`, e a sessão grava o
-`pipeline_turn_latency` em `call_events`, só com os números, mais `tool` e, depois de uma passagem,
-`agentId`. O zero do fluxo da transcrição é a hora do primeiro áudio mandado a ela. O `endMs` que
-cairia depois da chegada (o relógio do serviço adiantado) vale como a chegada, com `endFromArrival`, e
-nunca dá número negativo. No turno fechado à força (`closeCallerTurn`), vale o `endMs` do último
-parcial, e a chegada é a hora do fechamento.
-- **Um por turno respondido**, no primeiro áudio da resposta entregue ao transporte. O resto do áudio
-  da mesma resposta não emite de novo.
-- **Turno com ferramenta:** sai uma vez. A marca sai da **origem do texto que deu o primeiro áudio**
-  (fatia 3c-2), e não da ordem entre o áudio e o fim da rodada. `tool: true` quando esse texto foi
-  pedido ao cérebro **depois** de uma ferramenta (o pedido que reabriu o cérebro): o `totalMs` inclui a
-  ferramenta, e o `brainFirstTextMs` é o desse pedido. Se o cérebro falou antes de pedir a ferramenta,
-  o primeiro áudio é dessa fala: `tool: false`, e o `totalMs` vai até ela. O orçamento abaixo é "sem
-  ferramenta": a fatia 5 separa por `tool`.
-- **Turno sem áudio não emite:** o cérebro que falhou (o "pode repetir?" não é resposta), o teto que
-  barrou o pedido, a resposta vazia e a ligação que acabou antes do primeiro áudio. Nenhum número é
-  inventado.
-- O `turn_latency` de hoje (um por ligação, `turn-latency.ts`) continua como está, também no pipeline.
-- A linha do tempo mostra cada turno, com frase nos três idiomas, e o atendimento mostra a nota da
-  abertura (3.3).
+Emit `pipeline_turn_latency` per turn with
+`{ endpointMs, brainFirstTextMs, voiceFirstAudioMs, totalMs, endFromArrival }`. `endpointMs` runs
+from the end of speech to the final segment. `brainFirstTextMs` runs from request to first text.
+`voiceFirstAudioMs` runs from first `push` to first audio. Use the session `Clock` (convention 10).
 
-**Orçamento (p95 por turno, sem ferramenta):**
+In 3c-1, the engine measures with the `Clock` injected by the session through
+`PipelineConnectOptions.clock`. The engine emits `pipelineTurnLatency`, and the session records
+`pipeline_turn_latency` in `call_events` with timing values, `tool`, and after a handoff, `agentId`.
+Start the transcriber stream clock at the first audio sent to it. When a provider's `endMs` would be
+after the segment arrives, use arrival with `endFromArrival` and avoid negative time. On forced turn
+close (`closeCallerTurn`), use the last partial's `endMs` and the time of closure as arrival.
+- Emit once per answered turn on the first reply audio delivered to transport. Later audio in the
+  response emits no second event.
+- **Turn with a tool.** Emit once, using the origin of the text that produced the first audio (part
+  3c-2). Set `tool: true` if that text came from the brain request after running a tool. `totalMs`
+  includes the tool and `brainFirstTextMs` measures that request. If the brain speaks first, before
+  requesting a tool, use `tool: false` and measure `totalMs` up to that first audio. The budget
+  below excludes tools. Part 5 separates results by `tool`.
+- Omit a turn with no reply audio: a brain failure (asking to repeat does not count), a ceiling
+  refusal, an empty reply, or a call ending before audio begins.
+- Continue emitting existing `turn_latency` once per call (`turn-latency.ts`), including pipeline
+  calls.
+- Show each turn in the timeline in all three languages and the opening timing on the call detail
+  (section 3.3).
 
-| Etapa | Orçamento | De onde vem |
+**Per-turn p95 budget, excluding tools**
+
+| Stage | Budget | Source |
 |---|---|---|
-| Fim da fala → trecho final | 700 ms | A régua da R12 (spec #198) |
-| Pedido → primeiro texto do cérebro | 800 ms | **Não medido.** Meta. A bancada da fatia 2 (`scripts/bancada-de-voz/cerebro-primeiro-texto.ts`) existe, com a linha da Anthropic desde a 2b; em 17/11 rodou sem nenhuma das chaves (`BANCADA_OPENAI_API_KEY`, `BANCADA_OPENROUTER_API_KEY`, `BANCADA_DEEPSEEK_API_KEY`, `BANCADA_ANTHROPIC_API_KEY`) |
-| Primeiro texto → primeiro áudio da voz | 400 ms | **Não medido.** Meta. A fatia 1 mede na bancada |
-| Transporte e ajuste | 100 ms | Pedaço de 20 ms + fila de saída |
-| **Total p95** | **2 000 ms** | Soma. **Meta p50: 1 200 ms** |
+| End of speech to final segment | 700 ms | R12 threshold (spec #198) |
+| Brain request to first text | 800 ms | **Target, unmeasured.** The part 2 benchmark (`scripts/bancada-de-voz/cerebro-primeiro-texto.ts`) includes Anthropic since 2b. On November 17 it ran without any of `BANCADA_OPENAI_API_KEY`, `BANCADA_OPENROUTER_API_KEY`, `BANCADA_DEEPSEEK_API_KEY`, or `BANCADA_ANTHROPIC_API_KEY`. |
+| First text to first synthesized audio | 400 ms | **Target, unmeasured.** Part 1 benchmarks it. |
+| Transport and buffering | 100 ms | 20 ms frame plus output queue |
+| **Total p95** | **2 000 ms** | Sum. **p50 target: 1,200 ms** |
 
-Esses números são uma régua a confirmar, e não uma medida. As fatias 1 e 2 medem cada etapa, e a
-fatia 6 mede o total na chamada real. O resultado vai ao PR e a esta seção. **Acima de 2 000 ms no
-p95, a combinação não é proibida, mas a tela do agente mostra o tempo medido** ("Esta combinação
-respondeu em 2,4 s na média das últimas ligações"). Latência que inviabiliza a conversa sem estar dita
-é o fracasso desta frente. Um tempo alto que está à vista é uma escolha do operador.
+These targets require verification. Parts 1 and 2 measure individual stages, and part 6 measures
+end-to-end delay on a call and reports it here and in the PR. Above 2,000 ms at p95, let the
+operator choose the combination after showing its measured timing in the agent panel. The design's
+example uses a response of 2.4 s in recent calls. A combination that makes conversation too slow
+without disclosing the measured delay fails acceptance.
 
-## 4. As fatias
+<a name="4-as-fatias"></a>
 
-Cada fatia cabe numa revisão de uma sentada. A trilha de cada fatia é a primeira que liberar. As
-fatias 1a, 1b e 2 **não dependem da R12** e podem começar já.
+## 4. Implementation parts
 
-### Fatia 1a: a voz atrás de uma interface, ElevenLabs e simulada (não espera a R12)
+Keep each part small enough to review in one sitting and start when its track is available. Parts
+1a, 1b, and 2 can proceed independently of R12.
 
-Arquivos: `packages/voice-engine/src/types.ts` (contrato da 3.1), `synthesizers/simulated.ts`,
+<a name="fatia-1a-a-voz-atrás-de-uma-interface-elevenlabs-e-simulada-não-espera-a-r12"></a>
+
+### Part 1a. Synthesis interface, ElevenLabs, and simulation (independent of R12)
+
+**Files.** `packages/voice-engine/src/types.ts` (section 3.1 contract), `synthesizers/simulated.ts`,
 `synthesizers/elevenlabs.ts`, `load.ts` (`loadSynthesizers`), `fences/one-file-per-piece.test.ts`,
-`docs/doctrine/um-arquivo-por-peca.md` (uma linha), `synthesis.ts` (`prepareFixedSpeech`),
-`testing/fake-provider.ts` (registro dos cabeçalhos e `rejectUpgrade`),
-`scripts/bancada-de-voz/sintetizador.ts` (o nome `voz.ts` já é do Piper, #201) e fragmento.
-Sem migration, sem tela e sem `call-session.ts`. (Ajustado em 17/11 pelo que o #393 encontrou.)
+`docs/doctrine/um-arquivo-por-peca.md` (one line), `synthesis.ts` (`prepareFixedSpeech`),
+`testing/fake-provider.ts` (record headers and `rejectUpgrade`),
+`scripts/bancada-de-voz/sintetizador.ts` (Piper already owns `voz.ts`, #201), and a fragment. This
+part requires no migration, panel, or changes to `call-session.ts`. Updated November 17 following
+#393 findings.
 
-Aceite:
-1. `elevenlabs.ts` abre `wss://api.elevenlabs.io/v1/text-to-speech/{voice_id}/stream-input` com
-   `xi-api-key` no cabeçalho, `model_id` e `output_format=pcm_8000`. O PCM sai como PCM16 mono 8 kHz,
-   sem reamostrar. Testes contra um servidor falso (`testing/fake-provider.ts`) cobrem: abertura,
-   pedaços de texto, `flush`, `isFinal`, `cancel` no meio, recusa 401/402/429 mapeada para o
-   vocabulário fechado, e o prazo de abertura.
-2. `listVoices` lê `GET /v2/voices` paginado (`page_size` ≤ 100, `next_page_token`, `has_more`) e
-   valida cada voz com zod (convenção 16). Voz fora da forma é pulada, sem derrubar a lista.
-   `languages` sai de `verified_languages[].locale` ou `.language`.
-3. `checkKey` usa a chamada mais barata que prova a chave sem sintetizar. Quem escolhe a chamada é o
-   Desenvolvedor, com fonte e data no cabeçalho do arquivo.
-4. O preço fica no arquivo com `source` e `checkedOn`, por modelo. Modelo padrão: `eleven_flash_v2_5`.
-   Modelo sem preço na tabela = "sem preço conhecido", nunca zero (regra da R4).
-5. O custo sai como `characters × centsPerThousandCharacters / 1000`, em micro-centavos, sempre com
-   `estimated: true`. Um teste prova que o `cancel` cobra o que já foi enviado, e não zero.
-6. A fala de falha e as despedidas do teto são sintetizadas por uma função
-   `prepareFixedSpeech(synth, voice, texts)`, com cache em memória pela chave da 3.3, que inclui a
-   organização. Os testes provam: a segunda ligação da mesma organização com a mesma voz não pede de
-   novo; voz diferente pede; **duas organizações com o mesmo `voiceId` sintetizam duas vezes, e cada
-   uma paga a sua**; a chave recusada é recusa de abertura mesmo com o cache cheio; e a falha ao
-   preparar é uma recusa de abertura, nunca uma ligação sem fala de falha. (Ajustado em 17/11 pela
-   revisão do #393.)
-7. Bancada (`scripts/bancada-de-voz/sintetizador.ts`, fora do CI, no padrão de `orcamento.ts`): mede o tempo
-   do primeiro `push` ao primeiro áudio (p50 e p95 de 30 falas curtas em pt-BR) e compara os
-   caracteres contados com o consumo da conta antes e depois (`character_count` da assinatura, se a
-   API expuser; o Desenvolvedor confere e diz). Ela só roda com a chave do pedido de decisão da
-   seção 6.1 e com teto próprio. **Sem a chave, o PR diz "não medido"**, e a fatia entra mesmo assim,
-   com os testes contra o servidor falso.
-8. O simulado (`keyless`) gera um tom curto por caractere, sem rede, para os testes das fatias 3 a 5.
+Acceptance checks
+1. In `elevenlabs.ts`, open `wss://api.elevenlabs.io/v1/text-to-speech/{voice_id}/stream-input` with
+   key header `xi-api-key`, `model_id`, and `output_format=pcm_8000`. Keep PCM16 mono at 8 kHz
+   without resampling. With a mock server (`testing/fake-provider.ts`), test opening, text chunks,
+   `flush`, `isFinal`, mid-stream `cancel`, mapping 401/402/429 to fixed codes, and the opening
+   timeout.
+2. `listVoices` reads paginated `GET /v2/voices` (`page_size` ≤ 100, `next_page_token`, `has_more`)
+   and validates each voice with zod (convention 16). Skip invalid entries and return the remaining
+   list. Read `languages` from `verified_languages[].locale` or `.language`.
+3. `checkKey` uses the lowest-cost call that verifies the key without synthesis. The developer
+   records the source and date in the file header.
+4. Store pricing by model in the file with `source` and `checkedOn`. Default to `eleven_flash_v2_5`.
+   A model absent from the table has no known price, as in R4.
+5. Compute `characters × centsPerThousandCharacters / 1000` in microcents with `estimated: true`.
+   Test that `cancel` still charges already-sent characters.
+6. Use `prepareFixedSpeech(synth, voice, texts)` for the failure message and ceiling farewells,
+   using the cache key in section 3.3 including organization. Test that the second call in the same
+   organization with the same voice reuses the result, a different voice synthesizes again, and two
+   organizations with the same `voiceId` each synthesize and pay separately. A rejected key must
+   still block opening with a populated cache. Failure to prepare speech must refuse opening.
+   Updated November 17 after the #393 review.
+7. Benchmark in `scripts/bancada-de-voz/sintetizador.ts` outside CI, following `orcamento.ts`.
+   Measure first `push` to first audio (p50/p95 from 30 short Brazilian Portuguese phrases). Compare
+   the local count to the account use before and after the benchmark (`character_count` if exposed
+   in subscription data, to be verified and reported by the developer). Run only under the key and
+   spending cap from section 6.1. With no key, mark the result unmeasured in the PR and proceed with
+   the mock-server tests.
+8. The `keyless` simulation emits a short tone per character without contacting a network, for tests
+   in parts 3 through 5.
 
-Fracasso mesmo funcionando: cobrar zero quando a fala é interrompida; preço sem fonte e data.
+Acceptance fails if interrupted speech is recorded as free or pricing lacks a source and date.
 
-### Fatia 1b: credencial e vozes na tela (não espera a R12)
+<a name="fatia-1b-credencial-e-vozes-na-tela-não-espera-a-r12"></a>
 
-Rota `api/v1/synthesizers/[id]/key` (gravar cifrada, testar, apagar com confirmação nomeando o
-provedor) e `api/v1/synthesizers/[id]/voices` (lista lida da API, sem guardar áudio). A seção
-"Voz" fica em Configurações → Inteligência artificial, ao lado de "Cérebros", com o resultado do
-teste, a lista de vozes com o idioma e a amostra (`previewUrl`, que não gasta crédito). Textos nos
-três idiomas. Settings `synthesizer.<id>.api_key`, sem migration (tabela `settings`).
-Aceite: o operador cola a chave, vê "aceita" ou o motivo, vê as vozes com pt-BR primeiro e ouve a
-amostra. A chave nunca volta para a tela.
-O dado que vai para a ElevenLabs (seção 9.1) entra nesta fatia:
-- gravar a chave pede a **confirmação nomeando o fornecedor**, com o texto da seção 9.1. Quem
-  confirmou e quando ficam em `synthesizer.elevenlabs.consent` (`{ userId, confirmedAt }`, tabela
-  `settings`, por organização). Sem a confirmação, a rota recusa a chave (422), e o teste prova isso;
-- o aviso diz o que as páginas da ElevenLabs dizem, sem inventar nem esconder (resposta A da
-  DESA-103, 17/11, ver 9.1): o texto fica no histórico dela até alguém apagar a geração ou a conta;
-  depois de apagado, fica até 30 dias em cópia de segurança; os registros de depuração e moderação
-  não têm prazo; o dado fica **guardado nos EUA**. Onde ela **processa** continua não declarado
-  (`processingLocation: undeclared`), e a tela diz isso. Teste: o único nome de país no texto da
-  tela é o do armazenamento, e ele aparece junto do endereço e da data da fonte; o aviso não some
-  com a chave gravada;
-- o guia `docs/guides/voz.md` (três idiomas) registra a leitura, **antes da entrega** desta fatia:
-  endereço, data e trecho de cada página (seção 7, "Retenção da ElevenLabs"), e diz que o modo sem
-  retenção da ElevenLabs é só do plano Enterprise. Se, na entrega, a página tiver mudado e disser
-  outra coisa, o guia e o aviso seguem a página nova e a mudança é contada no PR;
-- cada confirmação nova grava também o **recibo** `synthesizer_provider_confirmed` em
-  `organization_events`, na mesma transação, no molde do `analyst_provider_confirmed` (#386):
-  `actor_user_id` de quem confirmou e payload `{ synthesizerId, provider, confirmedByName }`, com o
-  nome gravado no momento. O tipo entra em `ORG_EVENT_KINDS` (`packages/core`), sem migration, e a
-  linha aparece no histórico de Privacidade, nos três idiomas. O recibo é só de acréscimo: a
-  `settings` diz se a chave de hoje está confirmada, e o recibo guarda quem confirmou e quando,
-  mesmo depois de a pessoa sair da equipe ou de a chave ser apagada. (Ajustado em 17/11 pela
-  revisão do #390.) Teste: confirmar grava um recibo, com o nome e sem e-mail; testar de novo a
-  mesma chave não grava outro; apagar a chave apaga a confirmação da `settings` e deixa o recibo; a
-  gravação recusada por falta de confirmação (422) não grava recibo;
-- apagar a chave apaga a confirmação. Uma chave nova pede confirmação nova, com recibo novo.
-A sobra da 1a (o teste do fechamento 1000 depois do `end()`) saiu desta fatia e foi feita à parte
-(DESA-104, #407).
-O corpo do PR cita a resposta do Rafael na DESA-103 ("pode seguir com sua recomendação", 17/11,
-17:11Z), e o Verificador confere a citação. Os arquivos que a fatia toca ficam em `apps/panel`
-(rotas `api/v1/synthesizers/[id]/key` e `voices`, a seção "Voz" em `settings`, o histórico de
-Privacidade e os textos em `i18n`), em `packages/core/src/types.ts` (`ORG_EVENT_KINDS`), no máximo
-em `packages/voice-engine/src/synthesizers/` (ler a lista de vozes) e em `docs/guides/voz.md`. Não
-toca `apps/voice` nem `call-session.ts`, nem migration.
+### Part 1b. Credentials and voices in the panel (independent of R12)
 
-### Fatia 2: o cérebro conversa em streaming, com ferramentas (não espera a R12)
+Add `api/v1/synthesizers/[id]/key` to encrypt, test, and remove a key with confirmation naming the
+provider. Add `api/v1/synthesizers/[id]/voices` to list voices from the provider without storing
+audio. Put Voice under Settings → Artificial intelligence next to Brains. Show the key result,
+voices with language, and sample (`previewUrl`, which uses no credits). Add text in all three
+languages. Use `synthesizer.<id>.api_key` in `settings` without a migration. The operator pastes a
+key, sees acceptance or a reason, finds Brazilian Portuguese voices first, and can listen to a
+sample. The panel never receives the key back. Part 1b includes the ElevenLabs data disclosure in
+section 9.1.
+- Require confirmation that names the provider before saving the key, using the text in section 9.1.
+  Store who confirmed and when in `synthesizer.elevenlabs.consent` (`{ userId, confirmedAt }` in
+  organization-scoped `settings`). Verify that the route refuses missing confirmation with 422.
+- Show the retention and data location disclosed by ElevenLabs (DESA-103 option A, November 17, see
+  9.1). Text remains in provider history until the generation or account is deleted, then in backups
+  for up to 30 days. Debugging and moderation logs have no stated period. Storage is in the United
+  States. The processing location remains undisclosed (`processingLocation: undeclared`). Test that
+  the only country named refers to storage, with source address and date, and that saving the key
+  leaves the disclosure visible.
+- Before shipping this part, record each URL, date, and supporting excerpt in the three language
+  versions of `docs/guides/voz.md` (see ElevenLabs retention in section 7). The provider's
+  zero-retention mode is Enterprise only. If the provider page changed by release, update the guide
+  and the warning and record the change in the PR.
+- In the same transaction, append a `synthesizer_provider_confirmed` receipt to
+  `organization_events`, following `analyst_provider_confirmed` (#386). Include `actor_user_id` and
+  `{ synthesizerId, provider, confirmedByName }` with the name at the time. Add the type to
+  `ORG_EVENT_KINDS` in `packages/core` without a migration and show the entry in the three language
+  versions of Privacy history. The receipt is append-only. `settings` stores whether the current key
+  is confirmed, and the receipt preserves who confirmed and when after the person leaves or the key
+  is removed. Updated November 17 after the #390 review. Test receipt creation with name and without
+  email, no new receipt when the same key is retested, confirmation removed from `settings` but
+  receipt retained when deleting the key, and no receipt on an unconfirmed save (422).
+- Remove the current confirmation when removing the key. A new key requires a new confirmation and
+  receipt.
+The remaining 1a test that checks close code 1000 after `end()` moved to DESA-104 (#407). The PR
+quotes Rafael's DESA-103 answer ("pode seguir com sua recomendação", November 17, 17:11Z) and the
+verifier checks it. Scope: `apps/panel` for `api/v1/synthesizers/[id]/key` and `voices`, Voice in
+`settings`, Privacy history and `i18n`; `packages/core/src/types.ts` (`ORG_EVENT_KINDS`); optionally
+`packages/voice-engine/src/synthesizers/` to list voices; and `docs/guides/voz.md`. This part
+requires no migration or edits in `apps/voice` or `call-session.ts`.
 
-`Brain.chat` (3.2) em `brain.ts`, com o caminho comum em `brain-http.ts` (SSE de
-`/chat/completions` com `stream: true`, `tools` e `stream_options.include_usage` onde o provedor
-documenta) para OpenAI, OpenRouter e DeepSeek. Testes contra servidor falso: texto em pedaços,
-`tool_calls` montados a partir dos deltas, consumo no último pedaço, `cancel` que aborta, prazo e
-recusa no vocabulário fechado. A bancada mede o tempo do pedido ao primeiro texto (p50/p95, 30
-pedidos curtos) com as chaves que a R4 já usa. Sem chave, "não medido".
-Fracasso mesmo funcionando: argumento de ferramenta aceito sem zod; custo zero quando o provedor não
-declarou consumo (precisa ser estimado pela entrada, `cost_estimated`, como na R12).
+<a name="fatia-2-o-cérebro-conversa-em-streaming-com-ferramentas-não-espera-a-r12"></a>
 
-### Fatia 3: o motor pipeline, pelo caminho simulado (sobre o #245, que entra antes)
+### Part 2. Streaming conversation and tools (independent of R12)
 
-`engines/pipeline.ts` costura transcritor, cérebro e voz (3.3). Na escolha do agente entra uma
-migration: `agents.pipeline jsonb` com `{ transcriber, brain, model, synthesizer, voiceId }`, nula
-para quem não usa. O carimbo é a hora real (`date -u +%Y%m%dT%H%M%S`), nunca futura. Em
-`call-session.ts`, entram o `pieceUsage` no `meter`, a falha por peça (3.4) e o
-`pipeline_turn_latency`. O motor mora em `src/pipeline-engine.ts` até a fatia 5 (3.3).
+Add `Brain.chat` (3.2) in `brain.ts` with common code in `brain-http.ts` for OpenAI, OpenRouter, and
+DeepSeek: SSE from `/chat/completions` with `stream: true`, `tools`, and
+`stream_options.include_usage` where documented. Use a mock server to test text chunks, assembling
+`tool_calls` from deltas, usage on the last chunk, abort on `cancel`, timeout, and structured
+refusal reasons. Benchmark request to first text (p50/p95 of 30 short requests) with existing R4
+keys. Without keys, report unmeasured. Acceptance fails for tool arguments accepted without zod or
+zero cost when usage is absent. Estimate in that case and set `cost_estimated` as in R12.
 
-A fatia foi cortada em quatro: a **3a** (o motor com as peças injetadas, sem banco, #567), a **3b-1**
-(a coluna, as peças montadas na sessão, uma linha por peça, as despedidas prontas, a falha por peça
-até o painel e o `error` não fatal da transcrição), a **3b-2** (DESA-425: o pior caso antes de cada
-pedido ao cérebro, com o `maxTokens`, e a recusa da peça sem preço, na 3.3) e a **3c** (`pipeline_turn_latency`,
-a nota da chave e a corrida da transferência com volta). A 3c foi cortada em duas: a **3c-1**
-(DESA-427: o `pipeline_turn_latency`, a nota da chave, a L1 da DESA-421 e as duas ressalvas da
-DESA-426) entrou; a **3c-2** (DESA-430: a corrida do fim de chamada na volta, a fala de transferência
-pronta quando a peça cai com `transfer_to_e164`, 3.4, a regra da marca `tool`, 3.5, e as ressalvas da
-DESA-428) entrou. **A fatia 3 terminou.** A corrida do fim de chamada na volta: se a ligação acaba
-durante a transferência, enquanto as peças do trecho de volta abrem ou logo depois, as peças abertas
-fecham, nenhuma fica viva depois do `call_ended`, nada é gravado depois do fim e nenhuma síntese nova é
-pedida (testado com o banco, nas quatro ordens). Prova de ponta a ponta com transcritor simulado, cérebro em servidor falso e
-voz simulada: uma ferramenta no meio da conversa, três linhas no extrato e o teto que dispara a
-despedida pré-sintetizada. Quem já instalou não precisa fazer nada: sem `agents.pipeline`, nada muda.
-A fala aberta e parada morre no `inactivity_timeout` da ElevenLabs (20 s) com `error`. Esta fatia
-decide e testa: ou abre a fala só quando o cérebro começa a responder, ou trata esse `error` como
-fim sem falha.
-A 3.3 confere a chave da organização em toda abertura, mesmo com o cache cheio (nota da revisora no
-#390). Isso pode ser um pedido a mais antes do primeiro áudio. Esta fatia diz quanto ele pesa na 3.5,
-ou mostra que a própria abertura da fala já serve de prova da chave e dispensa o pedido. (3c-1: a nota
-da chave está na 3.3. Sem cache, a síntese prova a chave e o pedido não sai; com cache, ele sai, e o
-tempo dele vai no `call_answered`. O valor real é **não medido** sem chave.)
+<a name="fatia-3-o-motor-pipeline-pelo-caminho-simulado-sobre-o-245-que-entra-antes"></a>
 
-### Fatia 4: interrupção
+### Part 3. Simulated pipeline (after #245)
 
-Fala de quem ligou durante o áudio do agente (`callerActivity` com `words: true`, ou trecho parcial
-com texto) → `speech.cancel()`, `chat.cancel()` e o evento `interrupted`. A fala do agente gravada no
-histórico e na transcrição é cortada no que já saiu (`spoken`). Com ruído (`listeningEnvironment:
-"noisy"`), só texto interrompe; o início de fala sozinho não interrompe (lição da R11). Os testes
-provam o corte, o custo do que já foi enviado e que o próximo pedido ao cérebro leva a fala cortada.
+Connect the transcriber, brain, and voice in `engines/pipeline.ts` (3.3). Add nullable
+`agents.pipeline jsonb` through a migration with
+`{ transcriber, brain, model, synthesizer, voiceId }` and a current UTC timestamp from
+`date -u +%Y%m%dT%H%M%S`. Add `pieceUsage` in `meter`, component failure handling (3.4), and
+`pipeline_turn_latency` to `call-session.ts`. Until part 5 the engine stays in
+`src/pipeline-engine.ts` (3.3).
 
-**Como ficou (DESA-432).**
+Part 3 was split into **3a** (injected components without database, #567), **3b-1** (column, session
+assembly, separate cost rows, prepared farewells, component failures in the panel, and nonfatal
+transcriber `error`), **3b-2** (DESA-425, worst case before each brain request using `maxTokens` and
+rejection of unpriced components in 3.3), and **3c** (`pipeline_turn_latency`, opening timing, and
+the race on returning from transfer). **3c-1** shipped in DESA-427 with `pipeline_turn_latency`,
+opening timing, DESA-421 L1, and both DESA-426 notes. **3c-2** shipped in DESA-430 with the
+return-leg race fix, prepared transfer message when a component fails with `transfer_to_e164` (3.4),
+`tool` flag semantics (3.5), and DESA-428 notes. Those parts completed 3. During transfer, if the
+call ends while return-leg components are opening or immediately afterward, close any opened
+component. None remains alive after `call_ended`, and no post-end recording or new synthesis starts.
+Database tests cover four event orders. An end-to-end test uses simulated transcription and voice
+with a mock brain, a mid-call tool, three ledger rows, and ceiling playback from prepared speech.
+Existing installations without `agents.pipeline` behave as before. After 20 s without activity, an
+open ElevenLabs stream ends at `inactivity_timeout` with `error`. Decide and test whether to open it
+only when brain text begins or to handle that `error` as a regular end. Per section 3.3 and #390
+review, check the organization's key on each opening even with a full cache. Measure the extra
+request in 3.5 or show when the synthesis itself proves the key. In 3c-1, fresh synthesis proved the
+key, cached speech triggered a separate check, and `call_answered` records its duration. Real
+timings remain unmeasured without a key.
 
-- **Só a resposta do cérebro se interrompe, e só quando é ela que está saindo** (a primeira da fila de
-  saída, ainda gerando ou entregando áudio). O `say` (a saudação, a guarda, o "pode repetir?", as
-  despedidas) e as falas prontas saem inteiras: a despedida do teto ou da falha nunca é cortada, e a
-  fala pronta atrás da resposta cortada toca do mesmo jeito. Com a fala pronta tocando sozinha, quem
-  ligou não interrompe nada.
-- **O gatilho é texto novo da transcrição**, o mesmo `callerActivity({ words: true })`, parcial ou final.
-  A transcrição não tem sinal de início de fala, então a regra do modo Barulhento ("só texto
-  interrompe") vale nos dois ambientes: o trecho sem palavra nunca corta o agente.
-- **O corte é o `spoken` do áudio já entregue** a quem abriu (o `spoken` do áudio que ainda espera na
-  fila não conta), em pontos de código, sem o espaço do fim. A mensagem da resposta no histórico passa a
-  ser a fala cortada (com as ferramentas, se pediu; sem nada ouvido e sem ferramenta, ela sai do
-  histórico). O pedido aberto é cancelado, e o que ele já tinha dito entra cortado do mesmo jeito.
-- **A fala do agente vai à transcrição quando acaba de sair**, inteira, ou cortada na interrupção e no
-  fim da sessão (antes do `closed`). Antes desta fatia, ela ia no fim do pedido ao cérebro, com o áudio
-  ainda saindo. Por isso, no painel, a fala de antes de uma ferramenta pode aparecer depois do
-  `tool_called`, e a fala que o cérebro disse antes de falhar, depois do "pode repetir?".
-- **O custo:** a voz cobra no envio (`push`), então o que foi enviado antes do `cancel` está no extrato e
-  no teto; o texto que esperava a voz abrir não foi enviado, e não é cobrado. O pedido cancelado emite o
-  consumo dele (estimado, a regra da 3.2), que entra no extrato e no teto.
-- **Durante a ferramenta:** a fala de antes dela é cortada, a ferramenta segue, e o resultado entra no
-  histórico. Ele não reabre o cérebro sozinho: o próximo pedido é o da fala nova de quem ligou (o trecho
-  final, ou a guarda que fecha o turno pelo parcial), com o resultado e a fala cortada antes dela.
-- **Não medido:** a janela da interrupção é a da geração e entrega do áudio pelo motor, e não a da
-  reprodução na linha. Com a voz real mais rápida que o tempo real, a resposta já entregue inteira ao
-  transporte, que ainda toca, não se interrompe, e o corte conta como ouvido o que o transporte ainda
-  não tocou. O `played(ms)` do transporte (o Asterisk já mede) é o caminho para a fatia 6, com a medida.
-  Também não medido: o eco da própria voz do agente transcrito como fala de quem ligou, e a conta do
-  `spoken` da ElevenLabs (o `alignment`) contra o texto enviado.
+<a name="fatia-4-interrupção"></a>
 
-### Fatia 5: a tela do agente
+### Part 4. Interruption
 
-Na tela do agente, "Pipeline" aparece como motor. Ao escolhê-lo, surgem três escolhas: a transcrição,
-o cérebro e o modelo (da lista da R4, só cérebros com `chat`) e a voz (da lista da 1b, com amostra).
-O custo por peça aparece no detalhe da chamada e em Custos. A latência medida (p50 das últimas
-ligações, pelo `pipeline_turn_latency`) aparece ao lado da escolha, com o aviso quando passa do
-orçamento. Chamada pelo navegador (decisão 0008) com o pipeline. O motor sai de
-`src/pipeline-engine.ts` para `engines/pipeline.ts`, com `default`, só aqui, junto com a escrita em
-`agents.pipeline`. Ela entra na prova de primeira
-impressão do CI pelo caminho simulado.
-Ao lado de cada escolha que não roda neste servidor (transcrição e voz), a tela repete o aviso da
-seção 9.1 e diz se já foi confirmado, por quem e quando. O servidor recusa salvar um agente com uma
-peça cujo `processingLocation` não é `this-server` e que não tem confirmação gravada (422, com o motivo
-na tela). O teste prova a recusa pela API, sem a tela.
+If caller speech arrives during agent audio (`callerActivity` with `words: true`, or partial text),
+invoke `speech.cancel()`, `chat.cancel()`, and emit `interrupted`. Record only the already delivered
+agent speech (`spoken`) in history and transcript. In `listeningEnvironment: "noisy"`, require text,
+following R11. Tests verify the cutoff, charges for text already sent, and the truncated reply in
+the next brain request.
 
-**5a (o servidor, sem tela; DESA-434).** A rota do agente (`POST` e `PATCH /api/v1/agents`) aceita
-`pipeline`, na mesma forma que a sessão lê (`pipelineChoice`, em
-`packages/voice-engine/src/pipeline-choice.ts`, uma só para as duas), ou `null`. A conferência fica em
-`apps/panel/src/server/pipeline.ts` (`requirePipeline`), e cada recusa é 422 com a peça no `detail`:
-`pipeline_piece_unknown` (a peça fora da pasta), `pipeline_piece_test_only` (a peça simulada, que só os
-testes aceitam, por `ServerDeps.simulatedPieces`), `pipeline_brain_cannot_chat`, `pipeline_piece_unpriced`
-(a mesma regra da abertura, `pricePipeline`) e `pipeline_piece_unconfirmed` (seção 9.1: a voz sem
-`synthesizer.<id>.consent`; a transcrição de fora sempre, até a R12 trazer a confirmação dela). Salvar
-outro campo não regrava a escolha. Gravar `pipeline` não troca o `engine`: com a coluna preenchida, a
-sessão abre o pipeline e o `engine` fica sem uso (a chamada simulada segue no motor do roteiro); com a
-coluna nula, vale o `engine`, como sempre. A coluna gravada à mão fora da forma recusa a ligação com o
-motivo, e não cai no motor direto. Ficam para a 5b e a 5c o motor em `engines/pipeline.ts`, a lista, a
-tela, a prévia, o custo por peça no detalhe e em Custos, e a latência ao lado da escolha.
+**Implemented behavior (DESA-432)**
 
-**5b-1 (a tela do agente, com o Pipeline desligado; DESA-436).** O motor mora em `engines/pipeline.ts`,
-com `default` e a marca `assembled`, e o contrato (`PipelineEngine`, `isPipelineEngine`) fica em
-`types.ts`: a sessão o acha em `loadEngines()`, como os outros motores, sem importar o arquivo, e o índice
-do pacote não o reexporta (a cerca `one-file-per-piece` reprova o índice que importa duas peças pelo nome).
-`/api/v1/engines` o devolve com `assembled: true` e `unavailable: { reason: "no_live_transcriber" }`
-enquanto a pasta não tiver transcrição fora a simulada; os outros motores saem sem campo novo. Ninguém
-grava o pipeline como `engine`: a rota do agente e `engine.default` recusam, e a sessão recusa o `engine =
-'pipeline'` gravado à mão sem abrir nada. A abertura confere, além da chave, a confirmação da 9.1 da voz
-de fora do servidor (`synthesizer.<id>.consent`), a cada ligação: sem ela, `call_refused` com
-`pipeline_piece_unconfirmed` e a peça, antes de qualquer peça abrir (o motivo fica fora de
-`KEY_CHECK_RESULTS`, como o da peça sem preço). Na tela do agente, o campo Motor mostra "Pipeline"
-desligado, com a linha do motivo, e o agente novo nunca nasce nele. O bloco "Pipeline" mostra as três
-escolhas só para ver e ouvir, e nada dele entra no salvar: a transcrição que falta; o cérebro com `chat` e
-a chave aceita, e o modelo com preço (`pricedBrainModels`, a mesma regra de `pricePipeline`); e as vozes da
-conta da ElevenLabs, pela rota da 1b, com o rótulo do fornecedor e o Ouvir da 1a tocando o `previewUrl`
-(`preload="none"`; o `play()` recusado diz o erro). Ao lado da voz e da transcrição, o aviso da 9.1, com
-quem confirmou e quando. A linha da ElevenLabs no campo Voz aponta para o bloco. Ficam para a 5b-2 a
-chamada pelo navegador com o pipeline e a prova de primeira impressão pelo caminho simulado; para a 5c, o
-custo por peça e a latência ao lado da escolha.
+- Interrupt a brain reply only while it is first in the output queue and still generating or
+  delivering audio. `say` speech (greeting, silence guard, repeat request, and farewells) and
+  prepared speech play through. A prepared phrase queued behind a cancelled reply still plays.
+  Caller speech alone does not interrupt prepared speech.
+- **Trigger on new transcription text**, partial or final, through
+  `callerActivity({ words: true })`. The transcriber sends no speech-start signal. Both listening
+  environments use the same text-only interruption rule.
+- Cut the reply at the `spoken` text of audio already delivered to the consumer, excluding queued
+  audio's `spoken` value. Count Unicode code points and trim trailing space. Store the truncated
+  assistant message with any tool calls in history. If neither speech nor tool calls remain, remove
+  the message. Cancel the open request and truncate anything already generated the same way.
+- `closed` follows any final transcript update: write agent speech when audio finishes or when it is
+  cut short by an interruption or session end. Before this part, the transcript updated when the
+  brain request ended, even while audio was still playing. The panel may therefore show speech
+  before a tool after `tool_called`, or speech produced before a failure after the repeat prompt.
+- Synthesis charges on `push`, so text sent before `cancel` counts in the ledger and ceiling. Text
+  waiting for synthesis to open was never sent and costs nothing. The cancelled brain request emits
+  estimated usage per 3.2, counted in the ledger and ceiling.
+- **Interruption while a tool runs.** Truncate pre-tool speech and allow the tool to finish. Put its
+  result in history without immediately reopening the brain. The next request waits for the caller's
+  new final turn, or a guard close using its partial text, and includes the result and truncated
+  earlier reply.
+- **Unmeasured behavior.** The pipeline tracks generation and delivery to the transport. If a real
+  voice is faster than real time and the full reply has reached the transport but is still playing,
+  interruption cannot stop it there. The cutoff can count unplayed audio as heard. Part 6 measures
+  and can use transport `played(ms)`, which Asterisk already tracks. Other unmeasured issues are
+  echo transcribed as caller speech and how ElevenLabs `alignment` compares with our `spoken`
+  counts.
 
-**5b-2 (a chamada pelo navegador e a prova de primeira impressão, pelo caminho simulado; DESA-442).** A
-chamada pelo navegador (decisão 0008) não confere nada do pipeline: com `agents.pipeline` preenchida, o
-pedido do convite (`POST /calls/web`, em `apps/voice/src/web-calls.ts`) pula a conferência do `engine` (o
-simulado, o motor instalado e a chave dele), grava a linha com `engine = 'pipeline'` e deixa a abertura para
-`startCallSession`, a mesma do telefone: a mesma recusa (`call_refused` com a peça e o código, sem chave, sem
-preço ou sem a confirmação da 9.1, antes de qualquer peça abrir), o mesmo teto e o mesmo extrato por peça. Um
-caminho próprio do navegador seria uma segunda regra, que pode pular a da sessão. Com a coluna nula, vale o
-`engine`, como sempre: o agente no motor simulado continua recusado antes de abrir o microfone. A condição é a
-mesma da sessão (`usesPipeline`). A tela de falar com o agente não muda: ela decide pelo `engine` do agente, e
-o Pipeline continua desligado. Os testes (`web-calls-pipeline.db.test.ts`) abrem a ligação por um WebSocket de
-verdade, com a transcrição e a voz simuladas da pasta e o cérebro da OpenAI num servidor falso (o motor
-pipeline entra no mapa de motores do servidor, como o da pasta, com o `fetch` do teste), e comparam a recusa
-com a da mesma agente pelo telefone. A prova de primeira impressão do CI é o job `simulated-call`
-(`apps/voice/src/simulated-call.db.test.ts`): uma ligação pelo tronco com o agente de peças simuladas, com a
-saudação, um turno pelo cérebro, o fim pela ferramenta `end_call` e as linhas das três peças no extrato; o
-`engine` gravado é o simulado de roteiro, então a ligação que caísse no motor direto teria a linha dele. O
-workflow não mudou: o job já roda esse arquivo. `ServerDeps.simulatedPieces` só é ligado pelos testes:
-o painel montado pelo ambiente sai sem ele, e nenhum código fora dos testes o escreve
-(`apps/panel/src/server/simulated-pieces.test.ts`). No processo de voz, a transcrição e a voz simuladas vêm da
-pasta também num servidor instalado, e até a 5c só o painel recusava gravá-las: a 5c fecha isso na sessão (abaixo).
-O e2e do bloco Pipeline
-(`pipeline-block.spec.ts`) cobre as ressalvas da DESA-437: o Ouvir que falha (a amostra 404 e o `play()`
-recusado pelo navegador) e o PATCH sem `pipeline`.
+<a name="fatia-5-a-tela-do-agente"></a>
 
-**5c, commit 1 (as notas da 5b-2, parecer da DESA-443; DESA-444).** A abertura do pipeline em `call-session.ts`
-recusa a transcrição ou a voz simulada (`simulated`) com o mesmo motivo do 422 do painel, `pipeline_piece_test_only`,
-e a peça, antes de qualquer chave ser lida ou peça abrir, a menos que o processo de voz tenha sido montado com
-`simulatedPieces` (`VoiceServerDeps` e `CallSessionDeps`), que só os testes ligam: a coluna escrita à mão no banco
-não abre a ligação com peças simuladas. O motivo fica fora de `KEY_CHECK_RESULTS`, com frase na linha do tempo nos
-três idiomas e linha no `diagnostico.md` das duas cópias da skill. Depois do fim pedido por ferramenta (o
-`end_call` e a transferência), o resultado da ferramenta não volta ao motor pipeline, porque reabriria o cérebro
-com um pedido que o fim cancelaria e cobraria como estimado: a despedida do `end_call` vai direto à voz, pela
-sessão (`wrapUp`), e o extrato tem só o pedido que respondeu. O motor direto não muda: ele ainda recebe o
-resultado e fala a despedida. A chamada pelo navegador ganhou a prova do corte pelo pior caso **antes** do pedido
-(3b-2): com o teto de 1 centavo, o pedido nem sai.
+### Part 5. Agent settings
 
-**5c, o custo por peça e a latência ao lado da escolha (DESA-444).** O detalhe da chamada (`GET /calls/{id}`)
-leva `costByPiece`: a transcrição, o cérebro e a voz, nessa ordem, cada uma com o id, o nome da pasta, o modelo
-quando ela usou um só, e o valor e as contagens de não medido e estimado do extrato, como o resto da tela. Sai só
-na ligação que passou pelo pipeline (`calls.engine = 'pipeline'`, ou uma passagem com `engine: 'pipeline'`); na
-do motor direto, a lista vem vazia, e o detalhe não muda. A peça sem nenhuma linha vem com `lines: 0`, e a tela a
-mostra como "não medido": sem linha, o custo não é conhecido, e nunca aparece como zero. A linha da peça é a que a
-sessão grava com o agente do trecho (`agent_id`): a classificação do desfecho pelo cérebro (R4) grava `brain:<id>`
-também, mas depois da ligação e sem agente, em qualquer chamada, e fica de fora das peças, com a aparência de
-antes. Custos (`GET /system/costs`) marca cada linha de peça (`piece`), com o nome dela e, no lugar dos minutos,
-a nota de que ela cobra pelo próprio consumo; a data e a fonte do preço não saem na linha da peça (o preço do
-cérebro vem da lista de modelos da organização, e o da voz depende do modelo). A transcrição da R12 num motor
-direto (o mesmo rótulo `transcriber:<id>`, só nos testes por enquanto) ganha o mesmo nome em Custos.
+Add Pipeline to the agent engine selector. When selected, offer transcription, brain and model (R4
+entries with `chat`), and voice (from 1b with sample). Show cost per component in call detail and
+Costs. Display recent p50 latency from `pipeline_turn_latency` next to the selection, with a warning
+above the target. Cover browser calls (decision 0008). Move the engine from `src/pipeline-engine.ts`
+to `engines/pipeline.ts` with `default` once `agents.pipeline` can be saved. Cover simulated
+execution in CI's first-use check. Near an off-server transcription or synthesis option, repeat the
+section 9.1 notice with confirmation status, person, and time. Reject save when a component has a
+`processingLocation` other than `this-server` without recorded confirmation. Return 422 with a
+reason the panel can display, and verify through the API.
 
-A latência sai de `GET /agents/{id}/pipeline-latency`: a mediana (`percentile_cont(0.5)`) do `totalMs` do
-`pipeline_turn_latency` nas últimas 20 ligações do agente com turno medido, com o turno do agente que respondeu
-(o `agentId` do evento depois de uma passagem, senão o agente da ligação). **O turno com ferramenta fica à
-parte**, com a mediana dele e uma linha própria que diz que o tempo da ferramenta entra no número; a meta vale
-para a mediana sem ferramenta (1 200 ms, a "Meta p50" da 3.5), e acima dela o bloco mostra o aviso. Sem turno
-medido, o bloco diz "sem medida ainda". O Pipeline continua desligado no campo Motor. **Não medido:** a mediana
-é do agente, e não da combinação de peças: com a escolha trocada, as ligações das duas entram juntas (a escolha
-ainda não é gravável pela tela). O p95 do orçamento não é mostrado.
+**5a. Server without panel (DESA-434).** `POST` and `PATCH /api/v1/agents` accept `pipeline` or
+`null`. Share validation with the session through `pipelineChoice` in
+`packages/voice-engine/src/pipeline-choice.ts`. `requirePipeline` in
+`apps/panel/src/server/pipeline.ts` rejects with 422 and the component in `detail`. Reasons are
+`pipeline_piece_unknown` (absent from discovery), `pipeline_piece_test_only` (simulated component,
+allowed only with `ServerDeps.simulatedPieces` in tests), `pipeline_brain_cannot_chat`,
+`pipeline_piece_unpriced` (as at opening, via `pricePipeline`), and `pipeline_piece_unconfirmed`
+(section 9.1, synthesis without `synthesizer.<id>.consent`, and all external transcribers until R12
+covers them). Saving another field does not rewrite the selection. Saving `pipeline` leaves `engine`
+untouched. When the column is populated, use pipeline for ordinary calls and the saved script
+`engine` for simulated calls. When null, use `engine` as before. Invalid data manually inserted in
+the column refuses the call with a reason and does not fall back. The engine in
+`engines/pipeline.ts`, tool discovery list, panel, preview, itemized cost and latency belong to 5b
+and 5c.
 
-### Fatia 6: o ouvido real e a medida de ponta a ponta (ESPERA a R12)
+**5b-1. Agent screen with Pipeline disabled (DESA-436).** Move the engine to `engines/pipeline.ts`
+with `default` and `assembled`. Define `PipelineEngine` and `isPipelineEngine` in `types.ts`. The
+session discovers the engine with `loadEngines()` without importing that file. Keep the engine out
+of the package index, since `one-file-per-piece` rejects an index importing two components by name.
+`/api/v1/engines` returns the new entry with `assembled: true` and
+`unavailable: { reason: "no_live_transcriber" }` until a real transcriber is discovered. Other
+engines gain no new fields. The agent route and `engine.default` reject saving Pipeline as `engine`.
+A hand-written `engine = 'pipeline'` is refused by the session before opening anything. Each
+pipeline call checks the key and section 9.1 confirmation of off-server synthesis
+(`synthesizer.<id>.consent`). If missing, emit `call_refused` with `pipeline_piece_unconfirmed` and
+the component before any component opens. This reason stays outside `KEY_CHECK_RESULTS`, like
+unknown pricing. The Engine field shows Pipeline disabled with a reason. New agents cannot default
+to it. Show the read-only Pipeline choices with no save behavior: unavailable transcription, a brain
+supporting `chat` with accepted key and a priced model (`pricedBrainModels`, same rule as
+`pricePipeline`), and ElevenLabs account voices retrieved through 1b. Label the provider and offer
+Listen from 1a to play the `previewUrl` with `preload="none"`. If the browser rejects `play()`, show
+the error. Show section 9.1 disclosures and confirmation status beside synthesis and transcription.
+Link the ElevenLabs entry in the Voice field to this block. Part 5b-2 adds browser calling and
+first-use simulated CI. Part 5c adds cost by component and latency in settings.
 
-O transcritor real escolhido pela R12 (fatia 3 da R12) entra no pipeline sem mudança de código no
-motor: é uma peça da pasta. A medida da seção 3.5 na chamada real (30 turnos, uma ferramenta) fica
-registrada no PR e nesta seção. É o aceite da frente.
+**5b-2. Browser calling and first-use CI through simulation (DESA-442).** For browser calls
+(decision 0008) with `agents.pipeline` populated, the invitation request (`POST /calls/web` in
+`apps/voice/src/web-calls.ts`) skips `engine` checks for simulation, installation, and key. Create
+the row with `engine = 'pipeline'` and let `startCallSession` open the engine as for a phone call.
+Reuse refusals (`call_refused` with component and reason, including absent key, price, or section
+9.1 confirmation, before opening anything), ceiling, and per-component accounting. A separate
+browser opening path could bypass those rules. With a null column, use `engine` as before and reject
+a simulated-engine agent before opening the microphone. Share the `usesPipeline` condition with the
+session. Talk to the agent still follows the saved `engine` and Pipeline remains disabled on the
+agent form. Tests in `web-calls-pipeline.db.test.ts` use a real WebSocket, discovered simulated
+transcription and synthesis, and a mock OpenAI brain. The pipeline engine is in the server engine
+map using the test `fetch`. Compare the refusal with a phone call to the same agent. First-use CI
+uses the `simulated-call` job (`apps/voice/src/simulated-call.db.test.ts`): a trunk call to an agent
+with simulated components, greeting, brain turn, `end_call`, and the three component ledger rows.
+The saved `engine` is the script simulator, so falling back would show a different ledger row. The
+workflow already runs this file. Only tests enable `ServerDeps.simulatedPieces`; a panel built from
+environment does not set it and nothing else writes it
+(`apps/panel/src/server/simulated-pieces.test.ts`). Installed voice processes still discover
+simulated transcriber and synthesizer components. Until 5c, only the panel refused writing them, so
+5c adds a session check. Browser coverage in `pipeline-block.spec.ts` verifies DESA-437 notes:
+Listen failures from a sample 404 or browser-rejected `play()` and saving a PATCH without
+`pipeline`.
 
-**Pendência antes da ligação real: a concordância não pode cortar o agente** (nota da revisora no
-#573, comentário 7171910478, 25/11; registrada pelo board na DESA-397). Hoje, pela fatia 4, qualquer
-texto novo de quem ligou corta a resposta do cérebro, inclusive "aham", "sim" e "tá", ditos só para
-mostrar que está ouvindo. O modo Barulhento não ajuda: lá só texto interrompe (lição da R11), e a
-concordância chega como texto. **A fatia 6 não fica pronta sem uma regra para isso, medida na
-bancada.**
+**5c commit 1. Findings from 5b-2 (DESA-443 review, DESA-444).** In `call-session.ts`, reject a
+`simulated` transcriber or synthesizer before loading keys or opening any component, with the same
+`pipeline_piece_test_only` and component as the panel's 422. Only tests enable `simulatedPieces`
+through `VoiceServerDeps` and `CallSessionDeps`. Manually inserting the selection cannot bypass this
+check. The reason is outside `KEY_CHECK_RESULTS`, has timeline text in all three languages, and a
+line in both copies of the skill's `diagnostico.md`. After a tool ends a call (`end_call` or
+transfer), skip returning its result to the pipeline. Doing so would reopen the brain, only to
+cancel the request and record an estimated charge. Send the `end_call` farewell directly to the
+voice via `wrapUp`, with only the answered request in the ledger. A direct engine still receives the
+result and says goodbye. Add a browser call test for the worst-case check from 3b-2: a 1-cent cap
+prevents the request from being sent.
 
-- **As regras candidatas** (não decididas; a medida escolhe):
-  - **R-lista:** enquanto a resposta do cérebro sai, um trecho (parcial ou final) cujo texto,
-    em minúsculas e sem pontuação, só tem palavras de concordância do idioma do agente não
-    interrompe. Lista inicial:
+**5c. Cost per component and latency (DESA-444).** Call detail (`GET /calls/{id}`) returns
+`costByPiece` in transcription, brain, and synthesis order. Include ID, discovered name, model when
+exactly one was used, cost, and unmeasured and estimated counts. Include it only for a pipeline call
+(`calls.engine = 'pipeline'` or a handoff with `engine: 'pipeline'`). Direct engines return an empty
+list. A component with `lines: 0` displays Not measured. Derive component rows from the agent's leg
+through `agent_id`. Post-call outcome classification (R4) also uses `brain:<id>`, but has no agent
+and stays outside the breakdown for every call. In Costs (`GET /system/costs`), mark component lines
+with `piece`, display the component name, and show that it bills by usage in place of duration.
+Exclude price source and date there, since brain prices come from the organization's list and
+synthesis price varies by model. Direct engine R12 transcription (currently test-only, with the same
+`transcriber:<id>` prefix) uses the same component name in Costs.
+
+Get latency from `GET /agents/{id}/pipeline-latency`: median (`percentile_cont(0.5)`) of `totalMs`
+in `pipeline_turn_latency` for the agent's last 20 calls with measurements. Attribute a turn to
+event `agentId` after handoff or the call's agent otherwise. Show a separate median for tool turns
+and explain it includes tool time. The 1,200 ms p50 target from 3.5 applies to turns without tools.
+Warn above that target, and show No measurement yet when no turn was measured. Pipeline stays
+disabled in Engine. The median groups by agent, so after a component change it can mix
+configurations (the panel cannot yet save the selection). Do not display the p95 budget here.
+
+<a name="fatia-6-o-ouvido-real-e-a-medida-de-ponta-a-ponta-espera-a-r12"></a>
+
+### Part 6. Real transcription and end-to-end measurement (requires R12)
+
+The transcriber chosen in R12 part 3 is discovered as a component and requires no engine changes.
+For acceptance, record the real-call measurement from section 3.5 (30 turns and one tool) in the PR
+and here.
+
+**Before the real call, prevent acknowledgments from cutting the agent off.** The #573 reviewer
+reported this on November 25 (comment 7171910478, tracked in DESA-397). Part 4 cuts the brain reply
+on any new caller text, including "aham", "sim", and "tá" spoken merely to acknowledge listening.
+Noisy mode already interrupts on text alone under R11, and acknowledgments arrive as text. Part 6
+requires a rule verified in the benchmark.
+
+- Candidate rules to compare by measurement
+  - **Allowlist.** While agent audio from the brain is active, skip interruption if normalized
+    partial or final text (lowercase, punctuation removed) contains only acknowledgment terms in the
+    agent's language. Initial lists follow.
     - pt-BR: "aham", "uhum", "hum", "hã", "sim", "é", "tá", "certo", "ok", "isso", "entendi", "sei";
     - en: "uh-huh", "mhm", "hmm", "yeah", "yes", "ok", "okay", "right", "sure", "got it", "i see";
     - es: "ajá", "mhm", "sí", "vale", "claro", "ok", "entiendo", "ya".
-    "Não", "no", "espera" e "wait" nunca entram na lista. Quando a parcial cresce ("sim, mas…"), o
-    corte acontece na primeira palavra fora da lista.
-  - **R-lista + mínimo:** a R-lista e, além dela, o corte só acontece com pelo menos 2 palavras fora
-    da lista, ou com 1 palavra fora da lista e 600 ms de fala desde o início do trecho.
-  - A concordância que não corta entra na transcrição e vai ao cérebro no próximo pedido, mas não
-    abre pedido sozinha.
-- **A medida que decide**, na bancada da R12, pela linha estreita (8 kHz) e pelo transcritor da
-  fatia 6:
-  - **Corpus, por idioma (pt-BR, en, es):** 40 turnos com concordância falada no meio de uma resposta
-    do agente de pelo menos 4 s (as palavras da lista, sozinhas e repetidas), e 40 turnos com
-    interrupção de verdade ("não, espera", "mas eu queria outra coisa", uma pergunta nova, um
-    número). A mesma gravação roda sem regra (o de hoje) e com cada regra.
-  - **Números, por idioma e por regra:**
-    - falsos cortes: concordâncias que cortaram, sobre 40;
-    - cortes perdidos: interrupções de verdade que não cortaram, sobre 40;
-    - atraso acrescentado: p50 e p95 de (tempo até o `interrupted` com a regra) menos (tempo sem
-      regra), no mesmo áudio.
-  - **Régua proposta:** falsos cortes ≤ 2 em 40, nenhum corte perdido, e atraso acrescentado no p95
-    ≤ 300 ms, nos três idiomas. Vence a regra mais simples que passa. Se nenhuma passa, a fatia 6
-    para e volta ao Arquiteto com a tabela.
-  - **Os testes da regra escolhida**, sem bancada: a lista nos três idiomas; "não" corta; "sim, mas"
-    corta na palavra "mas"; a concordância vai à transcrição e não abre pedido; a fala pronta e o
-    `say` continuam sem corte.
-  - A tabela vai ao PR da fatia 6 e a esta seção, com o comando e a data.
+    Keep "Não", "no", "espera", and "wait" out of the list. When a partial grows (for example "sim,
+    mas…"), interrupt on the first word outside the list.
+  - **Allowlist plus a minimum.** Require at least 2 words outside the list, or 1 outside the list
+    and 600 ms of speech from the start of the segment.
+  - A non-interrupting acknowledgment appears in the transcript and next brain request. It cannot
+    open a request of its own.
+- Compare the candidates in the R12 bench with narrowband audio (8 kHz) and the part 6 transcriber.
+  - **Corpus for each language (pt-BR, en, es).** Record 40 turns with acknowledgments during
+    replies of at least 4 s (individual and repeated terms) and 40 true interruptions, including
+    phrases like "não, espera" and "mas eu queria outra coisa", a new question, and a number. Run
+    the same recording without a rule (current behavior) and with each candidate.
+  - Metrics per language and rule
+    - False interruptions: acknowledgments that cut audio, out of 40.
+    - Missed interruptions: intended interruptions without a cutoff, out of 40.
+    - Added delay: p50 and p95 of time to `interrupted` under the new rule minus the baseline on the
+      same audio.
+  - **Proposed acceptance.** In all three languages, allow at most 2 false interruptions in 40, no
+    missed interruptions, and at most 300 ms added latency at p95. Choose the simplest rule that
+    passes. If none passes, return to the architect with the results before continuing part 6.
+  - **Tests without the benchmark.** Cover all three language lists, immediate interruption for
+    "não", and interruption on "mas" for "sim, mas". Check that an acknowledgment is transcribed
+    without another request and that prepared speech and `say` remain uninterrupted.
+  - Add the results, command, and date to the part 6 PR and this section.
 
-**6a, parte 1: a transcrição da OpenAI como peça provisória (DESA-469, opção B da DESA-398, decisão 2).**
-O pedido do Rafael de 26/11 (a ligação real com a ElevenLabs) não espera o vencedor da R12. A peça é
-`transcribers/openai.ts`, no contrato `StreamingTranscriber`. É o `gpt-4o-mini-transcribe`, o mesmo do
-OpenAI Realtime, numa sessão só de transcrição (`?intent=transcription`), em μ-law a 8 kHz, com a
-detecção de fala do servidor (`server_vad`). Os itens saem na ordem em que o servidor os fecha. O
-`endMs` é o `audio_end_ms` menos o silêncio que o servidor esperou. O custo vem de cada `completed`:
-em tokens, em segundos, ou, sem `usage`, pela duração do item, ao preço por minuto.
-- **A chave é a do motor OpenAI Realtime** (`engine.openai-realtime.api_key`), sem chave nova. O
-  contrato ganhou o campo opcional `keySetting`. A sessão (`call-session.ts`) e o painel leem a chave
-  por `transcriberKeySettingOf`. Sem o campo, a chave segue em `transcriber.<id>.api_key`.
-- **A confirmação da 9.1** fica em `transcriber.<id>.consent`, com o recibo
-  `transcriber_provider_confirmed`, na forma da 1b. O texto é "O áudio da pessoa na ligação vai para a
-  OpenAI". Como não há chave para gravar, a confirmação tem rota própria:
-  `PUT|DELETE /api/v1/transcribers/{id}/consent`, com o botão no bloco Pipeline. `GET /api/v1/transcribers`
-  diz se a chave existe e quem confirmou. A gravação do agente (`requirePipeline`) e a abertura da ligação
-  conferem a confirmação, com o mesmo `pipeline_piece_unconfirmed`, agora também para a transcrição.
-- **O pipeline deixa de aparecer desligado** na organização que tem uma transcrição de verdade na
-  pasta e a chave dela. `unavailable` passa a ser por organização: `no_live_transcriber` (a pasta sem
-  transcrição de verdade) ou `no_transcriber_key` (sem a chave). Com as duas, `null`, e o campo Motor
-  diz "Pipeline", com a linha de que ele está pronto.
-- **Fica de fora desta parte:** a escolha das peças pela tela (o bloco ainda não grava
-  `agents.pipeline`; a API do agente grava), pergunta ao Arquiteto na DESA-469. Também fica de fora a
-  regra da concordância, num PR depois deste (ordem do board de 26/11, fatias de até ~400 linhas).
-- **Não medido:** a peça contra a OpenAI de verdade (nenhuma chamada com chave). Não foi medido se a
-  sessão de transcrição aceita `audio/pcmu` (o guia só mostra `audio/pcm` a 24 kHz; a referência aceita
-  os três), se manda `delta` antes do `completed` neste modelo, nem quanto o final chega depois do fim da
-  fala (a régua de 700 ms do p95 da R12). Também não foi medido o custo por minuto real no extrato. A
-  confirmação não sai com a chave do motor, como a da voz sai com a dela: apagar a chave do motor desliga
-  o pipeline (`no_transcriber_key`), mas a confirmação continua gravada.
+**6a, part 1. Temporary OpenAI transcription (DESA-469, option B of DESA-398 decision 2).** Rafael's
+November 26 request for a real ElevenLabs call does not wait for R12's final selection. Implement
+`transcribers/openai.ts` with `StreamingTranscriber`. Use `gpt-4o-mini-transcribe`, as in OpenAI
+Realtime, in a transcription-only session (`?intent=transcription`). Send 8 kHz μ-law with server
+VAD (`server_vad`). Emit items in server close order. `endMs` is `audio_end_ms` minus the server's
+trailing silence. Calculate cost for each `completed` from tokens or seconds, or use item duration
+at the per-minute rate when `usage` is absent.
+- Reuse the OpenAI Realtime key (`engine.openai-realtime.api_key`). Add optional `keySetting` and
+  use `transcriberKeySettingOf` in `call-session.ts` and the panel. When absent, keep
+  `transcriber.<id>.api_key`.
+- Store section 9.1 confirmation in `transcriber.<id>.consent`, with an append-only receipt
+  `transcriber_provider_confirmed` as in 1b. The notice tells the operator that callers' audio goes
+  to OpenAI. Since there is no separate key to save, add
+  `PUT|DELETE /api/v1/transcribers/{id}/consent` and a control in the Pipeline panel.
+  `GET /api/v1/transcribers` shows key presence and who confirmed. Check confirmation on save in
+  `requirePipeline` and at call opening. Use `pipeline_piece_unconfirmed` for transcription as well.
+- Enable Pipeline for organizations with a real discovered transcriber and its key. Scope
+  `unavailable` to the organization: `no_live_transcriber` if no real transcriber is discovered,
+  `no_transcriber_key` if the key is absent, and `null` if both are available. The engine field then
+  shows Pipeline as ready.
+- This part leaves component selection in the panel for later. The block cannot save
+  `agents.pipeline` yet, though the agent API can. See the question to the architect in DESA-469.
+  The acknowledgment rule also goes in a later PR under the November 26 board rule of roughly 400
+  lines per part.
+- No requests to the real OpenAI provider used a key. The design has yet to verify `audio/pcmu` on a
+  transcription session (the guide shows only 24 kHz `audio/pcm`, while the reference lists three
+  formats), whether this model sends `delta` before `completed`, and the p95 endpoint delay against
+  the R12 700 ms target. The actual per-minute ledger cost is unmeasured. Unlike the voice
+  confirmation, transcription confirmation stays when its engine key is removed. Removing the key
+  disables Pipeline with `no_transcriber_key`.
 
-**6b: a escolha do Pipeline e da voz pela tela (DESA-474, depois do #597).** O campo Motor libera o
-Pipeline quando ele está montado (`pipelineMissing`, em `agents/[id]/pipeline-pieces.ts`): o servidor sem
-motivo em `unavailable`, uma transcrição com a chave e a confirmação da 9.1, um cérebro que conversa com a
-chave aceita, e uma voz com a chave e a confirmação. A régua parte da de `requirePipeline`, lida antes, e é
-mais dura na chave de cada peça; o preço da voz fica com o 422 do servidor. Sem isso,
-o Pipeline fica desligado, com a linha da peça que falta (`transcriber_unconfirmed`, `no_brain`,
-`no_voice`, além dos dois motivos do servidor). As peças do bloco ficam no rascunho do agente: a
-transcrição, o cérebro e o modelo com preço, e a voz, marcada em cada voz da conta confirmada ("Usar … no
-Pipeline", ao lado do Ouvir). Com o Pipeline no campo Motor, o salvar leva `pipeline` pela mesma rota e
-pela mesma validação da 5a, sem caminho novo de escrita. O `engine` de antes fica guardado, porque a API
-recusa o pipeline como `engine`. Voltar a outro motor leva `pipeline: null`. A escolha só vai no PATCH
-quando muda: salvar outro campo não regrava a escolha, nem esbarra numa confirmação apagada. Sem voz
-marcada, o salvar diz o que falta e não manda nada. As recusas do servidor (`pipeline_*`) ganharam frase
-nos três idiomas, com a peça do `detail`. A transcrição de hoje é a peça provisória (opção B da
-DESA-398): a tela diz "Transcrição provisória: a definitiva vem com a medida da transcrição." junto da
-escolha da transcrição e no campo Motor, com o Pipeline escolhido. A tela em abas (DESA-470) ainda vai
-mover o bloco: a 6b fica na tela de hoje.
+**6b. Pipeline and voice selection in the panel (DESA-474, after #597).** In Engine, enable Pipeline
+when its components are ready (`pipelineMissing` in `agents/[id]/pipeline-pieces.ts`). The server
+must have no `unavailable` reason, transcription needs a key and section 9.1 confirmation, a
+conversational brain needs an accepted key, and synthesis needs a key and confirmation. Base it on
+`requirePipeline` and use stricter per-component key checks. The server still validates voice
+pricing with 422. When unavailable, show the missing-component reason (`transcriber_unconfirmed`,
+`no_brain`, `no_voice`, or one of the two server reasons). Keep transcription, brain and priced
+model, and voice in the agent draft. On each confirmed-account voice, show a Use in Pipeline control
+next to Listen. With Pipeline selected, Save sends `pipeline` to the existing route and 5a
+validation. Retain the prior `engine` because the API rejects saving Pipeline as `engine`. Switching
+back sends `pipeline: null`. Send the selection in PATCH only if changed, so saving unrelated fields
+neither rewrites it nor fails because someone cleared a confirmation. With no voice selected, show
+the missing field and skip the request. Server refusals (`pipeline_*`) have messages in all three
+languages using the component from `detail`. Label current transcription temporary under DESA-398
+option B, in the transcriber choice and Engine while Pipeline is selected. The tabbed screen
+(DESA-470) will move the block. Part 6b uses the current layout.
 
-## 5. O que espera a R12
+<a name="5-o-que-espera-a-r12"></a>
 
-- **O contrato `StreamingTranscriber` na `main`: não espera.** A DESA-398 decidiu que as fatias 3 a 5
-  não esperam o vencedor da R12. O #245 entra sozinho, desligado, pelo #566, que o retoma (DESA-409),
-  na exceção à regra 4 aberta pelo Rafael em 25/11, no documento
-  "2026-11-24 — motor em pipeline entra desligado antes da tela" (opção A): nenhum motor o usa, e nada muda na
-  tela nem no banco. A fatia 3 deste
-  desenho parte da `main`. A fatia 4 da R12 fica só com a peça do vencedor.
-- **O transcritor real.** A fatia 6 espera o vencedor medido da R12 (régua de 700 ms no p95 do trecho
-  final). Hoje a R12 espera a DESA-75 e o crédito do Gemini. Sem vencedor, o pipeline existe e é
-  testado pelo simulado, mas não atende chamada real.
-- **O pedido previsto na DESA-13** ("qual transcrição entra primeiro") **não é feito aqui.** Ele é a
-  própria medida da R12, com o padrão já dito na tarefa: a que o Arquiteto medir melhor em português
-  com vocabulário.
+## 5. R12 dependencies
 
-## 6. Pedidos de decisão (vão ao lote do Líder)
+- **`StreamingTranscriber` contract on `main`.** DESA-398 says parts 3 to 5 proceed without the R12
+  winner. #566 picks up #245 (DESA-409) and merges it to `main` alone with the feature disabled,
+  under the rule 4 exception Rafael approved on November 25 in "2026-11-24 — motor em pipeline entra
+  desligado antes da tela" (option A). No engine uses it and there are no database or panel changes.
+  Pipeline part 3 starts from `main). R12 part 4 provides the measured winner.
+- **Real transcription.** Part 6 waits for the R12 winner (700 ms p95 target for the final segment).
+  At this point R12 depended on DESA-75 and Gemini credit. With no winner, the pipeline can be
+  tested using simulation but cannot handle real calls.
+- **DESA-13 decision on the first transcriber.** R12 benchmarking resolves the choice. Use the
+  transcriber the architect measures as best for Portuguese with vocabulary.
 
-O dono dos dois pedidos é o Arquiteto.
+<a name="6-pedidos-de-decisão-vão-ao-lote-do-líder"></a>
 
-### 6.1 A conta e a chave da ElevenLabs para a bancada
+## 6. Decision requests for the lead's next batch
 
-O texto está no comentário da DESA-13, no formato do `GOVERNANCE.md`: conta e chave da ElevenLabs
-para a bancada da fatia 1a, com teto de gasto. Padrão sem resposta: a fatia 1a entra sem a medida
-real ("não medido") e a fatia 6 fica presa a essa medida.
+The architect owns both requests.
 
-### 6.2 O texto e o áudio da ligação que saem para a voz e para a transcrição
+<a name="61-a-conta-e-a-chave-da-elevenlabs-para-a-bancada"></a>
+
+### 6.1 ElevenLabs account and key for benchmarking
+
+The `GOVERNANCE.md`-format request is in the DESA-13 comment. It covers an ElevenLabs account and
+key under a spending cap for part 1a. Without a response, ship part 1a with Unmeasured status and
+hold part 6 until measurement.
+
+<a name="62-o-texto-e-o-áudio-da-ligação-que-saem-para-a-voz-e-para-a-transcrição"></a>
+
+### 6.2 Call text and audio sent to synthesis and transcription
 
 ```markdown
-## Decisão: as condições de 16/11 do Jev valem para a voz e a transcrição do pipeline?
+## Decision: Apply the November 16 Jev conditions to pipeline synthesis and transcription?
 
-**Quem decide:** dono do projeto
-**O que está parado esperando:** a fatia 1b (a confirmação ao gravar a chave) e a fatia 5 (a
-recusa de salvar o agente sem confirmação). As fatias 1a, 2, 3 e 4 não esperam.
+**Decider.** Project owner.
+**Waiting on this decision.** Part 1b (confirmation when saving a key) and part 5
+(refuse saving an agent without confirmation). Parts 1a, 2, 3, and 4 can proceed.
 
-### Opções
-- **A.** As mesmas condições do Jev (desenho da R12, #198, "Custo e consentimento"), para cada
-  peça do pipeline que não roda neste servidor e é escolhida à parte: a voz (ElevenLabs) e a
-  transcrição. Confirmação nomeando o fornecedor, com quem e quando; país só com fonte; retenção
-  lida antes. O cérebro segue a R4, sem confirmação, como hoje. Custo: um passo a mais ao gravar a
-  chave, um guia com a retenção de cada fornecedor e um teste por peça.
-- **B.** As condições valem também para o cérebro no pipeline. Custo: a tela do agente passa a
-  pedir uma confirmação que os cérebros da R4 e os motores diretos (Gemini Live, OpenAI Realtime,
-  que recebem o áudio inteiro) não pedem. Quem já usa um cérebro da R4 não é tocado, porque o pedido
-  vale só no pipeline.
-- **C.** Só o aviso, sem confirmação gravada, como nos cérebros da R4. Custo: a ElevenLabs recebe o
-  texto que repete nome, endereço e telefone de quem ligou sem registro de quem aceitou isso, ao
-  contrário do Jev, que recebe menos.
+### Options
+- **A.** Apply the Jev conditions (R12 design, #198, Cost and consent) to each
+  independently selected off-server component: ElevenLabs synthesis and transcription.
+  Name the provider in the confirmation and record who agreed and when. Name a country
+  only with a source and review retention beforehand. Keep R4 brain behavior without a
+  new confirmation. Add one step to key entry, a retention guide for each provider, and
+  one test per component.
+- **B.** Apply the same conditions to the pipeline brain. This adds a confirmation absent
+  for standalone R4 brains and direct engines (Gemini Live and OpenAI Realtime, which
+  receive full call audio). Existing R4 brain use remains unaffected, because the
+  confirmation would apply only to Pipeline.
+- **C.** Display a notice without storing confirmation, as for R4 brains. ElevenLabs
+  could receive generated text repeating name, address, and phone number without a
+  record of who agreed, even though the Jev filter receives less data.
 
-### Recomendação
-A, porque a voz e a transcrição são peças escolhidas à parte, como o Jev, e a pessoa que liga tem o
-mesmo dado em jogo. Igualar o cérebro (B) é uma revisão da R4 e dos motores diretos, e merece pedido
-próprio, não uma carona neste.
+### Recommendation
+Use A. Like Jev, synthesis and transcription are selected independently and process
+caller data. Extending this to all brains raises a separate question about R4 and
+the direct engines.
 
-### Se ninguém responder em 5 dias, vale: A
+### If nobody responds in 5 days, use A
 
-### Não medido
-- A política de retenção da ElevenLabs não foi lida. Também não conferi se a conta comum tem um
-  modo sem retenção, nem o preço dele.
-- Não conferi se a página da ElevenLabs declara o país do processamento.
-- Não conferi se o desenho da R12 (#198) já pede confirmação para a peça de transcrição. Ele diz
-  que "nada sai do servidor sem o operador ligar e confirmar", mas o texto da confirmação só existe
-  para o Jev.
+### Unmeasured
+- The ElevenLabs retention policy had not been reviewed, along with zero-retention
+  availability and pricing for standard accounts.
+- Whether ElevenLabs states a processing country.
+- Whether the R12 design (#198) already requires confirmation for transcription.
+  Its rule says "nada sai do servidor sem o operador ligar e confirmar" (nothing
+  leaves the server until the operator enables and confirms it), but provides
+  confirmation wording only for Jev.
 ```
 
-Resposta: A, dada pelo Rafael em 17/11, junto com a DESA-103 (seção 9.1).
+Rafael chose A on November 17 with DESA-103 (section 9.1).
 
-## 7. Fontes (conferidas em 17/11/2026)
+<a name="7-fontes-conferidas-em-17112026"></a>
 
-- WebSocket de streaming: https://elevenlabs.io/docs/api-reference/text-to-speech/v-1-text-to-speech-voice-id-stream-input
-  (`wss://api.elevenlabs.io/v1/text-to-speech/{voice_id}/stream-input`, cabeçalho `xi-api-key`,
-  primeira mensagem com `text: " "`, `flush`, fechamento com `text: ""`, resposta com `audio`
-  base64 e `isFinal`, alinhamento por caractere opcional, `inactivity_timeout` padrão 20, máximo
-  180). **A página não mostra consumo de caracteres na resposta.**
-- Formatos de saída: https://elevenlabs.io/docs/api-reference/text-to-speech/stream (lista com
-  `pcm_8000`, `ulaw_8000` e `alaw_8000`). A página do WebSocket não lista os valores aceitos.
-  **Não conferido:** se o WebSocket aceita `pcm_8000` e se esse PCM é little-endian assinado de 16
-  bits. A fatia 1a confere contra a conta real ou diz "não conferido".
-- Vozes: https://elevenlabs.io/docs/api-reference/voices/search (`GET /v2/voices`, `page_size` até
-  100, `next_page_token`, `has_more`, `voice_id`, `name`, `category`, `verified_languages[]` com
-  `language`, `model_id`, `locale` e `preview_url`).
-- Preço: https://elevenlabs.io/pricing/api: Flash/Turbo a US$ 0,04 por mil caracteres; v3 e
-  Multilingual v2 a US$ 0,08 por mil, igual em todos os planos. O plano gratuito inclui 20 mil
-  caracteres de Flash/Turbo por mês. Conferido no HTML da página pelo #393 e pela revisora do
-  #390, em 17/11/2026.
-- **Retenção da ElevenLabs** (lida pelo Desenvolvedor em 17/11/2026, 15:50 UTC, na DESA-101):
-  - https://elevenlabs.io/docs/eleven-api/resources/zero-retention-mode: o texto e o áudio de TTS
-    ficam no histórico por padrão; a API apaga gerações, mas "debugging and moderation logs may
-    still retain data"; depois de apagar, "retained in backups for up to 30 days"; o modo sem
-    retenção é só para Enterprise.
-  - https://elevenlabs.io/privacy-policy (atualizada em 9/10/2026): guarda "for as long as you have
-    an account with us"; "your personal information will be transferred to the United States for
-    storage".
-- **Não conferido:** onde a ElevenLabs processa; os Termos de Serviço e o DPA; se o plano gratuito permite uso comercial ou exige
-  atribuição; a latência própria do Flash v2.5 em pt-BR; os limites de conexões simultâneas por plano.
+## 7. Sources reviewed November 17, 2026
 
-## 8. O que fica de fora
+- Streaming WebSocket:
+  https://elevenlabs.io/docs/api-reference/text-to-speech/v-1-text-to-speech-voice-id-stream-input
+  (`wss://api.elevenlabs.io/v1/text-to-speech/{voice_id}/stream-input`, `xi-api-key` header, first
+  message with `text: " "`, `flush`, close with `text: ""`, response with base64 `audio` and
+  `isFinal`, optional character alignment, `inactivity_timeout` defaults to 20 with maximum 180).
+  The page shows no character usage value in the response.
+- Output formats: https://elevenlabs.io/docs/api-reference/text-to-speech/stream (includes
+  `pcm_8000`, `ulaw_8000`, and `alaw_8000`). The WebSocket page does not list accepted values.
+  Whether it accepts `pcm_8000` and produces signed 16-bit little-endian PCM was unverified. Part 1a
+  checks it on an account or reports the gap.
+- Voices: https://elevenlabs.io/docs/api-reference/voices/search (`GET /v2/voices`, `page_size` up
+  to 100, `next_page_token`, `has_more`, `voice_id`, `name`, `category`, `verified_languages[]` with
+  `language`, `model_id`, `locale`, and `preview_url`).
+- Pricing: https://elevenlabs.io/pricing/api. Flash and Turbo cost USD 0.04 per thousand characters.
+  V3 and Multilingual v2 cost USD 0.08 per thousand characters, across plans. The free plan includes
+  20,000 Flash/Turbo characters per month. #393 and the #390 reviewer checked the price page HTML on
+  November 17, 2026.
+- **ElevenLabs retention** (developer review on November 17, 2026 at 15:50 UTC, DESA-101)
+  - https://elevenlabs.io/docs/eleven-api/resources/zero-retention-mode: TTS text and audio remain
+    in history by default. The API can delete generations, but "debugging and moderation logs may
+    still retain data". After deletion, data can be "retained in backups for up to 30 days". Zero
+    retention is an Enterprise feature.
+  - https://elevenlabs.io/privacy-policy (updated October 9, 2026): retains data "for as long as you
+    have an account with us" and states, "your personal information will be transferred to the
+    United States for storage".
+- Unverified items: ElevenLabs processing location, Terms of Service and DPA, commercial use or
+  attribution on the free plan, Flash v2.5 latency for Brazilian Portuguese, and concurrent
+  connections per plan.
 
-- Fala de espera enquanto uma ferramenta roda.
-- Clonagem de voz e vozes geradas pela tela (só a lista do que a conta já tem).
-- Outras vozes (OpenAI TTS, Google, Piper local): cada uma é um arquivo novo em `synthesizers/`,
-  depois.
-- Escolher a região da ElevenLabs (`api.eu.residency...`). O `processingLocation` diz "não declara"
-  até haver fonte.
-- Guardar o áudio sintetizado em disco ou no banco. O cache é só em memória, por processo.
+<a name="8-o-que-fica-de-fora"></a>
 
-## 9. Regras de produto
+## 8. Out of scope
 
-- **Núcleo ou peça opcional?** O motor é núcleo (está no `ROADMAP.md`). A ElevenLabs é uma peça
-  opcional: sem chave, ela não aparece como escolha.
-- **Disparo em massa?** Não. O pipeline atende a mesma chamada que os outros motores, com o mesmo
-  teto e as mesmas regras de saída.
-- **Exige ação de quem já instalou?** Não. Sem `agents.pipeline`, nada muda. A chave da ElevenLabs é
-  do operador, pela tela (sem SSH e sem variável de ambiente).
-- **Recurso pago ou telemetria?** Não há recurso pago nosso. O gasto é do operador com o provedor que
-  ele escolher, medido e com teto, como nos motores diretos.
+- Waiting speech while a tool runs.
+- Voice cloning and generating voices through the panel. The design lists existing account voices.
+- Other voices (OpenAI TTS, Google, and local Piper). Each can ship later as one file in
+  `synthesizers/`.
+- Choosing an ElevenLabs region (`api.eu.residency...`). Keep `processingLocation` undeclared until
+  there is a source.
+- Persisting synthesized audio on disk or in the database. The cache is in memory within each
+  process.
 
-### 9.1 O dado de quem ligou que sai do servidor
+<a name="9-regras-de-produto"></a>
 
-A voz recebe o texto que o agente fala. Ao confirmar, o agente repete o que quem ligou disse: nome,
-endereço, telefone e horário. A transcrição recebe o áudio de quem ligou. As duas peças são
-escolhidas à parte do cérebro, como o Jev do filtro.
+## 9. Product rules
 
-O desenho segue as condições que o Rafael deu em 16/11 ao Jev (desenho da R12, #198, "Custo e
-consentimento"), as mesmas que o desenho dos analistas
-([`2026-11-17-analistas-ao-vivo.md`](2026-11-17-analistas-ao-vivo.md), seção 2.1) já usa. Isso é a
-opção A do pedido 6.2, respondida pelo Rafael em 17/11 (DESA-103):
+- The engine is core, listed in `ROADMAP.md`. ElevenLabs is optional and appears as a choice only
+  with a key.
+- Pipeline uses the same call paths, ceilings, and outbound rules as other engines and introduces no
+  mass dialing.
+- Existing installations without `agents.pipeline` need no action. The operator provides the
+  ElevenLabs key in the panel without SSH or environment variables.
+- The project charges no fee and adds no telemetry. Providers selected by the operator bill usage,
+  and calls enforce the existing spending ceilings.
 
-- **A confirmação nomeia o fornecedor e diz o que vai:** "O texto que o agente fala na ligação vai
-  para a ElevenLabs. Ele pode repetir o que a pessoa disse, como nome, endereço e telefone." Quem
-  confirmou e quando ficam gravados, com recibo em `organization_events` (fatia 1b). A transcrição
-  usa a mesma forma: "O áudio da pessoa na ligação vai para <fornecedor>."
-- **O país só aparece com fonte**, com endereço e data da página do fornecedor. A ElevenLabs entra
-  com `processingLocation: undeclared`, e a tela diz que ela não declara onde processa. O
-  armazenamento nos EUA tem fonte (política de privacidade, atualizada em 9/10/2026) e aparece como
-  armazenamento, não como lugar de processamento.
-- **A retenção é lida antes:** no guia `docs/guides/voz.md`, antes da entrega da fatia 1b. A página
-  não dá prazo para o texto, e o pedido foi ao Rafael (DESA-103). Ele respondeu A em 17/11: a tela
-  oferece a ElevenLabs, e o aviso diz o que a página diz (histórico até apagar, 30 dias de cópia,
-  registros sem prazo, armazenamento nos EUA). A opção de o DeskVoice apagar a fala do histórico
-  depois de cada ligação ficou para depois de uma medida, fora da 1b.
-- **A chave é o portão.** Sem chave, nada sai. Com a chave, o agente não salva com a peça sem a
-  confirmação (fatia 5).
-- **O cérebro segue a R4**, sem confirmação, como nos motores diretos. Mudar isso é a opção B do
-  pedido 6.2.
-- **A confirmação da transcrição é da R12.** Se o #198 não a trouxer até a fatia 6, a fatia 6 a
-  traz, na mesma forma da 1b.
+<a name="91-o-dado-de-quem-ligou-que-sai-do-servidor"></a>
 
-A bancada (fatia 1a) usa só texto sintético, sem dado de ninguém.
+### 9.1 Caller data sent outside the server
 
-## 10. Não medido
+Synthesis receives the text the agent speaks, including names, addresses, phone numbers, or times
+the agent confirms. Speech recognition receives the caller's audio. These components are selected
+separately from the brain, as with the Jev filter.
 
-- Toda a latência da seção 3.5 por etapa. Os números são meta, e as fatias 1a, 2 e 6 medem.
-- Se a contagem de caracteres bate com o consumo da conta ElevenLabs.
-- Se o WebSocket aceita `pcm_8000` (seção 7).
-- Se o `/chat/completions` com `stream: true` + `tools` do OpenRouter e do DeepSeek se comporta como o
-  da OpenAI. A documentação da R4 foi lida para o `completeJson`, não para streaming.
-- O custo por minuto de conversa no pipeline. A fatia 6 calcula a partir do extrato real.
-- Quantas concordâncias cortam o agente hoje e quanto atraso a regra da fatia 6 acrescenta: a
-  régua de 2 em 40 e de 300 ms é proposta minha, sem medida. A bancada fala com áudio sintético; se
-  a concordância sintética se transcreve como a falada, não foi medido.
-- O país do processamento da ElevenLabs: a política diz só onde guarda (EUA). Os Termos de Serviço,
-  o DPA e a página de segurança não foram lidos; algum deles pode dar prazo ou país.
-- Se as gerações do WebSocket `stream-input` aparecem no histórico da conta (seria a base da opção
-  de apagar depois da ligação).
+Apply Rafael's November 16 conditions for Jev (R12 design, #198, Cost and consent), already used in
+the live analyst design ([`2026-11-17-analistas-ao-vivo.md`](2026-11-17-analistas-ao-vivo.md),
+section 2.1). This is option A for request 6.2, which Rafael chose on November 17 in DESA-103.
+
+- **Name the provider and list the data sent.** Explain that the agent's spoken text goes to
+  ElevenLabs and may include what the caller said, such as a name, address, or phone number. Store
+  who confirmed and when with a receipt in `organization_events` (part 1b). For transcription, say
+  that callers' audio goes to the named provider.
+- **Name a country only with a source.** Include the source URL and date. ElevenLabs has
+  `processingLocation: undeclared`, and the panel says the provider has not disclosed a processing
+  location. The October 9, 2026 privacy policy supports the US storage statement only. Label it
+  accordingly.
+- **Review data retention before shipping part 1b** and document it in `docs/guides/voz.md`. The
+  provider page sets no time limit for text storage, so this went to Rafael (DESA-103). He chose A
+  on November 17: offer ElevenLabs with the disclosure that history remains until deletion, backups
+  may last 30 days, logs have no specified retention limit, and storage is in the US. Deleting
+  generated speech after calls requires measurement and is not included in 1b.
+- An absent key prevents external requests. With a key, require confirmation to save an agent with
+  that component (part 5).
+- Brain behavior follows R4 without additional confirmation, as in direct engines. Option B of
+  request 6.2 would change it.
+- R12 owns transcription confirmation. If #198 has not added it by part 6, add it there following
+  1b.
+
+Use synthetic text only in the part 1a benchmark, without personal data.
+
+<a name="10-não-medido"></a>
+
+## 10. Unmeasured
+
+- All per-stage latency in section 3.5. Figures are targets and will be measured in 1a, 2, and 6.
+- Whether local character counts match ElevenLabs account usage.
+- Whether the WebSocket supports `pcm_8000` (section 7).
+- Whether OpenRouter and DeepSeek `/chat/completions` with `stream: true` and `tools` behave like
+  OpenAI. The R4 documentation review covered `completeJson` only.
+- Conversation cost per minute in the pipeline. Part 6 calculates it using real ledger rows.
+- Current false interruptions from acknowledgments and added delay under the part 6 rule. The
+  thresholds of 2 in 40 and 300 ms are proposals without measurements. The bench uses synthetic
+  audio. Whether synthetic acknowledgments transcribe like human speech is unverified.
+- ElevenLabs processing country. The policy describes US storage only. The Terms of Service, DPA,
+  and security page were not reviewed and might specify processing location or retention.
+- Whether generations made through `stream-input` appear in account history, which could support
+  deleting them after calls.

@@ -1,32 +1,29 @@
 /**
- * Voz da ElevenLabs para o pipeline (R5, fatia 1a). Fontes conferidas em 17/11/2026:
+ * ElevenLabs synthesizer for the pipeline (R5, slice 1a). Sources checked on 17/11/2026:
  *
- * - Fala em streaming: https://elevenlabs.io/docs/api-reference/text-to-speech/v-1-text-to-speech-voice-id-stream-input
- *   `wss://api.elevenlabs.io/v1/text-to-speech/{voice_id}/stream-input`, chave no cabeçalho
- *   `xi-api-key`, `model_id`, `output_format`, `language_code` e `inactivity_timeout` (padrão 20 s)
- *   na URL. A primeira mensagem tem `text: " "`; o texto vai em `text`, com `flush: true` para forçar
- *   a geração; `text: ""` fecha. A resposta traz `audio` em base64, `alignment` por caractere e, no
- *   fim, `isFinal: true`. **A página não mostra consumo de caracteres na resposta**: o custo é
- *   contado aqui, pelo que foi enviado, e sai sempre como estimado.
- * - Formato de saída: https://elevenlabs.io/docs/api-reference/text-to-speech/stream lista `pcm_8000`.
- *   A página do WebSocket não lista os valores, e nenhuma das duas diz a forma do PCM. **Não
- *   conferido** contra a conta: se o WebSocket aceita `pcm_8000` e se o PCM é 16 bits assinado,
- *   little-endian (é o que este arquivo supõe, sem reamostrar).
- * - `language_code` (ISO 639-1), na página do streaming HTTP acima: "not supported for
- *   multilingual_v2 models"; código que o modelo não suporta é ignorado. A página não lista os
- *   modelos que o aceitam. Por isso ele só vai com os modelos marcados na tabela
- *   (`enforcesLanguage`): Flash e Turbo v2.5, os multilíngues de baixa latência.
- * - Vozes: https://elevenlabs.io/docs/api-reference/voices/search, `GET /v2/voices`, `page_size`
- *   até 100, `next_page_token` e `has_more`; cada voz com `voice_id`, `name`, `preview_url` e
- *   `verified_languages[]` (`language`, `locale`).
- * - Teste da chave: `GET /v2/voices?page_size=1`. É a chamada mais barata que prova a chave sem
- *   sintetizar (não gasta caractere) e é a mesma permissão que a tela usa para listar as vozes.
- *   `GET /v1/models` não serve: a página não diz que exige chave. Não prova o modelo: o modelo vem
- *   da tabela de preço abaixo, e não da conta.
- *   Leitura de 18/11/2026 (incidente da ElevenLabs): o `/v2/voices` deu 502 com e sem chave, e o
- *   teste fica nele, sem plano B. O `/v1/voices` responde 200 sem chave (aceitaria qualquer chave);
- *   o `/v1/user` prova a chave, mas não a permissão de vozes. O 502 sai como `provider_error`.
- * - Preço: tabela abaixo.
+ * - Streaming speech: https://elevenlabs.io/docs/api-reference/text-to-speech/v-1-text-to-speech-voice-id-stream-input
+ *   uses `wss://api.elevenlabs.io/v1/text-to-speech/{voice_id}/stream-input`, key in `xi-api-key`,
+ *   and `model_id`, `output_format`, `language_code`, and `inactivity_timeout` (default 20 s) in
+ *   the URL. Open with `text: " "`. Send speech in `text`, use `flush: true` to force generation,
+ *   and close with `text: ""`. The response has Base64 `audio`, character `alignment`, and final
+ *   `isFinal: true`. The page shows no usage field for characters, so estimate cost from text sent.
+ * - Output format: https://elevenlabs.io/docs/api-reference/text-to-speech/stream lists `pcm_8000`.
+ *   The WebSocket page does not list formats and neither page specifies the PCM representation.
+ *   Acceptance of `pcm_8000` in the WebSocket and signed 16-bit little-endian PCM were not verified
+ *   against an account. This implementation assumes them and does no resampling.
+ * - The HTTP streaming page says ISO 639-1 `language_code` is "not supported for multilingual_v2
+ *   models". Models ignore unsupported codes. The page omits a list of supported models. Send the code
+ *   only for models marked `enforcesLanguage`, the multilingual low-latency Flash and Turbo v2.5.
+ * - Voices: https://elevenlabs.io/docs/api-reference/voices/search, `GET /v2/voices`. `page_size`
+ *   up to 100, `next_page_token`, `has_more`, and voice fields `voice_id`, `name`, `preview_url`,
+ *   and `verified_languages[]` with `language` and `locale`.
+ * - Key check: `GET /v2/voices?page_size=1` is the least expensive call that checks the key without
+ *   synthesizing or using characters and verifies the panel's voice-list permission. The docs do
+ *   not say `GET /v1/models` requires a key. The check does not verify the model, which comes from
+ *   the price table. On 18/11/2026 during the ElevenLabs incident, `/v2/voices` returned 502 with
+ *   and without a key. Keep this check with no fallback. `/v1/voices` returns 200 without a key,
+ *   while `/v1/user` verifies the key without listing allowed voices. Map 502 to `provider_error`.
+ * - Rates: see the table below.
  */
 import WebSocket from "ws";
 import { z } from "zod";
@@ -50,17 +47,19 @@ const WS_BASE = "wss://api.elevenlabs.io";
 const HTTP_BASE = "https://api.elevenlabs.io";
 const OPEN_TIMEOUT_MS = 10_000;
 const LIST_TIMEOUT_MS = 10_000;
-/** 100 páginas de 100 vozes: muito acima de qualquer conta; só impede um laço sem fim. */
+/**
+ * 100 pages of 100 voices, well above the number expected in an account. Prevents unbounded
+ * pagination.
+ */
 const MAX_VOICE_PAGES = 100;
 const OUTPUT_FORMAT = "pcm_8000";
 const DEFAULT_MODEL = "eleven_flash_v2_5";
 
 /**
- * Preço por modelo, conferido em https://elevenlabs.io/pricing/api em 17/11/2026, no HTML da
- * página (e não por resumo): "Flash / Turbo" a US$ 0,04 por mil caracteres, "v2 Multilingual" e
- * "v3" a US$ 0,08, o mesmo em todos os planos. A dica da página diz que "Flash/Turbo" inclui
- * "Flash/Turbo V2 and V2.5". O nome do modelo na API (`eleven_flash_v2_5`) é a leitura deste
- * arquivo do nome comercial. Modelo fora da tabela é "sem preço conhecido", nunca zero.
+ * Model rates checked against the HTML on https://elevenlabs.io/pricing/api on 17/11/2026. All
+ * plans listed "Flash / Turbo" at US$0.04 per thousand characters and "v2 Multilingual" and "v3" at
+ * US$0.08. The page says "Flash/Turbo" includes "Flash/Turbo V2 and V2.5". This file interprets the
+ * API ID `eleven_flash_v2_5` as that product name. Unlisted prices are unknown.
  */
 const PRICE_SOURCE = "https://elevenlabs.io/pricing/api";
 const PRICE_CHECKED_ON = "2026-11-17";
@@ -84,13 +83,13 @@ const timer = (options: Pick<ConnectOptions, "schedule">, fn: () => void, delayM
   return () => clearTimeout(handle);
 };
 
-/** O idioma como a ElevenLabs pede (ISO 639-1): `pt-BR` vira `pt`. */
+/** Convert to the ISO 639-1 format ElevenLabs expects: `pt-BR` becomes `pt`. */
 const languageCodeOf = (language: string): string | undefined => {
   const code = language.trim().split(/[-_]/)[0]?.toLowerCase();
   return code !== undefined && /^[a-z]{2}$/.test(code) ? code : undefined;
 };
 
-/** O status da recusa na abertura, no vocabulário fechado. */
+/** Startup refusal status from the closed vocabulary. */
 const openFailureOf = (status: number): SynthesizerOpenFailure => {
   const result = byStatus(status);
   return result === "accepted" || result === "not_needed" ? "unexpected_response" : result;
@@ -108,7 +107,7 @@ class ElevenLabsSpeech implements Speech {
   private readonly handlers = new Map<keyof SpeechEvents, Array<(...args: unknown[]) => void>>();
   private state: SpeechState = "open";
   private spokenChars = 0;
-  /** Byte que sobrou de um pedaço ímpar: uma amostra PCM16 não pode sair partida ao meio. */
+  /** Byte remaining from an odd-sized chunk. Send only complete PCM16 samples. */
   private carry: Buffer | undefined;
 
   constructor(
@@ -117,7 +116,7 @@ class ElevenLabsSpeech implements Speech {
   ) {
     ws.on("message", (data) => this.receive(data.toString()));
     ws.on("close", (code, reason) => this.closed(code, reason.toString()));
-    ws.on("error", () => undefined); // o fechamento que vem depois diz o que houve
+    ws.on("error", () => undefined); // The close event that follows carries the reason.
   }
 
   on<K extends keyof SpeechEvents>(event: K, handler: SpeechEvents[K]): void {
@@ -131,7 +130,7 @@ class ElevenLabsSpeech implements Speech {
       try {
         handler(...args);
       } catch (cause) {
-        // Roda no callback do socket: exceção de quem escuta não pode derrubar o processo.
+        // Runs in the socket callback so a listener exception must not take down the process.
         if (event !== "error") this.emit("error", cause instanceof Error ? cause : new Error(String(cause)));
       }
     }
@@ -140,7 +139,7 @@ class ElevenLabsSpeech implements Speech {
   private send(text: string, flush: boolean): void {
     if (this.ws.readyState !== WebSocket.OPEN) return;
     this.ws.send(JSON.stringify(flush ? { text, flush: true } : { text }));
-    // Cobrado no envio: o que saiu para o provedor é pago, mesmo que a interrupção descarte o áudio.
+    // The provider charges for sent text, even if an interruption later drops the audio.
     const characters = countCharacters(text);
     if (characters > 0) this.emit("usage", speechUsageOf(this.pricing, characters));
   }
@@ -148,7 +147,8 @@ class ElevenLabsSpeech implements Speech {
   push(text: string, options: { flush?: boolean } = {}): void {
     if (this.state !== "open") return;
     if (text !== "") this.send(text, options.flush === true);
-    // Texto vazio fecharia a fala; o `flush` sem texto novo vai com um espaço, e o espaço é cobrado.
+    // Empty text would close the speech. Send a space for `flush` with no new text. The space is
+    // billable.
     else if (options.flush === true) this.send(" ", true);
   }
 
@@ -200,13 +200,13 @@ class ElevenLabsSpeech implements Speech {
 
   private closed(code: number, reason: string): void {
     if (this.state === "ending" && code === 1000) {
-      // Fechamento normal depois do `text: ""`, sem `isFinal`: a fala acabou do mesmo jeito.
+      // A normal close after `text: ""` ends the speech even without `isFinal`.
       this.finish();
       return;
     }
     if (this.state !== "open" && this.state !== "ending") return;
     this.state = "failed";
-    // O motivo do provedor vai só para o log, pela mensagem; o painel recebe o vocabulário fechado.
+    // The provider reason goes only in the log message. The panel receives the closed vocabulary.
     this.emit("error", new Error(`elevenlabs: the speech connection dropped before completion (code ${code}${reason ? `; ${reason}` : ""})`));
   }
 }
@@ -223,7 +223,8 @@ function openSocket(url: string, headers: Record<string, string>, options: Conne
       ws.terminate();
       reject(error);
     };
-    // Sem prazo, um provedor que aceita o TCP e não completa o aperto de mão deixaria a ligação muda.
+    // Without a timeout, a provider that accepts TCP without completing the handshake could leave
+    // the call silent.
     const cancelTimeout = timer(options, () => fail(new SynthesizerOpenError("unreachable", `elevenlabs: the provider did not open the speech stream within ${timeoutMs / 1000} s`)), timeoutMs);
     ws.on("unexpected-response", (_request, response) => {
       const status = response.statusCode ?? 0;
@@ -261,7 +262,7 @@ const httpsOnly = (value: string | null | undefined): string | undefined => {
   return new URL(value).protocol === "https:" ? value : undefined;
 };
 
-/** Uma voz na forma, ou `undefined`: voz fora da forma é pulada, sem derrubar a lista. */
+/** Returns a valid voice or `undefined`. Skip a malformed voice without discarding the list. */
 export function voiceOf(raw: unknown): SynthesizerVoice | undefined {
   const parsed = voiceSchema.safeParse(raw);
   if (!parsed.success) return undefined;
@@ -316,7 +317,7 @@ async function listVoices(apiKey: string, options: KeyCheckOptions = {}): Promis
     }
     const next = parsed.data.next_page_token ?? undefined;
     if (!parsed.data.has_more || next === undefined || next === "") return { ok: true, voices };
-    // Um token que volta repetido levaria a um laço sem fim: é resposta fora do que a página descreve.
+    // A repeated token would cause an infinite loop and is outside the documented response.
     if (seenTokens.has(next)) return { ok: false, failure: "unexpected_response", status: response.status };
     seenTokens.add(next);
     token = next;
@@ -328,7 +329,7 @@ const synthesizer: SpeechSynthesizer = {
   id: "elevenlabs",
   label: "ElevenLabs",
   provider: "elevenlabs",
-  // A ElevenLabs tem servidores por região, mas escolher a região fica de fora desta frente.
+  // ElevenLabs has regional servers. This implementation does not select a region.
   processingLocation: { kind: "undeclared" },
   defaultModel: DEFAULT_MODEL,
   pricing: pricingOf(DEFAULT_MODEL) as SynthesizerPricing,
@@ -343,7 +344,8 @@ const synthesizer: SpeechSynthesizer = {
         headers: { "xi-api-key": apiKey, accept: "application/json" },
         model: options.model ?? DEFAULT_MODEL,
         accepted: z.object({ voices: z.array(z.unknown()) }),
-        // 404 numa lista de vozes não é "modelo indisponível": é resposta que a página não descreve.
+        // A 404 on a voice list is outside the documented response and does not mean model
+        // unavailable.
         classify: (status) => (status === 404 ? "unexpected_response" : undefined),
       },
       options,
@@ -358,7 +360,8 @@ const synthesizer: SpeechSynthesizer = {
     const url = `${base}/v1/text-to-speech/${encodeURIComponent(config.voiceId)}/stream-input?${query.toString()}`;
     const ws = await openSocket(url, { "xi-api-key": apiKey }, options);
     const speech = new ElevenLabsSpeech(ws, pricingOf(model));
-    // A abertura que a página pede: um espaço. Não é cobrado aqui (não conferido se a conta cobra).
+    // Opening handshake requested by the documentation: one space. This code does not count it as
+    // usage. Provider billing for it has not been verified.
     ws.send(JSON.stringify({ text: " " }));
     return speech;
   },

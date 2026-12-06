@@ -1,16 +1,16 @@
 import { fill } from "../../../i18n/locales";
 import type { InstallationDictionary } from "../../../i18n/en/installation";
 
-/** Os limites com que uma organização nova nasce (`GET /installation/defaults/limits`, fatia 7d). */
+/** Limits that apply to new organizations (`GET /installation/defaults/limits`, slice 7d). */
 export interface DefaultLimits {
   maxTrunks: number | null;
   maxAgents: number | null;
   monthlySpendCapCents: number | null;
-  /** `false`: a organização nova nasce com a saída travada (o padrão de fábrica). */
+  /** `false` means new organizations start with outbound calls blocked, the default. */
   outboundAllowed: boolean;
 }
 
-/** A frase curta do formulário de nova organização: "Ela nasce com: ..., saída travada." 1 tem a forma no singular. */
+/** Short explanation in the new organization form. "Ela nasce com: ..., saída travada." 1 has a singular form. */
 export function bornWithText(limits: DefaultLimits, t: InstallationDictionary["organizations"], money: (cents: number) => string): string {
   const parts = [
     limits.maxTrunks === null ? t.bornTrunksNone : limits.maxTrunks === 1 ? t.bornTrunksOne : fill(t.bornTrunks, { n: limits.maxTrunks }),

@@ -6,9 +6,8 @@ import { MAX_CALLER_NOTES_PER_CALL, PURGE_CALLER_NOTES_TASK, deleteCallerNote, f
 import { withOrg, withSystem } from "./with-org";
 
 /**
- * O único ponto de escrita de `caller_notes` (fatia 3 do desenho de 13/11): o telefone vem da linha
- * da chamada, nunca de quem chama; ligação sem número não grava; 10 por ligação; e nada roda fora de
- * `withOrg`.
+ * The single write path for `caller_notes` (November 13 design, slice 3) reads the number from the call row.
+ * A call without a number writes nothing. Limit to 10 notes per call and require `withOrg`.
  */
 const { app, owner } = openTestDbs();
 afterAll(async () => {
@@ -47,7 +46,7 @@ const save = (organizationId: string, callId: string, text: string, at = t(0)) =
 const notesOf = (organizationId: string) => withOrg(app, organizationId, (q) => q.many<{ call_id: string; caller_e164: string; text: string }>("select call_id, caller_e164, text from caller_notes order by created_at, id"));
 
 describe("saveCallerNote", () => {
-  it("o telefone é o do outro lado: from_e164 na recebida, to_e164 na feita; nunca a linha da empresa", async () => {
+  it("uses the other party's number, from_e164 for inbound calls and to_e164 for outbound calls, rather than the company line", async () => {
     const org = await createOrganization(app, "notes side");
     const inbound = await callOf(org, { at: t(0), from: PHONE, to: LINE });
     const outbound = await callOf(org, { at: t(1), direction: "outbound", from: LINE, to: PHONE });
@@ -59,7 +58,7 @@ describe("saveCallerNote", () => {
     ]);
   });
 
-  it("ligação sem número não grava nada", async () => {
+  it("saves nothing for a call without a number", async () => {
     const org = await createOrganization(app, "notes no number");
     const anonymous = await callOf(org, { at: t(0), from: null, to: LINE });
     const outboundWithout = await callOf(org, { at: t(1), direction: "outbound", from: LINE, to: null });
@@ -69,18 +68,18 @@ describe("saveCallerNote", () => {
     expect(await withOrg(app, org, (q) => q.many("select 1 from tasks"))).toEqual([]);
   });
 
-  it(`recusa a ${MAX_CALLER_NOTES_PER_CALL + 1}ª nota da mesma ligação`, async () => {
+  it(`rejects note ${MAX_CALLER_NOTES_PER_CALL + 1} for the same call`, async () => {
     const org = await createOrganization(app, "notes limit");
     const callId = await callOf(org, { at: t(0), from: PHONE });
     for (let index = 0; index < MAX_CALLER_NOTES_PER_CALL; index += 1) expect(await save(org, callId, `Nota ${index}`)).toMatchObject({ status: "saved" });
     expect(await save(org, callId, "A décima primeira.")).toEqual({ status: "limit" });
     expect(await notesOf(org)).toHaveLength(MAX_CALLER_NOTES_PER_CALL);
-    // A outra ligação do mesmo número tem as próprias vagas.
+    // Another call from the same number has its own slots.
     const next = await callOf(org, { at: t(5), from: PHONE });
     expect(await save(org, next, "Outra ligação.")).toMatchObject({ status: "saved" });
   });
 
-  it("ligação apagada a pedido do titular, ou de outra organização, não recebe nota", async () => {
+  it("skips notes for calls deleted at the data subject's request or calls in another organization", async () => {
     const org = await createOrganization(app, "notes erased");
     const other = await createOrganization(app, "notes erased other");
     const erased = await callOf(org, { at: t(0), from: PHONE });
@@ -92,7 +91,7 @@ describe("saveCallerNote", () => {
     expect(await notesOf(other)).toEqual([]);
   });
 
-  it("começa a corrente do prazo da memória uma vez só", async () => {
+  it("starts the memory retention chain only once", async () => {
     const org = await createOrganization(app, "notes chain");
     const callId = await callOf(org, { at: t(0), from: PHONE });
     await save(org, callId, "Primeira.", t(0));
@@ -108,7 +107,7 @@ describe("saveCallerNote", () => {
     await expect(withSystem(app, (q) => purgeCallerNotes(q, t(0)))).rejects.toThrow(/inside withOrg/);
   });
 
-  it("purgeCallerNotes apaga só as anteriores ao limite e só da organização", async () => {
+  it("purgeCallerNotes deletes only the organization's notes that precede the cutoff", async () => {
     const org = await createOrganization(app, "notes purge core");
     const other = await createOrganization(app, "notes purge core other");
     await save(org, await callOf(org, { at: t(0), from: PHONE }), "Velha.", t(0));
@@ -120,8 +119,8 @@ describe("saveCallerNote", () => {
   });
 });
 
-describe("callerHistory com notas e simuladas (#291)", () => {
-  it("a mesma nota e o mesmo número em duas organizações nunca aparecem na outra", async () => {
+describe("callerHistory includes notes and simulated calls (#291)", () => {
+  it("the same note and number in two organizations never appear across organizations", async () => {
     const a = await createOrganization(app, "notes iso a");
     const b = await createOrganization(app, "notes iso b");
     const firstA = await callOf(a, { at: t(0), from: PHONE });
@@ -133,14 +132,14 @@ describe("callerHistory com notas e simuladas (#291)", () => {
     expect(history).toMatchObject({ noteCount: 1, notes: [{ callId: firstA, text: "A mesma nota." }] });
   });
 
-  it("pendência e nota de simulada vêm marcadas e contadas à parte; a pendência sem chamada conta como real", async () => {
+  it("marks simulated follow-ups and notes and counts them separately, and counts a follow-up without a call as real", async () => {
     const org = await createOrganization(app, "notes simulated");
     const real = await callOf(org, { at: t(0), from: PHONE });
     const simulated = await callOf(org, { at: t(1), from: PHONE, channel: "simulated" });
     await save(org, simulated, "Anotado na simulada.", t(1));
     await save(org, real, "Anotado na real.", t(0));
     await withSystem(app, async (q) => {
-      // A da simulada vence antes: mesmo assim, a lista traz as reais primeiro.
+      // The simulated note expires first, but the list still puts real notes first.
       await q.exec("insert into follow_ups (organization_id, call_id, caller_e164, title, due_at, created_at) values ($1, $2, $3, 'Da simulada', $4, $4)", [org, simulated, PHONE, t(2)]);
       await q.exec("insert into follow_ups (organization_id, call_id, caller_e164, title, due_at, created_at) values ($1, $2, $3, 'Da real', $4, $4)", [org, real, PHONE, t(3)]);
       await q.exec("insert into follow_ups (organization_id, caller_e164, title, due_at, created_at) values ($1, $2, 'Da tela', $3, $3)", [org, PHONE, t(4)]);
@@ -161,8 +160,8 @@ describe("callerHistory com notas e simuladas (#291)", () => {
   });
 });
 
-describe("apagar uma nota e esquecer um número (fatia 3b)", () => {
-  /** Uma pendência do número, aberta ou fechada, com notificação ligada a ela. */
+describe("deleting a note and forgetting a number (slice 3b)", () => {
+  /** An open or closed follow-up for the number, with a related notification. */
   async function followUpOf(organizationId: string, callId: string | null, status: "open" | "done" | "canceled", title: string, phone: string | null = PHONE): Promise<string> {
     return withSystem(app, async (q) => {
       const row = await q.one<{ id: string }>(
@@ -187,7 +186,7 @@ describe("apagar uma nota e esquecer um número (fatia 3b)", () => {
     expect(await notesOf(org)).toHaveLength(1);
   });
 
-  it("deleteCallerNote apaga só a nota pedida, e o id de outra organização não é achado", async () => {
+  it("deleteCallerNote deletes only the requested note and cannot find an id from another organization", async () => {
     const org = await createOrganization(app, "delete note");
     const other = await createOrganization(app, "delete note other");
     const callId = await callOf(org, { at: t(0), from: PHONE });
@@ -203,7 +202,7 @@ describe("apagar uma nota e esquecer um número (fatia 3b)", () => {
     expect((await notesOf(org)).map((note) => note.text)).toEqual(["Segunda."]);
   });
 
-  it("forgetCaller apaga as notas e as pendências fechadas do número, deixa as abertas, os outros números e as ligações", async () => {
+  it("forgetCaller deletes the number's notes and closed follow-ups and leaves open follow-ups, other numbers, and calls intact", async () => {
     const org = await createOrganization(app, "forget");
     const other = await createOrganization(app, "forget other");
     const OTHER_PHONE = "+5531911110000";
@@ -228,20 +227,20 @@ describe("apagar uma nota e esquecer um número (fatia 3b)", () => {
       { title: "a aberta", status: "open" },
       { title: "d de outro número", status: "done" },
     ]);
-    // Os avisos da pendência fechada saem em cascata; os da aberta ficam.
+    // Notifications for the closed follow-up are deleted by cascade. Notifications for the open one stay.
     const notifications = await withOrg(app, org, (q) => q.many<{ follow_up_id: string }>("select follow_up_id from notifications where follow_up_id = any($1::uuid[])", [[done, open]]));
     expect(notifications.map((row) => row.follow_up_id)).toEqual([open]);
-    // As ligações ficam: seguem o prazo de guarda.
+    // Keep calls under their existing retention period.
     expect(await withOrg(app, org, (q) => q.many("select id from calls where id = any($1::uuid[])", [[inbound, outbound]]))).toHaveLength(2);
-    // A outra organização não é tocada.
+    // Leave the other organization untouched.
     expect((await notesOf(other)).map((note) => note.text)).toEqual(["Na outra organização."]);
     expect(await followUpsOf(other)).toEqual([{ title: "e fechada da outra", status: "done" }]);
 
-    // Repetir não acha mais nada.
+    // Running again finds nothing else.
     expect(await withOrg(app, org, (q) => forgetCaller(q, PHONE))).toEqual({ notes: 0, followUps: 0 });
   });
 
-  it("a linha da empresa não esquece as notas de quem ligou para ela", async () => {
+  it("forgetting the company line leaves intact the notes about people who called it", async () => {
     const org = await createOrganization(app, "forget line");
     await save(org, await callOf(org, { at: t(0), from: PHONE, to: LINE }), "Nota.");
     expect(await withOrg(app, org, (q) => forgetCaller(q, LINE))).toEqual({ notes: 0, followUps: 0 });

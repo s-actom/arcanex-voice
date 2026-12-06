@@ -18,11 +18,12 @@ export interface PublicShare {
   download: string;
 }
 
-/** Mesmo visual da tela de entrada e do convite: quem chega aqui não tem conta. */
+/** Use the sign-in and invitation styling because visitors arrive without accounts. */
 export function ShareView({ share }: { share: PublicShare | null }) {
   const t = useDict(ptBR, en, es).page;
   const locale = useLocale();
-  // A hora é a do aparelho de quem abre; o servidor desenha na dele, então o texto pode mudar ao hidratar.
+  // Display time in the visitor's device time zone. The server renders in its own zone, so hydration may
+  // change the text.
   const when = (iso: string): string => formatDateTime(iso, locale);
 
   return (

@@ -5,8 +5,8 @@ import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest";
 import { decideTag, gitHistory } from "./tag-target";
 
-// Repositórios de verdade, numa pasta temporária: o que se prova é o histórico que cada jeito de
-// merge deixa na main, e isso só o git sabe. Data fixa, sem configuração da máquina.
+// Use real temporary Git repositories to verify the history each merge strategy leaves on main. Fix
+// dates and avoid host Git configuration.
 const ENV = {
   ...process.env,
   GIT_CONFIG_GLOBAL: "/dev/null",
@@ -21,7 +21,7 @@ const ENV = {
 
 const changelog = (...versions: string[]): string => `# Changelog\n\n${versions.map((v) => `## [${v}] - 2026-01-01\n\n- item\n`).join("\n")}`;
 
-/** Os comandos de git de um repositório de teste. Não cria nada: quem chama decide a pasta. */
+/** Git commands for a test repository. The caller chooses and creates the directory. */
 function open(root: string) {
   const git = (...args: string[]): string => execFileSync("git", ["-C", root, ...args], { encoding: "utf8", env: ENV }).trim();
   const write = (file: string, text: string): void => {
@@ -33,7 +33,7 @@ function open(root: string) {
     git("commit", "--quiet", "--allow-empty", "-m", message);
     return git("rev-parse", "HEAD");
   };
-  /** O que o workflow `release` faz no ramo: escreve a versão e apaga os fragmentos. */
+  /** Simulate the `release` workflow writing the version and removing fragments on its branch. */
   const cut = (...versions: string[]): void => {
     write("CHANGELOG.md", changelog(...versions));
     for (const file of fs.readdirSync(path.join(root, ".changes"))) if (file !== "README.md") fs.rmSync(path.join(root, ".changes", file));
@@ -41,18 +41,18 @@ function open(root: string) {
   return { root, git, write, commit, cut };
 }
 
-/** Cada caso ganha uma cópia do repositório de partida, e não um repositório montado do zero. */
+/** Copy a prepared repository for each case instead of building it from scratch. */
 function repo() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "deskvoice-tag-target-"));
   onTestFinished(() => fs.rmSync(root, { recursive: true, force: true }));
-  // O repositório de partida vem pronto de `base`, copiado em vez de montado: `git init` e os dois
-  // commits iniciais custam 8 processos por caso, e o custo desta suíte é o de criar processo (ver
-  // o teto comentado no `describe`), não o de escrever bytes. A cópia não gasta processo nenhum.
+  // Copy the repository prepared at `base`. `git init` and two initial commits would launch 8
+  // subprocesses per case. Process creation, not file I/O, dominates this suite as noted in
+  // `describe`. Copying starts no processes.
   for (const entry of fs.readdirSync(base)) fs.cpSync(path.join(base, entry), path.join(root, entry), { recursive: true });
   return open(root);
 }
 
-/** O repositório de partida: a 0.1.0 marcada e dois fragmentos novos na main. */
+/** Starting repository with 0.1.0 tagged and two new fragments on main. */
 function buildBase(): string {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "deskvoice-tag-target-"));
   const { git, write, commit } = open(root);
@@ -70,23 +70,21 @@ function buildBase(): string {
 /** Ramos de PR por commit, como a API do GitHub os devolveria. */
 const decide = (root: string, head: string, prs: Record<string, string[]> = {}) => decideTag(gitHistory(root, (commit) => prs[commit] ?? []), head);
 
-/** O repositório de partida de todo caso, montado uma vez no `beforeAll`. */
+/** Prepare the shared starting repository once in `beforeAll`. */
 let base: string;
 
-// Cada caso roda o git de verdade, e o custo é o de CRIAR PROCESSO, não o de bytes: nesta máquina
-// (4 núcleos, /tmp em tmpfs) um spawn de git custa 2,6 ms com ela ociosa e 121 ms com carga 83,
-// enquanto o ciclo equivalente de I/O fica em 0,55 ms e 19 ms. Como o git é justamente o que o teste
-// prova, o tempo cresce com a carga: com 5 s de teto o caso mais caro estourou a 10,7 s sob carga 83,
-// sem defeito nenhum no código (#101). O teto de 20 s é 3x o pior caso medido depois do conserto
-// (6,2 s com carga 44): a variação da máquina fica fora do veredito e um travamento de verdade ainda
-// aparece.
+// Every case needs real Git, so process startup dominates I/O. On this 4-core host with /tmp on
+// tmpfs, Git startup measured 2.6 ms idle and 121 ms at load 83. Equivalent I/O took 0.55 ms idle
+// and 19 ms loaded. At load 83, a good run took 10.7 s against a 5 s cap (#101). The 20 s cap
+// exceeds three times the worst run measured after the fix (6.2 s at load 44), accommodating
+// scheduler variation while still catching a hang.
 describe("decideTag", { timeout: 20_000 }, () => {
   beforeAll(() => {
     base = buildBase();
   });
   afterAll(() => fs.rmSync(base, { recursive: true, force: true }));
 
-  it("merge: marca o commit de merge, mesmo com outro push na main depois", () => {
+  it("tags the merge commit even when main advances afterward", () => {
     const { root, git, write, commit, cut } = repo();
     git("switch", "--quiet", "-c", "release/0.2.0");
     cut("0.2.0", "0.1.0");
@@ -103,7 +101,7 @@ describe("decideTag", { timeout: 20_000 }, () => {
     expect(decide(root, next, { [merge]: ["release/0.2.0"] })).toEqual({ action: "tag", version: "0.2.0", commit: merge });
   });
 
-  it("squash: marca o commit da versão, e não o push seguinte", () => {
+  it("tags the squashed release commit even when another push followed it", () => {
     const { root, write, commit, cut } = repo();
     cut("0.2.0", "0.1.0");
     const release = commit("chore(release): 0.2.0 (#15)");
@@ -114,7 +112,7 @@ describe("decideTag", { timeout: 20_000 }, () => {
     expect(decide(root, next, { [release]: ["release/0.2.0"] })).toEqual({ action: "tag", version: "0.2.0", commit: release });
   });
 
-  it("rebase de dois commits: marca o que trouxe a versão, e não o último, que só acertou o texto", () => {
+  it("tags the release commit in a two-commit rebase even when the final commit only edits the text", () => {
     const { root, write, commit, cut } = repo();
     cut("0.2.0", "0.1.0");
     const release = commit("chore(release): 0.2.0");
@@ -124,7 +122,7 @@ describe("decideTag", { timeout: 20_000 }, () => {
     expect(decide(root, fix, { [release]: ["release/0.2.0"], [fix]: ["release/0.2.0"] })).toEqual({ action: "tag", version: "0.2.0", commit: release });
   });
 
-  it("versão já marcada: não marca de novo (reexecução, ou o push seguinte depois do corte)", () => {
+  it("skips an existing release tag on reruns and later pushes", () => {
     const { root, git, cut, commit } = repo();
     cut("0.2.0", "0.1.0");
     const release = commit("chore(release): 0.2.0 (#15)");
@@ -133,7 +131,7 @@ describe("decideTag", { timeout: 20_000 }, () => {
     expect(decide(root, release, { [release]: ["release/0.2.0"] })).toEqual({ action: "skip", reason: "Tag v0.2.0 already exists." });
   });
 
-  it("recusa o commit que trouxe a versão e apagou fragmentos fora de um PR release/<versão>", () => {
+  it("rejects a commit that adds a version and deletes fragments outside a release PR", () => {
     const { root, cut, commit } = repo();
     cut("0.2.0", "0.1.0");
     const release = commit("feat: corte feito à mão");
@@ -144,7 +142,7 @@ describe("decideTag", { timeout: 20_000 }, () => {
     expect(decide(root, release, { [release]: ["feature/qualquer"] })).toMatchObject({ reason: expect.stringContaining(`revert commit ${release}`) as string });
   });
 
-  it("depois de reverter o corte feito à mão, a decisão volta a ser não marcar nada", () => {
+  it("skips tagging after reverting a manually cut release", () => {
     const { root, cut, commit, git } = repo();
     cut("0.2.0", "0.1.0");
     const rogue = commit("feat: corte feito à mão");
@@ -154,7 +152,7 @@ describe("decideTag", { timeout: 20_000 }, () => {
     expect(decide(root, reverted, { [rogue]: ["feature/qualquer"] })).toMatchObject({ action: "skip" });
   });
 
-  it("não marca versão escrita no CHANGELOG sem consumir fragmento", () => {
+  it("skips a changelog version that consumes no fragments", () => {
     const { root, write, commit } = repo();
     write("CHANGELOG.md", changelog("0.2.0", "0.1.0"));
     const edit = commit("docs: CHANGELOG editado à mão");
@@ -162,7 +160,7 @@ describe("decideTag", { timeout: 20_000 }, () => {
     expect(decide(root, edit, { [edit]: ["release/0.2.0"] })).toMatchObject({ action: "skip", notice: true });
   });
 
-  it("sem versão no CHANGELOG, nada a marcar", () => {
+  it("skips tagging when the changelog has no version", () => {
     const { root, git, write, commit } = repo();
     write("CHANGELOG.md", "# Changelog\n");
     commit("docs: zera");

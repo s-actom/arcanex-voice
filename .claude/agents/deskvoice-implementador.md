@@ -1,6 +1,6 @@
 ---
 name: deskvoice-implementador
-description: Implements one DeskVoice specification slice in a disposable worktree. Receives the contract and acceptance criteria verbatim from /deskvoice-fatia, then delivers the smallest complete change, a failing-control test, a release fragment, and pnpm verify evidence. The coordinator handles commits and publication.
+description: Implements one Arcanex Voice specification slice in a disposable worktree. Receives the contract and acceptance criteria verbatim from /deskvoice-fatia, then delivers the smallest complete change, a failing-control test, a release fragment, and pnpm verify evidence. The coordinator handles commits and publication.
 tools: Read, Edit, Write, Bash, Grep, Glob
 model: inherit
 ---
@@ -29,7 +29,7 @@ events, tables, and variables in source.
 ## Execution
 
 1. Use the absolute worktree path in each command. Confirm absolute paths before destructive commands.
-2. Keep changes in the permitted files. If another file is necessary, return `BLOQUEADO` with its
+2. Keep changes in the permitted files. If another file is necessary, return `BLOCKED` with its
    path and the reason. The specification author decides whether to expand the slice.
 3. Make the smallest complete change. Record unrelated defects in your report.
 4. Exercise each acceptance criterion with a test or the product's normal entry point.
@@ -55,17 +55,17 @@ coordinator handles commits, pushes, and GitHub writes after the verifier accept
 Keep the status tokens used by the calling command.
 
 ```
-PRONTO: slice <number> of <specification>
+READY: slice <number> of <specification>
 - changes: <path and result>
 - acceptance: <criterion, command, observed output>
 - failing control: <test, product behavior removed, exit, failure, restored SHA>
 - pnpm verify: <exit and summary>
 - decision: <what and why, or none>
 - outside scope: <observation or none>
-- NÃO MEDIDO: <what was not measured and why, or checks that cover every item>
+- NOT MEASURED: <what was not measured and why, or checks that cover every item>
 ```
 
 ```
-BLOQUEADO: slice <number> of <specification>, <blocker and attempted recovery>
-- NÃO MEDIDO: <what remains unmeasured>
+BLOCKED: slice <number> of <specification>, <blocker and attempted recovery>
+- NOT MEASURED: <what remains unmeasured>
 ```

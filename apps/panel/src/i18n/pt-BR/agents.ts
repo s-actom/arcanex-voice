@@ -29,7 +29,7 @@ const agents: AgentsDictionary = {
   analystLead: "Um analista lê a conversa enquanto ela acontece, dá a temperatura e passa ao agente a orientação que você escreveu para cada objeção.",
   analystHint: "Um agente tem um analista ou nenhum.",
   analystNone: "Nenhum",
-  /** `{engine}` é o nome do motor. */
+  /** `{engine}` is the engine name. */
   analystEngineUnsupported: "{engine}: este motor ainda não recebe orientação: o analista mede, mas não orienta.",
   analystLink: "Cadastrar e editar analistas",
   brains: "Cérebros deste agente",
@@ -57,19 +57,19 @@ const agents: AgentsDictionary = {
   liveAnalyst: "Acompanha a ligação ao vivo: o analista {name}",
   liveAnalystNone: "Acompanha a ligação ao vivo: nenhum analista",
   engineSimulated: "O motor simulado segue um roteiro fixo, sem custo. Serve para demonstração e teste.",
-  /** O pipeline no campo do motor (fatia 5b-1): listado, desligado, com o motivo. */
+  /** List the pipeline in the engine field as disabled, with its reason (slice 5b-1). */
   enginePipeline: "Pipeline (desligado)",
   enginePipelineOn: "Pipeline",
   enginePipelineReady: "Pronto nesta organização: a transcrição, o cérebro e a voz estão aqui. Escolha o Pipeline e as peças no bloco Pipeline, e salve.",
   enginePipelineOff: { no_live_transcriber: "Falta uma transcrição em tempo real neste servidor. Ela chega com a medida da R12.", no_transcriber_key: "Falta a chave que a transcrição usa nesta organização: a da OpenAI usa a chave do motor OpenAI Realtime, em Configurações → Inteligência artificial.", transcriber_unconfirmed: "Falta confirmar o envio do áudio para a transcrição, no bloco Pipeline abaixo.", no_brain: "Falta um cérebro que conversa, com a chave aceita, em Configurações → Cérebros.", no_voice: "Falta uma voz com a chave salva e o envio confirmado, em Configurações → Voz." } as Record<string, string>,
   enginePipelineOffUnknown: "Ainda desligado nesta versão.",
-  /** O bloco "Pipeline" (fatias 5b-1 e 6b): as três peças; com o Pipeline no campo Motor, a escolha vai no salvar do agente. */
+  /** The "Pipeline" section lists all three components (slices 5b-1 and 6b). When the engine is Pipeline, save the choice with the agent. */
   pipeline: "Pipeline",
   pipelineLead: "Transcrição, cérebro e voz escolhidos à parte. Com o Pipeline no campo Motor, estas escolhas são salvas no agente; com outro motor, ficam só na tela.",
   pipelineReadOnly: "Só quem configura a organização vê as peças do Pipeline.",
   pipelineTranscriber: "Transcrição",
   pipelineTranscriberChoice: "Transcrição usada",
-  /** A transcrição de hoje é provisória (decisão B da DESA-398): junto da escolha e no campo Motor. */
+  /** Current transcription is provisional (decision B of DESA-398). Show this by the option and in the Engine field. */
   pipelineTranscriberProvisional: "Transcrição provisória: a definitiva vem com a medida da transcrição.",
   pipelineTranscriberNone: "Nenhuma transcrição em tempo real neste servidor.",
   pipelineTranscriberNotice: "O áudio da pessoa na ligação vai para a {provider}.",
@@ -89,22 +89,22 @@ const agents: AgentsDictionary = {
   pipelineModelHint: "Só os modelos com preço conhecido: sem preço, o custo da ligação não pode ser medido.",
   pipelineModelNone: "Este cérebro não tem modelo com preço conhecido.",
   pipelineVoice: "Voz",
-  /** `{provider}` é o nome do fornecedor da voz. */
+  /** `{provider}` is the voice provider name. */
   pipelineVoiceNoKey: "Sem chave da {provider} salva. Cadastre a chave em",
   pipelineVoiceLink: "Configurações → Voz",
   pipelineVoicesNote: "As vozes da sua conta aparecem aqui. Marque a que o agente usa no Pipeline e ouça a amostra antes.",
   pipelineVoiceNoSample: "sem amostra",
-  /** `{voice}` é o nome da voz. */
+  /** `{voice}` is the voice name. */
   pipelineVoiceListen: "Ouvir a amostra de {voice}",
   pipelineVoiceUse: "Usar {voice} no Pipeline",
-  /** A voz do bloco com o campo Motor fora do Pipeline (DESA-589): `{voice}` é a voz, `{provider}` o fornecedor e `{engine}` o motor de agora. */
+  /** Voice for a non-Pipeline engine (DESA-589). `{voice}` is the voice, `{provider}` the provider, and `{engine}` the current engine. */
   pipelineVoiceOffPipeline: "A voz {voice} da {provider} só fala numa ligação com o Pipeline no campo Motor. O motor deste agente é {engine}: ao salvar, esta escolha não é gravada.",
   pipelineVoiceUsePipeline: "Usar o Pipeline neste agente",
-  /** A peça que falta escolher, dita ao salvar com o Motor no Pipeline (fatia 6b). */
+  /** When saving with Pipeline as the engine, identify the component that still needs a selection (slice 6b). */
   pipelineMissingPiece: { transcriber: "Escolha a transcrição do Pipeline antes de salvar.", brain: "Escolha o cérebro do Pipeline antes de salvar.", model: "Escolha um modelo com preço para o cérebro do Pipeline antes de salvar.", voice: "Marque a voz do Pipeline antes de salvar." },
   pipelineVoiceSampleFailed: "A amostra não tocou: o navegador recusou ou o fornecedor não respondeu.",
-  /** `{who}` é quem confirmou; `{when}`, a data e a hora. */
-  /** A latência medida do pipeline neste agente (fatia 5c): a mediana do `pipeline_turn_latency`. */
+  /** `{who}` is the person who confirmed and `{when}` is the date and time. */
+  /** Measured pipeline latency for this agent (slice 5c), the median `pipeline_turn_latency`. */
   pipelineLatency: "Tempo de resposta",
   pipelineLatencyHint: "Do fim da fala de quem ligou ao primeiro áudio do agente, medido em cada turno.",
   pipelineLatencyValue: "Responde em {value} s: a mediana de {turns} turnos sem ferramenta, nas últimas {calls} ligações deste agente pelo Pipeline.",
@@ -129,7 +129,7 @@ const agents: AgentsDictionary = {
   voiceSampleFailed: "A amostra não tocou. Teste a voz numa ligação.",
   voiceElevenLabs: "As vozes da sua conta da ElevenLabs aparecem no bloco Pipeline, mas só falam numa ligação quando o Pipeline ligar.",
   voiceElevenLabsLink: "Ver as vozes no bloco Pipeline",
-  /** O nome do provedor pelo `provider` do motor (`/api/v1/engines`). */
+  /** Provider name from the engine's `provider` (`/api/v1/engines`). */
   voiceProviders: { google: "Google", openai: "OpenAI", none: "Sem provedor externo" } as Record<string, string>,
   language: "Idioma da conversa",
   listeningEnvironment: "Ambiente",
@@ -204,7 +204,7 @@ const agents: AgentsDictionary = {
   dropFollowUpMessageWarning: "O texto vai para o número que ligou, e esse número pode não ser de quem ligou: alguém pode usar o número de outra pessoa, ou ligar de um fixo atendido por outra. Não escreva nada da conversa: nem nome, nem assunto, nem horário. O texto sai como está, sem trocar nada: diga nele o nome da empresa. Vazio, vale o texto padrão, que aparece no campo e já leva o nome da organização.",
   dropFollowUpMessageLimits: "No máximo uma mensagem por número a cada 24 horas, e a lista de não ligar vale para ela. Um teto de mensagens por organização protege o número: no máximo {perHour} por hora e {perDay} a cada 24 horas. Se a mensagem não puder sair, abre uma pendência para alguém retornar.",
   dropFollowUpDefinition: "Conta como queda quando o sistema falha, quando quem ligou fica alguns segundos sem resposta e desliga, quando ouve o agente pedir para repetir e desliga sem voltar a falar, ou quando a linha cai durante uma ação do agente. Quem desliga depois de se despedir, ou enquanto o agente fala, não conta.",
-  /** As abas da tela do agente (desenho 2026-11-26, fatia 1). */
+  /** Tabs on the agent page (design 2026-11-26, slice 1). */
   tabsLabel: "Configuração de {name}",
   tabs: { agente: "Agente", ferramentas: "Ferramentas", depois: "Depois da ligação", testes: "Testes", avancado: "Avançado" },
   unsavedChanges: "Há mudanças não salvas.",

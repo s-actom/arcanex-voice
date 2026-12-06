@@ -4,19 +4,17 @@ import { z } from "zod";
 import { handle } from "../../../../../server/context";
 import { phone } from "../../../../../server/shapes";
 
-// Tudo o que a organização guarda sobre um telefone, uma linha por registro: as chamadas em que ele
-// é o outro lado (quem ligou, na recebida; quem recebeu, na feita), com o mesmo critério do
-// apagamento (`callerSideSql`), para a linha da empresa nunca devolver as chamadas de todo mundo.
-// Vão o desfecho e a fala que o sustenta, a análise (inteira, ou a expurgada depois do prazo de
-// guarda) e a nota, o pedido para parar a gravação (quando, por quem e o motivo, enquanto o prazo de
-// guarda não o apaga), os eventos delas (a fala expurgada sai com o marcador `{ "purged": true }`),
-// a entrada na lista de não ligar e as pendências do número, abertas e fechadas, com título,
-// detalhes e nota de fechamento, e as notas do agente sobre o número (fatia 3 do desenho de 13/11).
-// Base: a consulta de @webtecnica no PR #66. Sem filtro de
-// organização à mão: `withOrg` só deixa ver a da sessão, e é isso que impede a ficha de levar o
-// que a pessoa disse a outra empresa da mesma instalação. Cada chamada diz se tem gravação
-// (`recording`), sem o áudio: ele sai pela tela da chamada, e embutido em base64 faria o arquivo
-// de texto crescer cerca de 2,5 MB por minuto de conversa (registro 0016).
+// Export all records the organization keeps for a phone number, one row per record. Include calls where the
+// number is the other party (caller for inbound, recipient for outbound). Use the same filter as erasure
+// (`callerSideSql`) so exporting the company's own number cannot return everyone's calls. Include the
+// outcome and supporting speech, analysis before or after retention cleanup, the note, requests to stop
+// recording (when, by whom, and why while retained), their events (purged speech uses `{ "purged": true }`),
+// the do-not-call entry, open and closed follow-ups with titles, details and closing notes, and agent notes
+// about the number (slice 3 of the 13/11 design). Based on the @webtecnica query in PR #66. `withOrg` scopes
+// the read to the session's organization, so the export cannot include what the person told another
+// organization in the installation. For each call, report whether a recording exists (`recording`). Fetch
+// audio separately on the call page. Embedding it as base64 would add about 2,5 MB per minute to the text
+// file (record 0016).
 const RECORD_SQL = `
   with record as (
     select c.started_at as sort_at, c.id as call_id, 0 as rank, 0::bigint as seq,
@@ -60,14 +58,14 @@ const RECORD_SQL = `
 type Line = { type: "call" | "event" | "do_not_call" | "follow_up" | "note" } & Record<string, unknown>;
 
 /**
- * Exporta a ficha de um telefone como NDJSON e registra quem exportou, de qual telefone e quando,
- * mesmo quando nada foi achado: a consulta em si já é um acesso ao dado. O telefone não vai para
- * o log do processo; só para o registro da organização, que só dono ou administrador lê.
+ * Export a phone number's records as NDJSON. Record who exported which number and when, even if the lookup
+ * found nothing, because the query itself accesses personal data. Keep the number out of process logs and
+ * write it only to the organization log, which only owners and admins can read.
  */
 export const POST = handle({ body: z.object({ phone }), configure: true }, async ({ q, body, session, deps }) => {
   const now = deps.clock.now();
   const lines = (await q.many<{ line: Line }>(RECORD_SQL, [body.phone])).map((row) => row.line);
-  // O que vale é o arquivo no disco, e não se a gravação estava ligada: o prazo de guarda já pode tê-lo apagado.
+  // Check the file on disk. Retention may have deleted it even when the call was recorded.
   for (const line of lines) {
     if (line.type === "call") line.recording = await access(recordingPath(deps.recordingsDir, q.organizationId, String(line.call))).then(() => true, () => false);
   }

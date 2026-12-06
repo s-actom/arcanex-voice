@@ -1,15 +1,15 @@
-// Endereço de provedor repetido entre organizações: a decisão e o custo assumido.
+// Shared carrier addresses across organizations, including the accepted availability trade-off.
 //
-// O Asterisk reconhece a chamada recebida de um tronco em modo `ip` só pelo endereço de origem, e
-// não há como provar de quem é o endereço de uma operadora. Então, quando linhas de organizações
-// DIFERENTES usam endereços que se sobrepõem, ninguém recebe `identify` por endereço: as linhas em
-// modo `ip` ficam de fora (com erro no painel) e as em modo `register` seguem, reconhecidas pelo
-// `line` do registro. Na ambiguidade, recusar a ligação é melhor do que entregá-la à organização
-// errada. O custo: uma organização pode tirar do ar a linha em modo `ip` de outra cadastrando o
-// mesmo endereço. Desde a 0021 quem cria organização é a tela, então quem provoca pode ser o dono
-// de uma organização cliente: o custo segue aceito (pedido 3 do R8, A), com o aviso antes de salvar
-// e a auditoria da instalação gravando a recusa e a confirmação (`requireOverlapConfirmed`).
-// Não existe precedência por antiguidade nem estado guardado ao lado do arquivo.
+// Asterisk can identify incoming calls on an `ip` trunk only by source address, and the carrier
+// address does not prove which organization owns the line. When addresses overlap across
+// organizations, none receives an address-based `identify`. Omit `ip` lines and show a dashboard
+// error. Keep `register` lines using their registration `line` parameter. This prevents a call from
+// being sent to the wrong organization. It can make an `ip` line unavailable when another
+// organization configures the same address. Since decision 0021 the dashboard can create
+// organizations and a client owner can cause that overlap. The R8 decision still accepts this
+// trade-off (request 3, choice A), with pre-save notice and installation audit of refusal and
+// confirmation (`requireOverlapConfirmed`). There is no age-based precedence or adjacent state
+// file.
 import { randomUUID } from "node:crypto";
 import { promises as dns } from "node:dns";
 import { chmod, chown, mkdir, rename, rm, writeFile } from "node:fs/promises";
@@ -29,27 +29,27 @@ export interface TrunkConfig {
   /** Já decifrada. */
   password: string | null;
   authMode: "register" | "ip";
-  /** IP público da instalação, para o `from_domain`. */
+  /** Installation public IP used for `from_domain`. */
   publicIp: string | null;
-  /** De quem é a linha: endereço repetido só é tolerado dentro da mesma organização. */
+  /** The organization that owns the line. Overlap is tolerated only within the same organization. */
   organizationId: string;
   /**
-   * Mais endereços de onde as ligações chegam, além do `host`: a operadora que entrega por vários
-   * blocos, um por região. Vazio na linha que sempre teve um endereço só. Na linha por IP eles
-   * entram no `identify`; na linha por registro só liberam a entrada (ela é reconhecida pelo `line`
-   * do registro), para a operadora que registra por um servidor e entrega por outro.
+   * Additional inbound addresses alongside `host`, for carriers that deliver from several ranges.
+   * Empty on existing single-address lines. On an IP line they join `identify`. A register line
+   * still uses its registration `line` and these extras only allow incoming traffic from other
+   * servers.
    */
   matchExtra?: string[];
   /**
-   * Destino das ligações de saída, quando difere do `host` (modo `ip`). Nome ou IP: é saída, não
-   * entra no `identify`.
+   * Outbound destination when it differs from `host` in `ip` mode. Hostname or IP for outbound
+   * only, so it remains outside `identify`.
    */
   outboundHost?: string | null;
   /**
-   * A coluna `trunks.inbound_filter` (R14 contrato 11), crua. Só vale para a linha por registro:
-   * com `false`, o endpoint dela sai sem `deny` e sem `permit`, mesmo com o conjunto cheio, até
-   * alguém conferir a lista e ligar na tela. Ausente vale `true`. Nunca leia direto: o filtro
-   * efetivo é `inboundFilterOn` (a linha por IP filtra sempre).
+   * Raw `trunks.inbound_filter` column (R14 contract 11). Only register mode can disable filtering.
+   * With `false`, leave out `deny` and `permit` even for a populated set until an operator verifies
+   * it and enables filtering. Missing defaults to `true`. Use `inboundFilterOn` to get the
+   * effective value because IP lines always filter.
    */
   inboundFilter?: boolean;
 }
@@ -64,10 +64,9 @@ const LINE_BREAKERS = new Set([0x7f, 0x85, 0x2028, 0x2029]);
 const hasControl = (text: string): boolean => [...text].some((char) => (char.codePointAt(0) ?? 0) < 0x20 || LINE_BREAKERS.has(char.codePointAt(0) ?? 0));
 
 /**
- * O que vem do banco nunca pode mudar a forma do arquivo: um valor com quebra de linha criaria
- * uma seção nova no pjsip do Asterisk. Host e usuário só passam se forem feitos dos caracteres que
- * um host e um usuário SIP têm. A senha aceita símbolos, menos os que o formato não representa.
- * Devolve o motivo da recusa, ou `null`.
+ * Validate database values before writing PJSIP so newline or syntax characters cannot alter the
+ * file structure. Host and user are restricted to valid SIP characters. Passwords allow only
+ * characters representable in the format. Return the refusal reason or `null`.
  */
 export function trunkProblem(trunk: TrunkConfig): string | null {
   if (!UUID.test(trunk.id)) return "the line id is not a uuid";
@@ -76,8 +75,8 @@ export function trunkProblem(trunk: TrunkConfig): string | null {
   if (trunk.username !== null && !USERNAME.test(trunk.username)) return "the user has characters that a SIP user cannot have";
   if (trunk.password !== null) {
     if (trunk.password.length > 128 || hasControl(trunk.password)) return "the password has a line break or a control character, or is longer than 128 characters";
-    // `password=>x` é lido pelo Asterisk como `password=x`, e as bordas em branco são cortadas:
-    // essas senhas não chegariam inteiras ao provedor.
+    // Asterisk can interpret `password=>x` as `password=x` and trims outer whitespace, so passwords
+    // with those forms would arrive altered.
     if (trunk.password.startsWith(">") || trunk.password !== trunk.password.trim()) return "the password starts with '>' or has spaces at the edges, which the Asterisk file cannot represent";
   }
   if (trunk.authMode === "register" && (!trunk.username || !trunk.password)) return "a line that registers needs user and password";
@@ -100,14 +99,13 @@ export function trunkProblem(trunk: TrunkConfig): string | null {
   return null;
 }
 
-// No arquivo do Asterisk `;` começa comentário; `\;` é o ponto e vírgula literal.
+// Asterisk `;` begins a comment. Use `\;` for a literal semicolon.
 const value = (text: string): string => text.replaceAll(";", "\\;");
 
 /**
- * Seções PJSIP de um tronco. Portadas do `pjsip.conf.example` do DeskcommCRM (MIT, mesmo autor;
- * ver CREDITS.md), com as lições de lá: `from_domain` com o IP público (sem ele o cabeçalho From
- * leva o IP privado do contêiner e há provedor que derruba a ligação) e `ulaw`/`alaw`, que casam
- * com o AudioSocket sem transcodificar.
+ * PJSIP sections for one trunk, ported from DeskcommCRM's `pjsip.conf.example` (MIT, same author,
+ * see CREDITS.md). Set `from_domain` to the public IP so the From header does not expose a private
+ * container address some providers reject. `ulaw` and `alaw` match AudioSocket without transcoding.
  */
 function renderTrunk(trunk: TrunkConfig, inbound: Inbound, identify: boolean, permit: readonly string[]): string {
   const name = trunkEndpointName(trunk.id);
@@ -118,9 +116,9 @@ function renderTrunk(trunk: TrunkConfig, inbound: Inbound, identify: boolean, pe
     "type=endpoint",
     "transport=transport-udp",
     "context=from-trunk",
-    // Quem chega é reconhecido pelo `line` do registro ou pelo `identify` do endereço. O padrão do
-    // Asterisk (`username,ip`) também reconheceria pelo usuário do From, que não é segredo.
-    // O identificador `line` não lê esta opção: ele continua valendo.
+    // Identify incoming calls by registration `line` or address-based `identify`. Asterisk's
+    // default `username,ip` would also match the public From username, which is not a credential.
+    // The registration `line` identifier continues to work independently of this setting.
     "identify_by=ip",
     "disallow=all",
     "allow=ulaw",
@@ -132,22 +130,23 @@ function renderTrunk(trunk: TrunkConfig, inbound: Inbound, identify: boolean, pe
     "rtp_symmetric=yes",
     "force_rport=yes",
     "rewrite_contact=yes",
-    // O filtro de entrada da linha (R14): recusa tudo e libera só os endereços DESTA linha. Por
-    // endpoint, nunca numa lista global (`type=acl`): com a lista global, o endereço da operadora
-    // de uma organização entraria na linha de outra. Conjunto vazio sai sem filtro (contrato 8).
+    // Inbound line filtering (R14) denies all except addresses belonging to THIS line. Use a
+    // per-endpoint filter. A global `type=acl` could allow one organization's carrier to reach
+    // another's line. An empty set emits no filter (contract 8).
     ...(permit.length > 0 ? ["deny=0.0.0.0/0.0.0.0", "deny=::/0", ...permit.map((address) => `permit=${address}`)] : []),
     "",
     `[${name}]`,
     "type=aor",
-    // Bloco de endereços não é destino: a linha só recebe. Um `outbound_host` dá destino à linha
-    // que recebe por bloco (a Twilio recebe por /30 e atende pelo nome da conta).
+    // A range cannot be a dial destination, so it is inbound only. Use `outbound_host` to dial from
+    // a range-based line, as with Twilio delivering on /30 ranges and accepting calls on an account
+    // hostname.
     ...(inbound.destination === null ? [] : [`contact=sip:${inbound.destination.uri}`]),
     "qualify_frequency=30",
   ];
-  // O `identify` casa a chamada recebida pelo endereço de origem. Só sai com endereço numérico
-  // (nome resolve para endereços que mudam) e só para a linha que é dona dele: com o endereço
-  // repetido, o Asterisk entregaria a chamada de uma organização ao tronco de outra. Uma linha
-  // pode ter vários blocos: cada um vira uma linha `match=` do mesmo `identify`.
+  // `identify` matches the incoming source address. Emit only numeric addresses because DNS answers
+  // can change. Assign them to the owning line so overlap cannot send a call to another
+  // organization. A line with multiple ranges writes one `match=` entry for each range in the same
+  // `identify`.
   if (identify && inbound.matches.length > 0) {
     lines.push("", `[${name}-identify]`, "type=identify", `endpoint=${name}`);
     for (const match of inbound.matches) lines.push(`match=${match}`);
@@ -164,8 +163,8 @@ function renderTrunk(trunk: TrunkConfig, inbound: Inbound, identify: boolean, pe
       `outbound_auth=${name}-auth`,
       `server_uri=sip:${inbound.host.uri}`,
       `client_uri=sip:${value(trunk.username ?? "")}@${inbound.host.uri}`,
-      // O Asterisk põe um parâmetro `line` único no Contact do registro e casa a chamada recebida
-      // com este endpoint por ele: é o que separa duas contas na mesma operadora.
+      // Asterisk adds a unique `line` parameter to the registration Contact. Incoming calls use it
+      // to identify the endpoint and distinguish accounts on the same carrier.
       "line=yes",
       `endpoint=${name}`,
       "retry_interval=60",
@@ -174,7 +173,7 @@ function renderTrunk(trunk: TrunkConfig, inbound: Inbound, identify: boolean, pe
   return lines.join("\n");
 }
 
-// Não diz de quem é a outra linha, nem qual é o endereço: pode ser de outra organização.
+// Omit the other line and its address in the error because it may belong to another organization.
 export const SHARED_HOST_REASON =
   "this provider address is already used by another line of this installation, and a line recognized only by its address cannot share it; change this line to registration (user and password) to fix it";
 export const NAME_IN_IP_MODE_REASON =
@@ -184,28 +183,27 @@ export const BLOCK_TOO_WIDE_REASON =
 export const OUTBOUND_BLOCK_REASON = "the outbound address must be one server (a name or an IP), not an address block";
 export const OUTBOUND_ONLY_IN_IP_MODE_REASON =
   "an outbound address belongs to a line recognized by IP; with registration the calls go out to the server the line registers with";
-/** A posição diz qual item recusar sem repetir a lista inteira. */
+/** Report which list item failed without echoing the full list. */
 export const extraAddressReason = (position: number): string => `the extra inbound address ${position} is not an IP address or an address block`;
 export const extraNameReason = (position: number): string =>
   `the extra inbound address ${position} is a name; inbound addresses must be numeric (an IP or an address block), and a provider name goes in the outbound address`;
 export const extraTooWideReason = (position: number): string => `the extra inbound address ${position} is a block wider than /16 (IPv4) or /32 (IPv6); enter the smaller blocks the provider publishes`;
 
 interface Inbound {
-  /** O `host` da linha, como foi lido: manda no registro e no destino padrão. */
+  /** The original `host` value controls registration and default outbound destination. */
   host: TrunkHost;
-  /** Blocos canônicos e sem repetição: cada um vira uma linha `match=` do `identify`. */
+  /** Canonical, deduplicated ranges. Each creates a `match=` line in `identify`. */
   matches: string[];
-  /** Destino da ligação de saída; `null` quando a linha só recebe. */
+  /** Outbound call destination, or `null` for an inbound-only line. */
   destination: TrunkHost | null;
 }
 
 /**
- * De onde as ligações entram e para onde as de saída vão: o `host`, os `match_extra` e o
- * `outbound_host`. Só endereço numérico entra no `identify`; o nome de uma linha por registro fica
- * de fora dele, e `trunkProblem` já recusou nome e bloco largo demais na linha por IP. Os
- * `match_extra` da linha por registro não entram aqui: ela é reconhecida pelo `line` do registro,
- * e o extra dela só libera a entrada (`allowedAddresses`). Também não entram na regra de endereço
- * compartilhado, que é sobre o `identify`.
+ * Read inbound and outbound addressing from `host`, `match_extra`, and `outbound_host`. Only
+ * numeric addresses enter `identify`. Keep registration hostnames out of it. `trunkProblem` already
+ * excludes hostnames and overly broad ranges on IP lines. Registration `match_extra` entries only
+ * allow inbound traffic through `allowedAddresses`, so they are excluded from both registration
+ * `line` selection and shared-address rules for `identify`.
  */
 function readInbound(trunk: TrunkConfig, host: TrunkHost): Inbound {
   const matches: string[] = [];
@@ -219,20 +217,14 @@ function readInbound(trunk: TrunkConfig, host: TrunkHost): Inbound {
 }
 
 /**
- * O arquivo inteiro. Tronco que não pode ser escrito fica de fora, com o motivo em `skipped`.
- * `allowed` é o conjunto liberado de cada linha, calculado por `computeAllowed` na mesma aplicação:
- * vira o `deny` e os `permit` do endpoint. Linha sem conjunto (vazio ou ausente) ou com o filtro
- * efetivo desligado (`inboundFilterOn`: só a linha por registro com `inboundFilter: false`) sai
- * sem filtro.
- *
- * As linhas válidas de endereço numérico são agrupadas por sobreposição de endereço (ver o
- * comentário no topo do arquivo), item por item: uma linha com vários blocos pertence a todos os
- * grupos que algum deles toca.
- *   - grupo de uma organização só: o `identify` vai para uma linha, a de menor `id`; as outras em
- *     modo `ip` ficam de fora (é configuração repetida da própria organização);
- *   - grupo com mais de uma organização: nenhum `identify`, e nenhuma linha em modo `ip`.
- * Em qualquer grupo, linha em modo `register` sai normalmente, reconhecida pelo `line` do registro.
- * Linha inválida por outro motivo não entra em grupo nenhum.
+ * Builds the full file and records excluded trunks with reasons in `skipped`. `allowed` contains
+ * each line's addresses from `computeAllowed`, which supply endpoint `deny` and `permit`. An empty
+ * or missing set, or an effective off setting (`inboundFilterOn` for register lines with
+ * `inboundFilter: false`), emits no filter. Group valid numeric lines by overlap for every address
+ * or range. With one organization in a group, the lowest `id` gets `identify` and other `ip`
+ * entries are omitted. Across organizations, omit all `ip` lines and all `identify` entries. Emit
+ * `register` lines with their registration `line` in either case. Other invalid lines never enter a
+ * group.
  */
 export function renderTrunksConf(
   trunks: TrunkConfig[],
@@ -247,8 +239,8 @@ export function renderTrunksConf(
     else valid.push({ trunk, inbound: readInbound(trunk, host) });
   }
 
-  // A regra do grupo mora em `packages/core` (`addressPlaces`): o painel usa a mesma para avisar,
-  // antes de salvar, que a linha vai tirar do ar a linha por IP de outra organização.
+  // Shared-address grouping lives in `packages/core` (`addressPlaces`). The dashboard uses it to
+  // warn before saving a line that would make another organization's IP line unavailable.
   const places = addressPlaces(valid.map((entry) => entry.trunk));
   const sections: string[] = [];
   const emitted: string[] = [];
@@ -256,8 +248,9 @@ export function renderTrunksConf(
     const identify = places.get(entry.trunk.id)?.identify ?? false;
     if (!identify && entry.trunk.authMode === "ip") skipped.push({ id: entry.trunk.id, reason: SHARED_HOST_REASON });
     else {
-      // O `permit` passa de novo pela regra do contrato 2: só IP ou bloco, nunca bloco largo demais.
-      // Com o filtro efetivo desligado (contrato 11), nada de `permit`: o endpoint sai sem filtro.
+      // `permit` is validated again under contract 2. Accept only numeric IP or a range within the
+      // prefix limit. With effective filtering off (contract 11), add no `permit` and emit an
+      // unfiltered endpoint.
       const permit = inboundFilterOn(entry.trunk) ? canonicalAddresses(allowed.get(entry.trunk.id) ?? []) : [];
       sections.push(renderTrunk(entry.trunk, entry.inbound, identify, permit));
       emitted.push(entry.trunk.id);
@@ -269,14 +262,11 @@ export function renderTrunksConf(
 }
 
 /**
- * Os endereços de onde a central aceita a ligação de uma linha (R14), montados a partir das partes.
- * Canônicos (a forma de `parseTrunkHost`), sem repetição, só IP ou bloco, e nunca um bloco mais
- * largo que o piso de `isBlockTooWide`.
- *   - `host` numérico (linha por IP, ou registro com IP): ele mesmo;
- *   - `host` nome (registro): `fromName`, o que veio do nome, em ordem fixa;
- *   - mais os `match_extra` ATUAIS, nos dois modos.
- * A linha deixada de fora do arquivo não passa por aqui: o conjunto dela é vazio. O filtro e a tela
- * não chamam esta função direto: os dois leem o resultado de `computeAllowed` (contrato 6).
+ * Builds a line's allowed source addresses (R14) in canonical `parseTrunkHost` form, unique, and
+ * confined to IPs and ranges within `isBlockTooWide` limits. Start with a numeric `host` or the
+ * stable-order `fromName` for a registration hostname, then add current `match_extra` for either
+ * mode. An omitted line has an empty set. Both filter and dashboard use the output from
+ * `computeAllowed` (contract 6).
  */
 export function allowedAddresses(trunk: Pick<TrunkConfig, "host" | "matchExtra">, fromName: readonly string[] = []): string[] {
   const host = parseTrunkHost(trunk.host);
@@ -284,12 +274,15 @@ export function allowedAddresses(trunk: Pick<TrunkConfig, "host" | "matchExtra">
   return canonicalAddresses([...fromHost, ...(trunk.matchExtra ?? [])]);
 }
 
-/** Quantos endereços vindos do nome uma linha aceita (contrato 9). Com os 16 extras e o `host`, 33. */
+/**
+ * Maximum addresses accepted from a hostname (contract 9). Together with 16 extra addresses and
+ * `host`, the total is 33.
+ */
 export const MAX_FROM_NAME = 16;
 
 /**
- * O que um nome resolveu, como entra no conjunto: canônico, sem repetição, em ordem fixa (a mesma
- * resposta dá sempre a mesma escolha) e no máximo `MAX_FROM_NAME`. `over` diz se sobrou endereço.
+ * Canonical unique addresses from DNS in stable order, limited to `MAX_FROM_NAME`. `over` reports
+ * excess addresses.
  */
 export function nameAddresses(resolved: readonly string[]): { addresses: string[]; over: boolean } {
   const all = canonicalAddresses(resolved).sort();
@@ -297,21 +290,21 @@ export function nameAddresses(resolved: readonly string[]): { addresses: string[
 }
 
 /**
- * Por quanto tempo um endereço que o nome devolveu continua liberado depois da última resposta que o
- * trouxe. Há DNS que devolve só uma parte dos endereços a cada consulta (rodízio): com só a última
- * resposta, o `permit` oscilaria e recusaria a ligação vinda de um endereço válido da vez anterior.
+ * How long an address from a hostname remains allowed after it was last seen. Round-robin DNS can
+ * return different subsets, so using only the latest answer would make `permit` reject calls from
+ * other valid addresses.
  */
 export const NAME_WINDOW_MS = 24 * 60 * 60 * 1000;
 
-/** Endereço vindo do nome → quando uma resposta do nome o trouxe pela última vez (ISO 8601). */
+/** Latest time each resolved address appeared in a DNS response (ISO 8601). */
 export type SeenAt = Record<string, string>;
 
 /**
- * A parte do nome depois de uma resposta que deu certo: a resposta de agora mais o que alguma
- * resposta trouxe nas últimas `NAME_WINDOW_MS` (a união da janela), dentro do teto. Com mais do que
- * `MAX_FROM_NAME`, ficam primeiro os da resposta de agora (em ordem canônica), depois os vistos mais
- * recentemente; `over` diz se sobrou endereço. Endereço guardado sem hora conhecida não conta como
- * visto na janela; hora no futuro (o relógio voltou) conta, para o filtro não encolher por isso. A lista sai em ordem canônica, e `seen` só tem os endereços que ficaram.
+ * After successful DNS resolution, combine its addresses with those seen during `NAME_WINDOW_MS`.
+ * If there are more than `MAX_FROM_NAME`, keep current answers in canonical order first, then most
+ * recently seen. `over` identifies truncation. Missing times count as unseen. Future times count so
+ * a clock rollback does not shrink the set. Return addresses canonically and `seen` only for
+ * retained entries.
  */
 export function nameWindow(resolved: readonly string[], previous: readonly string[], previousSeen: Readonly<SeenAt>, now: Date): { addresses: string[]; seen: SeenAt; over: boolean } {
   const current = nameAddresses(resolved);
@@ -342,19 +335,18 @@ function canonicalAddresses(values: readonly string[]): string[] {
   return out;
 }
 
-/** Os endereços (IP) que um nome resolve. Injetado, para o teste não ir à rede. */
+/** Injects hostname IP resolution so tests do not use the network. */
 export type ResolveName = (name: string) => Promise<string[]>;
 
-/** Prazo de cada nome: estourou, conta como falha, e vale o último conjunto conhecido. */
+/** Treat a per-host timeout as resolution failure and retain the last known set. */
 export const RESOLVE_TIMEOUT_MS = 3000;
 
 const NO_RECORD = new Set(["ENODATA", "ENOTFOUND", "NODATA", "NOTFOUND"]);
 
 /**
- * A resolução de verdade: A e AAAA do nome, e os alvos do SRV `_sip._udp.<nome>` (A e AAAA de cada
- * um), que é por onde a operadora diz que entrega SIP por UDP. Tipo de registro que não existe não é
- * erro; qualquer outro erro é, para não encolher o conjunto com uma resposta pela metade. Nome que
- * não resolve para endereço nenhum também é erro.
+ * Resolve A and AAAA for the hostname and for targets from SRV `_sip._udp.<nome>`, where carriers
+ * announce SIP over UDP. Missing record types are normal. Other errors and responses with no usable
+ * address fail resolution so partial data cannot shrink the set.
  */
 export async function resolveSipName(name: string): Promise<string[]> {
   const lookup = async (query: () => Promise<string[]>): Promise<string[]> => {
@@ -372,27 +364,27 @@ export async function resolveSipName(name: string): Promise<string[]> {
   return found;
 }
 
-/** Começo do motivo gravado quando o nome não resolveu: a conferência de saúde o mantém. */
+/** Prefix of the reason stored on DNS failure. Health checks preserve it. */
 const UNRESOLVED = "The provider name could not be resolved";
-/** Começo do motivo da linha ativa sem conjunto: o filtro dela fica desligado (contrato 8). */
+/** Prefix for an active line with an empty set. Its filter is off (contract 8). */
 export const EMPTY_ALLOWED = "The telephony server does not know yet which addresses this line receives calls from";
-/** Começo do motivo do nome que resolve mais endereços do que o teto (contrato 9). */
+/** Prefix when a hostname resolves beyond its address cap (contract 9). */
 export const TOO_MANY_FROM_NAME = `The provider name resolves to more than ${MAX_FROM_NAME} addresses`;
-/** Os avisos do conjunto liberado: a conferência de saúde os mantém, e saem quando o motivo some. */
+/** Health checks preserve address set warnings until the cause clears. */
 const ALLOWED_WARNINGS = [UNRESOLVED, EMPTY_ALLOWED, TOO_MANY_FROM_NAME];
 const isAllowedWarning = (text: string | null | undefined): boolean => ALLOWED_WARNINGS.some((start) => text?.startsWith(start) === true);
 
 interface Allowed {
   addresses: string[];
   /**
-   * O que veio do nome, guardado à parte (`trunks.inbound_from_name`): só essa parte usa a regra do
-   * último conjunto (contrato 7), e é a união das respostas do nome numa janela (`nameWindow`).
-   * Vazio quando o `host` é numérico.
+   * Keep DNS-derived addresses separately in `trunks.inbound_from_name`. Only this part uses the
+   * retained-set rule (contract 7) and the response window union (`nameWindow`). It is empty for a
+   * numeric `host`.
    */
   fromName: string[];
-  /** Quando cada endereço de `fromName` veio numa resposta do nome (`trunks.inbound_from_name_seen`). */
+  /** Last DNS encounter for each `fromName` address, persisted in `trunks.inbound_from_name_seen`. */
   seen: SeenAt;
-  /** Por que o conjunto não pôde ser atualizado, ou ficou vazio, ou passou do teto (a linha fica `warn`). */
+  /** Why the set could not be updated, was empty, or exceeded the cap. The line is `warn`. */
   problem?: string;
 }
 
@@ -407,18 +399,14 @@ function withDeadline<T>(promise: Promise<T>, ms: number, schedule: Schedule): P
 }
 
 /**
- * O conjunto de cada linha emitida, resolvendo os nomes (um pedido por nome, com prazo). O prazo
- * corre no relógio de verdade, e não no `schedule` das dependências, que nos testes adianta tudo.
- *
- * O conjunto é sempre o `host` numérico e os `match_extra` ATUAIS da linha, mais o que veio do nome
- * (contrato 7). Resolução que dá certo junta a resposta de agora com o que o nome trouxe nas últimas
- * 24 horas (`nameWindow`, `previousSeen` diz quando). Resolução que falha mantém só a parte do nome
- * (`previousFromName`, o `inbound_from_name` gravado), sem vencer nada: falha de DNS nunca encolhe
- * essa parte, e um extra removido sai do conjunto mesmo com o DNS fora.
- *
- * Linha com nome no `host` que nunca resolveu (sem nada vindo do nome) fica SEM filtro, mesmo com
- * extras: o filtro só com os extras recusaria a entrega pelo servidor do registro. O conjunto dela
- * é vazio e ela fica `warn` (contrato 8); o mesmo com nome acima do teto (contrato 9).
+ * Computes the set for each emitted line using one timed query per hostname. Use real time for DNS
+ * timeouts rather than injected `schedule`. Always use the current numeric `host` and `match_extra`
+ * with the DNS portion (contract 7). On success, merge current addresses with the previous 24 hours
+ * via `nameWindow` and `previousSeen`. On failure, retain only the old DNS portion
+ * (`previousFromName`, from `inbound_from_name`) without expiration. Deleted extras still
+ * disappear. A hostname that has never resolved has NO filter even with extras, because using those
+ * alone could reject calls from the registration server. Leave its set empty and mark it `warn`
+ * (contract 8), as for a hostname above the cap (contract 9).
  */
 export async function computeAllowed(
   deps: Pick<TrunksDeps, "resolve">,
@@ -436,7 +424,8 @@ export async function computeAllowed(
     trunks.map(async (trunk): Promise<[string, Allowed]> => {
       const host = parseTrunkHost(trunk.host);
       if (host?.kind !== "name") return [trunk.id, { addresses: allowedAddresses(trunk), fromName: [], seen: {} }];
-      // O nome sem a porta: `sip.operadora.example:5080` resolve como `sip.operadora.example`.
+      // Resolve the hostname without the port, so `sip.operadora.example:5080` is looked up as
+      // `sip.operadora.example`.
       const name = host.uri.split(":")[0] ?? host.uri;
       const previous = previousFromName.get(trunk.id) ?? [];
       const seenBefore = previousSeen.get(trunk.id) ?? {};
@@ -444,7 +433,7 @@ export async function computeAllowed(
       let problem: string | undefined;
       try {
         const resolved = await resolveOnce(name);
-        // Resposta sem nenhum endereço que sirva é falha, e não "o conjunto ficou vazio".
+        // A lookup without usable addresses is a resolution failure.
         if (nameAddresses(resolved).addresses.length === 0) throw new Error("the name resolves to no address");
         fromName = nameWindow(resolved, previous, seenBefore, now);
         if (fromName.over) {
@@ -455,7 +444,8 @@ export async function computeAllowed(
         fromName = { ...kept, seen: Object.fromEntries(kept.addresses.flatMap((address) => (seenBefore[address] === undefined ? [] : [[address, seenBefore[address]]]))) };
         problem = `${UNRESOLVED} (${name}: ${messageOf(error)}). The line keeps the addresses it had; check the name with the provider.`;
       }
-      // Sem nada vindo do nome, sem filtro: os extras sozinhos não ligam o filtro (contrato 8).
+      // Without any DNS-derived addresses, extra addresses alone do not enable filtering (contract
+      // 8).
       const addresses = fromName.addresses.length === 0 ? [] : allowedAddresses(trunk, fromName.addresses);
       if (addresses.length === 0) {
         problem = `${EMPTY_ALLOWED}; its filter stays off until the name ${name} resolves.${problem === undefined ? "" : ` ${problem}`}`;
@@ -472,13 +462,11 @@ export interface FileOwner {
 }
 
 /**
- * Escrita atômica: o Asterisk nunca lê um arquivo pela metade.
- *
- * Com `owner`, o arquivo é entregue a esse usuário e fica 0640. É o caso do arquivo de troncos:
- * o processo de voz roda como root e o Asterisk como outro usuário, e um arquivo `root 0640` é
- * ignorado em silêncio pelo `#tryinclude` (o recarregamento responde sucesso e nenhuma linha
- * carrega). Se não der para trocar o dono (processo sem privilégio, como em desenvolvimento), o
- * arquivo fica 0644: legível por todos é melhor que ilegível por quem precisa. Devolve o modo final.
+ * Atomic replacement prevents Asterisk reading a partial file. With `owner`, set ownership and mode
+ * 0640. The voice worker writes as root and Asterisk runs as another user. `#tryinclude` silently
+ * skips unreadable `root 0640` files even though reload reports success. With insufficient
+ * privileges to set ownership, such as a local dev process, use the existing 0644 fallback so
+ * Asterisk can read it. Return the final mode.
  */
 export async function writeFileAtomic(file: string, content: string, owner?: FileOwner): Promise<{ mode: number; chownError?: string }> {
   await mkdir(path.dirname(file), { recursive: true });
@@ -503,7 +491,7 @@ export async function writeFileAtomic(file: string, content: string, owner?: Fil
 }
 
 const NL = String.fromCharCode(10);
-// A tela reconhece a linha deixada de fora por este começo (`apps/panel/src/ui/trunk-status.ts`).
+// The dashboard recognizes the omission by this prefix (`apps/panel/src/ui/trunk-status.ts`).
 const LEFT_OUT = "This line was left out of the telephony configuration";
 
 export interface TrunksDeps {
@@ -511,19 +499,22 @@ export interface TrunksDeps {
   ari: AriClient;
   clock: Clock;
   secretKey: Buffer;
-  /** Onde o Asterisk lê os troncos. */
+  /** Path where Asterisk reads the trunk configuration. */
   file: string;
-  /** IP público da instalação (ambiente); a configuração `network.public_ip` da organização vem antes. */
+  /**
+   * Installation public IP from the environment, with `network.public_ip` taking precedence per
+   * organization.
+   */
   publicIp: string | null;
-  /** Usuário do Asterisk dentro do contêiner dele: o dono do arquivo de troncos. */
+  /** User running Asterisk inside its container, which owns the trunk file. */
   owner?: FileOwner;
   schedule?: Schedule;
-  /** Resolve o nome no `host` da linha por registro (`resolveSipName` em produção). */
+  /** Resolves the registration `host`, using `resolveSipName` in production. */
   resolve: ResolveName;
   log: Logger;
 }
 
-// Depois de recarregar, o Asterisk leva um instante para listar os endpoints novos.
+// Asterisk can take a moment after reload to list new endpoints.
 const LOAD_CHECKS = 5;
 const LOAD_CHECK_INTERVAL_MS = 400;
 const NOT_LOADED =
@@ -546,16 +537,19 @@ export interface TrunksPlan {
   conf: string;
   skipped: Array<{ id: string; reason: string }>;
   emitted: string[];
-  /** O conjunto liberado de CADA linha do banco: a emitida tem o calculado, a de fora tem vazio. */
+  /**
+   * Allowed addresses for each database line. An omitted line gets an empty set, and an emitted
+   * line gets its computed set.
+   */
   allowed: Map<string, Allowed>;
   /**
-   * O que está gravado hoje, para gravar só o que mudou. `host` e `authMode` como lidos: a gravação
-   * só vale se a linha não mudou de destino no meio (o painel zera as colunas nessa hora).
+   * Persisted values used to skip unchanged writes. Keep the read-time `host` and `authMode`
+   * because the dashboard clears the columns if the line target changes.
    */
   stored: Map<string, { allowed: string[]; fromName: string[]; seen: SeenAt; lastError: string | null; host: string; authMode: string }>;
 }
 
-/** Lê as linhas do banco, monta o arquivo e calcula o conjunto liberado de cada uma. Não grava nada. */
+/** Reads the lines, renders the file, and calculates allowed addresses for each, without writing. */
 async function planTrunks(deps: TrunksDeps): Promise<TrunksPlan> {
   const rows = await withSystem(deps.db, (q) =>
     q.many<{
@@ -597,14 +591,14 @@ async function planTrunks(deps: TrunksDeps): Promise<TrunksPlan> {
         matchExtra: (row.match_extra ?? []).map((extra) => extra.trim()).filter((extra) => extra !== ""),
         outboundHost: row.outbound_host?.trim() || null,
         publicIp: typeof row.public_ip === "string" ? row.public_ip : deps.publicIp,
-        // O plano já leva o filtro efetivo (contrato 11), e não a coluna crua.
+        // The plan holds the effective filter (contract 11) rather than the stored flag.
         inboundFilter: inboundFilterOn({ authMode: row.auth_mode, inboundFilter: row.inbound_filter }),
       });
     } catch (error) {
       unreadable.push({ id: row.id, reason: `the saved password cannot be read (${messageOf(error)})` });
     }
   }
-  // Quem sai no arquivo não depende do conjunto: a primeira passada só diz quais linhas são emitidas.
+  // The first pass selects which lines to emit independently of their allowed addresses.
   const { skipped: invalid, emitted } = renderTrunksConf(trunks);
   const stored = new Map(
     rows.map((row) => [row.id, { allowed: row.inbound_allowed ?? [], fromName: row.inbound_from_name ?? [], seen: row.inbound_from_name_seen ?? {}, lastError: row.last_error, host: row.host, authMode: row.auth_mode }]),
@@ -617,7 +611,7 @@ async function planTrunks(deps: TrunksDeps): Promise<TrunksPlan> {
     { previousSeen: new Map([...stored].map(([id, entry]) => [id, entry.seen])), now: deps.clock.now() },
   );
   const allowed = new Map(rows.map((row) => [row.id, computed.get(row.id) ?? { addresses: [], fromName: row.inbound_from_name ?? [], seen: row.inbound_from_name_seen ?? {} }]));
-  // O filtro sai do conjunto calculado AGORA (contratos 6 e 8), o mesmo que a tela vai mostrar.
+  // The filter uses the newly calculated set (contracts 6 and 8), matching the dashboard.
   const { conf } = renderTrunksConf(trunks, new Map([...computed].map(([id, entry]) => [id, entry.addresses])));
   return { conf, skipped: [...unreadable, ...invalid], emitted, allowed, stored };
 }
@@ -627,10 +621,10 @@ const sameSeen = (a: Readonly<SeenAt>, b: Readonly<SeenAt>): boolean =>
   Object.keys(a).length === Object.keys(b).length && Object.entries(a).every(([address, at]) => Date.parse(b[address] ?? "") === Date.parse(at));
 
 /**
- * Grava o conjunto de cada linha, só onde mudou (`is distinct from`, como `setStatus`), com a hora, e
- * à parte o que veio do nome, com a hora em que cada endereço dele veio. Só grava se a linha ainda tem o `host` e o modo que foram lidos: se o
- * painel trocou o destino no meio (e zerou as colunas), o conjunto do destino antigo não volta.
- * A linha com aviso do conjunto fica `warn` com o motivo; quando o motivo some, o aviso sai.
+ * Writes each set only when it changed, using `is distinct from` like `setStatus`, and stores the
+ * time. Persist DNS-derived addresses and last-seen timestamps separately. Update only if `host`
+ * and mode still match the original read, so a dashboard edit that reset the fields cannot regain
+ * old addresses. Use `warn` while a reason is present and clear it afterward.
  */
 async function recordAllowed(deps: TrunksDeps, plan: TrunksPlan): Promise<void> {
   const now = deps.clock.now();
@@ -644,7 +638,8 @@ async function recordAllowed(deps: TrunksDeps, plan: TrunksPlan): Promise<void> 
           [id, addresses, now, stored.host, stored.authMode],
         );
       }
-      // A hora de cada endereço muda a cada resposta do nome: grava a parte do nome junto com ela.
+      // Every DNS response updates address timestamps. Save the DNS portion together with those
+      // times.
       if (!sameList(stored.fromName, fromName) || !sameSeen(stored.seen, seen)) {
         await q.exec(
           "update trunks set inbound_from_name = $2, inbound_from_name_seen = $3::jsonb where id = $1 and host = $4 and auth_mode = $5",
@@ -666,9 +661,9 @@ async function recordAllowed(deps: TrunksDeps, plan: TrunksPlan): Promise<void> 
 }
 
 /**
- * O relógio de 5 minutos: resolve de novo os nomes e, se o conjunto de alguma linha mudou, aplica
- * as linhas de novo (o arquivo é a fonte do filtro). Sem mudança, só grava o aviso de nome que não
- * resolveu (ou tira o aviso, se voltou a resolver). Devolve se aplicou.
+ * On the 5-minute tick, resolve names and reapply if a line's set changed because the file governs
+ * filtering. Without a change, update or clear the DNS warning only. Return whether configuration
+ * was applied.
  */
 export async function refreshAllowed(deps: TrunksDeps): Promise<boolean> {
   const plan = await planTrunks(deps);
@@ -689,14 +684,14 @@ export async function refreshAllowed(deps: TrunksDeps): Promise<boolean> {
 }
 
 /**
- * Os ids das linhas do último plano aplicado, por `TrunksDeps` (um por processo de voz). É o que faz
- * o relógio de 5 minutos perceber a linha que saiu do plano sem ninguém salvar nada: a da
- * organização com lápide (R8, fatia 9b). Sem plano aplicado ainda, o relógio aplica.
+ * Keep IDs from the latest applied plan per `TrunksDeps`, one per voice process. The 5-minute timer
+ * detects when a line drops from the plan without an operator save, as for an organization
+ * tombstone (R8, slice 9b). With no prior plan, apply it.
  */
 const lastPlanned = new WeakMap<TrunksDeps, string>();
 const plannedIds = (plan: Pick<TrunksPlan, "stored">): string => [...plan.stored.keys()].sort().join(",");
 
-/** Se o conjunto de ids das linhas planejadas é outro que o do último plano aplicado. */
+/** Whether planned line IDs differ from those in the last applied plan. */
 export function plannedLinesChanged(previous: string | undefined, plan: Pick<TrunksPlan, "stored">): boolean {
   return previous !== plannedIds(plan);
 }
@@ -705,8 +700,8 @@ export function plannedLinesChanged(previous: string | undefined, plan: Pick<Tru
 export const REFRESH_ALLOWED_MS = 5 * 60_000;
 
 /**
- * Regrava o arquivo de troncos com as linhas de todas as organizações e pede ao Asterisk para
- * recarregar o PJSIP. Sem Asterisk no ar o arquivo fica escrito e o resultado diz que falta recarregar.
+ * Rewrites the trunk file for all organizations and asks Asterisk to reload PJSIP. If Asterisk is
+ * down, keep the file and report reload as pending.
  */
 export async function applyTrunks(deps: TrunksDeps): Promise<{ applied: boolean; detail: string; skipped: Array<{ id: string; reason: string }> }> {
   const plan = await planTrunks(deps);
@@ -726,8 +721,8 @@ export async function applyTrunks(deps: TrunksDeps): Promise<{ applied: boolean;
     return { applied: false, detail: `The lines were written, but the telephony server did not reload them: ${messageOf(error)}`, skipped };
   }
 
-  // "Recarregado" só vale quando o Asterisk lista de fato cada linha escrita: o recarregamento
-  // responde sucesso mesmo quando ele não conseguiu ler o arquivo.
+  // Treat reload as successful only when Asterisk lists every emitted line. Its reload command can
+  // report success for a file it could not read.
   let missing = emitted;
   for (let attempt = 0; attempt < LOAD_CHECKS && missing.length > 0; attempt++) {
     if (attempt > 0) await new Promise<void>((resolve) => void (deps.schedule ?? realSchedule)(resolve, LOAD_CHECK_INTERVAL_MS));
@@ -747,19 +742,18 @@ export async function applyTrunks(deps: TrunksDeps): Promise<{ applied: boolean;
 }
 
 /**
- * Situação de cada tronco, pelo que a ARI informa do endpoint (o Asterisk o marca `online` quando
- * o provedor responde à qualificação), gravada em `trunks`.
- *
- * ponytail: a ARI não expõe o estado do REGISTER. Um provedor que responde à qualificação e recusa
- * o registro aparece como `ok`. O conserto é ler o registro pela AMI, se isso enganar alguém.
+ * Records each trunk's status from ARI endpoint qualification in `trunks`. Asterisk marks the
+ * endpoint `online` when the provider responds. shortcut: ARI does not expose REGISTER status, so a
+ * provider that responds to qualification but refuses registration still shows `ok`. Read
+ * registration via AMI if users need to distinguish these states.
  */
 export async function checkTrunks(deps: TrunksDeps): Promise<TrunkHealth[]> {
   const rows = await withSystem(deps.db, (q) => q.many<{ id: string; last_error: string | null }>("select id, last_error from trunks order by id"));
   const ids = rows.map((row) => row.id);
-  // Linha deixada de fora do arquivo continua mostrando o motivo, e não "não carregada".
+  // Keep the reason for omitted lines rather than reporting them as unloaded.
   const leftOut = new Map(rows.flatMap((row) => (row.last_error?.startsWith(LEFT_OUT) ? [[row.id, row.last_error] as const] : [])));
-  // O aviso do conjunto (nome que não resolveu, conjunto vazio, nome acima do teto) não derruba a
-  // linha, mas pede atenção.
+  // An address set warning (DNS failure, empty set, or exceeded cap) requires attention without
+  // marking the line down.
   const unresolved = new Map(rows.flatMap((row) => (isAllowedWarning(row.last_error) ? [[row.id, row.last_error] as const] : [])));
   let health: TrunkHealth[];
   try {

@@ -16,7 +16,7 @@ afterEach(async () => {
 
 const text = (value: string) => (message: Record<string, unknown>) => message.text === value;
 
-/** Abre uma fala contra o servidor falso e devolve o que ela emite. */
+/** Open an utterance against the stub server and collect its events. */
 async function openSpeech(model?: string) {
   fake = await startFakeProvider();
   const speech = await synthesizer.speak({ voiceId: "voz 1", language: "pt-BR", ...(model ? { model } : {}) }, "xi-teste", { baseUrl: fake.url });
@@ -37,23 +37,23 @@ const until = async (condition: () => boolean): Promise<void> => {
 
 const totalCost = (usage: SpeechUsage[]): number => usage.reduce((sum, item) => sum + (item.costMicrocents ?? Number.NaN), 0);
 
-describe("elevenlabs (contrato com servidor falso)", () => {
-  it("abre com a chave no cabeçalho, o modelo padrão, pcm_8000, o idioma e o espaço inicial", async () => {
+describe("elevenlabs contract against a stub server", () => {
+  it("opens with the key header, default model, pcm_8000, language, and initial space", async () => {
     const { fake: server } = await openSpeech();
     const url = new URL(server.request.url, "ws://x");
     expect(url.pathname).toBe("/v1/text-to-speech/voz%201/stream-input");
     expect(Object.fromEntries(url.searchParams)).toEqual({ model_id: "eleven_flash_v2_5", output_format: "pcm_8000", language_code: "pt" });
     expect(server.request.headers["xi-api-key"]).toBe("xi-teste");
-    // A chave nunca vai na URL.
+    // Keep the key out of the URL.
     expect(server.request.url).not.toContain("xi-teste");
   });
 
-  it("não manda language_code ao modelo que não o aceita (multilingual_v2)", async () => {
+  it("omits language_code for an unsupported model (multilingual_v2)", async () => {
     const { fake: server } = await openSpeech("eleven_multilingual_v2");
     expect(new URL(server.request.url, "ws://x").searchParams.has("language_code")).toBe(false);
   });
 
-  it("manda o texto em pedaços e o flush, e entrega o PCM16 como veio, sem reamostrar", async () => {
+  it("sends text chunks and flush, and emits the same PCM16 without resampling", async () => {
     const { speech, seen, fake: server } = await openSpeech();
     speech.push("Olá, ");
     speech.push("tudo bem?", { flush: true });
@@ -66,7 +66,7 @@ describe("elevenlabs (contrato com servidor falso)", () => {
     expect(seen.spoken).toEqual([3]);
   });
 
-  it("não parte uma amostra PCM16 ao meio quando o pedaço vem com número ímpar de bytes", async () => {
+  it("preserves whole PCM16 samples across a chunk with an odd number of bytes", async () => {
     const { seen, fake: server } = await openSpeech();
     server.send({ audio: Buffer.from([1, 2, 3]).toString("base64") });
     server.send({ audio: Buffer.from([4, 5, 6]).toString("base64") });
@@ -74,7 +74,7 @@ describe("elevenlabs (contrato com servidor falso)", () => {
     expect(seen.audio).toEqual([Buffer.from([1, 2]), Buffer.from([3, 4, 5, 6])]);
   });
 
-  it("end manda text vazio; isFinal termina a fala com done", async () => {
+  it("end sends empty text and isFinal emits done", async () => {
     const { speech, seen, fake: server } = await openSpeech();
     speech.push("Até logo.", { flush: true });
     speech.end();
@@ -83,17 +83,17 @@ describe("elevenlabs (contrato com servidor falso)", () => {
     server.send({ isFinal: true, audio: null });
     await until(() => seen.done === 1);
     expect(seen.errors).toEqual([]);
-    // Depois de end, push não manda nada.
+    // After end, push sends nothing.
     speech.push("mais");
     expect(seen.usage.map((u) => u.characters)).toEqual([9]);
   });
 
-  it("fechamento 1000 depois do end, sem nenhum isFinal, termina em done e não em error", async () => {
+  it("a code 1000 close after end without isFinal emits done without error", async () => {
     const { speech, seen, fake: server } = await openSpeech();
     speech.push("Até logo.", { flush: true });
     speech.end();
     await server.waitFor(text(""));
-    // Áudio sem isFinal; depois o provedor fecha normalmente. Nenhuma mensagem leva isFinal.
+    // The provider sends audio without isFinal and then closes normally. No message includes isFinal.
     server.send({ audio: Buffer.from([1, 0]).toString("base64") });
     await until(() => seen.audio.length === 1);
     server.refuse(1000, "");
@@ -102,7 +102,7 @@ describe("elevenlabs (contrato com servidor falso)", () => {
     expect(seen.audio).toEqual([Buffer.from([1, 0])]);
   });
 
-  it("fechamento 1000 sem end antes continua sendo error, sem done", async () => {
+  it("a code 1000 close without end emits error without done", async () => {
     const { speech, seen, fake: server } = await openSpeech();
     speech.push("Oi");
     server.refuse(1000, "");
@@ -111,7 +111,7 @@ describe("elevenlabs (contrato com servidor falso)", () => {
     expect(seen.done).toBe(0);
   });
 
-  it("custo: caracteres × preço do modelo, sempre estimado; Flash a 4 ¢ e multilingual a 8 ¢ por mil", async () => {
+  it("estimates cost from characters at the model rate: Flash 4 cents and multilingual 8 cents per thousand", async () => {
     const flash = await openSpeech();
     flash.speech.push("Bom dia");
     flash.speech.push(", ok", { flush: true });
@@ -125,7 +125,7 @@ describe("elevenlabs (contrato com servidor falso)", () => {
     expect(multi.seen.usage).toEqual([{ characters: 4, costMicrocents: 32_000, estimated: true }]);
   });
 
-  it("modelo sem preço na tabela sai sem custo conhecido, nunca zero", async () => {
+  it("omits cost for a model absent from the pricing table instead of reporting zero", async () => {
     expect(synthesizer.pricingOf("eleven_desconhecido")).toBeUndefined();
     const { speech, seen } = await openSpeech("eleven_desconhecido");
     speech.push("Oi");
@@ -133,7 +133,7 @@ describe("elevenlabs (contrato com servidor falso)", () => {
     expect(seen.usage[0]).not.toHaveProperty("costMicrocents");
   });
 
-  it("cancel no meio: para de entregar áudio e cobra o que já foi enviado, não zero", async () => {
+  it("mid-stream cancel stops delivering audio and bills text already sent", async () => {
     const { speech, seen, fake: server } = await openSpeech();
     speech.push("Uma frase bem comprida que vai ser cortada", { flush: true });
     await server.waitFor((m) => typeof m.text === "string" && m.text.startsWith("Uma"));
@@ -152,7 +152,7 @@ describe("elevenlabs (contrato com servidor falso)", () => {
     expect(seen.usage).toHaveLength(1);
   });
 
-  it("conexão que cai no meio vira error, sem done", async () => {
+  it("connection drop during synthesis emits error without done", async () => {
     const { speech, seen, fake: server } = await openSpeech();
     speech.push("Oi");
     server.drop();
@@ -167,20 +167,20 @@ describe("elevenlabs (contrato com servidor falso)", () => {
     [402, "no_credit"],
     [429, "rate_limited"],
     [503, "provider_error"],
-  ] as const)("recusa %i na abertura vira SynthesizerOpenError(%s)", async (status, reason) => {
+  ] as const)("handshake refusal %i yields SynthesizerOpenError(%s)", async (status, reason) => {
     fake = await startFakeProvider({ rejectUpgrade: status });
     const opening = synthesizer.speak({ voiceId: "v", language: "pt-BR" }, "xi-teste", { baseUrl: fake.url });
     await expect(opening).rejects.toBeInstanceOf(SynthesizerOpenError);
     await expect(opening).rejects.toMatchObject({ reason });
   });
 
-  it("prazo de abertura: sem aperto de mão no prazo, recusa como unreachable", async () => {
+  it("a missing handshake before the open deadline yields unreachable", async () => {
     fake = await startFakeProvider();
     const opening = synthesizer.speak({ voiceId: "v", language: "pt-BR" }, "xi-teste", { baseUrl: fake.url, readyTimeoutMs: 1, schedule: expireAtOnce });
     await expect(opening).rejects.toMatchObject({ reason: "unreachable", message: expect.stringMatching(/did not open the speech stream/) });
   });
 
-  it("sem servidor nenhum, recusa como unreachable", async () => {
+  it("a missing server yields unreachable", async () => {
     const server = await startFakeProvider();
     const url = server.url;
     await server.stop();
@@ -188,8 +188,8 @@ describe("elevenlabs (contrato com servidor falso)", () => {
   });
 });
 
-describe("elevenlabs: preço", () => {
-  it("cada preço tem fonte e data; o padrão é eleven_flash_v2_5", () => {
+describe("elevenlabs pricing", () => {
+  it("every rate has a dated source and the default is eleven_flash_v2_5", () => {
     expect(synthesizer.defaultModel).toBe("eleven_flash_v2_5");
     expect(synthesizer.pricing).toEqual({ centsPerThousandCharacters: 4, source: "https://elevenlabs.io/pricing/api", checkedOn: "2026-11-17" });
     for (const model of ["eleven_flash_v2_5", "eleven_turbo_v2_5", "eleven_flash_v2", "eleven_turbo_v2", "eleven_multilingual_v2", "eleven_v3"]) {
@@ -198,7 +198,7 @@ describe("elevenlabs: preço", () => {
       expect(price?.checkedOn).toMatch(/^\d{4}-\d{2}-\d{2}$/);
       expect(price?.centsPerThousandCharacters).toBeGreaterThan(0);
     }
-    // Herança de objeto não vira modelo com preço.
+    // An inherited object property does not count as a priced model.
     expect(synthesizer.pricingOf("toString")).toBeUndefined();
   });
 });
@@ -207,7 +207,7 @@ describe("elevenlabs: vozes", () => {
   const page = (voices: unknown[], next?: string) => ({ voices, has_more: next !== undefined, next_page_token: next ?? null, total_count: 0 });
   const voice = (id: string, extra: Record<string, unknown> = {}) => ({ voice_id: id, name: `Voz ${id}`, category: "premade", ...extra });
 
-  /** `fetch` falso com uma resposta por página, que guarda os pedidos. */
+  /** Stub `fetch` captures requests and supplies one response per page. */
   const pagedFetch = (pages: Array<{ status: number; body: unknown }>) => {
     const requests: Array<{ url: string; headers: Record<string, string> }> = [];
     const fetchFn = (async (url: string, init: RequestInit) => {
@@ -218,7 +218,7 @@ describe("elevenlabs: vozes", () => {
     return { fetchFn, requests };
   };
 
-  it("lê todas as páginas (page_size 100, next_page_token) com a chave no cabeçalho", async () => {
+  it("reads every page using page_size 100 and next_page_token, with the key in the header", async () => {
     const { fetchFn, requests } = pagedFetch([
       { status: 200, body: page([voice("a")], "tok-2") },
       { status: 200, body: page([voice("b")]) },
@@ -229,7 +229,7 @@ describe("elevenlabs: vozes", () => {
     expect(requests[0]?.headers["xi-api-key"]).toBe("xi-teste");
   });
 
-  it("idiomas de verified_languages (locale, senão language) e amostra só https", async () => {
+  it("uses locale from verified_languages with a language fallback and accepts only HTTPS sample URLs", async () => {
     const { fetchFn } = pagedFetch([
       {
         status: 200,
@@ -252,14 +252,14 @@ describe("elevenlabs: vozes", () => {
     });
   });
 
-  it("voz fora da forma é pulada, sem derrubar a lista", async () => {
+  it("skips malformed voices without failing the list", async () => {
     expect(voiceOf({ name: "sem id" })).toBeUndefined();
     expect(voiceOf({ voice_id: "", name: "id vazio" })).toBeUndefined();
     const { fetchFn } = pagedFetch([{ status: 200, body: page([{ voice_id: 7 }, "texto", voice("ok")]) }]);
     expect(await synthesizer.listVoices("xi", { fetch: fetchFn })).toEqual({ ok: true, voices: [{ id: "ok", name: "Voz ok", languages: [] }] });
   });
 
-  it("recusa no vocabulário fechado, inclusive na segunda página", async () => {
+  it("maps rejections to known reasons, including on the second page", async () => {
     for (const [status, failure] of [
       [401, "rejected"],
       [402, "no_credit"],
@@ -272,7 +272,7 @@ describe("elevenlabs: vozes", () => {
     }
   });
 
-  it("corpo fora da forma, token repetido e rede caída", async () => {
+  it("handles malformed bodies, repeated tokens, and network failure", async () => {
     const odd = pagedFetch([{ status: 200, body: { vozes: [] } }]);
     expect(await synthesizer.listVoices("xi", { fetch: odd.fetchFn })).toEqual({ ok: false, failure: "unexpected_response", status: 200 });
     const loop = pagedFetch([{ status: 200, body: page([], "t") }, { status: 200, body: page([], "t") }]);
@@ -284,8 +284,8 @@ describe("elevenlabs: vozes", () => {
   });
 });
 
-describe("elevenlabs: teste da chave", () => {
-  it("usa GET /v2/voices?page_size=1, sem sintetizar, com a chave no cabeçalho", async () => {
+describe("elevenlabs key check", () => {
+  it("uses GET /v2/voices?page_size=1 with the key in the header and does not synthesize", async () => {
     http = await startFakeHttp();
     http.respond({ status: 200, body: { voices: [], has_more: false } });
     expect(await synthesizer.checkKey("xi-teste", { baseUrl: http.url })).toEqual({ result: "accepted", model: "eleven_flash_v2_5" });

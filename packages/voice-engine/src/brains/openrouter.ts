@@ -1,43 +1,45 @@
 /**
- * Cérebro OpenRouter: os modelos de texto que a chave alcança, com o preço da própria lista, um
- * pedido com saída em JSON e a conversa em streaming, com ferramentas (`chat`, R5 fatia 2).
+ * OpenRouter brain: lists text models available to the key with list prices, requests JSON output,
+ * and streams conversations with tools (`chat`, R5 slice 2).
  *
- * Documentação oficial consultada em 2026-11-16:
- *   - https://openrouter.ai/docs/api-reference/api-keys/get-current-key  (`GET /api/v1/key`,
- *     `Authorization: Bearer`; 200 com `{ data: { label, limit, usage, ... } }`, 401 para chave ausente ou
- *     inválida). É a prova da chave: a lista de modelos é pública e responderia 200 a uma chave recusada.
- *   - https://openrouter.ai/docs/api-reference/models/get-models  (`GET /api/v1/models`; `data[]` com `id`,
- *     `name`, `context_length` inteiro ou nulo, `architecture.input_modalities` e `output_modalities`, e
- *     `pricing.prompt` e `pricing.completion` em **texto**, "USD per token", mais `input_cache_read`
- *     opcional. `output_modalities` padrão `text`. Paginação por `offset` e `limit`, padrão 500 e máximo
- *     1000; "When both offset and limit are omitted, the full list is returned", mas o exemplo da mesma
- *     página traz `links.next` não nulo com 150 modelos. Para não depender de qual das duas vale, o
- *     pedido manda `limit=1000` e segue `offset` até vir uma página menor, sem id novo, ou o teto de 20.)
- *   - https://openrouter.ai/docs/api-reference/chat-completion  (`POST /api/v1/chat/completions`,
- *     `response_format: { type: "json_schema", json_schema: { name, schema } }`, `choices[].message.content`,
- *     `usage.prompt_tokens`, `completion_tokens` e `prompt_tokens_details.cached_tokens`)
- *   - a mesma página de `chat-completion`, conferida em 2026-11-17, para `chat`: `stream_options.include_usage`
- *     está lá, mas marcado "Deprecated: This field has no effect. Full usage details are always included."
- *     Por isso `chat` **não** o manda: não muda nada, e campo obsoleto pode virar recusa.
- *   - https://openrouter.ai/docs/api-reference/streaming  (conferida em 2026-11-17: comentários SSE como
- *     `: OPENROUTER PROCESSING`, a ignorar; o consumo vem num pedaço extra antes do `[DONE]`, que repete o
- *     `finish_reason`; erro depois do 200 vem no topo do pedaço, com `finish_reason: "error"`; cancelar é
- *     abortar a conexão, e só alguns provedores param de cobrar)
- *   - https://openrouter.ai/docs/api-reference/errors  (400 parâmetro, 401 chave inválida ou desativada,
- *     402 sem crédito, 403 moderação ou guarda, 408 prazo, 429 limite, 502 e 503 modelo ou provedor fora;
- *     erro no meio da geração pode vir com 200 e `error` no corpo)
+ * Official documentation consulted on 2026-11-16:
+ * - https://openrouter.ai/docs/api-reference/api-keys/get-current-key: `GET /api/v1/key` with
+ *   `Authorization: Bearer`. Returns 200 with `{ data: { label, limit, usage, ... } }` or 401
+ *   for an absent or invalid key. Use this to verify the key because the public model list would
+ *   return 200 even with a rejected key.
+ * - https://openrouter.ai/docs/api-reference/models/get-models: `GET /api/v1/models` returns `data[]`
+ *   with `id`, `name`, nullable integer `context_length`, `architecture.input_modalities` and
+ *   `output_modalities`, string `pricing.prompt` and `pricing.completion` in "USD per token", and
+ *   optional `input_cache_read`. `output_modalities` defaults to `text`. Pagination uses `offset`
+ *   and `limit`, default 500 and maximum 1000. The documentation says "When both offset and limit
+ *   are omitted, the full list is returned", but the example has 150 models and non-null `links.next`.
+ *   Request `limit=1000` and advance `offset` until a short page, a page without a new ID, or 20 pages.
+ * - https://openrouter.ai/docs/api-reference/chat-completion: `POST /api/v1/chat/completions`,
+ *   `response_format: { type: "json_schema", json_schema: { name, schema } }`, `choices[].message.content`,
+ *   `usage.prompt_tokens`, `completion_tokens`, and `prompt_tokens_details.cached_tokens`.
+ * - The chat completion page, consulted again on 2026-11-17 for `chat`, marks
+ *   `stream_options.include_usage` "Deprecated: This field has no effect. Full usage details are
+ *   always included." `chat` omits it because it does nothing and a deprecated field could cause
+ *   request refusal.
+ * - https://openrouter.ai/docs/api-reference/streaming (2026-11-17): ignore SSE comments such as
+ *   `: OPENROUTER PROCESSING`. Usage comes in an extra chunk before `[DONE]` that repeats the
+ *   `finish_reason`. Errors after a 200 appear at the chunk top level with `finish_reason: "error"`.
+ *   Cancellation aborts the connection. Only some providers stop billing on cancellation.
+ * - https://openrouter.ai/docs/api-reference/errors: 400 parameter, 401 invalid or disabled key,
+ *   402 no credit, 403 moderation or policy guard, 408 timeout, 429 rate limit, and 502 or 503 model
+ *   or provider unavailable. Mid-generation failures can return 200 with `error` in the body.
  *
- * Endereços e cabeçalhos iguais aos do desenho (seção 3.2). A lista de modelos é pedida com a chave,
- * como o desenho diz; a página a descreve com autenticação global.
+ * Addresses and headers match the design (section 3.2). Send the key with the list request as in
+ * the design. The documentation describes global authentication.
  *
- * Não confirmado contra o servidor real (nenhuma chamada com chave foi feita):
- *   - se `/api/v1/models` com `limit` e `offset` pagina de fato, ou devolve tudo de uma vez;
- *   - se a lista lida com a chave muda conforme as restrições da conta (provedores, região, dados);
- *   - o preço publicado negativo (`-1`) de modelos que roteiam para outros: aqui ele vira "sem preço".
+ * The initial review made no authenticated live requests. It did not confirm whether `limit` and
+ * `offset` paginate `/api/v1/models`, whether the list changes with provider, region, or data
+ * restrictions, or how negative published prices (`-1`) for routing models apply. Treat negative
+ * values as unknown rates.
  *
- * Além de `prompt`, `completion` e `input_cache_read`, o `pricing` da lista traz outros componentes
- * (`request` por pedido, busca na web, imagem, escrita em cache). Qualquer um deles diferente de zero
- * deixa o modelo sem preço: o `BrainPrice` só cobra por token, e o número ficaria abaixo da fatura.
+ * In addition to `prompt`, `completion`, and `input_cache_read`, `pricing` can report `request`
+ * fees, web search, images, or cache writes. Any nonzero additional fee leaves the model unpriced
+ * because `BrainPrice` counts only tokens and would otherwise understate the bill.
  */
 import { z } from "zod";
 import type { Brain, BrainFailure, BrainModel, BrainPrice } from "../brain";
@@ -49,14 +51,16 @@ const PAGE_SIZE = 1000;
 const MAX_PAGES = 20;
 
 /**
- * Dólar por token, em texto, para centavo por milhão: × 100 × 1 000 000. Fora da forma, negativo ou não
- * finito é `undefined`, e o modelo fica sem preço; zero só quando o provedor publica zero.
+ * Convert dollars per token expressed as text to cents per million tokens: × 100 × 1 000 000.
+ * Return `undefined` for malformed, negative, or non-finite values and leave the model unpriced.
+ * Use zero only when the provider publishes zero.
  */
 export function centsPerMillionOf(dollarsPerToken: string | undefined): number | undefined {
   if (dollarsPerToken === undefined || !/^\d+(\.\d+)?(e-?\d+)?$/i.test(dollarsPerToken.trim())) return undefined;
   const value = Number(dollarsPerToken) * 1e8;
   if (!Number.isFinite(value) || value < 0) return undefined;
-  // A conversão em ponto flutuante deixa ruído (5.000000000000001): doze algarismos bastam ao preço.
+  // Floating-point conversion can introduce noise such as 5.000000000000001. Twelve significant
+  // digits are enough for the price.
   return Number(value.toPrecision(12));
 }
 
@@ -71,14 +75,17 @@ const modelItem = z.object({
 /** Os componentes que o `BrainPrice` sabe cobrar. Qualquer outro diferente de zero cobra fora dele. */
 const PRICED_BY_TOKEN = new Set(["prompt", "completion", "input_cache_read"]);
 
-/** Zero publicado: `"0"`, `"0.0"` ou o número 0. Ausente ou nulo também não cobra. O resto conta como tarifa. */
+/**
+ * Published zero can be `"0"`, `"0.0"`, or numeric 0. Missing and null values incur no fee either.
+ * Treat other values as fees.
+ */
 const isZeroOrAbsent = (value: unknown): boolean =>
   value === undefined || value === null || value === 0 || (typeof value === "string" && /^0+(\.0+)?$/.test(value.trim()));
 
 /**
- * Tarifa além do token (`request` por pedido, busca na web, imagem, escrita em cache e o que vier):
- * o preço por token sozinho ficaria abaixo do cobrado. Preço incompleto mostrado como completo é o mesmo
- * erro do zero inventado, então o modelo fica sem preço.
+ * Additional fees beyond tokens, such as `request`, web search, images, and cache writes, would
+ * make token-only pricing too low. Leave the model unpriced rather than show a partial cost as
+ * complete.
  */
 const chargesBeyondTokens = (pricing: Record<string, unknown>): boolean =>
   Object.entries(pricing).some(([key, value]) => !PRICED_BY_TOKEN.has(key) && !isZeroOrAbsent(value));
@@ -92,7 +99,7 @@ const readModel =
     const parsed = modelItem.safeParse(item);
     if (!parsed.success) return null;
     const { id, name, context_length, architecture, pricing } = parsed.data;
-    // Só texto: entra texto e sai texto. Modelo só de imagem, de áudio ou de embedding não conversa.
+    // Require text input and output. Image-only, audio-only, and embedding models cannot chat.
     if (!architecture.input_modalities.includes("text") || !architecture.output_modalities.includes("text")) return null;
     const input = centsPerMillionOf(pricing.prompt);
     const output = centsPerMillionOf(pricing.completion);
@@ -116,8 +123,9 @@ const readModel =
   };
 
 /**
- * O código do erro pelo status. O texto do provedor nunca é lido. No pedido, o 403 é moderação ou
- * guarda da conta, não chave recusada: dizer "confira a chave" mandaria a pessoa ao lugar errado.
+ * Get the code from the status without reading provider text. A request returning 403 was blocked
+ * by moderation or an account policy. Telling the operator to check the key would point them to the
+ * wrong place.
  */
 const failureOf = (status: number): BrainFailure => brainFailureByStatus(status);
 const completionFailureOf = (status: number): BrainFailure => (status === 403 ? "unexpected_response" : brainFailureByStatus(status));
@@ -130,7 +138,8 @@ const brain: Brain = {
   async listModels(apiKey, options) {
     const headers = { Authorization: `Bearer ${apiKey}` };
     const timeoutMs = options.timeoutMs ?? LIST_TIMEOUT_MS;
-    // A prova da chave vem antes: `/models` é público e daria 200 a uma chave recusada.
+    // Verify the key first because `/models` is public and would return 200 even for a rejected
+    // key.
     const key = await requestJson(`${API_URL}/key`, { method: "GET", headers }, { fetch: options.fetch, timeoutMs });
     if (!key.ok) return { ok: false, failure: key.status === null ? "unreachable" : failureOf(key.status), status: key.status };
     if (!keyInfo.safeParse(key.body).success) return { ok: false, failure: "unexpected_response", status: key.status };
@@ -145,8 +154,9 @@ const brain: Brain = {
       }
       const parsed = modelPage.safeParse(response.body);
       if (!parsed.success) return { ok: false, failure: "unexpected_response", status: response.status };
-      // Uma página sem id novo é o servidor repetindo a lista inteira (sem paginar): para aqui. Item
-      // sem id texto fica de fora já aqui; o resto da forma é conferido por modelo, adiante.
+      // A page without a new ID means the server is repeating the entire list instead of
+      // paginating. Stop. Exclude items without text IDs here, and validate remaining fields per
+      // model later.
       const fresh = parsed.data.data.filter((item) => {
         const id = withId.safeParse(item).data?.id;
         if (id === undefined || seen.has(id)) return false;

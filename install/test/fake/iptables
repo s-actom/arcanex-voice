@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
-# iptables de mentira: guarda as regras da cadeia DOCKER-USER num arquivo, para o teste contar
-# quantas ficaram e em que ordem. O que ele entende é só o que o kit usa (-C, -I, -D, -S, -L).
-# $FAKE_DIR/no_docker_user faz a cadeia não existir, como numa máquina com o Docker parado.
-# $FAKE_DIR/iptables_needs_root recusa quem não é root nem passou pelo sudo, como o de verdade.
+# iptables stub: write DOCKER-USER rules to a file so the test can count and order them. Support the
+# installer’s -C, -I, -D, -S, and -L flags. $FAKE_DIR/no_docker_user simulates a missing chain.
+# $FAKE_DIR/iptables_needs_root rejects non-root calls outside sudo.
 echo "iptables $*" >> "$FAKE_DIR/calls.log"
 state="$FAKE_DIR/iptables_DOCKER-USER"
 if [ -f "$FAKE_DIR/iptables_needs_root" ] && [ "${FAKE_AS_ROOT:-}" != 1 ] && [ "$(id -u)" != 0 ]; then
@@ -39,7 +38,7 @@ case "$verb" in
     grep -Fxq -- "$line" "$state"
     ;;
   -I|-A)
-    # A posição (o `1` do -I ... 1) é decorativa aqui: toda inserção vai para o começo.
+    # Ignore the `1` position in -I ... 1 because all stub insertions go first.
     case "$line" in [0-9]*\ *) line="${line#* }" ;; esac
     { printf '%s\n' "$line"; cat "$state"; } > "$state.novo" && mv "$state.novo" "$state"
     ;;

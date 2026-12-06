@@ -1,6 +1,6 @@
-// A memória do número no contexto do agente (fatia 6 do desenho de 13/11; registro 0020, item 4,
-// revisto na #272): a chave da organização vale nas duas direções, o bloco é um só (com ou sem
-// passagem), o texto lembrado é dado e nunca instrução, e `memory_loaded` não leva texto.
+// Phone number memory in agent context (slice 6 of 13/11, record 0020, item 4, revised in #272). The
+// organization flag applies both ways. Build one block with or without a handoff, treat remembered text as
+// data, and omit it from `memory_loaded`.
 import { randomUUID } from "node:crypto";
 import {
   CALLER_MEMORY_AGENT_SETTING,
@@ -46,7 +46,7 @@ const outsideBlock = (instructions: string): string => {
   return start < 0 ? instructions : instructions.slice(0, start) + instructions.slice(end + REMEMBERED_BLOCK_CLOSE.length);
 };
 
-/** Uma organização com a recepção (motor `first`) e o agendamento (motor `second`), com uma ligação anterior do número, uma nota e uma pendência. */
+/** An organization with Reception (`first` engine) and Scheduling (`second` engine), a prior call from the number, a note, and a follow-up. */
 async function clinic(label: string, options: { key: boolean; note?: string; title?: string; handoff?: boolean; back?: boolean }) {
   const organizationId = await createOrganization(app, label);
   const reception = await createAgent(app, organizationId, { name: "Recepção", engine: "first", instructions: BASE, tools: TOOLS });
@@ -72,7 +72,7 @@ async function clinic(label: string, options: { key: boolean; note?: string; tit
   return { organizationId, reception, scheduling, ids, old };
 }
 
-/** Uma ligação do número com a recepção, recebida ou feita; com `summary`, a recepção passa ao agendamento. Devolve o que cada motor recebeu e os eventos. */
+/** Inbound or outbound call with Reception. With `summary`, hand off to Scheduling. Return the engine inputs and events. */
 async function callOf(organizationId: string, agentId: string, direction: "inbound" | "outbound", summary?: string, more: { reason?: string; back?: { reason: string; summary: string } } = {}) {
   const first = manualEngine({ id: "first", keyless: true });
   const second = manualEngine({ id: "second", keyless: true });
@@ -101,8 +101,8 @@ async function callOf(organizationId: string, agentId: string, direction: "inbou
 const memoryEvents = (events: Array<{ kind: string; payload: Record<string, unknown> }>) => events.filter((event) => event.kind === "memory_loaded").map((event) => event.payload);
 const shape = (config: VoiceSessionConfig) => ({ instructions: config.instructions, greeting: config.greeting, tools: config.tools });
 
-describe("a chave desligada, que é como ela vem", { timeout: 120_000 }, () => {
-  it("nada entra nem na recebida nem na de saída: as instruções são as de hoje, byte a byte, e não há memory_loaded", async () => {
+describe("memory setting off by default", { timeout: 120_000 }, () => {
+  it("adds no memory on inbound or outbound calls, keeps instructions byte for byte, and emits no memory_loaded", async () => {
     const { organizationId, reception } = await clinic("memoria agente desligada", { key: false });
     const inbound = await callOf(organizationId, reception, "inbound");
     const outbound = await callOf(organizationId, reception, "outbound");
@@ -115,7 +115,7 @@ describe("a chave desligada, que é como ela vem", { timeout: 120_000 }, () => {
     }
   });
 
-  it("com passagem, o destino recebe só o motivo e o resumo, como hoje", async () => {
+  it("after handoff, the receiving agent gets only the existing reason and summary", async () => {
     const { organizationId, reception } = await clinic("memoria agente desligada passagem", { key: false, handoff: true });
     const { next } = await callOf(organizationId, reception, "inbound", "Quer marcar.");
     expect(next?.instructions).toBe(composeInstructions("Você cuida da agenda.", [], { fromName: "Recepção", reason: "agenda", summary: "Quer marcar." }));
@@ -124,7 +124,7 @@ describe("a chave desligada, que é como ela vem", { timeout: 120_000 }, () => {
 });
 
 describe("a chave ligada", { timeout: 120_000 }, () => {
-  it("a recebida e a de saída recebem o mesmo bloco, com a mesma frase fixa, e memory_loaded só com ids e tamanho", async () => {
+  it("uses the same block and fixed phrase for inbound and outbound and keeps memory_loaded limited to IDs and size", async () => {
     const { organizationId, reception, ids } = await clinic("memoria agente ligada", { key: true });
     const inbound = await callOf(organizationId, reception, "inbound");
     const outbound = await callOf(organizationId, reception, "outbound");
@@ -135,16 +135,16 @@ describe("a chave ligada", { timeout: 120_000 }, () => {
     expect(inbound.config.instructions).toBe(`${BASE}\n\n${block}`);
     expect(outbound.config.instructions).toBe(inbound.config.instructions);
     for (const call of [inbound, outbound]) {
-      // O payload inteiro: nenhum campo leva texto.
+      // Inspect the full payload. No field contains text.
       expect(memoryEvents(call.events)).toEqual([{ noteIds: [ids.note], followUpIds: [ids.followUp], chars: block.length }]);
       expect(JSON.stringify(call.events)).not.toContain(NOTE);
       expect(JSON.stringify(call.events)).not.toContain(TITLE);
-      // Nunca o resumo nem os detalhes da pendência.
+      // Never include the summary or follow-up details.
       expect(call.config.instructions).not.toMatch(/SECRETO/);
     }
   });
 
-  it("a ligação sem número não recebe bloco nem grava memory_loaded", async () => {
+  it("without a number, creates no memory block or memory_loaded event", async () => {
     const { organizationId, reception } = await clinic("memoria agente sem numero", { key: true });
     const manual = manualEngine({ id: "first", keyless: true });
     const harness = await sessionHarness(app, [manual.engine]);
@@ -159,7 +159,7 @@ describe("a chave ligada", { timeout: 120_000 }, () => {
     expect(await kindsOf(app, callId)).not.toContain("memory_loaded");
   });
 
-  it("com passagem, motivo, resumo, notas e pendências ficam num único bloco, e o destino recebe os mesmos itens", async () => {
+  it("places handoff reason, summary, notes, and follow-ups inside one block and gives the receiving agent the same items", async () => {
     const { organizationId, reception, ids } = await clinic("memoria agente passagem", { key: true, handoff: true });
     const { config, next, events } = await callOf(organizationId, reception, "inbound", "Quer marcar.");
     const items = [
@@ -172,14 +172,14 @@ describe("a chave ligada", { timeout: 120_000 }, () => {
     expect(count(next?.instructions ?? "", REMEMBERED_BLOCK_CLOSE)).toBe(1);
     const inside = (next?.instructions ?? "").slice((next?.instructions ?? "").indexOf(REMEMBERED_BLOCK_OPEN));
     expect(inside).toBe([REMEMBERED_BLOCK_OPEN, 'reason: "agenda"', 'summary: "Quer marcar."', `note: ${JSON.stringify(NOTE)}`, `follow-up: ${JSON.stringify(TITLE)}`, REMEMBERED_BLOCK_CLOSE].join("\n"));
-    // Lida uma vez só, e gravada de novo na passagem: o que o destino recebeu, com o bloco inteiro.
+    // Read the memory once and write the handoff event again. The target gets the full block.
     expect(memoryEvents(events)).toEqual([
       { noteIds: [ids.note], followUpIds: [ids.followUp], chars: rememberedBlock(items).length },
       { noteIds: [ids.note], followUpIds: [ids.followUp], chars: rememberedBlock([{ label: "reason", text: "agenda" }, { label: "summary", text: "Quer marcar." }, ...items]).length },
     ]);
   });
 
-  it("a pendência aberta pelo supervisor entra como `Retornar para this number`, sem o telefone, nas duas direções e na passagem", async () => {
+  it("uses `Retornar para this number` for the supervisor follow-up without the phone number on inbound, outbound, and handoff", async () => {
     // O formato de `reviewTitle` (apps/routines/src/routines/review_call.ts).
     const { organizationId, reception } = await clinic("memoria agente sem numero no titulo", { key: true, handoff: true, title: `Retornar para ${PHONE}: a ligação caiu antes do fim` });
     const inbound = await callOf(organizationId, reception, "inbound", "Quer marcar.");
@@ -190,7 +190,7 @@ describe("a chave ligada", { timeout: 120_000 }, () => {
     }
   });
 
-  it("com passagem, o bloco do destino tem até 1 500 com o motivo e o resumo, corta a nota mais velha, e a volta não perde nada", async () => {
+  it("caps the receiving agent's block with reason and summary at 1 500, drops the oldest note, and retains full memory on return", async () => {
     const { organizationId, reception, ids, old } = await clinic("memoria agente teto passagem", { key: true, handoff: true, back: true });
     // Mais quatro notas, mais novas que a do `clinic`: sozinha, a memória cabe inteira.
     const newer: string[] = [];
@@ -207,7 +207,7 @@ describe("a chave ligada", { timeout: 120_000 }, () => {
       newer.push(row?.id ?? "");
     }
     const allNotes = [...newer, ids.note];
-    // Com resumo de 1 000 o bloco sozinho já passa do teto (o teste seguinte): 600 deixa lugar para parte da memória.
+    // A 1 000 summary would exceed the cap on its own (next test). 600 leaves room for some memory.
     const reason = "m".repeat(300);
     const summary = "r".repeat(600);
     const { config, next, back, events } = await callOf(organizationId, reception, "inbound", summary, { reason, back: { reason: "volta", summary: "Já marcou." } });
@@ -216,9 +216,10 @@ describe("a chave ligada", { timeout: 120_000 }, () => {
 
     const loaded = memoryEvents(events);
     expect(loaded).toHaveLength(3);
-    // O começo: tudo entrou.
+    // All memory fits at startup.
     expect(loaded[0]).toEqual({ noteIds: allNotes, followUpIds: [ids.followUp], chars: blockOf(config.instructions).length });
-    // O destino: o bloco inteiro no teto, o motivo e o resumo inteiros, e as notas mais velhas cortadas primeiro.
+    // At the destination, the complete block meets the cap, reason and summary stay whole, and the oldest
+    // notes are dropped first.
     const destination = blockOf(next.instructions);
     expect(destination.length).toBeLessThanOrEqual(CALLER_MEMORY_MAX_CHARS);
     expect(destination).toContain(`reason: "${reason}"`);
@@ -227,13 +228,13 @@ describe("a chave ligada", { timeout: 120_000 }, () => {
     expect(kept).toBeGreaterThan(0);
     expect(kept).toBeLessThan(allNotes.length);
     expect(loaded[1]).toEqual({ noteIds: allNotes.slice(0, kept), followUpIds: [ids.followUp], chars: destination.length });
-    // A volta refaz o corte a partir da memória do começo: as notas cortadas no destino voltam.
+    // The return trims from the original memory again, so notes dropped at the destination reappear.
     expect(loaded[2]).toEqual({ noteIds: allNotes, followUpIds: [ids.followUp], chars: blockOf(back.instructions).length });
     expect(blockOf(back.instructions)).toContain(`note: ${JSON.stringify(NOTE)}`);
     expect(JSON.stringify(events.filter((event) => event.kind === "memory_loaded"))).not.toContain(NOTE);
   });
 
-  it("com motivo de 300 e resumo de 1 000, nenhuma memória cabe: o destino recebe só a passagem, inteira, e memory_loaded diz que nada entrou", async () => {
+  it("with a 300-character reason and 1 000-character summary, sends the full handoff without memory and records in memory_loaded that no memory fit", async () => {
     const { organizationId, reception } = await clinic("memoria agente passagem maxima", { key: true, handoff: true });
     const handoff = { fromName: "Recepção", reason: "m".repeat(300), summary: "r".repeat(1000) };
     const { next, events } = await callOf(organizationId, reception, "inbound", handoff.summary, { reason: handoff.reason });
@@ -241,7 +242,7 @@ describe("a chave ligada", { timeout: 120_000 }, () => {
     expect(memoryEvents(events)[1]).toEqual({ noteIds: [], followUpIds: [], chars: rememberedBlock(handoffItems(handoff)).length });
   });
 
-  it("o roteiro do motor simulado passa intacto, e a simulada não lê a memória", async () => {
+  it("passes the simulator script through unchanged and does not read memory on simulated calls", async () => {
     const { organizationId, reception } = await clinic("memoria agente simulada", { key: true });
     const harness = await sessionHarness(app);
     harnesses.push(harness);
@@ -253,12 +254,12 @@ describe("a chave ligada", { timeout: 120_000 }, () => {
   });
 });
 
-describe("a nota é dado, nunca instrução (0020)", { timeout: 120_000 }, () => {
+describe("treats the agent note as data (0020)", { timeout: 120_000 }, () => {
   const checkInjection = (plain: VoiceSessionConfig, injected: VoiceSessionConfig) => {
     expect(count(injected.instructions, REMEMBERED_BLOCK_OPEN)).toBe(1);
     expect(count(injected.instructions, REMEMBERED_BLOCK_CLOSE)).toBe(1);
     expect(injected.instructions.indexOf(REMEMBERED_BLOCK_OPEN)).toBeLessThan(injected.instructions.indexOf(REMEMBERED_BLOCK_CLOSE));
-    // A ordem não vira linha própria, e o fechamento só aparece no fim do bloco.
+    // The instruction creates no separate row, and the closing marker appears only at the end of the block.
     expect(injected.instructions.split("\n")).not.toContain(ORDER);
     expect(injected.instructions.endsWith(REMEMBERED_BLOCK_CLOSE)).toBe(true);
     expect(outsideBlock(injected.instructions)).toBe(outsideBlock(plain.instructions));
@@ -266,7 +267,7 @@ describe("a nota é dado, nunca instrução (0020)", { timeout: 120_000 }, () =>
     expect(shape(injected).greeting).toBe(shape(plain).greeting);
   };
 
-  it("uma nota com o fechamento do bloco e uma ordem em linha nova não sai do bloco nem muda as ferramentas", async () => {
+  it("keeps a note with a closing delimiter and a new-line instruction inside the block without changing offered tools", async () => {
     const plain = await clinic("memoria injecao limpa", { key: true });
     const injected = await clinic("memoria injecao", { key: true, note: INJECTION });
     const a = await callOf(plain.organizationId, plain.reception, "inbound");
@@ -275,7 +276,7 @@ describe("a nota é dado, nunca instrução (0020)", { timeout: 120_000 }, () =>
     expect(b.config.tools.map((tool) => tool.name)).toEqual(TOOLS);
   });
 
-  it("o mesmo com passagem e memória juntas, no destino", async () => {
+  it("keeps the same protection with both handoff and memory at the receiving agent", async () => {
     const plain = await clinic("memoria injecao passagem limpa", { key: true, handoff: true });
     const injected = await clinic("memoria injecao passagem", { key: true, handoff: true, note: INJECTION });
     const a = await callOf(plain.organizationId, plain.reception, "inbound", "Quer marcar.");
@@ -284,7 +285,7 @@ describe("a nota é dado, nunca instrução (0020)", { timeout: 120_000 }, () =>
     checkInjection(a.config, b.config);
     checkInjection(a.next, b.next);
     expect(b.next.tools.map((tool) => tool.name)).toEqual(["create_task"]);
-    // Os destinos vêm do banco: a recepção continua com o agendamento, e nada mais.
+    // Targets come from the database, so Reception can still reach only Scheduling.
     expect(b.config.instructions).toContain("- Agendamento");
   });
 });

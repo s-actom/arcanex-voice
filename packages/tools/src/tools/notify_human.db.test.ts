@@ -16,7 +16,7 @@ afterAll(async () => {
 });
 
 describe("notify_human", () => {
-  it("avisa só o painel quando não há conector de WhatsApp, e não espera resposta", async () => {
+  it("with no WhatsApp connector, notifies only the panel and does not wait for a reply", async () => {
     const ctx = await createFixture(app, "notify painel");
     await createUser(app, ctx.organizationId, "+5531988887777");
     const result = await runTool(notifyHuman, { message: "João pediu retorno sobre o orçamento." }, ctx);
@@ -29,7 +29,7 @@ describe("notify_human", () => {
     expect(events[1]?.payload).toEqual({ message: "João pediu retorno sobre o orçamento.", urgency: "normal", channels: ["panel"] });
   });
 
-  it("avisa também por WhatsApp cada número cadastrado quando há conector, com uma tarefa de entrega por aviso", async () => {
+  it("with a connector, sends WhatsApp notifications to each configured number with one delivery task per notice", async () => {
     const ctx = await createFixture(app, "notify whatsapp");
     await putWhatsAppConnector(app, ctx.organizationId);
     await createUser(app, ctx.organizationId, "+5531988887777");
@@ -50,9 +50,8 @@ describe("notify_human", () => {
     expect(tasks.map((task) => task.payload.notificationId).sort()).toEqual(notifications.map((notification) => notification.id).sort());
   });
 
-  it("quem foi desativado não recebe mais os avisos da equipe", async () => {
-    // Quem saiu da empresa não pode continuar recebendo, no próprio WhatsApp, avisos de chamada
-    // com dados de quem ligou.
+  it("stops team notifications to disabled members", async () => {
+    // Former staff must not receive notifications with caller data on their personal WhatsApp.
     const ctx = await createFixture(app, "notify desativado");
     await putWhatsAppConnector(app, ctx.organizationId);
     await createUser(app, ctx.organizationId, "+5531988887777");
@@ -64,17 +63,17 @@ describe("notify_human", () => {
     expect(targets).toEqual(["+5531988887777"]);
   });
 
-  it("com conector mas ninguém com WhatsApp cadastrado, fica só no painel", async () => {
+  it("when nobody has a WhatsApp number, notifies only the panel even if a connector is configured", async () => {
     const ctx = await createFixture(app, "notify sem numero");
     await putWhatsAppConnector(app, ctx.organizationId);
     await createUser(app, ctx.organizationId, null);
     expect(await runTool(notifyHuman, { message: "Recado." }, ctx)).toMatchObject({ ok: true, data: { channels: ["panel"] } });
   });
 
-  describe("a linha do número (memória para a equipe)", () => {
+  describe("number history for team notifications", () => {
     const TITLE = "Retornar sobre o orçamento";
 
-    it("o aviso de painel traz a contagem e os títulos; o do WhatsApp só a contagem, sem título, nota nem resumo", async () => {
+    it("the panel shows counts and titles, while WhatsApp shows only counts and omits titles, notes, and summaries", async () => {
       const ctx = await createFixture(app, "notify memoria");
       await putWhatsAppConnector(app, ctx.organizationId);
       await createUser(app, ctx.organizationId, "+5531988887777");
@@ -87,22 +86,24 @@ describe("notify_human", () => {
       expect(whatsapp?.body).not.toContain("orçamento");
       expect(whatsapp?.body).not.toContain("Resumo");
 
-      // Nada da linha chega ao modelo nem a um evento: a resposta e o `human_notified` são os de sempre.
+      // Do not pass the history block to the model or any event. The tool response and `human_notified`
+      // remain unchanged.
       expect(result.message).not.toMatch(/This number has called|follow-up|orçamento/);
       const text = JSON.stringify(await eventsOf(app, ctx.callId));
       expect(text).not.toMatch(/This number has called|orçamento|summary/);
     });
 
-    it("muitas pendências: o painel cita três títulos e conta as demais", async () => {
+    it("with many follow-ups, the panel names three and counts the rest", async () => {
       const ctx = await createFixture(app, "notify memoria muitas");
       await seedCallerHistory(app, ctx, "+5531966665554", { calls: 1, openFollowUps: ["A\nB", "C", "D", "E"] });
       await runTool(notifyHuman, { message: "Recado." }, ctx);
       const [panelNotice] = await notificationsOf(app, ctx.organizationId);
-      // O título vai numa linha só: a quebra que o modelo escreveu não abre outra parte do aviso.
+      // Keep the title on one line so a newline supplied by the model cannot create another section of the
+      // notice.
       expect(panelNotice?.body).toBe("Notice: Recado.\n\nThis number has called once. Open follow-ups (4 total): A B, C, D, and 1 more.");
     });
 
-    it("sem número, ou sem nada antes, o aviso é o de sempre", async () => {
+    it("without a number or earlier history, sends the usual notification", async () => {
       const noNumber = await createFixture(app, "notify memoria sem numero");
       await runTool(notifyHuman, { message: "Recado." }, noNumber);
       expect((await notificationsOf(app, noNumber.organizationId))[0]?.body).toBe("Notice: Recado.");
@@ -113,7 +114,7 @@ describe("notify_human", () => {
       expect((await notificationsOf(app, first.organizationId))[0]?.body).toBe("Notice: Recado.");
     });
 
-    it("a simulada com o número de um cliente não entra no \"já ligou\", no painel nem no WhatsApp", async () => {
+    it("excludes simulated calls using a customer number from prior-call notices in the panel and WhatsApp", async () => {
       const ctx = await createFixture(app, "notify memoria simulada");
       await putWhatsAppConnector(app, ctx.organizationId);
       await createUser(app, ctx.organizationId, "+5531988887776");
@@ -123,18 +124,18 @@ describe("notify_human", () => {
       expect(panelNotice?.body).toBe(`Notice: Recado.\n\nThis number has called once. Open follow-ups (1 total): ${TITLE}.`);
       expect(whatsapp?.body).toBe("Notice: Recado.\n\nThis number has called once. Open follow-ups (1 total).");
 
-      // Só simuladas antes, e nada aberto: o aviso é o de sempre.
+      // Only earlier simulations and no open follow-ups produce the standard notification.
       const onlySimulated = await createFixture(app, "notify memoria so simulada");
       await seedCallerHistory(app, onlySimulated, "+5531966665550", { calls: 0, openFollowUps: [], simulatedCalls: 1 });
       await runTool(notifyHuman, { message: "Recado." }, onlySimulated);
       expect((await notificationsOf(app, onlySimulated.organizationId))[0]?.body).toBe("Notice: Recado.");
     });
 
-    it("a pendência e a nota de uma simulada não entram no aviso, nem no painel nem no WhatsApp; a pendência da tela conta (#291)", async () => {
+    it("excludes simulated follow-ups and notes from panel and WhatsApp notices, while counting a panel-created follow-up (#291)", async () => {
       const ctx = await createFixture(app, "notify memoria simulada 291");
       await putWhatsAppConnector(app, ctx.organizationId);
       await createUser(app, ctx.organizationId, "+5531988887775");
-      // Sem ligação real antes: a pendência real é a criada pela tela, sem chamada.
+      // With no earlier real call, the panel-created follow-up still qualifies even without a call.
       await seedCallerHistory(app, ctx, "+5531966665549", {
         calls: 0,
         openFollowUps: ["Da tela"],
@@ -147,14 +148,14 @@ describe("notify_human", () => {
       expect(panelNotice?.body).toBe("Notice: Recado.\n\nThis number has 1 open follow-up: Da tela.");
       expect(whatsapp?.body).toBe("Notice: Recado.\n\nThis number has 1 open follow-up.");
 
-      // Só a simulada antes: o aviso é o de sempre.
+      // An earlier simulation alone does not change the standard notification.
       const only = await createFixture(app, "notify memoria so simulada 291");
       await seedCallerHistory(app, only, "+5531966665548", { calls: 0, openFollowUps: [], simulatedCalls: 1, simulatedFollowUps: ["Pendência da simulada"], simulatedNotes: ["Nota da simulada"] });
       await runTool(notifyHuman, { message: "Recado." }, only);
       expect((await notificationsOf(app, only.organizationId))[0]?.body).toBe("Notice: Recado.");
     });
 
-    it("o apagamento a pedido do titular alcança o título copiado no aviso", async () => {
+    it("data-subject erasure removes a title copied into the notification", async () => {
       const ctx = await createFixture(app, "notify memoria apagamento");
       await seedCallerHistory(app, ctx, "+5531966665551", { calls: 1, openFollowUps: [TITLE] });
       await runTool(notifyHuman, { message: "Recado." }, ctx);
@@ -171,16 +172,17 @@ describe("notify_human", () => {
       expect((await notificationsOf(app, ctx.organizationId))[0]?.body).not.toContain(TITLE);
     });
 
-    it("nada do bloco chega ao modelo: o resultado inteiro é o mesmo com e sem ligações anteriores ou pendências", async () => {
-      // O modelo recebe o resultado inteiro (`JSON.stringify(result)` no OpenAI, `{ result }` no
-      // Gemini), e não só `message`: a guarda compara o resultado serializado.
-      const SUMMARY = "Resumo"; // o texto que `seedCallerHistory` grava em cada ligação anterior
+    it("keeps all caller history out of the model result by returning the same result with or without prior calls and follow-ups", async () => {
+      // The model sees the complete result (`JSON.stringify(result)` in OpenAI or `{ result }` in Gemini).
+      // Compare the serialized result, not only `message`.
+      const SUMMARY = "Resumo"; // Text that `seedCallerHistory` writes to each previous call.
       const scenarios = [
         { label: "nada", calls: 0, openFollowUps: [] },
         { label: "ligacoes", calls: 2, openFollowUps: [] },
         { label: "pendencias", calls: 0, openFollowUps: [TITLE] },
         { label: "as duas", calls: 12, openFollowUps: [TITLE, "Ligar de volta sobre o exame"] },
-        // A nota com uma ordem dentro: o resultado devolvido ao modelo é o mesmo, e nenhum evento nem aviso a leva.
+        // A note containing an instruction leaves the model result unchanged and is excluded from all
+        // notices and events.
         { label: "nota", calls: 1, openFollowUps: [], notes: [ORDER], simulatedCalls: 1, simulatedNotes: [ORDER] },
       ];
       const serialized: string[] = [];
@@ -190,7 +192,8 @@ describe("notify_human", () => {
         await createUser(app, ctx.organizationId, "+5531988887777");
         await seedCallerHistory(app, ctx, `+553196666${String(index).padStart(4, "0")}`, scenario);
         const result = await runTool(notifyHuman, { message: "Pediu retorno.", urgency: "high" }, ctx);
-        // O aviso do painel de fato levou a linha: a guarda não passa por falta do que vazar.
+        // The panel notification actually contains the history block, so exclusion checks cannot pass
+        // because it was missing everywhere.
         if (scenario.calls + scenario.openFollowUps.length > 0) expect((await notificationsOf(app, ctx.organizationId))[0]?.body).toContain("This number");
         serialized.push(JSON.stringify(result));
         const leaked = JSON.stringify([await eventsOf(app, ctx.callId), await notificationsOf(app, ctx.organizationId)]);
@@ -202,7 +205,7 @@ describe("notify_human", () => {
       }
     });
 
-    it("acima de 10: o painel e o WhatsApp contam tudo; o painel cita três títulos e conta o resto", async () => {
+    it("with more than 10 follow-ups, counts all of them in the panel and WhatsApp and names only three in the panel", async () => {
       const ctx = await createFixture(app, "notify memoria acima de 10");
       await putWhatsAppConnector(app, ctx.organizationId);
       await createUser(app, ctx.organizationId, "+5531988887777");
@@ -214,7 +217,7 @@ describe("notify_human", () => {
       expect(whatsapp).toMatchObject({ channel: "whatsapp", body: "Notice: Recado.\n\nThis number has called 12 times. Open follow-ups (12 total)." });
     });
 
-    it("só pendência, sem ligação anterior", async () => {
+    it("includes follow-up history without a prior call", async () => {
       const ctx = await createFixture(app, "notify memoria so pendencia");
       await seedCallerHistory(app, ctx, "+5531966665552", { calls: 0, openFollowUps: [TITLE] });
       await runTool(notifyHuman, { message: "Recado." }, ctx);

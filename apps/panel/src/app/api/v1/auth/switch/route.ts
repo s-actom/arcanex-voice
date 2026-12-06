@@ -6,9 +6,9 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const body = z.object({ organizationId: z.string().max(100) });
 
 /**
- * Leva a sessão para outra organização da mesma conta (`switchOrganization`). O cookie não muda; a
- * tela recarrega. Organização que não existe, sem vínculo, com vínculo desativado ou de suporte, e
- * id malformado dão a mesma resposta: 404.
+ * Move the session to another organization for the same account (`switchOrganization`). The cookie stays the
+ * same and the page reloads. Unknown, inactive, or support memberships and malformed or nonexistent
+ * organization IDs get the same response, 404.
  */
 export const POST = handlePublic({ support: false, body }, async ({ request, body, deps }) => {
   const session = await requireSession(request, deps, { allowSuspended: true });

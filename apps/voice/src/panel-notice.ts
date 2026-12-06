@@ -1,9 +1,9 @@
 import { enqueueTask, type Clock, type OrgQuery } from "@deskvoice/core";
 
 /**
- * Deixa um aviso no painel da organização e enfileira a entrega, no mesmo formato que as
- * ferramentas usam (`notifyHumans`, em @deskvoice/tools). É por aqui que uma falha que quem ligou
- * não tem como ver chega a quem opera.
+ * Creates a dashboard notice and queues delivery in the same form that tools use via `notifyHumans`
+ * in @deskvoice/tools. Operators can see a failure that the caller cannot report through the
+ * dashboard.
  */
 export async function panelNotice(q: OrgQuery, clock: Clock, callId: string | null, body: string): Promise<void> {
   const row = await q.one<{ id: string }>(

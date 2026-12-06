@@ -111,10 +111,13 @@ import { MIN_FREE_BYTES_TO_RECORD, freeBytes, startRecording, type Recording } f
 import { CALLER_HANGUP, noticeUnansweredTransfer } from "./transfer-notice";
 import { failureTone, realSchedule, type CallTransport, type Schedule, type TransferOutcome } from "./transport";
 
-/** O áudio do motor é PCM16 mono 8 kHz: 16 bytes por milissegundo de fala. */
+/** Engine audio is mono PCM16 at 8 kHz, or 16 bytes per millisecond of speech. */
 const PCM16_8K_BYTES_PER_MS = 16;
 
-/** O id da transcrição e da voz de teste do pipeline: as duas se chamam `simulated` na pasta. */
+/**
+ * Pipeline test transcription and voice component IDs. Both are named `simulated` in their
+ * respective directories.
+ */
 const SIMULATED_PIECE = "simulated";
 
 export interface CallSessionDeps {
@@ -122,32 +125,42 @@ export interface CallSessionDeps {
   clock: Clock;
   engines: Map<string, VoiceEngine>;
   tools: Map<string, Tool>;
-  /** Decifra a chave do motor guardada em `settings`. */
+  /** Decrypts the engine key stored in `settings`. */
   secretKey: Buffer;
   approvals: ApprovalWaiter;
   schedule?: Schedule;
   log?: Logger;
-  /** Pasta das gravações (`RECORDINGS_DIR`). Sem ela, ou com a gravação desligada na organização, a chamada não é gravada. */
+  /**
+   * Recording directory (`RECORDINGS_DIR`). Calls are recorded only when the directory is set and
+   * recording is enabled for the organization.
+   */
   recordingsDir?: string;
-  /** Espaço livre mínimo na pasta para gravar (padrão `MIN_FREE_BYTES_TO_RECORD`). */
+  /** Minimum available space in the recording directory. Defaults to `MIN_FREE_BYTES_TO_RECORD`. */
   recordingMinFreeBytes?: number;
-  /** Os modelos de decisão instalados (`loadDecisionModels`). Sem eles, o filtro da fala não liga. */
+  /** Installed decision models (`loadDecisionModels`). The speech filter requires them. */
   decisionModels?: Map<string, DecisionModel>;
-  /** As peças de transcrição em streaming instaladas (`loadTranscribers`). Sem elas, nenhuma chamada usa peça. */
+  /**
+   * Installed streaming transcription components (`loadTranscribers`). Without them a call uses no
+   * streaming component.
+   */
   transcribers?: Map<string, StreamingTranscriber>;
   /**
-   * O pipeline (R5, fatia 3b): as peças que um agente com `agents.pipeline` pode escolher. Ausentes, a
-   * sessão lê a pasta (`loadBrains`, `loadSynthesizers` e `loadTranscribers`) na primeira ligação que
-   * pedir o pipeline. Com a coluna nula, nada aqui é lido.
+   * Pipeline components available to an agent with `agents.pipeline` (R5, slice 3b). When not
+   * supplied, discover them with `loadBrains`, `loadSynthesizers`, and `loadTranscribers` on the
+   * first pipeline call. A null column does not trigger discovery.
    */
   brains?: Map<string, Brain>;
   synthesizers?: Map<string, SpeechSynthesizer>;
-  /** O motor pipeline (os testes injetam o `fetch` do cérebro e o cache das falas fixas). Padrão: o da pasta, em `engines`. */
+  /**
+   * Pipeline engine. Tests inject the brain's `fetch` and the fixed-phrase cache. Defaults to the
+   * engine in `engines`.
+   */
   pipelineEngine?: PipelineEngine;
   /**
-   * A transcrição e a voz simuladas (`simulated`) só abrem por configuração de teste, como no painel
-   * (`ServerDeps.simulatedPieces`, fatia 5b-2): sem isto, a coluna `agents.pipeline` escrita à mão com
-   * elas recusa a ligação com `pipeline_piece_test_only`. Nenhuma variável de ambiente liga isto.
+   * Simulated transcription and voice (`simulated`) can open only through test configuration, as in
+   * the dashboard (`ServerDeps.simulatedPieces`, slice 5b-2). Otherwise an `agents.pipeline`
+   * setting written directly with simulated components refuses with `pipeline_piece_test_only`. No
+   * environment variable enables this test mode.
    */
   simulatedPieces?: boolean;
 }
@@ -157,13 +170,19 @@ export interface CallSessionInput {
   callId: string;
   agentId: string;
   transport: CallTransport;
-  /** O que mais `call_started` deve dizer sobre a origem (a chamada pelo navegador diz o canal e quem ligou). */
+  /**
+   * Additional call origin in `call_started`. A browser call includes its channel and caller
+   * information.
+   */
   started?: Record<string, unknown>;
-  /** A chamada simulada troca o motor, as instruções e as ferramentas do agente pelas do roteiro. */
+  /**
+   * A simulated call replaces the agent's engine, instructions, and tools with those from the
+   * scenario.
+   */
   overrides?: { engineId?: string; instructions?: string; tools?: string[] };
   /**
-   * A peça de transcrição em streaming desta chamada (R12, fatia 2). Ausente, a chamada é byte a
-   * byte a de sempre. Ainda não há onde o operador escolha (fatia 4): por enquanto, só os testes.
+   * This call's streaming transcription component (R12, slice 2). Without one, the call behaves
+   * exactly as before. Until the operator can select it (slice 4), only tests use it.
    */
   transcriberId?: string;
 }
@@ -177,13 +196,13 @@ export interface CallOutcome {
 export interface CallSession {
   organizationId: string;
   callId: string;
-  /** Resolve quando a chamada terminou e tudo foi gravado. Nunca rejeita. */
+  /** Resolves after the call ends and all results have been saved. Never rejects. */
   done: Promise<CallOutcome>;
-  /** Encerra de fora (o processo está saindo). */
+  /** Ends the call externally when the process shuts down. */
   stop(reason: string): void;
   /**
-   * Para a gravação a pedido feito no painel, por `userId`. `call_ended`: a chamada já está
-   * encerrando, e não há mais o que pedir a ela.
+   * Stops recording at the dashboard user's request, identified by `userId`. `call_ended` means the
+   * call is already ending and no further request is possible.
    */
   stopRecording(userId: string, reason: string | null): Promise<RecordingStop | "call_ended">;
 }
@@ -192,26 +211,25 @@ interface Ending {
   status: CallStatus;
   endReason: string;
   transferTo?: string;
-  /** Quem ligou já desligou: não há a quem esperar a fala terminar. */
+  /** If the caller already hung up, there is no listener to wait for before finishing playback. */
   callerGone?: boolean;
-  /** Sem motor para falar, quem está na linha ouve o sinal de falha antes de sair. */
+  /** Without an engine to speak, play a failure tone before disconnecting. */
   tone?: boolean;
-  /** O que precisa estar na linha do tempo antes de `call_ended`. */
+  /** Events required in the timeline before `call_ended`. */
   events?: Array<[CallEventKind, object]>;
-  /** Aviso para o painel. */
+  /** Dashboard notification. */
   notice?: string;
   /**
-   * Só no fim por `caller_hangup`: a vez aberta lida no instante do desligar, antes de `finish`
-   * soltar as ferramentas e parar a guarda. Vai para `call_ended.openTurn`; ausente, o campo não é gravado.
+   * Only on `caller_hangup`, capture the open turn at hang-up before `finish` releases tools and
+   * stops the guard. Write `call_ended.openTurn` if present.
    */
   openTurn?: OpenTurn | null;
   /**
-   * Só no fim por `caller_hangup` e só se a guarda pediu para repetir nesta ligação: quem ligou deu
-   * sinal de fala com palavras depois do último pedido. Vai para `call_ended.callerSpokeAfterAsk`;
-   * ausente, o campo não é gravado.
+   * On `caller_hangup` after the guard asked for repetition, record whether the caller produced
+   * speech with words after the last prompt. Write `call_ended.callerSpokeAfterAsk` if present.
    */
   callerSpokeAfterAsk?: boolean;
-  /** A telefonia já saiu daqui (a transferência terminou do lado do Asterisk): `finish` não a toca. */
+  /** Asterisk already completed the transfer and owns the channel. `finish` leaves it alone. */
   released?: boolean;
 }
 
@@ -231,13 +249,16 @@ interface AgentRow {
   listening_environment: "normal" | "noisy";
   agent_handoff_targets: string[];
   analyst_id: string | null;
-  /** Ninguém atendeu a transferência: a ligação volta para o agente (Vapi · fatia 5a). */
+  /** If nobody answered the transfer, return the call to the agent (Vapi · slice 5a). */
   transfer_returns_to_agent: boolean;
-  /** O "ainda está aí?" (Vapi · fatia 9, decisão B): desligada, o trecho nasce sem a guarda, que não pergunta nem encerra. */
+  /**
+   * Caller idle check (Vapi · slice 9, decision B). When disabled for the segment, no guard is
+   * created to prompt or hang up.
+   */
   caller_idle_guard: boolean;
   /**
-   * As peças do motor pipeline (R5, fatia 3b), `{ transcriber, brain, model, synthesizer, voiceId }`.
-   * Nula (o de fábrica), o trecho abre o motor de `engine`, como sempre. Ninguém escreve nela antes da fatia 5.
+   * Pipeline components (R5, slice 3b), `{ transcriber, brain, model, synthesizer, voiceId }`. Null
+   * is the default and keeps using the configured `engine`. Writes begin in slice 5.
    */
   pipeline: unknown;
 }
@@ -249,48 +270,59 @@ export const brainKeySetting = (brainId: string): string => `brain.${brainId}.ap
 export const brainModelsSetting = (brainId: string): string => `brain.${brainId}.models`;
 export const synthesizerKeySetting = (synthesizerId: string): string => `synthesizer.${synthesizerId}.api_key`;
 
-/** As peças da pasta, lidas uma vez por processo, só quando a primeira ligação pede o pipeline. */
+/** Discover pipeline components once per process, on the first call that requests a pipeline. */
 let piecesOnDisk: Promise<{ transcribers: Map<string, StreamingTranscriber>; brains: Map<string, Brain>; synthesizers: Map<string, SpeechSynthesizer> }> | undefined;
 const readPiecesOnDisk = () =>
   (piecesOnDisk ??= Promise.all([loadTranscribers(), loadBrains(), loadSynthesizers()]).then(([transcribers, brains, synthesizers]) => ({ transcribers, brains, synthesizers })));
 
-/** Um trecho da ligação: o tempo em que ela esteve com um agente, com o motor e o custo dele. */
+/** A call segment is the time a call spent with one agent, including its engine and cost. */
 interface Leg {
   agent: AgentRow;
   /**
-   * As instruções do agente do trecho antes de `composeInstructions` (as do agente, ou as da religação,
-   * ou o roteiro do simulado): o trecho de volta parte delas e monta de novo, com um bloco lembrado só.
+   * Agent's base instructions before `composeInstructions`, including callback instructions or the
+   * simulator script when applicable. Rebuild the return segment from that base so it has just one
+   * memory block.
    */
   baseInstructions: string;
   engine: VoiceEngine;
   voice: VoiceSession;
   enabled: Map<string, Tool>;
   guard: SilenceGuard;
-  /** A guarda do "ainda está aí?" (item 9 da segunda leva Vapi). */
-  /** Ausente com a chave do agente desligada. */
+  /** Caller idle guard (item 9 in the second Vapi batch). */
+  /** Absent when the agent turns off idle checking. */
   idle: CallerIdleGuard | undefined;
   context: ToolContext;
   usage: LegUsage;
-  /** O custo do trecho: o do motor, com o preço dele, mais o da peça de transcrição no trecho. */
+  /** Segment cost includes its engine and transcription component, each at its own rate. */
   costCents: number;
-  /** A peça de transcrição do trecho, aberta ou abrindo (R12, "a peça é do trecho"). Ausente, o trecho não tem peça. */
+  /**
+   * This segment's transcription component while opening or open (R12, component ownership by
+   * segment). An absent value means no component.
+   */
   piece?: LegPiece;
-  /** O consumo e o custo da peça neste trecho, com o preço dela. A peça que passa adiante leva só o consumo de depois. */
+  /**
+   * Usage and cost at the component's rate for this segment. If reused after handoff, only later
+   * usage belongs to the new segment.
+   */
   transcriber: { usage: LegUsage; costCents: number };
   /**
-   * O consumo e o custo do modelo que o motor pede à parte, na mesma sessão, com o preço dele (a
-   * transcrição de quem ligou no OpenAI Realtime, item 3.4 da revisão fria da 0.50.0).
+   * Usage and cost for a separate model used by the engine in the same session, at that model's
+   * price. An example is caller transcription in OpenAI Realtime (section 3.4 of the independent
+   * 0.50.0 review).
    */
   side: { usage: LegUsage; costCents: number };
-  /** O último `error` do motor, para explicar um `closed` que venha em seguida. */
+  /** Latest engine `error` to explain a subsequent `closed`. */
   lastError?: Error;
-  /** O analista do agente do trecho (fatia 3 da R6), aberto antes do motor. Ausente, nada muda. */
+  /**
+   * The segment's agent analyst (R6 slice 3), opened before the engine. Without one, the segment
+   * proceeds as usual.
+   */
   analyst?: LegAnalyst;
-  /** As objeções que já orientaram o agente neste trecho: cada uma orienta uma vez só. */
+  /** Objections that already produced guidance in this segment. Each can guide the agent only once. */
   guided: Set<string>;
   /**
-   * As ferramentas em curso neste trecho, pelo id da chamada: o cancelamento do provedor aborta o
-   * `signal` delas e marca `cancelled`, e aí o resultado não vai ao motor.
+   * Tools in progress by call ID. When the provider cancels, abort the `signal` and set `cancelled`
+   * so their result cannot reach the engine.
    */
   toolsInFlight: Map<string, { name: string; abort: AbortController; cancelled: boolean }>;
 }
@@ -299,25 +331,31 @@ type LegUsage = Required<Pick<Usage, "seconds" | "inputTokens" | "outputTokens" 
 const emptyUsage = (): LegUsage => ({ seconds: 0, inputTokens: 0, outputTokens: 0, textInputTokens: 0, cachedInputTokens: 0, textOutputTokens: 0 });
 
 /**
- * A peça de transcrição de um trecho. Ela passa ao trecho seguinte só com a mesma peça e a mesma
- * abertura (mesmo idioma, mesmos primeiros termos); nos outros casos fecha na passagem.
+ * A segment's transcription component is reused only when the next component and startup settings
+ * match, including language and initial terms. Otherwise close it on handoff.
  */
 interface LegPiece {
   transcriber: StreamingTranscriber;
-  /** O que a peça recebe ao abrir: a regra da passagem compara isto. */
+  /** Startup settings sent to the component, used to decide whether to reuse it on handoff. */
   config: { language: string; vocabulary: readonly string[] };
-  /** O trecho dono da peça agora: o consumo dela cai nele. Muda só quando a peça passa adiante. */
+  /**
+   * Segment that currently owns the component and receives its usage. Changes only when the
+   * component is reused on handoff.
+   */
   owner: Leg;
-  /** A conexão, depois que abriu. */
+  /** The connection after it opens. */
   session?: StreamingTranscription;
-  /** Saiu da linha (fechou numa passagem, no fim ou caiu): o que ela emitir não vale, e se abrir depois disto fecha na hora. */
+  /** Once replaced, shut down, or failed, ignore its events. If it opens late, close it immediately. */
   gone: boolean;
 }
 
-/** A peça que o agente de um trecho pede, já com a chave lida, ou a chave que não serve. */
+/** The component requested by the segment agent, with its resolved key or a key failure. */
 type PieceChoice = { transcriber: StreamingTranscriber; apiKey: string; config: LegPiece["config"] } | { rejected: string; reason: "rejected" | "unconfirmed"; detail: string };
 
-/** O analista aberto para um trecho: o modelo de decisão, a chave e o cadastro lido no começo do trecho. */
+/**
+ * Open analyst for the segment, with the decision model, key, and configuration loaded at the
+ * segment start.
+ */
 interface LegAnalyst {
   id: string;
   model: DecisionModel;
@@ -325,15 +363,18 @@ interface LegAnalyst {
   config: AnalystConfig;
 }
 
-/** Por que o analista do agente não abriu. O trecho segue sem ele, e a linha do tempo diz o código. */
+/**
+ * Reason the agent's analyst did not open. Continue without it and record the reason code in the
+ * timeline.
+ */
 type AnalystProblem = { analystId: string; failure: "model_not_installed" | "key_missing" | "key_unreadable"; model: string };
 
-/** Quantas falas a ligação guarda para o `state` do analista: as do pedido, e não mais. */
+/** Retain only enough utterances for the analyst's `state` request. */
 const ANALYST_TURNS_KEPT = 6;
 
 /**
- * O embrulho da orientação (desenho dos analistas ao vivo, seção 3.3), sempre o mesmo. Quem embrulha é
- * a ligação, e nunca o analista: o texto do meio é o que o operador escreveu e aprovou.
+ * Fixed guidance wrapper (live analyst design, section 3.3). The call session wraps only
+ * operator-authored and approved guidance.
  */
 export function wrapGuidance(guidance: string): string {
   return [
@@ -342,24 +383,26 @@ export function wrapGuidance(guidance: string): string {
   ].join("\n");
 }
 
-// A montagem da sessão mora em `session-config.ts`, com o teste do agente; os nomes seguem daqui.
+// Call and agent test session assembly lives in `session-config.ts`. Preserve the existing names
+// here.
 export { DEFAULT_RECORDING_NOTICE, engineKeySetting, RECORDING_NOTICE_SETTING } from "./session-config";
-/** A chave da peça de transcrição, cifrada como a do motor. */
+/** The transcription component key is encrypted like the engine key. */
 export const transcriberKeySetting = (transcriberId: string): string => `transcriber.${transcriberId}.api_key`;
-// Além do prazo do próprio motor: nenhum `connect` segura quem ligou em silêncio por mais que isto.
+// Upper limit on how long `connect` can leave the caller in silence, regardless of the engine's own
+// timeout.
 const CONNECT_TIMEOUT_MS = 15_000;
 
-/** A ligação acabou enquanto um motor abria: a abertura desiste sem esperar o prazo. */
+/** If the call ends while an engine is opening, abandon the open without waiting for the deadline. */
 class CallEndedError extends Error {}
 
-// Tempo para a despedida ser gerada e chegar à fila de saída; o que estiver na fila ainda toca
-// até o fim antes de a ligação cair (`transport.hangup` espera).
+// Time allowed for the farewell to be generated and queued. Already queued speech plays in full
+// because `transport.hangup` waits for it.
 const FAREWELL_MS = 6000;
 /**
- * As despedidas que a sessão diz por conta própria, no idioma do agente do trecho (escolhido por
- * `spokenLanguageOf`, como `HANDOFF_GREETINGS`): o motor pipeline entrega o texto à voz como veio
- * (DESA-517). As do teto também vão prontas na abertura do pipeline (`fixedSpeech`), e por isso as
- * duas pontas escolhem pelo mesmo `farewellFor`: idioma diferente seria uma fala nova, sintetizada e paga.
+ * Session-authored farewells use the segment agent's language from `spokenLanguageOf`, as in
+ * `HANDOFF_GREETINGS`. Pipeline passes the text to synthesis as written (DESA-517). Cap farewells
+ * are also prepared at startup under `fixedSpeech`. Both ends use `farewellFor` to select identical
+ * text so a language mismatch cannot trigger a new paid synthesis.
  */
 export const FAREWELL: Readonly<Record<"maxDuration" | "costCeiling" | "costCeilingTransfer", Readonly<Record<SpokenLanguage, string>>>> = {
   maxDuration: {
@@ -386,11 +429,10 @@ const CLOSING_MESSAGE = "The call is ending. Do not call any more tools.";
 const TOOL_CRASH_MESSAGE = "The request could not be completed. Tell the caller and offer another way to help.";
 
 /**
- * O que o agente que recebe a ligação diz primeiro, antes de quem ligou falar. Fixa, e não a saudação
- * do agente: a saudação é para quem acabou de ligar, e esta pessoa já foi atendida. O resto ele tira
- * do motivo e do resumo, que estão nas instruções. Vai no idioma do agente que recebe, na mesma lista
- * do aviso da caixa postal: quem escolhe é `spokenLanguageOf`, então `en-US` fala inglês e um idioma
- * que as falas não têm cai no padrão do produto.
+ * Fixed opening phrase for the receiving agent to speak before the caller. The caller has already
+ * been greeted, so the receiving agent uses the handoff reason and summary in its instructions.
+ * Choose from the voicemail language list with `spokenLanguageOf`. `en-US` uses English and
+ * unavailable languages fall back to the product default.
  */
 export const HANDOFF_GREETINGS: Readonly<Record<SpokenLanguage, string>> = {
   "pt-BR": "Oi, vou continuar o seu atendimento a partir daqui.",
@@ -403,8 +445,8 @@ export function handoffGreetingFor(language: string): string {
 }
 
 /**
- * O que o agente diz primeiro no trecho de volta, quando ninguém atendeu a transferência (Vapi · fatia
- * 5a). Fixa, como a da passagem: quem ligou ouviu a linha chamar e precisa ouvir o agente na hora.
+ * First fixed phrase in the return segment after an unanswered transfer (Vapi · slice 5a). The
+ * caller has just heard ringing and needs to hear the agent immediately, as with a handoff.
  */
 export const TRANSFER_RETURN_GREETINGS: Readonly<Record<SpokenLanguage, string>> = {
   "pt-BR": "Ninguém da equipe conseguiu atender agora. Posso anotar um recado ou pedir para alguém retornar a sua ligação?",
@@ -412,7 +454,7 @@ export const TRANSFER_RETURN_GREETINGS: Readonly<Record<SpokenLanguage, string>>
   es: "Nadie del equipo pudo atender ahora. ¿Puedo tomar un recado o pedir que alguien le devuelva la llamada?",
 };
 
-/** A orientação do trecho de volta, somada às instruções do agente. `status` é o `DIALSTATUS`. */
+/** Adds guidance for the return segment to the agent instructions. `status` is the `DIALSTATUS`. */
 export function transferReturnInstruction(status: string): string {
   return [
     `Nobody answered the transfer to a teammate (${oneLine(status)}), so you are back on the call. The caller just heard you explain that no one could answer and offer to take a message or request a callback.`,
@@ -420,15 +462,14 @@ export function transferReturnInstruction(status: string): string {
   ].join("\n");
 }
 
-// `HandoffNote`, `handoffItems` e `composeInstructions` moram em `session-config.ts`, com o teste do
-// agente; os nomes seguem daqui.
+// `HandoffNote`, `handoffItems`, and `composeInstructions` live in `session-config.ts` alongside
+// agent test assembly. Keep their exports here.
 export { composeInstructions, handoffItems, type HandoffNote } from "./session-config";
 
 /**
- * `OrgQuery` que executa uma consulta de cada vez, na ordem em que foram pedidas. A linha do tempo
- * é ordenada pelo id do evento, e os eventos de uma chamada nascem de vários lugares ao mesmo
- * tempo (transcrição, ferramenta em espera, medição de custo): sem a fila, a ordem gravada
- * dependeria de qual conexão do pool respondesse primeiro.
+ * `OrgQuery` runs each query separately in submission order. Timeline entries are sorted by ID, but
+ * transcription, waiting tools, and usage reporting can write concurrently. The queue keeps their
+ * order from depending on which database connection replies first.
  */
 function serialQuery(inner: OrgQuery): OrgQuery {
   let tail: Promise<unknown> = Promise.resolve();
@@ -439,8 +480,8 @@ function serialQuery(inner: OrgQuery): OrgQuery {
   };
   return {
     organizationId: inner.organizationId,
-    // O tipo da linha é só repassado ao `inner`; a asserção devolve o parâmetro genérico que a
-    // função de seta perde.
+    // Passes the row type through to `inner`. The assertion restores the generic parameter lost by
+    // the arrow function.
     many: ((sql: string, params?: unknown[]) => next(() => inner.many(sql, params))) as OrgQuery["many"],
     one: ((sql: string, params?: unknown[]) => next(() => inner.one(sql, params))) as OrgQuery["one"],
     exec: (sql, params) => next(() => inner.exec(sql, params)),
@@ -448,85 +489,95 @@ function serialQuery(inner: OrgQuery): OrgQuery {
 }
 
 /**
- * A conversa de uma chamada, do atendimento ao encerramento, sobre qualquer `CallTransport`.
- * A linha em `calls` já existe (quem criou foi a entrada, a saída ou a simulação).
+ * Runs a call conversation from answer to hang-up on any `CallTransport`. The inbound, outbound, or
+ * simulated entry point has already created its `calls` row.
  */
 export function startCallSession(deps: CallSessionDeps, input: CallSessionInput): CallSession {
   const { clock } = deps;
   const { organizationId, callId, agentId, transport, overrides } = input;
-  // O canal que não transfere (WhatsApp) é lido aqui, num ponto só: o número de transferência do
-  // agente deixa de existir para esta chamada, e quem encerra é a despedida.
+  // Handle channels without transfer support, such as WhatsApp, here. Omit the agent's transfer
+  // number for this call and end with the farewell.
   const canTransfer = transport.canTransfer !== false;
   const schedule = deps.schedule ?? realSchedule;
   const log: Logger = (level, message, fields) => (deps.log ?? silentLogger)(level, message, { callId, ...fields });
 
-  // Cada consulta confirma na hora: a aprovação pedida aparece no painel enquanto a ferramenta
-  // ainda espera a decisão.
+  // Each query commits immediately so the dashboard shows a requested approval while the tool
+  // waits.
   const q = serialQuery(autoCommitOrgQuery(deps.db, organizationId));
   const event = (kind: CallEventKind, payload: object): Promise<void> => recordEvent(q, callId, kind, payload, clock.now());
   const logFailure = (what: string) => (error: unknown) => log("error", what, { error: messageOf(error) });
 
-  /** O agente em que a ligação está agora. Muda numa passagem (`transfer_to_agent`). */
+  /** The agent currently handling the call, updated on `transfer_to_agent`. */
   let agent: AgentRow | undefined;
   let voice: VoiceSession | undefined;
-  /** A guarda contra o silêncio (antipadrão 15). Existe a partir de quando o motor conecta. */
+  /** Silence guard (antipattern 15). Created when the engine connects. */
   let guard: SilenceGuard | undefined;
-  /** A guarda do "ainda está aí?", do trecho atual. Existe a partir de quando o motor conecta. */
+  /** Current segment's caller idle guard. Created when the engine connects. */
   let idleGuard: CallerIdleGuard | undefined;
-  /** O trecho da ligação em curso: um por agente por onde ela passou. */
+  /** The active call segment. A new segment begins at each agent handoff. */
   let leg: Leg | undefined;
-  /** Todos os trechos, o atual inclusive: o custo da ligação é a soma dos custos deles. */
+  /** All segments including the current one. Sum them for the call cost. */
   const legs: Leg[] = [];
-  /** Os agentes por onde a ligação passou: os limites da ligação são os menores entre eles. */
+  /** Agents that handled the call. The call uses the lowest limits across them. */
   const visited: AgentRow[] = [];
   let handoffs = 0;
   let handingOff = false;
   /**
-   * A transferência com volta (Vapi · fatia 5a) está tocando: o motor fechou, as ferramentas foram
-   * soltas e as guardas pararam, mas a ligação ainda não terminou. O fim pedido fica em `pendingTransfer`.
+   * A transfer with return is ringing (Vapi · slice 5a). The engine is closed, tools are released,
+   * and guards are stopped while the call stays active. The requested end is stored in
+   * `pendingTransfer`.
    */
   let transferring = false;
   let pendingTransfer: Ending | undefined;
-  /** A ligação já voltou de uma transferência não atendida: não transfere de novo, por nenhum caminho. */
+  /** Once a call returns from an unanswered transfer, it cannot transfer again through any path. */
   let returned: { status: string; transferTo: string } | undefined;
-  /** Solta as ferramentas em espera ao começar a transferência. Um novo a cada trecho de volta. */
+  /** Aborts waiting tools when transfer begins. Each return segment creates a fresh controller. */
   let toolsRelease = new AbortController();
   /**
-   * A memória do número que o agente recebe (fatia 6), carregada uma vez no começo: o agente de
-   * destino de uma passagem recebe os mesmos itens. `null` com a chave desligada ou sem item.
+   * Caller number memory (slice 6), read once at the beginning and reused by the receiving agent on
+   * handoff. `null` when disabled or there are no items.
    */
   let memory: CallerMemory | null = null;
   /**
-   * O filtro da fala de quem ligou (R12, fatia 6), lido uma vez no começo, como a memória. Ausente
-   * (o de fábrica), nenhum pedido sai e nada muda na linha do tempo.
+   * Caller speech filter (R12, slice 6), loaded once at startup like memory. Off by default.
+   * Without it, send no requests and keep the original timeline behavior.
    */
   let filter: { model: DecisionModel; apiKey: string } | undefined;
-  /** A última fala do agente, de qualquer trecho: é o contexto da pergunta "é fala de fundo?". */
+  /** The agent's last utterance from any segment provides context for detecting background speech. */
   let lastAgentText: string | undefined;
-  /** As leituras em voo: o fim da chamada espera por elas (cada uma tem o prazo de 1 s) antes de `call_ended`. */
+  /** Wait for active decisions, each limited to 1 s, before recording `call_ended`. */
   const readingsRunning = new Set<Promise<void>>();
-  /** O custo do filtro e do analista, em micro-centavos: um pedido custa milésimos de centavo. */
+  /** Filter and analyst cost in microcents. A request can cost a thousandth of a cent. */
   let decisionMicrocents = 0;
-  /** O custo dthe pipeline components (R5, fatia 3b), em micro-centavos, somado de todos os trechos. Sem pipeline, zero. */
+  /**
+   * Total pipeline component cost across all segments, in microcents (R5, slice 3b). Zero without a
+   * pipeline.
+   */
   let pipelineMicrocents = 0;
-  /** As últimas falas da ligação, de quem ligou e do agente, de qualquer trecho: o `state` do analista. */
+  /** Recent caller and agent speech from any segment, used for analyst `state`. */
   const recentTurns: AnalystTurn[] = [];
-  /** Quantas falas de quem ligou a ligação já teve: a resposta de um pedido feito antes da última vira `stale`. */
+  /**
+   * A caller utterance count. A pending response becomes `stale` once another caller utterance
+   * arrives.
+   */
   let callerTurnCount = 0;
-  /** No máximo um pedido do analista em voo por ligação; fala nova com ele em voo pede de novo ao terminar. */
+  /**
+   * Allow one analyst request in flight per call. New speech during a request schedules another
+   * request after it completes.
+   */
   let analystBusy = false;
   let analystAgain = false;
-  /** As orientações entregues, com as sequências de 6 palavras de cada uma, para vigiar o vazamento. */
+  /** Delivered guidance and its sequences of 6 consecutive words, used to detect leakage. */
   const deliveredGuidance: Array<{ analystId: string; objection: string; shingles: string[] }> = [];
   let ending = false;
   let recorder: Recording | undefined;
-  /** A gravação já parou a pedido de quem ligou: não volta na mesma chamada. */
+  /** Recording stopped at the caller's request and cannot resume during the same call. */
   let recordingPaused = false;
-  /** A gravação de `recording_failed`, para o fim da chamada esperar por ela. */
+  /** Hold the `recording_failed` write so finalization can wait for it. */
   let recordingFailed: Promise<void> | undefined;
-  // A sessão já é alcançável pelo painel antes de se saber se ela grava: o pedido de parar espera essa
-  // decisão (arquivo aberto ou não), para não responder "não está gravando" e a gravação começar logo
-  // depois. O encerramento também resolve, para o pedido nunca ficar pendurado.
+  // The dashboard can reach the session before recording opens or is ruled out. Wait for that
+  // decision before answering a stop request so the call cannot report it is not recording and then
+  // begin. Ending the call resolves pending requests as well.
   let resolveRecordingDecided: () => void = () => undefined;
   const recordingDecided = new Promise<void>((resolve) => (resolveRecordingDecided = resolve));
   let wrappingUp = false;
@@ -534,27 +585,30 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
   let requestedFarewell: string | undefined;
   let costCents = 0;
   /**
-   * O custo da ligação: o da voz, em centavos, mais o do filtro, arredondado uma vez só, no total
-   * (a mesma conta de `calls.cost_cents` na classificação). Sem filtro, é o custo da voz, como antes.
+   * Cost of the call is voice cost in cents plus filter cost, rounded once at the total, matching
+   * `calls.cost_cents` in outcome classification. Without the filter it equals voice cost.
    */
   const callCents = (): number => costCents + Math.round((decisionMicrocents + pipelineMicrocents) / MICROCENTS_PER_CENT);
-  /** Os segundos da ligação inteira, somados de todos os trechos (vão em `call_ended`). */
+  /** Sum of call seconds across all segments, recorded in `call_ended`. */
   const usage = { seconds: 0 };
   const cancelTimers: Array<() => void> = [];
-  /** O prazo da duração máxima, que uma passagem pode reagendar para mais cedo. */
+  /** Maximum duration deadline, which a handoff can move earlier. */
   let cancelDuration: () => void = () => undefined;
-  /** Quando a ligação foi atendida: a duração máxima conta daqui, e uma passagem não zera o relógio. */
+  /** The answer time starts the maximum duration clock. Handoff does not reset it. */
   let answeredAt: Date | undefined;
-  /** A menor duração máxima entre os agentes por onde a ligação passou, em segundos. */
+  /** The lowest duration limit in seconds among agents that have handled this call. */
   let durationLimitSeconds = 0;
   const toolsRunning = new Set<Promise<void>>();
-  /** A latência por turno (item 6 da segunda leva Vapi): cada turno fica aqui, e vira um `turn_latency` só no fim. */
+  /**
+   * Collect per-turn latency (item 6 in the second Vapi batch) and emit a single `turn_latency`
+   * when the call ends.
+   */
   const latency = createTurnLatencyMeter(clock);
   /**
-   * O "pode repetir?" desta ligação (desenho do follow-up da ligação que caiu, seção 3.1): `undefined`
-   * sem pedido; depois dele, se quem ligou deu `callerActivity{words: true}` desde o último pedido.
-   * É um fato da sessão, e não a ausência de transcrição: a última fala antes do desligar costuma
-   * não virar `transcript_user`.
+   * Tracks the call's last request for repetition (dropped-call follow-up design, section 3.1).
+   * `undefined` if no request. Otherwise record whether the caller sent
+   * `callerActivity{words: true}` after the latest request. This is measured in the session because
+   * the last words before hang-up may never produce a `transcript_user`.
    */
   let callerSpokeAfterAsk: boolean | undefined;
   const callEnded = new AbortController();
@@ -562,11 +616,10 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
   const done = new Promise<CallOutcome>((resolve) => (resolveDone = resolve));
 
   /**
-   * A vez aberta agora (desenho do follow-up da ligação que caiu, seção 3.1). Lida no instante em que
-   * quem ligou desligou, antes de `finish`: depois dele as ferramentas foram soltas, a guarda parou e a
-   * fila de áudio foi descartada, e tudo pareceria fechado. Com a despedida já em curso (`end_call`,
-   * duração máxima ou teto de custo), a ligação já tinha o fim decidido aqui, e a vez conta como
-   * fechada: quem desliga ouvindo o "tchau" não deixou a conversa no meio.
+   * Snapshot the open turn when the caller hangs up (dropped-call follow-up design, section 3.1).
+   * Take it before `finish` releases tools, stops the guard, and discards queued audio. A farewell
+   * already in progress due to `end_call`, duration, or spending cap means the turn is closed.
+   * Hanging up during goodbye does not count as leaving mid-conversation.
    */
   function openTurnNow(): OpenTurn | null {
     if (ending || wrappingUp) return null;
@@ -575,39 +628,40 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
     return toolsRunning.size > 0 ? "tool_running" : null;
   }
 
-  /** O único encerramento: por qualquer caminho, roda uma vez. */
+  /** Finalization runs once, whichever path ends the call. */
   async function finish(requested: Ending): Promise<void> {
     if (ending) return;
-    // Durante a transferência, a ligação é da discagem: o fim é o da transferência, e a telefonia não
-    // é tocada (quem ligou pode estar falando com a pessoa que atendeu). `callEnded` avisa o
-    // transporte, que desliga como antes se ninguém atender.
+    // During transfer, the dial operation controls the call. Finalize as a transfer and leave the
+    // channel alone because the caller may already be speaking to a person. `callEnded` tells the
+    // transport to hang up as usual if nobody answers.
     const end: Ending = transferring && pendingTransfer && !requested.released ? { ...pendingTransfer, released: true } : requested;
     ending = true;
     guard?.stop();
-    // A ligação que encerra (a transferência para a equipe inclusive) não pergunta mais "ainda está
-    // aí?". Um estado de espera da transferência que não encerre a sessão para esta guarda ao entrar nele.
+    // A call entering finalization, including a team transfer, no longer plays idle prompts. A
+    // transfer wait that does not end the session stops this guard on entry.
     idleGuard?.stop();
     resolveRecordingDecided();
     for (const cancel of cancelTimers) cancel();
     cancelDuration();
-    // Ferramenta em espera (uma aprovação pendente) é solta, e o resultado dela entra na linha do
-    // tempo antes de `call_ended`.
+    // Releases tools waiting on approvals and writes their result to the timeline before
+    // `call_ended`.
     callEnded.abort(new Error("The call ended before the tool finished"));
     await Promise.allSettled(toolsRunning);
-    // A leitura em voo tem prazo de 1 s: o que ela disser entra na linha do tempo antes de `call_ended`.
+    // A pending decision has a 1 s deadline. Include its result in the timeline before
+    // `call_ended`.
     await Promise.allSettled(readingsRunning);
     try {
-      // Fechar o motor entrega a última medição de uso; ela entra no custo gravado abaixo.
+      // Closing the engine delivers the last usage reading. Include it in final cost.
       await voice?.close();
-      // A peça do trecho também entrega o último consumo ao fechar; sem peça, nada muda aqui.
+      // The segment transcription component also produces its last usage when closed, if it exists.
       if (leg?.piece) await closePiece(leg);
       for (const [kind, payload] of end.events ?? []) await event(kind, payload);
       if (end.notice) await panelNotice(q, clock, callId, end.notice);
-      // O trecho de volta terminou sem ninguém ficar com o próximo passo: o aviso "retorne a ligação"
-      // que a transferência não atendida mandaria sai agora, uma vez só.
+      // If the return segment ends without anyone owning the next step, send the unanswered
+      // transfer's callback notice once.
       if (returned && !(await followedUpSinceReturn())) await noticeUnansweredTransfer(q, { callId, transferTo: returned.transferTo }, returned.status, clock, true);
       await q.exec("update calls set status = $2, end_reason = $3, ended_at = $4, cost_cents = $5 where id = $1", [callId, end.status, end.endReason, clock.now(), callCents()]);
-      // Um evento por ligação, antes do fim; sem turno medido, nenhum.
+      // Emit one event per call before end, and only if a turn was measured.
       const turnLatency = latency.summary();
       if (turnLatency) await event("turn_latency", turnLatency);
       await event("call_ended", {
@@ -620,18 +674,18 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
       });
       const taskId = await enqueueTask(q, { kind: "summarize_call", payload: {}, callId, runAt: clock.now() });
       await event("task_queued", { taskId, kind: "summarize_call" });
-      // O supervisor de regras fixas: sem modelo e sem gasto, abre uma pendência se a ligação terminou sem próximo passo.
+      // The fixed-rule supervisor adds a follow-up when the call ended with no next step, without
+      // contacting or charging for a model.
       const reviewId = await enqueueTask(q, { kind: "review_call", payload: {}, callId, runAt: clock.now() });
       await event("task_queued", { taskId: reviewId, kind: "review_call" });
     } catch (error) {
       log("error", "could not record the end of the call", { error: messageOf(error) });
     }
-    // Quem ligou desligou: a fala do agente que ainda estava na fila não toca mais, e sai da
-    // gravação, que é prova do que quem ligou ouviu (issue #109). Nos outros caminhos não: `hangup`
-    // e `transfer` esperam a fila tocar antes de soltar (contrato em transport.ts), e a gravação a
-    // guarda inteira.
+    // If the caller hung up, drop unplayed agent audio from the recording so the file reflects what
+    // reached the caller (issue #109). Other `hangup` and `transfer` paths drain the queue before
+    // releasing the channel (transport.ts contract), so that recording retains the full utterance.
     if (end.callerGone) recorder?.clear();
-    // A telefonia é solta mesmo se o banco falhou acima: ninguém fica preso na linha.
+    // Release the channel even when the database write failed, so nobody stays connected.
     if (!end.released) {
       try {
         if (end.tone && !end.callerGone) transport.sendAudio(failureTone());
@@ -642,15 +696,16 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
         log("error", "could not release the telephony side", { error: messageOf(error) });
       }
     }
-    // Fecha o arquivo em qualquer caminho de fim: com áudio vira `.wav`; sem, ou com falha, o `.part` some.
+    // Always close the file. With audio and no failure it becomes a `.wav`. Otherwise remove the
+    // `.part`.
     const savedRecording = await recorder?.finish().catch((error: unknown) => {
       logFailure("could not save the call recording")(error);
       return undefined;
     });
-    // A impressão digital vai para a linha do tempo junto do fim da chamada: com ela se confere se uma
-    // cópia do áudio é igual à que esta instalação gravou (não prova nada contra quem administra o
-    // servidor). `null` quando não pôde ser calculada: a gravação está salva assim mesmo.
-    // A falha do banco aqui não pode impedir o `done`: o arquivo já está salvo, só o registro falta.
+    // Save the fingerprint in the call-end timeline to compare a copy against the file this
+    // installation saved. It does not prove authenticity against someone with server admin access.
+    // A missing fingerprint is `null` and does not invalidate the file. If the database write
+    // fails, `done` still resolves because the file was saved.
     if (savedRecording && savedRecording.sha256Error !== undefined) logFailure("could not compute the recording fingerprint")(savedRecording.sha256Error);
     if (savedRecording) await event("recording_saved", { bytes: savedRecording.bytes, sha256: savedRecording.sha256 }).catch(logFailure("could not record the saved recording"));
     await recordingFailed;
@@ -658,8 +713,8 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
   }
 
   /**
-   * Abre a gravação, se houver espaço. Sem espaço, ou se a pasta falhar, a chamada segue sem
-   * gravar, e a linha do tempo diz por quê: quem ligou e o painel nunca ficam sem resposta.
+   * Opens the recording if space is available. If space or the directory check fails, continue
+   * without recording and report the reason in the timeline.
    */
   async function openRecording(dir: string): Promise<void> {
     const minFreeBytes = deps.recordingMinFreeBytes ?? MIN_FREE_BYTES_TO_RECORD;
@@ -668,7 +723,8 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
       const free = await freeBytes(dir);
       if (free < minFreeBytes) return void (await event("recording_skipped", { reason: "low_disk", freeBytes: free, minFreeBytes }));
       opened = await startRecording(recordingPath(dir, organizationId, callId), () => clock.now().getTime(), {
-        // A chamada segue sem gravar, e a linha do tempo diz na hora que a gravação parou.
+        // If recording stops, keep the call active and immediately record the failure in the
+        // timeline.
         onFailure: (reason, error) => {
           log("error", "the call recording failed; the call goes on without it", { reason, error: error.message });
           recordingFailed = event("recording_failed", { reason, error: error.message }).catch(logFailure("could not record the recording failure"));
@@ -678,15 +734,15 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
       log("error", "could not start the call recording", { error: messageOf(error) });
       return void (await event("recording_skipped", { reason: "unavailable", error: messageOf(error) }));
     }
-    // A chamada pode ter terminado enquanto o arquivo abria: fecha já, e o `.part` vazio some.
+    // The call might end while the file is opening. Close immediately and remove the empty `.part`.
     if (ending) await opened.finish();
     else recorder = opened;
   }
 
   /**
-   * Para a gravação a pedido de quem ligou. O trecho já dito — inclusive a frase do pedido — vai para
-   * o disco antes de parar: é a prova de que a revogação existiu e de quando ela começou. Do pedido
-   * em diante nada mais é gravado, e não há retomada.
+   * Stops recording at the caller's request. Flush the part already spoken, including the request,
+   * to preserve when consent was withdrawn. Record nothing after that point and never resume in
+   * this call.
    */
   async function pauseRecording(who: { by: "agent" } | { by: "human"; userId: string }, reason: string | null): Promise<RecordingStop | "call_ended"> {
     if (ending) return "call_ended";
@@ -694,8 +750,8 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
     await recordingDecided;
     if (ending) return "call_ended";
     if (recordingPaused) return "already_stopped";
-    // Sem arquivo aberto (gravação desligada, sem espaço) ou com a gravação já interrompida por
-    // falha, não há o que parar: nada é registrado, e quem pediu ouve a verdade.
+    // If no file is open because recording was disabled, space ran out, or recording already
+    // failed, report that there was nothing to stop and record no stop event.
     if (!recorder || recordingFailed) return "not_recording";
     recordingPaused = true;
     await recorder.pause().catch(logFailure("could not stop the call recording"));
@@ -704,13 +760,14 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
     return "stopped";
   }
 
-  /** O agente se despede e a chamada termina logo depois. */
+  /** Plays the agent's farewell, then ends the call. */
   function wrapUp(farewell: string | null, end: Ending): void {
     if (ending || wrappingUp) return;
     wrappingUp = true;
     guard?.stop();
     idleGuard?.stop();
-    // Sem texto: o modelo já vai falar a despedida (o resultado da ferramenta pediu), e só se espera.
+    // With no farewell text supplied, the tool result has already asked the model to say goodbye.
+    // Wait for it.
     if (farewell) {
       latency.notAnswer();
       voice?.say(farewell);
@@ -718,27 +775,30 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
     cancelTimers.push(schedule(() => void finish(end), FAREWELL_MS));
   }
 
-  /** Teto de custo da ligação: o menor `cost_ceiling_cents` acima de zero entre os agentes por onde ela passou. Zero é "sem teto". */
+  /**
+   * The call's cap is the smallest positive `cost_ceiling_cents` among its agents. Zero is
+   * uncapped.
+   */
   function costCeiling(): number {
     const positive = visited.map((row) => row.cost_ceiling_cents).filter((cents) => cents > 0);
     return positive.length === 0 ? 0 : Math.min(...positive);
   }
 
   /**
-   * O número de transferência que vale: o do agente em que a ligação está agora, se o canal transfere.
-   * Depois de uma volta, nenhum: nem o teto de custo nem a queda do motor transferem de novo.
+   * Use the current agent's transfer number only on a channel that supports transfer. After an
+   * unanswered return, disable further transfers even on engine failure or at the cap.
    */
   const currentTransferTo = (): string | null => (canTransfer && !returned ? (agent?.transfer_to_e164 ?? null) : null);
 
   /**
-   * Confere o teto contra o custo somado da ligação. Alcançado, a despedida começa na hora, sem
-   * esperar o banco, e volta o que registrar na linha do tempo. `beforeSpending`: o pior caso do
-   * próximo pedido ao cérebro do pipeline já passaria do teto (3b-2), e a despedida vem antes do gasto.
+   * Compare the cap with accumulated call cost. When reached, begin the farewell without waiting
+   * for a database write and return timeline details. `beforeSpending` means the next pipeline
+   * brain request could exceed remaining budget (3b-2). Play the farewell before spending.
    */
   function reachCeiling(total: number, beforeSpending = false): { ceiling: number; transferTo: string | null } | undefined {
     const ceiling = costCeiling();
-    // Teto zero é "sem teto": com `>=`, zero derrubaria toda chamada na primeira medição. Durante a
-    // transferência não há motor para se despedir: se ela voltar, o trecho de volta confere o teto ao abrir.
+    // Zero is uncapped, since `>=` would end every call at the first usage measurement. While
+    // transferring, no engine is available to speak. A return segment checks the cap at startup.
     if (!(ceiling > 0 && (beforeSpending || total >= ceiling)) || ending || wrappingUp || transferring) return undefined;
     const transferTo = currentTransferTo();
     wrapUp(
@@ -749,7 +809,8 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
   }
 
   async function recordCeiling(total: number, reached: { ceiling: number; transferTo: string | null }, brainWorstCase?: { microcents: number | undefined }): Promise<void> {
-    // Pelo pior caso, o custo ainda não chegou ao teto: o evento diz qual pedido não saiu (sem preço, sem número).
+    // If the next request's worst-case cost would exceed the budget but accumulated cost is below
+    // the cap, record which request was skipped without a price or number.
     const worst = brainWorstCase && { brainWorstCase: true, ...(brainWorstCase.microcents !== undefined && { brainWorstCaseMicrocents: brainWorstCase.microcents }) };
     await event("cost_ceiling_reached", { costCents: total, ceilingCents: reached.ceiling, ...worst });
     if (reached.transferTo) await event("transfer_started", { to: reached.transferTo, reason: "cost_ceiling" });
@@ -765,16 +826,17 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
   }
 
   /**
-   * Mede um incremento de consumo no trecho. Quem consome é o motor do trecho, a peça de transcrição
-   * dele ou o modelo que o motor pede à parte (`side`), cada um com o preço dele: o custo do trecho é
-   * motor + peça + modelo à parte, e o da ligação, a soma dos trechos, que respeita o teto.
+   * Measures incremental usage for a segment's engine, transcription component, or separate engine
+   * model (`side`). Each uses its own rate. Sum the three for the segment cost and all segments for
+   * the call cap.
    */
   async function meter(from: Leg, increment: Usage, piece?: { id: string; pricing: EnginePricing }, side?: SideUsageLine): Promise<void> {
     if (piece) {
       accumulate(from.transcriber.usage, increment);
       from.transcriber.costCents = estimateCostCents(piece.pricing, from.transcriber.usage);
     } else if (side) {
-      // Os segundos dele são do áudio que ele ouviu, e não somam à duração da ligação.
+      // The component counts seconds of audio it heard. Those seconds do not increase the call
+      // duration.
       accumulate(from.side.usage, increment);
       from.side.costCents = estimateCostCents(side.pricing, from.side.usage);
     } else {
@@ -782,10 +844,9 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
       accumulate(from.usage, increment);
     }
     from.costCents = estimateCostCents(from.engine.pricing, from.usage) + from.transcriber.costCents + from.side.costCents;
-    // Cada trecho é calculado com o preço do motor dele, e o custo da ligação é a soma dos trechos:
-    // com dois agentes em motores de preço diferente, um preço só erraria a conta.
-    // `usage` é incremento: o custo sai do total somado, e cada linha do extrato leva a diferença.
-    // Assim a soma do extrato é sempre o custo da chamada, apesar do arredondamento.
+    // Calculate each segment at its engine's rate and sum them for the call, so two agents on
+    // differently priced engines are accounted for. `usage` is incremental. Price total usage, then
+    // record the difference in each ledger row so rounded rows add up to the call cost.
     const total = legs.reduce((sum, each) => sum + each.costCents, 0);
     const delta = total - costCents;
     costCents = total;
@@ -795,21 +856,23 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
       [
         organizationId,
         callId,
-        // A peça tem linha própria no extrato, e não se confunde com um motor de mesmo id. O modelo à
-        // parte fica no motor do trecho, que é quem o pede, com o modelo dele na coluna `model`.
+        // The component has a separate ledger entry even if its ID matches an engine. A separate
+        // model's usage belongs to the segment engine that requested it, with its own `model`
+        // value.
         piece ? `transcriber:${piece.id}` : from.engine.id,
         side?.model ?? null,
-        // O agente do trecho, e não o que atendeu: o custo por agente continua verdadeiro com passagem.
+        // Use the agent handling this segment rather than the answering agent, so attribution
+        // survives handoff.
         from.agent.id,
         Math.round(increment.seconds ?? 0),
         (increment.inputTokens ?? 0) + (increment.textInputTokens ?? 0) + (increment.cachedInputTokens ?? 0),
         (increment.outputTokens ?? 0) + (increment.textOutputTokens ?? 0),
         delta,
-        // A linha do medidor já é a diferença de dois totais arredondados; o micro-centavo dela é o
-        // centavo inteiro, para o extrato somar na mesma unidade do resto (a classificação, que é
-        // menor que um centavo).
+        // The meter row is the difference of two rounded totals. Convert its whole cents to
+        // microcents so the ledger can sum them with sub-cent costs such as classification.
         delta * MICROCENTS_PER_CENT,
-        // O provedor não informou o consumo: o motor o contou, e o custo entra no total e no teto.
+        // If the provider omits usage, the engine counts it. Include the cost in both the total and
+        // the cap.
         side?.estimated ?? false,
         clock.now(),
       ],
@@ -819,18 +882,17 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
   }
 
   /**
-   * Pergunta ao modelo de decisão sobre uma fala de quem ligou, sem que ninguém espere (desenho R12,
-   * "A regra que impede o atraso"). O filtro **só marca e sugere**: o texto gravado nunca muda, e a
-   * fala nunca sai da linha do tempo nem do que o motor ouviu. Com resposta, a marca de fundo e a
-   * sugestão de leitura que passam do corte ficam presas à própria fala (`read`, ao lado de `text`,
-   * e saem com ela no prazo de guarda e no apagamento, que trocam o payload inteiro), e a leitura
-   * vira `caller_speech_read` com as confianças e o agente do trecho. O "terminou o pensamento" chega
-   * depois do turno (o texto é o final), e por isso é só observação: não toca a guarda contra o
-   * silêncio. Sem resposta no prazo, o pedido é cancelado e a linha do tempo diz `late`.
+   * Asks the decision model about caller speech without blocking the call (R12 design, rule against
+   * introducing delay). The filter only annotates and suggests. It leaves transcript text and
+   * engine input intact. For a response over the cutoffs, store background and interpretation
+   * annotations in `read` alongside `text`, so retention and erasure remove them together. Record
+   * `caller_speech_read` with confidence values and the segment's agent. The completed-thought
+   * result arrives after a turn based on final text and is only an observation. It does not affect
+   * the silence guard. On timeout, cancel and record `late`.
    */
   async function readCallerSpeech(owner: Leg, active: { model: DecisionModel; apiKey: string }, text: string, recorded: Promise<string>): Promise<void> {
     const vocabulary = owner.agent.vocabulary;
-    // O texto de quem ligou vai só no `state`. As perguntas são fixas.
+    // Caller text goes only in `state`. The questions are fixed.
     const input = { state: speechFilterState(lastAgentText, text), questions: speechFilterQuestions(text, vocabulary) };
     const askedAt = clock.now().getTime();
     const result = await active.model.decide(active.apiKey, input, { timeoutMs: DECISION_DEADLINE_MS, schedule });
@@ -841,7 +903,7 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
     const reading = readSpeechDecision(result.answers, vocabulary);
     const marked = reading.marks.background !== undefined || reading.marks.suggestion !== undefined;
     if (marked) {
-      // A fala que já saiu pelo prazo de guarda ou foi apagada não tem mais `text`, e não recebe marca.
+      // A purged or erased utterance has lost `text` and receives no annotation.
       const transcriptId = await recorded;
       await q.exec("update call_events set payload = payload || jsonb_build_object('read', $2::jsonb) where id = $1 and kind = 'transcript_user' and payload ? 'text'", [
         transcriptId,
@@ -859,11 +921,11 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
   }
 
   /**
-   * O custo de um pedido ao modelo de decisão, do filtro (`source` nulo) ou do analista (`analyst`): uma
-   * linha por pedido, no agente do trecho, com o id do modelo no lugar do motor. Entra no total da
-   * ligação e no teto, que vale para voz, filtro e analista somados. O custo estimado (pedido que saiu
-   * sem consumo lido: atrasado, sem rede, fora da forma) entra igual, marcado. Custo desconhecido nunca
-   * é zero.
+   * Writes one decision model ledger entry per filter request (null `source`) or analyst request
+   * (`analyst`), attributed to the segment's agent, with model ID in the engine field. Sum voice,
+   * filter, and analyst costs for call spending and its cap. If the request times out, loses
+   * network, or returns malformed usage, mark the estimate and still count it. An unknown cost is
+   * not zero.
    */
   async function chargeDecision(owner: Leg, model: DecisionModel, result: DecideResult, source: "analyst" | null): Promise<void> {
     if (!(result.costMicrocents > 0 || (result.usage.inputTokens ?? 0) > 0)) return;
@@ -890,18 +952,19 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
   }
 
   /**
-   * O custo de uma peça do pipeline (desenho do pipeline, seção 3.3): uma linha por `pieceUsage`, com
-   * `engine` = `<peça>:<id>`, o modelo e o custo em micro-centavos, no agente do trecho. Entra no total
-   * da ligação e no teto, como o filtro. A linha que chega depois do `closed` (o cérebro cancelado no
-   * fim) também entra. Sem `costMicrocents`, o custo **não foi medido**: a linha sai com
-   * `cost_measured = false`, como a da rotina de desfecho, e nunca como zero medido. Com a recusa da
-   * peça sem preço na abertura (`pipeline_piece_unpriced`, 3b-2), isso não deveria acontecer: fica como rede.
+   * Writes one ledger entry for each pipeline `pieceUsage` (pipeline design, section 3.3), with
+   * `engine` = `<component>:<id>`, model, cost in microcents, and segment agent. Include it in total and
+   * cap, even if it arrives after `closed` from a brain request cancelled at the end. Without
+   * `costMicrocents`, store `cost_measured = false` as in outcome classification. Configurations
+   * with an unpriced component are refused by `pipeline_piece_unpriced` at opening (3b-2), so this
+   * is a fallback.
    */
   async function chargePiece(agentId: string, line: PieceUsageLine): Promise<void> {
     const measured = line.costMicrocents !== undefined;
     const microcents = line.costMicrocents ?? 0;
     pipelineMicrocents += microcents;
-    // Os segundos da ligação (em `call_ended`) vêm do ouvido, que recebe o áudio inteiro de quem ligou.
+    // The call duration seconds in `call_ended` come from the input audio accumulator, which
+    // receives the full caller stream.
     if (line.piece === "transcriber") usage.seconds += line.usage.seconds ?? 0;
     const reached = reachCeiling(callCents());
     await q.exec(
@@ -927,10 +990,10 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
   }
 
   /**
-   * O teto conferido pelo motor pipeline antes de cada pedido ao cérebro (desenho do pipeline, seção
-   * 3.3, fatia 3b-2): o que sobra, em micro-centavos, do teto menos o custo somado da ligação (sem
-   * arredondar), e a despedida quando o pior caso do pedido passaria disso. O motor não faz o pedido,
-   * e a despedida toca pronta (`fixedSpeech`), sem síntese nova.
+   * Pipeline checks the budget before each brain request (pipeline design, section 3.3, slice
+   * 3b-2). Use the cap minus total unrounded billable cost in microcents. If the request's worst
+   * case exceeds that amount, skip it and play the prepared `fixedSpeech` farewell without new
+   * synthesis.
    */
   const pipelineCeiling = {
     remainingMicrocents(): number | undefined {
@@ -945,17 +1008,17 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
     },
   };
 
-  /** Guarda uma fala para o `state` do analista: só as últimas, de qualquer trecho. */
+  /** Saves an utterance for the analyst's `state`. Retain only the most recent ones across segments. */
   function rememberTurn(turn: AnalystTurn): void {
     recentTurns.push(turn);
     if (recentTurns.length > ANALYST_TURNS_KEPT) recentTurns.shift();
   }
 
   /**
-   * O analista na ligação (desenho dos analistas ao vivo, seção 3.4). Corre ao lado da conversa:
-   * nada no caminho da voz espera por ele. No máximo um pedido em voo por ligação; fala nova com ele
-   * em voo marca "pergunte de novo ao terminar", e só a última conta. Toda a cadeia corre presa em
-   * `readingsRunning`, para o fim da chamada gravar o que ela disser antes de `call_ended`.
+   * The analyst runs alongside the live conversation (live analyst design, section 3.4). Audio
+   * never waits. Only one request may be in flight per call. New speech marks that another request
+   * is needed after completion, using the latest utterance. Keep the chain in `readingsRunning` so
+   * finalization writes all results before `call_ended`.
    */
   function askAnalyst(): void {
     if (analystBusy) return void (analystAgain = true);
@@ -976,14 +1039,15 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
 
   async function readAnalyst(owner: Leg, analyst: LegAnalyst): Promise<void> {
     const askedTurn = callerTurnCount;
-    // A fala de quem ligou vai só no `state`. As perguntas são fixas ou escritas pelo operador.
+    // Caller utterances appear only in `state`. Questions are fixed or written by the operator.
     const input = { state: analystState(recentTurns), questions: analystQuestions(analyst.config) };
     const askedAt = clock.now().getTime();
     let result: DecideResult;
     try {
       result = await analyst.model.decide(analyst.apiKey, input, { timeoutMs: DECISION_DEADLINE_MS, schedule });
     } catch (error) {
-      // O contrato diz que `decide` nunca lança. Se lançar, o trecho segue sem orientação, e a linha do tempo diz.
+      // `decide` is specified not to throw. If it does, continue without guidance and record the
+      // reason in the timeline.
       log("error", "the analyst decision model threw", { error: messageOf(error), model: analyst.model.id });
       return void (await event("analyst_read", analystRead(owner, analyst, { model: analyst.model.id, latencyMs: clock.now().getTime() - askedAt, onTime: false, failure: "exception", status: null })));
     }
@@ -996,10 +1060,11 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
       analystRead(owner, analyst, { model: result.model, latencyMs, onTime: true, temperature: reading.temperature, objection: reading.objection, failure: null, status: null }),
     );
     const objection = reading.guidance;
-    // Sem objeção no corte, ou com a mesma que já orientou este trecho: nada mais a fazer.
+    // There is no action if the objection fails the cutoff or already produced guidance in this
+    // segment.
     if (!objection || owner.guided.has(objection.key)) return void (await read);
     const common = { analystId: analyst.id, agentId: owner.agent.id, objection: objection.key };
-    // Outra fala de quem ligou chegou depois do pedido, ou o trecho já é outro: a orientação é velha.
+    // Guidance is stale if caller speech arrived after the request or the segment changed.
     if (askedTurn !== callerTurnCount || owner !== leg || ending || wrappingUp) {
       await read;
       return void (await event("analyst_guidance", { ...common, outcome: "stale" }));
@@ -1008,7 +1073,7 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
       await read;
       return void (await event("analyst_guidance", { ...common, outcome: "engine_unsupported" }));
     }
-    // Entra pelo `guide`, nunca por `say`: a orientação não vira fala.
+    // Deliver guidance through `guide` and keep it out of spoken `say` prompts.
     owner.voice.guide(wrapGuidance(objection.guidance));
     owner.guided.add(objection.key);
     deliveredGuidance.push({ analystId: analyst.id, objection: objection.key, shingles: leakShingles(objection.guidance) });
@@ -1016,7 +1081,7 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
     await event("analyst_guidance", { ...common, outcome: "delivered" });
   }
 
-  /** O `analyst_read` sempre com todos os campos, nulos quando não há o que dizer. Nunca leva texto de quem ligou. */
+  /** Write all `analyst_read` fields, using null when there is no value. Exclude caller text. */
   function analystRead(
     owner: Leg,
     analyst: { id: string },
@@ -1025,7 +1090,10 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
     return { analystId: analyst.id, agentId: owner.agent.id, temperature: null, objection: null, ...fields };
   }
 
-  /** A fala do agente repetiu 6 palavras seguidas de uma orientação entregue: mede o fracasso, sem cortar nada. */
+  /**
+   * If the agent repeats 6 consecutive words from delivered guidance, record the leak without
+   * interrupting playback.
+   */
   function watchLeak(agentId: string, text: string): void {
     for (const delivered of deliveredGuidance) {
       if (!leaks(text, delivered.shingles)) continue;
@@ -1034,16 +1102,17 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
   }
 
   /**
-   * Lê o analista do agente e abre o modelo dele, antes do motor do trecho. Sem analista, nada muda.
-   * Modelo não instalado, chave ausente ou ilegível: o trecho segue sem analista, e quem chama grava o
-   * motivo. Na chamada simulada o modelo é o simulado, como no filtro: ela nunca gasta com provedor.
+   * Read the agent analyst and open its model before the segment engine. If unset, proceed as
+   * before. If the model is missing or its key is missing or unreadable, proceed without an analyst
+   * and let the caller of this helper log the reason. Like the speech filter, simulated calls use
+   * the simulated model without provider spend.
    */
   async function openAnalyst(row: AgentRow): Promise<{ analyst?: LegAnalyst; problem?: AnalystProblem }> {
     if (!row.analyst_id) return {};
-    // Pelo `withOrg` da ligação: analista de outra organização não é encontrado.
+    // Use the call's `withOrg` context so an analyst in another organization is not found.
     const stored = await q.one<{ id: string; decision_model: string; temperature: boolean; objections: unknown }>("select id, decision_model, temperature, objections from analysts where id = $1", [row.analyst_id]);
     if (!stored) return {};
-    // A ligação valida de novo ao ler: um cadastro fora da regra vale como nenhuma objeção.
+    // Validate the analyst record when reading it. Treat an invalid record as having no objections.
     const config: AnalystConfig = { temperature: stored.temperature, objections: analystObjectionsOf(stored.objections) };
     const modelId = overrides?.engineId ? "simulated" : stored.decision_model;
     const model = deps.decisionModels?.get(modelId);
@@ -1054,16 +1123,19 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
     try {
       return { analyst: { id: stored.id, model, apiKey: decryptSecret(key.value, deps.secretKey), config } };
     } catch {
-      // O motivo da falha de decifrar não vai para a linha do tempo: só o código.
+      // The timeline receives only the decryption error code.
       return { problem: { analystId: stored.id, failure: "key_unreadable", model: model.id } };
     }
   }
 
-  /** O analista foi ligado no agente e não abriu: a linha do tempo diz por quê, e o trecho segue sem ele. */
+  /**
+   * If the chosen agent analyst could not open, record the reason in the timeline and continue
+   * without it.
+   */
   const analystProblemEvent = (agentId: string, problem: AnalystProblem): Promise<void> =>
     event("analyst_read", { analystId: problem.analystId, agentId, model: problem.model, latencyMs: null, onTime: false, temperature: null, objection: null, failure: problem.failure, status: null });
 
-  /** (Re)agenda o fim pela duração máxima, contada de quando a ligação foi atendida. */
+  /** Schedules or reschedules the duration deadline from the time the call was answered. */
   function scheduleDuration(): void {
     cancelDuration();
     const elapsedMs = answeredAt ? clock.now().getTime() - answeredAt.getTime() : 0;
@@ -1072,8 +1144,8 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
 
   const telephony: ToolContext["telephony"] = {
     canTransfer,
-    // A ferramenta só marca o desfecho. Ele acontece depois que o resultado dela foi gravado e
-    // entregue ao motor, para a linha do tempo fechar na ordem em que as coisas ocorreram.
+    // The tool only marks the end reason. Perform the action after recording and delivering the
+    // tool result so the timeline reflects the actual sequence.
     async transfer(toE164) {
       requestedEnd ??= { status: "transferred", endReason: "transferred", transferTo: toE164 };
     },
@@ -1081,17 +1153,21 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
       requestedEnd ??= { status: "completed", endReason: "end_call" };
       requestedFarewell ??= farewell;
     },
-    // Sem `sendDtmf` no transporte (a ligação pelo WhatsApp), a ferramenta recusa em vez de fingir.
+    // If the transport has no `sendDtmf`, as for WhatsApp, the tool explicitly refuses.
     ...(transport.sendDtmf && { sendDtmf: transport.sendDtmf.bind(transport) }),
-    // O pedido de quem ligou vem do agente; a gravação para aqui, com o pedido já no arquivo.
-    // Ferramenta só roda com a chamada no ar; se ela já encerra, não há gravação a parar.
+    // The agent relays the caller's recording stop request. Stop here after the request is in the
+    // file. The tool can run only during an active call, where there can still be a recording to
+    // stop.
     async pauseRecording(reason) {
       const result = await pauseRecording({ by: "agent" }, reason);
       return result === "call_ended" ? "not_recording" : result;
     },
   };
 
-  /** O contexto das ferramentas de um trecho: `agentId` é o agente do trecho (o número de transferência, a lista de destinos). */
+  /**
+   * Segment tool context. `agentId` identifies this segment's agent and its transfer number and
+   * handoff destinations.
+   */
   const contextFor = (legAgentId: string, legLanguage: string, session: VoiceSession, enabled: ReadonlyMap<string, Tool>): ToolContext => ({
     organizationId,
     callId,
@@ -1100,8 +1176,8 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
     q,
     clock,
     telephony,
-    // Fala pela sessão do próprio trecho, e só enquanto ela é a atual: a ferramenta de um trecho já
-    // substituído numa passagem não fala na voz do agente seguinte.
+    // Speaks through the segment's own session only while current. A tool from a replaced segment
+    // cannot speak in the receiving agent's voice.
     say(text) {
       if (ending || leg?.voice !== session) return;
       latency.notAnswer();
@@ -1112,11 +1188,12 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
         approvalId,
         timeoutMs,
         async () => (await q.one<{ status: "pending" | "approved" | "denied" | "expired" }>("select status from approvals where id = $1", [approvalId]))?.status ?? null,
-        // O fim da ligação e o começo de uma transferência soltam a espera.
+        // Ending the call or starting a transfer releases the pending wait.
         AbortSignal.any([callEnded.signal, toolsRelease.signal]),
       ),
     handoff: (target, input) => handOff(session, target, input),
-    // O que o motor deste trecho recebeu: a frase de uma ferramenta só manda usar outra que ele tem.
+    // Tools supplied to this segment's engine. A tool's response can refer only to another tool it
+    // was offered.
     offeredTools: new Set(enabled.keys()),
   });
 
@@ -1126,44 +1203,45 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
     const inFlight = { name: call.name, abort: new AbortController(), cancelled: false };
     owner.toolsInFlight.set(call.id, inFlight);
     try {
-      // `owner !== leg`: a sessão que pediu já foi substituída numa passagem e está fechada.
+      // `owner !== leg` means the requesting session was replaced during handoff and is closed.
       if (ending || wrappingUp || transferring || owner !== leg) {
         result = { ok: false, message: CLOSING_MESSAGE };
       } else if (!tool) {
         result = { ok: false, message: `This agent cannot use ${call.name}. Continue the conversation without it.` };
-        // A ferramenta instalada com esse nome diz se os argumentos são texto pessoal, mesmo fora da lista do agente.
+        // The installed tool declaration identifies arguments containing personal text even if the
+        // agent was not offered the tool.
         await event("tool_called", { name: call.name, args: toolCalledArgs(deps.tools.get(call.name), call.args) });
         await event("tool_result", { name: call.name, ok: false, message: result.message, error: "tool is not enabled for this agent" });
       } else {
         result = await runTool(tool, call.args, { ...owner.context, signal: inFlight.abort.signal });
       }
     } catch (error) {
-      // `runTool` só lança se nem o evento pôde ser gravado. O modelo ainda recebe uma resposta.
+      // `runTool` throws only if it cannot write the event. The model still receives a response.
       log("error", "tool call could not be recorded", { tool: call.name, error: messageOf(error) });
       result = { ok: false, message: TOOL_CRASH_MESSAGE };
     } finally {
       owner.toolsInFlight.delete(call.id);
     }
-    // Depois de uma passagem, a sessão que pediu já fechou: o resultado não tem a quem ir. Cancelada
-    // pelo provedor, o modelo já não espera o resultado; o `tool_result` gravado diz o que saiu.
-    // No pipeline, o resultado de uma ferramenta reabre o cérebro com um pedido novo (3.3). Depois do fim
-    // pedido por ferramenta (o `end_call`, a transferência), esse pedido só seria cancelado pelo fim e
-    // cobrado como estimado: o resultado não vai ao motor, e a despedida vai direto à voz (fatia 5c).
+    // After handoff, the requesting session is gone, so there is no recipient for the result. If
+    // the provider cancelled it, the model no longer waits for it, and `tool_result` records what
+    // ran. In pipeline, a tool result starts another brain request (3.3). After a tool requested
+    // `end_call` or transfer, that request would be cancelled on exit and billed as an estimate.
+    // Suppress the result and send the farewell directly to voice (slice 5c).
     const endsPipeline = requestedEnd !== undefined && isPipelineEngine(owner.engine);
     if (!ending && !transferring && owner === leg && !inFlight.cancelled && !endsPipeline) owner.voice.sendToolResult(call.id, result);
-    // Com despedida, a ligação só cai depois de ela ser falada: sem isso o modelo às vezes encerrava
-    // calado, e a pessoa ouvia a ligação cair na cara dela. No motor direto, quem fala é o próprio
-    // modelo, ao receber o resultado do end_call (que traz a despedida); pedir a fala de novo aqui a
-    // repetia. No pipeline, o resultado não volta ao cérebro, e a sessão fala a despedida pela voz.
+    // A configured farewell must finish playing before hang-up, so the caller does not hear the
+    // line cut abruptly. A direct engine speaks the farewell included in the end_call result.
+    // Calling the speech function again would play it twice. In pipeline the result does not go
+    // back to the brain, so the session sends the farewell directly to voice.
     if (requestedEnd && requestedFarewell) wrapUp(endsPipeline ? requestedFarewell : null, requestedEnd);
     else if (requestedEnd) void endOrTransfer(requestedEnd);
   }
 
   /**
-   * O fim pedido por uma ferramenta. A transferência para uma pessoa, com a volta ligada no agente e
-   * num canal que volta (o Asterisk), não encerra a ligação: ela toca primeiro (`transferWithReturn`).
-   * Só a pedida pelo agente: a do teto de custo voltaria acima do teto, e a da queda do motor já não
-   * tem motor para voltar.
+   * End requested by a tool. A transfer to a person with return enabled on a supported channel
+   * (Asterisk) rings first through `transferWithReturn` instead of ending immediately. This applies
+   * only to agent-requested transfers. A cost-cap transfer would return above the cap, and an
+   * engine-failure transfer has no engine to return to.
    */
   function endOrTransfer(end: Ending): Promise<void> {
     const returnable =
@@ -1177,34 +1255,33 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
   }
 
   /**
-   * A transferência que pode voltar (Vapi · fatia 5a). Enquanto toca, a ligação fica em
-   * `transferring`: o motor fecha (não se paga motor ouvindo a linha chamar), as ferramentas em espera
-   * são soltas e as guardas param, sem `call_ended` nem `review_call`. O fim de verdade roda uma vez,
-   * em `finish`: no atendimento (a ligação passa a ser da pessoa da equipe e sai do limite de ligações
-   * simultâneas, como sem a volta), abandonada por quem ligou, ou no fim do trecho de volta.
+   * Transfer with a possible return (Vapi · slice 5a). In `transferring`, close the engine during
+   * ringing to avoid provider cost, release tools, and pause both guards. Write no `call_ended` or
+   * `review_call` yet. Run `finish` once when a person answers and the call leaves the concurrency
+   * limit, when the caller hangs up, or when the return segment ends.
    */
   async function transferWithReturn(end: Ending, transferTo: string): Promise<void> {
     if (ending || transferring) return;
     transferring = true;
     pendingTransfer = end;
     guard?.stop();
-    // O "ainda está aí?" também para (DESA-356): quem ligou está calado porque espera a linha tocar. O
-    // `stop` não volta atrás, então o `toolFinished` do `transfer_to_human` que chega depois não rearma; o
-    // trecho de volta nasce com uma guarda nova (`startLeg`), que conta do zero.
+    // Stop the idle guard too (DESA-356) because the caller is quietly waiting through ringing.
+    // `stop` is permanent for that guard, so the later `toolFinished` from `transfer_to_human`
+    // cannot rearm it. The return segment gets a fresh guard in `startLeg`.
     idleGuard?.stop();
     cancelDuration();
     toolsRelease.abort(new Error("The call is being transferred"));
     await Promise.allSettled(toolsRunning);
     await Promise.allSettled(readingsRunning);
-    // Fechar o motor entrega a última medição de uso, que fica no trecho dele. A peça é do trecho, como
-    // o motor (#198): fecha junto, e o trecho de volta abre a dele.
+    // Closing the engine delivers its last usage to its own segment. The transcription component,
+    // also segment-owned (#198), closes with it. The return segment opens a new one.
     await Promise.all([
       voice?.close().catch(logFailure("could not close the voice engine before the transfer")),
       leg ? closePiece(leg).catch(logFailure("could not close the transcriber before the transfer")) : undefined,
     ]);
     if (ending) return;
     let outcome: TransferOutcome | void;
-    // O `DIALSTATUS` que o transporte entregou; a falha ao pedir a transferência não chega a discar.
+    // The transport's `DIALSTATUS`. A failure to request transfer can occur before any dialing.
     let dialed = true;
     try {
       outcome = await transport.transfer(transferTo, { returnIfUnanswered: true, signal: callEnded.signal });
@@ -1221,45 +1298,45 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
       });
       return;
     }
-    // Atendida (o fim é o do atendimento: o canal segue com a pessoa da equipe, fora desta conversa),
-    // abandonada por quem ligou, ou sem atendimento e sem volta: a telefonia já saiu daqui. Na última,
-    // o transporte já gravou o `transfer_unanswered` e mandou o aviso, e o fim não o troca de volta por
-    // `transferred` (Vapi · fatia 5a, ajuste 2): a ARI que recusa a volta, o estado que não volta, a
-    // discagem que nem começa, o áudio que não reconecta.
+    // After answer, caller abandonment, or no answer without return, the channel no longer belongs
+    // to the conversation. On answer it stays with the person who answered. For an unsuccessful
+    // return (ARI rejection, nonreturning status, failed dialing, or audio reconnect timeout), the
+    // transport already wrote `transfer_unanswered` and sent the notice. Finalization must not
+    // replace that reason with `transferred` (Vapi · slice 5a, adjustment 2).
     const status = outcome?.status;
     const unanswered = dialed && status !== undefined && status !== "ANSWER" && status !== CALLER_HANGUP;
     await finish({ ...end, released: true, ...(status === CALLER_HANGUP && { callerGone: true }), ...(unanswered && { endReason: "transfer_unanswered" }) });
   }
 
   /**
-   * O trecho de volta: mesma ligação, mesmo agente, motor novo. A primeira fala é fixa, e as
-   * instruções dizem que a transferência não foi atendida e mandam oferecer recado ou pendência.
-   * `transfer_to_human` sai das ferramentas, e nenhum caminho transfere de novo (`returned`).
+   * The return segment keeps the call and agent but opens a fresh engine. Its fixed greeting and
+   * instructions explain that nobody answered and offer a message or follow-up. Remove
+   * `transfer_to_human` and block further transfers via `returned`.
    */
   async function startReturnLeg(status: string, transferTo: string): Promise<void> {
     const from = leg;
     const row = agent;
     if (!from || !row) throw new Error("no leg to go back to");
     returned = { status, transferTo };
-    // O canal é da conversa de novo: um fim daqui em diante solta a telefonia como sempre. Até o motor
-    // novo abrir, nada vai para o antigo, que já fechou.
+    // The channel belongs to the conversation again. Finalization from here releases it normally.
+    // Until the new engine opens, nothing goes to the old closed engine.
     transferring = false;
     pendingTransfer = undefined;
     voice = undefined;
-    // O fim que a transferência pediu não vale mais: a ligação continua.
+    // The transfer's original end request no longer applies because the call continues.
     requestedEnd = undefined;
     requestedFarewell = undefined;
     toolsRelease = new AbortController();
     const enabled = new Map([...from.enabled].filter(([name]) => name !== "transfer_to_human"));
     const targets = enabled.has(TRANSFER_TO_AGENT) ? await targetsOf(row) : [];
-    // O motivo e o resumo que o agente escreveu para a pessoa vão no bloco lembrado, como na passagem.
+    // Put the transfer reason and summary in the memory block as for a handoff.
     const briefing = await q.one<{ reason: string | null; summary: string | null }>(
       "select payload->>'reason' as reason, payload->>'summary' as summary from call_events where call_id = $1 and kind = 'transfer_started' order by id desc limit 1",
       [callId],
     );
     const lead = handoffItems({ reason: briefing?.reason ?? "", summary: briefing?.summary ?? "" }).filter((item) => item.text.trim() !== "");
     const fitted = memory && fitCallerMemory(memory.notes, memory.followUps, lead);
-    // O roteiro do motor simulado passa intacto, como em `composeInstructions`.
+    // Pass the simulator script through unchanged, as in `composeInstructions`.
     const base = from.baseInstructions.startsWith(SIMULATED_PREFIX) ? from.baseInstructions : `${from.baseInstructions}\n\n${transferReturnInstruction(status)}`;
     const instructions = composeInstructions(base, targets, undefined, fitted?.items ?? lead);
     const greeting = TRANSFER_RETURN_GREETINGS[spokenLanguageOf(row.language)];
@@ -1277,17 +1354,17 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
         events: [["engine_failed", opened.piece ? pieceFailurePayload(opened.piece) : { engine: opened.engine?.id ?? row.engine, error: opened.problem }]],
       });
     }
-    // Daqui até a troca nada espera: a sessão nova só emite no próximo ciclo.
+    // Do not wait between here and the switch. The new session does not emit until the next cycle.
     latency.notAnswer();
     const returnLeg = startLeg(row, opened.engine, opened.voice, enabled, base, from.analyst);
     void seatPiece(returnLeg, from, piece);
-    // A duração é da ligação, e não do trecho: o relógio conta do atendimento, com o tempo da discagem.
+    // Duration belongs to the call and runs from answer, including time spent dialing.
     scheduleDuration();
     const reached = reachCeiling(callCents());
     if (reached) await recordCeiling(callCents(), reached);
   }
 
-  /** O trecho de volta deixou um recado ou uma pendência: então alguém já ficou com o próximo passo. */
+  /** The return segment left a message or follow-up, so someone already owns the next step. */
   async function followedUpSinceReturn(): Promise<boolean> {
     const row = await q.one<{ followed: boolean }>(
       `select exists (
@@ -1300,47 +1377,53 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
     return row?.followed === true;
   }
 
-  /** Para quem o agente pode passar a ligação: só os que existem, da mesma organização (`handoffTargetsOf`). */
+  /** Handoff destinations are existing agents in the same organization, from `handoffTargetsOf`. */
   const targetsOf = async (row: AgentRow): Promise<HandoffTarget[]> => (row.agent_handoff_targets.length === 0 ? [] : (await handoffTargetsOf(q, row.id)).targets);
 
   /**
-   * As ferramentas que o motor recebe para o agente (`session-config.ts`, a mesma escolha do teste do
-   * agente). O canal e a volta da transferência são os desta ligação, lidos na hora. Os servidores MCP
-   * são os da organização da ligação, lidos aqui pelo `q` dela, uma vez por trecho (a abertura e a
-   * passagem): a chamada da ferramenta não lê de novo, e nada fica para a ligação seguinte.
+   * Builds the chosen agent's tool list from `session-config.ts`, using the same logic as agent
+   * testing. Use this call's current channel and transfer-return state. Read MCP servers with the
+   * call organization's `q` once per segment at opening or handoff. Tool execution reuses that
+   * list, and a later call reads again.
    */
   const toolsFor = async (names: readonly string[], targets: readonly HandoffTarget[]): Promise<Map<string, Tool>> =>
     enabledToolsFor({ installed: deps.tools, names, targets, canTransfer, returned: returned !== undefined, mcpServers: await sessionMcpServers(q, deps.secretKey, log), log });
 
   /**
-   * `pipeline_piece_unpriced` (3b-2): uma peça do pipeline sem preço conhecido. É motivo da linha do
-   * tempo, como o `brain_unmeasured_without_ceiling` da rotina, e **fica fora** de `KEY_CHECK_RESULTS`:
-   * uma chave não fica "sem preço". `pipeline_piece_unconfirmed` (seção 9.1, fatia 5b-1): a voz que leva
-   * o texto da ligação para fora do servidor sem a confirmação nomeando o fornecedor. Também fica fora:
-   * a chave pode estar aceita, e o que falta é a confirmação. `pipeline_piece_test_only` (fatia 5c): a
-   * transcrição ou a voz simulada fora da configuração de teste, o mesmo motivo do 422 do painel. Fica fora
-   * pelo mesmo motivo: não é a chave.
+   * Pipeline failure reasons outside `KEY_CHECK_RESULTS`: `pipeline_piece_unpriced` (3b-2) is a
+   * component with no known price, like `brain_unmeasured_without_ceiling` in outcome
+   * classification. `pipeline_piece_unconfirmed` (section 9.1, slice 5b-1) means an external voice
+   * lacks confirmation naming the provider, even if its key is valid. `pipeline_piece_test_only`
+   * (slice 5c) signals a simulated transcription or synthesis component outside test configuration,
+   * matching dashboard 422.
    */
   type EngineRefusal = "engine_not_configured" | "engine_not_responding" | "engine_refused" | "pipeline_piece_unpriced" | "pipeline_piece_unconfirmed" | "pipeline_piece_test_only";
   type PieceFailure = Exclude<KeyCheckResult, "accepted" | "not_needed">;
   /**
-   * A peça do pipeline que impediu a abertura. `detail` é o motivo no vocabulário de `KEY_CHECK_RESULTS`
-   * (a chave que falta é `rejected`, como na peça de transcrição); ausente, a peça não está instalada.
+   * Pipeline component that prevented opening. `detail` uses `KEY_CHECK_RESULTS` codes, with
+   * `rejected` for a missing key as with streaming transcription. If missing, the component is not
+   * installed.
    */
   type PieceRefusal = { kind: PipelinePieceKind; id: string; detail?: PieceFailure; unpricedModel?: string };
-  /** `opening` é a nota da abertura do pipeline (fatia 3c-1): quanto cada etapa levou. Só no pipeline. */
+  /** `opening` is the pipeline startup timing breakdown (slice 3c-1). */
   type Opened = { engine: VoiceEngine; voice: VoiceSession; opening?: PipelineOpening } | { engine?: VoiceEngine; reason: EngineRefusal; problem: string; piece?: PieceRefusal };
 
-  /** O trecho deste agente abre o pipeline: a coluna preenchida, e a chamada não é a simulada (que troca o motor). */
+  /**
+   * This agent's segment uses pipeline when the column is populated and the call is not a
+   * simulation with its engine override.
+   */
   const usesPipeline = (row: AgentRow): boolean => overrides?.engineId === undefined && row.pipeline !== null && row.pipeline !== undefined;
 
-  /** O que a linha do tempo grava de uma recusa: com peça do pipeline, só os códigos; o texto fica no log. */
+  /** For a pipeline component refusal, put only codes in the timeline and keep the text in the log. */
   const refusalPayload = (opened: { engine?: VoiceEngine; reason: EngineRefusal; problem: string; piece?: PieceRefusal }, engineId: string): object =>
     opened.piece
       ? { reason: opened.reason, engine: "pipeline", piece: opened.piece.kind, pieceId: opened.piece.id, ...(opened.piece.detail && { detail: opened.piece.detail }), ...(opened.piece.unpricedModel !== undefined && { model: opened.piece.unpricedModel }) }
       : { reason: opened.reason, engine: engineId, detail: opened.problem };
 
-  /** A peça do pipeline que caiu ou não abriu, para `engine_failed`: só os códigos, nunca o texto do provedor. */
+  /**
+   * Record the failed or unavailable pipeline component in `engine_failed` with codes only and no
+   * provider message.
+   */
   const pieceFailurePayload = (piece: PieceRefusal): object => ({
     engine: "pipeline",
     piece: piece.kind,
@@ -1351,7 +1434,10 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
 
   const PIECE_NAMES: Record<PipelinePieceKind, string> = { transcriber: "the transcriber", brain: "the language model", synthesizer: "the synthesizer" };
 
-  /** O aviso do painel quando o pipeline não abriu: a peça e o código, e o que conferir. O texto do provedor fica no log. */
+  /**
+   * When pipeline fails to open, the dashboard notice gives the component, reason code, and what to
+   * check. Keep provider text in the log.
+   */
   function pipelineRefusalNotice(agentName: string, piece: PieceRefusal | undefined, refusedFor?: EngineRefusal): string {
     const which = piece ? `${PIECE_NAMES[piece.kind]} (${piece.id})` : "the pipeline components";
     if (piece && refusedFor === "pipeline_piece_unconfirmed") {
@@ -1369,7 +1455,7 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
     return `A call for ${agentName} was refused because ${which} could not open: ${why}. The caller heard a failure tone. Check the provider account and API key under Settings → Artificial intelligence, then place a test call.`;
   }
 
-  /** Lê e decifra uma chave da organização. `undefined` quando não há chave que sirva. */
+  /** Loads and decrypts an organization key. Returns `undefined` when no usable key is available. */
   async function readKey(setting: string): Promise<string | undefined> {
     const stored = await q.one<{ value: unknown }>("select value from settings where organization_id = $1 and key = $2", [organizationId, setting]);
     if (typeof stored?.value !== "string") return undefined;
@@ -1382,18 +1468,19 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
   }
 
   /**
-   * Abre o motor pipeline com as peças que o agente escolheu (desenho do pipeline, seção 3.3, fatia 3).
-   * Quem escolhe a peça é esta sessão, pela pasta, e nunca o motor; cada chave vem da organização, do
-   * mesmo lugar onde a tela a grava (`transcriber.`, `brain.` e `synthesizer.<id>.api_key`), e o
-   * preço do modelo do cérebro, da lista `brain.<id>.models`. As despedidas do teto vão em
-   * `fixedSpeech`: ficam prontas na abertura e tocam sem síntese nova. A recusa de uma peça traz o
-   * que a abertura já gastou, e esse custo entra no extrato desta tentativa, no agente do trecho.
+   * Opens pipeline with the agent's selected components (pipeline design, section 3.3, slice 3).
+   * The session resolves them from their directories. Read the keys from the settings the dashboard
+   * saves (`transcriber.`, `brain.`, and `synthesizer.<id>.api_key`) and the brain model price from
+   * `brain.<id>.models`. Pass cost-cap farewells in `fixedSpeech` so they are prepared at opening
+   * and require no new synthesis at playback. If a component refuses to open, record any cost
+   * already incurred in a ledger entry for that attempt's agent.
    */
-  /** As sessões que entraram na linha (`startLeg`): o custo delas vai pelo trecho. */
+  /** Sessions activated by `startLeg` report usage through their segment. */
   const seatedSessions = new WeakSet<VoiceSession>();
 
   async function connectPipeline(row: AgentRow, config: VoiceSessionConfig): Promise<Opened> {
-    // O motor vem da pasta, como os outros (`engines/pipeline.ts`, fatia 5b-1); os testes injetam o deles.
+    // Discovers the engine through `engines/pipeline.ts` as with other engines (slice 5b-1). Tests
+    // inject their own.
     const found = deps.engines.get("pipeline");
     const engine = deps.pipelineEngine ?? (isPipelineEngine(found) ? found : undefined);
     if (!engine) return { reason: "engine_not_configured", problem: "the pipeline engine is not installed" };
@@ -1405,30 +1492,29 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
     const brain = (deps.brains ?? disk?.brains)?.get(choice.brain);
     const synthesizer = (deps.synthesizers ?? disk?.synthesizers)?.get(choice.synthesizer);
     if (!transcriber) return refuse("engine_not_configured", `the transcriber "${choice.transcriber}" is not installed`, { kind: "transcriber", id: choice.transcriber });
-    // O cérebro sem `chat` não conversa: para o pipeline, é como se não estivesse instalado.
+    // A brain without `chat` cannot handle pipeline conversation and is treated as unavailable.
     if (!brain?.chat) return refuse("engine_not_configured", `the brain "${choice.brain}" is not installed or does not chat`, { kind: "brain", id: choice.brain });
     if (!synthesizer) return refuse("engine_not_configured", `the synthesizer "${choice.synthesizer}" is not installed`, { kind: "synthesizer", id: choice.synthesizer });
-    // A peça simulada vem da pasta também num servidor instalado, e só o painel recusava gravá-la: a
-    // coluna escrita à mão no banco abriria a ligação com ela. A recusa é a mesma do painel
-    // (`requirePipeline`), antes de qualquer chave ser lida ou peça abrir.
+    // Installed servers include the simulated component. Previously, only dashboard validation
+    // rejected it, and a manual database edit could open it. Apply the same `requirePipeline` rule
+    // before reading keys or opening components.
     for (const piece of [transcriber, synthesizer]) {
       if (piece.id === SIMULATED_PIECE && deps.simulatedPieces !== true) {
         const kind = piece === transcriber ? "transcriber" : "synthesizer";
         return refuse("pipeline_piece_test_only", `the simulated ${kind} only serves tests`, { kind, id: piece.id });
       }
     }
-    // A transcrição da OpenAI usa a chave do motor OpenAI Realtime (`keySetting`, fatia 6): não há chave nova.
+    // OpenAI transcription uses the OpenAI Realtime engine key through `keySetting` (slice 6).
     const transcriberKey = transcriber.keyless ? "" : await readKey(transcriberKeySettingOf(transcriber));
     if (transcriberKey === undefined) return refuse("engine_not_configured", `no usable API key is saved for the transcriber ${transcriber.id}`, { kind: "transcriber", id: transcriber.id, detail: "rejected" });
     const brainKey = await readKey(brainKeySetting(brain.id));
     if (brainKey === undefined) return refuse("engine_not_configured", `no usable API key is saved for the brain ${brain.id}`, { kind: "brain", id: brain.id, detail: "rejected" });
     const synthesizerKey = synthesizer.keyless ? "" : await readKey(synthesizerKeySetting(synthesizer.id));
     if (synthesizerKey === undefined) return refuse("engine_not_configured", `no usable API key is saved for the synthesizer ${synthesizer.id}`, { kind: "synthesizer", id: synthesizer.id, detail: "rejected" });
-    // A voz que leva o texto da ligação para fora do servidor só abre com a confirmação nomeando o
-    // fornecedor (seção 9.1), além da chave: a mesma regra da gravação do agente (fatia 5a). A
-    // confirmação é lida a cada ligação: apagada depois de o agente salvar, a ligação não abre, e nada
-    // sai para o fornecedor (a recusa vem antes de qualquer peça abrir).
-    // A transcrição de fora do servidor, pela mesma regra, com a confirmação dela (fatia 6): o áudio de quem ligou vai ao fornecedor.
+    // External voice requires both a key and confirmation naming the provider (section 9.1), as
+    // when saving the agent (slice 5a). Check per call. If consent was removed after save, refuse
+    // before any component opens or sends text. External transcription requires its own
+    // confirmation for sending caller audio (slice 6).
     if (transcriber.processingLocation.kind !== "this-server") {
       const consent = await q.one<{ value: unknown }>("select value from settings where organization_id = $1 and key = $2", [organizationId, transcriberConsentSetting(transcriber.id)]);
       if (readConsent(consent?.value) === null) return refuse("pipeline_piece_unconfirmed", `nobody confirmed that the caller's audio goes to ${transcriber.label}`, { kind: "transcriber", id: transcriber.id });
@@ -1437,9 +1523,9 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
       const consent = await q.one<{ value: unknown }>("select value from settings where organization_id = $1 and key = $2", [organizationId, synthesizerConsentSetting(synthesizer.id)]);
       if (readConsent(consent?.value) === null) return refuse("pipeline_piece_unconfirmed", `nobody confirmed that the text of the call goes to ${synthesizer.label}`, { kind: "synthesizer", id: synthesizer.id });
     }
-    // O preço vem só da lista que a tela gravou. Peça sem preço conhecido não abre, com ou sem teto
-    // (3b-2): sem teto, a linha do extrato sairia sem custo; com teto, a promessa dele não se cumpriria.
-    // A regra é a mesma da gravação do agente (`pricePipeline`, fatia 5a).
+    // Only the saved dashboard catalog supplies price. Decline an unpriced component with or
+    // without a cap (3b-2). Otherwise its ledger would have no cost and a cap could not be
+    // enforced. Use the same rule as agent save (`pricePipeline`, slice 5a).
     const models = await q.one<{ value: unknown }>("select value from settings where organization_id = $1 and key = $2", [organizationId, brainModelsSetting(brain.id)]);
     const priced = pricePipeline(choice, models?.value, synthesizer);
     if ("unpriced" in priced) {
@@ -1455,25 +1541,26 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
     const endedProblem = "the call ended before the engine connected";
     if (ending) return refuse("engine_not_configured", endedProblem);
     try {
-      // O relógio da sessão vai ao motor: a latência por turno e a nota da abertura saem dele (convenção 10).
-      // A queda de uma peça transfere quando o agente do trecho tem para onde (a mesma regra de
-      // `currentTransferTo`, com o agente que abre): a fala de transferência fica pronta já na abertura
-      // (fatia 3c-2), e sem número nada muda (nenhuma fala nova é sintetizada).
+      // Pass the session clock to the engine for turn and startup timings (convention 10). When a
+      // component fails, transfer if the segment's agent has a usable destination (same rule as
+      // `currentTransferTo`). Prepare transfer audio at startup only if there is a number (slice
+      // 3c-2).
       const transferOnFailure = canTransfer && !returned && row.transfer_to_e164 !== null;
       const connecting = engine.connect(config, "", {
         pieces,
         organizationId,
-        // A despedida que promete transferência só fica pronta quando o trecho transfere (a mesma regra):
-        // sem número, o teto toca a outra, e as falas prontas não crescem (fatia 4, ponta da 3c-2).
+        // Prepare the farewell announcing a transfer only on segments that can transfer. With no
+        // destination, the cap uses the other farewell without adding synthesized prompts (slice 4,
+        // edge of 3c-2).
         fixedSpeech: transferOnFailure ? [farewellFor("costCeiling", row.language), farewellFor("costCeilingTransfer", row.language)] : [farewellFor("costCeiling", row.language)],
         ceiling: pipelineCeiling,
         clock,
         ...(transferOnFailure && { transferOnFailure }),
       });
-      // A sessão que abre e nunca entra na linha (o fim durante ou logo depois da abertura) fecha
-      // emitindo o que a abertura sintetizou: o custo que saiu do provedor aparece no extrato, mesmo
-      // depois do fim. A linha de zero medido (o ouvido que fechou sem ouvir nada) não entra. A que
-      // entra na linha é cobrada pelo trecho (`startLeg`), e esta escuta se cala.
+      // A session that opens but never becomes active emits usage during close, including speech it
+      // synthesized at startup and was billed for, even after call end. Omit a measured-zero entry
+      // for a component that never received audio. Once `startLeg` activates the session, its
+      // segment charges for usage and this listener stops.
       connecting.then(
         (session) =>
           session.on("pieceUsage", (line) => {
@@ -1488,7 +1575,8 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
       return { ...opened, ...(opening && { opening }) };
     } catch (error) {
       if (!(error instanceof PipelineOpenError)) throw error;
-      // O texto do provedor fica no log; a linha do tempo e o aviso levam só a peça e o código.
+      // Keep provider text in the log. Put only the component and code in the timeline and
+      // dashboard notice.
       log("error", "a pipeline piece refused to open", { piece: error.piece, pieceId: error.pieceId, reason: error.reason, error: error.message, agentId: row.id });
       for (const line of error.spent) await chargePiece(row.id, line);
       return refuse("engine_refused", `the ${error.piece} ${error.pieceId} refused to open (${error.reason})`, { kind: error.piece, id: error.pieceId, detail: error.reason });
@@ -1496,17 +1584,17 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
   }
 
   /**
-   * Abre a sessão de um motor com a chave da organização, ou diz por que não abriu. Nenhum `connect`
-   * segura a ligação por mais de `CONNECT_TIMEOUT_MS`: no atendimento, a ligação é recusada com sinal;
-   * numa passagem, o agente atual continua na linha. Com `row` e `agents.pipeline` preenchida, abre o
-   * pipeline; com a coluna nula, o caminho é o de sempre.
+   * Opens an engine session with the organization's key or returns the reason. Never block a call
+   * in `connect` beyond `CONNECT_TIMEOUT_MS`. On answer, a timeout refuses with a tone. On handoff,
+   * the original agent stays active. When `row` has `agents.pipeline`, open the pipeline. A null
+   * column uses the regular engine.
    */
   async function connectEngine(engineId: string, config: VoiceSessionConfig, row?: AgentRow): Promise<Opened> {
     if (row && usesPipeline(row)) return connectPipeline(row, config);
     const found = deps.engines.get(engineId);
     if (!found) return { reason: "engine_not_configured", problem: `the voice engine "${engineId}" is not installed` };
-    // O pipeline nunca é o `engine` de um agente (fatia 5b-1): ele abre só pela coluna `agents.pipeline`,
-    // com as peças. Gravado à mão como motor, recusa, e não abre sem peças.
+    // The pipeline is configured through `agents.pipeline` and its components rather than the
+    // agent's `engine` (slice 5b-1). A manually stored engine value is refused before opening.
     if (isPipelineEngine(found)) return { reason: "engine_not_configured", problem: "the pipeline engine opens only from the pieces chosen in agents.pipeline" };
     let apiKey = "";
     if (!found.keyless) {
@@ -1524,8 +1612,8 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
   }
 
   /**
-   * A abertura de um motor contra o prazo e contra o fim da ligação. A recusa do pipeline
-   * (`PipelineOpenError`) sobe para quem abriu o pipeline, que põe no extrato o que ela já gastou.
+   * Races engine opening against time limit and call end. `PipelineOpenError` propagates to the
+   * pipeline caller, which records any costs incurred during the attempt.
    */
   async function awaitOpening(found: VoiceEngine, connecting: Promise<VoiceSession>): Promise<Opened> {
     const endedProblem = "the call ended before the engine connected";
@@ -1533,8 +1621,8 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
     const deadline = new Promise<never>((_, reject) => {
       cancelDeadline = schedule(() => reject(new EngineTimeoutError(`the provider did not answer in ${CONNECT_TIMEOUT_MS / 1000} s`)), CONNECT_TIMEOUT_MS);
     });
-    // A abertura corre também contra o fim da ligação: quem desligou não espera o prazo, e o
-    // encerramento (que espera as ferramentas, a passagem inclusive) solta a telefonia na hora.
+    // Include call end in the opening race so caller hang-up releases the channel immediately, even
+    // while finalization waits for tool work such as handoff.
     let stopWatchingEnd: () => void = () => undefined;
     const callGone = new Promise<never>((_, reject) => {
       const onEnd = (): void => reject(new CallEndedError(endedProblem));
@@ -1545,14 +1633,15 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
       return { engine: found, voice: await Promise.race([connecting, deadline, callGone]) };
     } catch (error) {
       if (error instanceof EngineTimeoutError || error instanceof CallEndedError) {
-        // Se a sessão ainda abrir depois do prazo ou do fim da ligação, ninguém vai usá-la.
+        // A session that opens after the timeout or call end will never be activated.
         connecting.then((late) => late.close(), () => undefined);
         if (error instanceof CallEndedError) return { engine: found, reason: "engine_not_configured", problem: endedProblem };
         return { engine: found, reason: "engine_not_responding", problem: `the voice provider did not answer (${messageOf(error)})` };
       }
       if (error instanceof PipelineOpenError) throw error;
-      // A chave existe: o provedor recusou a sessão (chave recusada, crédito esgotado, limite da conta)
-      // ou não foi alcançado pela rede (DNS, firewall de saída). O motivo vem no `problem`.
+      // The key exists but the provider rejected the session (invalid key, no credit, or account
+      // limit) or the network could not reach it (DNS or outbound firewall). `problem` carries the
+      // reason.
       return { engine: found, reason: "engine_refused", problem: `the voice provider refused the session or could not be reached (${messageOf(error)})` };
     } finally {
       cancelDeadline();
@@ -1561,42 +1650,44 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
   }
 
   /**
-   * Põe um agente na linha: liga os eventos da sessão dele e o torna o atual. Nada aqui espera: o
-   * motor só começa a emitir no próximo ciclo, e os handlers precisam estar no lugar antes da primeira fala.
+   * Makes this agent current and attaches its events. Do not await in this step. Handlers must be
+   * in place before its first emission on the next cycle.
    */
   function startLeg(row: AgentRow, legEngine: VoiceEngine, session: VoiceSession, enabled: Map<string, Tool>, baseInstructions: string, analyst?: LegAnalyst): Leg {
     seatedSessions.add(session);
-    // O turno que a guarda tira sem marco aberto conta com o motor desta perna e o marco que ele emite.
+    // A guard-closed turn with no open marker uses this segment's engine and its marker source.
     const guardTurn = { engine: legEngine.id, source: legEngine.callerTurnSource };
     const silenceGuard = createSilenceGuard({
       clock,
       schedule,
-      // As falas da guarda saem no idioma do agente desta perna: na passagem, no do agente que recebe.
+      // Guard prompts use the segment agent's language, including after handoff.
       language: row.language,
-      // A resposta forçada pela guarda e o pedido para repetir não entram na latência por turno: o
-      // turno vai para `guardTurns`. Com `false`, o motor não mandou nada (o provedor já tinha fechado
-      // a vez, só está lento), e o turno segue aberto, como um turno comum.
+      // Exclude a forced response or repeat prompt from latency measurements and count the turn in
+      // `guardTurns`. A `false` result means the engine did nothing because the provider already
+      // closed the turn and is responding slowly. Keep that turn open for normal measurement.
       closeCallerTurn: () => {
         if (session.closeCallerTurn() !== false) latency.guardActed(guardTurn);
       },
-      // `wrapUp` e `finish` param a guarda: depois disso ela não chama nada.
+      // `wrapUp` and `finish` stop the silence guard and prevent further callbacks.
       say: (text) => {
         latency.guardActed(guardTurn);
         session.say(text);
       },
       answering: () => session.answering?.() === true,
       acted: (report) => {
-        // O pedido zera o fato no mesmo instante do `caller_unanswered`: vale só a fala depois do último.
+        // Reset the caller-speech fact at the same instant as `caller_unanswered`. Measure only
+        // speech after the latest prompt.
         if (report.action === "asked_to_repeat") callerSpokeAfterAsk = false;
         void event("caller_unanswered", report).catch(logFailure("could not record an unanswered caller"));
       },
     });
-    // A chave do agente (decisão B): desligada, não há guarda, e cada `idle?.` abaixo não faz nada.
+    // Agent flag (decision B). When disabled, there is no idle guard, so each `idle?.` below has no
+    // effect.
     const idle = row.caller_idle_guard === false ? undefined : createCallerIdleGuard({
       clock,
       schedule,
       language: row.language,
-      // `wrapUp` e `finish` param a guarda, e a passagem para a do trecho antigo: depois disso ela não chama nada.
+      // `wrapUp`, `finish`, and handoff away from the segment stop its idle guard permanently.
       say: (text) => session.say(text),
       end: (farewell) => wrapUp(farewell, { status: "completed", endReason: CALLER_SILENT }),
       acted: (report) => void event("caller_idle", report).catch(logFailure("could not record a silent caller")),
@@ -1619,24 +1710,29 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
       guided: new Set(),
       toolsInFlight: new Map(),
     };
-    // Uma sessão substituída numa passagem já foi fechada; o que ela ainda emitir não vai para a linha.
+    // A replaced agent session was closed at handoff. Ignore any later outputs.
     const current = (): boolean => leg === self;
-    // Cada sessão conta o que tocou do zero: na passagem de agente, a fala do anterior não é desta.
+    // Each session starts with zero played audio. The receiving agent does not count earlier
+    // speech.
     const spokenAtStart = transport.playedMs?.() ?? 0;
     session.on("callerActivity", (signal) => {
       if (!current()) return;
-      // Antes do filtro da guarda, que ignora fala durante o áudio do agente: quem diz "tchau" por cima
-      // do "pode repetir?" falou do mesmo jeito. Início de fala sem texto (`words: false`) não conta.
+      // Record whether the caller spoke before the silence guard filters audible response overlap.
+      // A caller saying goodbye over the repeat prompt still spoke. Speech start without text
+      // (`words: false`) does not count.
       if (signal.words && callerSpokeAfterAsk === false) callerSpokeAfterAsk = true;
       silenceGuard.callerActivity(signal);
-      // Com ou sem palavras, e mesmo por cima da fala do agente: quem ligou está na linha.
+      // Any caller sound indicates the caller is still on the line, even with no words or over
+      // agent speech.
       idle?.callerActivity();
     });
-    // O marco da latência por turno. Ferramenta em curso agora, de qualquer trecho: o turno mede o webhook.
+    // Turn latency marker. A tool running in any segment can be the webhook measured during this
+    // turn.
     session.on("callerTurnEnded", (signal) => {
       if (!current()) return;
       latency.callerTurnEnded(legEngine.id, signal.source, toolsRunning.size > 0);
-      // O fim da fala visto pelo VAD do provedor (OpenAI: `speech_stopped`) destrava a guarda (DESA-586).
+      // Provider VAD speech end (OpenAI `speech_stopped`) lets the silence guard proceed
+      // (DESA-586).
       if (signal.source === "vad") silenceGuard.callerSpeechStopped();
     });
     session.on("audio", (pcm) => {
@@ -1645,7 +1741,7 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
       idle?.agentAudio(pcm.length / PCM16_8K_BYTES_PER_MS);
       if (ending) return;
       transport.sendAudio(pcm);
-      // A latência conta até o áudio entregue ao transporte, e não até o que o motor mandou.
+      // Measure latency to transport delivery rather than to engine emission.
       latency.agentAudioDelivered();
       recorder?.agent(pcm);
     });
@@ -1654,14 +1750,15 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
       silenceGuard.agentInterrupted();
       idle?.agentInterrupted();
       latency.interrupted();
-      // Antes de descartar: o motor corta no histórico o que quem ligou não chegou a ouvir.
+      // Before clearing playback, tell the engine to trim unheard speech from its conversation
+      // history.
       const spoken = transport.playedMs?.();
       if (spoken !== undefined) session.played?.(spoken - spokenAtStart);
       transport.clearAudio();
       recorder?.clear();
     });
     session.on("transcript", (turn) => {
-      // Depois de uma passagem, a fala do agente leva quem falou.
+      // After handoff, attribute agent speech to the speaker.
       const payload = turn.speaker === "agent" && handoffs > 0 ? { text: turn.text, agentId: row.id } : { text: turn.text };
       const recorded = recordEventWithId(q, callId, turn.speaker === "user" ? "transcript_user" : "transcript_agent", payload, clock.now());
       recorded.catch(logFailure("could not record a transcript"));
@@ -1672,22 +1769,23 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
         return;
       }
       if (turn.text.trim() !== "") callerTurnCount += 1;
-      // O analista do trecho, só da sessão atual: a pergunta corre ao lado, sem segurar nada.
+      // Run the current segment analyst alongside the conversation without blocking it.
       if (self.analyst && current() && !ending && turn.text.trim() !== "") askAnalyst();
-      // Com o filtro desligado, nada além da fala; com ele, a pergunta corre ao lado, sem segurar nada.
+      // With the filter off, only record speech. With it on, make its background request without
+      // blocking speech.
       if (!filter || ending || turn.text.trim() === "") return;
       const reading: Promise<void> = readCallerSpeech(self, filter, turn.text, recorded)
         .catch(logFailure("could not record the reading of a caller turn"))
         .finally(() => readingsRunning.delete(reading));
       readingsRunning.add(reading);
     });
-    // O trecho que o motor descartou (o eco do vocabulário do agente): fica o registro, sem o texto, que é a
-    // própria lista do agente. Sem texto, o evento fica fora do apagamento e da retenção.
+    // Record the discarded vocabulary echo without text because it is the agent's own word list.
+    // Without text, this event is outside erasure and retention.
     session.on("transcriptDiscarded", (discarded) => {
       event("transcript_discarded", { reason: discarded.reason, words: discarded.words }).catch(logFailure("could not record a discarded transcript"));
     });
     session.on("toolCall", (toolCall) => {
-      // Ferramenta em curso, aprovação em espera inclusive: a guarda não age até ela acabar.
+      // While any tool runs, including an approval wait, the silence guard stays inactive.
       silenceGuard.toolStarted();
       idle?.toolStarted();
       if (current()) latency.toolStarted();
@@ -1698,8 +1796,8 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
       });
       toolsRunning.add(running);
     });
-    // O provedor desistiu de chamadas em curso: o resultado delas é descartado, e a ferramenta que lê o
-    // `signal` pode parar. O que ela já fez fica feito, e o `tool_result` dela é gravado como sempre.
+    // When the provider cancels active calls, discard their results. Tools observing `signal` can
+    // stop. Effects already committed remain, and the normal `tool_result` records what ran.
     session.on("toolCallCancelled", (ids) => {
       for (const id of ids) {
         const inFlight = self.toolsInFlight.get(id);
@@ -1709,30 +1807,34 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
         if (current()) event("tool_cancelled", { name: inFlight.name }).catch(logFailure("could not record a tool cancellation"));
       }
     });
-    // A última medição de uma sessão substituída também conta, e no trecho dela.
+    // Include the final usage report from a replaced session in that session's segment.
     session.on("usage", (increment) => void meter(self, increment).catch(logFailure("could not record usage")));
-    // O modelo que o motor pede à parte (a transcrição do OpenAI Realtime): linha própria, no trecho dela.
+    // A separate model requested by the engine (such as OpenAI Realtime transcription) gets its own
+    // ledger row in the same segment.
     session.on("sideUsage", (line) => void meter(self, line.usage, undefined, line).catch(logFailure("could not record side usage")));
-    // O motor trocou a conexão com o provedor sem fechar a sessão: só fica registrado.
+    // The engine resumed the provider connection without closing its session. Record the event
+    // only.
     session.on("resumed", () => {
       if (!current()) return;
       event("engine_resumed", { engine: legEngine.id }).catch(logFailure("could not record the engine resumption"));
     });
-    // `error` sozinho não é fatal: fica guardado para explicar um `closed` que venha em seguida.
+    // An `error` alone is not fatal. Retain it to explain a later `closed`.
     session.on("error", (error) => {
       self.lastError = error;
       if (!(error instanceof PipelinePieceError)) return void log("error", "voice engine error", { error: error.message, agentId: row.id });
-      // A peça do pipeline: o texto do provedor só no log. A falha que não encerra (o cérebro que não
-      // respondeu um pedido, o aviso da transcrição) vai ao painel só com os códigos, e a conversa segue.
+      // For a pipeline component, keep provider text in the log. Nonterminal errors such as a
+      // failed brain request or a transcription warning go to the dashboard as codes while the
+      // conversation continues.
       log("error", "pipeline piece error", { piece: error.piece, pieceId: error.pieceId, reason: error.reason, fatal: error.fatal, error: error.message, agentId: row.id });
       if (error.fatal || !current() || ending) return;
       const payload = { piece: error.piece, pieceId: error.pieceId, detail: error.reason, ...(handoffs > 0 && { agentId: row.id }) };
       void event("pipeline_turn_failed", payload).catch(logFailure("could not record a pipeline turn failure"));
     });
-    // O custo de cada peça do pipeline, no trecho dela. A linha que chega depois do `closed` (o cérebro
-    // cancelado no fim, a sessão substituída numa passagem) também entra no extrato.
+    // Record each pipeline component's cost in its own segment, including usage after `closed` from
+    // cancellation at hang-up or after handoff.
     session.on("pieceUsage", (line) => void chargePiece(row.id, line).catch(logFailure("could not record pipeline piece usage")));
-    // A latência de um turno do pipeline (3.5, fatia 3c-1): só os números, um evento por turno respondido.
+    // Pipeline turn latency (3.5, slice 3c-1) has one numeric event for each turn that gets an
+    // answer.
     session.on("pipelineTurnLatency", (turn) => {
       if (!current() || ending) return;
       const payload = {
@@ -1747,17 +1849,19 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
       void event("pipeline_turn_latency", payload).catch(logFailure("could not record a pipeline turn latency"));
     });
     session.on("closed", (reason) => {
-      // Durante a transferência o motor já foi fechado de propósito: o que ele ainda disser não encerra a ligação.
+      // Engine closure during transfer is intentional. Ignore any later event from it that would
+      // otherwise end the call.
       if (reason === "client" || !current() || transferring) return;
-      // O roteiro do motor simulado chegou ao fim.
+      // The simulated engine has reached the end of its scenario.
       if (reason === "ended") return void finish({ status: "completed", endReason: "script_finished" });
-      // O motor caiu no meio: evento, aviso, sinal para quem está na linha e, havendo para quem, transferência.
+      // Mid-call engine failure records an event, notifies the dashboard, and gives the caller a
+      // tone before transferring if possible.
       const error = self.lastError?.message ?? `the voice engine closed the session (${reason})`;
       const transferTo = currentTransferTo();
       const fallen = self.lastError instanceof PipelinePieceError && self.lastError.fatal ? self.lastError : undefined;
       if (fallen) {
-        // A peça do pipeline: a fala de falha, ou a de transferência quando há para onde transferir, já
-        // tocou (pronta na abertura), e a linha do tempo leva só os códigos.
+        // The pipeline has already played the prepared failure or transfer prompt, so record only
+        // its codes in the timeline.
         const piece: PieceRefusal = { kind: fallen.piece, id: fallen.pieceId, detail: fallen.reason };
         return void finish({
           status: transferTo ? "transferred" : "failed",
@@ -1787,12 +1891,12 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
   }
 
   /**
-   * A passagem da ligação para outro agente (desenho de 13/11, seção 4.2). A sessão do destino abre
-   * antes de a atual fechar: se não abrir, o agente atual continua na linha e a ferramenta devolve
-   * `ok: false`. Aberta, ela vira a atual, a antiga fecha (a última medição fica no trecho dela) e o
-   * áudio passa a ir para a nova. O transporte, a gravação e a linha de `calls` não mudam, e os
-   * limites continuam sendo os da ligação: o menor teto e a menor duração entre os agentes por onde
-   * ela passou, com o relógio contado do atendimento.
+   * Hands the call to another agent (13/11 design, section 4.2). Open the target session before
+   * closing the current one. On failure keep the current agent and return `ok: false`. On success
+   * activate it, close the previous session, attribute that session's last usage to its own
+   * segment, and send audio to the new one. The transport, recording, and `calls` row stay in
+   * place. Use the lowest cost and duration limits across the call's agents and measure duration
+   * from answer.
    */
   async function handOff(fromSession: VoiceSession, target: HandoffTarget, input: { reason: string; summary: string }): Promise<HandoffOutcome> {
     const from = leg;
@@ -1801,23 +1905,27 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
     if (handoffs >= MAX_AGENT_HANDOFFS_PER_CALL) return { ok: false, problem: "limit" };
     handingOff = true;
     try {
-      // Pelo `withOrg` da ligação: um agente de outra organização não é encontrado.
+      // Resolve the target through the call's `withOrg`. An agent in another organization is not
+      // found.
       const next = await q.one<AgentRow>(`select ${AGENT_COLUMNS} from agents where id = $1`, [target.id]);
       if (!next) return { ok: false, problem: "unavailable", detail: "the target agent was not found in this organization" };
       const targets = await targetsOf(next);
       const enabled = await toolsFor(next.tools, targets);
-      // O teto de 1 500 vale para o bloco inteiro, com o motivo e o resumo: o corte é refeito a partir
-      // da memória lida no começo da ligação, e nunca em cima do corte de uma passagem anterior.
+      // The 1 500-character cap covers the full block, including reason and summary. Recalculate
+      // truncation from the memory read at call start so earlier handoffs do not progressively
+      // shrink it.
       const handoff = { fromName: from.agent.name, reason: input.reason, summary: input.summary };
       const lead = handoffItems(handoff);
       const fitted = memory && fitCallerMemory(memory.notes, memory.followUps, lead);
       const instructions = composeInstructions(next.instructions, targets, handoff, fitted?.items ?? []);
-      // O trecho novo usa o analista do agente novo, ou nenhum: o do trecho anterior não passa adiante.
+      // The new segment uses its own agent's analyst, when configured. The previous segment's
+      // analyst is not reused.
       const nextAnalyst = await openAnalyst(next);
-      // A peça do agente novo, com a chave lida antes da troca: depois dela, nada espera.
+      // Read the new component's key before switching. After the switch, do not wait for the
+      // component.
       const nextPiece = await choosePiece(next);
-      // A chamada simulada abre o motor simulado na ligação inteira, o trecho do destino inclusive:
-      // ela nunca gasta com o provedor nem usa a chave da organização.
+      // The simulator uses a simulated engine for every segment, including the target. It makes no
+      // paid provider request and uses no organization key.
       const opened = await connectEngine(overrides?.engineId ?? next.engine, sessionConfig(next, instructions, handoffGreetingFor(next.language), enabled), next);
       if (!("voice" in opened) && ending) return { ok: false, problem: "closing" };
       if (!("voice" in opened)) {
@@ -1828,10 +1936,11 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
         await opened.voice.close();
         return { ok: false, problem: "closing" };
       }
-      // Daqui até a troca nada espera: a sessão nova só emite no próximo ciclo.
+      // Do not wait between here and the switch. New session events start on the next cycle.
       handoffs += 1;
-      // O motor do trecho que começa, e não o do agente: o agente pode ser editado depois, e a
-      // chamada simulada abre o simulado no destino. É dele que saem os minutos de cada motor em Custos.
+      // Attribute usage to the segment engine that actually ran. The agent may be edited later and
+      // a simulator forces its own engine even at handoff. Costs uses this value to aggregate
+      // minutes per engine.
       const recorded = event("agent_handoff", {
         from: { id: from.agent.id, name: from.agent.name },
         to: { id: next.id, name: next.name },
@@ -1839,8 +1948,8 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
         reason: input.reason,
         summary: input.summary,
       });
-      // O que o modelo do destino recebeu da memória: os ids e o tamanho do bloco inteiro, nunca o
-      // texto, mesmo quando nada coube.
+      // Record what memory the target model received as IDs and full block size. Exclude the text,
+      // including when there was no room for any memory.
       const loaded = memory
         ? event("memory_loaded", {
             noteIds: fitted?.noteIds ?? [],
@@ -1849,8 +1958,8 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
           })
         : undefined;
       const nextLeg = startLeg(next, opened.engine, opened.voice, enabled, next.instructions, nextAnalyst.analyst);
-      // A peça passa ao trecho novo se for a mesma, com a mesma abertura; senão, a antiga sai da linha
-      // e a nova começa a abrir sem que a passagem espere por ela.
+      // Reuse the current component only if the new one has the same startup settings. Otherwise
+      // remove the old one and start opening the new one without delaying handoff.
       const leaving = seatPiece(nextLeg, from, nextPiece);
       const analystProblem = nextAnalyst.problem ? analystProblemEvent(next.id, nextAnalyst.problem) : undefined;
       from.guard.stop();
@@ -1860,14 +1969,15 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
         durationLimitSeconds = next.max_call_seconds;
         scheduleDuration();
       }
-      // Fechar a sessão antiga entrega a última medição dela, que entra no trecho dela.
+      // Closing the old session emits its final usage, attributed to its own segment.
       await from.voice.close();
-      // A peça que saiu entrega a última medição ao fechar, e ela fica no trecho dela.
+      // A removed component emits final usage during close to its own segment.
       await leaving;
       await recorded;
       await loaded;
       await analystProblem;
-      // O teto do novo agente pode ser menor que o custo já gasto: vale na hora, sem esperar outra medição.
+      // A new agent's cap may be below what the call has already spent. Enforce it immediately
+      // without waiting for more usage.
       const reached = reachCeiling(callCents());
       if (reached) await recordCeiling(callCents(), reached);
       return { ok: true };
@@ -1876,7 +1986,10 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
     }
   }
 
-  /** Lê `calls.decision_model` e abre o filtro. Devolve o motivo quando ele foi ligado e não abriu. */
+  /**
+   * Read `calls.decision_model` and open the filter. If enabled but opening fails, return the
+   * reason.
+   */
   async function openFilter(): Promise<{ failure: "model_not_installed" | "key_missing" | "key_unreadable"; model: string } | undefined> {
     const stored = await q.one<{ value: unknown }>("select value from settings where organization_id = $1 and key = $2", [organizationId, DECISION_MODEL_SETTING]);
     const chosen = decisionModelOf(stored?.value);
@@ -1890,27 +2003,30 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
     try {
       filter = { model, apiKey: decryptSecret(key.value, deps.secretKey) };
     } catch {
-      // O motivo da falha de decifrar não vai para a linha do tempo: só o código.
+      // Write only the decryption error code to the timeline.
       return { failure: "key_unreadable", model: model.id };
     }
     return undefined;
   }
 
-  /** Por que a peça de transcrição ficou fora da chamada: o vocabulário do teste da chave, ou `closed`. */
+  /** Explains why a transcription component was skipped, using key check codes or `closed`. */
   type TranscriberFailure = Exclude<KeyCheckResult, "accepted" | "not_needed"> | "closed" | "unconfirmed";
 
-  /** A peça de um trecho ficou de fora; a ligação segue. Depois de uma passagem, o evento leva o agente do trecho, como `transcript_agent`. */
+  /**
+   * If a segment's component is unavailable, the call continues. After handoff, attribute its event
+   * to the segment agent as for `transcript_agent`.
+   */
   function transcriberFailed(owner: Leg, transcriberId: string, reason: TranscriberFailure, detail: string): void {
-    // O texto do provedor fica no log, para quem opera; a linha do tempo leva só o código.
+    // Keep provider text in the operator log. Write only the code to the timeline.
     log("error", "the transcriber is out of this call; the call goes on without it", { transcriber: transcriberId, reason, error: detail, agentId: owner.agent.id });
     const payload = handoffs > 0 ? { transcriber: transcriberId, reason, agentId: owner.agent.id } : { transcriber: transcriberId, reason };
     if (!ending) void event("transcriber_failed", payload).catch(logFailure("could not record a transcriber failure"));
   }
 
   /**
-   * A peça que o agente de um trecho pede. Por enquanto só a chamada simulada pede, e
-   * `CallSessionInput.transcriberId` vale para todos os trechos, como o motor simulado; a coluna do
-   * agente (fatia 4) entra aqui. Sem pedido, nada é lido do banco.
+   * Resolve the component requested by the segment agent. Only simulation asks for one so far.
+   * `CallSessionInput.transcriberId` covers every segment, like the simulated engine. The agent
+   * setting from slice 4 will be read here. With no request, read no database settings.
    */
   async function choosePiece(row: AgentRow): Promise<PieceChoice | undefined> {
     const transcriberId = input.transcriberId;
@@ -1921,8 +2037,8 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
       return undefined;
     }
     const config = { language: row.language, vocabulary: row.vocabulary.slice(0, transcriber.maxVocabulary) };
-    // A peça de fora do servidor leva o áudio de quem ligou ao fornecedor: só abre com a confirmação
-    // da seção 9.1, a mesma regra de `connectPipeline`. Sem ela, a peça fica de fora e a ligação segue.
+    // External transcription sends caller audio to a provider. Require section 9.1 confirmation as
+    // in `connectPipeline`. Without it, continue without the component.
     if (transcriber.processingLocation.kind !== "this-server") {
       const consent = await q.one<{ value: unknown }>("select value from settings where organization_id = $1 and key = $2", [organizationId, transcriberConsentSetting(transcriber.id)]);
       if (readConsent(consent?.value) === null) return { rejected: transcriber.id, reason: "unconfirmed", detail: `nobody confirmed that the caller's audio goes to ${transcriber.label}` };
@@ -1933,7 +2049,8 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
       if (typeof stored?.value !== "string") throw new Error("no API key is saved for this transcriber");
       return { transcriber, apiKey: decryptSecret(stored.value, deps.secretKey), config };
     } catch (error) {
-      // Sem chave que sirva, a peça não abre: para quem lê a linha do tempo, é a chave recusada.
+      // A missing or unreadable key keeps the component closed and shows a key rejection in the
+      // timeline.
       return { rejected: transcriber.id, reason: "rejected", detail: messageOf(error) };
     }
   }
@@ -1944,7 +2061,7 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
     piece.config.vocabulary.length === choice.config.vocabulary.length &&
     piece.config.vocabulary.every((term, index) => term === choice.config.vocabulary[index]);
 
-  /** Tira a peça do trecho e a fecha (ou a marca para fechar na hora em que abrir). */
+  /** Remove and close the segment component, or arrange to close it as soon as it finishes opening. */
   function closePiece(owner: Leg): Promise<void> {
     const piece = owner.piece;
     owner.piece = undefined;
@@ -1954,10 +2071,10 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
   }
 
   /**
-   * Põe a peça no trecho que começa (desenho do #198, "a peça é do trecho"). Mesma peça e mesma
-   * abertura: a conexão do trecho anterior passa a este, sem fechar nem reabrir, e o consumo daí em
-   * diante cai aqui. Senão, a do trecho anterior sai da linha, e a deste começa a abrir sem que
-   * ninguém espere. Devolve o fechamento da que saiu.
+   * Assigns the component to the new segment (design #198, component ownership by segment). Reuse
+   * the connection if the component and startup settings match, and count subsequent usage for the
+   * new segment. Otherwise start opening the new one without waiting and return the close operation
+   * for the previous one.
    */
   function seatPiece(next: Leg, from: Leg | undefined, choice: PieceChoice | undefined): Promise<void> {
     const old = from?.piece;
@@ -1978,9 +2095,9 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
   }
 
   /**
-   * Abre a peça de transcrição de um trecho ao lado do motor, sem que o motor espere por ela: o áudio
-   * de quem ligou continua indo ao motor do mesmo jeito, e só passa a ir também à peça quando ela
-   * abre. Se ela não abre, ou cai no meio, a ligação segue sem ela, e a linha do tempo grava o motivo.
+   * Open streaming transcription alongside the engine. Caller audio continues to reach the engine
+   * without delay and starts reaching the component once it opens. If it cannot open or later
+   * fails, continue and record the reason in the timeline.
    */
   async function openTranscription(piece: LegPiece, apiKey: string): Promise<void> {
     const { transcriber } = piece;
@@ -1996,26 +2113,26 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
       if (error instanceof EngineTimeoutError) connecting.then((late) => late.close(), () => undefined);
       const reason = error instanceof TranscriberOpenError ? error.result : error instanceof EngineTimeoutError ? "unreachable" : "unexpected_response";
       if (piece.owner.piece === piece) piece.owner.piece = undefined;
-      // A peça que já saiu da linha não diz nada na linha do tempo: o trecho dela acabou.
+      // A removed component cannot add a timeline entry because its segment is over.
       if (piece.gone) return void log("error", "a transcriber that already left the line did not open", { transcriber: transcriber.id, error: messageOf(error) });
       piece.gone = true;
       return transcriberFailed(piece.owner, transcriber.id, reason, messageOf(error));
     } finally {
       cancelDeadline();
     }
-    // Abriu depois do fim, de uma despedida ou de outra passagem: ninguém vai usá-la.
+    // A component that opens after hang-up, a farewell, or a later handoff is never activated.
     if (piece.gone || ending || wrappingUp) return void (await opened.close());
-    /** A peça está na linha: é a do trecho atual. Eventos de uma peça que já saiu são ignorados. */
+    /** Use only events from the active segment component. */
     const current = (): boolean => !piece.gone && leg?.piece === piece;
     let lastText = "";
     opened.on("piece", (said) => {
       if (!current() || !leg) return;
-      // Cada trecho com texto novo é sinal de que quem ligou está falando: a guarda contra o
-      // silêncio do trecho atual passa a ter texto mesmo no motor que só transcreve depois do turno.
+      // Each partial transcript with new text signals caller speech to the current silence guard,
+      // including with engines that emit transcript only after the turn.
       if (said.text.trim() !== "" && said.text !== lastText) leg.guard.callerActivity({ words: true });
       lastText = said.final ? "" : said.text;
     });
-    // A última medição de uma peça que saiu também conta, no trecho dono dela.
+    // Count a removed component's final usage in its own segment.
     opened.on("usage", (increment) => void meter(piece.owner, increment, transcriber).catch(logFailure("could not record transcriber usage")));
     opened.on("error", (error) => log("error", "transcriber error", { transcriber: transcriber.id, error: error.message }));
     opened.on("closed", (reason) => {
@@ -2042,51 +2159,55 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
 
     const engineId = overrides?.engineId ?? first.engine;
     const notice = await q.one<{ value: unknown }>("select value from settings where organization_id = $1 and key = $2", [organizationId, RECORDING_NOTICE_SETTING]);
-    // Sem texto do operador, ou com texto em branco, vale o padrão: o aviso nunca falta.
+    // Without nonblank operator text, play the default recording notice.
     const recordingNotice = recordingNoticeOf(notice?.value, first.language);
-    // Gravação desligada de fábrica (registro 0016): só grava a organização que ligou. Lida uma vez,
-    // no começo: ligar ou desligar no meio não muda a chamada em curso.
+    // Recording is off by default (record 0016) and enabled per organization. Read once before the
+    // call; a setting change does not affect a call already in progress.
     const recording = deps.recordingsDir ? await q.one<{ value: unknown }>("select value from settings where organization_id = $1 and key = $2", [organizationId, CALL_RECORDING_SETTING]) : null;
-    // O arquivo abre antes do motor: depois que ele conecta, nada pode esperar (ver abaixo).
+    // Open the file before the engine. Nothing can wait once the engine connects (see below).
     if (deps.recordingsDir && callRecordingOf(recording?.value)) await openRecording(deps.recordingsDir);
     resolveRecordingDecided();
 
     const targets = await targetsOf(first);
     const enabled = await toolsFor(overrides?.tools ?? first.tools, targets);
-    // A religação da ligação que caiu (desenho 2026-11-16-follow-up-da-ligacao-que-caiu, seção 3.6): uma
-    // linha fixa, na língua do agente, somada às instruções. Nada da conversa anterior entra por aqui.
+    // Dropped-call callback (design 2026-11-16-follow-up-da-ligacao-que-caiu, section 3.6). Add a
+    // fixed line in the agent's language to its instructions. Do not copy previous conversation
+    // text into it.
     const ownInstructions = overrides?.instructions ?? first.instructions;
     const baseInstructions =
       call.call_back_of !== null && !ownInstructions.startsWith(SIMULATED_PREFIX) ? `${ownInstructions}\n\n${callBackInstruction(first.language)}` : ownInstructions;
-    // A memória do número no agente (registro 0020, item 4): só com a chave da organização ligada, em
-    // qualquer direção. Lida uma vez, antes do motor, como a gravação; desligada, nada é lido, e as
-    // instruções são as de antes, byte a byte. O roteiro do motor simulado não recebe bloco (ele
-    // quebraria o JSON), e por isso nem lê. A memória nunca muda as ferramentas nem os destinos, já escolhidos acima.
+    // Caller memory (record 0020, item 4) requires the organization setting in either direction.
+    // Read once before the engine, like recording. With it off, skip the read and leave
+    // instructions byte for byte. Skip it in the simulator because a prepended memory block would
+    // break the JSON script. Memory never changes the already selected tools or handoff
+    // destinations.
     if (!baseInstructions.startsWith(SIMULATED_PREFIX)) {
       const memoryKey = await q.one<{ value: unknown }>("select value from settings where organization_id = $1 and key = $2", [organizationId, CALLER_MEMORY_AGENT_SETTING]);
       if (callerMemoryAgentOf(memoryKey?.value)) memory = await loadCallerMemory(q, { callId, now: clock.now() });
     }
 
-    // O filtro da fala: só com `calls.decision_model` gravado. Ausente, a única diferença é a leitura
-    // dessa configuração: nenhum pedido sai, e a linha do tempo é a de antes, byte a byte. A chamada
-    // simulada nunca gasta com provedor: com o filtro ligado, ela pergunta ao modelo simulado.
+    // The speech filter requires `calls.decision_model`. Without it, only read the setting. Make no
+    // request and keep the original timeline byte for byte. If enabled for a simulated call, ask
+    // the simulated model without provider cost.
     const filterProblem = await openFilter();
-    // O analista do agente (fatia 3 da R6): só com `agents.analyst_id`. Sem ele, nada é lido além da
-    // coluna do agente, nenhum pedido sai, e a linha do tempo é a de antes.
+    // Agent analyst (R6, slice 3) requires `agents.analyst_id`. If absent, do not read anything
+    // besides the agent column, send a request, or change the timeline.
     const firstAnalyst = await openAnalyst(first);
-    // A peça de transcrição do primeiro trecho, quando a chamada pede uma. Sem pedido, nada aqui consulta o banco.
+    // Resolve the first segment's streaming transcription component if the call requested one.
+    // Without a request, run no queries here.
     const firstPiece = await choosePiece(first);
 
-    // Chave ausente ou inválida: a chamada não fica muda. É recusada com evento, aviso e sinal.
+    // If the key is missing or invalid, refuse with a timeline event, a dashboard notice, and a
+    // caller tone.
     const opened = await connectEngine(
       engineId,
       sessionConfig(
         first,
         composeInstructions(baseInstructions, targets, undefined, memory?.items),
-        // O aviso vem antes de tudo, e os motores falam a abertura ao conectar: o aviso entra
-        // na frente da saudação. Lição do DeskcommCRM: na ligação recebida quem atende fala
-        // primeiro; na que nós fazemos, quem atende diz "alô" e o agente responde a isso, então
-        // não há saudação, e o aviso sai por `say` assim que a pessoa atende.
+        // Engines speak their opening on connect, so prepend the recording notice to the greeting.
+        // As observed in DeskcommCRM, on an inbound call our agent speaks first. On an outbound
+        // call the recipient says hello and the agent responds. Skip the outbound greeting and
+        // speak the notice via `say` as soon as the recipient answers.
         call.direction === "inbound" ? inboundOpening(recordingNotice, first.greeting) : undefined,
         enabled,
       ),
@@ -2112,40 +2233,44 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
               ? `A call for ${first.name} was refused because the ${label} provider rejected the session or could not be reached: ${problem}. The caller heard a failure tone. Check your provider balance and limits and the API key under Settings → Artificial intelligence. If the error is network-related, verify that the VPS can reach the provider. Then place a test call.`
               : opened.engine
                 ? `A call was refused because the ${label} voice engine for ${first.name} is not ready: ${problem}. Set or correct the API key under Settings → Artificial intelligence and place a test call.`
-                : // Sem motor não há chave a cadastrar: o agente aponta para um motor que esta instalação não tem.
+                : // If this installation does not have the selected engine, there is no key to add. The agent needs a different engine.
                   `A call was refused because the ${label} engine for ${first.name} is unavailable on this installation: ${problem}. Choose another voice engine in the agent’s settings and place a test call.`,
       });
     }
 
-    // Daqui até o fim do bloco nada espera: o motor só começa a emitir no próximo ciclo, e os
-    // handlers e os primeiros eventos precisam estar na fila antes da primeira fala.
+    // Do not wait before the end of this block. The engine starts emitting next cycle and handlers
+    // and initial events must already be queued.
     const session = opened.voice;
-    // O motor que atendeu: com o pipeline, `pipeline`; sem ele, o do agente, como sempre.
+    // Engine that answered the call. Use `pipeline` for pipeline calls, otherwise the agent's
+    // engine.
     const answeredEngine = usesPipeline(first) ? opened.engine.id : engineId;
     const firstLeg = startLeg(first, opened.engine, session, enabled, baseInstructions, firstAnalyst.analyst);
-    // O áudio de quem ligou vai para o agente em que a ligação está agora.
+    // Deliver caller audio to the agent currently handling the call.
     transport.onAudio((pcm) => {
       recorder?.caller(pcm);
-      // Durante a transferência o motor está fechado: nada vai para ele, nem para a peça.
+      // While a transfer is dialing, the closed engine and transcription component receive no
+      // audio.
       if (ending || wrappingUp || transferring) return;
-      // O motor recebe primeiro, sem esperar a peça; a peça recebe o mesmo pedaço logo depois.
+      // Send the chunk to the engine first without waiting, then to the component.
       voice?.sendAudio(pcm);
-      // A peça do trecho atual, e só depois que abriu.
+      // Use only the open component for the active segment.
       leg?.piece?.session?.sendAudio(pcm);
     });
     void seatPiece(firstLeg, undefined, firstPiece);
     const answered = [
-      // A URA já atendeu e gravou `answered_at` (`ivr-session.ts`): a duração conta desde ali, com o menu,
-      // e não do começo da conversa. Sem URA, `answered_at` está vazio e fica com a hora de agora.
+      // The IVR has already answered and recorded `answered_at` (`ivr-session.ts`). Duration
+      // includes time in the IVR menu. Without IVR, `answered_at` is empty and is set now.
       q.exec("update calls set status = 'in_progress', answered_at = coalesce(answered_at, $2), engine = $3 where id = $1", [callId, clock.now(), answeredEngine]),
-      // A nota da abertura do pipeline (fatia 3c-1) vai no próprio atendimento, uma vez por ligação.
+      // Record the pipeline startup timing (slice 3c-1) once per call in its answer event.
       event("call_answered", { engine: answeredEngine, ...("opening" in opened && opened.opening && { opening: opened.opening }) }),
       event("recording_notice", { text: recordingNotice }),
-      // Os ids e o tamanho, nunca o texto: `call_events` não sai com o prazo da memória.
+      // Keep only IDs and size. `call_events` are not purged by memory retention.
       ...(memory ? [event("memory_loaded", { noteIds: memory.noteIds, followUpIds: memory.followUpIds, chars: memory.chars })] : []),
-      // O filtro foi ligado e não pôde abrir: a linha do tempo diz por quê, e a chamada segue sem ele.
+      // If the enabled filter failed to open, log the reason in the timeline and continue without
+      // it.
       ...(filterProblem ? [event("caller_speech_read", { onTime: false, failure: filterProblem.failure, model: filterProblem.model })] : []),
-      // O analista foi ligado e não pôde abrir: idem, e o trecho segue sem ele.
+      // If the enabled analyst failed to open, record the reason in the timeline and continue the
+      // segment without it.
       ...(firstAnalyst.problem ? [analystProblemEvent(first.id, firstAnalyst.problem)] : []),
     ];
     if (call.direction !== "inbound") {
@@ -2173,8 +2298,8 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
 }
 
 /**
- * Pedido do painel para parar a gravação de uma chamada em curso neste processo. A organização
- * vem da sessão do painel e precisa ser a da chamada: um id de outra empresa é chamada que não existe.
+ * Dashboard request to stop recording for a call currently running in this process. Use the
+ * dashboard session's organization, and treat a call ID from another organization as missing.
  */
 export async function stopRecordingOfLiveCall(
   sessions: Iterable<CallSession>,

@@ -42,7 +42,7 @@ async function api(token: string | undefined, overrides: Partial<InternalApiHand
 }
 
 describe("API interna", { timeout: 60_000 }, () => {
-  it("sem token na requisição ou com token errado, recusa e não executa nada", async () => {
+  it("rejects missing or incorrect request tokens without invoking a handler", async () => {
     const { request, calls } = await api("segredo-interno");
     const body = { organizationId: ORG, agentId: AGENT };
     expect(await request("POST", "/calls/simulate", { body })).toEqual({ status: 401, body: { code: "unauthorized", message: expect.any(String) } });
@@ -54,7 +54,7 @@ describe("API interna", { timeout: 60_000 }, () => {
     expect(calls).toEqual([]);
   });
 
-  it("sem INTERNAL_TOKEN configurado recusa tudo, menos a saúde", async () => {
+  it("without INTERNAL_TOKEN, rejects every route except health", async () => {
     for (const unset of [undefined, ""]) {
       const { request, calls } = await api(unset);
       expect(await request("POST", "/calls/simulate", { token: "", body: { organizationId: ORG, agentId: AGENT } })).toEqual({ status: 503, body: { code: "internal_token_missing", message: expect.any(String) } });
@@ -65,7 +65,7 @@ describe("API interna", { timeout: 60_000 }, () => {
     }
   });
 
-  it("a saúde responde sem token, com o Asterisk e cada tronco separados", async () => {
+  it("health responds without a token and reports Asterisk and each trunk separately", async () => {
     const { request } = await api("segredo-interno");
     expect(await request("GET", "/health")).toEqual({
       status: 200,
@@ -73,7 +73,7 @@ describe("API interna", { timeout: 60_000 }, () => {
     });
   });
 
-  it("corpo inválido volta 400 dizendo o campo, sem executar", async () => {
+  it("returns 400 with the invalid field and does not invoke the handler", async () => {
     const { request, calls } = await api("segredo-interno");
     const token = "segredo-interno";
     const bad: Array<[string, { body?: unknown; raw?: string }]> = [
@@ -96,7 +96,7 @@ describe("API interna", { timeout: 60_000 }, () => {
     expect(calls).toEqual([]);
   });
 
-  it("com token e corpo certos, chama o handler e devolve o que ele devolveu", async () => {
+  it("with a valid token and body, calls the handler and returns its response", async () => {
     const { request, calls } = await api("segredo-interno");
     const token = "segredo-interno";
     expect(await request("POST", "/calls/simulate", { token, body: { organizationId: ORG, agentId: AGENT } })).toEqual({ status: 200, body: { callId: "call-2" } });
@@ -109,7 +109,7 @@ describe("API interna", { timeout: 60_000 }, () => {
     ]);
   });
 
-  it("recusa do handler vira 409 com código e mensagem; rota desconhecida 404; falha interna 500 sem vazar o erro", async () => {
+  it("maps handler refusal to 409 with code and message, unknown route to 404, and internal error to a redacted 500", async () => {
     const { request } = await api("segredo-interno", {
       outbound: async () => ({ code: "outside_window", message: "Outbound calls are allowed from 09:00 to 20:00." }),
       simulate: async () => {
@@ -127,7 +127,7 @@ describe("API interna", { timeout: 60_000 }, () => {
     expect(JSON.stringify(failed.body)).not.toMatch(/ECONNREFUSED|10\.0\.0\.7/);
   });
 
-  it("POST /calls/web: exige o token interno, valida o corpo, devolve o token da chamada e repassa a recusa como 409", async () => {
+  it("POST /calls/web requires the internal token, validates the body, returns the call token, and maps refusals to 409", async () => {
     const USER = "0c000000-0000-4000-8000-000000000003";
     const body = { organizationId: ORG, agentId: AGENT, userId: USER };
     const { request, calls } = await api("segredo-interno");
@@ -145,7 +145,7 @@ describe("API interna", { timeout: 60_000 }, () => {
     expect(await refusing.request("POST", "/calls/web", { token: "segredo-interno", body })).toEqual({ status: 409, body: { code: "engine_simulated", message: "Change the agent's voice engine." } });
   });
 
-  it("POST /calls/recording/stop: exige o token, valida o corpo, devolve o que a chamada respondeu e repassa a recusa como 409", async () => {
+  it("POST /calls/recording/stop requires a token, validates the body, returns the call response, and maps refusals to 409", async () => {
     const CALL = "0d000000-0000-4000-8000-000000000004";
     const USER = "0c000000-0000-4000-8000-000000000003";
     const body = { organizationId: ORG, callId: CALL, userId: USER, reason: "Pediu para não gravar" };
@@ -163,7 +163,7 @@ describe("API interna", { timeout: 60_000 }, () => {
     expect(await ended.request("POST", "/calls/recording/stop", { token: "segredo-interno", body })).toEqual({ status: 409, body: { code: "call_not_live", message: expect.any(String) } });
   });
 
-  it("POST /agent-tests/run: com token, passa o pedido e devolve a rodada; recusa vira 409; corpo fora da forma, 400", async () => {
+  it("POST /agent-tests/run forwards an authorized request and returns its run, with 409 on refusal and 400 for malformed bodies", async () => {
     const TEST = "0c000000-0000-4000-8000-000000000003";
     const { request, calls } = await api("segredo-interno");
     const body = { organizationId: ORG, testId: TEST, requestedBy: null };
@@ -180,7 +180,7 @@ describe("API interna", { timeout: 60_000 }, () => {
     expect(await busy.request("POST", "/agent-tests/run", { token: "segredo-interno", body })).toEqual({ status: 409, body: { code: "test_run_busy", message: "busy" } });
   });
 
-  it("POST /agent-tests/state: com token, devolve o estado do agente; recusa vira 409; corpo fora da forma, 400", async () => {
+  it("POST /agent-tests/state returns the agent state for an authorized request, with 409 on refusal and 400 for malformed bodies", async () => {
     const { request, calls } = await api("segredo-interno");
     const body = { organizationId: ORG, agentId: AGENT };
     expect((await request("POST", "/agent-tests/state", { body })).status).toBe(401);

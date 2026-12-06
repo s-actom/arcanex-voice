@@ -8,7 +8,7 @@ import ptBR from "../i18n/pt-BR/timeline";
 import type { CallEvent } from "./types";
 import { Timeline } from "./timeline";
 
-/** A falha por peça do motor pipeline como `call-session.ts` a grava: só os códigos, nunca o texto do fornecedor. */
+/** Pipeline component failures as recorded by `call-session.ts`. Keep only the codes and omit raw provider text. */
 const failing = [
   { id: "1", kind: "pipeline_turn_failed", at: "2026-11-24T12:00:10.000Z", payload: { piece: "brain", pieceId: "openai", detail: "provider_error" } },
   { id: "2", kind: "engine_failed", at: "2026-11-24T12:00:20.000Z", payload: { engine: "pipeline", piece: "synthesizer", pieceId: "elevenlabs", detail: "no_credit" } },
@@ -24,8 +24,8 @@ const visible = (locale: "pt-BR" | "en" | "es", events: CallEvent[]): string =>
     .replace(/<[^>]+>/g, " ")
     .replace(/&#x27;/g, "'");
 
-describe("linha do tempo: a falha por peça do motor pipeline (R5, fatia 3b)", () => {
-  it("cada falha tem frase nos três idiomas, com a peça e o motivo, e nenhum código cru", () => {
+describe("Timeline: Pipeline engine component failure (R5, slice 3b)", () => {
+  it("Every failure names the component and reason in all three languages and hides the raw code", () => {
     for (const [locale, dict] of [["pt-BR", ptBR], ["en", en], ["es", es]] as const) {
       const html = visible(locale, failing);
       const p = dict.events.pipeline;
@@ -38,7 +38,7 @@ describe("linha do tempo: a falha por peça do motor pipeline (R5, fatia 3b)", (
     }
   });
 
-  it("a recusa de abertura diz a peça e o motivo; sem motivo, a peça não está instalada", () => {
+  it("A startup refusal names the component and reason. Without a reason, reports that the component is not installed", () => {
     for (const [locale, dict] of [["pt-BR", ptBR], ["en", en], ["es", es]] as const) {
       const html = visible(locale, refused);
       const p = dict.events.pipeline;
@@ -49,7 +49,7 @@ describe("linha do tempo: a falha por peça do motor pipeline (R5, fatia 3b)", (
     }
   });
 
-  it("a peça sem preço (3b-2): a recusa diz o modelo, nos três idiomas, e nenhum código cru", () => {
+  it("A component without a price (3b-2) reports the model in all three languages and hides the raw code", () => {
     const unpriced = [
       { id: "1", kind: "call_refused", at: "2026-11-24T12:00:01.000Z", payload: { reason: "pipeline_piece_unpriced", engine: "pipeline", piece: "brain", pieceId: "openai", model: "gpt-sem-preco" } },
       { id: "2", kind: "engine_failed", at: "2026-11-24T12:00:02.000Z", payload: { engine: "pipeline", piece: "synthesizer", pieceId: "elevenlabs", reason: "pipeline_piece_unpriced", model: "eleven_v9" } },
@@ -68,8 +68,8 @@ describe("linha do tempo: a falha por peça do motor pipeline (R5, fatia 3b)", (
   });
 });
 
-describe("linha do tempo: a voz sem a confirmação da 9.1 (fatia 5b-1)", () => {
-  it("a recusa diz a peça e onde confirmar, nos três idiomas, e nenhum código cru", () => {
+describe("Timeline: voice missing 9.1 confirmation (slice 5b-1)", () => {
+  it("The refusal identifies the component and where to confirm in all three languages, and hides the raw code", () => {
     const unconfirmed = [
       { id: "1", kind: "call_refused", at: "2026-11-24T12:00:01.000Z", payload: { reason: "pipeline_piece_unconfirmed", engine: "pipeline", piece: "synthesizer", pieceId: "elevenlabs" } },
       { id: "2", kind: "call_ended", at: "2026-11-24T12:00:02.000Z", payload: { status: "refused", reason: "pipeline_piece_unconfirmed", costCents: 0, seconds: 0 } },
@@ -85,8 +85,8 @@ describe("linha do tempo: a voz sem a confirmação da 9.1 (fatia 5b-1)", () => 
   });
 });
 
-describe("linha do tempo: a peça simulada fora da configuração de teste (fatia 5c)", () => {
-  it("a recusa diz a peça e que ela só serve aos testes, nos três idiomas, e nenhum código cru", () => {
+describe("Timeline: simulated component outside test configuration (slice 5c)", () => {
+  it("The refusal names the component and says it is test-only in all three languages, and hides the raw code", () => {
     const testOnly = [
       { id: "1", kind: "call_refused", at: "2026-11-24T12:00:01.000Z", payload: { reason: "pipeline_piece_test_only", engine: "pipeline", piece: "transcriber", pieceId: "simulated" } },
       { id: "2", kind: "call_ended", at: "2026-11-24T12:00:02.000Z", payload: { status: "refused", reason: "pipeline_piece_test_only", costCents: 0, seconds: 0 } },
@@ -102,7 +102,7 @@ describe("linha do tempo: a peça simulada fora da configuração de teste (fati
   });
 });
 
-describe("linha do tempo: a latência por turno e a nota da abertura do pipeline (fatia 3c-1)", () => {
+describe("Timeline: per-turn latency and Pipeline startup note (slice 3c-1)", () => {
   const timed = [
     {
       id: "1",
@@ -118,7 +118,7 @@ describe("linha do tempo: a latência por turno e a nota da abertura do pipeline
   ] as CallEvent[];
   const seconds = (locale: string, ms: number): string => (ms / 1000).toLocaleString(locale, { minimumFractionDigits: 1, maximumFractionDigits: 2 });
 
-  it("cada turno diz o total e onde o tempo foi gasto, nos três idiomas; a ferramenta e o fim pela chegada têm frase", () => {
+  it("Shows each turn's total and breakdown in all three languages, including text for the tool and the end on arrival", () => {
     for (const [locale, dict] of [["pt-BR", ptBR], ["en", en], ["es", es]] as const) {
       const html = visible(locale, timed);
       const p = dict.events.pipeline;
@@ -126,7 +126,7 @@ describe("linha do tempo: a latência por turno e a nota da abertura do pipeline
         p.latency.replace("{total}", seconds(locale, total)).replace("{endpoint}", seconds(locale, endpoint)).replace("{brain}", seconds(locale, 500)).replace("{voice}", seconds(locale, 200));
       expect(html).toContain(line(1000, 300));
       expect(html).toContain(line(2250, 0));
-      // Só o segundo turno teve ferramenta e fim pela chegada.
+      // Only the second turn used a tool and ended by arrival.
       expect(html.split(p.latencyTool)).toHaveLength(2);
       expect(html.split(p.latencyArrival)).toHaveLength(2);
       expect(html).not.toContain("pipeline_turn_latency");
@@ -135,7 +135,7 @@ describe("linha do tempo: a latência por turno e a nota da abertura do pipeline
     }
   });
 
-  it("o atendimento do pipeline diz quanto a abertura levou, com e sem cache; sem a nota, a frase é a de sempre", () => {
+  it("Pipeline pickup reports startup duration with and without cache. Without the note, it uses the standard wording", () => {
     for (const [locale, dict] of [["pt-BR", ptBR], ["en", en], ["es", es]] as const) {
       const p = dict.events.pipeline;
       const fresh = visible(locale, timed);

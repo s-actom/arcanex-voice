@@ -1,7 +1,7 @@
 import type { ShareDictionary } from "../en/share";
 
-// O link para quem ligou baixar a gravação da própria chamada: a seção da tela da chamada, para quem
-// cria, e a página pública, para quem recebe.
+// The link lets callers download their own recording. Its section on the call screen is for link creators,
+// and the public page is for recipients.
 const share: ShareDictionary = {
   title: "Link para quem ligou",
   lead: "Quando quem ligou pede a gravação desta chamada, crie um link e mande para a pessoa. Ele vale {hours} horas e permite {uses} downloads do áudio. Abrir a página do link não gasta download.",

@@ -2,18 +2,18 @@ import { describe, expect, it } from "vitest";
 import { loadEngines } from "../load";
 import simulated from "./simulated";
 
-// Pela pasta, como o sistema descobre: motor novo entra no teste sem ser listado aqui.
+// Discover engines from the directory so new engines enter this test automatically.
 const engines = [...(await loadEngines()).values()];
 
-describe("o motor de voz declara onde o áudio é processado", () => {
-  it("todo motor diz quem processa e onde", () => {
+describe("voice engine processing location", () => {
+  it("every engine declares the processor and location", () => {
     for (const engine of engines) {
       expect(engine.provider.length, `${engine.id} sem provedor`).toBeGreaterThan(0);
       expect(["this-server", "undeclared", "country"], `${engine.id} sem lugar de processamento`).toContain(engine.processingLocation.kind);
     }
   });
 
-  it("país declarado exige fonte com endereço e data", () => {
+  it("declaring a country requires a dated source URL", () => {
     for (const engine of engines) {
       const location = engine.processingLocation;
       if (location.kind !== "country") continue;
@@ -23,7 +23,7 @@ describe("o motor de voz declara onde o áudio é processado", () => {
     }
   });
 
-  it("o simulado roda neste servidor e não chama provedor", () => {
+  it("the simulator runs on this server without contacting a provider", () => {
     expect(simulated.processingLocation).toEqual({ kind: "this-server" });
     expect(simulated.provider).toBe("none");
   });

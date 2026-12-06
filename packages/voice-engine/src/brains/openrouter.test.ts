@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import brain, { centsPerMillionOf } from "./openrouter";
 
-// Inventada: não tem a forma de uma chave real, e o teste procura por ela onde não pode aparecer.
+// Use an invented string that lacks a real key’s format and verify it never appears in output.
 const KEY = "chave-inventada-do-teste-openrouter";
 const TODAY = "2026-11-16";
 const MODELS_URL = "https://openrouter.ai/api/v1/models";
@@ -14,7 +14,7 @@ interface Sent {
   body: unknown;
 }
 
-/** Responde por caminho: `/key`, `/models` (com a página pelo `offset`) e `/chat/completions`. */
+/** Respond by route: `/key`, `/models` with page `offset`, and `/chat/completions`. */
 function fakeFetch(routes: { key?: Reply; models?: Reply | ((offset: number) => Reply); chat?: Reply }) {
   const sent: Sent[] = [];
   const fetch = (async (url: string, init: RequestInit) => {
@@ -49,7 +49,7 @@ const textModel = (id: string, pricing: Record<string, string>, extra: Record<st
   ...extra,
 });
 
-// Resposta gravada na forma de `GET /api/v1/models` (documentação de 2026-11-16), com dados inventados.
+// Response fixture uses invented data shaped like `GET /api/v1/models` as documented November 16, 2026.
 const MODELS = {
   data: [
     textModel("inventor/modelo-pago", { prompt: "0.0000025", completion: "0.00001", input_cache_read: "0.00000125" }),
@@ -59,10 +59,11 @@ const MODELS = {
     textModel("inventor/sem-nome", { prompt: "0.000001", completion: "0.000002" }, { name: "", context_length: null }),
     // Recebe imagem e texto, devolve texto: conversa.
     textModel("inventor/visao", { prompt: "0.000001", completion: "0.000001" }, { architecture: { input_modalities: ["text", "image"], output_modalities: ["text"] } }),
-    // Só gera imagem, ou só embedding: fora.
+    // Exclude image-only and embedding-only models.
     textModel("inventor/so-imagem", { prompt: "0.000001", completion: "0.000001" }, { architecture: { input_modalities: ["text"], output_modalities: ["image"] } }),
     textModel("inventor/embedding", { prompt: "0.000001", completion: "0" }, { architecture: { input_modalities: ["text"], output_modalities: ["embeddings"] } }),
-    // Fora da forma: preço em número, sem arquitetura, sem id. Saem, e a lista continua.
+    // Drop malformed entries with numeric prices, missing architecture, or missing IDs without rejecting the
+    // list.
     { id: "inventor/preco-numero", name: "x", architecture: { input_modalities: ["text"], output_modalities: ["text"] }, pricing: { prompt: 0.000001, completion: 0.000001 } },
     { id: "inventor/sem-arquitetura", name: "x", pricing: { prompt: "0", completion: "0" } },
     { name: "sem id" },
@@ -76,7 +77,7 @@ const SCHEMA = { name: "analise", strict: { type: "object" }, google: { type: "O
 const REQUEST = { model: "inventor/modelo-pago", prompt: "Leia a ligação.", schema: SCHEMA, timeoutMs: 30_000 };
 
 describe("brains/openrouter: lista de modelos", () => {
-  it("prova a chave em /key antes de ler /models, ambos com a chave no cabeçalho", async () => {
+  it("verifies the key at /key before reading /models and uses the key header for both", async () => {
     const { fetch, sent } = fakeFetch({ key: KEY_OK, models: { status: 200, body: MODELS } });
     const result = await brain.listModels(KEY, { fetch, today: TODAY });
     expect(result.ok).toBe(true);
@@ -84,7 +85,7 @@ describe("brains/openrouter: lista de modelos", () => {
     for (const request of sent) expect(request.headers.Authorization).toBe(`Bearer ${KEY}`);
   });
 
-  it("só modelos de texto, descartando o que sai da forma", async () => {
+  it("keeps only text models and drops malformed entries", async () => {
     const { fetch } = fakeFetch({ key: KEY_OK, models: { status: 200, body: MODELS } });
     const result = await brain.listModels(KEY, { fetch, today: TODAY });
     if (!result.ok) throw new Error("lista falhou");
@@ -98,7 +99,7 @@ describe("brains/openrouter: lista de modelos", () => {
     ]);
   });
 
-  it("o preço vem da lista: dólar por token vira centavo por milhão, com a URL e o dia da leitura", async () => {
+  it("converts model-list USD per token to cents per million and records the source URL and date", async () => {
     const { fetch } = fakeFetch({ key: KEY_OK, models: { status: 200, body: MODELS } });
     const result = await brain.listModels(KEY, { fetch, today: TODAY });
     if (!result.ok) throw new Error("lista falhou");
@@ -107,14 +108,14 @@ describe("brains/openrouter: lista de modelos", () => {
       id: "inventor/modelo-pago",
       label: "Nome de inventor/modelo-pago",
       contextTokens: 128000,
-      // US$ 2,50, US$ 1,25 e US$ 10 por milhão de tokens.
+      // US$ 2.50, US$ 1.25, and US$ 10 per million tokens.
       price: { centsPerMillionInputTokens: 250, centsPerMillionCachedInputTokens: 125, centsPerMillionOutputTokens: 1000, source: MODELS_URL, checkedOn: TODAY },
     });
-    // Zero publicado pelo provedor é zero.
+    // A provider-published price of zero is a valid zero.
     expect(byId.get("inventor/modelo-gratis:free")?.price).toEqual({ centsPerMillionInputTokens: 0, centsPerMillionOutputTokens: 0, source: MODELS_URL, checkedOn: TODAY });
   });
 
-  it("preço negativo ou fora da forma deixa o modelo sem preço, nunca com zero", async () => {
+  it("omits pricing for negative or malformed rates instead of using zero", async () => {
     const { fetch } = fakeFetch({ key: KEY_OK, models: { status: 200, body: MODELS } });
     const result = await brain.listModels(KEY, { fetch, today: TODAY });
     if (!result.ok) throw new Error("lista falhou");
@@ -125,7 +126,7 @@ describe("brains/openrouter: lista de modelos", () => {
     }
   });
 
-  it("tarifa além do token, diferente de zero, deixa o modelo sem preço; zero publicado não", async () => {
+  it("omits pricing for nonzero fees beyond tokens but accepts explicitly zero additional fees", async () => {
     const tokens = { prompt: "0.000001", completion: "0.000002" };
     const body = {
       data: [
@@ -154,7 +155,7 @@ describe("brains/openrouter: lista de modelos", () => {
     }
   });
 
-  it("sem nome publicado, o rótulo é o id; contexto nulo fica ausente", async () => {
+  it("uses the ID as a fallback display name and omits null context size", async () => {
     const { fetch } = fakeFetch({ key: KEY_OK, models: { status: 200, body: MODELS } });
     const result = await brain.listModels(KEY, { fetch, today: TODAY });
     if (!result.ok) throw new Error("lista falhou");
@@ -163,7 +164,7 @@ describe("brains/openrouter: lista de modelos", () => {
     expect(model && "contextTokens" in model).toBe(false);
   });
 
-  it("a conversão de unidade não deixa ruído de ponto flutuante", () => {
+  it("converts units without floating-point artifacts", () => {
     expect(centsPerMillionOf("0.00000005")).toBe(5);
     expect(centsPerMillionOf("0.0000003")).toBe(30);
     expect(centsPerMillionOf("0")).toBe(0);
@@ -171,13 +172,13 @@ describe("brains/openrouter: lista de modelos", () => {
     for (const raw of ["-1", "", "NaN", "Infinity", "0x10", " ", undefined]) expect(centsPerMillionOf(raw), String(raw)).toBeUndefined();
   });
 
-  it("/key 401 com /models 200 é rejected: a lista pública não aprova chave recusada", async () => {
+  it("classifies /key 401 as rejected even if the public /models route returns 200", async () => {
     const { fetch, sent } = fakeFetch({ key: { status: 401, body: { error: { code: 401, message: "No auth credentials found" } } }, models: { status: 200, body: MODELS } });
     expect(await brain.listModels(KEY, { fetch, today: TODAY })).toEqual({ ok: false, failure: "rejected", status: 401 });
     expect(sent.map((s) => new URL(s.url).pathname)).toEqual(["/api/v1/key"]);
   });
 
-  it("/key 200 fora da forma é unexpected_response", async () => {
+  it("malformed /key 200 is unexpected_response", async () => {
     const { fetch } = fakeFetch({ key: { status: 200, body: { nada: true } }, models: { status: 200, body: MODELS } });
     expect(await brain.listModels(KEY, { fetch, today: TODAY })).toEqual({ ok: false, failure: "unexpected_response", status: 200 });
   });
@@ -191,19 +192,19 @@ describe("brains/openrouter: lista de modelos", () => {
     [500, "provider_error"],
     [502, "provider_error"],
     [400, "unexpected_response"],
-  ] as const)("/key com status %i é %s", async (status, failure) => {
+  ] as const)("/key status %i yields %s", async (status, failure) => {
     const { fetch } = fakeFetch({ key: { status, body: { error: { code: status, message: `algo sobre ${KEY}` } } } });
     expect(await brain.listModels(KEY, { fetch, today: TODAY })).toEqual({ ok: false, failure, status });
   });
 
-  it("/models falhando depois da chave aceita traz o motivo dele", async () => {
+  it("reports the /models failure after key validation succeeds", async () => {
     const { fetch } = fakeFetch({ key: KEY_OK, models: { status: 503, body: {} } });
     expect(await brain.listModels(KEY, { fetch, today: TODAY })).toEqual({ ok: false, failure: "provider_error", status: 503 });
     const forma = fakeFetch({ key: KEY_OK, models: { status: 200, body: { data: "não é lista" } } });
     expect(await brain.listModels(KEY, { fetch: forma.fetch, today: TODAY })).toEqual({ ok: false, failure: "unexpected_response", status: 200 });
   });
 
-  it("segue a paginação até a página menor que o limite", async () => {
+  it("follows pagination until a page contains fewer results than the limit", async () => {
     const page = (offset: number, count: number) => ({
       status: 200,
       body: { data: Array.from({ length: count }, (_, i) => textModel(`inventor/m${String(offset + i).padStart(5, "0")}`, { prompt: "0", completion: "0" })) },
@@ -215,7 +216,7 @@ describe("brains/openrouter: lista de modelos", () => {
     expect(sent).toHaveLength(3);
   });
 
-  it("servidor que ignora o offset e repete a lista inteira para na página sem id novo", async () => {
+  it("stops when a server ignores offset and returns no new model IDs", async () => {
     const full = { status: 200, body: { data: Array.from({ length: 1000 }, (_, i) => textModel(`inventor/r${i}`, { prompt: "0", completion: "0" })) } };
     const { fetch, sent } = fakeFetch({ key: KEY_OK, models: () => full });
     const result = await brain.listModels(KEY, { fetch, today: TODAY });
@@ -232,7 +233,7 @@ describe("brains/openrouter: pedido em JSON", () => {
     usage: { prompt_tokens: 50, completion_tokens: 10, prompt_tokens_details: { cached_tokens: 0 }, cost: 0.0001 },
   };
 
-  it("pede json_schema em /api/v1/chat/completions e devolve o texto e o consumo", async () => {
+  it("requests json_schema at /api/v1/chat/completions and returns text and usage", async () => {
     const { fetch, sent } = fakeFetch({ chat: { status: 200, body: ok } });
     expect(await brain.completeJson(KEY, REQUEST, { fetch })).toEqual({
       ok: true,
@@ -249,7 +250,7 @@ describe("brains/openrouter: pedido em JSON", () => {
     });
   });
 
-  it("erro no meio da geração vem com 200 e `error` no corpo: unexpected_response", async () => {
+  it("mid-generation error inside a 200 response is unexpected_response", async () => {
     const { fetch } = fakeFetch({ chat: { status: 200, body: { error: { code: 502, message: `falhou ${KEY}` } } } });
     expect(await brain.completeJson(KEY, REQUEST, { fetch })).toEqual({ ok: false, failure: "unexpected_response", status: 200, model: "inventor/modelo-pago", usage: {} });
   });
@@ -257,19 +258,19 @@ describe("brains/openrouter: pedido em JSON", () => {
   it.each([
     [401, "rejected"],
     [402, "no_credit"],
-    // No pedido, 403 é moderação ou guarda da conta, não chave recusada.
+    // On a chat request, 403 indicates moderation or an account policy rather than a rejected key.
     [403, "unexpected_response"],
     [408, "unreachable"],
     [429, "rate_limited"],
     [502, "provider_error"],
     [503, "provider_error"],
     [400, "unexpected_response"],
-  ] as const)("status %i é %s", async (status, failure) => {
+  ] as const)("status %i yields %s", async (status, failure) => {
     const { fetch } = fakeFetch({ chat: { status, body: { error: { code: status, message: `algo sobre ${KEY}` } } } });
     expect(await brain.completeJson(KEY, REQUEST, { fetch })).toEqual({ ok: false, failure, status, model: "inventor/modelo-pago", usage: {} });
   });
 
-  it("a chave nunca vai na URL nem no resultado, e o texto do provedor não sai", async () => {
+  it("keeps the key out of the URL and result and omits provider text", async () => {
     const providerText = `Invalid key ${KEY}`;
     for (const status of [200, 401, 402, 500]) {
       const reply = { status, body: { error: { code: status, message: providerText } } };
@@ -285,7 +286,7 @@ describe("brains/openrouter: pedido em JSON", () => {
   });
 });
 
-// ---- chat (R5, fatia 2): a ligação deste cérebro ao caminho comum, testado em `brain-http.test.ts` ----
+// Chat wiring (R5 slice 2) uses the common path also tested in `brain-http.test.ts`.
 
 const CHAT_KEY = "chave-inventada-do-teste-chat-openrouter";
 const CHAT_REQUEST = {
@@ -296,7 +297,7 @@ const CHAT_REQUEST = {
   maxTokens: 321,
 };
 
-/** `fetch` falso que responde SSE (ou um erro) e guarda o pedido. */
+/** Stub `fetch` records the request and returns SSE or an error. */
 function sseFetch(reply: { status: number; body: string }) {
   const sent: { url: string; headers: Record<string, string>; body: Record<string, unknown> }[] = [];
   const fetch = (async (url: string, init: RequestInit) => {
@@ -306,7 +307,7 @@ function sseFetch(reply: { status: number; body: string }) {
   return { fetch, sent };
 }
 
-/** Roda a conversa até `done` ou `error` e devolve os eventos em ordem. */
+/** Run the chat through `done` or `error` and return the emitted events in order. */
 async function chatEvents(fetch: typeof globalThis.fetch): Promise<unknown[][]> {
   const chat = brain.chat?.(CHAT_KEY, CHAT_REQUEST, { fetch });
   if (!chat) throw new Error("sem chat");
@@ -330,7 +331,7 @@ async function chatEvents(fetch: typeof globalThis.fetch): Promise<unknown[][]> 
 const sseOf = (...chunks: unknown[]): string => chunks.map((chunk) => `data: ${JSON.stringify(chunk)}\n\n`).join("") + "data: [DONE]\n\n";
 
 describe("brains/openrouter: chat em streaming", () => {
-  it("não manda `stream_options` (obsoleto e sem efeito no OpenRouter), em POST https://openrouter.ai/api/v1/chat/completions, e entrega texto, ferramenta e consumo declarado", async () => {
+  it("omits obsolete `stream_options` from POST https://openrouter.ai/api/v1/chat/completions and emits text, tools, and reported usage", async () => {
     const { fetch, sent } = sseFetch({
       status: 200,
       body: sseOf(
@@ -355,7 +356,7 @@ describe("brains/openrouter: chat em streaming", () => {
     ]);
   });
 
-  it("a recusa cai no vocabulário fechado, como no completeJson, sem custo e sem a chave", async () => {
+  it("classifies request refusal like completeJson without billed usage or key exposure", async () => {
     const cases: [number, unknown, string][] = [
       [402, {}, "no_credit"],
       [403, {}, "unexpected_response"],

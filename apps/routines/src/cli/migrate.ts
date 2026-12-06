@@ -4,8 +4,8 @@ import { createDb, runMigrations, withSystem, type Db } from "@deskvoice/core";
 const MIGRATIONS_DIR = fileURLToPath(new URL("../../../../db/migrations", import.meta.url));
 
 /**
- * Define a senha de um papel do banco. `alter role` não aceita parâmetro, então o comando é
- * montado pelo próprio Postgres com `format`: `%I` escapa o identificador e `%L` o literal.
+ * Sets a database role password. Since `alter role` does not accept parameters, PostgreSQL builds
+ * the command with `format`: `%I` quotes the identifier and `%L` quotes the literal.
  */
 export async function setRolePassword(owner: Db, role: string, password: string): Promise<void> {
   await withSystem(owner, async (q) => {
@@ -15,7 +15,7 @@ export async function setRolePassword(owner: Db, role: string, password: string)
   });
 }
 
-/** Abre a conexão do dono do schema. Os dois pools são o dono: aqui `withSystem` roda como ele. */
+/** Opens both pools as the schema owner so `withSystem` runs with that role. */
 export const openOwnerDb = (url: string): Db => createDb(url, url);
 
 async function main(): Promise<void> {

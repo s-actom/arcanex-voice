@@ -20,7 +20,10 @@ import { sorteio } from "./ruido";
 
 const TAXA = 8000;
 
-/** Um sinal com cara de fala (tons que mudam, com envelope de sílaba), entre 0,5 s de silêncio de cada lado. Sem TTS. */
+/**
+ * Generate speech-like tones with syllable envelopes and 0.5 s of silence on each side, without
+ * TTS.
+ */
 function falaDeTeste(): { voz: Float64Array; fala: { inicio: number; fim: number } } {
   const rand = sorteio(7);
   const antes = TAXA / 2;
@@ -38,10 +41,10 @@ function falaDeTeste(): { voz: Float64Array; fala: { inicio: number; fim: number
 const atenuar = (db: number) => (x: Float64Array) => x.map((v) => v * 10 ** (-db / 20));
 const atrasar = (n: number) => (x: Float64Array) => Float64Array.from({ length: x.length }, (_, i) => (i >= n ? (x[i - n] ?? 0) : 0));
 
-describe("a régua da perda na fala baixa", () => {
+describe("quiet-speech loss metric", () => {
   const { voz, fala } = falaDeTeste();
 
-  it("a identidade passa, com perda zero nos dois níveis", async () => {
+  it("passes an unchanged signal with zero loss at both levels", async () => {
     const r = await medirFalaBaixa(voz, fala, (x) => x, 400);
     expect(r.perdasDb).toHaveLength(2);
     for (const p of r.perdasDb) expect(p).toBeCloseTo(0, 6);
@@ -54,13 +57,13 @@ describe("a régua da perda na fala baixa", () => {
     expect(r.reprova).toBe(true);
   });
 
-  it("o limite é 1 dB: 0,9 passa, 1,1 reprova", async () => {
+  it("applies the 1 dB limit: 0.9 passes and 1.1 fails", async () => {
     expect(LIMITE_PERDA_DB).toBe(1);
     expect((await medirFalaBaixa(voz, fala, atenuar(0.9), 400)).reprova).toBe(false);
     expect((await medirFalaBaixa(voz, fala, atenuar(1.1), 400)).reprova).toBe(true);
   });
 
-  it("só a fala baixa que some reprova: o filtro que corta só abaixo de −25 dB do pico cai no nível de −30 dB", async () => {
+  it("fails a quiet-speech filter that cuts only below −25 dB peak at the −30 dB level", async () => {
     const portaDeRuido = (x: Float64Array) => {
       let pico = 0;
       for (const v of x) pico = Math.max(pico, Math.abs(v));
@@ -72,36 +75,39 @@ describe("a régua da perda na fala baixa", () => {
     expect(r.reprova).toBe(true);
   });
 
-  it("o atraso da saída é medido e não vira perda", async () => {
+  it("measures output delay without counting it as loss", async () => {
     const r = await medirFalaBaixa(voz, fala, atrasar(160), 400);
     expect(r.atrasos).toEqual([160, 160]);
     for (const p of r.perdasDb) expect(p).toBeCloseTo(0, 6);
     expect(r.reprova).toBe(false);
   });
 
-  it("perda que não é número reprova", () => {
+  it("fails a nonnumeric loss", () => {
     expect(reprovaNaFalaBaixa([0.2, Number.NaN])).toBe(true);
   });
 });
 
-describe("as contas da régua", () => {
+describe("metric calculations", () => {
   it("escala ao pico pedido", () => {
     const x = escalarAoPico([0, 1000, -4000, 2000], -20);
     expect(Math.max(...x.map(Math.abs))).toBeCloseTo(32767 / 10, 6);
   });
 
-  it("a redução do ruído é a razão de energia nos trechos, em dB", () => {
+  it("measures noise reduction as an energy ratio in dB over the given intervals", () => {
     const ruido = Float64Array.from({ length: 1000 }, (_, i) => Math.sin(i));
     const saida = ruido.map((v) => v / 10);
     expect(razaoDeEnergiaDb(ruido, saida, [{ inicio: 0, fim: 500 }, { inicio: 600, fim: 1000 }], 0)).toBeCloseTo(20, 6);
   });
 
-  it("saída muda não inventa atraso", () => {
+  it("does not invent delay from silent output", () => {
     expect(atrasoPorCorrelacao([1, 2, 3, 4], [0, 0, 0, 0], { inicio: 0, fim: 4 }, 2)).toBe(0);
   });
 });
 
-/** Zera todo quadro de 20 ms (a partir da amostra 0) com energia mais de `db` abaixo do quadro mais forte. */
+/**
+ * Zero each 20 ms frame starting at sample 0 if its energy is more than `db` below the strongest
+ * frame.
+ */
 const zerarQuadrosFracos = (db: number) => (x: Float64Array) => {
   const n = (TAXA * QUADRO_MS) / 1000;
   const energias: number[] = [];
@@ -109,16 +115,19 @@ const zerarQuadrosFracos = (db: number) => (x: Float64Array) => {
   const piso = Math.max(...energias) * 10 ** (-db / 10);
   return x.map((v, i) => ((energias[Math.floor(i / n)] ?? 0) < piso ? 0 : v));
 };
-/** Atenua `db` só nos quadros com energia mais de 12 dB abaixo do mais forte: a sílaba fraca some em parte. */
+/**
+ * Attenuate only frames more than 12 dB below peak by `db`, simulating partial loss of a weak
+ * syllable.
+ */
 const atenuarQuadrosFracos = (db: number) => (x: Float64Array) => {
   const zerado = zerarQuadrosFracos(12)(x);
   return x.map((v, i) => (zerado[i] === 0 ? v * 10 ** (-db / 20) : v));
 };
 
-describe("a régua por quadro (fatia 4b)", () => {
+describe("per-frame metric (slice 4b)", () => {
   const { voz, fala } = falaDeTeste();
 
-  it("os quadros são de 20 ms, e o quarto mais fraco dos quadros com fala entra", () => {
+  it("uses 20 ms frames and selects the quietest quarter with speech", () => {
     expect(QUADRO_MS).toBe(20);
     expect(PARTE_MAIS_FRACA).toBe(0.25);
     const quadros = quadrosMaisFracos(voz, fala, TAXA);
@@ -128,7 +137,7 @@ describe("a régua por quadro (fatia 4b)", () => {
     expect(quadros.length).toBeLessThanOrEqual(Math.ceil(total / 4));
   });
 
-  it("todo quadro de 20 ms da fala é candidato: a conta à parte dá os mesmos quadros", () => {
+  it("considers every 20 ms speech frame and matches the independent calculation", () => {
     const energias: { inicio: number; e: number }[] = [];
     for (let a = fala.inicio; a + 160 <= fala.fim; a += 160) energias.push({ inicio: a, e: voz.subarray(a, a + 160).reduce((s, v) => s + v * v, 0) });
     const forte = Math.max(...energias.map((x) => x.e));
@@ -137,11 +146,11 @@ describe("a régua por quadro (fatia 4b)", () => {
     expect(quadrosMaisFracos(voz, fala, TAXA).map((q) => q.inicio)).toEqual(esperados);
   });
 
-  it("os quadros escolhidos não dependem do nível: −20 e −30 dB dão os mesmos", () => {
+  it("selects the same frames at −20 and −30 dB", () => {
     expect(quadrosMaisFracos(escalarAoPico(voz, -30), fala, TAXA)).toEqual(quadrosMaisFracos(escalarAoPico(voz, -20), fala, TAXA));
   });
 
-  it("o filtro que zera os quadros mais de 12 dB abaixo do mais forte passa na régua da frase inteira e reprova na por quadro", async () => {
+  it("a filter silencing frames more than 12 dB below peak passes whole-phrase and fails per-frame evaluation", async () => {
     const filtro = zerarQuadrosFracos(12);
     const fraseInteira = await medirFalaBaixa(voz, fala, filtro, 400);
     expect(fraseInteira.reprova).toBe(false);
@@ -150,21 +159,21 @@ describe("a régua por quadro (fatia 4b)", () => {
     for (const p of porQuadro.perdasDb) expect(p).toBeGreaterThan(LIMITE_PERDA_DB);
   });
 
-  it("o filtro que só atenua 3 dB a sílaba fraca também passa na frase inteira e reprova por quadro", async () => {
+  it("attenuating only a weak syllable by 3 dB passes whole-phrase and fails per-frame evaluation", async () => {
     const filtro = atenuarQuadrosFracos(3);
     expect((await medirFalaBaixa(voz, fala, filtro, 400)).reprova).toBe(false);
     const r = await medirPorQuadro(voz, fala, TAXA, filtro, 400);
     expect(r.reprova).toBe(true);
   });
 
-  it("quadro mais de 30 dB abaixo do mais forte não é fala: o filtro que só zera esses passa", async () => {
+  it("frames more than 30 dB below the strongest are not speech, so silencing only those passes", async () => {
     expect(QUADRO_COM_FALA_DB).toBe(30);
     const r = await medirPorQuadro(voz, fala, TAXA, zerarQuadrosFracos(40), 400);
     expect(r.reprova).toBe(false);
     for (const p of r.perdasDb) expect(p).toBeCloseTo(0, 6);
   });
 
-  it("a identidade, um atraso e uma atenuação de 0,5 dB passam; 1,5 dB reprova", async () => {
+  it("unchanged, delayed, and 0.5 dB attenuated signals pass, while 1.5 dB fails", async () => {
     for (const filtro of [(x: Float64Array) => x, atrasar(160), atenuar(0.5)]) {
       const r = await medirPorQuadro(voz, fala, TAXA, filtro, 400);
       expect(r.reprova).toBe(false);
@@ -174,7 +183,7 @@ describe("a régua por quadro (fatia 4b)", () => {
     expect(r.reprova).toBe(true);
   });
 
-  it("a perda é a média por quadro: um quadro zerado dá perda infinita", () => {
+  it("averages loss per frame and reports infinite loss for a silenced frame", () => {
     const q = [{ inicio: 0, fim: 4 }, { inicio: 4, fim: 8 }];
     const ref = [1, 1, 1, 1, 1, 1, 1, 1];
     expect(perdaPorQuadroDb(ref, ref.map((v, i) => (i < 4 ? v / 10 : v)), q, 0).mediaDb).toBeCloseTo(10, 6);
@@ -186,7 +195,7 @@ describe("a régua por quadro (fatia 4b)", () => {
   });
 });
 
-describe("a fala baixa debaixo de ruído (fatia 4b)", () => {
+describe("quiet speech under noise (slice 4b)", () => {
   const { voz, fala } = falaDeTeste();
   const rand = sorteio(11);
   const ruido = Float64Array.from({ length: voz.length }, () => rand() * 2 - 1);
@@ -194,7 +203,10 @@ describe("a fala baixa debaixo de ruído (fatia 4b)", () => {
   const quadros = quadrosMaisFracos(voz, fala, TAXA);
   const ruidoA = (snrDb: number) => misturar(vozNoNivel, ruido, snrDb, fala).ruidoNoNivel;
   const { ruidoNoNivel } = misturar(vozNoNivel, ruido, 0, fala);
-  /** Só a voz dos quadros mais fracos (o resto zerado): o que o filtro de sílaba fraca corta. */
+  /**
+   * Keep only speech from the weakest frames and zero the rest to reproduce what the filter would
+   * remove.
+   */
   const vozFraca = new Float64Array(vozNoNivel.length);
   for (const q of quadros) for (let i = q.inicio; i < q.fim; i++) vozFraca[i] = vozNoNivel[i] ?? 0;
   const naoFraco = (i: number) => vozFraca[i] === 0;
@@ -203,16 +215,16 @@ describe("a fala baixa debaixo de ruído (fatia 4b)", () => {
     expect((await medirSobRuido(vozNoNivel, ruidoNoNivel, quadros, 0, () => vozNoNivel)).mediaDb).toBeCloseTo(0, 6);
   });
 
-  it("o ruído que sobra não conta como voz: sem redução, a perda dá zero", async () => {
+  it("excludes residual noise from speech so no reduction yields zero loss", async () => {
     expect((await medirSobRuido(vozNoNivel, ruidoNoNivel, quadros, 0, (x) => x)).mediaDb).toBeCloseTo(0, 6);
   });
 
-  it("o filtro que tira o ruído e zera os quadros fracos da fala reprova", async () => {
+  it("fails a filter that removes noise and silences weak speech frames", async () => {
     const filtro = () => zerarQuadrosFracos(12)(vozNoNivel);
     expect((await medirSobRuido(vozNoNivel, ruidoNoNivel, quadros, 0, filtro)).mediaDb).toBeGreaterThan(LIMITE_PERDA_DB);
   });
 
-  // O fracasso do aceite: na régua que contava o ruído como voz, este filtro passava a 15, 5 e 0 dB.
+  // The old metric counted residual noise as speech and let this filter pass at 15, 5, and 0 dB.
   for (const snrDb of [15, 5, 0]) {
     it(`o filtro que deixa o ruído e corta 6 dB da voz fraca reprova a ${snrDb} dB`, async () => {
       const k = 1 - 10 ** (-6 / 20);
@@ -228,7 +240,7 @@ describe("a fala baixa debaixo de ruído (fatia 4b)", () => {
     });
   }
 
-  it("passa a voz com o ruído e a voz com o ruído invertido, uma vez cada", async () => {
+  it("filters speech with normal and inverted noise once each", async () => {
     const entradas: Float64Array[] = [];
     await medirSobRuido(vozNoNivel, ruidoNoNivel, quadros, 0, (x) => {
       entradas.push(x);
@@ -245,7 +257,7 @@ describe("a fala baixa debaixo de ruído (fatia 4b)", () => {
   });
 });
 
-describe("o tempo por pedaço", () => {
+describe("chunk timing", () => {
   it("dá a média e o p99", () => {
     const v = Array.from({ length: 200 }, (_, i) => (i < 197 ? 1 : 10));
     const r = mediaEP99(v);

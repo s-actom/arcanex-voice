@@ -14,7 +14,8 @@ export const PATCH = handle({ body: agentTestBody, configure: true }, async ({ q
   return null;
 });
 
-// As rodadas vão junto (`on delete cascade`); a linha do extrato fica, porque o dinheiro foi gasto.
+// Test runs are deleted with the agent (`on delete cascade`). The ledger entry remains because the money was
+// spent.
 export const DELETE = handle({ configure: true }, async ({ q, params }) => {
   const deleted = await q.exec("delete from agent_tests where id = $1 and agent_id = $2", [segmentId(params.testId), params.id]);
   if (deleted === 0) throw notFound();

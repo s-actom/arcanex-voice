@@ -22,7 +22,7 @@ export default {
 `;
 
 describe("loadEngines", () => {
-  it("descobre os três motores da fundação e o pipeline, que só ele monta as peças (fatia 5b-1)", async () => {
+  it("discovers the three foundation engines and pipeline, which alone assembles components (slice 5b-1)", async () => {
     const engines = await loadEngines();
     expect([...engines.keys()].sort()).toEqual(["gemini-live", "openai-realtime", "pipeline", "simulated"]);
     expect(engines.get("simulated")?.keyless).toBe(true);
@@ -30,7 +30,7 @@ describe("loadEngines", () => {
     for (const engine of engines.values()) expect(engine.pricing.checkedOn).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   });
 
-  it("motor novo é só um arquivo novo na pasta; arquivo de teste é ignorado", async () => {
+  it("discovers a new engine file and ignores test files", async () => {
     dir = await mkdtemp(join(tmpdir(), "deskvoice-engines-"));
     await writeFile(join(dir, "fixture.ts"), fixtureEngine("fixture"));
     await writeFile(join(dir, "fixture.test.ts"), "throw new Error('arquivo de teste não pode ser importado');");
@@ -39,7 +39,7 @@ describe("loadEngines", () => {
     expect(engines.get("fixture")?.label).toBe("Motor de fixture");
   });
 
-  it("recusa arquivo sem motor no export default e id repetido", async () => {
+  it("rejects a missing default engine export and a duplicate ID", async () => {
     dir = await mkdtemp(join(tmpdir(), "deskvoice-engines-"));
     await writeFile(join(dir, "broken.ts"), "export default { id: 'broken' };");
     await expect(loadEngines(dir)).rejects.toThrow(/broken\.ts/);
@@ -51,7 +51,7 @@ describe("loadEngines", () => {
 });
 
 describe("loadDecisionModels", () => {
-  it("descobre o Jev, o Laya e o simulado pela pasta deciders/; só o Jev pede chave", async () => {
+  it("discovers Jev, Laya, and the simulator from deciders/, with only Jev requiring a key", async () => {
     const models = await loadDecisionModels();
     expect([...models.keys()].sort()).toEqual(["jev", "laya", "simulated"]);
     expect(models.get("simulated")?.keyless).toBe(true);
@@ -60,7 +60,7 @@ describe("loadDecisionModels", () => {
     for (const model of models.values()) expect(model.pricing.checkedOn).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   });
 
-  it("recusa arquivo sem modelo no export default", async () => {
+  it("rejects a missing default model export", async () => {
     dir = await mkdtemp(join(tmpdir(), "deskvoice-deciders-"));
     await writeFile(join(dir, "broken.ts"), "export default { id: 'broken' };");
     await expect(loadDecisionModels(dir)).rejects.toThrow(/broken\.ts/);
@@ -81,7 +81,7 @@ export default {
 `;
 
 describe("loadSynthesizers", () => {
-  it("descobre a ElevenLabs e a simulada pela pasta synthesizers/; só a simulada não tem chave", async () => {
+  it("discovers ElevenLabs and the simulator from synthesizers/, with only the simulator requiring no key", async () => {
     const synthesizers = await loadSynthesizers();
     expect([...synthesizers.keys()].sort()).toEqual(["elevenlabs", "simulated"]);
     expect(synthesizers.get("simulated")?.keyless).toBe(true);
@@ -93,7 +93,7 @@ describe("loadSynthesizers", () => {
     }
   });
 
-  it("voz nova é só um arquivo novo; recusa arquivo sem voz e id repetido", async () => {
+  it("a new voice needs only one new file, and files without a voice or with duplicate IDs are rejected", async () => {
     dir = await mkdtemp(join(tmpdir(), "deskvoice-synthesizers-"));
     await writeFile(join(dir, "fixture.ts"), fixtureSynthesizer("fixture"));
     await writeFile(join(dir, "fixture.test.ts"), "throw new Error('arquivo de teste não pode ser importado');");
@@ -117,7 +117,7 @@ export default {
 `;
 
 describe("loadTranscribers", () => {
-  it("descobre os transcritores da pasta: o simulado, sem chave, e o da OpenAI, com a chave do motor", async () => {
+  it("discovers local transcribers: the simulator without a key and OpenAI with its engine key", async () => {
     const transcribers = await loadTranscribers();
     expect([...transcribers.keys()].sort()).toEqual(["openai", "simulated"]);
     expect(transcribers.get("simulated")?.keyless).toBe(true);
@@ -125,7 +125,7 @@ describe("loadTranscribers", () => {
     for (const transcriber of transcribers.values()) expect(transcriber.pricing.checkedOn).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   });
 
-  it("transcritor novo é só um arquivo novo na pasta; arquivo de teste é ignorado", async () => {
+  it("discovers a new transcriber file and ignores test files", async () => {
     dir = await mkdtemp(join(tmpdir(), "deskvoice-transcribers-"));
     await writeFile(join(dir, "fixture.ts"), fixtureTranscriber("fixture"));
     await writeFile(join(dir, "fixture.test.ts"), "throw new Error('arquivo de teste não pode ser importado');");
@@ -134,7 +134,7 @@ describe("loadTranscribers", () => {
     expect(transcribers.get("fixture")?.maxVocabulary).toBe(10);
   });
 
-  it("recusa arquivo sem transcritor no export default (um motor não serve) e id repetido", async () => {
+  it("rejects a missing default transcriber export, an engine in its place, or a duplicate ID", async () => {
     dir = await mkdtemp(join(tmpdir(), "deskvoice-transcribers-"));
     await writeFile(join(dir, "engine.ts"), fixtureEngine("engine"));
     await expect(loadTranscribers(dir)).rejects.toThrow(/engine\.ts: the default export is not a StreamingTranscriber/);
@@ -144,10 +144,10 @@ describe("loadTranscribers", () => {
     await expect(loadTranscribers(dir)).rejects.toThrow(/second\.ts: duplicate transcriber ID: same/);
   });
 
-  it("recusa keySetting que não é a chave de um motor; aceita engine.<id>.api_key", async () => {
+  it("rejects unrelated keySetting values and accepts engine.<id>.api_key", async () => {
     dir = await mkdtemp(join(tmpdir(), "deskvoice-transcribers-"));
     const withKey = (keySetting: string): string => fixtureTranscriber("fixture").replace("maxVocabulary: 10,", `maxVocabulary: 10, keySetting: ${JSON.stringify(keySetting)},`);
-    // Um arquivo por caso: o import guarda o módulo pelo caminho.
+    // Use a separate file for each case because imports are cached by path.
     for (const [index, bad] of ["voice.elevenlabs.api_key", "engine.openai-realtime.consent", "engine..api_key", "smtp.password"].entries()) {
       await writeFile(join(dir, `bad${index}.ts`), withKey(bad));
       await expect(loadTranscribers(dir), bad).rejects.toThrow(/keySetting must point to an engine key/);

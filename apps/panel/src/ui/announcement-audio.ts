@@ -1,12 +1,12 @@
 import { IVR_MIN_PROMPT_MS } from "@deskvoice/core/ivr";
 import { ApiFailure } from "./api";
 
-/** A taxa da linha: o anúncio sai do navegador já em PCM16 mono a 8 kHz, como o servidor exige. */
+/** The browser converts announcements to the line's required format, mono PCM16 at 8 kHz. */
 export const ANNOUNCEMENT_SAMPLE_RATE = 8000;
 
 /**
- * Amostras de -1 a 1 viram um WAV PCM16 mono, com o cabeçalho de 44 bytes que o
- * `parseRecordedSpeech` do servidor lê. Sem `Buffer`: roda no navegador.
+ * Convert -1 to 1 samples to mono WAV PCM16 with the 44-byte header the server's `parseRecordedSpeech`
+ * reads. Browser code uses no `Buffer`.
  */
 export function pcm16Wav(samples: Float32Array, sampleRate = ANNOUNCEMENT_SAMPLE_RATE): Uint8Array {
   const bytes = new Uint8Array(44 + samples.length * 2);
@@ -35,10 +35,10 @@ export function pcm16Wav(samples: Float32Array, sampleRate = ANNOUNCEMENT_SAMPLE
 }
 
 /**
- * O arquivo que o operador já tem (WAV, MP3, M4A) vira o WAV da linha: o navegador decodifica
- * (`decodeAudioData`), mistura para mono e reamostra a 8 kHz (`OfflineAudioContext`). Devolve o WAV
- * e a duração. O que o navegador não abre, ou abre com menos de `IVR_MIN_PROMPT_MS` (o mesmo número da
- * rota do upload), é recusado aqui, com `null`.
+ * Convert the operator's audio file (WAV, MP3, M4A) into the line's WAV. Decode in the browser
+ * (`decodeAudioData`), mix to mono, and resample to 8 kHz (`OfflineAudioContext`). Return the WAV and
+ * duration. Reject files the browser cannot open or that are shorter than `IVR_MIN_PROMPT_MS` (matching the
+ * upload route), returning `null`.
  */
 export async function convertAnnouncement(file: Blob): Promise<{ wav: Blob; ms: number } | null> {
   const AudioContextClass = window.AudioContext;
@@ -63,7 +63,7 @@ export async function convertAnnouncement(file: Blob): Promise<{ wav: Blob; ms: 
   return { wav: new Blob([wav.buffer as ArrayBuffer], { type: "audio/wav" }), ms: Math.round((frames / ANNOUNCEMENT_SAMPLE_RATE) * 1000) };
 }
 
-/** Sobe o WAV convertido. A falha vira `ApiFailure`, como as outras chamadas da API do painel. */
+/** Upload the converted WAV. Convert failures to `ApiFailure` as with other panel API calls. */
 export async function uploadAnnouncement(menuId: string, wav: Blob): Promise<{ id: string; promptAudioMs: number }> {
   let response: Response;
   let envelope: { ok: true; data: { id: string; promptAudioMs: number } } | { ok: false; error: { code: string; message: string } };

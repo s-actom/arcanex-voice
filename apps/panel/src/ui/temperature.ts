@@ -1,9 +1,9 @@
 import type { CallEvent } from "./types";
 
 /**
- * O selo de temperatura do detalhe da chamada (desenho R6, fatia 4): a última temperatura que o
- * analista leu a tempo. `null` sem analista, com a temperatura desligada, ou sem leitura a tempo. A
- * leitura atrasada ou que falhou não entra: ela não diz nada da conversa.
+ * Call details badge (design R6, slice 4) for the latest lead temperature the analyst read on time. Return
+ * `null` when there is no analyst, temperature is disabled, or no read arrived on time. Late and failed
+ * reads tell us nothing about the conversation.
  */
 export function lastTemperature(events: readonly CallEvent[]): { score: number; at: string } | null {
   for (let index = events.length - 1; index >= 0; index -= 1) {

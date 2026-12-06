@@ -1,12 +1,12 @@
 // dono: @s-actom
-// motivo: a skill é editada em `.agents/skills` e o Claude Code lê `.claude/skills`. Espelho velho
-//   ensina a regra antiga a metade dos assistentes; skill que nenhum índice cita ninguém carrega.
+// motivo: Skill authors edit `.agents/skills` and Claude Code reads `.claude/skills`. A stale
+//   mirror gives assistants old instructions. A skill also needs an index entry so it can be found.
 // revisar em: 2027-05-10
 import { describe, it, expect } from "vitest";
 import { listSkills, mirrorDifferences } from "../scripts/sync-skills";
 import { REPO_ROOT, exists, expectClean, fixture, read } from "./_lib";
 
-/** Onde cada skill precisa ser citada para algum assistente descobri-la. */
+/** List the files that must reference each skill for assistant discovery. */
 const INDEXES = ["AGENTS.md", ".cursor/rules/deskvoice-guias.mdc", ".agents/rules/deskvoice-guias.md"];
 
 function check(root: string): string[] {
@@ -14,27 +14,27 @@ function check(root: string): string[] {
   for (const index of INDEXES.filter((file) => exists(root, file))) {
     const text = read(root, index);
     for (const skill of listSkills(root)) {
-      if (!text.includes(skill)) violations.push(`${index}: não cita a skill ${skill}`);
+      if (!text.includes(skill)) violations.push(`${index}: does not list skill ${skill}`);
     }
   }
   return violations;
 }
 
 describe("skills-mirror-is-in-sync", () => {
-  it("o espelho .claude/skills é fiel à fonte e os índices citam cada skill", () => {
+  it("matches the Claude skills mirror to its source and indexes every skill", () => {
     expectClean(
       check(REPO_ROOT),
-      "Edite sempre a fonte em `.agents/skills/` e rode `pnpm skills:sync`. Skill nova também ganha uma linha na tabela \"situação → skill\" do AGENTS.md, de `.cursor/rules/deskvoice-guias.mdc` e de `.agents/rules/deskvoice-guias.md`.",
+      "Edit the source in `.agents/skills/` and run `pnpm skills:sync`. Add each new skill to the task-to-skill tables in AGENTS.md, `.cursor/rules/deskvoice-guias.mdc`, and `.agents/rules/deskvoice-guias.md`.",
     );
   });
 
-  it("reprova espelho divergente, arquivo faltando, sobra no espelho e skill sem citação", () => {
+  it("rejects mismatched, missing, or extra mirror files and unlisted skills", () => {
     expect(check(fixture("skills-mirror-is-in-sync")).sort()).toEqual([
       ".claude/skills/deskvoice-demo/SKILL.md: differs from the source",
       ".claude/skills/deskvoice-demo/references/extra.md: missing from the mirror",
       ".claude/skills/deskvoice-demo/stale.md: mirror contains a file absent from the source",
       ".claude/skills/deskvoice-gone: mirror contains a skill with no source in .agents/skills",
-      "AGENTS.md: não cita a skill deskvoice-demo",
+      "AGENTS.md: does not list skill deskvoice-demo",
     ]);
   });
 });

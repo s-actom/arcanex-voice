@@ -11,9 +11,9 @@ import { withOrg, withSystem } from "./with-org";
 const now = new Date("2026-03-01T15:00:00.000Z");
 const { app, owner } = openTestDbs();
 
-// Quem administra a instalação é estado GLOBAL, e os arquivos de banco rodam em série no mesmo
-// banco. Cada teste daqui começa sem fundadora, sem lista explícita e sem marca em conta nenhuma, e
-// o arquivo devolve o banco assim. Só o dono do schema apaga: o produto nunca apaga.
+// Installation administration is global state shared by serial database test files. Each test starts without
+// a founding organization, explicit list, or account marker. The file restores that empty state using the
+// schema owner because product code does not delete it.
 const clearInstallationState = (): Promise<void> => clear(owner);
 beforeEach(clearInstallationState);
 afterAll(async () => {
@@ -31,7 +31,7 @@ async function member(organizationId: string, role: TeamRole, name = `Pessoa ${r
 }
 const administers = (accountId: string): Promise<boolean> => isInstallationAdmin(app, accountId);
 
-/** Uma instalação de um cliente só: a fundadora, com dono, administrador e operador. */
+/** A single-tenant installation with a founding organization, owner, administrator, and operator. */
 async function singleClient() {
   const founding = await createOrganization(app, `Fundadora ${randomUUID().slice(0, 6)}`);
   await withSystem(app, (q) => q.exec("insert into installation_settings (key, value) values ($1, to_jsonb($2::text))", [FOUNDING_ORGANIZATION_KEY, founding]));
@@ -52,7 +52,7 @@ const installationEvents = async (organizationId: string) =>
   (await owner.pool.query<{ kind: string; actor_account_id: string | null; payload: Record<string, unknown> }>("select kind, actor_account_id, payload from installation_events where organization_id = $1 order by id", [organizationId]))
     .rows;
 
-describe("creating the second organization (seção 3.2, item 3)", () => {
+describe("creating the second organization (section 3.2, item 3)", () => {
   it("shows, before confirming, who gets the mark and who stops administering", async () => {
     const { ownerOne, adminOne } = await singleClient();
     const preview = await previewNewOrganization(app);
@@ -73,7 +73,8 @@ describe("creating the second organization (seção 3.2, item 3)", () => {
     expect(await adminsExplicit(app)).toBe(true);
     expect(await marked(ownerOne.accountId)).toBe(true);
     expect(await administers(ownerOne.accountId)).toBe(true);
-    // O administrador da fundadora deixa de administrar: a tela disse antes, com o nome.
+    // The founding organization’s administrator loses installation access after the panel previews the
+    // change and names them.
     expect(await administers(adminOne.accountId)).toBe(false);
     expect(await administers(operator.accountId)).toBe(false);
 
@@ -84,7 +85,7 @@ describe("creating the second organization (seção 3.2, item 3)", () => {
     expect(await orgEvents(result.organizationId)).toEqual([{ kind: "organization_created", payload: { name: "Cliente Novo" } }]);
     const granted = await owner.pool.query("select actor_account_id, payload from installation_events where kind = 'installation_admin_granted' and payload->>'account_id' = $1", [ownerOne.accountId]);
     expect(granted.rows).toEqual([{ actor_account_id: ownerOne.accountId, payload: { account_id: ownerOne.accountId, source: "second_organization" } }]);
-    // Nasce como toda organização: com a saída desligada.
+    // A new organization starts with outbound calling disabled like all others.
     expect(await withOrg(app, result.organizationId, (q) => q.one("select enabled from outbound_policy"))).toEqual({ enabled: false });
   });
 
@@ -101,7 +102,8 @@ describe("creating the second organization (seção 3.2, item 3)", () => {
     const { founding, ownerOne } = await singleClient();
     const shown = await shownFor();
     const before = (await listOrganizations(app)).length;
-    // Outro administrador entrou na fundadora depois que a tela abriu: ele perderia o papel sem aparecer.
+    // An administrator joined the founding organization after the page opened and would lose access without
+    // appearing in the preview.
     const late = await member(founding, "admin");
     expect(await addOrganization(app, { name: "Cliente", actorAccountId: ownerOne.accountId, shown, keep: [] }, now)).toEqual({ ok: false, reason: "admins_changed" });
     expect(await addOrganization(app, { name: "Cliente", actorAccountId: ownerOne.accountId, shown: await shownFor(), keep: [randomUUID()] }, now)).toEqual({ ok: false, reason: "invalid_keep" });
@@ -113,7 +115,8 @@ describe("creating the second organization (seção 3.2, item 3)", () => {
   it("refuses when a founding owner appears after the screen was shown, and that owner gets no mark", async () => {
     const { founding, ownerOne } = await singleClient();
     const shown = await shownFor();
-    // Só a lista de quem RECEBE a marca muda: quem perde continua igual. Ele ganharia a área sem ter aparecido.
+    // Only the list gaining the marker changed. The same people lose access, but a new recipient was absent
+    // from the preview.
     const lateOwner = await member(founding, "owner", "Dona Tardia");
     expect(await addOrganization(app, { name: "Cliente", actorAccountId: ownerOne.accountId, shown, keep: [] }, now)).toEqual({ ok: false, reason: "admins_changed" });
     expect(await marked(lateOwner.accountId)).toBe(false);
@@ -126,7 +129,7 @@ describe("creating the second organization (seção 3.2, item 3)", () => {
     const organizations = (await listOrganizations(app)).length;
     const events = (await owner.pool.query("select count(*)::int as n from installation_events")).rows[0];
     const orgEventCount = (await owner.pool.query("select count(*)::int as n from organization_events where kind = 'organization_created'")).rows[0];
-    // A gravação do estado explícito é a última: derrubá-la prova que tudo antes dela volta junto.
+    // The explicit-state write runs last. Force it to fail to prove earlier writes roll back too.
     await owner.pool.query(`create function test_break_explicit() returns trigger language plpgsql as $$ begin raise exception 'broken on purpose'; end $$`);
     await owner.pool.query("create trigger test_break_explicit before insert on installation_settings for each row when (new.key = 'installation.admins_explicit_at') execute function test_break_explicit()");
     try {
@@ -150,7 +153,7 @@ describe("creating the second organization (seção 3.2, item 3)", () => {
     const clientOwner = await member(result.organizationId, "owner");
     expect(await administers(clientOwner.accountId)).toBe(false);
 
-    // De volta a uma organização só, por SQL na VPS: a regra não volta a ser a da contagem.
+    // Returning to one organization through VPS SQL does not restore the organization-count rule.
     await owner.pool.query("delete from users where organization_id = $1", [result.organizationId]);
     await owner.pool.query("delete from accounts where id = $1", [clientOwner.accountId]);
     await owner.pool.query("delete from organization_events where organization_id = $1", [result.organizationId]);
@@ -160,7 +163,7 @@ describe("creating the second organization (seção 3.2, item 3)", () => {
     expect(await adminsExplicit(app)).toBe(true);
     expect(await administers(adminOne.accountId)).toBe(false);
     expect(await administers(ownerOne.accountId)).toBe(true);
-    // Criar outra depois disso não muda ninguém: a lista já é explícita.
+    // Creating another organization later leaves access unchanged because the list is already explicit.
     expect(await previewNewOrganization(app)).toEqual({ explicit: true, granted: [], losing: [] });
   });
 
@@ -195,7 +198,7 @@ describe("renaming and the first owner's invite", () => {
       q.one<{ id: string }>("select id, email::text as email, role, created_by, created_by_account from invites"),
     );
     expect(row).toEqual({ id: expect.any(String), email, role: "owner", created_by: null, created_by_account: ownerOne.accountId });
-    // Quem gerou fica na auditoria da instalação, com a organização e o convite, e sem o token.
+    // The installation audit records the creator, organization, and invitation and omits the token.
     const recorded = (await installationEvents(result.organizationId)).filter((event) => event.kind === "first_owner_invited");
     expect(recorded).toEqual([{ kind: "first_owner_invited", actor_account_id: ownerOne.accountId, payload: { invite_id: row?.id, email } }]);
     expect(JSON.stringify(recorded)).not.toContain(invite.token);
@@ -207,7 +210,7 @@ describe("renaming and the first owner's invite", () => {
     const account = (await owner.pool.query<{ id: string }>("select id from accounts where email = $1", [email])).rows[0]?.id ?? "";
     expect(await administers(account)).toBe(false);
 
-    // Depois do primeiro dono, quem convida é ele.
+    // Once the first owner exists, that owner sends further invitations.
     expect(await createFirstOwnerInvite(app, ownerOne.accountId, result.organizationId, { email: `outro-${randomUUID()}@example.test`, name: "Outro" }, now)).toEqual({ ok: false, reason: "has_members" });
   });
 
@@ -217,10 +220,11 @@ describe("renaming and the first owner's invite", () => {
     const first = await createFirstOwnerInvite(app, ownerOne.accountId, org, { email: `a-${randomUUID()}@example.test`, name: "A" }, now);
     const second = await createFirstOwnerInvite(app, ownerOne.accountId, org, { email: `b-${randomUUID()}@example.test`, name: "B" }, now);
     if (!first.ok || !second.ok) throw new Error("invite not created");
-    // O novo derruba o anterior, mesmo de outro e-mail: dois links vivos fariam dois "primeiros" donos.
+    // The new invite replaces the old one even for another email. Two active links could create two first
+    // owners.
     expect(await findInviteByToken(app, first.token, now)).toBeNull();
     expect(await findInviteByToken(app, second.token, now)).toMatchObject({ role: "owner" });
-    // Alguém entrou por outro caminho (SQL na VPS, ou a fatia 3): o convite sem criador deixa de valer.
+    // If someone joins through another path, such as VPS SQL or slice 3, invalidate the creatorless invite.
     await member(org, "operator");
     expect(await findInviteByToken(app, second.token, now)).toBeNull();
     expect(await acceptInvite(app, second.token, { account: "new", name: "B", passwordHash: "senha" }, now)).toEqual({ ok: false, reason: "invalid" });
@@ -231,7 +235,8 @@ describe("renaming and the first owner's invite", () => {
     const org = await createOrganization(app, "Vazia");
     const invite = await createFirstOwnerInvite(app, ownerOne.accountId, org, { email: `a-${randomUUID()}@example.test`, name: "A" }, now);
     if (!invite.ok) throw new Error(invite.reason);
-    // Um vínculo `support` (o "entrar como", fatia 5) não é alguém da equipe: a organização segue sem ninguém.
+    // A `support` membership (the slice 5 enter-as flow) does not count as a team member, so the
+    // organization still has no team members.
     const support = (await owner.pool.query<{ id: string }>("insert into accounts (email, password_hash) values ($1, 'x') returning id", [`suporte-${randomUUID()}@example.test`])).rows[0]?.id;
     await owner.pool.query("insert into users (organization_id, account_id, kind, email, name, role) values ($1, $2, 'support', $3, 'Suporte', 'admin')", [
       org,
@@ -256,7 +261,7 @@ describe("renaming and the first owner's invite", () => {
     expect(await revokeInstallationAdmin(app, adminOne.accountId, ownerOne.accountId, now)).toEqual({ ok: true });
     expect(await findInviteByToken(app, invite.token, now)).toBeNull();
     expect(await acceptInvite(app, invite.token, { account: "new", name: "A", passwordHash: "senha" }, now)).toEqual({ ok: false, reason: "invalid" });
-    // A marca de volta devolve o convite: a regra é a de agora, como na tela Equipe.
+    // Restoring the marker restores invitation validity. Use the current rule, as in the Team view.
     expect(await grantInstallationAdminBy(app, adminOne.accountId, ownerOne.email, now)).toMatchObject({ ok: true });
     expect(await acceptInvite(app, invite.token, { account: "new", name: "A", passwordHash: "senha" }, now)).toMatchObject({ ok: true, organizationId: result.organizationId });
   });
@@ -265,7 +270,8 @@ describe("renaming and the first owner's invite", () => {
     const { ownerOne } = await singleClient();
     const result = await addOrganization(app, { name: "Cliente", actorAccountId: ownerOne.accountId, shown: await shownFor(), keep: [] }, now);
     if (!result.ok) throw new Error(result.reason);
-    // Uma conta com a marca e sem vínculo nenhum: a única que dá para apagar sem tirar outra coisa antes.
+    // An account with the marker and no memberships is the only one that can be deleted without removing
+    // something else first.
     const creator = (
       await owner.pool.query<{ id: string }>("insert into accounts (email, password_hash, installation_admin_at) values ($1, 'x', $2) returning id", [`admin-${randomUUID()}@example.test`, now])
     ).rows[0]?.id ?? "";
@@ -274,7 +280,8 @@ describe("renaming and the first owner's invite", () => {
     if (!invite.ok) throw new Error(invite.reason);
     expect(await findInviteByToken(app, invite.token, now)).toMatchObject({ role: "owner" });
 
-    // O convite não impede apagar a conta; a coluna fica nula, e o convite deixa de valer.
+    // The invitation does not prevent deleting the account. Its reference becomes null and it is no longer
+    // valid.
     await owner.pool.query("delete from accounts where id = $1", [creator]);
     const row = await withOrg(app, result.organizationId, (q) => q.one("select installation_invite, created_by_account from invites"));
     expect(row).toEqual({ installation_invite: true, created_by_account: null });
@@ -307,7 +314,8 @@ describe("renaming and the first owner's invite", () => {
       ]),
     );
     expect(await findInviteByToken(app, token, now)).toBeNull();
-    // E a marca não convive com um criador: o convite de alguém da equipe nunca vira convite da administração.
+    // A team-created invite cannot also carry the installation administrator marker or become an
+    // installation invite.
     const creator = await member(org, "owner");
     await expect(
       withOrg(app, org, (q) =>
@@ -320,7 +328,7 @@ describe("renaming and the first owner's invite", () => {
         ]),
       ),
     ).rejects.toMatchObject({ code: "23514" });
-    // Nem o contrário: um convite da equipe não guarda a conta de quem administra.
+    // A team invite likewise does not retain the installation administrator’s account.
     await expect(
       withOrg(app, org, (q) =>
         q.exec("insert into invites (organization_id, email, name, role, token_hash, expires_at, created_by, created_by_account) values ($1, $2, 'W', 'owner', $3, $4, $5, $6)", [
@@ -352,7 +360,8 @@ describe("renaming and the first owner's invite", () => {
   it("invites an e-mail that already has an account, even the inviter's own, and refuses an organization that does not exist", async () => {
     const { ownerOne } = await singleClient();
     const org = await createOrganization(app, "Vazia");
-    // Fatia 3: a conta que já existe aceita com a senha dela; não há mais `email_taken` aqui.
+    // Slice 3: an existing account accepts with its current password. This path no longer produces
+    // `email_taken`.
     const own = await createFirstOwnerInvite(app, ownerOne.accountId, org, { email: ownerOne.email, name: "Ana" }, now);
     expect(own).toEqual({ ok: true, token: expect.any(String) });
     expect((await findInviteByToken(app, own.ok ? own.token : "", now))?.existingAccount).toBe(true);
@@ -360,7 +369,7 @@ describe("renaming and the first owner's invite", () => {
   });
 });
 
-describe("the list of who administers (seção 3.2, regras da lista)", () => {
+describe("the administrator list (section 3.2, list rules)", () => {
   it("adds by e-mail and removes, recording both, and never removes the last person", async () => {
     const { ownerOne, adminOne } = await singleClient();
     const result = await addOrganization(app, { name: "Cliente", actorAccountId: ownerOne.accountId, shown: await shownFor(), keep: [] }, now);
@@ -387,12 +396,13 @@ describe("the list of who administers (seção 3.2, regras da lista)", () => {
     const { ownerOne, adminOne } = await singleClient();
     const result = await addOrganization(app, { name: "Cliente", actorAccountId: ownerOne.accountId, shown: await shownFor(), keep: [adminOne.accountId] }, now);
     if (!result.ok) throw new Error(result.reason);
-    // B tem a marca, mas o único vínculo dele foi desativado: não entra no painel (`findLoginAccount`).
+    // B holds the installation marker, but its only membership is disabled, so `findLoginAccount` will not
+    // sign it in.
     await owner.pool.query("update users set disabled_at = $2 where id = $1", [adminOne.userId, now]);
     expect(await marked(adminOne.accountId)).toBe(true);
     expect(await revokeInstallationAdmin(app, ownerOne.accountId, ownerOne.accountId, now)).toEqual({ ok: false, reason: "last_admin" });
     expect(await marked(ownerOne.accountId)).toBe(true);
-    // Com o vínculo de volta, B conta, e A pode sair.
+    // Once B’s membership is active again, B counts and A can leave.
     await owner.pool.query("update users set disabled_at = null where id = $1", [adminOne.userId]);
     expect(await revokeInstallationAdmin(app, ownerOne.accountId, ownerOne.accountId, now)).toEqual({ ok: true });
   });
@@ -413,7 +423,7 @@ describe("the list of who administers (seção 3.2, regras da lista)", () => {
   });
 });
 
-describe("the update request (seção 3.11)", () => {
+describe("the update request (section 3.11)", () => {
   it("records update_requested in the installation audit, with the organization and the account", async () => {
     const { founding, ownerOne } = await singleClient();
     await owner.pool.query("delete from update_requests");
@@ -422,7 +432,8 @@ describe("the update request (seção 3.11)", () => {
     expect(await installationEvents(founding)).toEqual([
       { kind: "update_requested", actor_account_id: ownerOne.accountId, payload: { request_id: request.id, from_version: "0.1.0", target_version: "0.2.0" } },
     ]);
-    // Um aberto por vez, na instalação inteira: o segundo cai no índice único, e nada é gravado.
+    // Only one open request is allowed per installation. The unique index rejects the second without storing
+    // anything.
     await expect(requestInstallationUpdate(app, { organizationId: founding, userId: ownerOne.userId, fromVersion: "0.1.0", targetVersion: "0.2.0" }, now)).rejects.toMatchObject({ code: "23505" });
     expect((await installationEvents(founding)).length).toBe(1);
     await owner.pool.query("delete from update_requests");

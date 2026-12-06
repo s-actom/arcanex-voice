@@ -23,7 +23,7 @@ describe("createResampler", () => {
     const whole = createResampler(48000, VOICE_RATE)(input);
     expect(whole.length).toBe(8000);
 
-    // Blocos de 128, que é o que a linha de áudio do navegador entrega.
+    // 128-sized blocks, matching the browser's audio rendering thread.
     const resample = createResampler(48000, VOICE_RATE);
     const pieces = join(chunks(input, 128).map((block) => resample(block)));
     expect(pieces.length).toBe(8000);
@@ -57,7 +57,7 @@ describe("createResampler", () => {
     const resample = createResampler(VOICE_RATE, 48000);
     const output = join(chunks(input, 160).map((block) => resample(block)));
     expect(output.length).toBe(24000);
-    // Sem estalo: nenhum salto entre amostras vizinhas maior que o do próprio tom.
+    // No audible discontinuity: neighboring samples never jump more than the tone itself does.
     const jumps = output.slice(1).map((sample, n) => Math.abs(sample - (output[n] ?? 0)));
     expect(Math.max(...jumps)).toBeLessThan(0.05);
   });

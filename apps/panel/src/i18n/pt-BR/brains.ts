@@ -1,11 +1,11 @@
 import type { BrainsDictionary } from "../en/brains";
 
 const brains: BrainsDictionary = {
-  /** O item no menu de Configurações. */
+  /** Settings menu entry. */
   menu: "Cérebros",
   title: "Cérebros",
   lead: "O cérebro é o modelo de texto que lê a ligação depois que ela termina. Cada provedor pede uma chave própria, separada da chave do motor de voz. A lista de modelos vem do provedor, com a chave da sua conta, e é relida a cada 24 horas.",
-  /** `{brain}` é o nome do provedor. */
+  /** `{brain}` is the provider name. */
   keyOf: "Chave de {brain}",
   keyLink: "Onde pegar a chave",
   keySaved: "Chave salva",
@@ -20,7 +20,7 @@ const brains: BrainsDictionary = {
   removeAgents: "A análise das ligações de {agents} vai parar: esses agentes escolheram {brain} para ler as ligações deles. Elas não passam para a escolha da organização nem para o motor do agente.",
   cancel: "Cancelar",
   neverTested: "A chave ainda não foi testada. Use Atualizar lista para testar.",
-  /** `{when}` é a data do teste, formatada no idioma da tela; `{result}`, uma frase de `results`. */
+  /** `{when}` is the test date in the panel's locale, and `{result}` is a message from `results`. */
   tested: "Testada em {when}: {result}",
   savedNotTested: "Chave salva. O teste ficou para daqui a alguns minutos: o limite de leituras deste provedor foi atingido.",
   /** `{status}` é o código HTTP que o provedor devolveu. */
@@ -49,9 +49,9 @@ const brains: BrainsDictionary = {
   modelsHide: "Esconder os modelos",
   search: "Buscar modelo",
   searchEmpty: "Nenhum modelo com esse nome.",
-  /** `{input}` e `{output}` são preços em dólar por milhão de tokens. */
+  /** `{input}` and `{output}` are prices in US dollars per million tokens. */
   price: "Entrada {input} · saída {output} por milhão de tokens",
-  /** `{date}` é o dia em que o preço foi conferido. */
+  /** `{date}` is the date the price was checked. */
   priceSource: "fonte, {date}",
   noPrice: "Sem preço conhecido",
   noPriceHint: "O custo deste modelo não pode ser medido.",

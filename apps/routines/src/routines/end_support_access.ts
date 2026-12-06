@@ -5,10 +5,10 @@ import type { Routine } from "../types";
 const payloadSchema = z.object({ supportAccessId: z.uuid() });
 
 /**
- * Encerra UM acesso de suporte da instalação na hora do prazo (seção 3.6 do desenho do R8): a
- * tarefa é enfileirada junto com o acesso, com `runAt = expires_at`, no molde de `expire_approval`.
- * Cobre o acesso de quem não fez mais nenhuma requisição depois do prazo. O acesso que já acabou
- * (encerrado, ou vencido na primeira requisição depois do prazo) não grava nada de novo.
+ * Expires ONE installation support session at its deadline (R8 design, section 3.6). It queues the
+ * task with the grant using `runAt = expires_at` , following `expire_approval` , so access expires
+ * even if the session makes no further request. An already ended or request-expired session records
+ * nothing again.
  */
 const routine: Routine = {
   kind: END_SUPPORT_ACCESS_TASK,

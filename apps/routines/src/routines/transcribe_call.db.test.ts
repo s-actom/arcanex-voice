@@ -9,10 +9,10 @@ import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createCall, createOrganization, depsFor, eventsOf, openTestDbs, t0, task } from "../../test/helpers";
 import transcribeCall from "./transcribe_call";
 
-/** O provedor, interceptado: o que se prova aqui é a rotina — quem fala com a rede é o motor. */
+/** Intercepts the provider call to test the routine. The engine is responsible for networking. */
 const PROVEDOR = vi.hoisted(() => ({
   id: "falso-transcreve",
-  /** O limite de um pedido do provedor; um teste o baixa para a gravação não caber. */
+  /** Maximum provider request size. A test lowers it so the recording exceeds the limit. */
   maxAudioBytes: 25 * 1024 * 1024,
   transcribe: vi.fn(async (_key: string, input: { seconds: number }) => ({
     ok: true as const,
@@ -23,7 +23,8 @@ const PROVEDOR = vi.hoisted(() => ({
   })),
 }));
 
-// O mesmo id do motor falso: a factory do `vi.mock` é elevada, então só pode ler o que está no `vi.hoisted`.
+// Uses the same ID as the fake engine. The `vi.mock` factory is hoisted and can read only values
+// from `vi.hoisted` .
 const MOTOR = PROVEDOR.id;
 vi.mock("@deskvoice/voice-engine", async (importOriginal) => {
   const real = await importOriginal<typeof VoiceEngineModule>();
@@ -56,7 +57,7 @@ afterAll(async () => {
   await owner.close();
 });
 
-// `readFile` espiado: o que se prova é que a gravação longa demais nem é lida.
+// Spies on `readFile` to prove an oversized recording is never loaded.
 vi.mock("node:fs/promises", async (importOriginal) => {
   const real = await importOriginal<typeof FsPromises>();
   return { ...real, readFile: vi.fn(real.readFile) };
@@ -69,8 +70,8 @@ beforeEach(() => {
 });
 
 /**
- * O WAV que o gravador escreve: PCM16 estéreo a 8 kHz, com quem ligou à esquerda e o agente à
- * direita. `splitRecording` recusa qualquer outro formato — e é bom que recuse.
+ * The recorder produces WAV with stereo PCM16 at 8 kHz, with caller on the left and agent on the
+ * right. `splitRecording` rejects any other format.
  */
 function wavEstereo(frames: number): Buffer {
   const data = Buffer.alloc(frames * 4);
@@ -106,7 +107,10 @@ const comAgente = async (label: string): Promise<{ org: string; callId: string }
   return { org, callId };
 };
 
-/** As duas chaves: a licença do áudio sair (`calls.transcription_enabled`) e a automática. */
+/**
+ * Both flags are required: permission to send audio (`calls.transcription_enabled`) and automatic
+ * transcription.
+ */
 const ligarChaves = (org: string, keys = [TRANSCRIPTION_SETTING, AUTO_TRANSCRIPTION_SETTING]): Promise<unknown> =>
   withSystem(app, async (q) => {
     for (const key of keys) await q.exec("insert into settings (organization_id, key, value) values ($1, $2, 'true'::jsonb)", [org, key]);
@@ -119,7 +123,7 @@ const ligar = async (org: string, keys?: string[]): Promise<unknown> => {
   );
 };
 
-/** Grava o arquivo no lugar em que a rotina procura: `<dir>/<org>/<callId>.wav`. */
+/** Writes the file at the path the routine expects, `<dir>/<org>/<callId>.wav`. */
 async function gravar(org: string, callId: string, frames = 8000 * 3): Promise<string> {
   const dir = await mkdtemp(path.join(tmpdir(), "transcreve-"));
   await mkdir(path.join(dir, org), { recursive: true });
@@ -141,7 +145,7 @@ const resumos = (org: string, callId: string): Promise<number> =>
     return row?.n ?? 0;
   });
 
-describe("a transcrição automática do fim da chamada", () => {
+describe("automatic transcription after hang-up", () => {
   it("transcreve os dois lados e deixa o texto na linha do tempo", async () => {
     const { org, callId } = await comAgente("Transcreve");
     await ligar(org);
@@ -153,20 +157,22 @@ describe("a transcrição automática do fim da chamada", () => {
     expect(texto).toHaveLength(2);
     expect(texto.map((event) => event.kind)).toEqual(["transcript_user", "transcript_agent"]);
     expect(texto.every((event) => event.payload.source === "stt")).toBe(true);
-    // Um pedido por lado: o provedor não recebe o arquivo estéreo inteiro de uma vez.
+    // Uses one provider request per channel, so the provider never receives the entire stereo
+    // recording in one request.
     expect(PROVEDOR.transcribe).toHaveBeenCalledTimes(2);
     expect(leuAGravacao(callId)).toBe(true);
     expect(await resumos(org, callId)).toBe(1);
   });
 
-  it("o recado da caixa postal com o agente desligado ganha texto com a chave do agente do número", async () => {
+  it("transcribes a voicemail left with the agent disabled, using the key for the agent assigned to the number", async () => {
     const { org, callId } = await comAgente("Recado");
     await withSystem(app, async (q) => {
       await q.exec("update agents set enabled = false where organization_id = $1", [org]);
       await q.exec("update calls set voicemail = true, status = 'completed', end_reason = 'voicemail' where id = $1", [callId]);
     });
     await ligar(org);
-    // A forma que a caixa postal grava: o aviso no canal do agente e, só depois dele, quem ligou.
+    // Voicemail recording layout: agent announcement on one channel before the caller starts
+    // speaking.
     const dir = await gravar(org, callId);
     const wav = await readFile(path.join(dir, org, `${callId}.wav`));
     const aviso = 8000 * 1;
@@ -183,7 +189,7 @@ describe("a transcrição automática do fim da chamada", () => {
     expect(await resumos(org, callId)).toBe(1);
   });
 
-  it("o recado de um número sem agente não tem chave: não fala com o provedor e ainda enfileira o resumo", async () => {
+  it("with no agent or key for the number, skips the provider and still queues the voicemail summary", async () => {
     const org = await createOrganization(app, "Recado sem agente");
     const callId = await createCall(app, org, t0);
     await withSystem(app, (q) => q.exec("update calls set agent_id = null, voicemail = true, status = 'completed', end_reason = 'voicemail', ended_at = $2 where id = $1", [callId, t0]));
@@ -197,7 +203,7 @@ describe("a transcrição automática do fim da chamada", () => {
     expect(await resumos(org, callId)).toBe(1);
   });
 
-  it("desligada de fábrica: não fala com o provedor e ainda enfileira o resumo", async () => {
+  it("skips the provider when automatic transcription is off by default and still queues the summary", async () => {
     const { org, callId } = await comAgente("Desligada");
     const dir = await gravar(org, callId);
 
@@ -205,11 +211,11 @@ describe("a transcrição automática do fim da chamada", () => {
 
     expect(PROVEDOR.transcribe).not.toHaveBeenCalled();
     expect(await falas(callId)).toHaveLength(0);
-    // O resumo não pode se perder: é ele quem avisa o dono e roda o desfecho.
+    // The summary must still run because it notifies the owner and queues the outcome.
     expect(await resumos(org, callId)).toBe(1);
   });
 
-  it("sem chave do motor: registra o motivo e não gasta", async () => {
+  it("without an engine key, records the reason and incurs no cost", async () => {
     const { org, callId } = await comAgente("Sem chave");
     await ligarChaves(org);
     const dir = await gravar(org, callId);
@@ -221,11 +227,12 @@ describe("a transcrição automática do fim da chamada", () => {
     expect(motivo?.payload.reason).toBe("no_key");
   });
 
-  it("no teto de gasto do mês da organização: não lê a gravação, não fala com o provedor, diz por quê e o resumo segue", async () => {
+  it("at the organization's monthly cap, skips loading the recording and calling the provider, gives the reason, and still queues the summary", async () => {
     const { org, callId } = await comAgente("Teto do mês");
     await ligar(org);
     const dir = await gravar(org, callId);
-    // Teto de 1 centavo, já gasto por outra ligação do mês: o mesmo `spendCapReached` das portas.
+    // The 1-cent cap was spent on another call that month. Uses the same `spendCapReached` check as
+    // call entry.
     const outra = await createCall(app, org, t0);
     await withSystem(app, async (q) => {
       await q.exec("insert into organization_limits (organization_id, monthly_spend_cap_cents) values ($1, 1) on conflict (organization_id) do update set monthly_spend_cap_cents = 1", [org]);
@@ -242,7 +249,7 @@ describe("a transcrição automática do fim da chamada", () => {
     expect(await resumos(org, callId)).toBe(1);
   });
 
-  it("já transcrita: não paga de novo", async () => {
+  it("charges nothing for an already transcribed call", async () => {
     const { org, callId } = await comAgente("Repetida");
     await ligar(org);
     const dir = await gravar(org, callId);
@@ -254,7 +261,7 @@ describe("a transcrição automática do fim da chamada", () => {
     expect(await falas(callId)).toHaveLength(1);
   });
 
-  it("só a transcrição a pedido ligada: a automática não age", async () => {
+  it("automatic transcription stays off when only on-demand transcription is enabled", async () => {
     const { org, callId } = await comAgente("Só manual");
     await ligar(org, [TRANSCRIPTION_SETTING]);
     const dir = await gravar(org, callId);
@@ -265,7 +272,7 @@ describe("a transcrição automática do fim da chamada", () => {
     expect(await resumos(org, callId)).toBe(1);
   });
 
-  it("só a automática ligada, sem a licença do áudio sair: não age", async () => {
+  it("skips automatic transcription when enabled but permission to send audio is absent", async () => {
     const { org, callId } = await comAgente("Só automática");
     await ligar(org, [AUTO_TRANSCRIPTION_SETTING]);
     const dir = await gravar(org, callId);
@@ -275,11 +282,11 @@ describe("a transcrição automática do fim da chamada", () => {
     expect(PROVEDOR.transcribe).not.toHaveBeenCalled();
   });
 
-  it("conversa transcrita em tempo real (sem source) e gravada: não paga de novo", async () => {
+  it("charges nothing for a call saved with a real-time transcript and no source", async () => {
     const { org, callId } = await comAgente("Tempo real");
     await ligar(org);
     const dir = await gravar(org, callId);
-    // O que a sessão de voz grava durante a ligação: só o texto, sem `source`.
+    // The voice session stores only speech text during the call, without `source` .
     await withOrg(app, org, async (q) => {
       await recordEvent(q, callId, "transcript_agent", { text: "Olá, em que posso ajudar?" }, t0);
       await recordEvent(q, callId, "transcript_user", { text: "Quero remarcar." }, t0);
@@ -292,7 +299,7 @@ describe("a transcrição automática do fim da chamada", () => {
     expect(await resumos(org, callId)).toBe(1);
   });
 
-  it("fala vazia não conta como texto: a chamada é transcrita", async () => {
+  it("empty utterances do not count as a transcript, so the call is transcribed", async () => {
     const { org, callId } = await comAgente("Fala vazia");
     await ligar(org);
     const dir = await gravar(org, callId);
@@ -303,10 +310,10 @@ describe("a transcrição automática do fim da chamada", () => {
     expect(PROVEDOR.transcribe).toHaveBeenCalledTimes(2);
   });
 
-  it("gravação maior que um pedido do provedor: nem é lida, e a linha do tempo diz o motivo", async () => {
+  it("skips reading a recording larger than the provider's request limit and records the reason in the timeline", async () => {
     const { org, callId } = await comAgente("Longa demais");
     await ligar(org);
-    // Três segundos: 96.044 bytes no arquivo, 48.044 por lado. O limite fica abaixo disso.
+    // Three seconds is 96,044 bytes per file and 48,044 per channel. The request limit is lower.
     const dir = await gravar(org, callId);
     PROVEDOR.maxAudioBytes = 48_000;
 
@@ -319,7 +326,7 @@ describe("a transcrição automática do fim da chamada", () => {
     expect(await resumos(org, callId)).toBe(1);
   });
 
-  it("sem gravação no disco: não é falha, e o resumo segue", async () => {
+  it("a missing recording on disk is not an error and does not stop the summary", async () => {
     const { org, callId } = await comAgente("Sem gravação");
     await ligar(org);
 
@@ -330,18 +337,19 @@ describe("a transcrição automática do fim da chamada", () => {
     expect(await resumos(org, callId)).toBe(1);
   });
 
-  it("falha que esgota as tentativas: na última, o resumo (e o aviso ao dono) sai mesmo sem texto", async () => {
+  it("after the final failed attempt, queues the summary and notifies the owner even without a transcript", async () => {
     const { org, callId } = await comAgente("Esgotou");
     await ligar(org);
     const dir = await gravar(org, callId);
     const deps = depsFor(app, { recordingsDir: dir, fetch: (async () => new Response("{}")) as unknown as typeof fetch });
     PROVEDOR.transcribe.mockRejectedValueOnce(new Error("rede caiu")).mockRejectedValueOnce(new Error("rede caiu"));
 
-    // Antes da última tentativa, a fila reexecuta: o resumo esperaria o texto da próxima.
+    // Before the final attempt the queue retries, and the summary waits for text from a successful
+    // retry.
     await expect(transcribeCall.run({ ...task(org, "transcribe_call", {}, callId), attempts: MAX_TASK_ATTEMPTS - 1 }, deps)).rejects.toThrow("rede caiu");
     expect(await resumos(org, callId)).toBe(0);
 
-    // Na última, a falha continua chegando à fila, e o resumo entra mesmo assim.
+    // On the last attempt the failure still reaches the queue, but the summary is queued anyway.
     await expect(transcribeCall.run({ ...task(org, "transcribe_call", {}, callId), attempts: MAX_TASK_ATTEMPTS }, deps)).rejects.toThrow("rede caiu");
     expect(await resumos(org, callId)).toBe(1);
     expect(await falas(callId)).toHaveLength(0);

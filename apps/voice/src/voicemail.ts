@@ -7,47 +7,41 @@ import { MIN_FREE_BYTES_TO_RECORD, freeBytes, startRecording, type Recording, ty
 import { SAMPLE_RATE, realSchedule, type CallTransport, type Schedule } from "./transport";
 
 /**
- * Recado gravado quando ninguém pode atender (issue #166, decisão 0018).
- *
- * Só entra onde a chamada seria recusada por falta de quem atenda (`no_agent`) ou por o agente
- * estar desligado (`agent_disabled`), com a caixa postal e a gravação da organização ligadas. Os
- * recados têm teto próprio de simultâneas, separado do das conversas (`inboundLimitReached`).
- *
- * Quem liga ouve primeiro o aviso gravado, no idioma da caixa postal, e um bipe. Nada do que a
- * pessoa disser antes de o aviso terminar de tocar é gravado: o transporte põe o aviso na fila e ele
- * sai em quadros de 20 ms, ao longo dos segundos que dura, e é o `drained` do transporte que diz
- * quando acabou. O tempo máximo do recado conta a partir daí.
- *
- * O arquivo é o mesmo da gravação de chamada (`recordingPath`): a tela da chamada já toca dele, sem
- * rota nova, e o prazo de guarda e o apagamento a pedido o alcançam. O aviso fica no canal do agente,
- * como a fala do agente numa conversa: a gravação é a prova do que quem ligou ouviu.
+ * Records a voicemail when nobody can answer (issue #166, decision 0018). Use it for `no_agent` or
+ * `agent_disabled` only if voicemail and organization recording are enabled. Voicemail has its own
+ * concurrency cap separate from agent calls (`inboundLimitReached`). The caller hears the recorded
+ * prompt in the voicemail language, then a beep. Exclude anything the caller says before the prompt
+ * finishes. The transport sends 20 ms frames in realtime and its `drained` result tells us when the
+ * prompt has played. The voicemail duration cap starts then. Store it as a normal call recording
+ * (`recordingPath`) so dashboard playback, retention, and erasure use the existing path. The prompt
+ * occupies the agent channel so the recording reflects what the caller heard.
  */
 export type VoicemailReason = "no_agent" | "agent_disabled";
 
-/** O que a chamada precisa carregar até o AudioSocket conectar. */
+/** Data the call carries until AudioSocket connects. */
 export interface VoicemailJob {
   reason: VoicemailReason;
   maxSeconds: number;
   language: VoicemailLanguage;
 }
 
-/** Silêncio que encerra o recado, contado a partir da última fala. */
+/** Silence after the last speech that ends the voicemail. */
 export const VOICEMAIL_SILENCE_MS = 4000;
-/** Fala mínima para o recado valer: abaixo disto é ruído da linha, e não recado. */
+/** Minimum detectable speech for a voicemail so line noise does not create one. */
 export const VOICEMAIL_MIN_SPEECH_MS = 500;
-/** Pico (PCM16, 32767 é o máximo) a partir do qual o quadro conta como fala. */
+/** Peak amplitude required for a frame to count as speech (PCM16, maximum 32767). */
 export const SPEECH_PEAK = 1200;
 /**
- * Tempo dado ao atendimento (abrir o arquivo) e ao aviso, que dura menos de 10 s em cada idioma
- * (`voicemail.test.ts`), além do tempo máximo do recado. O transporte real sempre resolve
- * (`drained` também resolve quando a conexão cai); isto só garante que a linha nunca fica pendurada
- * se algo antes do recado não resolver.
+ * Time allowed for answering, opening the file, and playing the prompt, which takes under 10 s in
+ * every language (`voicemail.test.ts`), in addition to the voicemail limit. The real transport's
+ * `drained` also resolves on a dropped connection. This deadline prevents a hang while setting up
+ * the voicemail.
  */
 export const BEFORE_MESSAGE_MS = 20_000;
 
 const NOTICE_DIR = new URL("../assets/voicemail-notice/", import.meta.url);
 
-/** O aviso gravado, no formato em que a linha toca (`readRecordedSpeech`). */
+/** Recorded prompt in playable line format (`readRecordedSpeech`). */
 export function voicemailNotice(language: VoicemailLanguage): Promise<Buffer> {
   return readRecordedSpeech(NOTICE_DIR, "voicemail notice", language);
 }
@@ -55,16 +49,16 @@ export function voicemailNotice(language: VoicemailLanguage): Promise<Buffer> {
 export interface VoicemailDeps {
   db: Db;
   clock: Clock;
-  /** Pasta das gravações; sem ela, o recado não tem onde ficar e a chamada é encerrada. */
+  /** Recordings directory. Without it there is nowhere to save a voicemail, so end the call. */
   recordingsDir?: string;
   schedule?: Schedule;
   log?: Logger;
 }
 
 /**
- * O recado só atende onde dá para saber que o aviso terminou de tocar: `drained` resolve quando tudo
- * o que `sendAudio` enfileirou saiu para quem ligou, ou quando a telefonia caiu. O transporte do
- * Asterisk tem (`AudioSocketConnection.drained`), e a caixa postal só atende pela linha telefônica.
+ * Voicemail needs to know when the prompt has played. `drained` resolves after queued `sendAudio`
+ * completes or the call drops. The Asterisk transport offers `AudioSocketConnection.drained`. Only
+ * phone-line calls use voicemail.
  */
 export type VoicemailTransport = CallTransport & { drained(): Promise<void> };
 
@@ -76,36 +70,36 @@ export interface VoicemailInput extends VoicemailJob {
 
 export interface VoicemailOutcome {
   status: "completed" | "failed";
-  /** O desfecho gravado na chamada: `voicemail` ou `voicemail_failed`. */
+  /** Stored call outcome, `voicemail` or `voicemail_failed`. */
   endReason: string;
   /** O que encerrou o recado: `silence`, `max_duration`, `caller_hangup`, `shutdown`, `record_failed`. */
   cause: string;
   /** Sobrou recado de verdade (fala acima de `VOICEMAIL_MIN_SPEECH_MS`). */
   left: boolean;
-  /** Quanto áudio de quem ligou foi gravado depois do aviso, em segundos, silêncio incluído. */
+  /** Seconds of caller audio recorded after the prompt, including silence. */
   recordedSeconds: number;
-  /** Arquivo do recado, quando sobrou um. */
+  /** The saved voicemail file, if any. */
   file: string | null;
 }
 
 export interface VoicemailSession {
-  /** Resolve quando o recado terminou e tudo foi gravado. Nunca rejeita. */
+  /** Resolves when voicemail is finished and all results have been saved. Never rejects. */
   done: Promise<VoicemailOutcome>;
-  /** Encerra de fora (o processo está saindo). */
+  /** Ends voicemail externally when the process exits. */
   stop(reason: string): void;
 }
 
 interface Ending {
-  /** O que encerrou o recado; vai para o evento, não para o `end_reason` da chamada. */
+  /** Voicemail stop reason for the event. The call's `end_reason` contains its voicemail outcome. */
   cause: string;
   callerGone?: boolean;
-  /** O recado não pôde ser gravado; a chamada termina como falha, com o motivo. */
+  /** When voicemail cannot be recorded, end the call as failed with the reason. */
   failure?: { reason: string; error: string };
 }
 
 /**
- * Um bipe de "fale agora": 400 ms a 700 Hz, tocado logo depois do aviso. Os três bipes de
- * `failureTone` são 160 ms a 480 Hz, e um único bipe grave não se confunde com eles.
+ * Play a 400 ms beep at 700 Hz just after the prompt to tell the caller to speak. This is distinct
+ * from the three 160 ms, 480 Hz tones in `failureTone`.
  */
 export function voicemailPrompt(): Buffer {
   const beepMs = 400;
@@ -117,7 +111,7 @@ export function voicemailPrompt(): Buffer {
   return pcm;
 }
 
-/** O quadro tem fala? Olha o pico do trecho, sem depender de formato além do PCM16. */
+/** Detect speech from PCM16 peak amplitude. */
 export function hasSpeech(pcm16_8k: Buffer): boolean {
   for (let i = 0; i + 1 < pcm16_8k.length; i += 2) {
     if (Math.abs(pcm16_8k.readInt16LE(i)) >= SPEECH_PEAK) return true;
@@ -127,7 +121,7 @@ export function hasSpeech(pcm16_8k: Buffer): boolean {
 
 const ms = (bytes: number): number => (bytes / 2 / SAMPLE_RATE) * 1000;
 
-/** O aviso no painel: é por ele que o recado chega a alguém sem que procurem em Chamadas. */
+/** The dashboard notice lets someone discover the voicemail without looking through Calls. */
 function noticeOf(outcome: Pick<VoicemailOutcome, "status" | "left" | "recordedSeconds">, from: string | null, to: string | null): string {
   const caller = from ?? "a hidden number";
   const line = to ?? "a linha";
@@ -145,7 +139,7 @@ export function startVoicemailSession(deps: VoicemailDeps, input: VoicemailInput
   const maxMs = input.maxSeconds * 1000;
 
   let ending = false;
-  // Só depois de o aviso terminar de tocar o áudio de quem ligou entra no arquivo.
+  // Start recording caller audio only after the prompt has played.
   let listening = false;
   let recordedBytes = 0;
   let speechBytes = 0;
@@ -164,9 +158,9 @@ export function startVoicemailSession(deps: VoicemailDeps, input: VoicemailInput
   const leftOf = (): boolean => speechBytes >= (VOICEMAIL_MIN_SPEECH_MS / 1000) * SAMPLE_RATE * 2;
 
   /**
-   * O único encerramento: roda uma vez, por qualquer caminho — silêncio, teto de tempo, quem ligou
-   * desligando, falha do gravador ou o processo saindo. Fecha o arquivo, grava o desfecho, avisa no
-   * painel, põe o resumo na fila e solta a telefonia mesmo que o banco falhe.
+   * Finalize once for silence, duration cap, caller hang-up, recorder failure, or shutdown. Close
+   * the file, record the result, notify the dashboard, queue the summary, and release the line even
+   * on database failure.
    */
   async function finish(end: Ending): Promise<void> {
     if (ending) return;
@@ -174,8 +168,8 @@ export function startVoicemailSession(deps: VoicemailDeps, input: VoicemailInput
     cancelSilence?.();
     for (const cancel of cancelTimers) cancel();
 
-    // A chamada precisa existir no banco e o arquivo precisa estar aberto (ou ter falhado) antes de
-    // fechar: quem liga pode desligar no mesmo instante em que é atendido.
+    // The call row and recording-open result must exist before finalization, because the caller may
+    // hang up immediately on answer.
     await begun;
     await opened;
 
@@ -188,16 +182,16 @@ export function startVoicemailSession(deps: VoicemailDeps, input: VoicemailInput
         saved = await recorder.finish();
         if (saved && saved.sha256Error !== undefined) log("error", "could not compute the recording fingerprint", { error: saved.sha256Error });
         if (saved && left && dir) file = recordingPath(dir, organizationId, callId);
-        // Silêncio ou ruído não vira recado: o arquivo sai, e a linha do tempo diz que não houve fala.
+        // Delete recordings without speech and report that the caller did not speak.
         if (saved && !left && dir) await rm(recordingPath(dir, organizationId, callId), { force: true });
       } catch (error) {
-        // A gravação falhou enquanto gravava (disco cheio, escrita recusada): o recado não existe.
+        // A mid-recording write failure or full disk means there is no voicemail.
         failure ??= { reason: "write_failed", error: messageOf(error) };
       }
     }
     const status = failure ? "failed" : "completed";
-    // A chamada fechou pela caixa postal: `end_reason` é `voicemail`, e o que encerrou o recado
-    // (silêncio, teto de tempo, quem ligou desligando) fica no evento.
+    // Set the call `end_reason` to `voicemail`. The event records silence, duration cap, or caller
+    // hang-up as the voicemail stop reason.
     const endReason = failure ? "voicemail_failed" : "voicemail";
     const recordedSeconds = Math.round(ms(recordedBytes)) / 1000;
     const outcome: VoicemailOutcome = { status, endReason, cause: end.cause, left: left && !failure, recordedSeconds, file: failure ? null : file };
@@ -206,24 +200,26 @@ export function startVoicemailSession(deps: VoicemailDeps, input: VoicemailInput
       await withOrg(db, organizationId, async (q) => {
         await q.exec("update calls set status = $2, end_reason = $3, ended_at = $4 where id = $1", [callId, status, endReason, clock.now()]);
         if (failure) await recordEvent(q, callId, "voicemail_failed", { reason: failure.reason, error: failure.error, refused_for: input.reason }, clock.now());
-        // `recorded` diz se sobrou áudio no disco; `left` diz se sobrou recado (fala) de verdade.
+        // `recorded` says whether audio remains on disk. `left` says whether it contains a
+        // voicemail with speech.
         else await recordEvent(q, callId, "voicemail_left", { left, recorded: file !== null, recordedSeconds, file, reason: input.reason, cause: end.cause }, clock.now());
         await recordEvent(q, callId, "call_ended", { status, reason: endReason, costCents: 0, seconds: recordedSeconds }, clock.now());
         await panelNotice(q, clock, callId, noticeOf(outcome, from, to));
-        // O mesmo caminho de toda chamada que termina: resumo, transcrição automática (se ligada, com
-        // a chave do agente do número) e o aviso ao responsável saem dele.
+        // Use the normal completed-call path. It produces the summary, automatic transcription if
+        // enabled using the number agent's key, and notification to the responsible operator.
         const taskId = await enqueueTask(q, { kind: "summarize_call", payload: {}, callId, runAt: clock.now() });
         await recordEvent(q, callId, "task_queued", { taskId, kind: "summarize_call" }, clock.now());
         const reviewId = await enqueueTask(q, { kind: "review_call", payload: {}, callId, runAt: clock.now() });
         await recordEvent(q, callId, "task_queued", { taskId: reviewId, kind: "review_call" }, clock.now());
-        // A impressão digital só do arquivo que ficou: silêncio apagado não tem o que conferir depois.
+        // Fingerprint only a retained file. There is nothing to verify after silent audio is
+        // removed.
         if (saved && file) await recordEvent(q, callId, "recording_saved", { bytes: saved.bytes, sha256: saved.sha256 }, clock.now());
       });
     } catch (error) {
       log("error", "could not record the end of the voicemail", { error: messageOf(error) });
     }
 
-    // Ninguém fica pendurado: a telefonia é solta mesmo se o banco falhou acima.
+    // Release the phone line even if the database write failed.
     try {
       if (end.callerGone) await transport.close();
       else await transport.hangup();
@@ -233,7 +229,7 @@ export function startVoicemailSession(deps: VoicemailDeps, input: VoicemailInput
     resolveDone(outcome);
   }
 
-  /** A chegada da chamada no banco: aceita (`in_progress`), com hora de atendimento e evento. */
+  /** Mark the call accepted (`in_progress`) with answer time and event. */
   async function start(): Promise<void> {
     try {
       await withOrg(db, organizationId, async (q) => {
@@ -251,8 +247,8 @@ export function startVoicemailSession(deps: VoicemailDeps, input: VoicemailInput
   }
 
   /**
-   * Abre o arquivo e prepara o aviso. Sem pasta, sem espaço ou sem o aviso, a chamada não finge que
-   * anotou: encerra com o motivo, antes de gravar qualquer coisa.
+   * Open the file and load the prompt. Without a directory, space, or prompt, end with the actual
+   * reason before recording anything.
    */
   async function open(): Promise<{ notice: Buffer } | { failure: { reason: string; error: string } }> {
     try {
@@ -277,34 +273,35 @@ export function startVoicemailSession(deps: VoicemailDeps, input: VoicemailInput
   async function run(): Promise<void> {
     const prepared = await open();
     if ("failure" in prepared) return finish({ cause: "record_failed", failure: prepared.failure });
-    // Quem ligou já desligou enquanto o arquivo abria: não há a quem tocar o aviso.
+    // If the caller hung up while the file opened, skip playing the prompt.
     if (ending) return;
-    // O aviso vai para o canal do agente da gravação, como a fala do agente numa conversa.
+    // Record the prompt on the agent channel like agent speech in a conversation.
     recorder?.agent(prepared.notice);
     transport.sendAudio(prepared.notice);
     await transport.drained();
     if (ending) return;
     listening = true;
-    // O tempo máximo do recado conta a partir do fim do aviso.
+    // Start the voicemail duration limit after the prompt finishes.
     cancelTimers.push(schedule(() => void finish({ cause: "max_duration" }), maxMs));
     log("info", "voicemail recording started", { reason: input.reason, maxSeconds: input.maxSeconds, language: input.language });
   }
 
   const ingest = (pcm: Buffer): void => {
-    // Antes do fim do aviso, o que chega de quem ligou não é gravado nem contado.
+    // Before the prompt finishes, do not record caller audio or count it.
     if (ending || !listening || !recorder) return;
     recordedBytes += pcm.length;
     recorder.caller(pcm);
     if (!hasSpeech(pcm)) return;
     speechBytes += pcm.length;
-    // Cada fala reinicia a contagem: o recado acaba depois do silêncio, não no meio da frase.
+    // Each speech frame resets the silence timer so voicemail does not end in the middle of an
+    // utterance.
     cancelSilence?.();
     cancelSilence = schedule(() => void finish({ cause: "silence" }), VOICEMAIL_SILENCE_MS);
   };
 
   transport.onHangup(() => void finish({ cause: "caller_hangup", callerGone: true }));
   transport.onAudio(ingest);
-  // Armado antes de qualquer espera: a chamada nunca fica pendurada.
+  // Arm the timeout before any waiting so the call cannot hang.
   cancelTimers.push(schedule(() => void finish({ cause: "max_duration" }), BEFORE_MESSAGE_MS + maxMs));
 
   void start();

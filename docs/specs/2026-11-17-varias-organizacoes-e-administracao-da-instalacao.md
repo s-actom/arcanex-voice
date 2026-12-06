@@ -1,227 +1,242 @@
-# Várias organizações e a administração da instalação
+<a name="várias-organizações-e-a-administração-da-instalação"></a>
 
-- **Estado (17/11, documento vivo):** na `main`, a fatia 1 (#384), a fatia 2 (#387), a fatia 3
-  (#402) e a fatia 4a (#408). A fatia 4b é a próxima. Os pedidos da seção 7 foram respondidos. A decisão que acompanha este texto é a
-  [`0021`](../decisions/0021-varias-organizacoes-na-tela.md); onde as duas discordarem, vale a 0021.
-- **Data:** 2026-11-17. Revisão 2 no mesmo dia, depois do parecer da sessão revisora no PR #373.
-- **Quem pediu:** o dono, em 13/11/2026 (roteiro de novembro, item R8): "um sistema multi-tenant com
-  um painel de admin para a pessoa poder coordenar [...] o nosso público-alvo usa muito essa questão
-  do multi-tenant para gerenciar vários clientes, fazer as configurações gerais de organizações,
-  criar os tenants de organização, entre outras configurações que fazem sentido para o DeskVoice."
-- **Quem desenhou:** o Arquiteto da empresa DeskVoice no Paperclip, a partir da `main` em `1b6a6c5`.
-- **Ordem:** o código vem depois do R9 na trilha B. Quando entrar, anda sozinho: toca a sessão, o
-  login, o processo de voz e a fila, e nenhuma fatia roda ao mesmo tempo que outra frente que mexa
-  nos mesmos arquivos.
+# Multiple organizations and installation administration
 
-## 0. Em uma página
+- **Status as of November 17.** Parts 1 (#384), 2 (#387), 3 (#402), and 4a (#408) are on `main`.
+  Part 4b is next. The owner answered the section 7 requests. Decision
+  [`0021`](../decisions/0021-varias-organizacoes-na-tela.md) takes precedence over this design.
+- Dated November 17, 2026. Revised the same day after the #373 review.
+- **Request.** On November 13, 2026 (roadmap R8), the owner requested administration for
+  installations managing multiple client organizations. Original wording: "um sistema multi-tenant
+  com um painel de admin para a pessoa poder coordenar [...] o nosso público-alvo usa muito essa
+  questão do multi-tenant para gerenciar vários clientes, fazer as configurações gerais de
+  organizações, criar os tenants de organização, entre outras configurações que fazem sentido para o
+  DeskVoice."
+- The DeskVoice architect in Paperclip wrote this design from `main` at `1b6a6c5`.
+- Schedule after R9 in track B. Avoid overlapping parts with other work on the same session, login,
+  voice process, and queue files.
 
-A fundação pôs `organization_id` em toda tabela e `withOrg` em todo acesso
-([`0006`](../decisions/0006-organizacao-desde-o-primeiro-dia.md)). O banco já separa os clientes.
-O que falta é **quem fica acima deles** e **uma pessoa poder estar em mais de um**.
+<a name="0-em-uma-página"></a>
 
-O desenho em seis frases:
+## 0. Overview
 
-1. **Conta e vínculo se separam.** Nasce `accounts` (e-mail, senha e papel da instalação, sem
-   organização). A tabela `users` continua igual e passa a ser o **vínculo** de uma conta com uma
-   organização, com o papel que ela tem ali. Nenhuma chave estrangeira que aponta para `users` muda.
-2. **Administração da instalação é uma marca na conta.** Antes da segunda organização, quem hoje
-   pode atualizar (dono e administrador da organização de quem instalou) administra a instalação,
-   como hoje. Criar a segunda grava, uma vez e para sempre, que a lista ficou explícita, e a tela diz
-   quem está nela.
-3. **A única leitura que atravessa organizações é a lista delas.** A visão geral, os limites e o
-   "entrar como" abrem `withOrg` em cada organização, uma de cada vez. O SQL que enxerga mais de uma
-   organização fica num módulo só de `packages/core`, com teste próprio.
-4. **Suspender não derruba a linha.** A linha continua registrada, para que quem liga ouça uma fala
-   gravada de "indisponível", sem gastar motor. Agentes não atendem, a fila não roda e a saída é
-   recusada.
-5. **"Entrar como" é um vínculo de suporte com prazo**, gravado numa tabela da própria organização.
-   Por isso a organização enxerga o acesso pela mesma porta (`withOrg`) por onde enxerga o resto.
-6. **Quem tem um cliente só não vê nada novo** na navegação principal. O seletor de organização só
-   aparece para quem tem mais de uma, e a área da instalação mora no menu da conta.
+The foundation added `organization_id` to tables and scoped access through `withOrg`
+([`0006`](../decisions/0006-organizacao-desde-o-primeiro-dia.md)). Data is already isolated. The
+remaining work is to administer the full installation and let a person join multiple organizations.
 
-## 1. O que existe hoje (lido em `1b6a6c5`)
+Design summary
 
-| Peça | Onde | O que importa para este desenho |
+1. **Separate accounts from memberships.** `accounts` holds email, password, and installation role
+   without an organization. Existing `users` records become account memberships with their own
+   organization role. Existing foreign keys referencing `users` stay in place.
+2. **Installation administrators are marked on the account.** Before the second organization, the
+   owner and administrators who currently can update also administer the installation. Creating the
+   second organization sets a permanent marker that the list is explicit. The panel identifies who
+   remains on it.
+3. **Only organization listing crosses organizations in one query.** Overview, limits, and support
+   access go through `withOrg` for one organization at a time. Put the cross-organization SQL in a
+   single tested `packages/core` module.
+4. **Suspension keeps the line registered.** Play a recorded unavailable message for inbound callers
+   without using the voice engine. Agents stop answering, queues stop running ordinary work, and
+   outbound calling is refused.
+5. **Support access is temporary organization membership.** Store it with an expiry in the
+   organization's own table. The organization sees it through its normal `withOrg` access.
+6. Keep the main navigation familiar for single-organization installations. Show the organization
+   switcher for accounts in multiple organizations and put installation administration in the
+   account menu.
+
+<a name="1-o-que-existe-hoje-lido-em-1b6a6c5"></a>
+
+## 1. Existing behavior (reviewed at `1b6a6c5`)
+
+| Component | Source | Relevant behavior |
 |---|---|---|
-| `organizations` | `db/migrations/20261110T230000_foundation.sql` | `id`, `name`, `created_at`. Sem estado |
-| `users` | mesma migration, mais `20261111T150700_team_invites.sql` | `organization_id`, `email` **único na instalação**, `password_hash`, `role` (`owner`, `admin`, `operator`), `disabled_at`. Chave `(organization_id, id)` usada por `sessions`, `invites`, `organization_events`, aprovações e outras |
-| `sessions` | mesma migration | `organization_id`, `user_id`, `token_hash`. A sessão é achada por `withSystem` em `apps/panel/src/server/context.ts` |
-| Login | `apps/panel/src/app/api/v1/auth/login/route.ts` | Acha o usuário pelo e-mail, com `withSystem` |
-| Convite | `packages/core/src/invites.ts` | Aceitar com um e-mail que já existe devolve `email_taken` |
-| Papel | `requireRole` em `context.ts` | Um lugar só decide o que cada papel pode |
-| Auditoria da organização | `organization_events` (`20261112T161000`) | Só de acréscimo, com `actor_user_id`. O vocabulário é `ORG_EVENT_KINDS` |
-| Roteamento da chamada | `resolveInboundRoute` em `packages/core/src/routing.ts` | O tronco decide a organização, e o número só é procurado dentro dela |
-| Recusa na entrada | `apps/voice/src/inbound.ts` | `no_agent`, `agent_disabled` e `inbound_limit_reached`. Fora da caixa postal, a recusa desliga **sem fala** |
-| Fala gravada sem motor | `apps/voice/src/voicemail.ts`, `scripts/aviso-da-caixa-postal/gerar.sh` | Aviso em WAV por idioma, tocado pelo transporte. É o molde da fala de "indisponível" |
-| Fila | `claimTask` em `packages/core/src/queue.ts` | Reivindica por `withSystem`, sem olhar a organização |
-| Custo | `usage_ledger` | Por chamada e por organização. Há teto por chamada no agente (`cost_ceiling_cents`). **Não existe teto mensal por organização** |
-| Saída | `outbound_policy`, por organização, nasce desligada | `checkOutboundAllowed` é a única porta |
-| Atualização | `system/update`, `apps/panel/src/server/update.ts` | Hoje é pedida por dono ou administrador **da organização**, e atualiza a instalação inteira |
-| Linhas por IP | decisão [`0007`](../decisions/0007-endereco-de-operadora-compartilhado.md), `apps/voice/src/trunks.ts` | Endereço disputado por organizações diferentes derruba as linhas por IP das duas |
-| Portas de `withSystem` | `fences/system-access-allowlist.ts` | Onze arquivos, cada um com motivo |
-| Cerca de organização | `fences/every-table-has-organization-id.test.ts` | Isenta só `organizations` e `schema_migrations` |
+| `organizations` | `db/migrations/20261110T230000_foundation.sql` | `id`, `name`, and `created_at`, without a state field |
+| `users` | Same migration, plus `20261111T150700_team_invites.sql` | `organization_id`, installation-wide unique `email`, `password_hash`, `role` (`owner`, `admin`, or `operator`), and `disabled_at`. `sessions`, `invites`, `organization_events`, approvals, and other tables use `(organization_id, id)`. |
+| `sessions` | Same migration | `organization_id`, `user_id`, and `token_hash`. Look up sessions through `withSystem` in `apps/panel/src/server/context.ts`. |
+| Login | `apps/panel/src/app/api/v1/auth/login/route.ts` | Look up the user by email using `withSystem`. |
+| Invitation | `packages/core/src/invites.ts` | Accepting an invite with an existing email returns `email_taken`. |
+| Role | `requireRole` in `context.ts` | One place defines role permissions. |
+| Organization audit | `organization_events` (`20261112T161000`) | Append-only with `actor_user_id`. Event vocabulary is `ORG_EVENT_KINDS`. |
+| Call routing | `resolveInboundRoute` in `packages/core/src/routing.ts` | The trunk determines the organization. Look up the destination number within it. |
+| Inbound refusal | `apps/voice/src/inbound.ts` | `no_agent`, `agent_disabled`, and `inbound_limit_reached`. Outside voicemail, refusal hangs up without speaking. |
+| Recorded speech without a voice engine | `apps/voice/src/voicemail.ts`, `scripts/aviso-da-caixa-postal/gerar.sh` | A localized WAV notice played by the transport. Use this pattern for the unavailable notice. |
+| Queue | `claimTask` in `packages/core/src/queue.ts` | Claim by `withSystem` without checking the organization. |
+| Cost | `usage_ledger` | Cost per call and organization. The agent has a per-call `cost_ceiling_cents`. No monthly cap by organization at this point. |
+| Outbound calling | Per-organization `outbound_policy`, disabled by default | All origination paths run `checkOutboundAllowed`. |
+| Updates | `system/update`, `apps/panel/src/server/update.ts` | An organization owner or administrator requests an update that applies to the whole installation. |
+| IP-authenticated trunks | decision [`0007`](../decisions/0007-endereco-de-operadora-compartilhado.md), `apps/voice/src/trunks.ts` | A shared IP across organizations disables the conflicting trunks in both organizations. |
+| `withSystem` entry points | `fences/system-access-allowlist.ts` | Eleven files, each with a reason. |
+| Organization table check | `fences/every-table-has-organization-id.test.ts` | Exempts `organizations` and `schema_migrations` only. |
 
-Duas coisas que hoje já são da instalação moram na organização de quem pediu:
+Two installation-wide settings currently live under the requesting organization.
 
-- **o pedido de atualização** (`update_requests.organization_id` é de quem pediu, e a atualização é
-  de todos);
-- **o IP público** (`network.public_ip` é lido por organização em `trunks.ts`, e o servidor é um só).
+- An update applies to all organizations but records the requester in
+  `update_requests.organization_id`.
+- The server has one public IP, but `trunks.ts` reads `network.public_ip` per organization.
 
-O primeiro é tratado na 3.11. O segundo funciona como está e fica fora.
+Section 3.11 addresses updates. Public IP behavior is outside this change.
 
-## 2. O que aprendemos do DeskcommCRM
+<a name="2-o-que-aprendemos-do-deskcommcrm"></a>
 
-Lido em `origin/main` `f22d2022f` (16/11/2026), em `app/api/v1/admin/`. O que se aproveita é a
-regra, nunca a forma: lá a proteção depende de função `security definer` e de privilégio de serviço,
-e aqui depende de `withOrg`.
+## 2. Lessons from DeskcommCRM
 
-| O que lá existe | O que aproveitamos | O que fica de fora |
+Reviewed `app/api/v1/admin/` on `origin/main` at `f22d2022f` (November 16, 2026). Reuse product
+rules. DeskcommCRM enforces them through `security definer` functions and service privileges, while
+DeskVoice uses `withOrg`.
+
+| DeskcommCRM behavior | Rules we reuse | Out of scope |
 |---|---|---|
-| `tenants/[id]/delete`: só apaga organização **já suspensa**, com o nome digitado e um motivo, e uma "lápide" permite retomar a limpeza interrompida | As três condições e a lápide (fatia 9) | A exigência de segundo fator: o DeskVoice não tem ([`0009`](../decisions/0009-autenticacao.md)) |
-| `tenants/[id]/suspend`: numa transação só, muda o estado, falha as tarefas pendentes e grava o evento | Mesma transação, com as tarefas canceladas e com motivo (fatia 4) | Os tipos de suspensão por cobrança: cobrança está fora (pedido 1) |
-| `tenants/[id]/impersonate`: acompanhamento com prazo, modo `full` ou `support_readonly`, auditado no começo e no fim | Prazo, motivo, auditoria nas duas pontas (fatia 5) | O modo só de leitura entra depois, se pedirem: dobra a superfície de papel |
-| `platform-admins`, `audit`, `usage`, `dashboard/kpis`, `tenants/[id]/health` | Lista de quem administra, auditoria da instalação, visão geral com custo e saúde | `incidents`, `lgpd/requests` e `inbox`: o DeskVoice já tem os direitos do titular por organização ([`0014`](../decisions/0014-direitos-de-quem-ligou-pela-tela.md)) |
-| `cobranca/*` (planos, régua, checkout) | Nada | Fora deste roteiro (pedido 1) |
+| `tenants/[id]/delete` deletes an already suspended organization after confirmation by name and a reason. A tombstone lets interrupted cleanup resume. | Require all three conditions and a tombstone (part 9). | DeskVoice has no second factor ([`0009`](../decisions/0009-autenticacao.md)). |
+| `tenants/[id]/suspend` changes the state, fails waiting tasks, and records the event in one transaction. | Use one transaction, cancel tasks with a reason (part 4). | Billing-based suspension is outside scope (request 1). |
+| `tenants/[id]/impersonate` provides time-limited access in `full` or `support_readonly` and records opening and closing. | Expiry, reason, and audit entries on both sides (part 5). | A read-only mode can follow on request. It would add another role surface to verify. |
+| `platform-admins`, `audit`, `usage`, `dashboard/kpis`, `tenants/[id]/health` | Administrator list, installation audit, and cost and health overview | `incidents`, `lgpd/requests`, and `inbox`. DeskVoice already implements per-organization data subject rights ([`0014`](../decisions/0014-direitos-de-quem-ligou-pela-tela.md)). |
+| `cobranca/*` (plans, billing rules, and checkout) | None | Outside this roadmap (request 1). |
 
-O crédito vai no `CREDITS.md` na fatia que trouxer cada regra.
+Credit the reused rule in `CREDITS.md` in the same part.
 
-## 3. O contrato
+<a name="3-o-contrato"></a>
 
-### 3.1 Conta, vínculo e papel da instalação
+## 3. Contract
+
+<a name="31-conta-vínculo-e-papel-da-instalação"></a>
+
+### 3.1 Account, membership, and installation role
 
 ```sql
 create table accounts (
   id uuid primary key default gen_random_uuid(),
   email citext not null unique,
   password_hash text not null,
-  -- Nula = não administra a instalação. Ver 3.2 para a regra de quem administra.
+  -- Null means no explicit installation admin role. See section 3.2.
   installation_admin_at timestamptz,
-  -- A organização em que a conta entrou por último: o login volta para ela.
+  -- Last selected organization, the initial destination on sign-in.
   last_organization_id uuid references organizations (id) on delete set null,
   created_at timestamptz not null default now()
 );
-alter table users add column account_id uuid references accounts (id);   -- not null depois de preencher
+alter table users add column account_id uuid references accounts (id);   -- Make not null after backfilling.
 alter table users add column kind text not null default 'member' check (kind in ('member', 'support'));
 create unique index users_one_membership_idx on users (organization_id, account_id);
 ```
 
-- A migration cria uma conta por usuário. Hoje o e-mail é único na instalação, então a
-  correspondência é de um para um e não tem conflito a resolver.
-- `password_hash` sai de `users` na mesma migration. O painel, o processo de voz e as rotinas sobem
-  juntos na atualização, então não existe janela em que código velho leia a coluna. **Não medido:**
-  a fatia 1 confere isso no teste de atualização sobre banco com dados.
-- `users.email` deixa de ser único na instalação e passa a ser único por organização. Ele continua
-  existindo como cópia para a tela da equipe, e só uma função de `packages/core` o grava, junto com
-  `accounts.email`.
-- `accounts` não tem `organization_id`. **O papel `deskvoice_app` não recebe nenhum direito sobre
-  ela.** Só o papel de sistema a lê, e só por funções de `packages/core/src/accounts.ts`. A senha de
-  todas as contas nunca fica ao alcance de uma rota presa a uma organização.
-- `users.kind = 'support'` é o vínculo do "entrar como" (3.6). Esse vínculo não aparece na tela da
-  equipe, não entra na contagem de donos, nunca entra no login, nunca é escolhido nem avisado (3.6)
-  e fica com `disabled_at` sempre que não há acesso de suporte vivo.
+- The migration creates one account per user. Existing emails are unique installation-wide, so each
+  user maps to one distinct account.
+- Remove `password_hash` from `users` in the same migration. The panel, voice process, and routines
+  upgrade together, leaving no window for old code to read the column. This was unverified, and part
+  1 tests upgrade against a populated database.
+- Change `users.email` from installation-wide to per-organization uniqueness. Keep it as a copy for
+  the Team screen. One function in `packages/core` writes it with `accounts.email`.
+- `accounts` has no `organization_id`. Give `deskvoice_app` no access. Only the system role reads
+  the table through `packages/core/src/accounts.ts` functions. Organization routes never receive the
+  credential store.
+- `users.kind = 'support'` represents support access (3.6). Omit this membership from Team, owner
+  counts, login, assignments, and notifications. Set `disabled_at` whenever it has no active access
+  (3.6).
 
-**A sessão** ganha `account_id`, e o par `organization_id` e `user_id` passa a dizer em que
-organização ela está agora. Trocar de organização é uma função de `packages/core`
-(`switchOrganization`). Ela confere que a conta tem um vínculo `member` ativo no destino e muda o par
-na mesma linha de `sessions`. O cookie não muda.
+Add `account_id` to the session. `organization_id` and `user_id` identify its currently selected
+organization and membership. Use `switchOrganization` in `packages/core` to verify an active
+`member` at the destination and update both fields on the same `sessions` row. Keep the cookie.
 
-### 3.2 Quem administra a instalação
+<a name="32-quem-administra-a-instalação"></a>
 
-`isInstallationAdmin(db, accountId)` é a única função que responde. Ela lê **estado gravado**, e
-nunca a contagem de organizações: a contagem sobe e desce (exclusão, suspensão, lápide), e a regra
-não pode mudar de dono quando ela desce.
+### 3.2 Installation administrators
 
-O estado mora em `installation_settings` (3.5), que nasce na fatia 1:
+`isInstallationAdmin(db, accountId)` is the single authority. It uses persisted state because an
+organization count can rise or fall after deletion, suspension, or a tombstone. A lower count never
+restores implicit administration.
 
-| Chave | Valor | Quem grava |
+Store the state in `installation_settings` (3.5), added in part 1.
+
+| Key | Value | Writer |
 |---|---|---|
-| `installation.founding_organization_id` | A organização de quem instalou | A migration da fatia 1: a organização com o menor `created_at`. Nunca muda depois |
-| `installation.admins_explicit_at` | Quando a lista ficou explícita | A transação que cria a segunda organização (item 3), ou a migration (abaixo). **Nunca volta a ser apagada** |
+| `installation.founding_organization_id` | Organization used to install the system | The part 1 migration chooses the lowest `created_at` and never changes it later. |
+| `installation.admins_explicit_at` | When the list became explicit | The transaction creating the second organization (rule 3), or the migration below. Never clear this marker. |
 
-A regra:
+Authorization rules
 
-1. Se a conta tem `installation_admin_at`, administra.
-2. Se `installation.admins_explicit_at` **não** existe, e a conta tem vínculo `member` ativo com
-   papel `owner` ou `admin` em `installation.founding_organization_id`, administra também. São as
-   mesmas pessoas que hoje podem atualizar (`CONFIG_ROLES`), então quem tem um cliente só não perde
-   nada: dono e administrador continuam com o botão de atualizar.
-3. Criar a segunda organização, na mesma transação: todo dono ativo da organização fundadora que
-   ainda não tem a marca a recebe, e grava `installation.admins_explicit_at`. A partir daí só vale o
-   item 1. A tela de criar diz isso antes de confirmar, com os nomes: quem recebe a marca e quem
-   deixa de administrar a instalação (os administradores da fundadora, que quem cria pode pôr na
-   lista na mesma tela).
+1. An account with `installation_admin_at` administers the installation.
+2. Until `installation.admins_explicit_at` exists, an account with an active `member` membership as
+   `owner` or `admin` in `installation.founding_organization_id` also administers it. These are the
+   current update roles (`CONFIG_ROLES`), so owners and administrators with one organization retain
+   the Update button.
+3. In the transaction creating the second organization, mark any active founding organization owners
+   who do not already have the flag and set `installation.admins_explicit_at`. Afterward only rule 1
+   applies. Before confirmation, name the owners who gain the mark and the founding organization's
+   administrators who lose installation authority. The requester can add those administrators
+   explicitly on the same screen.
 
-Uma organização que nasça por fora de `packages/core` (SQL direto, na VPS) não muda o estado: o item 2
-continua preso à fundadora, e o dono da organização nova não ganha nada.
+An organization inserted outside `packages/core` (through SQL on the VPS) does not change
+installation state. Rule 2 still points at the founding organization, and the new owner does not
+gain installation rights.
 
-**A migration da fatia 1** grava `founding_organization_id`. Se a instalação já tem mais de uma
-organização (só possível hoje por quem tem acesso à VPS), ela também grava `admins_explicit_at` e dá a
-marca aos donos ativos da fundadora, e o fragmento da fatia avisa. Com uma organização só, não marca
-ninguém: o item 2 cobre.
+**Part 1 migration.** Set `founding_organization_id`. If an installation already has multiple
+organizations (previously possible only by VPS access), set `admins_explicit_at`, mark active
+founding organization owners, and mention it in the release fragment. On a single organization, rule
+2 applies without any new marks.
 
-**O teste** da fatia 1 cobre: duas organizações, a fundadora excluída ou suspensa, e o dono da que
-sobrou continua sem administrar; o administrador da organização única atualiza; e uma organização
-inserida por SQL direto não dá nada a ninguém.
+Test that when one of two organizations is founding and later suspended or deleted, the remaining
+owner still lacks installation authority. The one organization's administrator can update, and
+direct insertion of a new organization grants nobody rights.
 
-Regras da lista: depois de explícita, sempre existe pelo menos uma pessoa administrando. Quem
-administra põe e tira outra conta da lista, e não tira a última. Um terceiro papel por cima não
-existe.
+After the list becomes explicit, keep at least one installation administrator. An administrator can
+add or remove other accounts, but cannot remove the last administrator. There is no higher role.
 
-**Saída de emergência:** `bash install/grant-installation-admin.sh <e-mail>`, rodado de dentro da
-VPS, dá a marca a uma conta. É o mesmo raciocínio de `install/reset-password.sh`: quem tem acesso
-ao servidor já é dono da instalação.
+**Recovery.** Run `bash install/grant-installation-admin.sh <e-mail>` from the VPS to mark an
+account. Like `install/reset-password.sh`, this relies on the server operator's existing authority
+over the installation.
 
-### 3.3 Organização
+<a name="33-organização"></a>
+
+### 3.3 Organization lifecycle
 
 ```sql
 alter table organizations add column suspended_at timestamptz;
 alter table organizations add column suspended_reason text;
-alter table organizations add column deleting_at timestamptz;   -- a lápide (fatia 9)
+alter table organizations add column deleting_at timestamptz;   -- Deletion tombstone (part 9)
 ```
 
-| Ação | Quem | Regra |
+| Action | Authorized role | Rule |
 |---|---|---|
-| Criar | administração | Nome obrigatório. Nasce com a política de saída desligada, como toda organização, e com os padrões da instalação copiados (3.5). A tela oferece o convite do primeiro dono na mesma hora |
-| Renomear | administração, e o dono da própria organização | Igual à tela de hoje para o dono |
-| Suspender | administração | Motivo obrigatório (10 a 500 caracteres). Não suspende a organização em que a própria pessoa está no momento, e nunca deixa a instalação sem uma organização ativa |
-| Reativar | administração | Nada do que foi cancelado na suspensão volta sozinho |
-| Excluir | administração | Só organização suspensa. Pede o nome digitado e um motivo (lei [`destrutivo-pede-confirmacao.md`](../doctrine/destrutivo-pede-confirmacao.md)). Nunca a última |
+| Create | Installation administrators | Require a name. Start with outbound calling disabled and copy installation defaults (3.5). Offer to invite the first owner at creation. |
+| Rename | Installation administrators and that organization's owner | Same behavior as the existing owner screen. |
+| Suspend | Installation administrators | Require a reason between 10 and 500 characters. Do not suspend the current organization or leave the installation with no active organization. |
+| Reactivate | Installation administrators | Reactivating does not restore work cancelled on suspension. |
+| Delete | Installation administrators | Delete only a suspended organization, never the last one. Require a typed name and reason under [`destrutivo-pede-confirmacao.md`](../doctrine/destrutivo-pede-confirmacao.md). |
 
-**O que a suspensão faz**, numa transação só e por `withOrg` da organização suspensa:
+Apply suspension in one transaction under `withOrg` for the suspended organization.
 
 - Marca `suspended_at` e o motivo.
-- Cancela **todas** as tarefas `queued` daquela organização, salvo as quatro abaixo, com o motivo
-  `organization_suspended`. Hoje isso pega `follow_up` (o aviso de pendência), `deliver_notification`,
-  `deliver_webhook`, `transcribe_call`, `summarize_call`, `review_call` e `classify_call_outcome`. A
-  regra é "tudo, salvo estas quatro", para um `kind` novo já nascer cancelável. Um aviso de
-  pendência marcado há duas semanas não pode sair sozinho no dia da reativação.
-- **Não cancela as rotinas de guarda e de apagamento** (`purge_transcripts`, `purge_caller_notes`,
-  `erase_recordings`) **nem o vencimento de pedidos** (`expire_approval`). Elas não gastam nem falam
-  com ninguém de fora, e cumprem o prazo de guarda e o pedido de apagamento de quem ligou, que não
-  param porque a agência suspendeu o cliente. As de guarda se reagendam sozinhas: cancelar uma delas
-  deixaria a organização sem a corrente até alguém gravar o prazo de novo ou nascer uma nota nova
-  (revisão de 17/11, na abertura da fatia 4b).
-- Grava `organization_suspended` em `organization_events` e em `installation_events`.
+- Cancel every `queued` task for the organization with `organization_suspended`, except the four
+  below. This includes `follow_up`, `deliver_notification`, `deliver_webhook`, `transcribe_call`,
+  `summarize_call`, `review_call`, and `classify_call_outcome`. New task `kind` values are
+  cancellable by default. This prevents a stale scheduled reminder from sending after reactivation.
+- Keep retention, erasure, and expiry work running: `purge_transcripts`, `purge_caller_notes`,
+  `erase_recordings`, and `expire_approval`. They do not spend money or contact outside parties.
+  Suspension does not cancel retention deadlines or callers' erasure requests. The retention
+  routines reschedule themselves. Cancelling one would break its schedule until someone saved
+  retention settings or added a note (November 17 revision at the start of part 4b).
+- Record `organization_suspended` in both `organization_events` and `installation_events`.
 
-**E o que passa a valer enquanto ela está suspensa:**
+While suspended, apply these rules.
 
-| Onde | O que acontece | Quem confere |
+| Entry point | Behavior | Enforcement |
 |---|---|---|
-| Ligação recebida pela operadora | Atende, toca a fala gravada de "indisponível" no idioma do agente do número (ou o padrão) e desliga. A recusa vira chamada `refused` com `end_reason = organization_suspended`, evento `call_refused` e frase na linha do tempo | `apps/voice/src/inbound.ts`, antes de olhar agente |
-| Ligação pelo WhatsApp | A mesma fala, pelo mesmo transporte | `apps/voice/src/whatsapp-calls.ts` |
-| Chamada pelo navegador e simulada | Recusadas com a mensagem de organização suspensa | rotas `calls/web` e `calls/simulate` |
-| Ligação de saída | `checkOutboundAllowed` recusa com `organization_suspended` | a porta única de saída |
-| Fila | `claimTask` não reivindica tarefa de organização suspensa, salvo as rotinas de guarda, de apagamento e de vencimento de pedidos, que continuam rodando. A tarefa que entrar depois fica na fila e é cancelada na reativação, com o mesmo motivo. O runner calcula a próxima hora de acordar com a mesma regra, para não acordar sem parar por uma tarefa que não pode pegar | `packages/core/src/queue.ts`, `apps/routines/src/runner.ts` |
-| Linhas | **Continuam registradas.** Tirar a linha do ar faria quem liga ouvir o erro da operadora, e não a fala | `trunks.ts` não muda |
-| Mensagem de WhatsApp | Não responde, e grava evento | sem resposta automática, que seria disparo |
-| Painel | Quem só tem vínculo com ela vê a tela "Esta organização está suspensa", com o motivo, e mais nada. Quem tem outras organizações troca para elas | `requireSession` |
+| Inbound carrier call | Answer, play a recorded unavailable message in the destination agent's language or the default, then hang up. Record a `refused` call with `end_reason = organization_suspended`, `call_refused`, and localized timeline copy. | `apps/voice/src/inbound.ts`, before looking up the agent |
+| WhatsApp call | Play the same message through that transport. | `apps/voice/src/whatsapp-calls.ts` |
+| Browser or simulated call | Refuse with the suspended-organization message. | `calls/web` and `calls/simulate` routes |
+| Outbound call | `checkOutboundAllowed` refuses with `organization_suspended`. | The shared outbound entry point |
+| Queue | `claimTask` skips suspended organizations except for retention, erasure, and approval expiry. Tasks queued after suspension stay queued and are cancelled with the same reason on reactivation. Use the same filter to compute when the runner wakes next, avoiding a loop on an unclaimable task. | `packages/core/src/queue.ts`, `apps/routines/src/runner.ts` |
+| Trunks | Keep trunks registered so callers hear the unavailable message instead of a carrier error. | `trunks.ts` stays as it is. |
+| WhatsApp message | Do not respond and record an event. | Keep automatic messaging off to avoid mass sending. |
+| Panel | A person with only that membership sees the suspended organization notice and its reason. People with other memberships can switch. | `requireSession` |
 
-**A fala gravada** segue o molde do aviso da caixa postal: um WAV por idioma, gerado por script
-versionado. O texto proposto, em pt-BR: "Este número está temporariamente indisponível. Por favor,
-tente mais tarde." A fala não diz o motivo, porque o motivo é da agência com o cliente, e não de quem
-liga.
+Use the voicemail notice pattern for the recorded message: one WAV per language from a versioned
+script. The message says that the number is temporarily unavailable and asks the caller to try
+later. Keep the suspension reason between the agency and its client.
 
-### 3.4 Limites por organização
+<a name="34-limites-por-organização"></a>
+
+### 3.4 Per-organization limits
 
 ```sql
 create table organization_limits (
@@ -232,50 +247,49 @@ create table organization_limits (
   outbound_allowed boolean not null default true,
   updated_at timestamptz not null default now()
 );
--- RLS como as outras, e a organização LÊ os próprios limites, mas não os escreve:
+-- RLS as on other organization tables. Organizations can read only their own rows.
 grant select on organization_limits to deskvoice_app;
 grant select, insert, update, delete on organization_limits to deskvoice_system;
 ```
 
-- **Categoria nova no teste de isolamento gerado: "a organização lê, o sistema escreve".** Hoje o teste
-  (`packages/core/test/isolation.db.test.ts`, "grants change and delete on every table...") exige
-  `select` e `insert` de `deskvoice_app` em toda tabela com `organization_id`, e a fábrica insere por
-  `withOrg`. A fatia 7 cria, ao lado de `APPEND_ONLY_TABLES`, a lista `SYSTEM_WRITTEN_TABLES`, com
-  motivo por tabela. Para essas, o teste cobra `deskvoice_app` = `[select, sem insert, sem update,
-  sem delete]` e `deskvoice_system` = tudo; a fábrica insere pelo papel de sistema; e o caso "a
-  organização muda a própria linha" passa a esperar erro de permissão. A regra não afrouxa para
-  ninguém: só ganha uma terceira forma, cobrada pela máquina.
+- Add a generated-test category for organization reads and system-only writes.
+  `packages/core/test/isolation.db.test.ts` (the "grants change and delete on every table..." check)
+  currently requires `select` and `insert` for `deskvoice_app` on all tables with `organization_id`,
+  and the fixture inserts using `withOrg`. In part 7 add `SYSTEM_WRITTEN_TABLES` alongside
+  `APPEND_ONLY_TABLES`, with a reason per table. For these tables, test `deskvoice_app` with
+  read-only `select` access and full rights for
+  `deskvoice_system`. Insert test fixtures through the system role and expect an organization write
+  to fail with a permission error. Keep existing checks for the other categories.
 
-- Coluna nula = sem limite. Organização sem linha aqui é organização sem limite nenhum, que é o caso
-  de toda instalação de hoje.
-- **Limite só aperta.** Nenhum limite da instalação afrouxa uma regra da organização nem uma regra do
-  produto. `outbound_allowed = true` não liga a saída; só deixa a organização decidir, como hoje.
-  `false` desliga a saída e trava o interruptor dela. O teto diário por linha, a janela e a lista de
-  não ligar não ganham campo aqui (antipadrão 16).
-- **A trava não vale para a transferência a uma pessoa da equipe.** A transferência (o número do
-  agente, `transfer_to_e164`, ou a opção "pessoa" da URA) é a mesma ligação, que já começou, e não
-  uma ligação nova: disca o número da própria equipe, que a organização configurou, enquanto quem
-  está na linha espera. Não interrompe ninguém que não pediu, não parte de lista e acontece quando o
-  atendimento termina. Por isso não passa por `checkOutboundAllowed`, como já não passava pela política de
-  saída, e a trava da 7b não a desliga. Quem quer cortar a transferência apaga o número no agente ou tira a opção da URA.
-- **O teto mensal** é conferido no começo de cada chamada (recebida, de saída, pelo navegador e pelo
-  WhatsApp): a soma de `usage_ledger.cost_microcents` do mês corrente, no fuso da organização,
-  chegou ao teto → a chamada é recusada com a mesma fala de "indisponível", `end_reason =
-  spend_cap_reached`, e um aviso no painel (um por janela, como o teto de simultâneas). O teto por
-  chamada do agente continua valendo durante a ligação. A soma é **a mesma da tela de Custos**
-  (`system/costs`, que soma `cost_microcents`), e mora numa função só de `packages/core`, usada pela
-  tela de Custos, pelo teto e pela visão geral (3.7). `cost_cents` é a vista arredondada por linha, e
-  somá-la dá outro número. O teto é guardado em centavos, e a comparação converte o teto, e não a
-  soma.
-- **Linhas e agentes:** criar além do limite é recusado na rota, com a contagem na mensagem. Baixar o
-  limite abaixo do que já existe não apaga nada; só impede criar mais.
-- A tela da organização mostra os limites dela em Configurações, só para leitura, com a frase "definido
-  pela administração da instalação".
+- Null columns mean unlimited. An organization without a row has no installation limits, as on
+  existing installations.
+- **Limits can only tighten policy.** Installation limits cannot relax organization or product
+  rules. `outbound_allowed = true` lets the organization decide whether to enable outbound. `false`
+  disables outbound and locks that setting. Do not add a per-line daily cap, calling window, or
+  do-not-call override here (antipattern 16).
+- **Staff transfers remain available.** Transferring to the agent's configured `transfer_to_e164` or
+  the IVR's person option continues an existing call. It calls a configured staff destination while
+  the caller waits, without a list or unrelated recipients. As before, this does not go through
+  `checkOutboundAllowed`. The part 7b limit does not disable it. An operator can remove the
+  destination from the agent or disable that IVR option.
+- **Monthly spend cap.** At the start of inbound, outbound, browser, and WhatsApp calls, sum
+  `usage_ledger.cost_microcents` for the current month in the organization's time zone. At the cap,
+  refuse with the same unavailable message and `end_reason = spend_cap_reached`. Notify the panel
+  once per window, as for the concurrency limit. The agent's per-call ceiling still applies during
+  the call. Share the same `packages/core` `cost_microcents` calculation as Costs (`system/costs`)
+  and overview (3.7). Summing `cost_cents` produces a different total because it is rounded per row.
+  Convert the stored ceiling in cents to microcents for comparison.
+- **Trunk and agent counts.** The create route refuses at the limit and includes the count. Setting
+  a limit below the current count prevents new entries without deleting existing ones.
+- Show the organization's limits read-only in Settings and identify them as set by the installation
+  administrators.
 
-**Não medido:** a soma do mês inclui custo estimado e não inclui o consumo que não pôde ser medido
-(R4). O teto é, portanto, aproximado, e a tela diz isso ao lado do campo.
+**Approximate measurement.** The total includes estimated usage and excludes usage that could not be
+measured (R4). Say the cap is approximate next to the field.
 
-### 3.5 Configurações gerais
+<a name="35-configurações-gerais"></a>
+
+### 3.5 Installation defaults
 
 ```sql
 create table installation_settings (
@@ -284,43 +298,45 @@ create table installation_settings (
   secret boolean not null default false,
   updated_at timestamptz not null default now()
 );
--- Sem organization_id. Só o papel de sistema lê e escreve.
+-- No organization_id. Only the system role can read and write.
 ```
 
-A lista é curta de propósito. Cada item diz se a organização sobrescreve.
+Keep global defaults limited and document when organizations can override them.
 
-| Chave | O que é | A organização sobrescreve? | Como vale |
+| Key | Meaning | Organization override? | Application |
 |---|---|---|---|
-| `installation.founding_organization_id` e `installation.admins_explicit_at` | O estado de quem administra (3.2) | Não | Gravado pela fatia 1 e pela criação da segunda organização |
-| `defaults.language` | Idioma do agente e da tela de uma organização nova | Sim, sempre | **Copiado na criação.** Mudar o padrão não mexe em quem já existe |
-| `defaults.timezone` | Fuso de uma organização nova (política de saída e relatórios) | Sim, sempre | Copiado na criação |
-| `defaults.limits` | Os limites com que uma organização nova nasce, inclusive `outbound_allowed` (padrão: `false`) | Não: limite é da administração | Copiado na criação |
-| `engine.<id>.api_key` | Chave de provedor de IA da instalação, cifrada com `encryptSecret` | Sim: a chave própria da organização vem antes | **Valor vivo**, só para as organizações em que a administração ligou "Usar a chave da instalação". Pedido 2 respondido A (17/11). Só entra para o provedor cujos termos de uso estiverem conferidos, com fonte e data, no PR da fatia 8. O provedor cujos termos proibirem fica de fora |
+| `installation.founding_organization_id` and `installation.admins_explicit_at` | Administrator state (3.2) | No | Written in part 1 and on creating the second organization |
+| `defaults.language` | Default language for the agent and panel in a new organization | Always | Copied on creation. Later default changes leave existing organizations as they are. |
+| `defaults.timezone` | Time zone for a new organization (outbound policy and reports) | Always | Copied on creation |
+| `defaults.limits` | Defaults for a new organization's limits, including `outbound_allowed` (default `false`) | Installation administrators set limits. | Copied on creation |
+| `engine.<id>.api_key` | Installation AI provider key, encrypted with `encryptSecret` | Prefer a key configured by the organization. | Read the current value only for organizations where administrators enable Use installation key. Request 2 was resolved as A on November 17. Offer this only when the part 8 PR reviews the provider's terms with a source and date. Exclude providers that forbid sharing. |
 
-O que **não** entra, com o motivo:
+Settings that remain organization-scoped
 
-- O texto do aviso de gravação, a caixa postal, o prazo de guarda e a memória continuam só da
-  organização. São escolhas de privacidade do cliente diante de quem liga, e não da agência.
-- O IP público, que já funciona por organização.
+- Recording notice, voicemail, retention, and memory are choices between the client organization and
+  its callers.
+- Public IP already works per organization.
 
-**A chave da instalação (pedido 2 respondido A), para os provedores com os termos conferidos:**
+Installation key behavior (request 2A), for providers with reviewed terms
 
-- O processo de voz procura a chave da organização. Se não achar, e a organização tiver
-  `organization_limits.uses_installation_engine_key = true` (coluna que entra junto com esta chave),
-  usa a da instalação, lida por uma função de `packages/core` (`installationEngineKey`).
-- O custo continua indo para o `usage_ledger` **da organização da chamada**, e o teto dela vale.
-- A organização nunca vê a chave nem o teste dela. A tela de motores diz "usando a chave da
-  instalação".
-- A rota pública de saúde soma como hoje (0006). Uma organização que usa a chave da instalação conta
-  como "com chave".
+- In the voice process, look for the organization's key first. If absent and
+  `organization_limits.uses_installation_engine_key = true` (a column added with this feature), use
+  `installationEngineKey` in `packages/core`.
+- Charge the call's organization in `usage_ledger` and apply its ceiling.
+- Keep the shared key and its test result out of organization routes and screens. Show Using the
+  installation key on the engine screen.
+- Keep the public health aggregation as in 0006. Count organizations using the installation key as
+  having a key.
 
-### 3.6 Entrar como
+<a name="36-entrar-como"></a>
+
+### 3.6 Temporary support access
 
 ```sql
 create table support_accesses (
   id uuid primary key default gen_random_uuid(),
   organization_id uuid not null references organizations (id),
-  -- O vínculo de suporte (users.kind = 'support') criado para este acesso.
+  -- The support membership (users.kind = 'support') created for this access.
   user_id uuid not null,
   reason text not null check (char_length(reason) between 10 and 500),
   started_at timestamptz not null,
@@ -329,461 +345,518 @@ create table support_accesses (
   unique (organization_id, id),
   foreign key (organization_id, user_id) references users (organization_id, id)
 );
--- RLS como as outras: a organização vê os acessos que recebeu, pela mesma porta de sempre.
+-- Standard RLS. Each organization can read support access granted to it.
 ```
 
-- **Só a administração da instalação.** O motivo é obrigatório. O prazo vem de uma lista fechada:
-  15, 30 ou 60 minutos. Não se renova; acabou, começa outro, com motivo novo.
-- O acesso cria (ou reativa) um vínculo `support` da conta na organização, com papel `admin`. **Nunca
-  `owner`:** quem dá suporte não mexe em dono, não exclui nada que a lei da organização reserve ao
-  dono e não muda a própria lista de suporte.
-- A sessão passa para a organização pelo mesmo `switchOrganization`, com `support_access_id`. A
-  conferência da sessão (`findSession`) passa a recusar a sessão de suporte depois de `expires_at`
-  ou de `ended_at`, e então volta a sessão para onde o login a levaria: `last_organization_id`, se a
-  conta tem ali vínculo `member` ativo, ou o vínculo `member` ativo mais antigo. Sem nenhum, a sessão
-  é apagada.
-- O acesso acaba também quando a conta deixa de administrar a instalação ou perde o último vínculo
-  de equipe ativo.
-- Toda a tela mostra uma faixa fixa: "Você está dando suporte a <organização> até <hora>. Motivo:
-  <motivo>." Com o botão "Encerrar".
-- A ação feita durante o suporte fica gravada com o `user_id` do vínculo de suporte. O nome que
-  aparece é "<nome> (suporte da instalação)".
-- **Rastro nas duas pontas:** `support_access_started` e `support_access_ended` em
-  `organization_events` da organização, e `installation_events` com a mesma informação.
-- **A organização vê:** na tela Equipe, uma seção "Acessos de suporte", com quem, quando, até
-  quando e o motivo, para todos os papéis que veem a tela Equipe. A lista lê `support_accesses` por
-  `withOrg`.
-- **O vínculo de suporte não deixa acesso que dure mais que o prazo.** Na sessão de suporte, toda
-  ação sobre a equipe é recusada com `support_session_forbidden`: criar, renovar e cancelar convite,
-  mudar papel, desativar e remover membro (hoje `team/invites`, `team/invites/[id]` e
-  `team/users/[id]`). A recusa mora em `requireRole`, com um parâmetro `support: false` nas rotas da
-  equipe, para a rota nova da equipe nascer recusada. A fatia 5 lista as demais rotas que o papel
-  `admin` alcança e marca, uma por uma, as que criam credencial ou acesso que sobrevive à sessão.
-  A mesma régua vale para a leitura: a sessão de suporte vê o estado dos canais, mas nunca recebe
-  material de pareamento nem segredo (hoje, o QR Code de `whatsapp` e `whatsapp-calls` sai como
-  `null`). Confirmação feita durante o suporte (por exemplo, o recibo do provedor do analista) fica
-  em nome do vínculo de suporte, como qualquer outra ação.
-- **O vínculo de suporte não recebe nem é escolhido.** Ele nasce sem telefone e sem WhatsApp (nada é
-  copiado da conta), fica com `disabled_at` assim que o acesso acaba ou é encerrado, e toda consulta
-  que escolhe pessoa da organização filtra `kind = 'member'`: o resumo por WhatsApp
-  (`apps/routines/src/routines/summarize_call.ts`), os avisos (`packages/tools/src/notify.ts`,
-  `packages/tools/src/tools/send_whatsapp.ts`), a escolha do responsável da pendência
-  (`follow-ups/owners`, `apps/panel/src/server/shapes.ts`, `packages/core/src/follow-ups.ts`) e a
-  contagem de donos (`apps/panel/src/server/team.ts`). Um teste com banco real procura, no código,
-  toda consulta a `users` fora de `packages/core/src/accounts.ts` e reprova a que não filtra `kind`
-  ou não está numa lista curta com motivo.
+- Only installation administrators can enter support mode. Require a reason and a fixed duration of
+  15, 30, or 60 minutes. Do not renew access. Request new access with a new reason after expiry.
+- Create or reactivate the account's `support` membership in the organization with `admin`. Never
+  grant `owner`. Support cannot modify owners, delete anything the organization's rules reserve to
+  owners, or edit the support list.
+- Switch using `switchOrganization` with `support_access_id`. In `findSession`, reject support
+  access after `expires_at` or `ended_at`. Restore the account's normal login destination:
+  `last_organization_id` if it has an active `member` there; otherwise the oldest active `member`.
+  With none, delete the session.
+- End access when the account loses installation administrator status or its last active team
+  membership.
+- Show a persistent banner that names the organization, support expiry time, and reason.
+  Include an End support button.
+- Record actions under the support member's `user_id`. Display the account name with the
+  Installation support suffix.
+- Record `support_access_started` and `support_access_ended` in both the organization's
+  `organization_events` and `installation_events`.
+- In Team, show Support access to all roles allowed to see Team. Include who, when, expiry, and
+  reason. Read `support_accesses` through `withOrg`.
+- **Keep support permissions temporary.** Return `support_session_forbidden` for team mutations
+  during support: create, renew, or cancel invitations, change roles, and disable or remove members
+  (currently `team/invites`, `team/invites/[id]`, and `team/users/[id]`). Enforce the refusal in
+  `requireRole` with `support: false` on Team routes. Apply the same restriction to new Team routes.
+  Part 5 reviews all other `admin` routes for credential creation and access that could outlive
+  support. On reads, expose channel status without pairing material or secrets. Return `null` for QR
+  codes from `whatsapp` and `whatsapp-calls`. Attribute confirmations made during support, such as a
+  live analyst provider receipt, to the support membership.
+- **Exclude support users from staff selection and delivery.** Give the support membership no phone
+  or WhatsApp information, set `disabled_at` on expiry or manual end, and require `kind = 'member'`
+  in every staff selection. This includes WhatsApp summaries
+  (`apps/routines/src/routines/summarize_call.ts`), notifications (`packages/tools/src/notify.ts`
+  and `packages/tools/src/tools/send_whatsapp.ts`), follow-up owner selection (`follow-ups/owners`,
+  `apps/panel/src/server/shapes.ts`, and `packages/core/src/follow-ups.ts`), and owner counts
+  (`apps/panel/src/server/team.ts`). A database-backed check finds `users` reads outside
+  `packages/core/src/accounts.ts` and requires a `kind` filter or a short allowlist entry with a
+  reason.
 
-### 3.7 Visão geral
+<a name="37-visão-geral"></a>
 
-Uma tela, só da administração, com uma linha por organização:
+### 3.7 Installation overview
 
-| Coluna | De onde vem |
+Show one row per organization in an installation-admin-only screen.
+
+| Field | Source |
 |---|---|
-| Nome e estado (ativa, suspensa) | `organizations` |
-| Chamadas nos últimos 30 dias | `calls`, por `withOrg` |
-| Custo do mês, com as marcas "inclui estimativa" e "não medido" de R4 | o mesmo cálculo da tela de Custos (`system/costs`), por `withOrg` |
-| Linha: quantas conectadas e quantas caídas | o mesmo cálculo da saúde, por `withOrg` |
-| Motor: com chave própria, com a chave da instalação, sem chave, chave com falha | `settings`, por `withOrg` |
-| Fila: tarefas em atraso e falhas nas últimas 24 horas | `tasks`, por `withOrg` |
-| Teto do mês e quanto já foi usado | `organization_limits` e o custo acima |
+| Name and state (active or suspended) | `organizations` |
+| Calls in the last 30 days | `calls` through `withOrg` |
+| Monthly cost with R4 estimated and unmeasured indicators | Same calculation as Costs (`system/costs`), through `withOrg` |
+| Trunks connected and down | Same computation as Health, through `withOrg` |
+| Engine key status: organization key, installation key, missing key, or failed key | `settings` through `withOrg` |
+| Queue: overdue tasks and failures in the last 24 hours | `tasks` through `withOrg` |
+| Monthly cap and spend to date | `organization_limits` and cost shown above |
 
-**A lista de organizações é a única leitura que atravessa.** A função de `packages/core`
-`listOrganizations` devolve `id`, `name` e o estado. Cada número da tabela é calculado dentro de
-`withOrg(id)`, pela mesma função que a tela daquela organização já usa. Com dezenas de organizações
-são dezenas de transações curtas, o que cabe numa VPS. **Não medido:** o tempo com cem
-organizações.
+`listOrganizations` in `packages/core` returns `id`, `name`, and state. It is the only
+multi-organization product-data read in this overview. Calculate each count under `withOrg(id)` with
+the same functions used inside that organization. The design anticipates dozens of short
+transactions on a VPS. Timing for one hundred organizations was unmeasured.
 
-Exportação em CSV fica fora.
+CSV export is out of scope.
 
-O custo do mês e o teto usam a mesma função de soma da 3.4 (`cost_microcents`).
+Use the shared `cost_microcents` total from section 3.4 for monthly spend and cap.
 
-### 3.8 Auditoria da instalação
+<a name="38-auditoria-da-instalação"></a>
+
+### 3.8 Installation audit
 
 ```sql
 create table installation_events (
   id bigint generated always as identity primary key,
   at timestamptz not null,
-  kind text not null,                -- vocabulário fechado: INSTALLATION_EVENT_KINDS
+  kind text not null,                -- Fixed event vocabulary: INSTALLATION_EVENT_KINDS
   actor_account_id uuid references accounts (id) on delete set null,
   organization_id uuid references organizations (id) on delete set null,
   payload jsonb not null default '{}'
 );
--- Só de acréscimo, como organization_events. Só o papel de sistema.
+-- Append-only, like organization_events. System role only.
 ```
 
-O vocabulário: `installation_admin_granted`, `installation_admin_revoked`, `organization_created`,
+Event kinds: `installation_admin_granted`, `installation_admin_revoked`, `organization_created`,
 `organization_renamed`, `organization_suspended`, `organization_reactivated`,
 `organization_deleted`, `organization_limits_changed`, `installation_setting_changed`,
-`support_access_started`, `support_access_ended`, `update_requested`.
+`support_access_started`, `support_access_ended`, and `update_requested`.
 
-Toda ação da administração **sobre uma organização** também vai para `organization_events` dela,
-para o cliente ver na própria tela. A ação sobre a instalação (dar a marca, mudar padrão) só vai para
-cá. A exclusão grava aqui o nome, o motivo e a contagem de linhas apagadas por tabela, porque a
-organização deixa de existir.
+Installation admin actions that affect an organization also go to its `organization_events` so
+clients can see them. Installation-wide changes such as adding administrators or updating defaults
+go only to this audit. On deletion, record the name, reason, and number of deleted rows per table,
+since the organization will no longer exist.
 
-### 3.9 Onde mora o código que atravessa organizações
+<a name="39-onde-mora-o-código-que-atravessa-organizações"></a>
 
-| Arquivo | O que faz | Por que atravessa |
+### 3.9 Location of cross-organization code
+
+| File | Responsibility | Reason for system scope |
 |---|---|---|
-| `packages/core/src/accounts.ts` | Login, troca da senha, aceitar convite com conta que já existe, `switchOrganization`, `isInstallationAdmin` | A conta não tem organização |
-| `packages/core/src/installation.ts` | `listOrganizations`, criar, suspender, reativar, a lápide da exclusão, `installation_events`, `installation_settings`, `latestUpdateRequest` (3.11) | É a camada acima das organizações |
-| `packages/core/src/queue.ts` | `claimTask` passa a pular organização suspensa | Já atravessava |
-| `packages/core/src/routing.ts` | `resolveInboundRoute` devolve também se a organização está suspensa | Já atravessava |
+| `packages/core/src/accounts.ts` | Sign in, change password, accept invitations for an existing account, `switchOrganization`, and `isInstallationAdmin` | Accounts have no organization scope. |
+| `packages/core/src/installation.ts` | `listOrganizations`, creation, suspension, reactivation, deletion tombstone, `installation_events`, `installation_settings`, and `latestUpdateRequest` (3.11) | These operate across the installation. |
+| `packages/core/src/queue.ts` | `claimTask` skips suspended organizations. | Existing system-scoped operation. |
+| `packages/core/src/routing.ts` | `resolveInboundRoute` also returns suspension state. | Existing system-scoped operation. |
 
-No painel, **um arquivo novo** entra em `fences/system-access-allowlist.ts`:
-`apps/panel/src/server/installation.ts`, o embrulho das rotas da administração
-(`handleInstallation`), com o motivo "confere o papel da instalação antes de qualquer consulta". As
-rotas da área da instalação não chamam `withSystem`: chamam as funções acima ou abrem `withOrg` na
-organização-alvo. O login e o `context.ts` já estão na lista e continuam com o mesmo motivo.
+Add one panel file to `fences/system-access-allowlist.ts`: `apps/panel/src/server/installation.ts`
+with `handleInstallation`. Its reason is that it validates the installation role before any query.
+Administration routes call those helpers or use `withOrg` for a selected organization. They do not
+call `withSystem` directly. Login and `context.ts` retain their existing allowlist entries and
+reasons.
 
-A cerca de organização (`every-table-has-organization-id.test.ts`) isenta três tabelas novas:
-`accounts`, `installation_settings` e `installation_events`. Cada uma ganha dono, motivo e data de
-revisão (antipadrão 11). As três têm RLS ligado, sem policy para `deskvoice_app` e sem direito
-concedido a ele: se alguém um dia der `grant` por engano, a tabela continua sem linhas visíveis.
+Exempt `accounts`, `installation_settings`, and `installation_events` in
+`every-table-has-organization-id.test.ts`, with an owner, reason, and review date for each
+(antipattern 11). All three enable RLS without a policy or permission for `deskvoice_app`. If a
+later mistaken `grant` occurs, the role still sees no rows.
 
-### 3.10 Telefonia por organização
+<a name="310-telefonia-por-organização"></a>
 
-| Peça | Como separa hoje | O que muda |
+### 3.10 Telephony per organization
+
+| Component | Existing isolation | Change |
 |---|---|---|
-| Linha registrada (usuário e senha) | Pela conta, na organização da linha | Nada |
-| Linha por IP | Decisão 0007: faixa de organizações diferentes que se sobrepõe derruba as duas | Pedido 3 |
-| Número de entrada | `phone_numbers` por organização, procurado só dentro da organização do tronco | Nada |
-| WhatsApp (sessão no WAHA) | Uma sessão por organização, `whatsapp_sessions` | Nada. A exclusão desconecta a sessão (fatia 9) |
-| Ligação pelo WhatsApp | `whatsapp_call_sessions` por organização | A suspensão a cobre (3.3) |
-| Política de saída | `outbound_policy` por organização | Ganha a trava de `outbound_allowed` (3.4) e a recusa por suspensão |
+| Registration trunk (username and password) | By account, within the trunk's organization. | None |
+| IP-authenticated trunk | Under decision 0007, overlapping ranges from different organizations disable both trunks. | Request 3 |
+| Inbound phone number | `phone_numbers` is scoped to the organization selected by the trunk. | None |
+| WhatsApp (WAHA session) | One session per organization in `whatsapp_sessions` | Delete disconnects the session (part 9). |
+| WhatsApp calling | `whatsapp_call_sessions` per organization | Covered by suspension (3.3). |
+| Outbound policy | Per-organization `outbound_policy` | Apply `outbound_allowed` (3.4) and block calls while suspended. |
 
-O custo assumido da 0007 muda de dono. Ela dizia "quem pode provocar isso é quem administra o
-servidor, porque criar uma segunda organização exige acesso à VPS". Com esta mudança, quem cadastra
-a linha é o dono de uma organização cliente: um cliente pode derrubar a linha por IP de outro
-cadastrando um **endereço ou faixa que se sobrepõe** à dele. A regra de hoje, em `trunks.ts`
-(`readInbound` e `overlap`), compara faixas: entram o `host` e os `match_extra` da linha por IP, com
-blocos de até /16. Os extras da linha por registro ficam fora, porque só liberam a entrada. Isso é o
-pedido 3.
+Decision 0007 assumed only the server operator could create a second organization and cause a
+cross-organization trunk conflict. With organization owners configuring client trunks, overlapping
+addresses or ranges can disable another organization's IP trunk. In `trunks.ts`, `readInbound` and
+`overlap` compare ranges from `host` and `match_extra` for IP trunks, with blocks up to /16.
+Registration-trunk extras are excluded because they only authorize inbound calls. Decision request 3
+covers this.
 
-**Coerência com a R14.** O desenho da porta da telefonia (PR #320) e a fatia 2 dela (PR #343, aberto
-nesta data) escrevem o filtro de entrada de cada linha a partir de `computeAllowed`. A linha pulada
-pelo conflito não é emitida, então também fica sem filtro. A fatia 10 depende do #343 mesclado,
-porque é ele que define o conjunto de endereços de cada linha.
+**R14 dependency.** SIP filtering design #320 and part 2 PR #343 generate each trunk's inbound
+filter from `computeAllowed`. A conflicting trunk omitted from configuration also has no filter.
+Part 10 requires #343 because it defines a trunk's address set.
 
-### 3.11 O pedido de atualização
+<a name="311-o-pedido-de-atualização"></a>
 
-`update_requests` continua com `organization_id`, e a linha continua sendo da organização de quem
-pediu: `requested_by` aponta para o vínculo dessa pessoa, e o teste de isolamento continua cobrindo a
-tabela. O que muda:
+### 3.11 Update requests
 
-- Só quem administra a instalação (3.2) pede e vê a atualização. A tela sai das Configurações da
-  organização e vai para a área da instalação **quando a lista fica explícita**; antes disso, fica
-  onde está.
-- O estado da atualização é da instalação. A leitura do pedido mais recente, que hoje é feita por
-  `withOrg` e por isso só vê os da própria organização, passa para uma função de
-  `packages/core/src/installation.ts` (`latestUpdateRequest`). Quem pediu de uma organização e trocou
-  para outra continua vendo o andamento.
-- `update_requested` vai para `installation_events`, com a organização e a conta de quem pediu.
-- **A exclusão de organização** (fatia 9) é recusada enquanto houver pedido `requested` ou
-  `running` dela. Os pedidos terminados vão junto com a organização, e o histórico fica no
+`update_requests` stays scoped by `organization_id` to the requesting organization. `requested_by`
+points to the requester's membership, and the isolation test still covers the table.
+
+- Only installation administrators may request and view updates (3.2). When the administrator list
+  becomes explicit, move the screen from organization Settings to installation administration.
+  Before that, keep its current location.
+- Update state applies to the installation. Move the latest-request lookup, currently scoped by
+  `withOrg` to the active organization, to `latestUpdateRequest` in
+  `packages/core/src/installation.ts`. After a switch, the requester can still see update progress.
+- Record `update_requested` in `installation_events` with the requesting organization and account.
+- Part 9 refuses to delete an organization with an update request in `requested` or `running`.
+  Completed requests are deleted with the organization, while their history remains in
   `installation_events`.
 
-## 4. Critério de aceite (o R8 inteiro)
+<a name="4-critério-de-aceite-o-r8-inteiro"></a>
 
-O que uma pessoa consegue fazer quando terminar:
+## 4. R8 acceptance criteria
 
-1. Quem administra a instalação cria duas organizações e convida a mesma pessoa para as duas. Ela
-   aceita o segundo convite com a senha que já tem, troca entre as duas pelo seletor, sem sair, e
-   em cada uma vê só o que é dela. Um teste de tela faz esse caminho.
-2. Ao suspender uma organização, os agentes dela param de atender. Quem liga para um número dela
-   ouve a fala de indisponível, e a linha do tempo mostra a recusa com a frase. Um teste com banco
-   real e o transporte simulado prova.
-3. O "entrar como" aparece na auditoria da instalação e na tela Equipe da organização, com motivo e
-   prazo, e deixa de valer no prazo. Um teste prova que, na sessão de suporte, nada da organização
-   de origem nem de uma terceira aparece em nenhuma rota.
-4. Uma instalação de antes atualiza sem nenhuma ação manual. O CI aplica as migrations sobre um banco
-   da última versão com dados, entra com a conta de antes, como dono e como administrador, e encontra
-   a mesma organização, o mesmo papel e o mesmo botão de atualizar.
-5. `pnpm verify`, `pnpm test:db` e os testes de tela verdes, e o teste de isolamento gerado cobre as
-   tabelas novas que têm `organization_id`.
+User-observable checks
 
-**Fracasso, mesmo funcionando:**
+1. An installation administrator creates two organizations and invites the same person to both. The
+   person accepts the second invite with their existing password, switches without signing out, and
+   sees only each active organization's data. Verify in the browser.
+2. Suspended organizations stop answering through their agents. Inbound callers hear the unavailable
+   message, and the timeline shows the refusal with its explanation. Verify with a real database and
+   a simulated transport.
+3. Support access appears in the installation audit and the organization's Team screen with reason
+   and expiry. It ends on time. Test all support routes for isolation from the original and any
+   third organization.
+4. Existing installations upgrade without manual steps. CI migrates a populated database from the
+   previous release, then signs in with existing owner and administrator accounts and verifies the
+   same organization, role, and Update button.
+5. Pass `pnpm verify`, `pnpm test:db`, and browser tests. The generated isolation test covers every
+   new table with `organization_id`.
 
-- Uma leitura que atravessa organizações fora das funções da seção 3.9.
-- "Entrar como" sem rastro em alguma das duas pontas, ou que sobrevive ao prazo.
-- Quem tem um cliente só vendo a tela de agência: o seletor, a palavra "instalação" na navegação
-  principal ou um passo novo no login.
-- A senha de qualquer conta ao alcance de `deskvoice_app`.
-- Um limite da instalação que afrouxa a saída, o teto por linha ou a lista de não ligar.
-- A suspensão que deixa quem liga em silêncio, ou que derruba a linha de outra organização.
+Conditions that fail acceptance
 
-## 5. Fatias
+- A cross-organization read outside the functions in section 3.9.
+- Support access missing an audit entry on either side or continuing after expiry.
+- Single-organization users get an agency interface in their main navigation, an organization
+  switcher, or an extra sign-in step.
+- `deskvoice_app` can access any account password hash.
+- An installation limit relaxes outbound policy, line limits, or do-not-call.
+- A suspended organization leaves its caller in silence or takes down another organization's trunk.
 
-Cada uma cabe numa revisão de uma sentada, e cada uma deixa a `main` usável. A ordem importa: as
-fatias 1 e 2 mudam login e sessão, e todas as outras dependem delas.
+<a name="5-fatias"></a>
 
-### Fatia 1: contas e o papel da instalação (sem nada visível)
+## 5. Implementation parts
 
-- Migration: `accounts`, `users.account_id` (preenchido, depois `not null`), `users.kind`,
-  `sessions.account_id`, `password_hash` saindo de `users`, `installation_events`,
-  `installation_settings` com o estado de 3.2, e `organizations.suspended_at` e o motivo (só as
-  colunas, sem uso).
-- `packages/core/src/accounts.ts` com login, troca de senha e `isInstallationAdmin`. O login, a troca
-  de senha, `create-owner` e `reset-password` passam a usar a conta.
-- A atualização (`system/update`) passa a exigir `isInstallationAdmin`. Em toda instalação de hoje
-  isso são as mesmas pessoas de antes, dono e administrador (3.2, item 2). A leitura do pedido vai
-  para `latestUpdateRequest` (3.11).
-- `install/grant-installation-admin.sh` e o arquivo em `apps/routines/src/cli/`, listado em
+Keep each part within one review and leave `main` usable after each. Parts 1 and 2 alter login and
+sessions and precede the rest.
+
+<a name="fatia-1-contas-e-o-papel-da-instalação-sem-nada-visível"></a>
+
+### Part 1. Accounts and installation role (no new panel)
+
+- Migration: `accounts`, backfilled `users.account_id` then `not null`, `users.kind`,
+  `sessions.account_id`, removal of `password_hash` from `users`, `installation_events`,
+  `installation_settings` with section 3.2 state, and `organizations.suspended_at` and reason
+  columns initially unused.
+- Add account handling in `packages/core/src/accounts.ts` for sign-in, password change, and
+  `isInstallationAdmin`. Use the account in sign-in, password change, `create-owner`, and
+  `reset-password`.
+- Require `isInstallationAdmin` for `system/update`. Under section 3.2 rule 2, the same owner and
+  administrators keep that ability in current single-organization installations. Read update
+  requests via `latestUpdateRequest` (3.11).
+- Add `install/grant-installation-admin.sh` and the CLI file in `apps/routines/src/cli/`, listed in
   `system-access-allowlist.ts`.
-- Cerca: isenção de `accounts`, `installation_settings` e `installation_events`, com dono, motivo e
-  data.
-- **Aceite:** atualização sobre banco com dados, e a mesma pessoa entra, com o mesmo papel, na mesma
-  organização, e o dono e o administrador continuam atualizando. Um teste lê `accounts` como
-  `deskvoice_app` e recebe erro de permissão. Os testes do estado gravado de 3.2.
-- **Sensível:** autenticação. Passa pelo dono.
+- Add fence exceptions for `accounts`, `installation_settings`, and `installation_events` with an
+  owner, reason, and date.
+- **Acceptance.** Upgrade a populated database. The same account signs in to the same organization
+  with its existing role, and both owner and administrator retain update access. Verify that reading
+  `accounts` as `deskvoice_app` returns a permission error. Run the persisted-state tests from 3.2.
+- Authentication change. Requires owner review.
 
-### Fatia 2: a área da instalação e a lista de organizações
+<a name="fatia-2-a-área-da-instalação-e-a-lista-de-organizações"></a>
 
-- Menu da conta: "Administrar a instalação", só para quem administra. A área tem Organizações,
-  Administração e Auditoria.
-- Criar e renomear organização. Na organização nova, gerar o convite do primeiro dono (o convite de
-  hoje, aberto em `withOrg` da organização nova).
-- Lista de quem administra, com pôr e tirar, e a regra de 3.2, item 3, ao criar a segunda: a marca
-  nos donos da fundadora e `installation.admins_explicit_at`, na mesma transação, com a tela dizendo
-  antes quem recebe e quem deixa de administrar.
-- Auditoria: lista de `installation_events`.
-- **Aceite:** com uma organização só, a navegação principal fica idêntica à de antes (teste de tela
-  compara os itens). Criar a segunda grava `organization_created`, marca os donos da fundadora e grava
-  o estado explícito. Excluir ou suspender depois não devolve nada a ninguém.
+### Part 2. Installation administration and organization list
 
-### Fatia 3: pessoas em várias organizações e a troca
+- Add Manage installation to the account menu for installation administrators. Include
+  Organizations, Administration, and Audit.
+- Create and rename organizations. Offer to invite the first owner using the existing invitation
+  path under `withOrg` for the newly created organization.
+- Allow adding and removing installation administrators. On creation of the second organization,
+  apply section 3.2 rule 3: mark founding owners and set `installation.admins_explicit_at` in the
+  same transaction. Before saving, name who gains and who loses installation access.
+- Audit lists `installation_events`.
+- **Acceptance.** A browser test compares main navigation before and after with one organization.
+  Creating the second records `organization_created`, marks founding owners, and persists the
+  explicit state. Later suspension or deletion never restores implicit access.
 
-- Convite para um e-mail que já tem conta: o aceite usa a senha que a conta já tem, e não cria uma
-  senha nova, sem que a página mude antes do envio.
-- Decidido em 18/11: a página do convite não muda conforme o e-mail até a pessoa enviar a senha.
-- Enquanto o convite não é aceito, a recusa da senha é a mesma para todo e-mail.
-- Seletor de organização no topo, só para quem tem mais de um vínculo ativo. `switchOrganization`.
-- Login volta para `last_organization_id`, ou para o vínculo mais antigo.
-- Desativar o vínculo numa organização não mexe nos outros. Trocar a senha encerra as sessões da
-  conta em todas.
-- **Aceite:** o item 1 da seção 4.
-- **Sensível:** autenticação. Passa pelo dono.
+<a name="fatia-3-pessoas-em-várias-organizações-e-a-troca"></a>
 
-### Fatia 4: suspender e reativar
+### Part 3. Membership in multiple organizations and switching
 
-- Ações na área da instalação, com motivo. A transação de 3.3.
-- Fala gravada de indisponível (WAV por idioma, script versionado), tocada pela operadora e pelo
-  WhatsApp. `organization_suspended` entra no vocabulário de fim de chamada, com frase na linha do
-  tempo.
-- `claimTask` pula a organização suspensa. `checkOutboundAllowed` recusa. As rotas de chamada pelo
-  navegador e simulada recusam. Tela de organização suspensa.
-- **Aceite:** o item 2 da seção 4, com a recusa vinda da operadora e do WhatsApp, e uma tarefa
-  agendada que não roda.
-- **Sensível:** telefonia e fila. Passa pelo dono.
-- **Dividida em duas** (17/11), porque não cabia numa revisão de uma sentada, e porque o botão não
-  pode existir antes de todo caminho obedecer:
-  - **4a (#408, na `main`):** todo caminho obedece a `suspended_at`, sem nada visível.
-  - **4b:** as ações de suspender e reativar na área da instalação, a transação de 3.3 (com o
-    cancelamento das tarefas e as rotinas de guarda que continuam), a confirmação nomeando a
-    organização e a tela "Esta organização está suspensa".
+- Inviting an existing account accepts its current password without creating a new one. The invite
+  page remains the same before submission.
+- November 18 decision: do not vary the invitation page by email before password submission.
+- Give the same password refusal for every email while an invite is unaccepted.
+- Show a top-level switcher only for multiple active memberships and use `switchOrganization`.
+- Login opens `last_organization_id` or the oldest active membership.
+- Disabling a single membership leaves the others active. Changing the password ends the account's
+  sessions in all organizations.
+- **Acceptance.** Section 4, item 1.
+- Authentication change. Requires owner review.
 
-### Fatia 5: entrar como e o rastro
+<a name="fatia-4-suspender-e-reativar"></a>
 
-- `support_accesses`, vínculo `support`, faixa fixa, encerrar, prazo, `findSession` conferindo o
-  prazo, as duas pontas da auditoria, a seção "Acessos de suporte" em Equipe.
-- As recusas da sessão de suporte (equipe e credenciais), o vínculo sem telefone e desativado fora do
-  prazo, e o filtro `kind = 'member'` em toda escolha de pessoa (3.6).
-- **Aceite:** o item 3 da seção 4. O teste de vazamento percorre **todas as rotas `GET`** do painel
-  numa sessão de suporte, com dado em três organizações, e confere que nenhuma resposta traz `id`
-  de outra. Outro teste confere, na sessão de suporte, que cada rota da equipe é recusada, e, depois
-  do prazo, que nenhum resumo, aviso ou escolha de responsável alcança o vínculo de suporte.
-- **Sensível:** autenticação e isolamento. Passa pelo dono.
+### Part 4. Suspend and reactivate
 
-### Fatia 6: visão geral
+- Add actions and reasons in installation administration, using the transaction from section 3.3.
+- Generate one unavailable WAV per language from a checked-in script and play it on carrier and
+  WhatsApp calls. Add `organization_suspended` to call end reasons and the timeline dictionary.
+- `claimTask` skips suspended organizations. `checkOutboundAllowed` and the browser and simulated
+  call routes refuse. Show the suspended organization screen.
+- **Acceptance.** Section 4, item 2, with carrier and WhatsApp refusal and a scheduled task that
+  does not run.
+- Telephony and queue change. Requires owner review.
+- Split on November 17 to fit review. Add the button only after every path respects suspension.
+  - **4a (#408, on `main`).** All paths respect `suspended_at` before exposing UI.
+  - **4b.** Add suspend and reactivate actions in installation administration, the transaction from
+    section 3.3 (including task cancellations and retention jobs that continue), confirmation naming
+    the organization, and the suspended screen.
 
-- A tabela de 3.7, reaproveitando as funções de custo, saúde e fila que as telas da organização já
-  usam. Se uma delas mora na rota, ela desce para `packages/core` antes, num commit à parte.
-- **Aceite:** com duas organizações, cada linha mostra o número que a tela da própria organização
-  mostra. Um teste compara.
+<a name="fatia-5-entrar-como-e-o-rastro"></a>
 
-### Fatia 7: limites por organização
+### Part 5. Support access and audit
 
-- `organization_limits`, a tela de limites na área da instalação, a leitura em Configurações da
-  organização, o teto mensal no começo das chamadas, a contagem de linhas e agentes, e a trava da
-  saída.
-- `defaults.limits` em `installation_settings` (a tabela nasceu na fatia 1), copiado na criação.
-- `SYSTEM_WRITTEN_TABLES` no teste de isolamento gerado (3.4), com `organization_limits` e o motivo.
-- O teto pela soma de `cost_microcents`, na mesma função da tela de Custos.
-- **Aceite:** um teste por limite. O teste gerado prova que `deskvoice_app` não escreve em
-  `organization_limits`. Um teste prova que `outbound_allowed = true` não liga a saída de
-  uma organização que a tem desligada.
+- Add `support_accesses`, the `support` membership, persistent banner, close action and expiry
+  enforcement in `findSession`, both audit records, and Support access in Team.
+- Apply support restrictions for team and credential operations, leave its phone empty and disable
+  the membership outside its term, and require `kind = 'member'` in every staff selection (3.6).
+- **Acceptance.** Section 4, item 3. Test every `GET` panel route in a support session with data in
+  three organizations, and verify responses contain no `id` from another organization. Another test
+  checks that Team routes refuse support mutations and that summaries, notices, and task assignment
+  cannot reach the support membership after expiry.
+- Authentication and isolation change. Requires owner review.
 
-### Fatia 8: configurações gerais
+<a name="fatia-6-visão-geral"></a>
 
-- `defaults.language` e `defaults.timezone`, copiados na criação.
-- **A chave de IA da instalação** (pedido 2 respondido A em 17/11): `uses_installation_engine_key`,
-  a leitura no processo de voz e a frase na tela de motores. **Antes do código da chave**, o PR da
-  fatia confere os termos de uso de cada provedor do catálogo sobre uma chave servir a clientes de
-  terceiros, com fonte e data. O provedor cujos termos proibirem fica fora da chave da instalação. O
-  guia diz também que conferir os termos do próprio contrato continua sendo do operador.
-- **Aceite:** o idioma e o fuso de uma organização nova vêm do padrão, e mudar o padrão não mexe na
-  que já existe. Com a chave: uma chamada de uma organização sem chave, com a da instalação ligada,
-  grava custo no `usage_ledger` dela e respeita o teto dela. A chave própria da organização vem
-  antes da chave da instalação. O PR traz a conferência dos termos por provedor, com fonte e data,
-  e um provedor fora da lista não usa a chave da instalação. O guia tem a frase sobre os termos, e a
-  tela de motores diz qual chave a chamada usa.
+### Part 6. Overview
 
-### Fatia 9: excluir organização
+- Build the section 3.7 table with the same cost, health, and queue functions as organization
+  screens. If one is still defined in a route, move it to `packages/core` in a separate commit
+  first.
+- **Acceptance.** Make two organizations and compare each row to that organization's screen totals
+  in a test.
 
-- Só suspensa. Nome digitado e motivo. A lápide (`deleting_at`) e uma rotina que retoma a limpeza
-  depois de reinício.
-- Migration que troca toda chave estrangeira para `organizations (id)` por `on delete cascade`,
-  gerada a partir do catálogo, e um teste com banco real, também gerado do catálogo, que reprova a
-  chave nova que não tiver cascata. Assim, a tabela que nascer depois também é apagada sem ninguém
-  lembrar. **Exceções, nomeadas no teste com motivo:** `installation_events.organization_id` e
-  `accounts.last_organization_id` são `on delete set null` de propósito. A primeira guarda o registro
-  da própria exclusão; a segunda só manda o login para outro vínculo.
-- Recusa a exclusão enquanto houver pedido de atualização aberto da organização (3.11).
-- Depois do banco: as gravações da pasta da organização, a sessão do WAHA, o arquivo de linhas do
-  Asterisk e as contas que ficaram sem vínculo nenhum e sem a marca da instalação.
-- `installation_events` com nome, motivo e contagens.
-- **Aceite:** uma organização com uma linha em **cada** tabela (gerada do catálogo) é apagada, e a
-  outra organização continua com as mesmas contagens.
-- **Sensível:** apaga dado. Passa pelo dono.
+<a name="fatia-7-limites-por-organização"></a>
 
-### Fatia 10: o aviso de faixa sobreposta (pedido 3 respondido A)
+### Part 7. Organization limits
 
-O pedido 3 foi respondido A em 17/11: não existe posse de endereço pela administração, e a 0007
-continua como está. A frase de custo da 0007 foi atualizada na 0021. O que resta é o aviso **antes
-de salvar**, com confirmação, quando a linha por IP de uma organização tem uma faixa (`host` e
-`match_extra`) que se sobrepõe à de outra organização da instalação. O #343 já está na `main`.
+- Add `organization_limits`, settings to edit limits in installation administration and read them in
+  organization Settings, the monthly check at call start, counts for trunks and agents, and the
+  outbound policy lock.
+- Copy `defaults.limits` from `installation_settings` (added in part 1) on creation.
+- Add `organization_limits` and its reason to `SYSTEM_WRITTEN_TABLES` in the generated isolation
+  test (3.4).
+- Compare the cap against the `cost_microcents` sum from Costs.
+- **Acceptance.** Test each limit. The generated test proves `deskvoice_app` cannot write
+  `organization_limits`. Verify that `outbound_allowed = true` does not enable outbound by itself.
 
-- **Aceite:** com duas organizações, salvar uma linha por IP cuja faixa cruza a da outra mostra o
-  aviso e pede confirmação. A tela não diz o nome nem o endereço da outra organização: diz só que
-  existe uma linha de outra organização na mesma faixa, e que as duas param.
-- **Fracasso mesmo funcionando:** o aviso vaza dado da outra organização; o aviso aparece depois de
-  salvar.
+<a name="fatia-8-configurações-gerais"></a>
 
-## 6. O que fica de fora
+### Part 8. Installation defaults
 
-- **Cobrança dos clientes** (planos, Stripe, Asaas): pedido 1. O padrão é ficar de fora; a visão
-  geral mostra o custo para a agência cobrar por fora.
-- Domínio, logotipo e cor por organização (marca branca).
-- Escolha da organização na tela de login. A conta entra na última organização usada e troca depois.
-- Modo de suporte só de leitura.
-- Segundo fator para quem administra a instalação: continua o padrão da 0009.
-- Exportação da visão geral em CSV.
-- Mover o IP público para a instalação.
-- Qualquer limite que aumente o que uma organização pode discar.
+- Copy `defaults.language` and `defaults.timezone` on creation.
+- **Installation AI key** (request 2A, November 17). Add `uses_installation_engine_key`, the voice
+  process lookup, and engine-screen copy. Before implementing the key, the PR must include dated
+  sources for provider terms on using one key for third-party clients. Exclude providers that forbid
+  sharing. The guide says the operator still needs to check their own agreement.
+- **Acceptance.** A new organization receives default language and time zone. Adjusting defaults
+  keeps existing settings. If an organization without its own key uses the installation key on a
+  call, write cost to its `usage_ledger` and enforce its ceiling. Prefer an organization key. The PR
+  contains dated provider term checks, and excluded providers never receive the installation key.
+  The guide names the operator's contract responsibility. The engine screen distinguishes key
+  sources.
 
-## 7. Pedidos de decisão
+<a name="fatia-9-excluir-organização"></a>
 
-**Respondidos em 17/11/2026, às 17:11Z** (DESA-89): "Pode seguir com recomendação". Valem a 0021
-aceita (pedido 0), a cobrança fora (pedido 1, A), a chave da agência servindo aos clientes (pedido 2,
-A) e a 0007 como está (pedido 3, A). O texto dos pedidos fica abaixo como registro.
+### Part 9. Delete an organization
 
-Os três vão para o lote do Líder, no formato do `GOVERNANCE.md`. Enquanto não houver resposta, as
-fatias 1 a 7 e a 9 andam: nenhuma depende deles.
+- Require suspension, typing the organization name, and a reason. Add a `deleting_at` tombstone and
+  a routine to resume interrupted cleanup.
+- Generate a migration from the database catalog changing every foreign key to `organizations (id)`
+  to `on delete cascade`. Add a real database check from the same catalog that catches new
+  noncascading keys. Future organization tables then follow deletion. Keep and document the
+  `on delete set null` exceptions `installation_events.organization_id`, which retains the deletion
+  record, and `accounts.last_organization_id`, which lets login select another membership.
+- Refuse deletion while that organization's update request is still open (3.11).
+- After database cleanup, remove the organization's recordings, WAHA session, and Asterisk trunk
+  file. Remove accounts only if they have no memberships and no installation admin mark.
+- Record name, reason, and row counts in `installation_events`.
+- **Acceptance.** Generate one row per table from the catalog for a test organization. Delete it and
+  verify an unrelated organization's counts stay the same.
+- Data deletion. Requires owner review.
 
-### Decisão: a cobrança dos clientes entra no DeskVoice?
+<a name="fatia-10-o-aviso-de-faixa-sobreposta-pedido-3-respondido-a"></a>
 
-**Quem decide:** dono do projeto
-**O que está parado esperando:** nada; define só o que fica fora do R8.
+### Part 10. Overlapping IP range warning (decision 3A)
 
-#### Opções
-- **A.** Fora deste roteiro. A agência cobra por fora, e a visão geral mostra o custo do mês por
-  organização. Custo: a agência copia o número para a ferramenta de cobrança dela.
-- **B.** Planos e cobrança dentro (Stripe ou Asaas, como o DeskcommCRM). Custo: conta em terceiro,
-  segredo de cobrança, régua de inadimplência e suspensão automática. É um produto a mais, e esbarra
-  em "sem recurso pago" do `GOVERNANCE.md`, que precisa ser lido de novo para quem cobra o próprio
-  cliente.
+The owner chose 3A on November 17. Keep decision 0007 and leave address ownership outside
+installation administration. Decision 0021 updated who can trigger the trade-off from 0007. Show a
+warning and ask for confirmation before saving an IP trunk whose `host` or `match_extra` overlaps
+another organization's range. #343 is already on `main`.
 
-#### Recomendação
-A, porque quem usa ganha a visão de custo agora sem depender de serviço externo.
+- **Acceptance.** In an installation with two organizations, attempt to save an overlapping IP trunk
+  and verify a confirmation appears. Say another organization's trunk overlaps and both will stop.
+  Omit the other organization's name and address.
+- Acceptance fails if the warning discloses another organization's data or appears only after save.
 
-#### Se ninguém responder em 7 dias, vale: A
+<a name="6-o-que-fica-de-fora"></a>
 
-#### Não medido
-Quantas agências do público cobram por consumo e quantas por mensalidade fixa.
+## 6. Out of scope
 
-### Decisão: a chave de IA da agência pode servir a todos os clientes?
+- Client billing (plans, Stripe, and Asaas) is request 1. Default to external billing and show cost
+  in the installation overview so agencies can use their own tools.
+- Domain, logo, and color per organization (white labeling).
+- Organization selection on sign-in. Enter the last used organization and switch after sign-in.
+- Read-only support mode.
+- Two-factor authentication for installation administrators. Decision 0009 still applies.
+- Overview CSV export.
+- Move public IP configuration to installation level.
+- Any change that lets an organization dial beyond existing restrictions.
 
-**Quem decide:** dono do projeto
-**O que está parado esperando:** a fatia 8, na parte da chave. O idioma e o fuso andam.
+<a name="7-pedidos-de-decisão"></a>
 
-#### Opções
-- **A.** Pode, ligada por organização pela administração. O custo vai para a organização da
-  chamada, e o teto dela vale. A chave própria da organização vem antes. Custo: uma chave lida fora
-  da organização, por uma função de `packages/core`, e uma frase a mais na tela de motores.
-- **B.** Não. Cada organização cadastra a própria chave. Custo: a agência repete a mesma chave em cada
-  cliente, e cada repetição é uma cópia cifrada a mais para trocar quando a chave vazar.
+## 7. Decision requests
 
-#### Recomendação
-A, porque é como a agência já trabalha, e o custo continua medido e com teto por cliente. Mesmo com
-A, a parte da chave só começa depois de conferidos os termos de uso de cada provedor, com fonte e
-data no PR da fatia 8. Se algum provedor proibir, ele fica fora da chave da instalação.
+**November 17, 2026 response at 17:11Z** (DESA-89): "Pode seguir com recomendação". Accept 0021
+(request 0), exclude billing (request 1A), allow an agency key for clients (request 2A), and keep
+0007 unchanged (request 3A). The original options follow.
 
-#### Se ninguém responder em 7 dias, vale: B
-Porque os termos não estão conferidos, e o padrão por silêncio não pode ser a opção com risco ainda
-não medido. B não fecha a porta: a agência repete a chave em cada cliente, como hoje.
+Send the three requests to the lead's batch in `GOVERNANCE.md` format. Parts 1 through 7 and 9 may
+proceed while waiting.
 
-#### Não medido
-Se os termos de uso de Google, OpenAI e dos outros provedores do catálogo permitem uma chave servir a
-clientes de terceiros: não conferido nesta data.
+<a name="decisão-a-cobrança-dos-clientes-entra-no-deskvoice"></a>
 
-### Decisão: linhas por IP de clientes diferentes com faixas que se sobrepõem, na mesma instalação
+### Decision: include client billing in DeskVoice?
 
-**Quem decide:** dono do projeto
-**O que está parado esperando:** a fatia 10. As outras andam.
+**Decider.** Project owner. **Waiting on this decision.** Nothing. The decision defines what R8
+excludes.
 
-#### Opções
-- **A.** A 0007 continua como está: endereço ou faixa de organizações diferentes que se sobrepõe
-  (o `host` e os `match_extra` da linha por IP, em blocos de até /16) derruba as linhas por IP das
-  duas. A tela diz isso **antes** de salvar, com confirmação. Só a frase de custo da 0007
-  muda: quem provoca agora pode ser o dono de uma organização cliente. Custo: um cliente pode derrubar
-  a linha por IP de outro, e a agência resolve trocando um deles para linha por registro.
-- **B.** Posse pela administração da instalação. A linha por IP nova, com faixa que se sobrepõe à de
-  outra organização, é gravada como "esperando a administração" e não sobe. A que já funcionava continua.
-  A administração decide de quem é a faixa. Custo: uma tela e um estado a mais, e a fatia depende do
-  #343 (R14), que define o conjunto de endereços de cada linha. Enquanto a decisão
-  não vem, se a operadora já mandar as ligações do cliente novo, elas chegam à organização antiga e
-  são recusadas ali, e o número de quem ligou fica no histórico da organização errada.
-- **C.** Proibir linha por IP quando a instalação tiver mais de uma organização. Custo: quem usa
-  operadora que só autentica por IP precisa de uma instalação por cliente.
+<a name="opções"></a>
 
-#### Recomendação
-A, porque é a regra que já passou por três revisões de segurança, e não vaza dado de um cliente para
-outro em nenhum momento.
+#### Options
+- **A.** Leave billing out. The agency bills externally and reads monthly costs by organization from
+  the overview. It copies the total to its billing tool.
+- **B.** Add plans and Stripe or Asaas billing, as DeskcommCRM does. This requires an external
+  account, billing credentials, overdue-payment rules, and automatic suspension. The extra product
+  scope requires reviewing how the no-paid-feature rule in `GOVERNANCE.md` applies to agencies
+  billing their clients.
 
-#### Se ninguém responder em 7 dias, vale: A
+<a name="recomendação"></a>
 
-#### Não medido
-Quantas operadoras do público autenticam só por IP. Se a operadora manda as ligações antes de o
-cliente terminar o cadastro, o que pesa contra B. Quantas instalações usam `match_extra` em bloco
-largo.
+#### Recommendation
+Recommend A. Deliver cost visibility now without an external billing integration.
 
-## 8. Riscos e o que não se sabe
+<a name="se-ninguém-responder-em-7-dias-vale-a"></a>
 
-- **A troca de `password_hash` de tabela** é a parte mais arriscada da fatia 1. Se o teste de
-  atualização mostrar que algum processo lê a coluna antiga durante a subida, a coluna sai numa
-  migration seguinte, numa versão depois.
-- **O vínculo de suporte com papel `admin`** pode alcançar ações que hoje só o dono faz, se alguma
-  rota usar `CONFIG_ROLES` onde deveria pedir dono. As rotas da equipe já estão recusadas (3.6); a
-  fatia 5 lista as outras que o papel `admin` alcança e confere uma por uma.
-- **A rota pública de saúde** soma as organizações (0006). Com organização suspensa, a soma pode
-  dizer "linha caída" por causa de uma linha que está de pé, mas suspensa. **Decidido na abertura da
-  fatia 4b:** a suspensão não muda a linha da operadora na saúde. A linha da organização suspensa
-  continua registrada (3.3), e a saúde mede o registro. Quem quer saber se a organização atende olha
-  o estado dela na área da instalação.
-- **A cópia de `users.email`** pode divergir de `accounts.email` se alguém escrever fora da função de
-  `packages/core`. Hoje não existe troca de e-mail na tela; quando existir, nasce nessa função.
+#### Default to A after 7 days without a response.
 
-## 9. Não medido neste desenho
+<a name="não-medido"></a>
 
-- Não rodei nenhum teste. A revisão 1 foi lida em `1b6a6c5`; os pontos da revisão 2 foram
-  conferidos na `main` em `f523410`, sem executar.
-- Não conferi se alguma instalação de hoje tem mais de uma organização (o caso da migration em 3.2).
-- A lista de consultas que escolhem pessoa (3.6) saiu de uma busca por `from users`; a fatia 5 a
-  confirma com o teste que procura no código.
-- Não conferi onde mora hoje o idioma e o fuso "da organização". Li `agents.language` e
-  `outbound_policy.timezone`; a fatia 8 confere se há outro lugar.
-- Não conferi todas as rotas que o papel `admin` alcança (risco da seção 8).
-- Não medi o tempo da visão geral com muitas organizações.
-- Não conferi os termos de uso dos provedores de IA sobre chave compartilhada.
-- Do DeskcommCRM li só as rotas `impersonate`, `suspend` e `delete` e a lista de pastas de
-  `app/api/v1/admin/`, e não a área `app/admin` nem as migrations de lá.
+#### Unmeasured
+How many target agencies bill by usage versus a flat monthly fee.
+
+<a name="decisão-a-chave-de-ia-da-agência-pode-servir-a-todos-os-clientes"></a>
+
+### Decision: may an agency's AI provider key serve its clients?
+
+**Decider.** Project owner. **Waiting on this decision.** Part 8's shared key. Language and time
+zone can proceed.
+
+<a name="opções-1"></a>
+
+#### Options
+- **A.** Allow installation administrators to enable it per organization. Charge the call's
+  organization and apply its cap. Prefer the organization's key. A function in `packages/core` reads
+  the shared key and the engine screen shows which scope supplies it.
+- **B.** Require each organization to set a key. An agency using one key would duplicate it across
+  customers, with each encrypted copy needing rotation if exposed.
+
+<a name="recomendação-1"></a>
+
+#### Recommendation
+Recommend A because it matches the agency's current workflow and preserves separate cost and caps.
+The shared-key part requires dated provider term checks in the part 8 PR. Exclude any provider whose
+terms forbid it.
+
+<a name="se-ninguém-responder-em-7-dias-vale-b"></a>
+
+#### Default to B after 7 days without a response.
+The terms were unverified, so the no-response default should avoid adding a new dependency on their
+interpretation. Organizations can continue configuring their own key.
+
+<a name="não-medido-1"></a>
+
+#### Unmeasured
+Whether Google, OpenAI, and other catalog providers permit one key to serve outside customers was
+unverified at the time.
+
+<a name="decisão-linhas-por-ip-de-clientes-diferentes-com-faixas-que-se-sobrepõem-na-mesma-instalação"></a>
+
+### Decision: overlapping IP trunk ranges for different organizations in one installation
+
+**Decider.** Project owner. **Waiting on this decision.** Part 10 only.
+
+<a name="opções-2"></a>
+
+#### Options
+- **A.** Keep decision 0007. An overlap between IP trunks in different organizations, based on
+  `host` and `match_extra` with blocks up to /16, disables both trunks. Warn and require
+  confirmation before saving. Update only the decision's description of who can trigger it: now a
+  client organization owner can cause a conflict. The agency can resolve it by switching one trunk
+  to registration authentication.
+- **B.** Assign ranges through installation administration. A new overlapping IP trunk stays pending
+  for the administrator while the existing one works. Administrators decide which organization gets
+  the range. This adds a screen and state and depends on #343 (R14) to define the address set.
+  Meanwhile, early incoming calls from the new customer's carrier could reach and be rejected by the
+  existing organization, leaving the caller number in the wrong organization's history.
+- **C.** Disallow IP trunks in installations with multiple organizations. Carriers that support only
+  IP authentication would then require a separate installation per client.
+
+<a name="recomendação-2"></a>
+
+#### Recommendation
+Recommend A. The existing rule has undergone three security reviews and keeps one customer's data
+out of another customer's history.
+
+<a name="se-ninguém-responder-em-7-dias-vale-a-1"></a>
+
+#### Default to A after 7 days without a response.
+
+<a name="não-medido-2"></a>
+
+#### Unmeasured
+How many target carriers require IP authentication, whether calls arrive before trunk configuration
+completes (relevant to option B), and how often installations use broad `match_extra` ranges.
+
+<a name="8-riscos-e-o-que-não-se-sabe"></a>
+
+## 8. Risks and open questions
+
+- **Moving `password_hash` between tables** is the most delicate part of 1. If an upgrade test
+  catches a process reading the old column during startup, leave it until an additive follow-up
+  migration in a later release.
+- The `admin` support role could reach owner actions if a route uses `CONFIG_ROLES` where only
+  owners should have access. Team routes reject support (3.6). Part 5 reviews every other route
+  reachable as `admin`.
+- Public health aggregates the organizations (0006). Suspension could appear as an outage for a
+  registered trunk unless health measures registration separately. At the start of 4b, the design
+  confirmed that suspension does not change carrier health. The suspended organization's trunk stays
+  registered (3.3). The installation's organization state shows whether agents answer.
+- `users.email` may diverge from `accounts.email` if code writes outside the `packages/core`
+  function. The panel has no email-change action. Any future action should use that function.
+
+<a name="9-não-medido-neste-desenho"></a>
+
+## 9. Unmeasured at design time
+
+- The author ran no tests. Revision 1 was read at `1b6a6c5`, and changes for revision 2 were checked
+  in `main` at `f523410` without executing code.
+- The author did not verify whether any existing installation has multiple organizations (the
+  migration case in 3.2).
+- The staff-selection query list (3.6) came from searching `from users`. Part 5 verifies it through
+  the code-scanning test.
+- The current storage location of organization-wide language and time zone was unverified. The
+  author read `agents.language` and `outbound_policy.timezone`. Part 8 checks for other sources.
+- The author did not review all routes available to `admin` (section 8 risk).
+- Overview latency with many organizations was unmeasured.
+- AI provider terms for shared keys were unverified.
+- The DeskcommCRM review covered `impersonate`, `suspend`, `delete`, and the directory listing in
+  `app/api/v1/admin/`. It did not cover `app/admin` or its migrations.

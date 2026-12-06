@@ -11,7 +11,7 @@ interface Sent {
   body: unknown;
 }
 
-/** `fetch` falso: guarda o pedido e responde o que o teste mandar; `hang` só termina pelo cancelamento. */
+/** Stub `fetch` records the request and responds as instructed. `hang` settles only on abort. */
 function fakeFetch(reply: { status: number; body?: unknown } | "hang" | "network") {
   const sent: Sent[] = [];
   const fetch = (async (url: string, init: RequestInit) => {
@@ -30,7 +30,7 @@ function manualDeadline() {
   return { schedule: (fn: () => void) => (fns.push(fn), () => undefined), expire: () => fns.splice(0).forEach((fn) => fn()) };
 }
 
-// A resposta como o servidor de deploy/laya/server.py a devolve (formato do Jev, sem os campos a mais).
+// Response as returned by deploy/laya/server.py, in Jev format without the extra fields.
 const okBody = {
   model: "convaiinnovations/laya/multilingual@e333cb7c823cd1787276228260f56d02fbf5180b",
   answers: {
@@ -40,8 +40,8 @@ const okBody = {
   },
 };
 
-describe("Laya: o pedido", () => {
-  it("um POST ao serviço laya da rede interna, sem chave, com o state e as perguntas no formato que o Laya lê", async () => {
+describe("Laya request", () => {
+  it("POSTs state and questions in Laya’s format to the internal Laya service without a key", async () => {
     const { fetch, sent } = fakeFetch({ status: 200, body: okBody });
     await laya.decide("", input, { fetch });
     expect(sent).toHaveLength(1);
@@ -60,13 +60,13 @@ describe("Laya: o pedido", () => {
     }
   });
 
-  it("o baseUrl dos testes troca só o endereço", async () => {
+  it("the test baseUrl changes only the address", async () => {
     const { fetch, sent } = fakeFetch({ status: 200, body: okBody });
     await laya.decide("", input, { fetch, baseUrl: "http://127.0.0.1:9" });
     expect(sent[0]?.url).toBe("http://127.0.0.1:9/v1/decide");
   });
 
-  it("o score vai com os níveis como criteria", async () => {
+  it("sends score levels as criteria", async () => {
     const { fetch, sent } = fakeFetch({ status: 200, body: { model: "m", answers: { mood: { type: "score", score: 1.2, confidence: 0.1, probabilities: { "0": 0.2, "1": 0.4, "2": 0.4 } } } } });
     const result = await laya.decide("", { state: "x", questions: { mood: { kind: "score", instruction: "Quão irritada?", levels: ["calma", "neutra", "irritada"] } } }, { fetch });
     expect((sent[0]?.body as { questions: unknown }).questions).toEqual({ mood: { type: "score", instructions: "Quão irritada?", criteria: ["calma", "neutra", "irritada"] } });
@@ -74,8 +74,8 @@ describe("Laya: o pedido", () => {
   });
 });
 
-describe("Laya: a resposta", () => {
-  it("lê as três respostas, sem custo, e devolve o modelo com a revisão dos pesos", async () => {
+describe("Laya response", () => {
+  it("reads all three answers at no monetary cost and reports the model with its weight revision", async () => {
     const result = await laya.decide("", input, { fetch: fakeFetch({ status: 200, body: okBody }).fetch });
     expect(result).toMatchObject({
       ok: true,
@@ -92,7 +92,7 @@ describe("Laya: a resposta", () => {
     expect(result.costEstimated).toBeUndefined();
   });
 
-  it("a escolha sem confidence usa a probabilidade da opção escolhida", async () => {
+  it("uses the selected option’s probability when confidence is missing", async () => {
     const body = { ...okBody, answers: { ...okBody.answers, reading: { type: "choice", choice: "Betim", probabilities: { Betim: 0.6, Melgaço: 0.4 } } } };
     const result = await laya.decide("", input, { fetch: fakeFetch({ status: 200, body }).fetch });
     expect(result.ok && result.answers.reading).toEqual({ kind: "choice", choice: "Betim", probabilities: { Betim: 0.6, Melgaço: 0.4 }, confidence: 0.6 });
@@ -104,37 +104,37 @@ describe("Laya: a resposta", () => {
     ["probabilidade fora de 0 a 1", { model: "m", answers: { ...okBody.answers, background: { type: "noul", noul: 1.5 } } }],
     ["corpo sem answers", { model: "m" }],
     ["corpo que não é JSON", "<html>"],
-  ])("%s é unexpected_response, nunca um palpite", async (_name, body) => {
+  ])("%s yields unexpected_response without guessing", async (_name, body) => {
     const result = await laya.decide("", input, { fetch: fakeFetch({ status: 200, body }).fetch });
     expect(result).toMatchObject({ ok: false, failure: "unexpected_response", status: 200, costCents: 0 });
   });
 });
 
-describe("Laya: falhas, sem esperar", () => {
+describe("Laya: immediate failure handling", () => {
   it.each([
     [503, "unreachable"],
     [500, "unreachable"],
     [400, "unexpected_response"],
     [404, "unexpected_response"],
     [413, "unexpected_response"],
-  ] as const)("HTTP %i é %s", async (status, failure) => {
+  ] as const)("HTTP %i yields %s", async (status, failure) => {
     const result = await laya.decide("", input, { fetch: fakeFetch({ status, body: { error: "x" } }).fetch });
     expect(result).toMatchObject({ ok: false, failure, status, costCents: 0, costMicrocents: 0 });
   });
 
-  it("serviço fora do ar (perfil desligado, contêiner parado) é unreachable", async () => {
+  it("reports unreachable when the profile is disabled or the container is stopped", async () => {
     const result = await laya.decide("", input, { fetch: fakeFetch("network").fetch });
     expect(result).toMatchObject({ ok: false, failure: "unreachable", status: null });
   });
 
-  it("o prazo vence: cancela o pedido e devolve late", async () => {
+  it("aborts the request at the deadline and returns late", async () => {
     const deadline = manualDeadline();
     const pending = laya.decide("", input, { fetch: fakeFetch("hang").fetch, schedule: deadline.schedule, timeoutMs: 1000 });
     deadline.expire();
     expect(await pending).toMatchObject({ ok: false, failure: "late", status: null });
   });
 
-  it("o prazo padrão é de 10 s, e quem chama passa o dele", async () => {
+  it("defaults to 10 s and lets callers override the deadline", async () => {
     const delays: number[] = [];
     const schedule = (_fn: () => void, delayMs: number) => (delays.push(delayMs), () => undefined);
     const { fetch } = fakeFetch({ status: 200, body: okBody });
@@ -144,8 +144,8 @@ describe("Laya: falhas, sem esperar", () => {
   });
 });
 
-describe("Laya: o que a peça declara", () => {
-  it("roda neste servidor, sem chave e sem preço por pedido", () => {
+describe("Laya capabilities", () => {
+  it("runs on this server without a key or per-request price", () => {
     expect(laya).toMatchObject({ id: "laya", provider: "convai", processingLocation: { kind: "this-server" }, keyless: true });
     expect(laya.pricing.centsPerMillionInputTokens).toBeUndefined();
     expect(laya.checkKey).toBeUndefined();

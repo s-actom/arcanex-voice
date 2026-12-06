@@ -10,10 +10,10 @@ import { PATCH as patchNumber } from "./phone-numbers/[id]/route";
 import { GET as listNumbers, POST as createNumber } from "./phone-numbers/route";
 
 /**
- * O menu por teclas no painel (URA fatia 1b, T11 do desenho da DESA-160): a API recusa o menu sem
- * uma tecla para uma pessoa, o número em `ivr` com menu sem anúncio, o anúncio em outro formato ou
- * com mais de 60 s e o agente usado por uma tecla ao ser apagado. E nenhuma organização lê ou mexe
- * no menu de outra pela API.
+ * Keypad menu in the panel (URA slice 1b, T11 from DESA-160). API rejects a menu with no key reaching a
+ * person, a `ivr` number with an unannounced menu, an announcement with the wrong format or longer than 60
+ * seconds, and deletion of an agent assigned to a key. Organizations cannot read or modify each other's
+ * menus through API.
  */
 const panel = startPanel();
 let org: string;
@@ -33,7 +33,7 @@ afterAll(() => panel.close());
 
 const stored = (sql: string, params: unknown[] = []) => withOrg(panel.app, org, (q) => q.one<Record<string, unknown>>(sql, params));
 
-/** Um WAV com o formato pedido e `samples` amostras (silêncio). */
+/** Silent WAV in the required format with `samples` samples. */
 function wav(options: { rate?: number; channels?: number; bits?: number; samples?: number } = {}): Buffer {
   const rate = options.rate ?? 8000;
   const channels = options.channels ?? 1;
@@ -90,7 +90,7 @@ async function newNumber(): Promise<string> {
   return (created.data as { id: string }).id;
 }
 
-/** Alguém do banco espera uma trava numa consulta que contém `text`. */
+/** Find a database session blocked on a lock in a query containing `text`. */
 async function someoneWaitsOn(text: string, timeoutMs = 3000): Promise<boolean> {
   const deadline = performance.now() + timeoutMs;
   while (performance.now() < deadline) {
@@ -103,8 +103,8 @@ async function someoneWaitsOn(text: string, timeoutMs = 3000): Promise<boolean> 
   return false;
 }
 
-describe("T11: o menu sem tecla para uma pessoa", () => {
-  it("não nasce: a criação recusa, e nada fica gravado", async () => {
+describe("T11: a menu without a key for reaching a person", () => {
+  it("Rejects menu creation and saves nothing", async () => {
     const refused = await call(createMenu, { method: "POST", cookie: owner, body: { name: "Sem saída", options: [{ digit: "1", label: "Sair", action: "hangup" }] } });
     expect([refused.status, refused.code]).toEqual([400, "ivr_no_person_exit"]);
     const empty = await call(createMenu, { method: "POST", cookie: owner, body: { name: "Sem saída", options: [] } });
@@ -112,7 +112,7 @@ describe("T11: o menu sem tecla para uma pessoa", () => {
     expect(await stored("select count(*)::int as n from ivr_menus where name = 'Sem saída'")).toEqual({ n: 0 });
   });
 
-  it("não perde a tecla da pessoa: trocar as teclas por um conjunto sem `transfer` é recusado, e as de antes ficam", async () => {
+  it("Rejects replacing the key set with one without `transfer` and keeps the existing keys", async () => {
     const agent = await newAgent("Agente da troca");
     const id = await newMenu("Troca", [PERSON, { digit: "1", label: "IA", action: "agent", agentId: agent }]);
     const refused = await call(putOptions, { method: "PUT", cookie: owner, params: { id }, body: [{ digit: "1", label: "IA", action: "agent", agentId: agent }] });
@@ -124,7 +124,7 @@ describe("T11: o menu sem tecla para uma pessoa", () => {
     ]);
   });
 
-  it("recusa a mesma tecla duas vezes e a ação sem o campo dela", async () => {
+  it("Rejects a duplicate key and an action without its required field", async () => {
     const twice = await call(createMenu, { method: "POST", cookie: owner, body: { name: "Repetida", options: [PERSON, { ...PERSON, label: "Outra" }] } });
     expect([twice.status, twice.code]).toEqual([400, "validation_error"]);
     const noNumber = await call(createMenu, { method: "POST", cookie: owner, body: { name: "Sem número", options: [{ digit: "1", label: "Pessoa", action: "transfer" }] } });
@@ -133,7 +133,7 @@ describe("T11: o menu sem tecla para uma pessoa", () => {
 });
 
 describe("T11: o número em `ivr`", () => {
-  it("nasce em `ai`, e não vai para um menu sem anúncio", async () => {
+  it("Starts in `ai` and cannot route to a menu without an announcement", async () => {
     const number = await newNumber();
     expect(await stored("select mode, ivr_menu_id from phone_numbers where id = $1", [number])).toEqual({ mode: "ai", ivr_menu_id: null });
     const menu = await newMenu("Sem anúncio");
@@ -142,7 +142,7 @@ describe("T11: o número em `ivr`", () => {
     expect(await stored("select mode, ivr_menu_id from phone_numbers where id = $1", [number])).toEqual({ mode: "ai", ivr_menu_id: null });
   });
 
-  it("não vai para um menu que, mesmo com anúncio, não leva a uma pessoa (gravado por fora da API)", async () => {
+  it("Rejects a menu that has an announcement but does not reach a person, even if saved outside API", async () => {
     const number = await newNumber();
     const menu = await newMenu("Perdeu a pessoa");
     expect((await upload(menu, wav())).status).toBe(200);
@@ -152,13 +152,13 @@ describe("T11: o número em `ivr`", () => {
     expect(await stored("select mode from phone_numbers where id = $1", [number])).toEqual({ mode: "ai" });
   });
 
-  it("não fica em `ivr` sem menu", async () => {
+  it("Cannot stay in `ivr` without a menu", async () => {
     const number = await newNumber();
     const refused = await call(patchNumber, { method: "PATCH", cookie: owner, params: { id: number }, body: { mode: "ivr" } });
     expect([refused.status, refused.code]).toEqual([400, "ivr_menu_required"]);
   });
 
-  it("vai para o menu pronto, aparece assim na lista, e volta para `ai` soltando o menu", async () => {
+  it("Switches to a ready menu, shows it in the list, and releases it on return to `ai`", async () => {
     const number = await newNumber();
     const menu = await newMenu("Pronto");
     await upload(menu, wav());
@@ -171,7 +171,7 @@ describe("T11: o número em `ivr`", () => {
 });
 
 describe("T11: o anúncio", () => {
-  it("guarda o PCM do WAV certo, e o Ouvir devolve o mesmo áudio; a lista nunca leva o áudio", async () => {
+  it("Stores the correct PCM for WAV, returns the same audio from Listen, and omits audio bytes from the list", async () => {
     const menu = await newMenu("Ouvir");
     const original = wav({ samples: 8000 });
     original.writeInt16LE(1234, 44);
@@ -189,7 +189,7 @@ describe("T11: o anúncio", () => {
     );
   });
 
-  it("recusa o WAV em outro formato, com o formato esperado, e o anúncio não muda", async () => {
+  it("Rejects a WAV in the wrong format, names the expected format, and leaves the announcement intact", async () => {
     const menu = await newMenu("Formato");
     for (const wrong of [wav({ rate: 16_000 }), wav({ channels: 2 }), wav({ bits: 8 }), Buffer.from("ID3\u0004\u0000\u0000 not a wav, an mp3")]) {
       const refused = await upload(menu, wrong);
@@ -201,12 +201,12 @@ describe("T11: o anúncio", () => {
     expect(await stored("select prompt_audio, prompt_audio_ms from ivr_menus where id = $1", [menu])).toEqual({ prompt_audio: null, prompt_audio_ms: null });
   });
 
-  it("recusa o anúncio com mais de 60 s e o corpo com mais de 1 MiB, e aceita os 60 s exatos", async () => {
+  it("Rejects an announcement over 60 s or a body over 1 MiB, and accepts exactly 60 s", async () => {
     const menu = await newMenu("Comprido");
     const long = await upload(menu, wav({ samples: 60 * 8000 + 8 }));
     expect([long.status, long.code]).toEqual([400, "ivr_prompt_too_long"]);
-    // 480 001 e 480 003 amostras são 60 000,125 ms e 60 000,375 ms, que arredondados dariam 60 000 e
-    // passariam (ajuste 1 da fatia 1e: o máximo compara antes de arredondar).
+    // 480 001 and 480 003 samples are 60 000,125 ms and 60 000,375 ms. Rounded values of 60 000 would pass,
+    // so compare to the maximum before rounding (adjustment 1 in slice 1e).
     for (const samples of [60 * 8000 + 1, 60 * 8000 + 3]) {
       const over = await upload(menu, wav({ samples }));
       expect([over.status, over.code]).toEqual([400, "ivr_prompt_too_long"]);
@@ -218,11 +218,10 @@ describe("T11: o anúncio", () => {
     expect([exact.status, exact.data?.promptAudioMs]).toEqual([200, 60_000]);
   });
 
-  it("U12: recusa o anúncio com menos de 200 ms (`ivr_prompt_too_short`), e aceita os 200 ms exatos", async () => {
+  it("U12 rejects an announcement below 200 ms (`ivr_prompt_too_short`) and accepts exactly 200 ms", async () => {
     const menu = await newMenu("Curto");
-    // 199 ms: 1592 amostras a 8 kHz. 1599 amostras são 199,875 ms, que arredondados dariam 200 (fatia
-    // 1e: a rota compara antes de arredondar). Um WAV de uma amostra (o arquivo mudo que a tela já
-    // recusa) também.
+    // 199 ms is 1592 samples at 8 kHz. 1599 samples are 199,875 ms, which rounds to 200, so compare before
+    // rounding (slice 1e). Also test a one-sample WAV, a silent file the panel already rejects.
     for (const [samples, ms] of [
       [1592, 199],
       [1599, 199],
@@ -236,7 +235,7 @@ describe("T11: o anúncio", () => {
     expect([exact.status, exact.data?.promptAudioMs]).toEqual([200, 200]);
   });
 
-  it("P3: o `GET` de um menu não devolve os bytes do anúncio, só `promptAudioMs`", async () => {
+  it("P3 returns only `promptAudioMs` from a menu's `GET` and omits the announcement bytes", async () => {
     const menu = await newMenu("Sem bytes");
     expect((await upload(menu, wav({ samples: 8000 }))).status).toBe(200);
     const read = await call(getMenu, { cookie: owner, params: { id: menu } });
@@ -248,7 +247,7 @@ describe("T11: o anúncio", () => {
     );
   });
 
-  it("só quem configura sobe o anúncio", async () => {
+  it("Only users who can configure menus can upload announcements", async () => {
     const menu = await newMenu("Papel");
     const refused = await upload(menu, wav(), { cookie: operator });
     expect([refused.status, refused.code]).toEqual([403, "forbidden"]);
@@ -256,8 +255,8 @@ describe("T11: o anúncio", () => {
   });
 });
 
-describe("T11: o que está em uso não some", () => {
-  it("o agente de uma tecla não é apagado: o erro diz o menu, e depois de trocar a tecla ele sai", async () => {
+describe("T11 prevents in-use items from disappearing", () => {
+  it("An agent assigned to a key cannot be deleted. The error names the menu, and changing the key allows deletion", async () => {
     const agent = await newAgent("Financeiro IA");
     const menu = await newMenu("Menu do financeiro", [PERSON, { digit: "2", label: "Financeiro", action: "agent", agentId: agent }]);
     const refused = await call(deleteAgent, { method: "DELETE", cookie: owner, params: { id: agent } });
@@ -267,14 +266,15 @@ describe("T11: o que está em uso não some", () => {
     expect((await call(deleteAgent, { method: "DELETE", cookie: owner, params: { id: agent } })).status).toBe(200);
   });
 
-  it("a tecla gravada entre a conferência e o apagamento do agente dá a mesma recusa, com o menu, e não um erro cru", async () => {
+  it("A key saved between validation and deletion returns the same readable refusal with the menu name", async () => {
     const agent = await newAgent("Agente da corrida");
     const menu = await newMenu("Menu da corrida");
     let release: () => void = () => undefined;
     let wrote: () => void = () => undefined;
     const held = new Promise<void>((resolve) => (release = resolve));
     const didWrite = new Promise<void>((resolve) => (wrote = resolve));
-    // Outra transação põe o agente numa tecla e ainda não confirmou: a conferência da rota não a vê.
+    // Another transaction assigns the agent to a key without committing, so the route cannot see it during
+    // the check.
     const saving = withOrg(panel.app, org, async (q) => {
       await q.exec("insert into ivr_options (organization_id, menu_id, digit, label, action, agent_id) values ($1, $2, '3', 'Corrida', 'agent', $3)", [org, menu, agent]);
       wrote();
@@ -293,7 +293,7 @@ describe("T11: o que está em uso não some", () => {
     expect(await stored("select name from agents where id = $1", [agent])).toEqual({ name: "Agente da corrida" });
   });
 
-  it("o menu que atende um número não é apagado: o erro diz o número; o menu solto sai", async () => {
+  it("A menu serving a number cannot be deleted. The error names the number, and an unassigned menu can be deleted", async () => {
     const number = await newNumber();
     const menu = await newMenu("Em uso");
     await upload(menu, wav());
@@ -333,8 +333,8 @@ describe("the IVR menu editor", () => {
   });
 });
 
-describe("T7 pela API: a organização B não alcança o menu da A", () => {
-  it("recebe 404 em toda rota do menu, não o vê na lista e não aponta o próprio número para ele", async () => {
+describe("T7 through API: organization B cannot access organization A's menu", () => {
+  it("Returns 404 from every menu route, hides the menu from the list, and refuses to route the organization's own number to it", async () => {
     const menu = await newMenu("Da organização A");
     await upload(menu, wav());
     const orgB = await createOrganization(panel.app, "ivr panel B");

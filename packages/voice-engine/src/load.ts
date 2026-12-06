@@ -34,7 +34,10 @@ function isStreamingTranscriber(value: unknown): value is StreamingTranscriber {
   );
 }
 
-/** Importa cada arquivo da pasta e confere o export `default`. Falha alta: peça que some em silêncio só seria notada numa ligação. */
+/**
+ * Imports each file in the directory and checks its `default` export. Fail loudly so a missing
+ * component is discovered before a call uses it.
+ */
 async function loadPieces<T extends { id: string }>(dir: string, is: (value: unknown) => value is T, what: string, noun: string): Promise<Map<string, T>> {
   const files = await pieceFiles(dir);
   const pieces = new Map<string, T>();
@@ -49,8 +52,8 @@ async function loadPieces<T extends { id: string }>(dir: string, is: (value: unk
 }
 
 /**
- * Descobre os motores pela pasta: cada arquivo exporta um `VoiceEngine` como `default`.
- * Não existe lista central; motor novo é só um arquivo novo.
+ * Discovers engines in the directory. Each file exports a `VoiceEngine` as `default`, so adding an
+ * engine needs only a new file.
  */
 export async function loadEngines(dir: string = DEFAULT_DIR): Promise<Map<string, VoiceEngine>> {
   const files = await pieceFiles(dir);
@@ -58,7 +61,7 @@ export async function loadEngines(dir: string = DEFAULT_DIR): Promise<Map<string
   for (const file of files) {
     const module: { default?: unknown } = await import(pathToFileURL(join(dir, file)).href);
     const engine = module.default;
-    // Falha alta: um motor que some da lista em silêncio só seria notado numa ligação muda.
+    // Fail loudly so an engine cannot disappear silently and leave a caller hearing nothing.
     if (!isVoiceEngine(engine)) throw new Error(`${file}: the default export is not a VoiceEngine`);
     if (engines.has(engine.id)) throw new Error(`${file}: duplicate voice engine ID: ${engine.id}`);
     engines.set(engine.id, engine);
@@ -67,13 +70,13 @@ export async function loadEngines(dir: string = DEFAULT_DIR): Promise<Map<string
 }
 
 /**
- * Descobre as peças de transcrição em streaming pela pasta `transcribers/`, como os motores: cada
- * arquivo exporta um `StreamingTranscriber` como `default`, e não existe lista central.
+ * Discovers streaming transcription components in `transcribers/`, like engines. Each file exports
+ * a `StreamingTranscriber` as `default`, without a central list.
  */
 export async function loadTranscribers(dir: string = DEFAULT_TRANSCRIBERS_DIR): Promise<Map<string, StreamingTranscriber>> {
   const transcribers = await loadPieces(dir, isStreamingTranscriber, "StreamingTranscriber", "transcriber");
-  // `keySetting` só pode apontar para a chave de um motor (`engine.<id>.api_key`): uma peça que
-  // lesse qualquer nome de settings levaria para o fornecedor um valor que não foi gravado como chave dele.
+  // `keySetting` must refer to an engine key (`engine.<id>.api_key`). A component allowed to read
+  // any setting could send a value to the provider that was never stored as that provider's key.
   for (const transcriber of transcribers.values()) {
     if (transcriber.keySetting !== undefined && !ENGINE_KEY_SETTING.test(transcriber.keySetting)) {
       throw new Error(`transcriber ${transcriber.id}: keySetting must point to an engine key (engine.<id>.api_key): ${transcriber.keySetting}`);
@@ -82,7 +85,7 @@ export async function loadTranscribers(dir: string = DEFAULT_TRANSCRIBERS_DIR): 
   return transcribers;
 }
 
-/** O único formato que `StreamingTranscriber.keySetting` aceita: a chave de um motor. */
+/** `StreamingTranscriber.keySetting` accepts only an engine key. */
 const ENGINE_KEY_SETTING = /^engine\.[a-z0-9-]+\.api_key$/;
 
 function isDecisionModel(value: unknown): value is DecisionModel {
@@ -92,15 +95,15 @@ function isDecisionModel(value: unknown): value is DecisionModel {
 }
 
 /**
- * Descobre os modelos de decisão pela pasta, como os motores: cada arquivo de `deciders/` exporta um
- * `DecisionModel` como `default`. Modelo novo é só um arquivo novo.
+ * Discovers decision models in `deciders/`, like engines. Each file exports a `DecisionModel` as
+ * `default`. Adding a model requires one new file.
  */
 export async function loadDecisionModels(dir: string = DECIDERS_DIR): Promise<Map<string, DecisionModel>> {
   const models = new Map<string, DecisionModel>();
   for (const file of await pieceFiles(dir)) {
     const module: { default?: unknown } = await import(pathToFileURL(join(dir, file)).href);
     const model = module.default;
-    // Falha alta, como nos motores: um modelo que some em silêncio deixaria o filtro desligado sem aviso.
+    // Fail loudly, as with engines, so a missing model cannot silently disable filtering.
     if (!isDecisionModel(model)) throw new Error(`${file}: the default export is not a DecisionModel`);
     if (models.has(model.id)) throw new Error(`${file}: duplicate decision model ID: ${model.id}`);
     models.set(model.id, model);
@@ -124,15 +127,15 @@ function isSpeechSynthesizer(value: unknown): value is SpeechSynthesizer {
 }
 
 /**
- * Descobre as vozes do pipeline pela pasta, como os motores: cada arquivo de `synthesizers/`
- * exporta um `SpeechSynthesizer` como `default`. Voz nova é só um arquivo novo.
+ * Discovers pipeline voices in `synthesizers/`, like engines. Each file exports a
+ * `SpeechSynthesizer` as `default`. Adding a voice requires one new file.
  */
 export async function loadSynthesizers(dir: string = SYNTHESIZERS_DIR): Promise<Map<string, SpeechSynthesizer>> {
   const synthesizers = new Map<string, SpeechSynthesizer>();
   for (const file of await pieceFiles(dir)) {
     const module: { default?: unknown } = await import(pathToFileURL(join(dir, file)).href);
     const synthesizer = module.default;
-    // Falha alta, como nos motores: uma voz que some em silêncio só seria notada numa ligação muda.
+    // Fail loudly, as with engines, so a missing voice cannot leave a caller hearing nothing.
     if (!isSpeechSynthesizer(synthesizer)) throw new Error(`${file}: the default export is not a SpeechSynthesizer`);
     if (synthesizers.has(synthesizer.id)) throw new Error(`${file}: duplicate synthesizer ID: ${synthesizer.id}`);
     synthesizers.set(synthesizer.id, synthesizer);

@@ -1,7 +1,7 @@
-// O clique no "Ouvir" do campo Voz (DESA-397, fatia 1b, ressalva do #559): quando o navegador recusa
-// o `play()`, e quando o `<audio>` dá `error` (arquivo que não existe), a tela diz "A amostra não
-// tocou". O `sample` é de fixture, posto na resposta de `/api/v1/engines`: nenhum MP3 real entra no
-// repositório, e o arquivo que ele aponta não existe.
+// Click "Ouvir" in the Voice field (DESA-397, slice 1b, caveat on #559). The panel says
+// "A amostra não tocou" if the browser rejects `play()` or `<audio>` gives `error` for a missing file. The
+// `sample` is a fixture in the `/api/v1/engines` response. No real MP3 is checked in and it points to a
+// nonexistent file.
 import { expect, test, type Page } from "@playwright/test";
 import { fill } from "../../src/i18n/locales";
 import agents from "../../src/i18n/en/agents";
@@ -9,7 +9,7 @@ import { signIn, unique } from "./session";
 
 const SAMPLE = "voice-samples/e2e-fixture/sem-arquivo.pt-BR.mp3";
 
-/** O agente no Gemini Live, com a voz padrão do motor ganhando um `sample` de fixture. Devolve a voz. */
+/** Use a Gemini Live agent whose default engine voice has a fixture `sample`. Return the voice. */
 async function openAgentWithFixtureSample(page: Page): Promise<string> {
   let voice = "";
   await page.route("**/api/v1/engines", async (route) => {
@@ -47,7 +47,7 @@ test("shows a preview error when the browser rejects play()", async ({ page }) =
 });
 
 test("shows a preview error when the audio file cannot load", async ({ page }) => {
-  // O play() aceita e só pede o arquivo: o que diz "não tocou" aqui é o `error` do <audio>.
+  // The play() call succeeds and only requests the file. The `error` from <audio> causes "não tocou" here.
   await page.addInitScript(() => {
     HTMLMediaElement.prototype.play = function (this: HTMLMediaElement) {
       this.load();
@@ -63,7 +63,7 @@ test("shows a preview error when the audio file cannot load", async ({ page }) =
   const listen = page.getByRole("button", { name: fill(agents.voiceListenLabel, { voice }) });
   await expect(listen).toBeEnabled();
   await expect(page.getByText(agents.voiceSampleInPortuguese)).toBeVisible();
-  // Nada é baixado antes do clique (`preload="none"`).
+  // Nothing downloads before the click (`preload="none"`).
   expect(asked).toEqual([]);
   await listen.click();
   await expect(page.getByRole("alert").filter({ hasText: agents.voiceSampleFailed })).toBeVisible();

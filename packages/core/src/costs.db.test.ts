@@ -4,9 +4,9 @@ import { createOrganization, openTestDbs } from "../test/helpers";
 import { costTotal } from "./costs";
 import { withOrg, withSystem } from "./with-org";
 
-// A soma do período (`costTotal`) lê pelo índice `(organization_id, at)` com um dia de folga de cada
-// lado, fixado em UTC. O dia continua sendo o do fuso da organização, nas bordas dos fusos extremos,
-// qualquer que seja o fuso da sessão do Postgres.
+// `costTotal` scans the `(organization_id, at)` index with a one-day UTC buffer on each side. The day still
+// uses the organization’s time zone, including extreme offsets, regardless of the Postgres session’s time
+// zone.
 const { app, owner } = openTestDbs();
 afterAll(async () => {
   await app.close();
@@ -15,7 +15,7 @@ afterAll(async () => {
 
 const DAY = { from: "2026-03-10", to: "2026-03-10" };
 
-/** Uma organização no fuso dado, com uma linha do extrato em cada instante (texto, com microssegundo). */
+/** An organization in the given time zone, with one usage entry per timestamp, supplied as text with microseconds. */
 async function organizationWith(timezone: string, rows: Record<string, number>): Promise<string> {
   const id = await createOrganization(app, `costs-${randomUUID()}`);
   await withSystem(app, (q) => q.exec("insert into outbound_policy (organization_id, timezone) values ($1, $2)", [id, timezone]));
@@ -31,7 +31,7 @@ async function organizationWith(timezone: string, rows: Record<string, number>):
   return id;
 }
 
-/** A soma do dia 10/03 local, com a sessão do Postgres no fuso dado (ou no que ela já tem). */
+/** Total for local March 10 with the given Postgres session time zone, or the existing setting. */
 const total = (organizationId: string, sessionZone?: string) =>
   withOrg(app, organizationId, async (q) => {
     if (sessionZone) await q.exec(`set local time zone '${sessionZone}'`);
@@ -40,10 +40,10 @@ const total = (organizationId: string, sessionZone?: string) =>
 
 const SESSION_ZONES = [undefined, "UTC", "Pacific/Kiritimati", "Etc/GMT+12", "America/Sao_Paulo"];
 
-describe("costTotal nas bordas do fuso da organização", () => {
-  it("C1: em Pacific/Kiritimati (+14), entra o primeiro instante do dia local e não o último microssegundo do anterior", async () => {
+describe("costTotal at the boundaries of the organization's time zone", () => {
+  it("C1: includes the first instant of the local day in Pacific/Kiritimati (+14) and excludes the last microsecond of the previous day", async () => {
     const org = await organizationWith("Pacific/Kiritimati", {
-      // 10/03 00:00 em Kiritimati é 09/03 10:00 UTC.
+      // March 10 at 00:00 in Kiritimati is March 9 at 10:00 UTC.
       "2026-03-09T09:59:59.999999Z": 1, // 09/03 23:59:59.999999 local: fora
       "2026-03-09T10:00:00.000000Z": 10, // 10/03 00:00 local: dentro
       "2026-03-10T09:59:59.999999Z": 100, // 10/03 23:59:59.999999 local: dentro
@@ -52,9 +52,9 @@ describe("costTotal nas bordas do fuso da organização", () => {
     for (const zone of SESSION_ZONES) expect([zone, await total(org, zone)]).toEqual([zone, 110]);
   });
 
-  it("C2: em Etc/GMT+12 (−12), entra o último microssegundo do dia local e não o primeiro instante do seguinte", async () => {
+  it("C2: includes the last microsecond of the local day in Etc/GMT+12 (−12) and excludes the first instant of the next day", async () => {
     const org = await organizationWith("Etc/GMT+12", {
-      // 10/03 00:00 em Etc/GMT+12 é 10/03 12:00 UTC.
+      // March 10 at 00:00 in Etc/GMT+12 is March 10 at 12:00 UTC.
       "2026-03-10T11:59:59.999999Z": 1, // 09/03 23:59:59.999999 local: fora
       "2026-03-10T12:00:00.000000Z": 10, // 10/03 00:00 local: dentro
       "2026-03-11T11:59:59.999999Z": 100, // 10/03 23:59:59.999999 local: dentro
@@ -63,9 +63,9 @@ describe("costTotal nas bordas do fuso da organização", () => {
     for (const zone of SESSION_ZONES) expect([zone, await total(org, zone)]).toEqual([zone, 110]);
   });
 
-  it("C3: um período de vários dias soma o mesmo que o filtro só pela data local", async () => {
+  it("C3: the total over several days matches the filter by local date alone", async () => {
     const rows: Record<string, number> = {};
-    // Uma linha a cada 7 h, de 25/02 a 15/04: atravessa as bordas do período em todo fuso.
+    // Insert one entry every 7 h from February 25 to April 15 to cross the boundaries in every time zone.
     for (let t = Date.parse("2026-02-25T00:00:00Z"), n = 1; t < Date.parse("2026-04-15T00:00:00Z"); t += 7 * 3_600_000, n++) rows[new Date(t).toISOString()] = n;
     for (const zone of ["Pacific/Kiritimati", "Etc/GMT+12", "Asia/Kolkata", "America/Sao_Paulo"]) {
       const org = await organizationWith(zone, rows);

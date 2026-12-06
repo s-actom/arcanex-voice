@@ -1,17 +1,17 @@
 /**
- * O contrato de um serviço medido pela bancada. Um arquivo por serviço nesta pasta, com fonte e
- * data no cabeçalho. A bancada descobre os serviços pela pasta (todo `.ts` que não é este nem
- * teste exporta um `ServicoMedido` como `default`).
+ * Contract for a service measured by the benchmark. Use one file per service in this directory with
+ * a source and date in the header. Discovery expects each service `.ts` file to `default`-export a
+ * `ServicoMedido`, excluding this contract and tests.
  */
 import type { Entrega, Linha } from "../linhas";
 import type { Relogio } from "../tempo-real";
 
 export interface Preco {
-  /** US$ por minuto de áudio enviado. Zero para o que roda na VPS (o custo é CPU). */
+  /** US$ per minute of audio sent. Use zero for VPS-local services, where the cost is CPU time. */
   usdPorMinuto: number;
   /**
-   * Pior caso por minuto de áudio, só para o teto, quando o serviço cobra mais que o áudio (a
-   * sessão inteira, por exemplo). Ausente: o teto usa `usdPorMinuto`.
+   * Worst-case cost per minute of audio for the cap when a service charges for more than audio,
+   * such as the entire session. Fall back to `usdPorMinuto` when absent.
    */
   tetoUsdPorMinuto?: number;
   fonte: string;
@@ -19,17 +19,23 @@ export interface Preco {
 }
 
 export interface EventosDaSessao {
-  /** Texto parcial. `texto` pode vir vazio quando o serviço só avisa que há texto novo. */
+  /**
+   * Partial transcript. `texto` can be empty if the service only signals that new text is
+   * available.
+   */
   parcial(texto: string, instanteMs: number): void;
-  /** Um trecho que o serviço não muda mais. A frase pode vir em mais de um. */
+  /** A final segment the service will no longer revise. A phrase may contain several. */
   final(texto: string, instanteMs: number): void;
   erro(erro: Error): void;
 }
 
 export interface SessaoDoServico {
-  /** Um pedaço de 20 ms, na taxa da entrega. */
+  /** A 20 ms chunk at the delivery sample rate. */
   enviar(pcm16: Buffer): void;
-  /** Fecha a sessão. Devolve o custo que o serviço declarou, ou nulo para a bancada estimar pelo preço. */
+  /**
+   * Close the session and return the cost reported by the service, or null to estimate it from
+   * pricing.
+   */
   fechar(): Promise<{ custoUsd: number | null }>;
 }
 
@@ -38,11 +44,16 @@ export interface ServicoMedido {
   rotulo: string;
   modelo: string;
   preco: Preco;
-  /** Como o serviço recebe cada linha. Nulo: a linha não é medida neste serviço (e a tabela diz). */
+  /**
+   * Describe how the service receives each line. If null, skip that line and state it in the table.
+   */
   entrega(linha: Linha): Entrega | null;
-  /** Nulo se pode rodar; senão, o motivo (sem chave, sem binário). Vira "não medido" na tabela. */
+  /**
+   * Return null if available, or explain what is missing, such as a key or executable. The table
+   * marks it as not measured.
+   */
   indisponivel(): string | null;
-  /** Carrega o que for pesado uma vez (modelo local). */
+  /** Load expensive resources once, such as a local model. */
   preparar?(): Promise<void>;
   encerrar?(): Promise<void>;
   abrir(config: { idioma: string; vocabulario: readonly string[] }, linha: Linha, eventos: EventosDaSessao, relogio: Relogio): Promise<SessaoDoServico>;

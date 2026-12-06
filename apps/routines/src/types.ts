@@ -1,19 +1,22 @@
 import type { ClaimedTask, Clock, Db } from "@deskvoice/core";
 import type { WhatsAppDeps } from "@deskvoice/tools";
 
-/** O que toda rotina recebe. `fetch`, `lookup` e `waha` existem para o teste não tocar a rede. */
+/**
+ * Inputs supplied to each routine. `fetch` , `lookup` , and `waha` can be injected so tests use no
+ * network.
+ */
 export interface RoutineDeps extends WhatsAppDeps {
   db: Db;
   clock: Clock;
   /** Decifra os segredos de `settings`. */
   secretKey: Buffer;
-  /** Pasta das gravações, para o prazo de guarda. Sem ela, as gravações não são apagadas por aqui. */
+  /** Recordings directory used for retention. Without it this job cannot delete recordings. */
   recordingsDir?: string;
 }
 
 export interface Routine {
   /** O `tasks.kind` que esta rotina executa. */
   kind: string;
-  /** Lançar erro devolve a tarefa à fila (até o limite de tentativas). Precisa ser seguro repetir. */
+  /** Throwing requeues the job up to its attempt limit. Replays must be safe. */
   run(task: ClaimedTask, deps: RoutineDeps): Promise<void>;
 }

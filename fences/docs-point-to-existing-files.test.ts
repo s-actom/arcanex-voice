@@ -1,6 +1,6 @@
 // dono: @s-actom
-// motivo: no Deskcomm guias e skills seguiam apontando para arquivos renomeados ou apagados, e o
-//   assistente do contribuidor obedecia a um documento que não existia mais.
+// motivo: Deskcomm guides and skills referred to files after they were renamed or removed,
+//   leaving coding assistants with references they could no longer read.
 // revisar em: 2027-05-10
 import path from "node:path";
 import { describe, it, expect } from "vitest";
@@ -17,31 +17,31 @@ function check(root: string): string[] {
     ...listFiles(root, ".agents", isMarkdown),
   ];
   for (const file of files) {
-    // Bloco e trecho de código não são link: é onde os documentos mostram exemplos.
+    // Ignore code blocks and inline code, where documents show examples rather than links.
     const prose = read(root, file).replace(/```[\s\S]*?```/g, "").replace(/`[^`\n]*`/g, "");
     for (const match of prose.matchAll(LINK)) {
       const raw = match[1] ?? "";
       if (/^[a-z][a-z0-9+.-]*:/i.test(raw) || raw.startsWith("#")) continue;
       const target = decodeURIComponent(raw.replace(/[#?].*$/, ""));
       const resolved = target.startsWith("/") ? target.slice(1) : path.posix.join(path.posix.dirname(file), target);
-      if (resolved.startsWith("..") || !exists(root, resolved)) violations.push(`${file}: link para \`${raw}\`, que não existe`);
+      if (resolved.startsWith("..") || !exists(root, resolved)) violations.push(`${file}: link to \`${raw}\` cannot be resolved`);
     }
   }
   return violations;
 }
 
 describe("docs-point-to-existing-files", () => {
-  it("todo link relativo dos documentos aponta para algo que existe", () => {
+  it("checks that relative documentation links resolve", () => {
     expectClean(
       check(REPO_ROOT),
-      "Corrija o caminho do link (ele é relativo ao arquivo que o contém) ou remova-o. Renomeou um arquivo? Atualize quem aponta para ele na mesma mudança.",
+      "Fix or remove the link. Paths are relative to the file containing the link. Update links in the same change when renaming a file.",
     );
   });
 
-  it("reprova link quebrado e ignora URL, âncora e exemplo em código", () => {
+  it("rejects broken links and ignores URLs, anchors, and code examples", () => {
     expect(check(fixture("docs-point-to-existing-files"))).toEqual([
-      "docs/guide.md: link para `./missing.md`, que não existe",
-      "docs/guide.md: link para `../README.md#instalar`, que não existe",
+      "docs/guide.md: link to `./missing.md` cannot be resolved",
+      "docs/guide.md: link to `../README.md#instalar` cannot be resolved",
     ]);
   });
 });

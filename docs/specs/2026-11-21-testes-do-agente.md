@@ -1,122 +1,133 @@
-# Testes do agente: conversas escritas pelo operador, conferidas antes de pôr no ar (item 7 da pesquisa Vapi)
+<a name="testes-do-agente-conversas-escritas-pelo-operador-conferidas-antes-de-pôr-no-ar-item-7-da-pesquisa-vapi"></a>
 
-- **Estado:** desenho, com a recomendação aceita pelo orquestrador do roteiro em 22/11 (seção 9).
-  Só a 7a anda. A 7b, a 7c e a 7d esperam a palavra do dono, e este spec também.
+# Agent tests with operator-authored conversations before go-live (Vapi research item 7)
+
+- **Status.** The roadmap coordinator accepted the design recommendation on November 22 (section 9).
+  Only 7a can proceed. Parts 7b, 7c, and 7d and this specification still await the owner's approval.
 - **Data:** 2026-11-21
-- **Quem pediu:** o dono aprovou em 21/11 a terceira leva da pesquisa Vapi (itens 7, 8 e 10), com
-  "desenho maior antes". A fonte é o estudo de lacunas do board, de 20/11.
-- **Base medida:** `origin/main` em `78663e5`. Arquivos, linhas e nomes citados foram conferidos
-  nesse commit, salvo os marcados como **novo**.
+- **Request.** On November 21 the owner approved the third set of Vapi research items (7, 8, and
+  10), asking for "desenho maior antes" (a fuller design first). The source is the November 20 gap
+  analysis on the board.
+- **Reviewed revision.** The files, lines, and names cited were checked against `origin/main` at
+  `78663e5`, except those marked **new**.
 
-## 1. Problema
+<a name="1-problema"></a>
 
-Hoje, quem muda as instruções de um agente só descobre que quebrou o atendimento quando uma
-ligação real dá errado. Por exemplo, o agente deixa de chamar `create_task`, ou chama com a data
-errada. Para conferir antes, existem duas coisas:
+## 1. Problem
 
-- **A chamada simulada** (`apps/voice/src/simulate.ts`, rota interna `POST /calls/simulate`, e o
-  `pnpm demo` em `apps/voice/src/cli/demo.ts`). O motor simulado
-  (`packages/voice-engine/src/engines/simulated.ts`) executa um roteiro e **não interpreta as
-  instruções**: ele lê o roteiro de dentro delas (`SIMULATED_PREFIX`, que `call-session` passa
-  intacto), e quem decide a ferramenta é o roteiro (`{ toolCall: … }`). A 7a mexe nessa entrada. Ela prova que a
-  tubulação funciona, mas não prova nada sobre o que o modelo faria.
-- **A conversa pelo navegador** (`apps/voice/src/web-calls.ts`): o motor é real, mas a conferência
-  é a orelha do operador, uma vez, sem registro do que se esperava. Ela também chama as
-  ferramentas de verdade: um webhook para o sistema do cliente cria o agendamento de verdade.
+An operator who changes the agent's instructions may discover a regression only during a live call.
+The agent might stop invoking `create_task` or send the wrong date. Two existing features can catch
+different kinds of problems before then.
 
-Falta um jeito de escrever "quando a pessoa disser X, o agente tem de chamar `create_task` com a
-data Y", rodar isso contra o modelo que atende o telefone, sem efeito fora, e ver na tela se passou.
+- **Simulated call.** The entry points are `apps/voice/src/simulate.ts`, the internal
+  `POST /calls/simulate` route, and `pnpm demo` in `apps/voice/src/cli/demo.ts`. The simulated
+  engine (`packages/voice-engine/src/engines/simulated.ts`) reads a script embedded in the
+  instructions (`SIMULATED_PREFIX`, passed through unchanged by `call-session`). It does not
+  interpret instructions. The script dictates tool calls (`{ toolCall: … }`). Part 7a changes this
+  entry point. It verifies the flow without exercising model decisions.
+- **Browser call** (`apps/voice/src/web-calls.ts`). It uses the real engine, but relies on the
+  operator listening once with no recorded expectations. It also executes tools for real. A webhook
+  to a customer's system can create an appointment.
 
-## 2. O que a Vapi e a Retell fazem (lido em 21/11/2026)
+Operators need a way to define the expected `create_task` call and date for a given caller
+utterance, run it against the engine that answers live calls without external side effects, and see
+the result in the panel.
 
-| | Vapi Evals | Retell (simulação e lote) |
+<a name="2-o-que-a-vapi-e-a-retell-fazem-lido-em-21112026"></a>
+
+## 2. Vapi and Retell documentation reviewed on November 21, 2026
+
+| | Vapi Evals | Retell (simulation and batch) |
 |---|---|---|
-| Modo | Texto. "Evals run at the text and model layer. They don't test speech recognition, audio quality, or turn-taking." Tipo `chat.mockConversation`. | Texto. A simulação "runs as a text conversation". |
-| Quem faz o papel de quem liga | A conversa escrita: mensagens `user` fixas. | Um LLM com uma persona escrita pelo operador ("An AI plays the caller"). |
-| Como confere | Um `judgePlan` por resposta do agente: `exact` (nome da ferramenta **e** todos os argumentos), `regex` (só o nome, ou o texto) e `ai` (um modelo juiz devolve pass/fail). | Critérios em texto livre, cada um julgado por um LLM, com explicação. A rodada passa só se todos passarem. A doc recomenda olhar a taxa de acerto de várias rodadas, porque o resultado varia. |
-| Ferramentas | O resultado vem escrito no teste, numa mensagem `tool`. "The mock response doesn't create an appointment." | Um *mock* intercepta a chamada e devolve um resultado fixo. Encerrar e transferir são sempre simulados. **Ferramenta sem mock vai ao endpoint de produção**, e ferramenta MCP ignora o mock. |
-| Disparo | Botão no painel, ou API (`POST /eval/run`, consultando `GET /eval/run/{id}` até acabar). A integração com CI fica por conta de quem usa. | Botão "Run Test" na aba Test Cases (um caso já vira lote), ou API (`create-batch-test`). |
-| Custo | A página não diz. O juiz `ai` chama um modelo de terceiro. | A página não diz preço. O modelo de quem liga e o do agente "both bill per message". |
+| Mode | Text. "Evals run at the text and model layer. They don't test speech recognition, audio quality, or turn-taking." Uses `chat.mockConversation`. | Text. The simulation "runs as a text conversation". |
+| Who plays the caller? | The written conversation uses fixed `user` messages. | An LLM with a persona written by the operator ("An AI plays the caller"). |
+| How it judges results | One `judgePlan` per agent response: `exact` matches the tool name and all arguments, `regex` checks the name or text, and `ai` asks a model judge for pass or fail. | The operator writes criteria in prose. An LLM judges each one and gives an explanation. The run passes only if all criteria pass. The documentation recommends comparing pass rates across multiple runs because results vary. |
+| Tools | The test includes the result as a `tool` message. "The mock response doesn't create an appointment." | A mock intercepts a call and returns a fixed result. Hang-ups and transfers are always simulated. A tool without a mock calls the production endpoint. MCP tools bypass the mock. |
+| Trigger | Run from a panel button or the API (`POST /eval/run`, then poll `GET /eval/run/{id}` until completion). The user manages CI integration. | Select "Run Test" in Test Cases (even one case creates a batch), or use the API (`create-batch-test`). |
+| Cost | The page does not list a price. The `ai` judge invokes a third-party model. | No price is listed. The caller and agent models "both bill per message". |
 
-Fontes:
+Sources
 
 - https://docs.vapi.ai/observability/evals-quickstart
 - https://docs.retellai.com/test/llm-simulation-testing
 - https://docs.retellai.com/test/batch-test-simulation
 - https://docs.retellai.com/api-references/create-batch-test
 
-O que tiramos dali:
+Lessons from the comparison
 
-1. As duas testam em texto, e dizem isso.
-2. Conferir ferramenta pelo nome **e** pelos argumentos é o centro.
-3. O resultado da ferramenta vem escrito no teste.
-4. A Retell deixa escapar para produção a ferramenta sem mock. Aqui, isso não acontece: no teste,
-   nenhuma ferramenta roda, sem exceção.
+1. Both products describe their tests as text-based.
+2. The main check matches the tool by name and arguments.
+3. The test supplies each tool result.
+4. Retell can call production tools without a mock. In this design the runner intercepts every tool
+   call, so no tool executes.
 
-## 3. Alternativas
+<a name="3-alternativas"></a>
 
-**Qual motor responde no teste.**
+## 3. Options
 
-- **A. Só o motor simulado.** Custa zero e roda no CI, mas não testa nada do que importa: o roteiro
-  decide a ferramenta, e as instruções nem são lidas. Serve só para provar a tubulação.
-- **B. O cérebro de texto (`Brain.chat`, `packages/voice-engine/src/brain.ts`)**, com as instruções
-  e as ferramentas do agente. É barato e rápido, mas é **outro modelo**: o telefone é atendido
-  pelo OpenAI Realtime ou pelo Gemini Live, e um verde no modelo de texto não diz nada sobre o de
-  voz. Daria uma confiança falsa. Vale para o motor em pipeline (R5) quando ele existir, porque lá
-  o cérebro **é** o `Brain.chat`.
-- **C. O mesmo motor e o mesmo modelo do agente, em modo texto (recomendada).** O teste manda o que
-  quem ligou diz como texto, e o motor responde em texto. As instruções e as ferramentas são as
-  mesmas da ligação, montadas pela mesma função. O OpenAI Realtime aceita texto de entrada
-  (`conversation.item.create` com `input_text`) e saída só em texto (`output_modalities`). O texto
-  custa bem menos que o áudio na tabela já cadastrada (`openai-realtime.ts:342-348`: texto
-  US$ 4/M de entrada e US$ 24/M de saída, contra US$ 32/M e US$ 64/M do áudio). Como nas duas
-  referências, não testa ouvido, voz nem tomada de turno.
-- **D. O motor real com a fala de quem ligou sintetizada.** Testa também o ouvido, mas custa áudio
-  nas duas pontas, mais uma chave de voz, e roda em tempo real. Fica fora deste item.
+**Which engine responds in the test?**
 
-**Recomendação: C para o operador e A para o CI.** O motor simulado ganha a entrada em texto, e o
-executor do teste é o mesmo nos dois casos. O CI prova o executor e o juiz, e o operador prova o
-modelo dele.
+- **A. Simulated engine only.** It costs nothing and runs in CI. The script determines tool use and
+  leaves instructions unevaluated, so it only verifies the test infrastructure.
+- **B. Text brain** (`Brain.chat` in `packages/voice-engine/src/brain.ts`) with the agent's
+  instructions and tools. This is cheaper and faster. OpenAI Realtime or Gemini Live answers live
+  calls, so results from a different text model give no evidence about the voice model. It will
+  cover the pipeline engine (R5) when that uses `Brain.chat`.
+- **C. The agent's existing engine and model in text mode (recommended).** Send caller utterances in
+  text and receive text replies. Build the same instructions and tools as for calls with the same
+  function. OpenAI Realtime takes text through `conversation.item.create` with `input_text` and
+  returns text only with `output_modalities`. At the prices recorded in
+  `openai-realtime.ts:342-348`, text cost USD 4 per million input tokens and USD 24 per million
+  output tokens. Audio was USD 32 and USD 64 respectively. These tests cover model decisions. Speech
+  recognition, speech output, and turn-taking are outside this method, as in the two references.
+- **D. The real engine with synthesized caller speech.** It also tests speech recognition, but adds
+  audio costs on both sides, needs another voice key, and runs in real time. This item excludes it.
 
-**Onde mora o resultado.** Mora numa tabela própria com `organization_id` (seção 5.1), e não na
-linha do tempo. Teste não é ligação. A linha do tempo (`call_events`) alimenta a lista de
-ligações, as rotinas depois da ligação (`review_call`, resumo, analistas) e a memória de quem
-ligou. Uma ligação de teste entraria nisso tudo, e cada leitor teria de aprender a ignorá-la, como
-já acontece com `channel = 'simulated'` em `packages/core/src/caller-memory.ts:238` e
-`caller-history.ts:111`. A rodada tem a tela dela (seção 5.6), e o custo vai ao mesmo extrato
-(`usage_ledger`) de todo custo.
+**Recommendation.** Use C for operators and A for CI. Add text input to the simulated engine and
+share the runner. CI verifies the runner and judge, and operators can verify their selected model.
 
-**Quando roda.** Recomendo **só por botão**. Rodar sozinho ao salvar as instruções gastaria a
-chave do operador sem ele pedir, e isso surpreende quem já instalou. Em vez disso, a tela marca o
-teste como "não rodado com as instruções atuais" quando o retrato da configuração (seção 5.2)
-mudou desde a última rodada. Rodar sozinho pode virar uma chave depois, desligada de fábrica, com
-pedido próprio.
+**Storage.** Store runs in a separate table scoped by `organization_id` (section 5.1). The call
+timeline (`call_events`) feeds the call list, post-call routines (`review_call`, summaries, and
+analysts), and caller memory. Including tests in it would require each reader to filter them out, as
+with `channel = 'simulated'` in `packages/core/src/caller-memory.ts:238` and
+`caller-history.ts:111`. Show the run on its own screen (section 5.6) and record cost in the
+existing `usage_ledger`.
 
-**Como se reaproveita o que existe.**
+**Trigger.** Run only when the operator clicks the button. Running automatically on instruction
+saves would spend provider credit without the operator asking. If the configuration snapshot
+(section 5.2) changed since the last run, mark the test as not run with the current configuration.
+An opt-in automatic trigger can be a separate request.
 
-- O motor simulado ganha `sendUserText` (seção 5.3), e o roteiro dele continua sendo o lugar onde o
-  CI diz o que o "modelo" faz.
-- O `pnpm demo` termina rodando um teste do agente Lia contra o motor simulado e imprime o veredito
-  (fatia 7a). É a primeira entrada e a primeira saída da peça, antes de existir tela.
-- A sessão de voz (`call-session.ts`) **não** é usada: ela pede transporte de áudio, cria a linha
-  em `calls` e chama `runTool`. O executor reaproveita só as peças de montar a sessão (seção 5.4).
+**Reuse existing behavior.**
 
-## 4. As regras de produto (conferidas em `GOVERNANCE.md`)
+- Add `sendUserText` to the simulated engine (section 5.3). The simulated script continues to decide
+  how the model behaves in CI.
+- At the end of `pnpm demo`, run Lia's agent test against the simulated engine and print the verdict
+  (part 7a). This gives the feature a real entry point and output before adding the panel.
+- Skip the voice session (`call-session.ts`), which requires an audio transport, creates a row in
+  `calls`, and calls `runTool`. The test runner reuses only the session configuration (section 5.4).
 
-- **Núcleo ou peça opcional:** núcleo. Testar um agente vale para qualquer negócio, e nada aqui é
-  de nicho.
-- **Disparo em massa:** não. Nenhum número é discado, e o teste não sai do processo de voz para a
-  telefonia. Nenhuma ferramenta roda, e então nenhum webhook, aviso ou transferência sai.
-- **SSH para ligar:** não. É uma tela.
-- **Recurso pago e telemetria:** nenhum. O custo é o do provedor do próprio operador, com a chave
-  dele, e aparece no extrato e no teto do mês.
-- **Quem já instalou:** não vê mudança até criar um teste. A tela de Custos ganha a linha "Testes"
-  só quando houver custo de teste. É capacidade nova, que gasta dinheiro ao clicar, e por isso vai
-  à pasta do dono antes (seção 9).
+<a name="4-as-regras-de-produto-conferidas-em-governancemd"></a>
 
-## 5. O contrato
+## 4. Product rules (checked in `GOVERNANCE.md`)
 
-### 5.1 Dados (migration **nova** `db/migrations/AAAAMMDDTHHMMSS_testes_do_agente.sql`)
+- **Core.** Agent testing applies to all organizations.
+- **Mass dialing.** Tests dial no number and the runner never connects to telephony. Tools do not
+  execute, so tests send no webhook or notification and transfer no call.
+- **Configuration.** Use the panel without SSH.
+- **Costs.** There is no new product charge or telemetry. The operator's key covers provider
+  charges, which count toward the monthly limit and appear in the ledger.
+- **Upgrades.** Existing installations see no change until someone creates a test. Costs shows
+  source Tests only after a test incurs a cost. Send the capability to the owner before approving
+  it, as the operator's click spends provider credit (section 9).
+
+<a name="5-o-contrato"></a>
+
+## 5. Contract
+
+<a name="51-dados-migration-nova-dbmigrationsaaaammddthhmmss_testes_do_agentesql"></a>
+
+### 5.1 Data (**new** migration `db/migrations/AAAAMMDDTHHMMSS_testes_do_agente.sql`)
 
 ```sql
 create table agent_tests (
@@ -124,7 +135,7 @@ create table agent_tests (
   organization_id uuid not null references organizations (id),
   agent_id uuid not null,
   name text not null check (length(name) between 1 and 120),
-  turns jsonb not null,               -- validado por zod em packages/core (5.2); o banco não interpreta
+  turns jsonb not null,               -- packages/core validates with zod (5.2). The database stores this as JSON.
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   unique (organization_id, id),
@@ -139,27 +150,27 @@ create table agent_test_runs (
   error_code text check (error_code in ('turn_timeout', 'tool_loop', 'cost_ceiling', 'engine_failed', 'process_restarted')),
   engine text not null,
   model text,
-  config_hash text not null,          -- o retrato da configuração (5.2)
-  turns jsonb not null default '[]',  -- o que aconteceu, turno a turno, com o veredito de cada um
+  config_hash text not null,          -- Configuration snapshot (5.2)
+  turns jsonb not null default '[]',  -- Observed result and verdict per turn
   requested_by uuid,                  -- quem clicou
   started_at timestamptz not null,
   finished_at timestamptz,
   unique (organization_id, id),
-  check ((status = 'error') = (error_code is not null)),  -- código só com erro, e erro sempre com código
+  check ((status = 'error') = (error_code is not null)),  -- Require a code on errors only
   foreign key (organization_id, test_id) references agent_tests (organization_id, id) on delete cascade
 );
 create index agent_test_runs_test_idx on agent_test_runs (organization_id, test_id, started_at desc);
 
--- O custo vai ao mesmo extrato de toda chamada, com a fonte dele.
+-- Record test costs in the existing call ledger with the relevant source.
 alter table usage_ledger alter column call_id drop not null;
 alter table usage_ledger add column test_run_id uuid;
--- Só test_run_id vira nulo: organization_id é not null, e um "set null" sem lista de colunas
--- anularia as duas e faria o apagamento da rodada falhar. A forma com lista é do PG15 em diante
--- (a imagem é postgres:17.12) e já é usada em agents.analyst_id (20261117T081026_analistas.sql:44).
+-- Null only test_run_id. Without a column list, "set null" would also clear organization_id,
+-- which is not null, and block deletion. PostgreSQL 15+ supports this form. We use postgres:17.12
+-- and already use this form for agents.analyst_id (20261117T081026_analistas.sql:44).
 alter table usage_ledger add foreign key (organization_id, test_run_id)
   references agent_test_runs (organization_id, id) on delete set null (test_run_id);
--- source passa a aceitar 'test' (o check atual é o da coluna, `check (source in ('analyst'))`,
--- 20261117T081026_analistas.sql:49; o nome gerado é conferido na fatia). A forma da linha:
+-- Accept 'test' in source. The existing column check is `check (source in ('analyst'))`
+-- (20261117T081026_analistas.sql:49). Verify its generated name during implementation.
 --   source = 'test'      → call_id nulo; test_run_id preenchido ou nulo (nulo depois do apagamento);
 --   source <> 'test' ou nulo → call_id preenchido e test_run_id nulo (como hoje).
 alter table usage_ledger add constraint usage_ledger_call_or_test check (
@@ -168,323 +179,340 @@ alter table usage_ledger add constraint usage_ledger_call_or_test check (
 );
 ```
 
-- Os dois `enable row level security`, as duas políticas por `organization_id` e a entrada das duas
-  tabelas na lista do isolamento seguem a forma das tabelas mais novas (`ivr_menus`,
-  `organization_limits`). A cerca de isolamento tem de achar as duas.
-- **Retenção:** são guardadas as 20 rodadas mais novas por teste, e a gravação de uma rodada
-  nova apaga as mais velhas. Teste apagado leva as rodadas. A linha do extrato fica, porque o
-  dinheiro foi gasto.
-- **`on delete set null (test_run_id)` no extrato:** o custo do mês não pode encolher porque
-  alguém apagou um teste. A linha fica com `call_id` e `test_run_id` nulos, `source = 'test'` e o
-  `organization_id` intacto, e o `check` novo aceita esse estado. Um teste de banco apaga uma
-  rodada com linha no extrato (direto e pela retenção) e confere que o apagamento passa, que a
-  linha fica e que o total do mês não muda.
+- Follow the newer tables (`ivr_menus`, `organization_limits`) for both `enable row level security`
+  statements, `organization_id` policies, and entries in the isolation list. The isolation check
+  must find both tables.
+- **Retention.** Keep the 20 latest runs per test. Inserting a new run removes the oldest excess
+  runs. Deleting a test deletes its runs. Keep the ledger row for cost already incurred.
+- **`on delete set null (test_run_id)` on the ledger.** Deleting a test must preserve the monthly
+  total. Keep the row with null `call_id` and `test_run_id`, `source = 'test'`, and the same
+  `organization_id`. The new `check` accepts this state. A database test deletes a run with a ledger
+  row directly and through retention, verifies deletion succeeds and the row remains, and checks
+  that the monthly total stays the same.
 
-### 5.2 O teste e o juiz (**novo** `packages/core/src/agent-tests.ts`, funções puras)
+<a name="52-o-teste-e-o-juiz-novo-packagescoresrcagent-teststs-funções-puras"></a>
+
+### 5.2 Test and judge (**new** pure functions in `packages/core/src/agent-tests.ts`)
 
 ```ts
 type ArgMatcher = { equals: string | number | boolean | null } | { contains: string } | { present: true };
 
 interface ToolExpectation {
-  tool: string;                          // nome da ferramenta, como em `agents.tools`
-  args?: Record<string, ArgMatcher>;     // só os campos citados são conferidos; os outros ficam livres
-  result: unknown;                       // o que o teste devolve ao modelo no lugar da ferramenta
+  tool: string;                          // Tool name from `agents.tools`
+  args?: Record<string, ArgMatcher>;     // Verify only the listed argument fields
+  result: unknown;                       // Mock result returned to the model
 }
 
 interface TurnExpectation {
-  tools?: ToolExpectation[];             // todas têm de acontecer neste turno, em qualquer ordem
-  onlyThese?: boolean;                   // padrão true: chamar outra ferramenta reprova
-  forbid?: string[];                     // ferramentas que não podem ser chamadas
-  says?: string[];                       // trechos que a fala do agente precisa ter
-  saysNot?: string[];                    // trechos que ela não pode ter
+  tools?: ToolExpectation[];             // The model must request all of these on this turn, in any order
+  onlyThese?: boolean;                   // Defaults to true. Other tool requests fail the test.
+  forbid?: string[];                     // Tools the model must not call
+  says?: string[];                       // Required fragments of agent speech
+  saysNot?: string[];                    // Forbidden fragments of agent speech
 }
 
-interface AgentTestTurn { user: string; expect?: TurnExpectation }  // `user`: 1 a 1 000 caracteres
-type AgentTestTurns = AgentTestTurn[];                              // 1 a 12 turnos
+interface AgentTestTurn { user: string; expect?: TurnExpectation }  // `user`: 1 to 1,000 characters
+type AgentTestTurns = AgentTestTurn[];                              // 1 to 12 turns
 
 export const agentTestTurns: z.ZodType<AgentTestTurns>;
 export function judgeTurn(expect: TurnExpectation | undefined, happened: HappenedTurn): TurnVerdict;
 export function configHash(input: { instructions: string; tools: ToolSpec[]; engine: string; model: string | null; language: string }): string; // sha256
 ```
 
-- **Comparação:** `equals` compara o valor do JSON que o modelo mandou, depois de `trim` em texto,
-  sem mudar maiúsculas. `contains` e `says`/`saysNot` ignoram maiúsculas e acentos (`NFD`, sem
-  marcas). Argumento que não é JSON válido reprova com `args_invalid_json`. Não existe juiz por
-  modelo nesta leva (seção 8).
-- **Os motivos da reprovação** são um vocabulário fechado: `tool_missing`, `tool_unexpected`,
-  `tool_forbidden`, `args_mismatch`, `args_invalid_json`, `text_missing`, `text_forbidden`.
-  Cada motivo leva `detail` com o esperado e o que veio, para a tela mostrar lado a lado.
-- **`configHash`** retrata o que o modelo recebe: as instruções já compostas
-  (`composeInstructions`), as ferramentas oferecidas (`toSpec`), o motor, o modelo e o idioma.
-  Se o hash da última rodada é diferente do de agora, a tela diz "não rodado com a configuração
-  atual".
+- **Comparison.** `equals` compares the supplied JSON value after applying `trim` to text. It
+  preserves case. `contains` and `says`/`saysNot` ignore case and diacritics (`NFD`, then strip
+  marks). An invalid JSON argument fails with `args_invalid_json`. A model-based judge is outside
+  this item (section 8).
+- **Failure reasons.** `tool_missing`, `tool_unexpected`, `tool_forbidden`, `args_mismatch`,
+  `args_invalid_json`, `text_missing`, and `text_forbidden`. Each includes a `detail` with expected
+  and actual results to show side by side.
+- **`configHash`** represents what the model receives: assembled instructions
+  (`composeInstructions`), available tools (`toSpec`), voice engine, model, and language. If the
+  latest run's hash differs from the current hash, show that the test has not run with the current
+  configuration.
 
-### 5.3 O motor em modo texto (`packages/voice-engine/src/types.ts`)
+<a name="53-o-motor-em-modo-texto-packagesvoice-enginesrctypests"></a>
+
+### 5.3 Voice engine text mode (`packages/voice-engine/src/types.ts`)
 
 ```ts
-interface VoiceEngine { /* … */ textMode?: true }        // o motor aceita sessão de teste em texto
-interface VoiceSessionConfig { /* … */ mode?: "audio" | "text" }  // padrão "audio"
+interface VoiceEngine { /* … */ textMode?: true }        // The engine supports text-mode test sessions
+interface VoiceSessionConfig { /* … */ mode?: "audio" | "text" }  // Defaults to "audio"
 interface VoiceSession { /* … */ sendUserText?(text: string): void }
-interface VoiceSessionEvents { /* … */ turnDone?(): void } // a resposta acabou, sem ferramenta pendente
+interface VoiceSessionEvents { /* … */ turnDone?(): void } // The reply ended without a pending tool call
 ```
 
-- **Simulado:** `textMode: true`. `sendUserText` encerra a espera de um `expectUserAudio`, como se
-  a fala tivesse acabado, e grava a transcrição do usuário com o texto recebido. `turnDone` sai
-  quando o roteiro para numa espera nova ou termina.
-- **OpenAI Realtime (fatia 7b):** com `mode: "text"`, `session.update` com
-  `output_modalities: ["text"]` e sem `audio`. `sendUserText` manda `conversation.item.create`
-  (`role: "user"`, `input_text`) e `response.create`. `turnDone` sai em `response.done` quando a
-  resposta não tem `function_call`. A fala do agente chega pelos eventos de texto e vira o
-  `transcript` do agente que já existe.
-- **Gemini Live (fatia 7d):** antes, a medida M7 (seção 7): o modelo de `gemini-live.ts:132` aceita
-  `responseModalities: ["TEXT"]`? Se aceita, o caminho é o mesmo. Se não aceita, a resposta vem em
-  áudio com transcrição de saída e custa áudio. Isso vai ao PR com o número, e a tela diz que esse
-  motor testa mais caro.
-- Motor sem `textMode` (o pipeline, enquanto não existir): o botão aparece desligado, com o motivo
-  "Este motor ainda não roda testes".
+- **Simulated engine.** Set `textMode: true`. `sendUserText` ends a pending `expectUserAudio` as if
+  caller speech ended and records the supplied text in the caller transcript. Emit `turnDone` when
+  the script reaches its next wait step or finishes.
+- **OpenAI Realtime (part 7b).** For `mode: "text"`, send `session.update` with
+  `output_modalities: ["text"]` and omit `audio`. `sendUserText` sends `conversation.item.create`
+  (`role: "user"`, `input_text`) and `response.create`. Emit `turnDone` at `response.done` when the
+  response has no `function_call`. Map agent text events to the existing agent `transcript`.
+- **Gemini Live (part 7d).** Check M7 first (section 7). If the model at `gemini-live.ts:132`
+  accepts `responseModalities: ["TEXT"]`, follow the same approach. Otherwise return audio with
+  output transcription and charge audio rates. Report the measured cost in the PR and show that this
+  engine costs more to test.
+- If the engine has no `textMode` (including the pipeline before it exists), disable the run button
+  and say that the engine does not support tests yet.
 
-### 5.4 O executor (**novo** `apps/voice/src/agent-test.ts`) e a rota interna
+<a name="54-o-executor-novo-appsvoicesrcagent-testts-e-a-rota-interna"></a>
 
-- **Rota interna nova** em `internal-api.ts`, ao lado de `POST /calls/simulate`:
-  `POST /agent-tests/run` com `{ organizationId, testId, requestedBy }`. Ela devolve `{ runId }`
-  na hora, e a rodada segue em segundo plano. As recusas são as da seção 5.5.
-- **A montagem é a mesma da ligação.** A fatia 7b tira de `call-session.ts` o `sessionConfig`
-  (`call-session.ts:961`) e a escolha das ferramentas habilitadas para um arquivo **novo**,
-  `apps/voice/src/session-config.ts`. As duas pontas passam a usar o mesmo arquivo. Uma cerca
-  confere que, para o mesmo agente, a configuração da ligação e a do teste só diferem em `mode`.
-  A memória de quem ligou não entra, porque o teste não tem número.
-- **Nenhuma ferramenta roda.** O executor **não importa** `runTool` nem `@deskvoice/tools/run-tool`,
-  e uma cerca confere isso pelo import. No `toolCall`, ele grava a chamada no turno e devolve ao
-  modelo o `result` da expectativa que casou pelo nome. Sem expectativa que case, devolve
-  `{ ok: false, message: "Em teste: esta ferramenta não tem resposta escrita no teste." }` e
-  reprova com `tool_unexpected`. Isso vale também para `end_call`, `transfer_to_human`,
-  `request_approval`, `notify_human` e a passagem a outro agente: o teste registra o pedido, e
-  nada sai.
-- **O teste abre como a ligação recebida** (decisão do Arquiteto na DESA-369, 23/11): primeiro o
-  aviso de gravação, quando o agente o tem, e depois a saudação, pela mesma montagem de
-  `session-config.ts`. Quando o agente tem destino de passagem, o teste oferece
-  `transfer_to_agent` ao modelo, como a ligação, e a chamada só é registrada (regra acima).
-- **A fala do agente** soma os `transcript` do agente entre o texto do usuário e o `turnDone`.
-- **Limites:** 30 s por turno (estourou: `error`, `turn_timeout`), 8 chamadas de ferramenta por
-  turno (passou: `error`, `tool_loop`), 12 turnos por teste e 20 testes por agente.
-- **"Rodar todos"** roda os testes do agente em série, nunca em paralelo. Antes de cada teste,
-  confere de novo o teto do mês.
-- **Rodada órfã.** Se o processo de voz reinicia no meio de uma rodada, ela ficaria `running`
-  para sempre, e a recusa `test_run_busy` (5.5) travaria os testes da organização. Duas saídas,
-  as duas na conta:
-  - **Na partida:** **novo** `closeOrphanTestRuns` em `apps/voice/src/reconcile.ts`, chamado em
-    `server.ts` logo depois do `closeOrphanCalls` (`server.ts:73`) e com a mesma forma (lista
-    pelo sistema, fecha por organização, um erro não para as outras). Ele põe toda rodada
-    `running` em `status = 'error'`, `error_code = 'process_restarted'`, `finished_at = agora`.
-  - **Na recusa:** `test_run_busy` só conta a rodada `running` com `started_at` mais novo que o
-    teto de tempo de um teste (12 turnos × 30 s, mais 60 s de folga: 7 min). Isso cobre o
-    processo que não reiniciou mas perdeu a rodada (uma exceção fora do `try`, por exemplo).
-    Uma rodada mais velha que isso é fechada como `error`, `process_restarted`, na mesma
-    transação da recusa, antes de a nova começar.
+### 5.4 Runner and internal route (**new** `apps/voice/src/agent-test.ts`)
 
-### 5.5 Custo e teto
+- In `internal-api.ts`, add `POST /agent-tests/run` alongside `POST /calls/simulate`. Accept
+  `{ organizationId, testId, requestedBy }` and return `{ runId }` immediately. Run the test in the
+  background. See section 5.5 for refusals.
+- **Share call configuration.** In part 7b, extract `sessionConfig` from `call-session.ts`
+  (`call-session.ts:961`) and move enabled tool selection to the **new**
+  `apps/voice/src/session-config.ts`. Use the same module for calls and tests. Add a check that
+  configurations for the same agent differ only in `mode`. Tests have no caller number and omit
+  caller memory.
+- **Intercept all tools.** The runner imports neither `runTool` nor `@deskvoice/tools/run-tool`.
+  Enforce this in a repository check. On `toolCall`, record the call on the turn and return the
+  `result` from the expectation with a matching tool name. Otherwise return
+  `{ ok: false, message: "Em teste: esta ferramenta não tem resposta escrita no teste." }` (the test
+  has no response defined for this tool) and fail with `tool_unexpected`. This includes `end_call`,
+  `transfer_to_human`, `request_approval`, `notify_human`, and transfer to another agent. The runner
+  records all of them without sending anything.
+- **Start the test like an inbound call** (architect decision DESA-369, November 23). Use
+  `session-config.ts` to play the configured recording notice first, then the greeting. If the agent
+  has a transfer destination, offer `transfer_to_agent` as in a real call, and only record the tool
+  call.
+- Join the agent's `transcript` entries between the caller text and `turnDone` to form the agent
+  reply.
+- **Limits.** Allow 30 s per turn (otherwise `error` with `turn_timeout`), 8 tool calls per turn
+  (otherwise `error` with `tool_loop`), 12 turns per test, and 20 tests per agent.
+- **Run all** executes an agent's tests in series and checks the monthly cost limit before each
+  test.
+- **Orphaned run.** If the voice process restarts mid-run, the run would remain `running` and
+  `test_run_busy` (5.5) would block the organization. Close orphans at startup and when checking for
+  another active run.
+  - **At startup.** Add `closeOrphanTestRuns` to `apps/voice/src/reconcile.ts` and call it in
+    `server.ts` immediately after `closeOrphanCalls` (`server.ts:73`). Use the same global listing
+    and organization-scoped writes, so one error does not stop reconciliation elsewhere. Set
+    `status = 'error'`, `error_code = 'process_restarted'`, and `finished_at` (the current
+    time) on all `running` rows.
+  - **Before a new run.** For `test_run_busy`, consider only `running` rows with a `started_at`
+    newer than the run limit (12 turns × 30 s plus 60 s of margin, or 7 min). This also covers a
+    process that never restarted but lost the run, for example on an exception outside a `try`
+    block. In the same check transaction, close older runs as `error` with `process_restarted`
+    before starting the new run.
 
-- **Antes de começar** (na transação da organização, como a ligação pelo navegador faz em
-  `web-calls.ts`), a rota recusa em três casos:
-  - `spendCapReached` deu sim: `spend_cap_reached`;
-  - já existe uma rodada `running` na organização: `test_run_busy`, uma de cada vez;
-  - o motor não tem `textMode` (`engine_no_text_mode`), não tem chave (`engine_not_configured`) ou
-    o agente não existe (`agent_not_found`).
-- **Durante a rodada**, cada `usage` do motor (o OpenAI manda um por `response.done`,
-  `openai-realtime.ts:452`) vira uma linha em `usage_ledger` com `source = 'test'`,
-  `test_run_id`, `agent_id` e o custo estimado por `estimateCostMicrocents` com o preço do motor.
-  Ela entra na mesma soma do mês (`costTotal`, `packages/core/src/costs.ts:35`, que já soma o
-  extrato sem olhar a ligação).
-- **Teto da rodada:** é o `cost_ceiling_cents` do agente, o mesmo de uma ligação. Passou, a rodada
-  para com `error`, `cost_ceiling`.
-- **O vocabulário de `error_code`** é fechado: `turn_timeout`, `tool_loop` (5.4),
-  `cost_ceiling`, `engine_failed` (o motor caiu ou recusou a sessão) e `process_restarted`
-  (rodada órfã, 5.4). As recusas de antes de começar (`spend_cap_reached`, `test_run_busy`,
-  `engine_no_text_mode`, `engine_not_configured`, `agent_not_found`) não criam rodada.
-- **Os leitores do extrato que juntam com `calls`** (`apps/panel/src/app/api/v1/system/costs/route.ts:35`,
-  `join calls c on c.id = l.call_id`, e os outros listados na fatia 7b) passam a usar `left join` e
-  a mostrar "Testes" como fonte. Sem isso, o total do mês e a soma das linhas da tela de Custos
-  deixariam de bater. Um teste de banco grava uma linha de teste e confere que **total = soma das
-  linhas** na tela de Custos e na visão da instalação.
-- **Estimativa, não medida:** 5 turnos, instruções de cerca de 3 000 tokens, 100 tokens de resposta
-  por turno, no preço cadastrado do OpenAI Realtime em texto. Fica entre US$ 0,02 (com cache) e
-  US$ 0,08 (sem cache) por teste. A fatia 7b mede uma rodada com a chave real e põe o número no PR
-  e aqui.
+<a name="55-custo-e-teto"></a>
 
-### 5.6 A tela (fatia 7c)
+### 5.5 Cost and ceiling
 
-- **Nova** página `apps/panel/src/app/(app)/agents/[id]/tests/page.tsx`, com um link na página do
-  agente. A página do agente já tem 612 linhas e não recebe o editor.
-- **Lista dos testes:** nome, resultado da última rodada (passou, reprovou, erro), quando rodou e,
-  se for o caso, o aviso "não rodado com a configuração atual".
-- **Editor do teste:** um formulário. Cada turno tem a fala de quem ligou e o que se espera: as
-  ferramentas, com os campos e o resultado devolvido, e os trechos de fala. Não é JSON cru na tela.
-- **Botões** "Rodar" e "Rodar todos". Antes do primeiro clique, a tela diz a frase de custo: "Cada
-  rodada usa o motor deste agente com a sua chave e entra no custo do mês. Nenhuma ferramenta roda
-  de verdade."
-- **Rodada:** a conversa turno a turno, as ferramentas pedidas com os argumentos, e cada reprovação
-  com o esperado e o que veio, lado a lado. A tela consulta a rodada até ela acabar, como a
-  ligação pelo navegador faz com a dela.
-- **Papel:** quem pode editar o agente (`handle({ configure: true })` em
-  `api/v1/agents/[id]/route.ts:12`) cria, edita e roda testes. Quem só vê o agente vê os
-  resultados.
-- **Textos:** um arquivo por idioma, **novo** `apps/panel/src/i18n/{pt-BR,en,es}/agent-tests.ts`.
-  A linha "Testes" na tela de Custos vai no arquivo de custos que já existe.
+- **Before starting**, the route checks for three kinds of refusal in the organization transaction,
+  as browser calls do in `web-calls.ts`.
+  - `spendCapReached` returns true. Refuse with `spend_cap_reached`.
+  - A run is already `running` in the organization. Refuse with `test_run_busy`. Allow one at a
+    time.
+  - The engine has no `textMode` (`engine_no_text_mode`), the key is missing
+    (`engine_not_configured`), or the agent does not exist (`agent_not_found`).
+- **During the run**, record each engine `usage` event (OpenAI sends one per `response.done` in
+  `openai-realtime.ts:452`) as a `usage_ledger` row with `source = 'test'`, `test_run_id`,
+  `agent_id`, and the engine-priced estimate from `estimateCostMicrocents`. It counts in the monthly
+  total (`costTotal` in `packages/core/src/costs.ts:35`, which already sums ledger rows
+  independently of call records).
+- **Run cost ceiling.** Apply the agent's ordinary `cost_ceiling_cents`. Once exceeded, stop the run
+  with `error` and `cost_ceiling`.
+- **Allowed `error_code` values.** Use `turn_timeout` and `tool_loop` (5.4), `cost_ceiling`,
+  `engine_failed` (engine crashed or refused the session), and `process_restarted` (orphan, 5.4).
+  The refusals checked before starting (`spend_cap_reached`, `test_run_busy`, `engine_no_text_mode`,
+  `engine_not_configured`, `agent_not_found`) create no run.
+- **Ledger readers that join to `calls`.** Update
+  `apps/panel/src/app/api/v1/system/costs/route.ts:35` (`join calls c on c.id = l.call_id`) and the
+  other readers listed in 7b to use a `left join`. Show Tests as a source. The monthly total must
+  equal the sum of the lines on the Costs screen. Test equality after inserting a test ledger row,
+  for both Costs and the installation view.
+- **Design estimate.** At the recorded OpenAI Realtime text price, 5 turns with about 3,000
+  instruction tokens and 100 reply tokens per turn cost about USD 0.02 with caching and USD 0.08
+  without. In 7b, measure a run with the real key and record the result here and in the PR.
 
-## 6. As fatias
+<a name="56-a-tela-fatia-7c"></a>
 
-Cada uma cabe numa revisão de uma sentada, tem fragmento em `.changes/` e vai num PR contra `main`.
+### 5.6 Panel (part 7c)
 
-| Fatia | O que entrega | Entrada e saída (duas conexões) | Começa quando |
+- Add **`apps/panel/src/app/(app)/agents/[id]/tests/page.tsx`** and link it from the agent page.
+  Keep the editor separate because the main page already has 612 lines.
+- **Test list.** Show name, latest result (passed, failed, or error), run time, and whether the test
+  is outdated for the current configuration.
+- **Test editor.** Use a form. Each turn has caller text and expectations: tool names, argument
+  fields, mock results, and expected speech excerpts. Operators do not enter raw JSON.
+- **Controls.** Offer Run and Run all. Before the first click, explain that a run uses the agent's
+  voice engine and the operator's key, counts toward monthly cost, and does not execute tools.
+- **Run result.** Show the conversation by turn, tool requests with arguments, and expected and
+  actual values side by side for each failure. Poll the run until it ends, following the browser
+  call pattern.
+- **Permissions.** Anyone who can edit the agent (`handle({ configure: true })` in
+  `api/v1/agents/[id]/route.ts:12`) can create, edit, and run tests. Viewers can read results.
+- **Copy.** Use the **new** `apps/panel/src/i18n/{pt-BR,en,es}/agent-tests.ts` dictionary files. Add
+  the Tests label to the existing Costs dictionary.
+
+<a name="6-as-fatias"></a>
+
+## 6. Implementation parts
+
+Keep each part small enough to review in one sitting. Include a fragment in `.changes/` and open the
+PR against `main`.
+
+| Part | Scope | Entry point and result | Start condition |
 |---|---|---|---|
-| **7a** | 5.1 (só as duas tabelas, sem mexer no extrato), 5.2 inteira, `sendUserText` e `turnDone` no simulado, o executor (5.4) só com o motor simulado e o `closeOrphanTestRuns` da partida. O `pnpm demo` termina rodando um teste da Lia e imprimindo o veredito. | Entrada: o `pnpm demo` e os testes de banco. Saída: o veredito impresso e a linha em `agent_test_runs`. | Já: não toca `call-session.ts` nem o motor real. |
-| **7b** | OpenAI Realtime em `mode: "text"`, `session-config.ts` tirado de `call-session.ts`, a rota interna, o extrato (`test_run_id`, `source = 'test'`, `left join` nos leitores), as recusas de 5.5 e a recusa `test_run_busy` que ignora a rodada órfã. Também a medida de custo de uma rodada real, no PR. | Entrada: a rota interna. Saída: a rodada gravada e o custo no extrato e no teto do mês. | Decisão do dono (seção 9), e #537 e #543 mesclados (os dois mexem em `call-session.ts`). |
-| **7c** | A tela (5.6), a rota do painel que chama a interna, os textos nos três idiomas e a linha "Testes" em Custos. | Entrada: o botão. Saída: o resultado e o aviso de configuração mudada na tela. | 7b mesclada. |
-| **7d** | Gemini Live em modo texto, depois da medida M7. | A mesma tela, para agentes no Gemini. | 7c mesclada e M7 medida. |
+| **7a** | Add the two tables in 5.1 (leave the ledger for the next part), all of 5.2, `sendUserText` and `turnDone` in the simulated engine, the simulated-only runner from 5.4, and startup `closeOrphanTestRuns`. Make `pnpm demo` run Lia's test at the end and print its verdict. | Entry: `pnpm demo` and database tests. Result: printed verdict and an `agent_test_runs` row. | Ready to start. Leaves `call-session.ts` and the real engine outside the change. |
+| **7b** | Implement OpenAI Realtime `mode: "text"`, `session-config.ts` extracted from `call-session.ts`, the internal route, and ledger changes (`test_run_id`, `source = 'test'`, and `left join` in readers). Cover the 5.5 refusals and make `test_run_busy` ignore orphans. Measure real-run cost and record it in the PR. | Entry: the internal route. Result: persisted run and cost in the ledger and monthly limit. | Requires the owner's decision in section 9 and the merge of #537 and #543, since both change `call-session.ts`. |
+| **7c** | Deliver the panel (5.6), the panel route that calls the internal route, copy in all three languages, and the Tests source in Costs. | Entry: the run button. Result: the verdict and configuration-change notice. | Requires 7b merged. |
+| **7d** | Add Gemini Live text mode after measuring M7. | Use the same panel for Gemini agents. | Requires 7c merged and M7 measured. |
 
-A 7a sozinha tem entrada e saída reais (o `pnpm demo`), mas não tem tela. Ela é a base, e a 7c
-fecha a volta para quem usa o painel.
+Part 7a has a working entry and result through `pnpm demo`. Part 7c makes that workflow available in
+the panel.
 
-### 6.1 O aceite de cada fatia
+<a name="61-o-aceite-de-cada-fatia"></a>
 
-Cada linha é conferida por um teste no CI, salvo as marcadas **(à mão, no PR)**. "Com sabotagem"
-quer dizer que o PR mostra o teste ficando vermelho quando a proteção é tirada.
+### 6.1 Acceptance by part
 
-**7a: simulado e `pnpm demo`**
-- **Aceite:** o `pnpm demo` imprime o que já imprimia hoje e, depois, "Teste da Lia: passou",
-  com uma linha `passed` em `agent_test_runs` e o `config_hash` preenchido.
-- **Aceite:** trocar no roteiro simulado a ferramenta ou um argumento da Lia faz o mesmo demo
-  imprimir "reprovou" com `tool_unexpected` ou `args_mismatch`, o esperado e o que veio.
-- **Aceite:** `judgeTurn` tem um caso por motivo do vocabulário (os 7 de 5.2) e um caso que passa.
-  `agentTestTurns` recusa 0 e 13 turnos, e fala vazia ou com mais de 1 000 caracteres.
-- **Aceite:** a cerca do import (executor sem `runTool`), com sabotagem. No demo, nenhum webhook
-  sai: o servidor falso de webhook não recebe nada.
-- **Aceite:** a cerca de isolamento acha as duas tabelas, e um teste de banco confere que a
-  organização B não lê nem roda o teste da A.
-- **Aceite:** um teste de banco no molde de `reconcile.db.test.ts`: uma rodada `running` vira
-  `error`/`process_restarted` na partida, e a `passed` fica intacta. A 21ª rodada de um teste
-  apaga a mais velha, e apagar o teste leva as rodadas.
-- **Fracasso mesmo funcionando:** o veredito passa porque a expectativa foi copiada do próprio
-  roteiro e nada a contraria (a sabotagem do segundo aceite existe para isso); ou a chamada
-  simulada de antes muda de comportamento.
+Use one CI test per requirement unless marked **manual, in the PR**. For failure-injection checks,
+show in the PR that the test goes red when protection is removed.
 
-**7b: OpenAI em texto e o extrato**
-- **Aceite (à mão, no PR):** uma rodada com a chave real do OpenAI, com o modelo cadastrado
-  aceitando `output_modalities: ["text"]`, e o custo medido dela anotado no PR e na seção 5.5.
-- **Aceite:** um teste de banco grava uma linha `source = 'test'` e confere que `costTotal` é
-  igual à soma das linhas na tela de Custos e na visão da instalação. Depois apaga a rodada
-  (direto e pela retenção), e o apagamento passa, a linha fica com `call_id` e `test_run_id`
-  nulos e o total não muda. Com sabotagem: com `join` no lugar do `left join`, o teste quebra.
-- **Aceite:** cada recusa de 5.5 tem um teste de rota. Nenhuma cria rodada e nenhuma abre conexão
-  com o motor (o servidor falso do OpenAI não recebe nada).
-- **Aceite:** com uma rodada `running` de 8 minutos atrás, a rota aceita a nova e fecha a velha
-  como `process_restarted`. Com uma de 1 minuto atrás, recusa com `test_run_busy`.
-- **Aceite:** o servidor falso manda `usage` acima do `cost_ceiling_cents`, e a rodada termina em
-  `error`/`cost_ceiling` sem mandar o turno seguinte.
-- **Aceite:** a cerca da configuração igual (ligação e teste do mesmo agente só diferem em
-  `mode`), com sabotagem. Os testes de `call-session` que já existem passam sem mudança.
-- **Fracasso mesmo funcionando:** o total do mês e a soma das linhas de Custos deixam de bater
-  num leitor que o teste não cobre, ou a ligação de verdade passa a montar a sessão diferente de
-  antes da extração de `session-config.ts`.
+**7a. Simulated engine and `pnpm demo`**
+- **Acceptance.** `pnpm demo` preserves its current output and adds the result for Lia's test.
+  Record `passed` in `agent_test_runs` with a populated `config_hash`.
+- **Acceptance.** Changing a tool or argument in Lia's simulated script makes the same demo print a
+  failure with `tool_unexpected` or `args_mismatch` and include the expected and actual values.
+- **Acceptance.** Cover all 7 reasons in section 5.2 and a passing case in `judgeTurn`. Verify that
+  `agentTestTurns` rejects 0 and 13 turns, empty speech, and speech above 1,000 characters.
+- **Acceptance.** Demonstrate that the import check fails if the runner imports `runTool`. Run the
+  demo with a mock webhook server and verify it receives no request.
+- **Acceptance.** The isolation check finds both tables. In a database test, organization B cannot
+  read or run organization A's test.
+- **Acceptance.** Follow `reconcile.db.test.ts` to verify startup changes a `running` run to
+  `error`/`process_restarted` and preserves a `passed` run. The 21st run removes the oldest, and
+  deleting the test removes its runs.
+- **Failure conditions.** Expectations just mirror the simulated script and never fail, which the
+  second acceptance check catches. Also fail if the prior simulated call changes behavior.
 
-**7c: a tela**
-- **Aceite:** quem edita o agente cria um teste pelo formulário sem escrever JSON, roda e vê
-  "passou" ou "reprovou" com o esperado e o que veio lado a lado. Teste de componente e de rota.
-- **Aceite:** mudar as instruções faz aparecer "não rodado com a configuração atual", e rodar de
-  novo faz sumir.
-- **Aceite:** quem só vê o agente vê os resultados e não tem os botões. A rota responde 403 para
-  criar, editar e rodar.
-- **Aceite:** a frase de custo aparece antes do primeiro clique. Num motor sem `textMode`, o
-  botão vem desligado com o motivo. A cerca de i18n fica verde nos três idiomas.
-- **Aceite:** a consulta da rodada para em `passed`, `failed` e `error`, inclusive
-  `process_restarted`, e a tela não fica girando.
-- **Aceite (à mão, no PR):** uma captura de tela do painel com um teste reprovado.
-- **Fracasso mesmo funcionando:** o operador vê verde e entende que a ligação está garantida. A
-  frase "O teste confere o que o agente decide, e não como ele ouve e fala" tem de estar na tela
-  do resultado, e não só na ajuda.
+**7b. OpenAI text mode and ledger**
+- **Manual acceptance, in the PR.** Use a real OpenAI key to confirm the configured model accepts
+  `output_modalities: ["text"]`. Record the measured cost in the PR and section 5.5.
+- **Acceptance.** Insert a row with `source = 'test'` in a database test and verify `costTotal`
+  equals the sum of lines in Costs and installation views. Delete the run directly and through
+  retention, then verify the ledger row remains with null `call_id` and `test_run_id` and an
+  unchanged total. Demonstrate that replacing `left join` with `join` makes the test fail.
+- **Acceptance.** Test each refusal in 5.5 at the route. None creates a run or connects to the
+  engine. A mock OpenAI server receives nothing.
+- **Acceptance.** A `running` row from 8 minutes ago allows the new run and closes the old one as
+  `process_restarted`. A 1-minute-old run causes `test_run_busy`.
+- **Acceptance.** If the mock server emits `usage` greater than `cost_ceiling_cents`, the run stops
+  as `error`/`cost_ceiling` before sending another turn.
+- **Acceptance.** Verify that call and test configurations for the same agent differ only by `mode`,
+  and show that breaking this rule fails the check. Existing `call-session` tests pass as written.
+- **Failure conditions.** The monthly total disagrees with the Costs line sum in any reader, or the
+  real call session changes configuration after extracting `session-config.ts`.
+
+**7c. Panel**
+- **Acceptance.** An agent editor can create a test in the form without JSON, run it, and see pass
+  or fail with expected and actual values side by side. Use component and route tests.
+- **Acceptance.** Editing instructions shows the out-of-date notice. Rerunning clears it.
+- **Acceptance.** A viewer can see results, has no editor or run buttons, and receives 403 from
+  create, edit, and run routes.
+- **Acceptance.** The cost notice appears before the first click. For an engine without `textMode`,
+  the button is disabled with an explanation. The i18n check passes for all three languages.
+- **Acceptance.** Polling stops at `passed`, `failed`, and `error`, including `process_restarted`,
+  and the panel stops showing the loading state.
+- **Manual acceptance, in the PR.** Include a screenshot showing a failed test.
+- **Failure condition.** An operator sees a passing test and assumes live voice behavior is
+  verified. The result screen must say that the test checks agent decisions and does not test speech
+  recognition or speech output. The help text alone is insufficient.
 
 **7d: Gemini**
-- **Aceite (à mão, no PR):** a medida M7 com o resultado e uma rodada real com o modelo
-  cadastrado, com o custo anotado.
-- **Aceite:** a mesma bateria de servidor falso da 7b, no Gemini. Se a resposta vier em áudio, a
-  linha do extrato tem o custo de áudio, e a tela diz que esse motor testa mais caro.
-- **Fracasso mesmo funcionando:** o teste passa, mas o custo vai ao extrato com o preço de texto
-  quando a resposta veio em áudio, e o teto do mês fica subestimado.
+- **Manual acceptance, in the PR.** Record M7 and a real run with the configured model, including
+  its cost.
+- **Acceptance.** Run the same mock-server tests as 7b against Gemini. If it responds with audio,
+  record the audio cost in the ledger and show that this engine costs more to test.
+- **Failure condition.** An audio response is priced as text in the ledger, understating the monthly
+  spend.
 
-## 7. O que o CI não vê
+<a name="7-o-que-o-ci-não-vê"></a>
 
-- **Se o modelo em modo texto escolhe a ferramenta como em voz.** As duas referências testam em
-  texto e não afirmam que o resultado vale para a voz. Um verde no teste não garante a ligação. A
-  tela diz isso numa frase: "O teste confere o que o agente decide, e não como ele ouve e fala."
-- **Se o resultado varia de uma rodada para outra.** O modelo real não é determinístico, e a Retell
-  recomenda olhar a taxa de acerto. Esta leva roda uma vez por clique.
-- **O custo real de uma rodada.** O CI usa o simulado (custo zero) e servidor falso. O número da
-  seção 5.5 é conta, não medida. Só a 7b com a chave real mede.
-- **Se o OpenAI Realtime aceita `output_modalities: ["text"]` no modelo cadastrado.** O servidor
-  falso aceita qualquer coisa. A 7b confere com a chave real antes de abrir o PR.
-- **M7:** se o modelo do Gemini Live cadastrado aceita resposta em texto.
-- **Se a configuração do teste é a mesma da ligação** quando alguém acrescentar um campo novo ao
-  `sessionConfig`. A cerca de 5.4 compara os dois caminhos, mas só pelo que já passa por
-  `session-config.ts`.
-- **O total do mês e a soma das linhas de Custos** batem só nos leitores que o teste de banco cobre.
-  A lista dos leitores do extrato é conferida à mão na 7b.
+## 7. What CI cannot verify
 
-## 8. Fora deste item
+- **Whether tool selection in text mode matches voice mode.** Both references offer text tests
+  without claiming that results transfer to voice calls. Show the limitation in the panel,
+  explaining that the test checks decisions and leaves speech recognition and speech output
+  untested.
+- **Run-to-run variability.** A real model is nondeterministic. Retell recommends checking pass
+  rates. This design runs a test once per click.
+- **Actual cost per run.** CI uses a simulated engine with no cost and a mock server. Section 5.5 is
+  an estimate. Only a real-key run in 7b measures cost.
+- **Whether the configured Realtime model accepts `output_modalities: ["text"]`.** The mock server
+  accepts any modality. Verify with a real key in 7b before opening the PR.
+- **M7.** Whether the configured Gemini Live model can respond with text.
+- **Test and call configuration parity after adding new `sessionConfig` fields.** The section 5.4
+  check compares only fields that already pass through `session-config.ts`.
+- **Agreement between monthly total and Costs line sum.** This is verified only for readers in the
+  database test. Review the full ledger reader list manually in 7b.
 
-- Juiz por modelo (o `ai` da Vapi), persona simulada por modelo (a Retell) e várias rodadas por
-  clique com taxa de acerto.
-- Teste por voz, com a fala sintetizada (alternativa D).
-- Rodar sozinho ao salvar as instruções (pedido próprio, desligado de fábrica).
-- A passagem a outro agente dentro do teste. O pedido de passagem é registrado e conferido como
-  ferramenta, mas o teste não troca de agente.
-- Rodar testes por API pública ou pelo CI do operador.
-- Testes do menu por teclas (`ivr_menus`).
+<a name="8-fora-deste-item"></a>
 
-## 9. Decisão do dono antes da 7b
+## 8. Out of scope
 
-Esta é capacidade nova que gasta a chave do operador ao clicar. O pedido vai à pasta do dono, com
-o padrão que vale sem resposta:
+- Model judges (Vapi's `ai`), simulated caller personas from a model (Retell), and pass rates from
+  multiple runs per click.
+- Voice testing with synthesized caller speech (option D).
+- Running on instruction save. If added, handle it as a separate opt-in request.
+- Transferring to another agent within a test. Verify the tool request without changing agents.
+- Running tests through a public API or in the operator's CI.
+- Keypad-menu tests (`ivr_menus`).
 
-- motor do teste: C (o motor real do agente em texto) **ou** B (o cérebro de texto);
-- disparo: só por botão;
-- o custo do teste entra no teto do mês e no extrato.
+<a name="9-decisão-do-dono-antes-da-7b"></a>
 
-A 7a não depende da resposta.
+## 9. Owner decision before 7b
 
-**Resposta (22/11, pelo orquestrador do roteiro, com a autonomia dada pelo dono em 21/11):** ficou
-a recomendação nas três.
+A test can spend provider credit with the operator's key. Send the new capability to the owner with
+the defaults that apply if no one responds.
 
-- **Motor:** C, o motor do próprio agente em modo texto. Um verde precisa dizer algo do modelo que
-  atende o telefone. A tela avisa, como a Vapi e a Retell, que o teste não cobre ouvido nem voz.
-- **Disparo:** só por botão. Gastar a chave do operador sem ele pedir surpreende quem já instalou.
-  O aviso "não rodado com a configuração atual" cobre o esquecimento.
-- **Custo:** entra no extrato (`source = 'test'`) e no teto do mês.
+- Engine: C (the real voice engine in text mode) or B (the text brain).
+- Trigger: only a manual run button.
+- Test cost counts toward monthly spend and appears in the ledger.
 
-**O que isso libera (22/11, do orquestrador):** só a fatia 7a, que usa o motor simulado e o
-`pnpm demo` e não gasta nada. A 7b, a 7c e a 7d esperam a palavra do dono, e nenhuma tarefa de
-construção abre para elas antes. O prazo de 5 dias úteis não vale aqui: sem a palavra do dono,
-nada mescla, nem este spec.
+Part 7a can proceed independently.
 
-## 10. Não medido
+**November 22 response.** With authority from the owner on November 21, the roadmap coordinator kept
+all three recommendations.
 
-- Nenhuma rodada contra o OpenAI Realtime ou o Gemini Live foi feita. O modo texto dos dois, o
-  custo e a forma do `response.done` sem áudio vêm da doc e do código, e não de uma medida.
-- As páginas da Vapi e da Retell foram lidas em 21/11/2026. Não abri conta em nenhuma das duas, e
-  não conferi se o comportamento real bate com a doc. Num fórum da Retell, há relato de ferramenta
-  chamada de verdade na simulação.
-- O papel que pode rodar testes (5.6) foi tirado do `configure: true` da rota do agente, sem ler o
-  `handle` inteiro.
-- Não listei todos os leitores de `usage_ledger` que juntam com `calls`. Conferi só
-  `system/costs/route.ts:35`. A fatia 7b lista os outros
-  (`apps/panel/src/server/costs.ts`, `calls/route.ts`, `calls/[id]/route.ts`,
-  `calls/[id]/transcription/route.ts`, as rotinas `transcribe_call` e `classify_call_outcome`).
-- O nome do `check` atual de `usage_ledger.source` (`20261117T081026_analistas.sql:49`) não foi
-  conferido.
-- Os limites (30 s, 8 ferramentas, 12 turnos, 20 testes, 20 rodadas guardadas, 7 min para a
-  rodada órfã) são escolha, e não medida.
-- O SQL de 5.1 não foi rodado. `on delete set null (test_run_id)` e o `check`
-  `usage_ledger_call_or_test` foram conferidos só contra a doc do Postgres e o precedente de
-  `agents.analyst_id`. A 7a e a 7b rodam as migrations no CI.
-- Não conferi se alguma linha de `usage_ledger` de hoje tem `source = 'test'` ou `call_id` nulo
-  (não deveria: o `check` e o `not null` atuais impedem). O `check` novo falharia na migration se
-  tivesse.
+- **Engine.** C, the agent's own engine in text mode. A passing test should provide evidence for the
+  model that answers the phone. Like Vapi and Retell, the panel describes the speech recognition and
+  speech output limits.
+- **Trigger.** Only a button. This avoids spending provider credit without operator action. The
+  out-of-date notice tells the operator when another run is needed.
+- **Cost.** Include it in the ledger (`source = 'test'`) and monthly limit.
+
+**Approved scope as of November 22.** The coordinator approved only part 7a, which uses the
+simulated engine and `pnpm demo` without provider charges. Wait for the owner's decision before
+opening implementation tasks for 7b, 7c, or 7d. The 5-working-day rule does not apply. This
+specification and the later parts require explicit owner approval before merge.
+
+<a name="10-não-medido"></a>
+
+## 10. Unmeasured
+
+- No tests ran against OpenAI Realtime or Gemini Live. Text mode, cost, and the shape of
+  `response.done` without audio were inferred from documentation and code.
+- The author reviewed the Vapi and Retell pages on November 21, 2026, without signing up or checking
+  product behavior. A Retell forum post reported a real tool call during simulation.
+- Section 5.6 derives test permission from the agent route's `configure: true`. The full `handle`
+  implementation was not read.
+- The author checked only `system/costs/route.ts:35` for `usage_ledger` readers that join to
+  `calls`. List the rest in 7b (`apps/panel/src/server/costs.ts`, `calls/route.ts`,
+  `calls/[id]/route.ts`, `calls/[id]/transcription/route.ts`, and the `transcribe_call` and
+  `classify_call_outcome` routines).
+- The current `usage_ledger.source` `check` name (`20261117T081026_analistas.sql:49`) was
+  unverified.
+- The 30 s deadline, 8 tool calls, 12 turns, 20 tests, 20 retained runs, and 7 min orphan deadline
+  are design choices without empirical measurements.
+- The section 5.1 SQL was not run. The author checked `on delete set null (test_run_id)` and the
+  `usage_ledger_call_or_test` `check` only against PostgreSQL documentation and the
+  `agents.analyst_id` precedent. Parts 7a and 7b run the migrations in CI.
+- The author did not check whether any current `usage_ledger` row has `source = 'test'` or null
+  `call_id`. Existing `check` and `not null` constraints should prevent those states. The new
+  `check` would fail during migration if such a row existed.

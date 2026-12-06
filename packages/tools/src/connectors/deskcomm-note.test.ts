@@ -17,14 +17,14 @@ function crm(responder: (request: RecordedRequest) => Response = (request) => (r
   return fakeFetch(responder);
 }
 
-/** Um fetch que só termina quando o prazo do `safeFetch` aborta o pedido. */
+/** A fetch that settles only when the `safeFetch` deadline aborts it. */
 const semResposta: typeof fetch = (_input, init) =>
   new Promise((_resolve, reject) => {
     init?.signal?.addEventListener("abort", () => reject(init.signal?.reason));
   });
 
-describe("o resumo da ligação como nota no CRM (#330, fatia 3)", () => {
-  it("abre a conversa pelo número e grava a nota nela, com o token", async () => {
+describe("call summary as a CRM note (#330, slice 3)", () => {
+  it("opens the conversation by number and writes its note using the token", async () => {
     const net = crm();
     expect(await postCallNoteToDeskcomm(COM_CRM, NOTA, { fetch: net.fetch, lookup: fakeLookup() })).toEqual({ ok: true, status: 201 });
 
@@ -39,13 +39,13 @@ describe("o resumo da ligação como nota no CRM (#330, fatia 3)", () => {
     expect(net.requests).toHaveLength(2);
   });
 
-  it("com um canal escolhido na tela, a conversa abre por ele", async () => {
+  it("opens the conversation on the channel selected in the panel", async () => {
     const net = crm();
     await postCallNoteToDeskcomm({ ...COM_CRM, channelSessionId: CANAL } as WhatsAppConnector, NOTA, { fetch: net.fetch, lookup: fakeLookup() });
     expect(net.requests[0]?.body).toEqual({ phone_number: NOTA.phoneE164, channel_session_id: CANAL });
   });
 
-  it("corta o corpo no teto do CRM", async () => {
+  it("truncates the body at the CRM limit", async () => {
     const net = crm();
     await postCallNoteToDeskcomm(COM_CRM, { ...NOTA, body: "a".repeat(DESKCOMM_NOTE_MAX + 50) }, { fetch: net.fetch, lookup: fakeLookup() });
     expect((net.requests[1]?.body as { body: string }).body).toHaveLength(DESKCOMM_NOTE_MAX);
@@ -56,60 +56,60 @@ describe("o resumo da ligação como nota no CRM (#330, fatia 3)", () => {
     ["conector deskcomm sem o endereço do CRM", { type: "deskcomm", url: "https://intermediario.exemplo.com/wa", token: TOKEN }],
     ["conector webhook", { type: "webhook", url: "https://hooks.exemplo.com/aviso", token: TOKEN }],
     ["número conectado por QR Code", { type: "waha", session: "org" }],
-  ])("%s: nada sai, e não há nova tentativa", async (_caso, connector) => {
+  ])("%s: sends nothing and does not retry", async (_caso, connector) => {
     const net = crm();
     expect(await postCallNoteToDeskcomm(connector, NOTA, { fetch: net.fetch, lookup: fakeLookup() })).toEqual({ ok: false, reason: "no_crm", retry: false });
     expect(net.requests).toHaveLength(0);
   });
 
-  it("o CRM recusa abrir a conversa (sem canal, contato pessoal): sem conversa, e não repete", async () => {
+  it("does not retry if CRM rejects opening the conversation for a missing channel or personal contact", async () => {
     const net = crm(() => new Response(JSON.stringify({ error: { code: "not_found" } }), { status: 404 }));
     expect(await postCallNoteToDeskcomm(COM_CRM, NOTA, { fetch: net.fetch, lookup: fakeLookup() })).toEqual({ ok: false, reason: "no_conversation", status: 404, retry: false });
     expect(net.requests).toHaveLength(1);
   });
 
-  it("o CRM falha ao abrir a conversa (5xx): repete, porque abrir acha ou cria", async () => {
+  it("retries a 5xx while opening the conversation because opening finds or creates it", async () => {
     const net = crm(() => new Response("{}", { status: 503 }));
     expect(await postCallNoteToDeskcomm(COM_CRM, NOTA, { fetch: net.fetch, lookup: fakeLookup() })).toEqual({ ok: false, reason: "http", status: 503, retry: true });
   });
 
-  it("a abertura responde 2xx fora da forma: não grava nota e não repete", async () => {
+  it("does not write a note or retry when opening returns malformed 2xx", async () => {
     const net = crm((request) => (request.url.endsWith("/open-with-contact") ? new Response(JSON.stringify({ data: {} }), { status: 200 }) : gravou()));
     expect(await postCallNoteToDeskcomm(COM_CRM, NOTA, { fetch: net.fetch, lookup: fakeLookup() })).toEqual({ ok: false, reason: "http", status: 502, retry: false });
     expect(net.requests).toHaveLength(1);
   });
 
-  it("a nota é recusada (4xx): não repete", async () => {
+  it("does not retry when the note is rejected with 4xx", async () => {
     const recusada = crm((request) => (request.url.endsWith("/open-with-contact") ? abriu() : new Response("{}", { status: 422 })));
     expect(await postCallNoteToDeskcomm(COM_CRM, NOTA, { fetch: recusada.fetch, lookup: fakeLookup() })).toEqual({ ok: false, reason: "http", status: 422, retry: false });
   });
 
-  it("o teto de escrita do token (429): repete, ao abrir a conversa e ao gravar a nota", async () => {
+  it("retries token write limit 429 both when opening a conversation and writing a note", async () => {
     const naAbertura = crm(() => new Response(JSON.stringify({ error: { code: "rate_limited" } }), { status: 429 }));
     expect(await postCallNoteToDeskcomm(COM_CRM, NOTA, { fetch: naAbertura.fetch, lookup: fakeLookup() })).toEqual({ ok: false, reason: "rate_limited", status: 429, retry: true });
     const naNota = crm((request) => (request.url.endsWith("/open-with-contact") ? abriu() : new Response(JSON.stringify({ error: { code: "rate_limited" } }), { status: 429 })));
     expect(await postCallNoteToDeskcomm(COM_CRM, NOTA, { fetch: naNota.fetch, lookup: fakeLookup() })).toEqual({ ok: false, reason: "rate_limited", status: 429, retry: true });
   });
 
-  it("o canal escolhido está desligado ou fora do ar (409): repete, com o motivo próprio", async () => {
+  it("retries with a specific reason when the selected channel returns 409 for disabled or unavailable", async () => {
     const net = crm(() => new Response(JSON.stringify({ error: { code: "state_conflict" } }), { status: 409 }));
     expect(await postCallNoteToDeskcomm({ ...COM_CRM, channelSessionId: CANAL } as WhatsAppConnector, NOTA, { fetch: net.fetch, lookup: fakeLookup() })).toEqual({ ok: false, reason: "channel_unavailable", status: 409, retry: true });
     expect(net.requests).toHaveLength(1);
   });
 
-  it("o número não tem WhatsApp (422 numero_sem_whatsapp): motivo próprio, e não repete; o 422 de número inválido continua sem conversa", async () => {
+  it("reports 422 numero_sem_whatsapp separately without retrying, and still reports invalid-number 422 as no conversation", async () => {
     const semWhatsapp = crm(() => new Response(JSON.stringify({ error: { code: "numero_sem_whatsapp", message: "Este número não tem WhatsApp." } }), { status: 422 }));
     expect(await postCallNoteToDeskcomm(COM_CRM, NOTA, { fetch: semWhatsapp.fetch, lookup: fakeLookup() })).toEqual({ ok: false, reason: "no_whatsapp", status: 422, retry: false });
     const invalido = crm(() => new Response(JSON.stringify({ error: { code: "validation_error" } }), { status: 422 }));
     expect(await postCallNoteToDeskcomm(COM_CRM, NOTA, { fetch: invalido.fetch, lookup: fakeLookup() })).toEqual({ ok: false, reason: "no_conversation", status: 422, retry: false });
   });
 
-  it.each([500, 502, 503, 504])("a gravação da nota responde %i: incerto, e não repete, porque ela pode ter sido gravada", async (status) => {
+  it.each([500, 502, 503, 504])("if note creation returns %i, reports uncertain and skips retry because the note may have been stored", async (status) => {
     const net = crm((request) => (request.url.endsWith("/open-with-contact") ? abriu() : new Response("<html>Bad Gateway</html>", { status })));
     expect(await postCallNoteToDeskcomm(COM_CRM, NOTA, { fetch: net.fetch, lookup: fakeLookup() })).toEqual({ ok: false, reason: "uncertain", status, retry: false });
   });
 
-  it("a conexão cai depois de a nota sair: incerto, e não repete", async () => {
+  it("if the connection drops after sending the note, reports uncertain and does not retry", async () => {
     const corta: typeof fetch = async (input) => {
       if (String(input).endsWith("/open-with-contact")) return abriu();
       throw new TypeError("fetch failed", { cause: Object.assign(new Error("other side closed"), { code: "UND_ERR_SOCKET" }) });
@@ -117,7 +117,7 @@ describe("o resumo da ligação como nota no CRM (#330, fatia 3)", () => {
     expect(await postCallNoteToDeskcomm(COM_CRM, NOTA, { fetch: corta, lookup: fakeLookup() })).toEqual({ ok: false, reason: "uncertain", retry: false });
   });
 
-  it("a resposta da nota se perde no meio da leitura: incerto, e não repete", async () => {
+  it("if the note response is lost mid-read, reports uncertain and does not retry", async () => {
     const quebrada = (): Response =>
       new Response(
         new ReadableStream({
@@ -132,25 +132,26 @@ describe("o resumo da ligação como nota no CRM (#330, fatia 3)", () => {
     expect(await postCallNoteToDeskcomm(COM_CRM, NOTA, { fetch: net.fetch, lookup: fakeLookup() })).toEqual({ ok: false, reason: "uncertain", retry: false });
   });
 
-  it("a guarda recusa o endereço antes de a nota sair: nada chegou ao CRM, e repete", async () => {
+  it("if the address guard blocks the note before sending, the CRM receives nothing and retry is allowed", async () => {
     let consultas = 0;
-    // O nome resolve para um endereço público na abertura e para um interno na nota.
+    // The hostname resolves publicly when opening the conversation and to an internal address when writing
+    // the note.
     const troca = async (): Promise<string[]> => (++consultas === 1 ? ["93.184.216.34"] : ["10.0.0.5"]);
     const net = crm();
     expect(await postCallNoteToDeskcomm(COM_CRM, NOTA, { fetch: net.fetch, lookup: troca })).toEqual({ ok: false, reason: "unreachable", retry: true });
     expect(net.requests).toHaveLength(1);
   });
 
-  it("sem resposta ao abrir a conversa: prazo, e repete", async () => {
+  it("times out and retries when the open-conversation request has no response", async () => {
     expect(await postCallNoteToDeskcomm(COM_CRM, NOTA, { fetch: semResposta, lookup: fakeLookup(), timeoutMs: 30 })).toEqual({ ok: false, reason: "timeout", retry: true });
   });
 
-  it("sem resposta depois de mandar a nota: resultado incerto, e não repete para não duplicar", async () => {
+  it("reports an uncertain outcome after sending a note without a reply, and skips retry to avoid duplication", async () => {
     const abre: typeof fetch = async (input, init) => (String(input).endsWith("/open-with-contact") ? abriu() : semResposta(input, init));
     expect(await postCallNoteToDeskcomm(COM_CRM, NOTA, { fetch: abre, lookup: fakeLookup(), timeoutMs: 30 })).toEqual({ ok: false, reason: "uncertain", retry: false });
   });
 
-  it("endereço do CRM que não é público: nada sai, e o motivo é o endereço", async () => {
+  it("sends nothing for a nonpublic CRM address and reports the address reason", async () => {
     const net = crm();
     const privado: WhatsAppConnector = { ...COM_CRM, crmUrl: "http://10.0.0.5" } as WhatsAppConnector;
     expect(await postCallNoteToDeskcomm(privado, NOTA, { fetch: net.fetch, lookup: fakeLookup() })).toEqual({ ok: false, reason: "unreachable", retry: true });

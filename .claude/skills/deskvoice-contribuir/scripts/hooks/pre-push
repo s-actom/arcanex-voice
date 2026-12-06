@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# pre-push do contribuidor. A main recebe merge de PR revisado, pela fila de merge; nunca push
-# direto. O único outro efeito é um AVISO quando o ramo está atrasado em relação à main do repositório principal.
+# The contributor pre-push hook blocks direct pushes to main and warns when a branch is behind the
+# project repository's main branch.
 set -uo pipefail
 
-# Num fork, `origin` é o fork do contribuidor e a main dele costuma estar parada; a referência
-# certa é a main do repositório principal (`upstream`). Em clone direto, `origin` já é o principal.
+# In a fork, the contributor's `origin/main` may be behind. Use `upstream/main` when available. A
+# direct clone uses `origin/main`.
 if git rev-parse -q --verify upstream/main >/dev/null 2>&1; then main_ref=upstream/main; else main_ref=origin/main; fi
-# Em fork, empurrar a main para o PRÓPRIO fork é só sincronizar a cópia: não é push na main do
-# projeto. O bloqueio vale para o repositório principal.
+# Pushing main to a contributor's own fork can synchronize that copy. The restriction applies to the
+# project repository.
 remote_url="${2:-}"
 is_fork_remote=0
 if git rev-parse -q --verify upstream/main >/dev/null 2>&1 && [ "${1:-}" != "upstream" ]; then
@@ -20,23 +20,23 @@ while read -r _local_ref local_sha remote_ref _remote_sha; do
   case "$remote_ref" in
     refs/heads/main | refs/heads/master) [ "$is_fork_remote" = 1 ] || blocked="$blocked $remote_ref" ;;
   esac
-  # SHA zerado é remoção de ramo: não há o que medir.
+  # An all-zero SHA indicates a branch deletion. Skip the check.
   case "${local_sha:-}" in "" | 0000000000000000000000000000000000000000) continue ;; esac
   if git rev-parse -q --verify "$main_ref" >/dev/null 2>&1; then
     base="$(git merge-base "$main_ref" "$local_sha" 2>/dev/null || true)"
     if [ -n "$base" ]; then
       behind="$(git rev-list --count "$base..$main_ref" 2>/dev/null || echo 0)"
       if [ "$behind" -gt 0 ]; then
-        echo "aviso: este ramo está $behind commit(s) atrás de $main_ref. Não bloqueia: a fila de merge testa sobre a main do momento." >&2
-        echo "       Para ver o conflito agora, em vez de na fila: git fetch ${main_ref%%/*} && git merge $main_ref (nunca reset --hard)" >&2
+        echo "warning: this branch is $behind commit(s) behind $main_ref. Update it before merging." >&2
+        echo "       Check for conflicts before merging: git fetch ${main_ref%%/*} && git merge $main_ref (avoid reset --hard)" >&2
       fi
     fi
   fi
 done
 
 if [ -n "$blocked" ]; then
-  echo "pre-push BLOQUEADO:$blocked. A main não recebe push direto." >&2
-  echo "Abra um ramo (git switch -c fix/o-que-conserta) e um PR; o merge acontece pela revisão e pelo check ready." >&2
+  echo "pre-push BLOCKED:$blocked. Direct pushes to main are blocked." >&2
+  echo "Create a branch (git switch -c fix/describe-the-fix) and open a PR. Merge requires review and the ready check." >&2
   exit 1
 fi
 exit 0

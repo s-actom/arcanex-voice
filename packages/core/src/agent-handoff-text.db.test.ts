@@ -1,5 +1,5 @@
-// O motivo e o resumo de `agent_handoff` (a passagem entre agentes, fatia 4a) são fala resumida de quem
-// ligou: saem pelo apagamento a pedido do titular e pelo prazo de guarda da transcrição (registro 0020).
+// The reason and summary in `agent_handoff` (slice 4a) summarize caller speech. Remove them when the data
+// subject requests erasure or the transcript retention period expires (record 0020).
 import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -39,7 +39,7 @@ async function endedCall(org: string, at: Date): Promise<string> {
 const handoffsOf = async (callId: string): Promise<Array<Record<string, unknown>>> =>
   (await owner.pool.query<{ payload: Record<string, unknown> }>("select payload from call_events where call_id = $1 and kind = 'agent_handoff' order by id", [callId])).rows.map((row) => row.payload);
 
-describe("agent_handoff e o texto sobre quem ligou", () => {
+describe("agent_handoff and the text about the caller", () => {
   it("o apagamento a pedido do titular tira o motivo e o resumo, e deixa os agentes", async () => {
     const org = await createOrganization(app, "passagem apagamento");
     const dir = await mkdtemp(path.join(tmpdir(), "deskvoice-passagem-"));
@@ -55,7 +55,7 @@ describe("agent_handoff e o texto sobre quem ligou", () => {
     }
   });
 
-  it("o prazo de guarda da transcrição tira o motivo e o resumo, conta a troca uma vez e não toca o que é mais novo", async () => {
+  it("transcription retention clears the reason and summary, counts the handoff once, and leaves newer text intact", async () => {
     const org = await createOrganization(app, "passagem prazo");
     const old = await endedCall(org, t(0));
     const recent = await endedCall(org, t(30));
@@ -63,11 +63,11 @@ describe("agent_handoff e o texto sobre quem ligou", () => {
     expect(await withOrg(app, org, (q) => purgeTranscripts(q, t(10)))).toBe(1);
     expect(await handoffsOf(old)).toEqual([{ from: FROM, to: TO, ...PURGED_TRANSCRIPT }]);
     expect(await handoffsOf(recent)).toEqual([HANDOFF]);
-    // A segunda passagem não reconta o que já saiu.
+    // The second pass does not count text already removed.
     expect(await withOrg(app, org, (q) => purgeTranscripts(q, t(10)))).toBe(0);
   });
 
-  it("o prazo de uma organização não alcança a passagem de outra", async () => {
+  it("one organization's retention period leaves another organization's handoff intact", async () => {
     const org = await createOrganization(app, "passagem prazo a");
     const other = await createOrganization(app, "passagem prazo b");
     const theirs = await endedCall(other, t(0));

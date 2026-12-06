@@ -1,6 +1,7 @@
-// T8 da URA (#223): o anúncio do menu por teclas fica no banco (`ivr_menus.prompt_audio`), e não em
-// `recordings/`, porque não é dado de quem liga. O expurgo por prazo e o apagamento a pedido do
-// titular rodam numa organização com menu, apagam o que é deles, e o anúncio continua lá.
+// IVR prompt retention (URA T8, #223). The system stores the keypad menu prompt in the database
+// (`ivr_menus.prompt_audio`) outside `recordings/` because it is not caller data. The test runs
+// both retention purging and a data subject erasure request on an organization with an IVR menu and
+// verifies that the prompt survives.
 import { access, mkdir, mkdtemp, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -19,7 +20,7 @@ afterAll(async () => {
 const CALLER = "+5531999998888";
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-/** O menu, com o anúncio e as opções, e a foto de tudo o que ele guarda. */
+/** The menu with its prompt and options, plus a snapshot of all stored menu data. */
 async function menuOf(org: string): Promise<{ id: string; snapshot: () => Promise<unknown> }> {
   const prompt = Buffer.alloc(16_000, 7);
   const row = await withSystem(app, (q) =>
@@ -29,7 +30,8 @@ async function menuOf(org: string): Promise<{ id: string; snapshot: () => Promis
     ),
   );
   const id = row?.id ?? "";
-  // A pessoa do menu tem o mesmo número de quem pede o apagamento: o menu é configuração, não dado dele.
+  // The menu destination matches the number requesting erasure. The stored destination belongs to
+  // the menu configuration.
   await withSystem(app, (q) => q.exec("insert into ivr_options (organization_id, menu_id, digit, label, action, transfer_e164) values ($1, $2, '1', 'Recepção', 'transfer', $3)", [org, id, CALLER]));
   const snapshot = () =>
     withSystem(app, async (q) => ({
@@ -49,8 +51,8 @@ async function recordedCall(dir: string, org: string, at: Date): Promise<{ callI
   return { callId, file };
 }
 
-describe("o anúncio do menu por teclas sobrevive ao expurgo e ao apagamento do titular", () => {
-  it("o expurgo por prazo apaga a gravação velha da organização, e o anúncio continua", async () => {
+describe("preserves the IVR announcement during retention and data subject erasure", () => {
+  it("purges the expired organization recording and preserves the IVR announcement", async () => {
     const dir = await mkdtemp(path.join(tmpdir(), "deskvoice-ivr-purge-"));
     const org = await createOrganization(app, "ivr purge");
     await putSetting(app, org, "transcripts.retention_days", 30, false);
@@ -65,7 +67,7 @@ describe("o anúncio do menu por teclas sobrevive ao expurgo e ao apagamento do 
     expect(((await menu.snapshot()) as { menu: { prompt_audio: Buffer } }).menu.prompt_audio).toHaveLength(16_000);
   });
 
-  it("o apagamento a pedido do titular apaga a chamada e a gravação dele, e o anúncio e as opções continuam", async () => {
+  it("erases the data subject's call and recording while preserving the IVR announcement and options", async () => {
     const dir = await mkdtemp(path.join(tmpdir(), "deskvoice-ivr-erase-"));
     const org = await createOrganization(app, "ivr erase");
     const menu = await menuOf(org);

@@ -26,7 +26,7 @@ interface Check {
   rest: Port;
   channels: Channel[];
 }
-/** O conector `deskcomm` gravado com o endereço do CRM, como a rota de configurações o devolve. */
+/** The saved `deskcomm` connector, with the CRM address returned by the settings route. */
 export interface SavedCrm {
   url: string;
   crmUrl: string;
@@ -35,9 +35,9 @@ export interface SavedCrm {
 }
 
 /**
- * O nome do canal como a tela mostra e grava: o nome do CRM, ou o provedor, e o número. O nome vem
- * do CRM, sem campo para o operador encurtar: acima do teto da API, a tela corta e termina em "…",
- * em vez de mandar um nome que a gravação recusa. O corte não parte um emoji no meio.
+ * The panel shows and saves a channel name using the CRM name or provider plus number. It obtains the name
+ * from CRM and offers no editing field. Truncate above the API limit and append "…" to avoid a rejected
+ * save. Never split an emoji.
  */
 export const channelLabelOf = (channel: Channel): string => {
   const label = [channel.name ?? channel.provider, channel.phone ? formatPhone(channel.phone) : null].filter(Boolean).join(" · ");
@@ -51,8 +51,8 @@ export const channelLabelOf = (channel: Channel): string => {
 };
 
 /**
- * O CRM do conector `deskcomm` (#330, fatia 2b): confere as duas portas com o token gravado e
- * escolhe o canal por onde a mensagem sai, pela lista do próprio CRM. A conferência só lê.
+ * The CRM for the `deskcomm` connector (#330, slice 2b). Check both interfaces with the saved token and
+ * choose the outgoing channel from the CRM list. The check is read-only.
  */
 export function DeskcommCrm({ saved, canConfigure, onSaved }: { saved: SavedCrm; canConfigure: boolean; onSaved(): void }) {
   const t = useDict(ptBR, en, es);
@@ -60,13 +60,13 @@ export function DeskcommCrm({ saved, canConfigure, onSaved }: { saved: SavedCrm;
   const save = useAction();
   const [result, setResult] = useState<Check | null>(null);
   const [channel, setChannel] = useState(saved.channelSessionId ?? "");
-  // O resumo como nota no CRM (fatia 3): desligado de fábrica.
+  // Saving the summary as a CRM note (slice 3) defaults to off.
   const note = useApi<Setting<boolean>>("/settings/deskcomm.call_note");
   const saveNote = useAction();
 
   const portText = (port: Port): string => t.crmPort[port];
   const portTone = (port: Port) => (port === "ok" ? "text-ok" : "text-fail");
-  // O canal gravado pode não estar mais na lista: ele continua como opção, com o nome gravado.
+  // Keep a saved channel available under its saved name even if it leaves the list.
   const listed = result?.rest === "ok" ? result.channels : [];
   const options = saved.channelSessionId && !listed.some((item) => item.id === saved.channelSessionId) ? [{ id: saved.channelSessionId, label: fill(t.crmChannelGone, { name: saved.channelLabel ?? saved.channelSessionId }) }, ...listed.map((item) => ({ id: item.id, label: channelLabelOf(item) }))] : listed.map((item) => ({ id: item.id, label: channelLabelOf(item) }));
   const chosen = listed.find((item) => item.id === channel);

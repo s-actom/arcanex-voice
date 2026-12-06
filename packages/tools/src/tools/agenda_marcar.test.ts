@@ -18,41 +18,41 @@ describe("agenda_marcar", () => {
     expect(ctx.said).toEqual(["Um instante, estou marcando."]);
   });
 
-  it("sem a confirmação em voz alta, não escreve nada e pede a confirmação", async () => {
+  it("without spoken confirmation, asks for confirmation and writes nothing", async () => {
     const crm = crmSimulado();
     const result = await createAgendaMarcar({ agenda: crm }).run({ service_type: "Consulta", starts_at: ESCOLHIDO, confirmed: false }, contextoDaAgenda());
 
     expect(result.ok).toBe(false);
     expect(result.message).toContain("the caller has not confirmed");
-    // Recusa antes de chamar a agenda: a vaga do teto por ligação volta.
+    // Refusing before contacting the calendar restores the per-call slot.
     expect(result.noEffect).toBe(true);
     expect(result.message).toContain("confirmed=true");
     expect(crm.pedidos.marcacoes).toEqual([]);
     expect(crm.compromissos.size).toBe(0);
   });
 
-  it("horário que has passed recusa sem escrever", async () => {
+  it("rejects a past slot without writing", async () => {
     const crm = crmSimulado();
     const result = await createAgendaMarcar({ agenda: crm }).run({ service_type: "Consulta", starts_at: "2026-11-17T09:00:00-03:00", confirmed: true }, contextoDaAgenda());
 
     expect(result.ok).toBe(false);
     expect(result.message).toContain("has passed");
-    // Recusa antes de chamar a agenda: a vaga do teto por ligação volta.
+    // Refusing before contacting the calendar restores the per-call slot.
     expect(result.noEffect).toBe(true);
     expect(crm.pedidos.marcacoes).toEqual([]);
   });
 
-  it("sem agenda ligada, recusa em voz alta mesmo com a confirmação", async () => {
+  it("without an enabled calendar, gives a spoken refusal even after confirmation", async () => {
     const result = await createAgendaMarcar().run({ service_type: "Consulta", starts_at: ESCOLHIDO, confirmed: true }, contextoDaAgenda());
 
     expect(result.ok).toBe(false);
     expect(result.message).toContain("is not configured");
-    // Recusa antes de chamar a agenda: a vaga do teto por ligação volta.
+    // Refusing before contacting the calendar restores the per-call slot.
     expect(result.noEffect).toBe(true);
     expect(result.message).toContain("create_task");
   });
 
-  it("CRM fora do ar vira recusa falada, sem exceção, e não promete horário marcado", async () => {
+  it("CRM downtime gives a spoken refusal without throwing or claiming a booking", async () => {
     const crm = crmSimulado();
     crm.foraDoAr();
 
@@ -61,12 +61,12 @@ describe("agenda_marcar", () => {
     expect(result.ok).toBe(false);
     expect(result.message).toContain("did not respond");
     expect(result.message).toContain("Do not say the appointment is booked");
-    // O CRM pode ter marcado antes de falhar: na dúvida, a vaga fica gasta.
+    // The CRM may have booked the slot before failing. Keep the slot charged if the outcome is uncertain.
     expect(result.noEffect).toBeUndefined();
     expect(crm.compromissos.size).toBe(0);
   });
 
-  it("agente em inglês: a espera sai em inglês", async () => {
+  it("an English agent receives an English wait message", async () => {
     const ctx = contextoDaAgenda("en");
 
     const result = await createAgendaMarcar({ agenda: crmSimulado() }).run({ service_type: "Estimate", starts_at: ESCOLHIDO, confirmed: true }, ctx);
@@ -75,7 +75,7 @@ describe("agenda_marcar", () => {
     expect(ctx.said).toEqual(["One moment, I'm booking that for you."]);
   });
 
-  it("o número vem do registro da ligação: na feita, quem foi chamado", async () => {
+  it("reads the number from the call record and uses the called party on outbound calls", async () => {
     const crm = crmSimulado();
     const ctx = contextoDaAgenda("pt-BR", { direction: "outbound", from_e164: "+5531300000000", to_e164: "+14155550123" });
 
@@ -87,7 +87,7 @@ describe("agenda_marcar", () => {
   it.each([
     ["número oculto", null],
     ["o @lid da ligação pelo WhatsApp", "123456789@lid"],
-  ])("%s: não marca, não chama a agenda e manda anotar o pedido", async (_label, numero) => {
+  ])("%s: makes no booking, skips the calendar, and tells the agent to make a note", async (_label, numero) => {
     const crm = crmSimulado();
     const ctx = contextoDaAgenda("pt-BR", { direction: "inbound", from_e164: numero, to_e164: "+5531300000000" });
 
@@ -99,7 +99,7 @@ describe("agenda_marcar", () => {
     expect(ctx.said).toEqual([]);
   });
 
-  it("reserva que a equipe ainda confirma não vira \"it is reserved\"", async () => {
+  it("a team-confirmed booking is not described as \"it is reserved\" until confirmed", async () => {
     const crm = crmSimulado({ awaitingConfirmation: true });
 
     const result = await createAgendaMarcar({ agenda: crm }).run({ service_type: "Consulta", starts_at: ESCOLHIDO, confirmed: true }, contextoDaAgenda());
@@ -109,7 +109,7 @@ describe("agenda_marcar", () => {
     expect(result.message).not.toContain("it is reserved");
   });
 
-  it("resultado incerto: não afirma nem nega, e manda não repetir", async () => {
+  it("with an uncertain result, neither claims nor denies success and instructs the agent not to repeat", async () => {
     const crm = crmSimulado();
     crm.foraDoAr(new AgendaError("uncertain", "write did not finish: SafeFetchTimeoutError"));
 
@@ -125,7 +125,7 @@ describe("agenda_marcar", () => {
     ["slot_unavailable", "agenda_horarios_livres"],
     ["ambiguous_contact", "More than one contact"],
     ["not_published", "Do not say it is fully booked"],
-  ] as const)("recusa %s: a fala é a do DeskVoice, e nunca a do CRM", async (refusal, esperado) => {
+  ] as const)("refuses %s using the application’s wording without relaying the CRM text", async (refusal, esperado) => {
     const crm = crmSimulado();
     crm.foraDoAr(new AgendaError("refused", "texto do CRM que não pode chegar ao modelo", refusal));
 

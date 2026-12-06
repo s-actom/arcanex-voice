@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { IDLE_ASK, IDLE_ASK_AGAIN, IDLE_END_MS, IDLE_FAREWELL, IDLE_FIRST_MS, IDLE_SECOND_MS, createCallerIdleGuard, type CallerIdle } from "./caller-idle";
 
-/** Relógio e agendador falsos, juntos: `advance` anda o tempo e dispara o que venceu, na ordem. */
+/** The fake clock and scheduler share `advance`, which advances time and runs due timers in order. */
 function fakeTime() {
   let now = 0;
   let timers: Array<{ at: number; fn: () => void }> = [];
@@ -44,12 +44,12 @@ function scene(language = "pt-BR") {
   return { time, log, reports, guard, setSilenceArmed: (armed: boolean) => (silenceArmed = armed) };
 }
 
-describe("guarda do \"ainda está aí?\"", () => {
+describe("caller idle guard", () => {
   it("os prazos do contrato: 10000, 10000 e 8000 ms", () => {
     expect({ IDLE_FIRST_MS, IDLE_SECOND_MS, IDLE_END_MS }).toEqual({ IDLE_FIRST_MS: 10_000, IDLE_SECOND_MS: 10_000, IDLE_END_MS: 8_000 });
   });
 
-  it("I1: os três passos nos prazos, cada um contado do fim do que o agente falou", () => {
+  it("I1: times all three steps from the end of the agent's speech", () => {
     const { time, log, reports, guard } = scene();
     guard.agentAudio(2000);
     time.advance(2000 + IDLE_FIRST_MS - 1);
@@ -75,21 +75,21 @@ describe("guarda do \"ainda está aí?\"", () => {
       { action: "asked_again", silentMs: IDLE_FIRST_MS + 1500 + IDLE_SECOND_MS },
       { action: "ended", silentMs: IDLE_FIRST_MS + 1500 + IDLE_SECOND_MS + 1000 + IDLE_END_MS },
     ]);
-    // Depois do fim, nada mais: nem a despedida que toca arma de novo.
+    // After hang-up, no timer rearms, even while the goodbye plays.
     guard.agentAudio(3000);
     time.advance(60_000);
     expect(log).toHaveLength(3);
     expect(time.pending()).toBe(0);
   });
 
-  it("o lembrete que o motor não chega a falar não trava a guarda: o prazo conta do pedido", () => {
+  it("if the engine never speaks a reminder, the deadline still starts from the request", () => {
     const { time, log, guard } = scene();
     guard.agentAudio(100);
     time.advance(100 + IDLE_FIRST_MS + IDLE_SECOND_MS + IDLE_END_MS);
     expect(log).toEqual([`say:${IDLE_ASK["pt-BR"]}`, `say:${IDLE_ASK_AGAIN["pt-BR"]}`, `end:${IDLE_FAREWELL["pt-BR"]}`]);
   });
 
-  it("I2: um sinal de quem ligou entre o primeiro e o segundo lembrete volta tudo ao zero, com ou sem palavras", () => {
+  it("I2: any caller signal between the first and second reminders resets the count whether or not it carries words", () => {
     for (const via of ["callerActivity", "agentInterrupted"] as const) {
       const { time, log, reports, guard } = scene();
       guard.agentAudio(1000);
@@ -98,11 +98,11 @@ describe("guarda do \"ainda está aí?\"", () => {
       guard.agentAudio(1000);
       time.advance(500);
       guard[via]();
-      // Calado de novo, sem o agente falar: nada conta (pode ser a pessoa pensando no que dizer).
+      // More silence without agent speech does not count. The caller could be thinking.
       time.advance(60_000);
       expect(log, via).toEqual([`say:${IDLE_ASK["pt-BR"]}`]);
       expect(time.pending(), via).toBe(0);
-      // O agente responde: o relógio recomeça do primeiro passo, e não do segundo.
+      // When the agent replies, reset the timer to the first step.
       guard.agentAudio(1000);
       time.advance(1000 + IDLE_FIRST_MS);
       expect(log, via).toEqual([`say:${IDLE_ASK["pt-BR"]}`, `say:${IDLE_ASK["pt-BR"]}`]);
@@ -111,12 +111,12 @@ describe("guarda do \"ainda está aí?\"", () => {
     }
   });
 
-  it("I3: com ferramenta em curso (aprovação em espera inclusive) não arma; acabada, o relógio recomeça do zero", () => {
+  it("I3: keeps the guard disarmed during tools, including a pending approval, and resets the timer when they finish", () => {
     const { time, log, guard } = scene();
     guard.agentAudio(1000);
     time.advance(5000);
     guard.toolStarted();
-    // O agente avisa que vai consultar e espera: a fala dele durante a ferramenta não arma.
+    // The agent announces a lookup and waits. Speech during tool execution does not arm the guard.
     guard.agentAudio(2000);
     time.advance(60_000);
     expect(log).toEqual([]);
@@ -128,7 +128,7 @@ describe("guarda do \"ainda está aí?\"", () => {
     expect(log).toEqual([`say:${IDLE_ASK["pt-BR"]}`]);
   });
 
-  it("I3: duas ferramentas em curso, uma acaba: ainda não arma", () => {
+  it("I3: when one of two active tools finishes, keeps the guard disarmed", () => {
     const { time, log, guard } = scene();
     guard.agentAudio(1000);
     guard.toolStarted();
@@ -141,20 +141,21 @@ describe("guarda do \"ainda está aí?\"", () => {
     expect(log).toEqual([`say:${IDLE_ASK["pt-BR"]}`]);
   });
 
-  it("I4: com áudio ainda tocando não arma: o pedaço de 3 s que chegou em 100 ms conta do fim dele", () => {
+  it("I4: stays disarmed through playback, measuring a 3 s chunk received in 100 ms from its playback end", () => {
     const { time, log, guard } = scene();
     guard.agentAudio(1500);
     time.advance(50);
     guard.agentAudio(1500);
     time.advance(50);
-    // 100 ms depois da chegada, o agente ainda fala por 2,9 s: o primeiro passo só vem depois disso.
+    // 100 ms after the utterance arrives, the agent still has 2,9 seconds of audio. The first step waits
+    // until then.
     time.advance(2900 + IDLE_FIRST_MS - 1);
     expect(log).toEqual([]);
     time.advance(1);
     expect(log).toEqual([`say:${IDLE_ASK["pt-BR"]}`]);
   });
 
-  it("não arma antes de o agente falar (a saudação ainda não tocou)", () => {
+  it("stays disarmed until the agent speaks, including while the greeting has yet to play", () => {
     const { time, log, guard } = scene();
     time.advance(60_000);
     guard.toolFinished();
@@ -163,7 +164,7 @@ describe("guarda do \"ainda está aí?\"", () => {
     expect(time.pending()).toBe(0);
   });
 
-  it("I5: depois de stop não faz nada", () => {
+  it("I5: takes no action after stop", () => {
     const { time, log, reports, guard } = scene();
     guard.agentAudio(1000);
     time.advance(1000 + IDLE_FIRST_MS);
@@ -177,7 +178,7 @@ describe("guarda do \"ainda está aí?\"", () => {
     expect(time.pending()).toBe(0);
   });
 
-  it("I6: com a guarda contra o silêncio armada não pergunta, e o próximo áudio do agente arma de novo", () => {
+  it("I6: skips idle prompts while the silence guard is armed and rearms with the next agent audio", () => {
     const { time, log, guard, setSilenceArmed } = scene();
     guard.agentAudio(1000);
     setSilenceArmed(true);
@@ -191,7 +192,7 @@ describe("guarda do \"ainda está aí?\"", () => {
   });
 });
 
-describe("as falas do \"ainda está aí?\" no idioma do agente (DESA-517)", () => {
+describe("idle prompts use the agent's language (DESA-517)", () => {
   const silentToTheEnd = (language: string): string[] => {
     const { time, log, guard } = scene(language);
     guard.agentAudio(0);

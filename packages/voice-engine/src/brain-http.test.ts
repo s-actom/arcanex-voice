@@ -6,7 +6,7 @@ import type { BrainChat, BrainChatMessage, BrainChatRequest } from "./brain";
 import { brainFailureByStatus, chatStream, chatUsageOf } from "./brain-http";
 import type { ToolSpec, Usage } from "./types";
 
-// Inventada: não tem a forma de uma chave real, e o teste procura por ela onde não pode aparecer.
+// Use an invented string that lacks a real key’s format and verify it never appears in output.
 const KEY = "chave-inventada-do-teste-chat";
 
 const TOOLS: ToolSpec[] = [
@@ -37,7 +37,7 @@ interface Fake {
   url: string;
   bodies: unknown[];
   headers: IncomingMessage["headers"][];
-  /** O cliente fechou a conexão antes de a resposta terminar. */
+  /** The client closed the connection before the response finished. */
   aborted: Promise<void>;
   sawAbort: () => boolean;
   stop: () => Promise<void>;
@@ -90,7 +90,7 @@ async function fakeServer(handler: Handler): Promise<Fake> {
   return fake;
 }
 
-/** Escreve os pedaços um por vez, cada um num giro do laço, e termina (ou não). */
+/** Write chunks one per event-loop turn, optionally ending the stream. */
 function stream(res: ServerResponse, pieces: string[], options: { end?: boolean } = {}): void {
   res.writeHead(200, { "content-type": "text/event-stream" });
   let i = 0;
@@ -147,24 +147,24 @@ const open = (url: string, overrides: Partial<BrainChatRequest> = {}, includeUsa
 
 const bytes = (value: unknown): number => Buffer.byteLength(typeof value === "string" ? value : JSON.stringify(value), "utf8");
 
-/** Dá ao laço alguns giros: o que ainda fosse chegar, chega. */
+/** Give the event loop a few turns to deliver any events still pending. */
 const settle = async (): Promise<void> => {
   for (let i = 0; i < 20; i++) await new Promise((resolve) => setImmediate(resolve));
 };
 
-describe("brainFailureByStatus: a regra geral do status no cérebro", () => {
-  it.each([500, 502, 503, 529])("%i é erro do lado do provedor (provider_error)", (status) => {
+describe("brainFailureByStatus: default HTTP status mapping", () => {
+  it.each([500, 502, 503, 529])("%i yields provider_error", (status) => {
     expect(brainFailureByStatus(status)).toBe("provider_error");
   });
 
-  it("408 (prazo esgotado) e sem status (sem resposta) continuam unreachable", () => {
+  it("keeps 408 timeout and missing HTTP status as unreachable", () => {
     expect(brainFailureByStatus(408)).toBe("unreachable");
     expect(brainFailureByStatus(null)).toBe("unreachable");
   });
 });
 
-describe("chatStream: o pedido", () => {
-  it("manda stream, ferramentas, mensagens na forma da OpenAI e include_usage só quando pedido", async () => {
+describe("chatStream request", () => {
+  it("sends stream, tools, OpenAI-style messages, and include_usage only when requested", async () => {
     const fake = await fakeServer((_req, res) => stream(res, [DONE]));
     await collect(open(fake.url)).ended;
     await collect(open(fake.url, { tools: [] }, false)).ended;
@@ -182,15 +182,15 @@ describe("chatStream: o pedido", () => {
       { role: "assistant", content: null, tool_calls: [{ id: "call_0", type: "function", function: { name: "agendar", arguments: '{"dia":"terça"}' } }] },
       { role: "tool", content: '{"ok":true}', tool_call_id: "call_0" },
     ]);
-    // Provedor que não documenta a opção nunca a recebe; sem ferramenta, o campo não vai.
+    // Omit include_usage for providers that do not document it and omit tools when none are offered.
     expect(without).not.toHaveProperty("stream_options");
     expect(without).not.toHaveProperty("tools");
     expect(fake.headers[0]?.authorization).toBe(`Bearer ${KEY}`);
   });
 });
 
-describe("chatStream: a resposta", () => {
-  it("1 e 3. texto em vários pedaços vira vários `text`, na ordem; o consumo do último pedaço vira usage declarado", async () => {
+describe("chatStream response", () => {
+  it("1 and 3. emits a `text` event per chunk in order and uses the last chunk’s reported usage", async () => {
     const fake = await fakeServer((_req, res) =>
       stream(res, [
         ": OPENROUTER PROCESSING\n\n",
@@ -214,7 +214,7 @@ describe("chatStream: a resposta", () => {
     ]);
   });
 
-  it("2. tool_calls em deltas viram um `toolCall` com args inteiros, em texto; duas em paralelo viram duas", async () => {
+  it("2. assembles tool_calls deltas into one `toolCall` with complete text args for each parallel call", async () => {
     const call = (index: number, extra: Record<string, unknown>) => ({ choices: [{ index: 0, delta: { tool_calls: [{ index, ...extra }] }, finish_reason: null }] });
     const fake = await fakeServer((_req, res) =>
       stream(res, [
@@ -238,11 +238,11 @@ describe("chatStream: a resposta", () => {
       ["usage", { inputTokens: 100, cachedInputTokens: 20, outputTokens: 9 }, false],
       ["done"],
     ]);
-    // Texto, nunca objeto parseado: quem executa valida com zod.
+    // Return raw text for zod validation by the tool executor.
     for (const [, value] of got.events.filter(([name]) => name === "toolCall")) expect(typeof (value as { args: unknown }).args).toBe("string");
   });
 
-  it("2b. ferramenta sem `finish_reason` sai no `[DONE]`; ferramenta sem nome é resposta quebrada", async () => {
+  it("2b. emits a tool without `finish_reason` at `[DONE]` and rejects a tool without a name", async () => {
     const piece = (extra: Record<string, unknown>) => sse({ choices: [{ index: 0, delta: { tool_calls: [{ index: 0, ...extra }] } }] });
     const ok = await fakeServer((_req, res) => stream(res, [piece({ id: "c", function: { name: "agendar", arguments: "{}" } }), DONE]));
     const first = collect(open(ok.url));
@@ -257,7 +257,7 @@ describe("chatStream: a resposta", () => {
     expect(second.events.at(-1)).toEqual(["error", "unexpected_response", 200]);
   });
 
-  it("4. sem consumo declarado, o usage é estimado pela regra do Jev: bytes enviados e recebidos", async () => {
+  it("4. without reported usage, estimates by Jev’s rule using sent and received bytes", async () => {
     const fake = await fakeServer((_req, res) => stream(res, [sse(textChunk("Olá, ")), sse(textChunk("é só um instante.")), DONE]));
     const got = collect(open(fake.url, {}, false));
     await got.ended;
@@ -270,7 +270,7 @@ describe("chatStream: a resposta", () => {
     expect(got.events.at(-1)).toEqual(["done"]);
   });
 
-  it("5. cancel no meio: o servidor vê o corte, não chega mais texto, e chega um usage estimado", async () => {
+  it("5. mid-stream cancel closes the server connection, stops text, and emits estimated usage", async () => {
     let more: () => void = () => undefined;
     const fake = await fakeServer((_req, res) => {
       res.writeHead(200, { "content-type": "text/event-stream" });
@@ -292,13 +292,13 @@ describe("chatStream: a resposta", () => {
     expect(estimated).toBe(true);
     expect(usage).toEqual({ inputTokens: expect.any(Number), outputTokens: bytes("Primeiro pedaço") });
     expect(got.events).toEqual([["text", "Primeiro pedaço"], ["usage", usage, true]]);
-    // Cancelar de novo não emite outro consumo.
+    // A second cancel does not emit usage again.
     chat.cancel();
     await settle();
     expect(got.events.filter(([name]) => name === "usage")).toHaveLength(1);
   });
 
-  it("5b. cancel no primeiro de dois pedaços que chegaram juntos: o segundo não sai", async () => {
+  it("5b. canceling on the first of two coalesced chunks prevents the second from being emitted", async () => {
     const fake = await fakeServer((_req, res) => {
       res.writeHead(200, { "content-type": "text/event-stream" });
       res.write(sse(textChunk("um")) + sse(textChunk("dois")) + sse(textChunk("três")));
@@ -311,7 +311,7 @@ describe("chatStream: a resposta", () => {
     expect(got.events).toEqual([["text", "um"], ["usage", { inputTokens: expect.any(Number), outputTokens: bytes("um") }, true]]);
   });
 
-  it("6. prazo estourado no meio do texto vira error(unreachable, null), depois do usage estimado", async () => {
+  it("6. mid-stream timeout emits estimated usage followed by error(unreachable, null)", async () => {
     const fake = await fakeServer((_req, res) => stream(res, [sse(textChunk("Começo"))], { end: false }));
     const got = collect(open(fake.url, { timeoutMs: 100 }));
     await got.ended;
@@ -323,7 +323,7 @@ describe("chatStream: a resposta", () => {
     await fake.aborted;
   });
 
-  it("6b. prazo estourado antes da resposta também é unreachable, com usage estimado", async () => {
+  it("6b. timeout before a response is unreachable with estimated usage", async () => {
     const fake = await fakeServer(() => undefined);
     const got = collect(open(fake.url, { timeoutMs: 100 }));
     await got.ended;
@@ -333,7 +333,7 @@ describe("chatStream: a resposta", () => {
     ]);
   });
 
-  it("7. 401, 402, 429 e 5xx caem no vocabulário fechado; a recusa vem sem custo, como no Jev", async () => {
+  it("7. maps 401, 402, 429, and 5xx to known errors without billed usage, as in Jev", async () => {
     let status = 401;
     const fake = await fakeServer((_req, res) => res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify({ error: { message: `segredo ${KEY}` } })));
     const cases: [number, string][] = [
@@ -355,7 +355,7 @@ describe("chatStream: a resposta", () => {
     }
   });
 
-  it("7b. a recusa passa o corpo ao `failureOf` do cérebro, que decide", async () => {
+  it("7b. passes a rejected response body to the brain’s `failureOf` classifier", async () => {
     const fake = await fakeServer((_req, res) => res.writeHead(429).end(JSON.stringify({ error: { code: "insufficient_quota" } })));
     const seen: unknown[] = [];
     const chat = chatStream(fake.url, KEY, request(), {
@@ -373,7 +373,7 @@ describe("chatStream: a resposta", () => {
     expect(got.events.at(-1)).toEqual(["error", "no_credit", 429]);
   });
 
-  it("8. corpo quebrado no meio do SSE vira error(unexpected_response, 200), sem lançar", async () => {
+  it("8. malformed SSE emits error(unexpected_response, 200) without throwing", async () => {
     const fake = await fakeServer((_req, res) => stream(res, [sse(textChunk("Antes")), 'data: {"choices": [ quebrado\n\n', sse(textChunk("depois")), DONE]));
     const got = collect(open(fake.url));
     await got.ended;
@@ -384,7 +384,7 @@ describe("chatStream: a resposta", () => {
     ]);
   });
 
-  it("8b. o corpo que acaba sem [DONE] e o erro do provedor depois do 200 também são unexpected_response", async () => {
+  it("8b. missing [DONE] and provider error after 200 both produce unexpected_response", async () => {
     const cut = await fakeServer((_req, res) => stream(res, [sse(textChunk("Meia frase"))]));
     const first = collect(open(cut.url));
     await first.ended;
@@ -393,7 +393,7 @@ describe("chatStream: a resposta", () => {
       ["error", "unexpected_response", 200],
     ]);
 
-    // Na forma da página de streaming do OpenRouter: `error` no topo e `finish_reason: "error"`.
+    // OpenRouter’s streaming format includes top-level `error` and `finish_reason: "error"`.
     const midError = await fakeServer((_req, res) =>
       stream(res, [sse(textChunk("Oi")), sse({ error: { code: "server_error", message: "Provider disconnected" }, choices: [{ index: 0, delta: { content: "" }, finish_reason: "error" }] }), DONE]),
     );
@@ -403,7 +403,7 @@ describe("chatStream: a resposta", () => {
     expect(second.events.filter(([name]) => name === "usage")).toEqual([["usage", { inputTokens: expect.any(Number), outputTokens: bytes("Oi") }, true]]);
   });
 
-  it("a conexão recusada (o pedido nem saiu) é unreachable, sem usage", async () => {
+  it("connection refusal before sending is unreachable without usage", async () => {
     const closed = await fakeServer(() => undefined);
     await closed.stop();
     servers.splice(servers.indexOf(closed), 1);
@@ -412,7 +412,7 @@ describe("chatStream: a resposta", () => {
     expect(got.events).toEqual([["error", "unreachable", null]]);
   });
 
-  it("nunca lança: fetch que explode vira unreachable com usage estimado; ouvinte que lança não derruba o pedido", async () => {
+  it("fetch exceptions yield unreachable with estimated usage and a throwing listener cannot abort the request", async () => {
     const exploding = (() => {
       throw new Error("explodiu");
     }) as unknown as typeof fetch;
@@ -435,8 +435,8 @@ describe("chatStream: a resposta", () => {
   });
 });
 
-describe("chatStream: cancelar antes de sair", () => {
-  it("cancel no mesmo giro de `chat` não envia o pedido e não emite nada", async () => {
+describe("chatStream: cancellation before sending", () => {
+  it("cancel in the same event-loop turn as `chat` sends no request and emits no events", async () => {
     const fake = await fakeServer((_req, res) => stream(res, [DONE]));
     const chat = open(fake.url);
     const got = collect(chat);

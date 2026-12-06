@@ -15,7 +15,7 @@ const followUpsOf = (organizationId: string) =>
   withSystem(app, (q) => q.many("select id, call_id, title, details, owner_user_id, due_at, status from follow_ups where organization_id = $1", [organizationId]));
 
 describe("create_task", () => {
-  it("abre a pendência com o dono do agente, marca o lembrete para o prazo, e o tool_called não leva o título nem os detalhes", async () => {
+  it("creates a follow-up for the agent’s owner, schedules the reminder, and omits the title and details from tool_called", async () => {
     const ctx = await createFixture(app, "create task");
     const person = await createUser(app, ctx.organizationId, null);
     await withSystem(app, (q) => q.exec("update agents set follow_up_owner_user_id = $2 where id = $1", [ctx.agentId, person]));
@@ -36,14 +36,14 @@ describe("create_task", () => {
     expect(timeline).not.toContain("orçamento");
   });
 
-  it("sem dono configurado no agente, a pendência é da equipe e vence na hora", async () => {
+  it("without an agent owner, creates an immediately due follow-up assigned to the team", async () => {
     const ctx = await createFixture(app, "create task now");
     await runTool(createTask, { title: "Conferir cadastro", details: "CPF divergente." }, ctx);
     expect(await followUpsOf(ctx.organizationId)).toMatchObject([{ owner_user_id: null, due_at: t0 }]);
     expect((await tasksOf(app, ctx.organizationId))[0]?.run_at).toEqual(t0);
   });
 
-  it("recusa prazo negativo e título em branco, sem abrir pendência", async () => {
+  it("rejects a negative deadline and blank title without opening a follow-up", async () => {
     const ctx = await createFixture(app, "create task negative");
     expect((await runTool(createTask, { title: "x", details: "y", due_in_minutes: -5 }, ctx)).ok).toBe(false);
     expect((await runTool(createTask, { title: "   ", details: "y" }, ctx)).ok).toBe(false);

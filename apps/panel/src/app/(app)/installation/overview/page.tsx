@@ -14,8 +14,8 @@ interface Overview {
 }
 
 /**
- * A visão geral da instalação (seção 3.7 do desenho do R8): uma linha por organização (`OverviewRow`),
- * com os números que a tela de cada uma mostra. Só de leitura e sem exportação.
+ * Installation overview (section 3.7 of the R8 design). One row per organization (`OverviewRow`) with the
+ * same counts as its own panel. Read-only with no export.
  */
 export default function InstallationOverview() {
   const t = useDict(ptBR, en, es).overview;

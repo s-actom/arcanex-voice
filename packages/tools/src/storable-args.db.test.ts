@@ -1,4 +1,5 @@
-// O texto que o banco não guarda sai na entrada do `runTool`: a ferramenta, o teto do registro e o `tool_called` veem o mesmo valor.
+// Remove characters the database cannot store before `runTool` dispatch, so the tool, log cap, and
+// `tool_called` all see the same value.
 import { afterAll, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { openTestDbs } from "../../core/test/helpers";
@@ -13,8 +14,8 @@ afterAll(async () => {
   await owner.close();
 });
 
-describe("os argumentos que chegam à ferramenta", () => {
-  it("um surrogate sozinho chega como U+FFFD e um U+0000 sai, e o tool_called grava o mesmo valor que a ferramenta recebeu", async () => {
+describe("arguments passed to tools", () => {
+  it("replaces a lone surrogate with U+FFFD, removes U+0000, and records the same value the tool receives in tool_called", async () => {
     const received: unknown[] = [];
     const echo: Tool = {
       name: "eco",
@@ -35,7 +36,7 @@ describe("os argumentos que chegam à ferramenta", () => {
     expect(called).toEqual({ name: "eco", args: received[0] });
   });
 
-  it("o teto do registro mede o texto já limpo: 15.980 caracteres e 10 U+0000 cabem, e o tool_called grava os argumentos inteiros", async () => {
+  it("enforces the log cap after sanitization so 15,980 characters and 10 U+0000 fit and tool_called retains the full arguments", async () => {
     const received: unknown[] = [];
     const echo: Tool = {
       name: "eco",

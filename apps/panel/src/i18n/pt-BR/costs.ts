@@ -12,14 +12,14 @@ const costs: CostsDictionary = {
   byAgent: "Por agente",
   byEngine: "Por motor de voz",
   calls: "Chamadas: {n}",
-  /** A linha do analista ao vivo. `{model}` é o nome do modelo de decisão. */
+  /** Live analyst row. `{model}` is the decision model name. */
   analystLine: "Analista · {model}",
   analystNote: "Pedidos do analista ao vivo, a cada fala de quem ligou",
-  /** A linha de uma peça separada do motor, como as do pipeline (fatia 5c). `{piece}` é qual peça; `{label}`, o nome dela. */
+  /** A component's row appears separately from the engine's, as with pipeline components (slice 5c). `{piece}` identifies the component and `{label}` names it. */
   pieceLine: "{piece} · {label}",
   pieces: { transcriber: "Transcrição", brain: "Cérebro", synthesizer: "Voz" },
   pieceNote: "Peça separada do motor (como as do pipeline): o custo vem do consumo dela (minutos ouvidos, tokens ou caracteres).",
-  /** A linha dos testes do agente (fatia 7c). `{engine}` é o nome do motor. */
+  /** Agent test row (slice 7c). `{engine}` is the engine name. */
   testLine: "Testes · {engine}",
   testNote: "Rodadas dos testes do agente, em texto",
   minutes: "{n} min",

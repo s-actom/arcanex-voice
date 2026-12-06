@@ -3,7 +3,7 @@ import type { SettingsDictionary } from "../en/settings";
 const settings: SettingsDictionary = {
   title: "Configurações",
   lead: "Chaves e conexões que os agentes usam. O que é segredo fica cifrado no seu servidor e não volta a aparecer na tela.",
-  /** A central de Configurações em `/settings` (parte 3 do desenho da central de configuração). */
+  /** The Settings hub in `/settings` (part 3 of the settings hub design). */
   hub: {
     firstSteps: { title: "Primeiros passos", lead: "O que falta antes da primeira ligação. Este cartão some quando os três passos estiverem feitos." },
     groups: { ai: "Inteligência artificial", during: "Durante e depois da ligação", channels: "Canais" },
@@ -21,7 +21,7 @@ const settings: SettingsDictionary = {
     },
     state: { ready: "Pronto", missing: "Falta algo", off: "Desligado" },
   },
-  /** Os limites da organização, só para leitura (seção 3.4 do desenho do R8). Só aparece com algum limite. */
+  /** Read-only organization limits (section 3.4 of the R8 design). Show only when any limit exists. */
   limits: {
     title: "Limites",
     lead: "Definido pela administração da instalação. Para mudar, fale com quem administra a instalação.",
@@ -56,10 +56,10 @@ const settings: SettingsDictionary = {
   keyRemoveYes: "Remover a chave de {engine}",
   keyTest: "Testar a chave",
   keyNeverTested: "Chave ainda não testada.",
-  /** `{when}` é a data do teste, formatada no idioma da tela; `{result}`, uma frase de `keyResults`. */
+  /** `{when}` is the test date in the panel's locale, and `{result}` is a message from `keyResults`. */
   keyTested: "Testada em {when}: {result}",
   keySavedNotTested: "Chave salva. O teste ficou para daqui a alguns minutos: o limite de testes deste motor foi atingido.",
-  /** Endpoint e modelo da classificação, para quem paga um provedor compatível com OpenAI. */
+  /** Classification endpoint and model for operators paying for an OpenAI-compatible provider. */
   classifyBaseUrl: "Endpoint da classificação",
   classifyBaseUrlHint: "Provedor compatível com OpenAI, por exemplo https://api.deepseek.com/v1. Com endpoint, a classificação usa a chave dele, abaixo, e nunca a chave do motor. Em branco, a classificação usa o endereço oficial e a chave do motor.",
   classifyKey: "Chave do endpoint",
@@ -69,7 +69,7 @@ const settings: SettingsDictionary = {
   classifyModelHint: "O nome que o provedor publica, por exemplo deepseek-chat. Em branco, a classificação usa o modelo do motor. Sem endpoint, só é aceito o modelo cujo preço o projeto conhece; para outro modelo, informe o endpoint.",
   classifyModelUnmeasured: "Este modelo não está na tabela de preço desta versão. Sem endpoint, a classificação usa o modelo do motor no lugar dele. Para usar este modelo, informe o endpoint do provedor; para o do motor, deixe o campo em branco e salve.",
   classifyTargetSave: "Salvar destino",
-  /** O teste só lê os dados do modelo no provedor: não abre sessão de voz e não gasta. */
+  /** The test only reads model data from the provider. It opens no voice session and incurs no charge. */
   keyResults: {
     accepted: "aceita, com acesso ao modelo {model}. O teste não confere crédito: ele só lê os dados do modelo, sem gastar.",
     rejected: "o provedor recusou a chave. Confira se ela foi copiada inteira e se não foi revogada, ou gere uma nova no site do provedor.",

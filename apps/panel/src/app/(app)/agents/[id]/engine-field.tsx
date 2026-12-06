@@ -6,22 +6,22 @@ import { agentEngines, type Engine } from "../../../../ui/types";
 import type { PipelineMissing } from "./pipeline-pieces";
 
 /**
- * A linha que diz por que o Pipeline não pode ser escolhido: o motivo do servidor ou a peça que falta na
- * organização (fatia 6b). O motivo que o dicionário não conhece cai na frase geral; carregando, nada.
+ * Explain why Pipeline is unavailable with the server reason or the missing organization component (slice
+ * 6b). Use the general message for unknown reasons and keep it hidden while loading.
  */
 export const pipelineOffLine = (t: AgentsDictionary, missing: PipelineMissing): string | null => (missing === "loading" ? null : (t.enginePipelineOff[missing] ?? t.enginePipelineOffUnknown));
 
 /**
- * O motor com que o agente novo nasce: o padrão da instalação; sem padrão, o primeiro da lista. O
- * pipeline nunca é o motor de um agente (fatia 5b-1), nem o primeiro.
+ * Start new agents with the installation's default engine or the first listed engine. Never use Pipeline as
+ * the agent engine or as the fallback (slice 5b-1).
  */
 export const newAgentEngine = (defaultId: string | null | undefined, engines: readonly Engine[] | undefined): string => defaultId ?? agentEngines(engines)[0]?.id ?? "";
 
 /**
- * O campo "Motor de voz". Os motores de sempre ficam como estão. O Pipeline aparece na lista e é
- * escolhível quando está montado (`missing` nulo, fatia 6b); senão, desligado, com a linha do que falta.
- * Escolhido, a linha diz que a transcrição é provisória. Ele nunca é gravado em `engine` (a API recusa):
- * a página guarda o motor de antes e grava as peças do bloco em `agents.pipeline`.
+ * The "Motor de voz" field leaves existing engines unchanged. Pipeline is selectable when configured (null
+ * `missing`, slice 6b). Otherwise it is disabled with an explanation. Selection shows that transcription is
+ * provisional. API rejects Pipeline in `engine`. The page keeps the previous engine and stores the block's
+ * components in `agents.pipeline`.
  */
 export function EngineField({
   t,
@@ -33,10 +33,10 @@ export function EngineField({
 }: {
   t: AgentsDictionary;
   engines: readonly Engine[] | undefined;
-  /** O motor de `engine`, mostrado quando o Pipeline não está escolhido. */
+  /** The `engine` engine, displayed when Pipeline is not selected. */
   value: string;
   pipelineOn: boolean;
-  /** O que falta para o Pipeline, ou `null` quando ele está montado. */
+  /** The missing Pipeline requirement, or `null` when configured. */
   missing: PipelineMissing | null;
   onChange(next: string): void;
 }) {

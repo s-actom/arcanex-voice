@@ -2,8 +2,8 @@ import { fill } from "../i18n/locales";
 import type { PrivacyDictionary } from "../i18n/en/privacy";
 
 /**
- * O que a tela do prazo da memória recusa antes de mandar: fora de 30 a 365, ou acima do prazo de
- * guarda das conversas (decisão 2A). A rota confere as mesmas duas regras.
+ * Before submission, the memory retention screen rejects values outside 30 to 365 or above transcript
+ * retention (decision 2A). The route checks both rules again.
  */
 export function notesRetentionProblem(
   value: string,
@@ -16,5 +16,5 @@ export function notesRetentionProblem(
   return null;
 }
 
-/** Encurtar o prazo da memória apaga as notas mais velhas, e por isso pede confirmação. Alongar ou manter não apaga nada. */
+/** Shortening memory retention deletes older notes and requires confirmation. Extending it or keeping it the same preserves them. */
 export const notesRetentionNeedsConfirm = (next: number, current: number): boolean => next < current;

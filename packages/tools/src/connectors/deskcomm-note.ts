@@ -3,49 +3,52 @@ import { safeFetch, SafeFetchTimeoutError, UnsafeDestinationError, type SafeFetc
 import type { WhatsAppConnector } from "./whatsapp";
 
 /**
- * O resumo da ligação como nota interna na conversa do contato no DeskcommCRM (issue #330, fatia 3).
+ * Stores a call summary as an internal note on the contact's DeskcommCRM conversation (#330, slice 3).
  *
- * Dois pedidos, os dois com o token `dsk_` (`mcp:write`) do conector:
+ * Both requests use the connector's `dsk_` token with `mcp:write`.
  *
- * 1. `POST /api/v1/conversations/open-with-contact` com o número de quem ligou, e o canal da tela do
- *    conector quando há um. O CRM acha o contato pelo número (ou cria) e devolve a conversa. É o
- *    mesmo pedido do envio de mensagem (`sendViaDeskcomm`), e repetir não duplica. Um número novo
- *    para o CRM vira contato lá. Sem canal no CRM, com o contato marcado como pessoal, ou com um
- *    número sem WhatsApp, ele recusa com 4xx: não há onde a nota caia.
- * 2. `POST /api/v1/conversations/{id}/notes` com `{ body }`. A nota interna nunca vai ao WhatsApp nem
- *    ao SMS. A rota aceita token desde melgarafael/DeskcommCRM#4142, grava a nota sem autor pessoa e
- *    registra na auditoria do CRM.
+ * 1. `POST /api/v1/conversations/open-with-contact` with the caller's number and the connector's
+ *    configured channel, if set. The CRM uses the number to find or create the contact and returns
+ *    the conversation. `sendViaDeskcomm` uses the same request, and retries do not duplicate it.
+ *    An unknown number becomes a contact. Without a channel, for a contact marked personal, or
+ *    for a number without WhatsApp, the CRM refuses with 4xx and the note has no destination.
+ * 2. `POST /api/v1/conversations/{id}/notes` with `{ body }`. Internal notes never go to WhatsApp
+ *    or SMS. The route has accepted tokens since melgarafael/DeskcommCRM#4142, writes without
+ *    attributing the note to a person, and records the action in the CRM audit log.
  *
- * A rota da nota não tem chave de idempotência. Por isso o resultado diz se repetir é seguro. Abrir
- * a conversa repete sempre que a falha pode passar. Gravar a nota só repete o que prova que ela não
- * foi gravada: o 429 do teto do token, que a rota devolve antes de gravar, e a guarda de rede que
- * recusa o endereço antes de o pedido sair. Todo o resto em que o pedido da nota pode ter chegado ao
- * CRM é `uncertain` e não repete: o prazo esgotado, a conexão cortada, a resposta que não deu para
- * ler e qualquer 5xx. O 502, o 503 e o 504 vêm de um proxy na frente do CRM, que não sabe se o CRM
- * gravou; o 500 da própria rota também não prova, porque ela responde 500 quando a resposta do banco
- * se perde, e o banco pode ter gravado.
+ * The note route has no idempotency key, so the result says whether a retry is safe. Retry opening
+ * the conversation on transient failures. Retry the note only when it definitely was not saved:
+ * the token's 429 arrives before the write, and the network guard can refuse the address before
+ * sending. A timeout, dropped connection, unreadable response, or 5xx leaves the outcome
+ * `uncertain`. Do not retry. The proxy returning 502, 503, or 504 cannot tell whether the CRM wrote
+ * the note. A 500 from the route is also inconclusive because the database can save the note and
+ * lose its response.
  */
 
-/** O teto do corpo da nota no CRM (`createNoteSchema`, `body` até 4096). */
+/** Maximum CRM note length (`createNoteSchema`, `body` up to 4096 characters). */
 export const DESKCOMM_NOTE_MAX = 4096;
 
 /**
- * Por que a nota não foi gravada:
- * - `no_crm`: o conector não é o `deskcomm` com o endereço do CRM. Nada é enviado;
- * - `no_conversation`: o CRM recusou abrir a conversa (sem canal, contato pessoal, número inválido);
- * - `no_whatsapp`: o CRM recusou abrir a conversa porque o número não tem WhatsApp (422 `numero_sem_whatsapp`);
- * - `channel_unavailable`: o canal escolhido no conector, ou todos os canais quando nenhum foi escolhido, está desligado ou fora do ar (409). Repete;
- * - `rate_limited`: o teto de escrita do token no CRM (429). Repete;
- * - `http`: o CRM respondeu com erro (o `status` vai junto);
- * - `timeout`: o CRM não respondeu no prazo;
- * - `unreachable`: o endereço não respondeu, ou a guarda de rede o recusou;
- * - `uncertain`: o pedido da nota saiu e nenhuma resposta prova que ela não foi gravada (prazo, conexão cortada, 5xx).
+ * Reasons a note was not saved.
+ * - `no_crm`: the connector is not `deskcomm` with a CRM address, so nothing is sent.
+ * - `no_conversation`: the CRM refused to open the conversation because of a missing channel, a
+ *   personal contact, or an invalid number.
+ * - `no_whatsapp`: the CRM refused to open the conversation because the number has no WhatsApp
+ *   (422 `numero_sem_whatsapp`).
+ * - `channel_unavailable`: the selected channel, or every channel when none is selected, is
+ *   disabled or unavailable (409). Retry.
+ * - `rate_limited`: the CRM token reached its write limit (429). Retry.
+ * - `http`: the CRM returned an error, with `status`.
+ * - `timeout`: the CRM did not respond in time.
+ * - `unreachable`: the address did not respond or the network guard refused it.
+ * - `uncertain`: the note request went out, and no response proves it was not saved (timeout,
+ *   dropped connection, or 5xx).
  */
 export type CallNoteFailure = "no_crm" | "no_conversation" | "no_whatsapp" | "channel_unavailable" | "rate_limited" | "http" | "timeout" | "unreachable" | "uncertain";
 
 export type CallNoteResult =
   | { ok: true; status: number }
-  /** `retry`: repetir não arrisca nota duplicada, e o erro pode passar sozinho. */
+  /** `retry` means another attempt cannot duplicate the note and the error may resolve on its own. */
   | { ok: false; reason: CallNoteFailure; status?: number; retry: boolean };
 
 const opened = z.looseObject({ data: z.looseObject({ conversation_id: z.uuid() }) });
@@ -61,7 +64,7 @@ function conversationOf(body: string): string | null {
 
 const refusal = z.looseObject({ error: z.looseObject({ code: z.string() }) });
 
-/** O código de erro do CRM (`{ error: { code } }`), ou `null` fora dessa forma. */
+/** CRM error code (`{ error: { code } }`), or `null` for a malformed response. */
 function errorCodeOf(body: string): string | null {
   try {
     const parsed = refusal.safeParse(JSON.parse(body));
@@ -71,19 +74,25 @@ function errorCodeOf(body: string): string | null {
   }
 }
 
-/** Abrir a conversa acha ou cria: repetir não duplica, e toda falha que pode passar repete. */
+/**
+ * Opening a conversation finds or creates it. A retry cannot duplicate it, so retry transient
+ * failures.
+ */
 function openFailure(status: number, body: string): CallNoteResult {
   if (status === 429) return { ok: false, reason: "rate_limited", status, retry: true };
-  // `session_unavailable`: o canal escolhido na tela existe, mas está desligado ou fora do ar.
+  // `session_unavailable`: the channel selected in the panel exists but is disabled or offline.
   if (status === 409) return { ok: false, reason: "channel_unavailable", status, retry: true };
   if (status >= 500) return { ok: false, reason: "http", status, retry: true };
-  // O resto do 4xx é recusa do CRM: repetir dá o mesmo.
+  // Any other 4xx is a CRM refusal. Retrying would produce the same result.
   return { ok: false, reason: errorCodeOf(body) === "numero_sem_whatsapp" ? "no_whatsapp" : "no_conversation", status, retry: false };
 }
 
 const networkFailure = (cause: unknown): "timeout" | "unreachable" => (cause instanceof SafeFetchTimeoutError ? "timeout" : "unreachable");
 
-/** Grava `body` como nota interna na conversa de `phoneE164` no CRM do conector. Não lança. */
+/**
+ * Saves `body` as an internal note on the conversation for `phoneE164` in the connector's CRM. Does
+ * not throw.
+ */
 export async function postCallNoteToDeskcomm(connector: WhatsAppConnector | null, note: { phoneE164: string; body: string }, net: SafeFetchOptions = {}): Promise<CallNoteResult> {
   if (connector === null || connector.type !== "deskcomm" || connector.crmUrl === undefined) return { ok: false, reason: "no_crm", retry: false };
   const auth = { "Content-Type": "application/json", Authorization: `Bearer ${connector.token}` };
@@ -103,10 +112,10 @@ export async function postCallNoteToDeskcomm(connector: WhatsAppConnector | null
     if (!response.ok) return openFailure(response.status, response.body);
     conversationId = conversationOf(response.body);
   } catch (cause) {
-    // Abrir a conversa acha ou cria: repetir não duplica.
+    // Opening a conversation finds or creates it. Repeating the request cannot duplicate it.
     return { ok: false, reason: networkFailure(cause), retry: true };
   }
-  // 2xx fora da forma: o CRM mudou o contrato, e repetir dá o mesmo.
+  // A malformed 2xx means the CRM changed the contract. Retrying would produce the same result.
   if (conversationId === null) return { ok: false, reason: "http", status: 502, retry: false };
 
   try {
@@ -116,16 +125,18 @@ export async function postCallNoteToDeskcomm(connector: WhatsAppConnector | null
       { ...net, redirect: "error" },
     );
     if (response.ok) return { ok: true, status: response.status };
-    // O teto do token recusa antes de gravar: repetir é seguro.
+    // The token's rate limit refuses before the write, so retrying is safe.
     if (response.status === 429) return { ok: false, reason: "rate_limited", status: response.status, retry: true };
-    // Qualquer 5xx pode ter gravado (ver o topo do arquivo): não repetir.
+    // Any 5xx may follow a successful write. See the top of the file. Do not retry.
     if (response.status >= 500) return { ok: false, reason: "uncertain", status: response.status, retry: false };
-    // O resto é recusa antes de gravar (validação, conversa que não existe, permissão): repetir dá o mesmo.
+    // The other cases are refusals before writing, such as validation, missing conversation, or
+    // permission failures. Retrying would produce the same result.
     return { ok: false, reason: "http", status: response.status, retry: false };
   } catch (cause) {
-    // A guarda recusou o endereço antes de o pedido sair: nada chegou ao CRM.
+    // The network guard rejected the address before sending. Nothing reached the CRM.
     if (cause instanceof UnsafeDestinationError) return { ok: false, reason: "unreachable", retry: true };
-    // O pedido da nota pode ter chegado: prazo, conexão cortada, resposta que não deu para ler. Não repetir.
+    // The note request may have arrived despite a timeout, dropped connection, or unreadable
+    // response. Do not retry.
     return { ok: false, reason: "uncertain", retry: false };
   }
 }

@@ -42,8 +42,8 @@ async function line(label: string, options: { agent?: "none" | "disabled"; numbe
   return { organizationId, agentId, trunkId };
 }
 
-describe("chamada recebida", { timeout: 120_000 }, () => {
-  it("roteia pelo tronco: cria a chamada, define o UUID do áudio e manda o canal para o AudioSocket", async () => {
+describe("incoming call", { timeout: 120_000 }, () => {
+  it("routes by trunk, creates the call, sets the audio UUID, and sends the channel to AudioSocket", async () => {
     const { organizationId, agentId, trunkId } = await line("inbound-route");
     const { ari, expected } = await receive(channel(trunkId, "553133334444"));
 
@@ -54,7 +54,7 @@ describe("chamada recebida", { timeout: 120_000 }, () => {
     expect(expected).toEqual([{ callId, channelId: "canal-1", organizationId, agentId, trunkId }]);
   });
 
-  it("aceita o número discado nos formatos que as operadoras mandam", async () => {
+  it("accepts carrier formats for the dialed number", async () => {
     const { organizationId, trunkId } = await line("inbound-formats");
     for (const exten of ["3133334444", "03133334444", "+553133334444"]) {
       const { ari } = await receive(channel(trunkId, exten));
@@ -63,7 +63,7 @@ describe("chamada recebida", { timeout: 120_000 }, () => {
     expect(await callsOf(app, organizationId)).toHaveLength(3);
   });
 
-  it("duas organizações com o mesmo número: cada tronco entrega à sua, nunca à outra", async () => {
+  it("trunks for two organizations sharing a number route only within each organization", async () => {
     const first = await line("inbound-same-a");
     const second = await line("inbound-same-b");
     await receive(channel(second.trunkId, "553133334444"));
@@ -74,7 +74,7 @@ describe("chamada recebida", { timeout: 120_000 }, () => {
     expect(await callsOf(app, second.organizationId)).toHaveLength(1);
   });
 
-  it("tronco desconhecido: recusa desligando o canal, sem criar nada", async () => {
+  it("refuses an unknown trunk by hanging up the channel without creating a call", async () => {
     const { organizationId } = await line("inbound-unknown");
     for (const name of ["PJSIP/trunk-11111111-2222-4333-8444-555555555555-00000001", "PJSIP/ramal-100-00000001", "PJSIP/trunk-x'; drop table calls;--", undefined]) {
       const { ari, expected } = await receive({ id: "canal-9", name, dialplan: { exten: "553133334444" } });
@@ -84,7 +84,7 @@ describe("chamada recebida", { timeout: 120_000 }, () => {
     expect(await callsOf(app, organizationId)).toEqual([]);
   });
 
-  it("número sem agente: recusa, com a chamada gravada como recusada, o evento e o aviso no painel", async () => {
+  it("a number with no agent records a refusal, writes an event, and shows a dashboard notice", async () => {
     const { organizationId, trunkId } = await line("inbound-no-agent", { agent: "none" });
     const { ari, expected } = await receive(channel(trunkId, "553133334444"));
     expect(ari.log).toEqual(["hangup canal-1"]);
@@ -98,14 +98,14 @@ describe("chamada recebida", { timeout: 120_000 }, () => {
     expect(notices[0]?.body).toMatch(/\+553133334444.*no agent is assigned/);
   });
 
-  it("número que o tronco não tem: recusa com evento, sem atender por engano", async () => {
+  it("refuses a number absent from the trunk and records the event without answering it", async () => {
     const { organizationId, trunkId } = await line("inbound-wrong-number", { numbers: [NUMBER, "+553144445555"] });
     const { ari } = await receive(channel(trunkId, "553122221111"));
     expect(ari.log).toEqual(["hangup canal-1"]);
     expect(await callsOf(app, organizationId)).toMatchObject([{ status: "refused", end_reason: "no_agent", to_e164: "+553122221111" }]);
   });
 
-  it("agente desligado: recusa com o motivo próprio", async () => {
+  it("refuses a disabled agent with the corresponding reason", async () => {
     const { organizationId, agentId, trunkId } = await line("inbound-disabled", { agent: "disabled" });
     const { ari } = await receive(channel(trunkId, "553133334444"));
     expect(ari.log).toEqual(["hangup canal-1"]);
@@ -115,7 +115,7 @@ describe("chamada recebida", { timeout: 120_000 }, () => {
     expect((await notificationsOf(app, organizationId))[0]?.body).toMatch(/assigned agent is disabled/);
   });
 
-  it("`s` em tronco de número único vale como o número dele; com dois números, recusa", async () => {
+  it("`s` selects the number on a single-number trunk and is refused when the trunk has two numbers", async () => {
     const single = await line("inbound-s-single");
     const { ari } = await receive(channel(single.trunkId, "s"));
     expect(ari.log.at(-1)).toBe("continue canal-1 deskvoice-audio,s");
@@ -127,7 +127,7 @@ describe("chamada recebida", { timeout: 120_000 }, () => {
     expect(await callsOf(app, double.organizationId)).toMatchObject([{ status: "refused", end_reason: "no_agent", to_e164: null }]);
   });
 
-  it("destino que não é número (DESA-544): um número atende pelo agente dele; dois recusam, e o aviso mostra o destino como texto", async () => {
+  it("for a nonnumeric destination (DESA-544), routes by the only number's agent or refuses on a two-number line and shows the destination as text", async () => {
     const single = await line("inbound-text-single");
     const { ari } = await receive(channel(single.trunkId, "abc"));
     expect(ari.log.at(-1)).toBe("continue canal-1 deskvoice-audio,s");
@@ -142,19 +142,20 @@ describe("chamada recebida", { timeout: 120_000 }, () => {
     const body = (await notificationsOf(app, double.organizationId))[0]?.body ?? "";
     expect(body).toBe("A call to “abc” was refused because no agent is assigned to this number. Assign an agent in Phone line.");
 
-    // O destino vai como veio, sem virar marcação, e cortado no teto de uma extensão do Asterisk.
+    // Preserve the destination without converting it to dialable digits and cap it at the Asterisk extension
+    // length.
     const long = `<b>${"x".repeat(200)}`;
     await receive(channel(double.trunkId, long, "canal-2"));
     const latest = (await notificationsOf(app, double.organizationId)).map((notice) => notice.body).find((text) => text.includes("<b>")) ?? "";
     expect(latest).toContain(`“<b>${"x".repeat(77)}”`);
     expect(latest).not.toContain("x".repeat(78));
 
-    // O "s" continua com a frase de sempre.
+    // "s" keeps its existing wording.
     await receive(channel(double.trunkId, "s", "canal-3"));
     expect((await notificationsOf(app, double.organizationId)).some((notice) => notice.body.includes("a number the trunk did not report"))).toBe(true);
   });
 
-  it("se o Asterisk não aceita o comando, o canal é desligado em vez de ficar pendurado", async () => {
+  it("if Asterisk rejects the command, hangs up the channel instead of leaving it open", async () => {
     const { trunkId } = await line("inbound-ari-down");
     const ari = fakeAri();
     const clock = fakeClock();
@@ -170,8 +171,8 @@ describe("chamada recebida", { timeout: 120_000 }, () => {
   });
 });
 
-describe("teto de gasto do mês: o aviso mostra o destino que não é número (DESA-615)", { timeout: 120_000 }, () => {
-  /** O teto de gasto gravado e já atingido no mês de `t0`, numa chamada antiga da organização. */
+describe("when the monthly cap blocks the call, the notice shows the nonnumeric destination (DESA-615)", { timeout: 120_000 }, () => {
+  /** Store and reach the organization's monthly spending cap in `t0` through an older call. */
   async function capReached(organizationId: string): Promise<void> {
     await withSystem(app, async (q) => {
       await q.exec("insert into organization_limits (organization_id, monthly_spend_cap_cents) values ($1, 100)", [organizationId]);
@@ -199,7 +200,7 @@ describe("teto de gasto do mês: o aviso mostra o destino que não é número (D
     return { status: calls[0]?.status ?? "", end_reason: calls[0]?.end_reason ?? null, body: notices[0]?.body ?? "" };
   }
 
-  it("T1: linha de dois números, destino `abc`: a chamada é recusada pelo teto, e o aviso traz “abc”, não “did not report”", async () => {
+  it("T1: the cap refuses destination `abc` on a two-number line and the notice says “abc” instead of “did not report”", async () => {
     const refused = await refusedAtCap("cap-text-double", [NUMBER, "+553144445555"], "abc");
     expect(refused).toMatchObject({ status: "refused", end_reason: "spend_cap_reached" });
     expect(refused.body).toBe(SPEND_CAP_NOTICE("“abc”", 100));
@@ -207,13 +208,13 @@ describe("teto de gasto do mês: o aviso mostra o destino que não é número (D
     expect(refused.body).not.toContain("did not report");
   });
 
-  it("T2 (controle): linha de dois números, destino `s`: o aviso segue com a frase de sempre", async () => {
+  it("T2 control: with destination `s` on a two-number line, the notice uses the existing wording", async () => {
     const refused = await refusedAtCap("cap-s-double", [NUMBER, "+553144445555"], "s");
     expect(refused).toMatchObject({ status: "refused", end_reason: "spend_cap_reached" });
     expect(refused.body).toContain("a number the trunk did not report");
   });
 
-  it("T3 (controle): linha de um número, destino `abc`: o aviso traz o E.164 da linha, não “abc”", async () => {
+  it("T3 control: with destination `abc` on a one-number line, the notice shows the line's E.164 number", async () => {
     const refused = await refusedAtCap("cap-text-single", [NUMBER], "abc");
     expect(refused).toMatchObject({ status: "refused", end_reason: "spend_cap_reached" });
     expect(refused.body).toBe(SPEND_CAP_NOTICE(NUMBER, 100));
@@ -221,14 +222,14 @@ describe("teto de gasto do mês: o aviso mostra o destino que não é número (D
   });
 });
 
-describe("teto de ligações recebidas ao mesmo tempo", { timeout: 120_000 }, () => {
+describe("concurrent inbound call limit", { timeout: 120_000 }, () => {
   const ACCEPTED = "continue canal-1 deskvoice-audio,s";
   const BUSY = ["hangup canal-1 busy"];
   const incoming = (trunkId: string): AriChannel => channel(trunkId, "553133334444");
   const setLimit = (organizationId: string, value: unknown): Promise<void> => putSetting(app, organizationId, INBOUND_LIMIT_SETTING, value, false);
   const statusesOf = async (organizationId: string): Promise<string[]> => (await callsOf(app, organizationId)).map((call) => call.status).sort();
 
-  it("abaixo do teto de fábrica aceita; no teto recusa com ocupado, evento e aviso, sem entregar a chamada ao áudio", async () => {
+  it("accepts below the default cap; at the cap, returns busy, writes an event and notice, and leaves audio unconnected", async () => {
     const { organizationId, agentId, trunkId } = await line("inbound-limit-default");
     const clock = fakeClock();
     for (let n = 0; n < DEFAULT_INBOUND_LIMIT; n += 1) expect((await receive(incoming(trunkId), clock)).ari.log.at(-1), `ligação ${n + 1}`).toBe(ACCEPTED);
@@ -245,7 +246,7 @@ describe("teto de ligações recebidas ao mesmo tempo", { timeout: 120_000 }, ()
     expect(notices).toMatchObject([{ channel: "panel", call_id: refused[0]?.id }]);
     expect(notices[0]?.body).toMatch(/\+553133334444.*busy signal because 5 incoming calls/);
 
-    // Rajada: cada recusa fica no histórico, mas o aviso sai uma vez por janela.
+    // A burst records every refusal in history and sends only one notice per window.
     expect((await receive(incoming(trunkId), clock)).ari.log).toEqual(BUSY);
     expect(await notificationsOf(app, organizationId)).toHaveLength(1);
     clock.advance(11 * 60 * 1000);
@@ -254,7 +255,7 @@ describe("teto de ligações recebidas ao mesmo tempo", { timeout: 120_000 }, ()
     expect(await statusesOf(organizationId)).toEqual([...Array<string>(3).fill("refused"), ...Array<string>(DEFAULT_INBOUND_LIMIT).fill("ringing")]);
   });
 
-  it("vale o teto que o operador gravou; valor fora da faixa cai no de fábrica", async () => {
+  it("uses the operator's saved cap and falls back to default for out-of-range values", async () => {
     const { organizationId, trunkId } = await line("inbound-limit-setting");
     await setLimit(organizationId, 2);
     expect((await receive(incoming(trunkId))).ari.log.at(-1)).toBe(ACCEPTED);
@@ -267,7 +268,7 @@ describe("teto de ligações recebidas ao mesmo tempo", { timeout: 120_000 }, ()
     expect((await receive(incoming(trunkId))).ari.log).toEqual(BUSY);
   });
 
-  it("chamada presa além do tempo máximo dos agentes não segura vaga", async () => {
+  it("a stuck call older than the maximum agent duration does not occupy a slot", async () => {
     const { organizationId, trunkId } = await line("inbound-limit-stuck");
     await setLimit(organizationId, 1);
     const clock = fakeClock();
@@ -281,7 +282,7 @@ describe("teto de ligações recebidas ao mesmo tempo", { timeout: 120_000 }, ()
     expect((await receive(incoming(trunkId), clock)).ari.log.at(-1)).toBe(ACCEPTED);
   });
 
-  it("chamada que termina libera a vaga, em andamento continua ocupando", async () => {
+  it("an ended call frees its slot while an active call still occupies one", async () => {
     const { organizationId, trunkId } = await line("inbound-limit-release");
     await setLimit(organizationId, 1);
     expect((await receive(incoming(trunkId))).ari.log.at(-1)).toBe(ACCEPTED);
@@ -293,7 +294,7 @@ describe("teto de ligações recebidas ao mesmo tempo", { timeout: 120_000 }, ()
     expect((await receive(incoming(trunkId))).ari.log.at(-1)).toBe(ACCEPTED);
   });
 
-  it("organização cheia não tira vaga de outra", async () => {
+  it("one organization at capacity does not reduce another's capacity", async () => {
     const full = await line("inbound-limit-full");
     const other = await line("inbound-limit-other");
     await setLimit(full.organizationId, 1);
@@ -306,10 +307,10 @@ describe("teto de ligações recebidas ao mesmo tempo", { timeout: 120_000 }, ()
     expect(await notificationsOf(app, other.organizationId)).toEqual([]);
   });
 
-  it("chamada pelo navegador e ligação de saída não ocupam vaga", async () => {
+  it("browser and outbound calls occupy no inbound slots", async () => {
     const { organizationId, agentId, trunkId } = await line("inbound-limit-other-kinds");
     await setLimit(organizationId, 1);
-    // A chamada pelo navegador nasce como `web-calls.ts` a cria: `inbound`, sem número de destino.
+    // Create the browser call as `web-calls.ts` does, with `inbound` and no destination number.
     await createCall(app, organizationId, agentId ?? "", fakeClock().now());
     await withSystem(app, (q) =>
       q.exec("insert into calls (organization_id, agent_id, direction, channel, from_e164, to_e164, status, started_at) values ($1, $2, 'outbound', 'phone', $3, '+5531988887777', 'in_progress', $4)", [organizationId, agentId, NUMBER, fakeClock().now()]),
@@ -318,13 +319,13 @@ describe("teto de ligações recebidas ao mesmo tempo", { timeout: 120_000 }, ()
     expect((await receive(incoming(trunkId))).ari.log).toEqual(BUSY);
   });
 
-  it("ligações que chegam juntas na última vaga: só uma passa", async () => {
+  it("with two calls arriving for the last inbound slot, only one is accepted", async () => {
     const { organizationId, trunkId } = await line("inbound-limit-race");
     await setLimit(organizationId, 2);
     expect((await receive(incoming(trunkId))).ari.log.at(-1)).toBe(ACCEPTED);
 
-    // O teste segura a linha da organização até as seis estarem paradas na conferência do teto:
-    // assim todas chegam com a mesma contagem, e é a trava, não a sorte, que decide quem passa.
+    // Hold the organization row until all six requests are waiting at the cap check. They enter with the
+    // same count, so lock behavior determines which pass.
     let release = (): void => undefined;
     const released = new Promise<void>((resolve) => (release = resolve));
     let holding = (): void => undefined;
@@ -341,13 +342,13 @@ describe("teto de ligações recebidas ao mesmo tempo", { timeout: 120_000 }, ()
     const arriving = Array.from({ length: 6 }, () => receive(incoming(trunkId), clock).finally(() => (settled += 1)));
     const waitingOnLock = async (): Promise<number> => (await withSystem(app, (q) => q.one<{ count: number }>("select count(*)::int as count from pg_locks where not granted")))?.count ?? 0;
     const deadline = performance.now() + 20_000;
-    // Sem a trava no código ninguém espera: as seis terminam, e as contas abaixo reprovam.
+    // Without the lock, none waits. All six finish and the counts below fail.
     try {
       while (settled < 6 && (await waitingOnLock()) < 6) {
         if (performance.now() > deadline) throw new Error("Timed out waiting for the six calls to reach the limit check");
       }
     } finally {
-      // Sempre solta: uma espera que estoura não pode deixar a transação e as seis penduradas.
+      // Always release the lock so a timeout cannot leave the transaction and all six requests hanging.
       release();
     }
     await holder;
@@ -360,11 +361,11 @@ describe("teto de ligações recebidas ao mesmo tempo", { timeout: 120_000 }, ()
   });
 });
 
-describe("caixa postal quando ninguém pode atender", { timeout: 120_000 }, () => {
+describe("voicemail when no agent can answer", { timeout: 120_000 }, () => {
   const ACCEPTED = "continue canal-1 deskvoice-audio,s";
   const BUSY = ["hangup canal-1 busy"];
   const incoming = (trunkId: string, exten = "553133334444"): AriChannel => channel(trunkId, exten);
-  /** A caixa postal só atende com ela e a gravação da organização ligadas (escolha 5A). */
+  /** Voicemail answers only when both voicemail and organization recording are enabled (option 5A). */
   const voicemailOn = async (organizationId: string, options: { maxSeconds?: number; language?: string; recording?: boolean } = {}): Promise<void> => {
     await putSetting(app, organizationId, VOICEMAIL_ENABLED_SETTING, true, false);
     if (options.recording !== false) await putSetting(app, organizationId, CALL_RECORDING_SETTING, true, false);
@@ -372,7 +373,7 @@ describe("caixa postal quando ninguém pode atender", { timeout: 120_000 }, () =
     if (options.language !== undefined) await putSetting(app, organizationId, VOICEMAIL_LANGUAGE_SETTING, options.language, false);
   };
 
-  it("número sem agente: atende, manda o áudio e a chamada nasce aceita e marcada como recado", async () => {
+  it("answers for a number without an agent, connects audio, and marks the accepted call as a voicemail", async () => {
     const { organizationId, trunkId } = await line("voicemail-no-agent", { agent: "none" });
     await voicemailOn(organizationId);
 
@@ -387,7 +388,7 @@ describe("caixa postal quando ninguém pode atender", { timeout: 120_000 }, () =
     expect(expected).toEqual([{ callId: calls[0]?.id, channelId: "canal-1", organizationId, agentId: null, trunkId, voicemail: { reason: "no_agent", maxSeconds: 60, language: "en" } }]);
   });
 
-  it("agente desligado: atende pelo recado, com o motivo próprio, o teto e o idioma que o operador gravou", async () => {
+  it("answers with voicemail for a disabled agent using the corresponding reason and the operator's cap and language", async () => {
     const { organizationId, agentId, trunkId } = await line("voicemail-disabled", { agent: "disabled" });
     await voicemailOn(organizationId, { maxSeconds: 45, language: "es" });
 
@@ -398,7 +399,7 @@ describe("caixa postal quando ninguém pode atender", { timeout: 120_000 }, () =
     expect(expected[0]?.voicemail).toEqual({ reason: "agent_disabled", maxSeconds: 45, language: "es" });
   });
 
-  it("gravação da organização desligada: não há caixa postal, e a ligação é recusada como hoje", async () => {
+  it("without recording enabled for the organization, refuses the call because voicemail cannot run", async () => {
     const { organizationId, trunkId } = await line("voicemail-no-recording", { agent: "none" });
     await voicemailOn(organizationId, { recording: false });
 
@@ -412,7 +413,7 @@ describe("caixa postal quando ninguém pode atender", { timeout: 120_000 }, () =
     expect((await notificationsOf(app, organizationId))[0]?.body).toMatch(/no agent is assigned/);
   });
 
-  it("recados têm teto próprio: no limite, o recado seguinte recebe ocupado, e a conversa com agente continua cabendo", async () => {
+  it("voicemail has its own cap; rejects the next voicemail as busy while an agent call can still fit", async () => {
     const organizationId = await createOrganization(app, "voicemail-limit");
     const agentId = await createAgent(app, organizationId);
     const trunkId = await createTrunk(app, organizationId);
@@ -436,14 +437,14 @@ describe("caixa postal quando ninguém pode atender", { timeout: 120_000 }, () =
     ]);
     expect((await notificationsOf(app, organizationId))[0]?.body).toMatch(/\+553133334444.*busy signal because 1 voicemail messages were already being recorded/);
 
-    // O recado não tira a vaga da conversa: o número com agente ainda atende.
+    // A voicemail does not occupy a conversation slot. The number with an agent can still take a call.
     const conversation = await receive(incoming(trunkId, "553144445555"));
     expect(conversation.ari.log.at(-1)).toBe(ACCEPTED);
     expect(conversation.expected).toMatchObject([{ agentId }]);
     expect(conversation.expected[0]?.voicemail).toBeUndefined();
   });
 
-  it("a vida do recado vem do próprio recado: com agentes de 60 s, um recado de 5 minutos atrás ainda ocupa a vaga", async () => {
+  it("voicemail uses its own duration limit, so a 5-minute-old voicemail still holds a slot when agents are limited to 60 s", async () => {
     const organizationId = await createOrganization(app, "voicemail-limit-window");
     await createAgent(app, organizationId, { maxCallSeconds: 60 });
     const trunkId = await createTrunk(app, organizationId);
@@ -456,16 +457,17 @@ describe("caixa postal quando ninguém pode atender", { timeout: 120_000 }, () =
     const [inProgress] = await callsOf(app, organizationId);
     await withSystem(app, (q) => q.exec("update calls set status = 'in_progress' where id = $1", [inProgress?.id]));
 
-    // 300 s: além da janela das conversas (60 s do agente mais a folga de 120 s), dentro da vida de
-    // um recado (20 s de atendimento e aviso, até 300 s de recado, mais a folga).
+    // 300 seconds exceeds the conversation duration window (60 seconds for the agent plus a 120-second
+    // buffer) but fits inside voicemail time (20 seconds for answering and the notice, up to 300 seconds for
+    // the message, plus the buffer).
     clock.advance(300 * 1000);
     expect((await receive(incoming(trunkId), clock)).ari.log).toEqual(BUSY);
-    // Passada a vida máxima do recado, a linha presa deixa de segurar a vaga.
+    // After maximum voicemail duration, the stuck row no longer occupies a slot.
     clock.advance((20 + 300 + 120 - 300 + 1) * 1000);
     expect((await receive(incoming(trunkId), clock)).ari.log.at(-1)).toBe(ACCEPTED);
   });
 
-  it("caixa postal desligada, que é o padrão, mantém a recusa de hoje", async () => {
+  it("with voicemail off by default, keeps the standard refusal behavior", async () => {
     const { organizationId, trunkId } = await line("voicemail-off", { agent: "none" });
     await putSetting(app, organizationId, CALL_RECORDING_SETTING, true, false);
 

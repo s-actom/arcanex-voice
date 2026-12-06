@@ -1,25 +1,29 @@
 import { readdir, rm, stat } from "node:fs/promises";
 import path from "node:path";
 
-/** Pasta das gravações de chamada: a voz grava, o painel lê e as rotinas apagam pelo prazo de guarda. */
+/**
+ * Call recordings directory: the voice process writes, the panel reads, and routines delete files
+ * under retention rules.
+ */
 export const DEFAULT_RECORDINGS_DIR = "/recordings";
 
 /**
- * Gravação ligada, por organização (chave `calls.recording_enabled` em `settings`, registro 0016).
- * Ausente é desligada, de fábrica: quem atualiza não passa a gravar sem decidir. Só `true` liga.
+ * Per-organization recording setting (`calls.recording_enabled` in `settings`, decision 0016).
+ * Defaults to disabled so upgrades do not start recording without an operator decision. Only `true`
+ * enables it.
  */
 export const CALL_RECORDING_SETTING = "calls.recording_enabled";
 export const callRecordingOf = (stored: unknown): boolean => stored === true;
 
-/** Onde fica a gravação de uma chamada: uma pasta por organização, um WAV por chamada. */
+/** Recording path: one directory per organization and one WAV per call. */
 export function recordingPath(dir: string, organizationId: string, callId: string): string {
   return path.join(dir, organizationId, `${callId}.wav`);
 }
 
 /**
- * Prazo de guarda das gravações: apaga as de UMA organização gravadas antes de `before` e devolve
- * quantas saíram. A data é a do arquivo, escrito quando a chamada termina. Sem pasta (nenhuma
- * chamada gravada ainda), não há o que apagar.
+ * Recording retention deletes files for one organization written before `before` and returns the
+ * count. Uses the file timestamp from when the call ended. A missing directory means no calls have
+ * been recorded yet, so there is nothing to delete.
  */
 export async function purgeRecordings(dir: string, organizationId: string, before: Date): Promise<number> {
   if (!/^[0-9a-f-]{36}$/i.test(organizationId)) throw new Error("purgeRecordings needs one organization id");

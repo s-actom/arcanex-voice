@@ -2,10 +2,10 @@ import { deleteCallerNote, recordOrgEvent } from "@deskvoice/core";
 import { handle, notFound } from "../../../../../server/context";
 
 /**
- * Apaga uma nota do agente pelo botão "Apagar" do bloco "Este número" (fatia 3b do desenho de 13/11).
- * Quem vê o bloco apaga: dono, administrador e operador. A nota errada é dado pessoal errado, e quem
- * atende é quem a encontra; o registro da organização guarda quem apagou. O evento leva só a
- * contagem, nunca o texto nem o telefone: a nota saiu, e o registro não pode guardá-la de volta.
+ * Delete an agent note using the "Apagar" button in "Este número" (slice 3b of the 13/11 design). Owners,
+ * admins, and operators can delete a note because these are the people who see the block and may discover
+ * incorrect personal data. The organization log records who deleted it. The event stores only the count and
+ * must never retain the deleted text or phone number.
  */
 export const DELETE = handle({}, async ({ q, session, deps, params }) => {
   if (!(await deleteCallerNote(q, params.id ?? ""))) throw notFound();

@@ -16,9 +16,10 @@ export const NOW = new Date("2026-03-01T15:00:00.000Z");
 export const SECRET_KEY = Buffer.alloc(32, 7);
 export const AGENT_TOKEN = "agent-test-token";
 
-/** Liga as rotas ao banco de teste, com relógio fixo e um processo de voz falso. */
+/** Connect routes to the test database with a fixed clock and a fake voice process. */
 export function startPanel(): { app: Db; deps: ServerDeps; clock: { at: Date }; voice: { respond: FakeFetch; requests: Array<{ url: string; body: unknown }> }; close(): Promise<void> } {
-  // A senha usa o scrypt de produção (64 MiB por conta); em máquina carregada cada um leva segundos.
+  // Password hashing uses production scrypt (64 MiB per account) and each account can take seconds on a busy
+  // machine.
   vi.setConfig({ testTimeout: 180_000, hookTimeout: 180_000 });
   const { app, owner } = openTestDbs();
   const clock = { at: NOW };
@@ -38,7 +39,7 @@ export function startPanel(): { app: Db; deps: ServerDeps; clock: { at: Date }; 
       voice.requests.push({ url, body: typeof init.body === "string" ? JSON.parse(init.body) : undefined });
       return voice.respond(url, init);
     },
-    // Todo nome resolve para um endereço público: o envio por conector passa pelo guarda de rede.
+    // Resolve every hostname to a public address so connector delivery passes the network guard.
     lookup: async () => ["93.184.216.34"],
     voiceUrl: "http://voice.test",
     internalToken: "internal-test-token",
@@ -64,7 +65,7 @@ export function startPanel(): { app: Db; deps: ServerDeps; clock: { at: Date }; 
   };
 }
 
-// Um hash só para todos os usuários de teste: o scrypt de produção custa 64 MiB por conta.
+// Share one hash across test users because production scrypt costs 64 MiB per account.
 export const PASSWORD = "correct horse battery";
 let passwordHash: Promise<string> | undefined;
 
@@ -72,7 +73,7 @@ export async function createUser(app: Db, organizationId: string, role: Role): P
   passwordHash ??= hashPassword(PASSWORD);
   const hash = await passwordHash;
   const email = `${role}-${randomUUID()}@example.test`;
-  // A conta só o papel de sistema cria; o vínculo nasce pela organização, como antes.
+  // The system role creates the account. The organization creates its membership as before.
   const accountId = await withSystem(app, (q) => createAccount(q, { email, passwordHash: hash }));
   return withOrg(app, organizationId, async (q) => {
     const row = await q.one<{ id: string }>("insert into users (organization_id, account_id, email, name, role) values ($1, $2, $3, $4, $5) returning id", [
@@ -88,7 +89,7 @@ export async function createUser(app: Db, organizationId: string, role: Role): P
   });
 }
 
-/** Mais uma sessão para a mesma pessoa (outro aparelho). */
+/** Another session for the same person, such as on a second device. */
 export async function openSession(app: Db, organizationId: string, userId: string): Promise<string> {
   const token = await withOrg(app, organizationId, (q) => createSession(q, { id: userId, organizationId }, NOW));
   return `${SESSION_COOKIE}=${token}`;
@@ -110,7 +111,7 @@ export interface Result {
   headers: Headers;
 }
 
-/** Chama o manipulador da rota direto, como o Next chamaria. */
+/** Call the route handler directly as Next would. */
 export async function call(
   handler: Handler | ((request: Request) => Promise<Response>),
   options: { method?: string; cookie?: string; body?: unknown; params?: Record<string, string>; query?: string; headers?: Record<string, string>; origin?: string } = {},

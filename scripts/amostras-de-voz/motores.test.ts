@@ -1,7 +1,7 @@
 /**
- * Os dois motores de verdade, contra o provedor falso de `packages/voice-engine` (WebSocket local,
- * sem rede e sem chave): a amostra sai do modelo padrão do motor (o da ligação), com a voz pedida e
- * o pedido de fala literal do `say`, e o texto falado e o custo vêm do que o provedor devolve.
+ * Run both real engines against the local WebSocket provider stub in `packages/voice-engine`
+ * without a credential or external network. The call model, requested voice, and verbatim `say`
+ * generate the sample. Transcript and cost come from the provider response.
  */
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -52,7 +52,7 @@ async function gerar(m: MotorDasAmostras, voz: string): Promise<{ manifesto: Man
 const fraseDoPedido = (texto: string): string => /"(.*)"$/.exec(texto)?.[1] ?? "";
 
 describe("gemini-live", () => {
-  it("abre o modelo padrão com a voz pedida, pede a frase e guarda o texto falado e o custo", async () => {
+  it("opens the default model with the selected voice, requests the utterance, and records speech and cost", async () => {
     const setups: Mensagem[] = [];
     const roteiro = (async () => {
       for (const _ of IDIOMAS) {
@@ -70,14 +70,14 @@ describe("gemini-live", () => {
     expect(setups.map((s) => (s as { setup: { model: string } }).setup.model)).toEqual(["models/gemini-3.8-live", "models/gemini-3.8-live", "models/gemini-3.8-live"]);
     expect(JSON.stringify(setups[0])).toContain('"voiceName":"Kore"');
     expect(manifesto.amostras.map((a) => [a.arquivo, a.situacao, a.falado])).toEqual(IDIOMAS.map((i) => [`gemini-live/Kore.${i}.mp3`, "ok", FRASES[i]]));
-    // 100 × US$ 3/M + 200 × US$ 12/M, pelo preço do motor.
+    // Engine pricing: 100 × US$ 3/M + 200 × US$ 12/M.
     expect(manifesto.amostras[0]?.custoUsd).toBeCloseTo(0.0027, 10);
     expect(manifesto.amostras[0]?.custoEstimado).toBe(false);
   });
 });
 
 describe("openai-realtime", () => {
-  it("abre o modelo padrão com a voz pedida, pede a frase e guarda o texto falado e o custo", async () => {
+  it("opens the default model with the selected voice, requests the utterance, and records speech and cost", async () => {
     const urls: string[] = [];
     const updates: Mensagem[] = [];
     const roteiro = (async () => {

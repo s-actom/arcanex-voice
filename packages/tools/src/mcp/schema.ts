@@ -1,20 +1,19 @@
 import { z, type ZodType } from "zod";
 
 /**
- * O que vem de um servidor MCP é dado de terceiro. Aqui mora a conferência das duas camadas: a
- * resposta do servidor (o envelope JSON-RPC e o resultado de cada pedido) e o `inputSchema` de cada
- * ferramenta, aceito só num subconjunto fechado e convertido por nós em zod. O que não passa não
- * chega ao motor.
+ * An MCP server provides third-party data. Validate the server's JSON-RPC envelope and each request
+ * result, then validate each tool's `inputSchema` against a closed subset before converting it to
+ * zod. The engine receives only data that passes these checks.
  */
 
-/** As versões do protocolo que o cliente sabe falar. A primeira é a que ele pede. */
+/** Protocol versions the client supports, with the requested version first. */
 export const MCP_PROTOCOL_VERSIONS = ["2025-06-18", "2025-11-25", "2025-03-26", "2024-11-05"] as const;
 
 const requestId = z.union([z.string(), z.number()]);
 
 /**
- * A resposta JSON-RPC a um pedido. Os membros do envelope são fechados pela especificação do
- * JSON-RPC 2.0, por isso `strict`. O conteúdo de `result` é conferido por pedido, logo abaixo.
+ * JSON-RPC reply to a request. JSON-RPC 2.0 defines a closed set of envelope fields, so use
+ * `strict`. Validate the `result` by request below.
  */
 export const rpcResponseSchema = z.union([
   z.strictObject({ jsonrpc: z.literal("2.0"), id: requestId, result: z.record(z.string(), z.unknown()) }),
@@ -25,8 +24,8 @@ export const rpcResponseSchema = z.union([
   }),
 ]);
 
-// Dentro do `result`, o protocolo deixa o servidor mandar campos a mais (`_meta`, extensões). O zod
-// os descarta: só o que está escrito aqui segue adiante.
+// The protocol allows extra fields inside `result`, including `_meta` and extension fields. zod
+// strips them and keeps only the declared fields.
 export const initializeResultSchema = z.object({
   protocolVersion: z.enum(MCP_PROTOCOL_VERSIONS),
   capabilities: z.record(z.string(), z.unknown()),
@@ -50,17 +49,17 @@ export const toolsCallResultSchema = z.object({
   isError: z.boolean().optional(),
 });
 
-/** Até quanto da descrição de um campo vai ao motor. */
+/** Maximum field description length sent to the engine. */
 export const MCP_FIELD_DESCRIPTION_MAX = 200;
 
-/** O nome que o motor vê: `<slug>__<nome>`, só com estes caracteres e até 64 deles. */
+/** Engine-facing name: `<slug>__<name>`, limited to these characters and at most 64 of them. */
 export const ENGINE_TOOL_NAME = /^[a-zA-Z0-9_-]{1,64}$/;
 const PROPERTY_NAME = /^[A-Za-z0-9_-]{1,64}$/;
 
-/** O nome da ferramenta MCP como o motor a vê. */
+/** MCP tool name as seen by the engine. */
 export const mcpToolName = (slug: string, name: string): string => `${slug}__${name}`;
 
-/** O nome do servidor pode ir ao motor, com o prefixo do `slug`. */
+/** A server tool name can go to the engine with the `slug` prefix. */
 export function isSupportedToolName(slug: string, name: string): boolean {
   return ENGINE_TOOL_NAME.test(name) && ENGINE_TOOL_NAME.test(mcpToolName(slug, name));
 }
@@ -68,10 +67,13 @@ export function isSupportedToolName(slug: string, name: string): boolean {
 type Json = Record<string, unknown>;
 const isObject = (value: unknown): value is Json => typeof value === "object" && value !== null && !Array.isArray(value);
 
-// Palavras que não mudam o que é aceito e que os geradores de esquema costumam pôr: são ignoradas.
+// Ignore schema generator annotations that do not affect what validation accepts.
 const ANNOTATIONS = new Set(["description", "title", "default", "examples"]);
 
-/** Só as palavras de `allowed` (e as anotações), cada uma com o tipo certo; qualquer outra recusa. */
+/**
+ * Accept only the keywords in `allowed` and the annotations, each of the right type. Reject other
+ * keywords.
+ */
 function onlyKeys(schema: Json, allowed: readonly string[]): boolean {
   return Object.keys(schema).every((key) => allowed.includes(key) || ANNOTATIONS.has(key));
 }
@@ -82,7 +84,7 @@ function describe<T extends ZodType>(type: T, schema: Json): T {
 
 const nonNegativeInt = (value: unknown): value is number => Number.isInteger(value) && (value as number) >= 0;
 
-/** Um campo que não é lista: `string`, `number`, `integer` ou `boolean`. */
+/** Non-array field: `string`, `number`, `integer`, or `boolean`. */
 function scalar(schema: unknown): ZodType | null {
   if (!isObject(schema)) return null;
   if (schema.description !== undefined && typeof schema.description !== "string") return null;
@@ -91,7 +93,8 @@ function scalar(schema: unknown): ZodType | null {
       if (!onlyKeys(schema, ["type", "enum", "minLength", "maxLength", "format"])) return null;
       if (schema.format !== undefined && typeof schema.format !== "string") return null;
       if (schema.enum !== undefined) {
-        // `enum` com outras restrições de tamanho é redundante; para não decidir qual vale, recusa.
+        // `enum` with length limits is redundant. Reject the combination to avoid choosing which
+        // constraint takes precedence.
         if (!Array.isArray(schema.enum) || schema.enum.length === 0 || !schema.enum.every((item) => typeof item === "string")) return null;
         if (schema.minLength !== undefined || schema.maxLength !== undefined) return null;
         return describe(z.enum(schema.enum as [string, ...string[]]), schema);
@@ -105,7 +108,7 @@ function scalar(schema: unknown): ZodType | null {
         if (!nonNegativeInt(schema.maxLength)) return null;
         type = type.max(schema.maxLength);
       }
-      // `format` é ignorado: a validação de formato fica com quem recebe.
+      // Ignore `format`. The receiver validates it.
       return describe(type, schema);
     }
     case "number":
@@ -130,14 +133,14 @@ function field(schema: unknown): ZodType | null {
 }
 
 /**
- * Converte o `inputSchema` de uma ferramenta MCP em zod, ou devolve `null` se ele sai do
- * subconjunto fechado: objeto no topo; `properties` com `string` (`enum`, `minLength`, `maxLength`;
- * `format` ignorado), `number`, `integer`, `boolean` e `array` de qualquer um desses; `required`;
- * `description` em cada campo, cortada em 200 caracteres. Qualquer outra palavra (`$ref`, `oneOf`,
- * objeto aninhado, `additionalProperties` com esquema, `minimum`…) recusa a ferramenta inteira.
- *
- * O mesmo esquema vai à OpenAI e ao Gemini, que aceitam subconjuntos diferentes de JSON Schema, e o
- * motor recebe o JSON Schema derivado deste zod (pelo `defineTool`), nunca o que o servidor mandou.
+ * Converts an MCP tool's `inputSchema` to zod or returns `null` if it falls outside the supported
+ * subset. Accept a top-level object with `properties` of type `string` (`enum`, `minLength`,
+ * `maxLength`, with `format` ignored), `number`, `integer`, `boolean`, or an `array` of any of
+ * these. Accept `required` and a field `description` truncated to 200 characters. Reject the entire
+ * tool for any other keyword or unsupported shape, such as `$ref`, `oneOf`, nested objects,
+ * `additionalProperties` with a schema, or `minimum`. OpenAI and Gemini support different JSON
+ * Schema subsets. Both engines get schemas derived from zod by `defineTool`, with no raw schema
+ * from the server.
  */
 export function inputSchemaToZod(schema: unknown): ZodType<Record<string, unknown>> | null {
   if (!isObject(schema) || schema.type !== "object") return null;

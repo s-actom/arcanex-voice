@@ -5,29 +5,28 @@ import { UNKNOWN_OUTCOME } from "../outcome";
 import type { VoiceEngine, VoiceSession, VoiceSessionConfig, VoiceSessionEvents } from "../types";
 
 /**
- * Motor simulado: executa um roteiro em vez de falar com um provedor. Serve a testes, CI e
- * demonstração sem chave.
+ * Simulated engine for tests, CI, and the keyless demo. Runs a script without contacting a provider.
  *
- * De onde vem o roteiro, nesta ordem:
- *   1. `config.instructions` começando com `simulated:` seguido do JSON do roteiro (vale só para
- *      aquela sessão; é o caminho para um agente de demonstração cadastrado no painel);
- *   2. o roteiro definido por `setSimulatedScript(script)` (global do processo; para testes);
- *   3. um roteiro de demonstração curto.
+ * Script sources in priority order:
+ * 1. `config.instructions` starting with `simulated:` and followed by script JSON. This applies only
+ *    to that session and lets an operator configure a demo agent in the panel.
+ * 2. A process-wide test script set by `setSimulatedScript(script)`.
+ * 3. A short demo script.
  *
- * `config.greeting`, quando presente, é falado antes do primeiro passo, como nos motores reais.
- * O roteiro que termina sem `{ end: true }` deixa a sessão aberta até alguém chamar `close()`.
- * `usage` sai uma vez, no encerramento, com os segundos de áudio falados e recebidos.
- * Nada aqui olha o relógio: o roteiro avança por um agendador injetável (`setImmediate` por padrão).
+ * If present, `config.greeting` plays before the first step, as in real engines. A script that ends
+ * without `{ end: true }` leaves the session open until someone calls `close()`. Emit `usage` once
+ * at close with seconds of audio spoken and received. The script advances through an injected
+ * scheduler (`setImmediate` by default) and does not read the wall clock.
  *
- * Orientação (`guide`): a sessão guarda o texto (`guidance`, para o teste conferir) e nunca o fala.
- * O passo `{ sayGuided: { guided, unguided } }` fala `guided` se chegou orientação desde que o passo
- * anterior começou (um `expectUserAudio` começa quando passa a esperar a fala), e `unguided` se não.
+ * `guide` stores text in `guidance` for tests without speaking it. The `{ sayGuided: { guided, unguided } }`
+ * step speaks `guided` if guidance arrived since the previous step began. For `expectUserAudio`,
+ * that starts when it begins waiting for speech. Otherwise it speaks `unguided`.
  *
- * Modo texto (`mode: "text"`, o teste do agente): não sai áudio, e a fala do roteiro vira só
- * `transcript`. `sendUserText` encerra a espera de um `expectUserAudio` como se a fala tivesse
- * acabado, e a transcrição de quem ligou é o texto recebido (o `text` do passo não vale). `turnDone`
- * sai quando o roteiro para numa espera nova de fala ou termina. A ferramenta continua vindo do
- * roteiro: no teste, quem decide é ele, e não as instruções. Em `audio`, nada disso muda.
+ * `mode: "text"` runs agent tests without audio. Script speech emits only `transcript`.
+ * `sendUserText` ends an `expectUserAudio` wait as though speech had ended. The transcript uses
+ * the supplied text and ignores the step's `text`. Emit `turnDone` when the script waits for new
+ * speech or finishes. The script controls tool calls regardless of agent instructions. `audio`
+ * mode keeps its usual behavior.
  */
 const stepSchema = z.union([
   z.strictObject({ say: z.string() }),
@@ -57,7 +56,7 @@ const TONE_HZ = 200;
 
 let globalScript: SimulatedScript | undefined;
 
-/** Define (ou limpa, com `undefined`) o roteiro usado pelas próximas sessões do motor simulado. */
+/** Sets or clears (with `undefined`) the script used by future simulated engine sessions. */
 export function setSimulatedScript(script: SimulatedScript | undefined): void {
   globalScript = script === undefined ? undefined : scriptSchema.parse(script);
 }
@@ -87,9 +86,9 @@ type Schedule = (task: () => void) => void;
 type Waiting = { kind: "audio"; remainingMs: number; text?: string } | { kind: "tool"; id: string };
 
 export class SimulatedSession implements VoiceSession {
-  /** Quantas vezes alguém pediu o fim do turno de quem ligou (`closeCallerTurn`), para o teste conferir. */
+  /** Counts requests to end a caller turn (`closeCallerTurn`) so tests can assert them. */
   callerTurnsClosed = 0;
-  /** As orientações recebidas por `guide`, na ordem, para o teste conferir. Nenhuma vira fala. */
+  /** Guidance received by `guide` in arrival order for test assertions. It is never spoken. */
   readonly guidance: string[] = [];
   private guidedSinceStep = false;
   private readonly emitter = new SessionEmitter();
@@ -99,7 +98,7 @@ export class SimulatedSession implements VoiceSession {
   private audioMs = 0;
   private toolCalls = 0;
   private tonePhase = 0;
-  /** Modo texto: a fala de quem liga que chegou antes de o roteiro esperar por ela. */
+  /** Text-mode caller speech received before the script started waiting for it. */
   private pendingText: string | undefined;
 
   constructor(
@@ -107,7 +106,7 @@ export class SimulatedSession implements VoiceSession {
     private readonly schedule: Schedule,
     private readonly textMode = false,
   ) {
-    // Agendado, e não imediato, para quem chamou `connect` ter tempo de registrar os handlers.
+    // Schedule the first event so the `connect` caller can register its handlers first.
     schedule(() => this.advance());
   }
 
@@ -120,12 +119,14 @@ export class SimulatedSession implements VoiceSession {
     const ms = (pcm16_8k.length / 2 / SAMPLE_RATE) * 1000;
     this.audioMs += ms;
     if (this.waiting?.kind !== "audio") return;
-    // O roteiro está fazendo quem ligou falar: é o sinal que os motores reais dão com a transcrição.
+    // The script is playing caller speech, equivalent to transcription signaling speech in real
+    // engines.
     this.emitter.emit("callerActivity", { words: true });
     this.waiting.remainingMs -= ms;
     if (this.waiting.remainingMs > 0) return;
     const { text } = this.waiting;
-    // A fala esperada acabou: é o fim da vez de quem ligou, como a detecção de fala de um provedor.
+    // The expected speech ended. Signal the end of the caller's turn as provider speech detection
+    // would.
     this.emitter.emit("callerTurnEnded", { source: "vad" });
     this.resume(() => {
       if (text) this.emitter.emit("transcript", { speaker: "user", text });
@@ -137,11 +138,12 @@ export class SimulatedSession implements VoiceSession {
     if (this.waiting?.kind === "audio") {
       this.resume(() => this.emitter.emit("transcript", { speaker: "user", text }));
     } else if (this.index <= this.script.length) {
-      // O roteiro ainda não chegou à espera da fala (está falando ou esperando ferramenta): a fala
-      // fica guardada e é ouvida quando ele chegar, sem `turnDone` antes.
+      // The script is still speaking or awaiting a tool and has not reached the speech wait. Buffer
+      // the caller's speech until then, and do not send `turnDone` early.
       this.pendingText = text;
     } else {
-      // O roteiro já acabou: o "modelo" não tem o que dizer, e a resposta vazia acaba na hora.
+      // The script is complete. Its simulated model has nothing left to say, so end the empty
+      // response immediately.
       this.schedule(() => {
         if (this.finished) return;
         this.emitter.emit("transcript", { speaker: "user", text });
@@ -193,7 +195,7 @@ export class SimulatedSession implements VoiceSession {
     if (this.finished || this.waiting) return;
     const step = this.script[this.index++];
     if (!step) {
-      // O roteiro terminou sem `end`: a sessão fica aberta, e no modo texto a resposta acabou.
+      // The script finished without `end`. Keep the session open and end the response in text mode.
       if (this.textMode && this.index === this.script.length + 1) {
         this.pendingText = undefined;
         this.emitter.emit("turnDone");
@@ -257,20 +259,20 @@ export function createSimulatedEngine(options: { schedule?: Schedule } = {}): Vo
     id: "simulated",
     label: "Simulated (no key required)",
     provider: "none",
-    // Roda neste processo: não chama provedor, então o áudio não sai da instalação.
+    // Runs in this process without contacting a provider, so audio stays inside the installation.
     processingLocation: { kind: "this-server" },
     keyless: true,
-    // Roda o teste do agente: a fala de quem liga chega em texto, e o roteiro responde.
+    // Runs the agent test. The script responds to caller speech given as text.
     textMode: true,
     pricing: { centsPerMinute: 0, checkedOn: "2026-11-10", source: "simulated engine: no provider calls or charges" },
     async connect(config) {
       return new SimulatedSession(resolveScript(config), schedule, config.mode === "text");
     },
     async classifyOutcome() {
-      // O motor simulado não chama provedor. Classificar aqui seria inventar sobre o cliente: o
-      // desfecho honesto de uma instalação sem provedor é `unknown`, e é o que a tela mostra. Sem
-      // provedor, sem custo. Pelo mesmo motivo ele não declara `analyzes`: inventar uma análise
-      // seria inventar sobre o cliente, e com `analyze` a resposta continua sem análise.
+      // The simulated engine has no provider, so it returns `unknown` as the outcome and the panel
+      // shows that result. There is no provider cost. It does not declare `analyzes`, and
+      // requesting `analyze` still returns no analysis rather than inventing details about the
+      // caller.
       return { ok: true, guess: UNKNOWN_OUTCOME, model: "simulated", usage: {}, costCents: 0, costMicrocents: 0 };
     },
     async checkKey() {

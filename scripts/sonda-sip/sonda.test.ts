@@ -2,7 +2,7 @@ import { createSocket, type Socket } from "node:dgram";
 import { afterEach, describe, expect, it } from "vitest";
 import { parseSipMessage, SipProbe, viaSeen } from "./sonda";
 
-/** Uma central de mentira em 127.0.0.1: responde a cada pedido com `answer`, ou não responde. */
+/** A stub PBX on 127.0.0.1 responds to each request through `answer` or leaves it unanswered. */
 async function fakeServer(answer: ((request: string, remote: { address: string; port: number }) => string) | null): Promise<{ socket: Socket; port: number; requests: string[] }> {
   const socket = createSocket("udp4");
   const requests: string[] = [];
@@ -14,7 +14,7 @@ async function fakeServer(answer: ((request: string, remote: { address: string; 
   return { socket, port: socket.address().port, requests };
 }
 
-/** A resposta que uma central dá: o Via de volta com o que ela viu (`received`, `rport`). */
+/** The PBX echoes the Via with the observed values in `received` and `rport`. */
 const reply =
   (status: string) =>
   (request: string, remote: { address: string; port: number }): string => {
@@ -29,7 +29,7 @@ afterEach(async () => {
 });
 
 describe("sonda SIP", () => {
-  it("manda um OPTIONS, lê o código da resposta e o endereço que a central viu", async () => {
+  it("sends OPTIONS and reads the response code and the address seen by the switch", async () => {
     const server = await fakeServer(reply("403 Forbidden"));
     open.push({ close: () => new Promise<void>((resolve) => server.socket.close(() => resolve())) });
     const probe = await SipProbe.open("127.0.0.1", { targetPort: server.port });
@@ -42,7 +42,7 @@ describe("sonda SIP", () => {
     expect(sent.headers.get("via")?.[0]).toMatch(/;rport$/);
   });
 
-  it("sem resposta no prazo: answered=false, depois de tentar de novo", async () => {
+  it("reports answered=false when a retry also times out", async () => {
     const server = await fakeServer(null);
     open.push({ close: () => new Promise<void>((resolve) => server.socket.close(() => resolve())) });
     const probe = await SipProbe.open("127.0.0.1", { targetPort: server.port });
@@ -51,7 +51,7 @@ describe("sonda SIP", () => {
     expect(server.requests.length).toBeGreaterThan(1);
   });
 
-  it("responde 200 ao OPTIONS que chega (a qualificação da central), com a mesma transação", async () => {
+  it("answers the switch's OPTIONS request with 200 in the same transaction", async () => {
     const probe = await SipProbe.open("127.0.0.1");
     open.push(probe);
     const asker = await fakeServer(null);
@@ -77,7 +77,7 @@ describe("sonda SIP", () => {
     expect(probe.seen).toEqual([{ method: "OPTIONS", from: { address: "127.0.0.1", port: asker.port } }]);
   });
 
-  it("com line, o pedido leva o parâmetro na URI e no To, como a operadora devolve o Contact do registro", async () => {
+  it("includes the line parameter in the URI and To as the carrier returns it in the REGISTER Contact", async () => {
     const server = await fakeServer(reply("200 OK"));
     open.push({ close: () => new Promise<void>((resolve) => server.socket.close(() => resolve())) });
     const probe = await SipProbe.open("127.0.0.1", { targetPort: server.port });
@@ -88,7 +88,7 @@ describe("sonda SIP", () => {
     expect(sent.headers.get("to")).toEqual([`<sip:127.0.0.1:${server.port};line=abcdefg>`]);
   });
 
-  it("guarda o line do Contact de um REGISTER que chega, e não responde a ele", async () => {
+  it("records line from an incoming REGISTER Contact without responding", async () => {
     const probe = await SipProbe.open("127.0.0.1");
     open.push(probe);
     const asker = await fakeServer(null);
@@ -110,7 +110,7 @@ describe("sonda SIP", () => {
     expect(asker.requests).toEqual([]);
   });
 
-  it("INVITE recusado: lê o código e confirma na mesma transação (ACK com o branch do INVITE)", async () => {
+  it("reads the rejected INVITE status and sends ACK with the original transaction branch", async () => {
     const server = await fakeServer((request, remote) => {
       const { startLine, headers } = parseSipMessage(request);
       if (!startLine.startsWith("INVITE")) return "";
@@ -133,11 +133,11 @@ describe("sonda SIP", () => {
     expect(ack.headers.get("via")?.[0]?.match(/branch=([^;]+)/)?.[1]).toBe(invite.headers.get("via")?.[0]?.match(/branch=([^;]+)/)?.[1]);
     expect(ack.headers.get("to")?.[0]).toMatch(/;tag=srv$/);
     expect(ack.headers.get("cseq")).toEqual(["1 ACK"]);
-    // Recusado, não há o que desligar.
+    // A rejected call never needs a hangup.
     expect(await answer.hangup()).toMatchObject({ answered: false });
   });
 
-  it("INVITE atendido: espera depois do 100, confirma no Contact da central, desliga com BYE e responde ao BYE da central", async () => {
+  it("waits after 100, acknowledges the switch Contact, sends BYE, and handles incoming BYE", async () => {
     const server = await fakeServer(null);
     open.push({ close: () => new Promise<void>((resolve) => server.socket.close(() => resolve())) });
     const respond = (request: string, remote: { address: string; port: number }, status: string, cseq: string): void => {
@@ -152,7 +152,7 @@ describe("sonda SIP", () => {
       if (request.startsWith("INVITE")) {
         invites += 1;
         respond(request, remote, "100 Trying", "1 INVITE");
-        // O 200 só sai depois de um tempo, como a central que espera a Stasis: o INVITE não sai de novo.
+        // Delay 200 as a PBX waiting for Stasis would. The client must not repeat the INVITE.
         if (invites === 1) setTimeout(() => respond(request, remote, "200 OK", "1 INVITE"), 1200);
       }
       if (request.startsWith("BYE")) respond(request, remote, "200 OK", "2 BYE");
@@ -167,7 +167,7 @@ describe("sonda SIP", () => {
     expect(ack.startLine).toBe("ACK sip:asterisk@172.18.0.3:5060 SIP/2.0");
     expect(ack.headers.get("to")?.[0]).toMatch(/;tag=srv$/);
 
-    // A central desliga primeiro: a sonda responde 200 ao BYE dela.
+    // The PBX hangs up first and the probe responds 200 to its BYE.
     const got = new Promise<string>((resolve) => server.socket.once("message", (buffer) => resolve(buffer.toString("utf8"))));
     const callId = answer.callId ?? "";
     const bye = [`BYE sip:sonda@${probe.local.address}:${probe.local.port} SIP/2.0`, `Via: SIP/2.0/UDP 127.0.0.1:${server.port};branch=z9hG4bKbye;rport`, "From: <sip:abc@127.0.0.1>;tag=srv", "To: <sip:sonda@127.0.0.1>;tag=x", `Call-ID: ${callId}`, "CSeq: 9 BYE", "Content-Length: 0", "", ""].join("\r\n");
@@ -183,7 +183,7 @@ describe("sonda SIP", () => {
     expect(sentBye.headers.get("cseq")).toEqual(["2 BYE"]);
   });
 
-  it("não responde ao BYE de uma ligação que não é desta sonda", async () => {
+  it("ignores BYE for another call", async () => {
     const probe = await SipProbe.open("127.0.0.1");
     open.push(probe);
     const asker = await fakeServer(null);
@@ -195,7 +195,7 @@ describe("sonda SIP", () => {
     expect(asker.requests).toEqual([]);
   });
 
-  it("lê received e rport do Via, também com IPv6 entre colchetes", () => {
+  it("reads received and rport from Via with bracketed IPv6 support", () => {
     expect(viaSeen("SIP/2.0/UDP 10.1.0.5:5099;branch=z9hG4bKx;received=10.1.0.5;rport=5099")).toEqual({ received: "10.1.0.5", rport: 5099 });
     expect(viaSeen("SIP/2.0/UDP [2001:db8::1]:5099;rport=5099;received=[2001:db8::1]")).toEqual({ received: "2001:db8::1", rport: 5099 });
     expect(viaSeen("SIP/2.0/UDP 10.1.0.5:5099;branch=z9hG4bKx")).toEqual({});

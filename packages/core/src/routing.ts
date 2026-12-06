@@ -6,30 +6,32 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export interface InboundRoute {
   organizationId: string;
   trunkId: string;
-  /** O modo da linha: a de registro grava de onde vieram as ligações (`inbound-seen.ts` no processo de voz). */
+  /**
+   * Line mode. The registration-based mode records where calls came from (`inbound-seen.ts` in the
+   * voice process).
+   */
   authMode: "register" | "ip";
   phoneNumberId: string | null;
   agentId: string | null;
 }
 
 /**
- * Decide para quem vai uma chamada recebida. Quem define a organização é o tronco por onde ela
- * chegou; o número discado só é procurado dentro dessa organização, nunca em outra.
- *
- * Devolve `null` se o tronco não existe. Devolve a rota com `phoneNumberId` e `agentId` nulos
- * quando não dá para saber o número: quem chama deve recusar a ligação. Sem número discado
- * (tronco que manda "s"), só vale se o tronco tiver exatamente um número.
+ * Routes an inbound call. The receiving trunk determines the organization. Look up the dialed
+ * number in that organization only. Return `null` for a missing trunk. Return a route with null
+ * `phoneNumberId` and `agentId` if the number cannot be determined, which tells the caller to
+ * refuse the call. A trunk that sends "s" provides no dialed number and can route only if it has
+ * exactly one number.
  */
 export async function resolveInboundRoute(db: Db, trunkId: string, dialedE164: string | null): Promise<InboundRoute | null> {
   return withSystem(db, async (q) => {
-    // Id que não é uuid faria a consulta lançar erro de conversão; para o roteamento é só "não existe".
+    // A non-UUID would cause a database cast error. Routing treats it as missing.
     if (!UUID.test(trunkId)) return null;
     const trunk = await q.one<{ organization_id: string; auth_mode: "register" | "ip" }>("select organization_id, auth_mode from trunks where id = $1", [trunkId]);
     if (!trunk) return null;
 
     const numbers =
       dialedE164 === null
-        ? // Limite 2: basta saber se é um só.
+        ? // Limit 2 because the query only needs to distinguish one result from more than one.
           await q.many<{ id: string; agent_id: string | null }>(
             "select id, agent_id from phone_numbers where organization_id = $1 and trunk_id = $2 limit 2",
             [trunk.organization_id, trunkId],
@@ -44,9 +46,8 @@ export async function resolveInboundRoute(db: Db, trunkId: string, dialedE164: s
 }
 
 /**
- * Alguma organização pediu o serviço de ligação pelo WhatsApp. O processo de voz pergunta isto na
- * partida, para ouvir o WaCalls desde já: é por ele que as ligações chegam. Só um sim ou não, sem
- * dado de organização nenhuma.
+ * Whether any organization requested WhatsApp calling. Voice checks at startup so it can already
+ * listen for incoming calls on WaCalls. Returns only a boolean with no organization data.
  */
 export async function whatsappCallsWanted(db: Db): Promise<boolean> {
   return withSystem(db, async (q) => (await q.one("select 1 as wanted from whatsapp_call_sessions where service_wanted limit 1")) !== null);

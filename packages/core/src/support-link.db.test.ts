@@ -1,6 +1,6 @@
-// O vínculo de suporte da instalação (`users.kind = 'support'`, R8 seção 3.6) nunca vira responsável
-// de pendência pelo núcleo: nem pelo dono configurado no agente, nem pela troca de dono. O mesmo
-// caso com um `member` igual mostra que ele vira: sem o par, o teste passaria com ninguém.
+// Core never assigns a follow-up to an installation support membership (`users.kind = 'support'`, R8 section
+// 3.6), whether assigned by agent configuration or reassignment. An equivalent `member` must succeed so a
+// rule that assigns nobody cannot pass.
 import { randomUUID } from "node:crypto";
 import { afterAll, describe, expect, it } from "vitest";
 import { createOrganization, createCall, openTestDbs } from "../test/helpers";
@@ -17,7 +17,7 @@ afterAll(async () => {
 const at = new Date("2026-04-01T13:00:00Z");
 type Kind = "member" | "support";
 
-/** Organização, um vínculo do `kind` dado (no pior caso: com WhatsApp e ativo), um agente e uma ligação. */
+/** An organization, active membership of the requested `kind` with a WhatsApp number, an agent, and a call. */
 async function scene(kind: Kind) {
   const org = await createOrganization(app, `core support link ${kind}`);
   const email = `${kind}-${randomUUID()}@example.com`;
@@ -30,7 +30,8 @@ async function scene(kind: Kind) {
        values ($1, $2, $3, $4, 'Pessoa', 'admin', $5, '+5531999990001', '+5531999990001', null)`,
       [person, org, account, email, kind],
     );
-    // Gravado direto, sem passar pela tela: o núcleo confere de novo na hora de abrir a pendência.
+    // Write directly to the database to bypass the screen. Core checks eligibility again when it opens the
+    // follow-up.
     await q.exec("insert into agents (id, organization_id, name, engine, follow_up_owner_user_id) values ($1, $2, 'Recepção', 'simulated', $3)", [agent, org, person]);
   });
   const call = await createCall(app, org, at);

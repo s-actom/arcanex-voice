@@ -4,7 +4,7 @@ import type { AddressInfo } from "node:net";
 import type { WahaOptions } from "../src/connectors/waha";
 
 export const WAHA_KEY = "waha-test-key";
-// PNG de 1x1: o que importa ao teste é que a imagem atravesse intacta.
+// The 1x1 PNG just needs to arrive unchanged.
 export const QR_PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
 
 interface FakeSession {
@@ -18,13 +18,12 @@ interface Reply {
 }
 
 /**
- * WAHA falso em porta 0, com o comportamento que a documentação descreve: chave no cabeçalho,
- * sessões com estado, QR só em `SCAN_QR_CODE`, `check-exists` e `sendText`. O teste muda o estado
- * (`sessions`, `contacts`) e pode trocar uma resposta inteira com `override`.
+ * WAHA stub on port 0: header key, session state, QR only in `SCAN_QR_CODE`, plus `check-exists` and
+ * `sendText`. Tests can alter `sessions` and `contacts` or replace a response via `override`.
  */
 export async function startFakeWaha() {
   const sessions = new Map<string, FakeSession>();
-  /** Dígitos do telefone → endereço canônico. Número fora daqui não tem WhatsApp. */
+  /** Map phone digits to canonical addresses. Numbers absent from the map are not on WhatsApp. */
   const contacts = new Map<string, string>();
   const sent: { session: string; chatId: string; text: string }[] = [];
   const requests: { method: string; path: string; key: string | undefined; body: unknown }[] = [];
@@ -53,7 +52,7 @@ export async function startFakeWaha() {
       const action = lifecycle[2];
       if (method === "GET" && !action) return { status: 200, body: { name, ...session } };
       if (method === "DELETE" && !action) {
-        // A resposta do WAHA aqui não está documentada: vazia, para o cliente provar que não a lê.
+        // Return an empty undocumented WAHA response to prove the client does not read it.
         sessions.delete(name);
         return { status: 200, body: "" };
       }
@@ -64,7 +63,7 @@ export async function startFakeWaha() {
       if (method === "POST" && action === "start") session.status = session.me ? "WORKING" : "SCAN_QR_CODE";
       else if (method === "POST" && action === "stop") session.status = "STOPPED";
       else if (method === "POST" && action === "logout") {
-        // Como no WAHA: sessão rodando que perde o pareamento recomeça pedindo o QR.
+        // Like WAHA, a running session that loses pairing starts again by requesting a QR code.
         session.me = null;
         if (session.status !== "STOPPED") session.status = "SCAN_QR_CODE";
       } else return { status: 405, body: { message: "Method not allowed" } };
@@ -96,7 +95,7 @@ export async function startFakeWaha() {
       const body = await read(incoming);
       requests.push({ method, path: `${url.pathname}${url.search}`, key, body });
       const override = overrides.get(`${method} ${url.pathname}`);
-      // Sem resposta: o cliente tem de desistir sozinho.
+      // Do not send a reply. The client must time out on its own.
       if (override === "hang") return;
       const reply = key !== WAHA_KEY ? { status: 401, body: { message: "Unauthorized", statusCode: 401 } } : (override ?? route(method, url, body));
       outgoing.writeHead(reply.status, { "content-type": "application/json" });
@@ -114,12 +113,12 @@ export async function startFakeWaha() {
     contacts,
     sent,
     requests,
-    /** Troca a resposta de `"MÉTODO /caminho"` (sem a query), ou a deixa sem resposta com `"hang"`. */
+    /** Override the response for a method and path, ignoring the query, or use "hang" for no reply. */
     override(route: string, reply: Reply | "hang" | undefined): void {
       if (reply === undefined) overrides.delete(route);
       else overrides.set(route, reply);
     },
-    /** Uma sessão já pareada e conectada com o número dado (só dígitos). */
+    /** A paired session connected with the specified number, digits only. */
     connect(name: string, digits: string): void {
       sessions.set(name, { status: "WORKING", me: { id: `${digits}@c.us` }, config: sessions.get(name)?.config ?? {} });
     },

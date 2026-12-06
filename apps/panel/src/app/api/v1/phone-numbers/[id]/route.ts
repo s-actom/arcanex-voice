@@ -13,9 +13,9 @@ const body = z.object({
 });
 
 /**
- * O número só vai para o menu por teclas com um menu que toca alguma coisa e que leva a uma pessoa:
- * sem anúncio, quem liga ouviria silêncio; sem tecla `transfer`, não teria saída. A trava na linha
- * do menu segura a conferência até o fim da transação.
+ * Route a number to a keypad menu only when it plays an announcement and can route to a person. Without an
+ * announcement, callers hear silence. Without a `transfer` key, they have no way out. Lock the menu row so
+ * the check holds through the transaction.
  */
 async function requireReadyMenu(q: OrgQuery, menuId: string | null): Promise<void> {
   if (!menuId) throw new ApiError(400, "ivr_menu_required", "Choose the keypad menu that answers this number.");
@@ -26,8 +26,8 @@ async function requireReadyMenu(q: OrgQuery, menuId: string | null): Promise<voi
   if (!personExitOf(options)) throw new ApiError(400, "ivr_no_person_exit", "The keypad menu needs at least one key that transfers to a person.");
 }
 
-// Troca quem atende (o agente, ou o menu por teclas) e corrige o número digitado errado. Campo
-// ausente fica como está. Voltar para `ai` solta o menu: ele deixa de estar em uso por este número.
+// Change the answering agent or keypad menu and correct a mistyped number. Omit a field to keep its value.
+// Switching back to `ai` removes this number's use of the menu.
 export const PATCH = handle({ body, configure: true }, async ({ q, params, body }) => {
   const current = await q.one<{ e164: string; agentId: string | null; mode: "ai" | "ivr"; ivrMenuId: string | null }>(
     `select e164, agent_id as "agentId", mode, ivr_menu_id as "ivrMenuId" from phone_numbers where id = $1`,

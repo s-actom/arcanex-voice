@@ -30,12 +30,12 @@ const server = await startVoiceServer({
   recordingsDir: process.env.RECORDINGS_DIR ?? DEFAULT_RECORDINGS_DIR,
   publicIp: process.env.PUBLIC_IP ?? null,
   wacalls: wacallsFromEnv(),
-  // A imagem do Asterisk roda como uid e gid 1000; o arquivo de troncos precisa ser dele.
+  // The Asterisk image runs with uid and gid 1000 and needs ownership of the trunk file.
   trunksOwner: { uid: Number(process.env.ASTERISK_UID ?? 1000), gid: Number(process.env.ASTERISK_GID ?? 1000) },
   log,
 });
-// Sem Asterisk no ar o processo não morre: a escuta fica tentando, a saúde diz `fail` com o
-// motivo, e a chamada simulada funciona assim mesmo.
+// If Asterisk is down, keep the process alive. Retry the event stream, report `fail` with the
+// reason, and continue supporting simulated calls.
 ari.start();
 log("info", "voice process started", { audioSocketPort: server.audioSocketPort, internalPort: server.internalPort, webPort: server.webPort, engines: [...engines.keys()], tools: [...tools.keys()], decisionModels: [...decisionModels.keys()] });
 

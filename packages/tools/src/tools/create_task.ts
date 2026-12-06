@@ -12,13 +12,13 @@ export default defineTool({
     details: z.string().min(1).max(TEXT_MAX.taskDetails, tooLong(TEXT_MAX.taskDetails)).describe(`What the assignee needs to know: who called, their phone number and what you agreed on. Up to ${TEXT_MAX.taskDetails} characters.`),
     due_in_minutes: z.number().int().min(0).max(43_200).optional().describe("Minutes from now until the task is due and the assignee is reminded. Omit for a task that is due immediately."),
   }),
-  // O título e os detalhes falam de quem ligou: ficam só na pendência, que o prazo de guarda e a
-  // exportação alcançam, e não nos argumentos gravados na linha do tempo.
+  // The title and details are about the caller. Store them only in the follow-up, where retention
+  // and export can reach them. Keep them out of the timeline's recorded arguments.
   personalTextArgs: true,
   async run(input, ctx) {
     const now = ctx.clock.now();
     const dueAt = new Date(now.getTime() + (input.due_in_minutes ?? 0) * 60_000);
-    // `follow_up_created` entra na linha do tempo por aqui, com o id e sem o texto.
+    // Records `follow_up_created` on the timeline with the ID and no personal text.
     const followUp = await createFollowUp(ctx.q, { callId: ctx.callId, agentId: ctx.agentId, title: input.title, details: input.details, dueAt }, now);
     return {
       ok: true,

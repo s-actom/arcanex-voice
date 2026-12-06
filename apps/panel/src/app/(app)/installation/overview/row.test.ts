@@ -1,5 +1,5 @@
-// A linha de uma organização na visão geral: "pedem atenção" só com algo a pedir, a cor do Motor é a
-// da Saúde e não a do estado da chave, e "Nenhuma linha" olha as três contagens (R8, fatia 6b).
+// Organization overview row: show "pedem atenção" only for an available action. Engine color reflects Health
+// rather than key status. "Nenhuma linha" checks all three counts (R8, slice 6b).
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
@@ -21,7 +21,7 @@ const base: OverviewRowView = {
 
 const render = (row: OverviewRowView): string => renderToStaticMarkup(createElement(LocaleProvider, { locale: "pt-BR", children: createElement(OverviewRow, { row, t: ptBR.overview }) }));
 
-/** A classe do selo que contém o texto. O `Badge` só expõe o tom pela classe de cor. */
+/** The badge class that wraps the text. `Badge` expresses tone only through its color class. */
 const badgeClassOf = (html: string, text: string): string => {
   const match = new RegExp(`<span class="([^"]*)">${text}</span>`).exec(html);
   expect(match, `badge with "${text}"`).not.toBeNull();

@@ -6,8 +6,8 @@ import { POST as agent } from "./system/agent/route";
 import { GET as health } from "./system/health/route";
 
 const panel = startPanel();
-// A fila é uma só para o banco inteiro. Estes testes vivem em 2001: nenhuma tarefa de outro arquivo
-// é elegível nesse "agora", e as sobras deste arquivo são apagadas antes de cada teste.
+// One queue serves the entire database. These tests run in 2001, where no tasks from other files are
+// eligible in that "agora". Clear this file's leftover tasks before each test.
 const T0 = new Date("2001-01-01T12:00:00.000Z");
 const later = (minutes: number): Date => new Date(T0.getTime() + minutes * 60_000);
 const stops: Array<() => Promise<void>> = [];
@@ -54,7 +54,7 @@ describe("system health", () => {
     const report = await read();
     expect(report.checks.map((check) => check.id)).toEqual(["panel", "database", "voice", "telephony", "routines", "trunk", "engine"]);
     expect(line(report, "routines")).toBe("ok routines_ok");
-    // O `install/healthcheck.sh` lê `data.<id>.status` e `data.<id>.detail`.
+    // `install/healthcheck.sh` reads `data.<id>.status` and `data.<id>.detail`.
     for (const id of ["panel", "trunk", "engine"]) {
       expect(report[id]).toMatchObject({ status: expect.stringMatching(/^(ok|warn|fail)$/), detail: expect.any(String) });
     }
@@ -73,7 +73,7 @@ describe("system health", () => {
     await routinesRunning();
     expect(line(await read(owner.cookie), "routines")).toBe("ok routines_ok");
 
-    // Escutando, mas uma tarefa vencida há 10 minutos ninguém pegou.
+    // The listener is active, but no consumer picked up a task that was due 10 minutes ago.
     await withOrg(panel.app, org, (q) => enqueueTask(q, { kind: "summarize_call", payload: {}, runAt: later(-10) }));
     report = await read(owner.cookie);
     expect(line(report, "routines")).toBe("fail routines_stuck");
@@ -86,7 +86,7 @@ describe("system health", () => {
     await routinesRunning();
     let report = await read(owner.cookie);
     expect(report.checks.map((check) => check.id)).toEqual(["panel", "database", "voice", "telephony", "routines", "agent", "trunk", "engine", "whatsapp", "whatsapp_calls"]);
-    // A fala do agente é copiada para as organizações que existem quando ele fala: esta é nova.
+    // Copy the agent's report to organizations that exist when it checks in. This organization is new.
     expect(line(report, "agent")).toBe("warn agent_never");
 
     expect((await speak()).status).toBe(200);
@@ -96,7 +96,7 @@ describe("system health", () => {
 
     panel.clock.at = later(6);
     expect(line(await read(owner.cookie), "agent")).toBe("warn agent_silent");
-    // WhatsApp não instalado é o padrão, e não pede atenção.
+    // An uninstalled WhatsApp is the default and does not need attention.
     expect(line(await read(owner.cookie), "whatsapp")).toBe("ok whatsapp_absent");
   });
 
@@ -108,7 +108,7 @@ describe("system health", () => {
     const trunk = "insert into trunks (organization_id, name, host, auth_mode) values ($1, 'Operadora', 'sip.example.test', 'ip') returning id";
     const lineA = await withOrg(panel.app, a, async (q) => (await q.one<{ id: string }>(trunk, [a]))?.id);
     const lineB = await withOrg(panel.app, b, async (q) => (await q.one<{ id: string }>(trunk, [b]))?.id);
-    // O processo de voz devolve as linhas da instalação inteira: a de A no ar, a de B caída.
+    // Voice returns lines for the whole installation, with A's up and B's down.
     panel.voice.respond = (url) => {
       if (url === "http://voice.test/health")
         return Response.json({
@@ -123,7 +123,7 @@ describe("system health", () => {
     expect(line(await read(ownerA.cookie), "trunk")).toBe("ok trunk_ok");
     const ofB = (await read(ownerB.cookie)).checks.find((check) => check.id === "trunk");
     expect(ofB).toMatchObject({ status: "fail", reason: "trunk_down", params: { down: 1, total: 1 } });
-    // Sem sessão, a rota pública segue somando a instalação.
+    // Without a session, the public route continues to aggregate the installation.
     expect((await read()).checks.find((check) => check.id === "trunk")).toMatchObject({ status: "fail", reason: "trunk_down", params: { down: 1, total: 2 } });
   });
 

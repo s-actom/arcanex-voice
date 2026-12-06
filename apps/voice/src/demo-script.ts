@@ -1,30 +1,29 @@
 import type { SimulatedScript } from "@deskvoice/voice-engine";
 
-/** As ferramentas que o roteiro usa. A chamada simulada as habilita, seja qual for a lista do agente. */
+/** The simulator enables the tools in the script regardless of the agent's tool list. */
 export const DEMO_TOOLS = ["create_task", "notify_human", "request_approval", "transfer_to_human", "end_call"];
 
 /**
- * A nota do agente vem desligada (registro 0020, 1A): o roteiro só a usa, e a simulada só a habilita,
- * quando o agente a tem marcada. Assim a simulada mostra a nota a quem a ligou, e não guarda dado novo
- * para quem não escolheu.
+ * Caller notes are off by default (record 0020, decision 1A). Offer and use the note tool in a
+ * simulation only if the agent has it selected, so the operator sees the feature only by choice and
+ * no note is saved otherwise.
  */
 export const DEMO_NOTE_TOOL = "remember_caller_note";
 export const DEMO_NOTE = "Prefers Friday morning appointments.";
 
-/** Quanto a aprovação da demonstração espera por alguém no painel antes de valer o padrão do operador (negar, se ele não mudou). */
+/**
+ * How long the demo waits for a dashboard decision before applying the operator's default, which is
+ * denial unless changed.
+ */
 export const DEMO_APPROVAL_TIMEOUT_SECONDS = 60;
 
 /**
- * Roteiro da chamada simulada: uma ligação verossímil para um negócio local, que passa pelo que o
- * produto faz. O motor simulado não ouve nem decide: ele segue estes passos, e as ferramentas
- * rodam de verdade (o aviso chega ao painel, a aprovação espera a decisão de uma pessoa).
- *
- * Antes do primeiro passo o motor fala a abertura que a conversa montou: o aviso de gravação e,
- * se o agente tiver, a saudação dele.
- *
- * `greet`: fala a saudação do roteiro, depois do aviso; falso quando o agente já tem a dele.
- * `canTransfer`: o agente tem número de transferência; sem ele o roteiro termina em despedida.
- * `note`: o agente tem `remember_caller_note` marcada; o roteiro guarda uma nota sobre quem ligou.
+ * Demonstration script for a typical local business call. The simulation follows the script without
+ * speech recognition or model decisions, but runs the tools normally so the dashboard shows
+ * notifications and approvals. The engine first plays the composed opening with the recording
+ * notice and the agent's greeting if set. `greet` adds a scripted greeting after the notice only
+ * when the agent has none. `canTransfer` means a transfer number exists; otherwise finish with a
+ * farewell. `note` means `remember_caller_note` is enabled and the script records a caller note.
  */
 export function demoScript(options: { greet: boolean; canTransfer: boolean; note?: boolean }): SimulatedScript {
   return [
@@ -34,7 +33,7 @@ export function demoScript(options: { greet: boolean; canTransfer: boolean; note
       text: "Good morning, this is Marina Duarte. I have a facial booked for Thursday at two and need to reschedule. Could I get a discount if I book the three-session package?",
     },
     { say: "Of course, Marina. I’ll ask reception to confirm a new time with you." },
-    // A pendência vai para a lista do painel, com o dono configurado no agente.
+    // The follow-up appears in the dashboard assigned to the agent's configured owner.
     {
       toolCall: {
         name: "create_task",

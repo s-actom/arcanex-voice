@@ -1,19 +1,13 @@
 /**
- * O teto de gasto da medida. A bancada pergunta antes de cada frase se cabe; se a estimativa do
- * pior caso passar do teto, ela para ali, antes de gastar, e diz onde parou.
- *
- * Com pedidos simultâneos (o Jev com 3 chamadas), perguntar e somar depois não basta: os três
- * perguntam antes de algum somar, e os três passam. Por isso existe a reserva: quem vai gastar
- * reserva a estimativa antes do pedido, e a reserva conta como gasto até ser fechada com o valor
- * real.
- *
- * A reserva é o pior caso, e o custo real não deveria passar dela. Se passar (um preço que mudou,
- * uma conta de tokens que não é a esperada), o pior caso deixou de ser pior caso, e nenhuma reserva
- * nova vale mais nada: o orçamento guarda quanto passou (`excesso`) e não reserva mais, para a
- * rodada parar e dizer quanto.
+ * Enforce the benchmark’s spend cap before each phrase. If the worst-case estimate exceeds the
+ * available budget, stop before spending and report where. Concurrent requests (3 calls to Jev)
+ * must reserve the estimate before sending, or all can check against the same available budget.
+ * Count the reservation as spend until the actual cost is known. If actual cost exceeds the
+ * estimate, the worst-case assumption is invalid. Record the overage in `excesso`, deny new
+ * reservations, and report it when the run stops.
  */
 export interface Reserva {
-  /** Troca a estimativa reservada pelo valor real. Fechar duas vezes não soma de novo. */
+  /** Replace the reserved estimate with the actual cost. Closing twice does not charge again. */
   fechar(realUsd: number): void;
 }
 
@@ -27,7 +21,7 @@ export class Orcamento {
     if (!(tetoUsd >= 0)) throw new RangeError(`invalid budget of ${tetoUsd}. Use a nonnegative amount.`);
   }
 
-  /** O que já foi gasto, sem as reservas em aberto. */
+  /** The amount spent so far, excluding open reservations. */
   get gasto(): number {
     return this.gastoUsd;
   }
@@ -37,12 +31,15 @@ export class Orcamento {
     return this.excessoUsd;
   }
 
-  /** Cabe gastar até `estimativaUsd` sem passar do teto, contando as reservas em aberto? */
+  /** Return whether `estimativaUsd` fits under the cap, including outstanding reservations. */
   cabe(estimativaUsd: number): boolean {
     return this.gastoUsd + this.reservadoUsd + estimativaUsd <= this.tetoUsd;
   }
 
-  /** Reserva `estimativaUsd` se couber e se nenhuma reserva passou do pior caso; senão, nulo (e nada muda). */
+  /**
+   * Reserve `estimativaUsd` if it fits and earlier costs stayed within their reservations. Return
+   * null without changing the budget otherwise.
+   */
   reservar(estimativaUsd: number, servico?: string): Reserva | null {
     if (this.excessoUsd > 0 || !this.cabe(estimativaUsd)) return null;
     this.reservadoUsd += estimativaUsd;
@@ -58,19 +55,22 @@ export class Orcamento {
     };
   }
 
-  /** Soma o que foi gasto. Com `servico`, o gasto também fica separado por serviço. */
+  /** Add actual spend and track it by service if `servico` is provided. */
   somar(valorUsd: number, servico?: string): void {
     this.gastoUsd += valorUsd;
     if (servico !== undefined) this.porServicoUsd.set(servico, (this.porServicoUsd.get(servico) ?? 0) + valorUsd);
   }
 
-  /** Por que a reserva foi recusada, para a rodada dizer onde parou e quanto passou. */
+  /**
+   * Explain a denied reservation so the run can report where it stopped and by how much it went
+   * over the budget.
+   */
   motivoDaParada(): string {
     if (this.excessoUsd > 0) return `stopped because actual cost exceeded the worst-case reservation by US$ ${this.excessoUsd.toFixed(8)} (US$ ${this.gastoUsd.toFixed(4)} spent)`;
     return `stopped at the budget cap (US$ ${this.gastoUsd.toFixed(4)} spent)`;
   }
 
-  /** O gasto de cada serviço, na ordem em que gastou pela primeira vez. */
+  /** Per-service costs in the order each service first incurred a charge. */
   porServico(): [string, number][] {
     return [...this.porServicoUsd];
   }

@@ -1,7 +1,7 @@
 /**
- * A rodada com peças falsas: sem chave de verdade, sem áudio e sem rede. Prova o teto dos
- * externos (o pior caso por minuto, antes de abrir a sessão), o gasto por serviço, o serviço sem
- * chave fora da medida e a saída da rodada sem o valor de nenhuma chave.
+ * Benchmark stubs need no real key, audio, or network. Verify the cap reserves worst-case
+ * per-minute cost before every session, report per-service spend, skip services without keys, and
+ * redact output.
  */
 import { afterEach, describe, expect, it } from "vitest";
 import { carregarConjunto, type Frase } from "./conjunto";
@@ -30,7 +30,10 @@ afterEach(() => {
 
 const frase = carregarConjunto().frases[0] as Frase;
 
-/** Um serviço falso, que só existe para a rodada decidir se roda, quanto reservar e onde somar. */
+/**
+ * The stub service lets the benchmark decide availability, reservation size, and where to attribute
+ * spend.
+ */
 function falso(id: string, preco: { usdPorMinuto: number; tetoUsdPorMinuto?: number }, indisponivel: string | null = null): ServicoMedido {
   return {
     id,
@@ -43,7 +46,7 @@ function falso(id: string, preco: { usdPorMinuto: number; tetoUsdPorMinuto?: num
   };
 }
 
-/** Itens de um minuto cada: a estimativa por item é o preço por minuto. */
+/** Each item lasts one minute, so its estimate equals the per-minute price. */
 function itens(n: number): Item[] {
   return Array.from({ length: n }, () => ({ frase, voz: "falsa", ruido: null, pcm16k: Buffer.alloc(0), falaInicioMs: 500, falaFimMs: 2000, duracaoS: 60 }));
 }
@@ -75,7 +78,7 @@ interface Montagem {
   montou: () => boolean;
 }
 
-/** As peças falsas. `custo` diz quanto cada item de cada serviço custou de verdade. */
+/** Stub components use `custo` for the actual cost of each item by service. */
 function montar(servicos: ServicoMedido[], opcoes: { itens?: number; custo?: (s: ServicoMedido) => number; texto?: string; ambiente?: NodeJS.ProcessEnv } = {}): Montagem {
   const saida: string[] = [];
   const medidos: string[] = [];
@@ -101,12 +104,14 @@ function montar(servicos: ServicoMedido[], opcoes: { itens?: number; custo?: (s:
 const UMA_LINHA = ["--linhas", "estreita", "--vocabulario", "com"];
 
 describe("o teto dos externos", () => {
-  it("reserva o pior caso por minuto (tetoUsdPorMinuto) antes de cada item, e para antes de passar do teto", async () => {
-    // Cobra a sessão: o preço do áudio é 1, mas o pior caso é 3 por minuto, e cada item custa 3.
+  it("reserves the worst-case per-minute cost (tetoUsdPorMinuto) for every item and stops before the cap", async () => {
+    // Billing is by session. Audio costs 1 per minute, but the worst case and actual item cost are
+    // both 3.
     const sessao = falso("sessao", { usdPorMinuto: 1, tetoUsdPorMinuto: 3 });
     const m = montar([sessao], { itens: 10, custo: () => 3 });
     const orcamento = await rodada(["--teto-usd", "7", ...UMA_LINHA], m.pecas);
-    // 3 + 3 cabem em 7; o terceiro (9) não. Pelo preço do áudio (1), o terceiro teria entrado e passado do teto.
+    // 3 + 3 fit under 7; a third totals 9. Reserving only the audio price (1) would admit it and
+    // exceed the cap.
     expect(m.medidos).toHaveLength(2);
     expect(orcamento.gasto).toBe(6);
     expect(orcamento.gasto).toBeLessThanOrEqual(orcamento.tetoUsd);
@@ -114,12 +119,12 @@ describe("o teto dos externos", () => {
     expect(m.saida).toContain("\nSpend: US$ 6.0000 of US$ 7.");
   });
 
-  it("a estimativa usa o tetoUsdPorMinuto quando existe, e o usdPorMinuto quando não", () => {
+  it("uses tetoUsdPorMinuto when available and usdPorMinuto otherwise", () => {
     expect(estimativaDoItem(falso("a", { usdPorMinuto: 1, tetoUsdPorMinuto: 3 }), { duracaoS: 30 })).toBe(1.5);
     expect(estimativaDoItem(falso("b", { usdPorMinuto: 1 }), { duracaoS: 30 })).toBe(0.5);
   });
 
-  it("o teto vale para a rodada inteira: o segundo serviço para no que o primeiro deixou", async () => {
+  it("shares one cap across the run so the second service sees the budget left by the first", async () => {
     const a = falso("a", { usdPorMinuto: 2 });
     const b = falso("b", { usdPorMinuto: 2 });
     const m = montar([a, b], { itens: 3 });
@@ -129,7 +134,7 @@ describe("o teto dos externos", () => {
     expect(m.saida).toContain("- b, line estreita, with vocabulary: stopped at the budget cap (US$ 8.0000 spent) before case 2 of 3");
   });
 
-  it("teto zero: o que custa não roda, o que não custa roda", async () => {
+  it("a zero cap runs free services and skips billable ones", async () => {
     const pago = falso("pago", { usdPorMinuto: 0.01 });
     const local = falso("local", { usdPorMinuto: 0 });
     const m = montar([local, pago], { itens: 2 });
@@ -138,8 +143,8 @@ describe("o teto dos externos", () => {
   });
 });
 
-describe("o gasto por serviço", () => {
-  it("diz quanto cada serviço gastou, separado", async () => {
+describe("spend by service", () => {
+  it("reports each service’s spend separately", async () => {
     const a = falso("deepgram-falso", { usdPorMinuto: 0.25 });
     const b = falso("soniox-falso", { usdPorMinuto: 0.5 });
     const m = montar([a, b], { itens: 2 });
@@ -151,8 +156,8 @@ describe("o gasto por serviço", () => {
   });
 });
 
-describe("o serviço sem chave", () => {
-  it("não roda, e o motivo vai para o 'Não medido'", async () => {
+describe("service without a key", () => {
+  it("skips the service and explains why in the unmeasured section", async () => {
     const comChave = falso("com", { usdPorMinuto: 0.1 });
     const semChave = falso("sem", { usdPorMinuto: 0.1 }, "API key missing (BANCADA_SEM_API_KEY)");
     const m = montar([comChave, semChave], { itens: 2 });
@@ -161,7 +166,7 @@ describe("o serviço sem chave", () => {
     expect(m.saida).toContain("- sem: API key missing (BANCADA_SEM_API_KEY)");
   });
 
-  it("os três externos de verdade, sem as variáveis, não rodam, e nem o áudio é gerado", async () => {
+  it("with no keys, skips all three external services and generates no audio", async () => {
     for (const k of Object.keys(CHAVES)) delete process.env[k];
     const m = montar([deepgram, assemblyai, soniox]);
     await rodada(["--teto-usd", "10", ...UMA_LINHA], m.pecas);
@@ -174,14 +179,14 @@ describe("o serviço sem chave", () => {
 });
 
 describe("o filtro", () => {
-  it("o Jev e o Laya recebem o mesmo conjunto do filtro, inteiro, e a saída diz o que ele tem", async () => {
+  it("gives Jev and Laya the same full filter dataset and reports its contents", async () => {
     const m = montar([]);
     const recebidos: { quem: string; ids: string[]; vocabulario: readonly string[] }[] = [];
     m.pecas.medirLaya = async (itens, vocabulario) => (recebidos.push({ quem: "laya", ids: itens.map((i) => i.id), vocabulario }), "Laya: falso");
     m.pecas.medirJev = async (itens, vocabulario) => (recebidos.push({ quem: "jev", ids: itens.map((i) => i.id), vocabulario }), "Jev: falso");
     await rodada(["--teto-usd", "1", "--decisor", "laya,jev", "--limite", "2"], m.pecas);
     expect(recebidos.map((r) => r.quem)).toEqual(["laya", "jev"]);
-    // O --limite é das frases da transcrição: o filtro vai inteiro.
+    // --limite limits transcription phrases. The filter gets the full dataset.
     expect(recebidos[0]?.ids.length).toBeGreaterThan(50);
     expect(recebidos[1]?.ids).toEqual(recebidos[0]?.ids);
     expect(recebidos[1]?.vocabulario).toEqual(recebidos[0]?.vocabulario);
@@ -190,8 +195,8 @@ describe("o filtro", () => {
     expect(tudo).toMatch(/Expected term among reading choices: (\d+) of \1\./);
   });
 
-  it("o serviço que custou mais que o reservado para a rodada, e o 'Não medido' diz quanto passou", async () => {
-    // Pior caso de 0,01 por minuto; o primeiro item custa 1. O teto (10) está longe.
+  it("stops the run and reports the overage when a service exceeds its reservation", async () => {
+    // Worst case 0.01 per minute, but the first item costs 1, well below the cap of 10.
     const a = falso("a", { usdPorMinuto: 0.01 });
     const m = montar([a], { itens: 4, custo: () => 1 });
     const orcamento = await rodada(["--teto-usd", "10", ...UMA_LINHA], m.pecas);
@@ -201,16 +206,17 @@ describe("o filtro", () => {
   });
 });
 
-describe("a saída da rodada não contém chave", () => {
-  it("com as quatro chaves no ambiente, nada do que a rodada escreve as contém", async () => {
+describe("keeps keys out of benchmark output", () => {
+  it("with all four environment keys set, keeps every key out of run output", async () => {
     Object.assign(process.env, CHAVES);
-    // O texto falso traz a chave de propósito: mesmo que um caminho a ponha na saída, ela não sai.
+    // The fixture deliberately includes a key to exercise redaction even if a path adds it to the
+    // output.
     const vazamento = `transcrição com ${CHAVES.BANCADA_DEEPGRAM_API_KEY}`;
     const indiscreto = { ...falso(`servico-${CHAVES.JEV_API_KEY}`, { usdPorMinuto: 0 }), rotulo: `rótulo ${CHAVES.BANCADA_SONIOX_API_KEY}` };
     const m = montar([deepgram, assemblyai, soniox, indiscreto], { itens: 2, texto: vazamento, ambiente: process.env });
     m.pecas.medirJev = async () => `Jev: erro com ${CHAVES.JEV_API_KEY}`;
     await rodada(["--teto-usd", "10", "--decisor", "jev", ...UMA_LINHA], m.pecas);
-    // Os três rodaram (as chaves estavam lá), e a saída tem a tabela e o gasto.
+    // All three services ran with keys available, and output contains the table and spend.
     expect(m.medidos).toContain("deepgram");
     expect(m.medidos).toContain("assemblyai");
     expect(m.medidos).toContain("soniox");
@@ -222,12 +228,12 @@ describe("a saída da rodada não contém chave", () => {
     for (const chave of Object.values(CHAVES)) expect(tudo).not.toContain(chave);
   });
 
-  it("semAsChaves troca o valor de toda variável *_API_KEY, e só dela", () => {
+  it("semAsChaves replaces only environment values for *_API_KEY variables", () => {
     const ambiente = { BANCADA_X_API_KEY: "valor-da-chave-x", JEV_API_KEY: "valor-da-chave-jev", OUTRA: "valor-que-nao-e-chave", CURTA_API_KEY: "abc" };
     expect(semAsChaves("a valor-da-chave-x b valor-da-chave-jev c valor-que-nao-e-chave abc", ambiente)).toBe("a *** b *** c valor-que-nao-e-chave abc");
   });
 
-  it("a rodada sem --teto-usd não começa", async () => {
+  it("does not start without --teto-usd", async () => {
     const m = montar([falso("a", { usdPorMinuto: 0 })]);
     await expect(rodada([], m.pecas)).rejects.toThrow("--teto-usd is required");
     expect(m.medidos).toEqual([]);

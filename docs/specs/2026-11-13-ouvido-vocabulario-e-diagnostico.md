@@ -1,212 +1,242 @@
-# Ouvido: o agente entende nomes e termos (vocabulário e diagnóstico)
+<a name="ouvido-o-agente-entende-nomes-e-termos-vocabulário-e-diagnóstico"></a>
 
-> Data: 2026-11-13. Roteiro de novembro, item R3 (DESA-10). Autor: Arquiteto.
-> Pedido do dono: "Eu falo Rafael Melgaço, ele entende rafael meu gasto."
+# Recognition of names and terms: vocabulary and diagnosis
+
+> November 13, 2026. November roadmap item R3 (DESA-10). Author: architect.
+> The original owner's report was "Eu falo Rafael Melgaço, ele entende rafael meu gasto."
 >
-> **Estado (17/11, documento vivo):** fatias 1 e 2 entregues, na `main`. Fatia 1 (subida de taxa
-> sem imagem espelhada) no #161. Fatia 2 (vocabulário de ponta a ponta, sem tela,
-> `VoiceSessionConfig.vocabulary`) no #199. **Falta:** a fatia 3 (o campo na tela) está no #290,
-> em rascunho, com o código aprovado pelo Verificador; sai do rascunho quando as provas de 50 termos
-> de 60 caracteres forem aceitas nos dois motores (o Gemini aceitou `customVocabulary` em 17/11,
-> sem prova do tamanho; a do OpenAI não foi registrada). A fatia 4 (medida contra o provedor, com
-> áudio) não rodou, e a seção "Medida contra o provedor" ainda não existe. O texto abaixo é o
-> desenho como foi escrito antes do código.
+> November 17 status: stages 1 and 2 were on `main`. PR #161 shipped upsampling without spectral
+> images. PR #199 added vocabulary through `VoiceSessionConfig.vocabulary` without a panel field.
+> The verifier approved the code in draft PR #290 for stage 3, the panel field. It still required
+> evidence that both engines accept 50 terms of 60 characters. Gemini accepted `customVocabulary`
+> on November 17 without proving the size limit. No OpenAI result was recorded. Stage 4, using
+> real provider audio, had not run and had no results section. The following is the pre-implementation design.
 
-## Problema
+<a name="problema"></a>
 
-O nome dito na ligação aparece errado na transcrição. Há três lugares onde o erro pode nascer,
-e eles pedem remédios diferentes:
+## Problem
 
-1. **A transcrição lateral.** Nos dois motores, o texto que a tela mostra como fala de quem ligou
-   não vem do modelo que conversa. Vem de um reconhecedor à parte, que o provedor roda em paralelo:
-   `inputAudioTranscription` no Gemini Live e `gpt-4o-mini-transcribe` no OpenAI Realtime
-   (`packages/voice-engine/src/engines/*.ts`). O modelo pode ter entendido "Melgaço" e a tela
-   mostrar "meu gasto".
-2. **O entendimento do modelo.** O modelo de voz ouve o áudio direto. Se ele errou, o agente
-   repete o nome errado, ou age sobre ele.
-3. **O caminho do áudio.** Todo canal passa por uma ponte de 8 kHz (`apps/voice/src/transport.ts`,
-   `SAMPLE_RATE = 8000`), e a conversão até o provedor pode estragar o som.
+A name spoken during a call appears incorrectly in the transcript. Three distinct causes need
+separate remedies:
 
-## Diagnóstico
+1. **Parallel transcription.** What the panel shows as caller speech comes from a provider's
+   separate recognizer, running alongside the conversation model. Gemini Live uses
+   `inputAudioTranscription`. OpenAI Realtime uses `gpt-4o-mini-transcribe`. See
+   `packages/voice-engine/src/engines/*.ts`. The conversation model might hear "Melgaço" while
+   the panel shows "meu gasto".
+2. **The conversation model.** The voice model hears audio directly. If it mishears the name,
+   the agent can repeat or act on the wrong one.
+3. **The audio path.** Every channel crosses the 8 kHz bridge (`SAMPLE_RATE = 8000` in
+   `apps/voice/src/transport.ts`). Conversion on the way to the provider can degrade the sound.
 
-### O que foi medido (13/11, por leitura do código e com tons gerados, sem voz de pessoa)
+<a name="diagnóstico"></a>
 
-Script de medida: tons senoidais gerados passados pelas funções de `packages/voice-engine/src/resample.ts`
-de `origin/main` (`feb0dee`), com a magnitude lida por DFT com janela de Hann. Rodado com Node 24.
+## Diagnosis
 
-| Caminho | Medida | Resultado |
+<a name="o-que-foi-medido-1311-por-leitura-do-código-e-com-tons-gerados-sem-voz-de-pessoa"></a>
+
+### Code and synthetic-tone measurements on November 13
+
+Generate sine waves, run them through `packages/voice-engine/src/resample.ts` at `origin/main`
+commit `feb0dee`, and estimate magnitude with a Hann-windowed DFT. The measurement script ran on
+Node 24. It used no human speech.
+
+| Path | Measurement | Result |
 |---|---|---|
-| Gemini: ponte 8 kHz → 16 kHz (`resample`, subida por interpolação linear) | imagem espelhada em `8000 − f` Hz, relativa ao tom | 1 kHz: **−28 dB** em 7 kHz · 2 kHz: **−15 dB** em 6 kHz · 3 kHz: **−7 dB** em 5 kHz · 3,4 kHz: **−4 dB** em 4,6 kHz |
-| Gemini: o mesmo | perda do próprio tom | 1 kHz: −0,3 dB · 2 kHz: −1,4 dB · 3 kHz: −3,2 dB · 3,4 kHz: −4,2 dB |
-| WhatsApp: 16 kHz → ponte 8 kHz → 16 kHz | o que sobra do tom | 3 kHz: −3,4 dB · 5 kHz: −69 dB · 6 kHz: −95 dB |
-| OpenAI: PCM16 → μ-law → PCM16 (1 kHz) | relação sinal-ruído | amplitude 300: 34,5 dB · 3000: 47,1 dB · 20000: 38,9 dB |
+| Gemini, 8 kHz bridge → 16 kHz (`resample`, linear interpolation) | Spectral image at `8000 − f` Hz relative to the tone | 1 kHz: **−28 dB** at 7 kHz · 2 kHz: **−15 dB** at 6 kHz · 3 kHz: **−7 dB** at 5 kHz · 3.4 kHz: **−4 dB** at 4.6 kHz |
+| Same Gemini path | Attenuation of the original tone | 1 kHz: −0.3 dB · 2 kHz: −1.4 dB · 3 kHz: −3.2 dB · 3.4 kHz: −4.2 dB |
+| WhatsApp, 16 kHz → 8 kHz bridge → 16 kHz | Remaining tone | 3 kHz: −3.4 dB · 5 kHz: −69 dB · 6 kHz: −95 dB |
+| OpenAI, PCM16 → μ-law → PCM16 (1 kHz) | Signal-to-noise ratio | Amplitude 300: 34.5 dB · 3000: 47.1 dB · 20000: 38.9 dB |
 
-Leitura:
+- **Gemini upsampling defect.** The 8-to-16 kHz conversion had no filter. It created mirrored
+  copies of speech between 4 and 8 kHz, only 4 to 15 dB below the original, in the frequency
+  range of sounds such as "s", "ç", "f", and "x". It also weakened the 3 to 3.4 kHz band by
+  3 to 4 dB. Downsampling already used a low-pass filter before decimation. WhatsApp used the
+  same unfiltered upsampling on agent speech in `apps/voice/src/whatsapp-transport.ts`.
+  Stage 1 addresses both paths.
+- **Bridge bandwidth.** WhatsApp (16 kHz) and the browser (48 kHz) downsample to 8 kHz at the
+  bridge. Frequencies above 4 kHz are removed (−69 dB at 5 kHz). The provider gets phone-band
+  audio even when the source has wider bandwidth. A wider bridge would change `pcm16_8k`
+  across every transport and engine, so it remains outside this design.
+- **OpenAI.** The path uses 8 kHz μ-law without resampling. The measured 35 to 47 dB round-trip
+  signal-to-noise ratio reflects the phone network's G.711 encoding.
+- **Volume.** The path applies no gain or normalization. `toBuffer` saturates samples beyond
+  ±32767. There was no basis for a volume change without real audio measurements.
 
-- **Defeito achado, no caminho do Gemini.** A subida 8 → 16 kHz não filtra. Ela cria cópias
-  espelhadas da voz entre 4 e 8 kHz, a só 4 a 15 dB abaixo do original, e é nessa faixa que mora
-  o chiado de "s", "ç", "f" e "x". O provedor recebe chiado falso onde a voz real não tem nada.
-  E ela ainda abafa 3 a 4 dB entre 3 e 3,4 kHz, o topo da faixa telefônica. A descida já filtra
-  (passa-baixa antes de decimar); a subida, não. A mesma função sobe o áudio do agente de 8 para
-  16 kHz no WhatsApp (`apps/voice/src/whatsapp-transport.ts`), com o mesmo defeito na fala dele.
-  Isso entra nesta frente (fatia 1).
-- **Limite de projeto, e não defeito.** WhatsApp (16 kHz) e chamada pelo navegador (48 kHz) descem
-  para 8 kHz na ponte: tudo acima de 4 kHz some (−69 dB em 5 kHz). Nessas origens, o provedor
-  recebe som de telefone mesmo quando havia som melhor. Mudar a ponte para banda larga muda o
-  contrato `pcm16_8k` de todos os transportes e motores. Fica de fora (ver abaixo).
-- **OpenAI.** O áudio vai em μ-law 8 kHz, sem reamostragem. A ida e volta dá 35 a 47 dB de
-  relação sinal-ruído, o que é o próprio G.711 da telefonia. Nada a corrigir aqui.
-- **Volume.** Não há ganho, normalização nem corte no caminho, além da saturação em ±32767 de
-  `toBuffer`, que só age em amostra fora da faixa. Nada a corrigir sem medida de áudio real.
+<a name="o-que-não-foi-medido"></a>
 
-### O que não foi medido
+### Unverified behavior
 
-- **Se o erro do pedido está na transcrição lateral ou no entendimento do modelo.** Isso exige
-  mandar áudio ao provedor, com chave e gasto. Fica para a fatia 4, com a decisão abaixo.
-- Por qual canal o dono ligou (tronco, WhatsApp ou navegador). O defeito da fatia 1 só pesa no
-  Gemini, e o limite de banda só no WhatsApp e no navegador.
-- Se as imagens espelhadas pioram o reconhecimento do Gemini na prática. A medida prova que o
-  chiado falso existe e quanto ele vale; não prova o efeito no provedor.
-- Se a ponte em banda larga melhoraria o reconhecimento.
-- Nenhuma chamada foi feita a provedor. Nenhuma voz de pessoa foi usada.
+- Whether the reported error came from the parallel transcript or the conversation model.
+  A provider run with a key and measured spend was deferred to stage 4, subject to approval.
+- Whether the owner called through SIP, WhatsApp, or a browser. The stage 1 defect affects
+  Gemini and outgoing WhatsApp audio. The input bandwidth limit affects WhatsApp and browser calls.
+- Whether spectral images worsen Gemini recognition. The tone measurements establish the
+  images and their levels, without measuring recognition.
+- Whether a wideband bridge would improve recognition.
+- No human voice or provider call was used in this measurement.
 
-## Mecanismo de cada provedor (fonte e data)
+<a name="mecanismo-de-cada-provedor-fonte-e-data"></a>
 
-| Motor | Transcrição lateral | Entendimento do modelo |
+## Provider mechanisms recorded on November 13, 2026
+
+| Engine | Parallel transcription | Conversation model |
 |---|---|---|
-| `gemini-live` | `setup.inputAudioTranscription.customVocabulary[]`: "A list of custom vocabulary phrases to bias the speech recognition model toward recognizing specific terms". Fonte: aistudio.google.com/api-reference/live (redireciona de ai.google.dev/api/live), `AudioTranscriptionConfig`, conferida em 2026-11-13. A página não diz formato, limite de quantidade nem de tamanho. | Não há campo de vocabulário para o modelo de voz no `setup`. Vai pela instrução de sistema (`systemInstruction`). |
-| `openai-realtime` | `session.audio.input.transcription.prompt`. A referência diz: para `whisper-1`, lista de palavras-chave; para `gpt-4o-transcribe` e variantes, texto livre ("expect words related to technology"). Para `gpt-4o-mini-transcribe`, o modelo que o motor usa, **a referência não descreve o efeito do `prompt`**. Fonte: developers.openai.com/api/docs/api-reference/realtime (`RealtimeAudioConfig.input.transcription`), conferida em 2026-11-13. | Não há campo de vocabulário para o modelo de voz. Vai pelas `instructions`. |
+| `gemini-live` | `setup.inputAudioTranscription.customVocabulary[]`. The [Live API reference](https://aistudio.google.com/api-reference/live) documents phrase biasing in `AudioTranscriptionConfig` without a format, count, or length limit. The earlier reference was `ai.google.dev/api/live` | `setup` has no vocabulary field for the voice model. Send terms through `systemInstruction` |
+| `openai-realtime` | `session.audio.input.transcription.prompt`. The [Realtime reference](https://developers.openai.com/api/docs/api-reference/realtime) describes keyword lists for `whisper-1` and free text for `gpt-4o-transcribe` and variants. Its `RealtimeAudioConfig.input.transcription` entry did not describe the effect on `gpt-4o-mini-transcribe`, the model used here | The voice model has no vocabulary field. Send terms through `instructions` |
 
-Fora do contrato, de propósito: o campo `keywords` do guia de transcrição da OpenAI
-(developers.openai.com/api/docs/guides/realtime-transcription, conferido em 2026-11-13) só aparece
-em sessão `type: "transcription"` com `gpt-live-transcribe`. A página não diz que ele vale numa
-sessão `type: "realtime"`. Usá-lo aqui seria parâmetro inventado.
+The [OpenAI real-time transcription guide](https://developers.openai.com/api/docs/guides/realtime-transcription)
+only showed `keywords` with `type: "transcription"` and `gpt-live-transcribe`. It did not
+confirm support in `type: "realtime"` sessions, so that field stays outside the contract.
 
-## Contrato
+<a name="contrato"></a>
 
-### Dado
+## Contract
 
-- `agents.vocabulary text[] not null default '{}'`, numa migration nova
-  (`db/migrations/AAAAMMDDTHHMMSS_vocabulario_do_agente.sql`).
-- Regra de cada termo, validada na API e na tela com a mesma regra (num lugar só, em
-  `packages/core` ou junto do formato do agente, à escolha de quem implementa):
-  de 1 a 60 caracteres depois de aparar; sem quebra de linha, sem caractere de controle, sem `<`
-  nem `>`; sem repetição (comparada sem diferenciar maiúsculas). No máximo 50 termos.
-  Os limites são do DeskVoice, e não do provedor: nenhum dos dois publica o seu (ver "Não medido").
+<a name="dado"></a>
 
-### Motor
+### Data
 
-- `VoiceSessionConfig.vocabulary?: readonly string[]` em `packages/voice-engine/src/types.ts`,
-  com comentário dizendo que é dica de reconhecimento e que o motor em pipeline (R5) a reaproveita.
-- `apps/voice/src/call-session.ts` lê a coluna junto com o agente e passa adiante.
-- **Vazio é igual a hoje.** Com a lista vazia ou ausente, a mensagem enviada a cada provedor é
-  byte a byte a de hoje. Quem já instalou não vê mudança até preencher o campo.
-- Com termos:
-  - **Instrução, nos dois motores:** um parágrafo acrescentado depois das instruções do agente e
-    antes de "Speak only in …", na mesma língua desse trecho:
+- Add `agents.vocabulary text[] not null default '{}'` in a new migration,
+  `db/migrations/AAAAMMDDTHHMMSS_vocabulario_do_agente.sql`.
+- Use one validation rule in the API and panel, placed in `packages/core` or by the agent shape.
+  After trimming, require 1 to 60 characters, no line breaks, control characters, `<`, or `>`.
+  Reject case-insensitive duplicates. Allow up to 50 terms. These are project limits. Neither
+  provider had published its own limit at the time.
+
+<a name="motor"></a>
+
+### Engine
+
+- Add `VoiceSessionConfig.vocabulary?: readonly string[]` to `packages/voice-engine/src/types.ts`.
+  Document that this is a recognition hint reusable by the R5 pipeline.
+- Load the column with the agent in `apps/voice/src/call-session.ts` and pass it to the engine.
+- Preserve the exact existing provider payload when the vocabulary is empty or absent.
+  Existing installations see no change until the field is populated.
+- With terms present:
+  - **Both models:** Add one paragraph after the agent instructions and before "Speak only in …",
+    in the same language as that sentence. Use one shared phrase in `packages/voice-engine`:
     `Names and terms that may come up in this call, spelled as written: <termo>; <termo>.`
-    A frase mora num lugar só em `packages/voice-engine`, usada pelos dois motores.
   - **Gemini:** `inputAudioTranscription: { languageCodes: [...], customVocabulary: [...termos] }`.
-  - **OpenAI:** `transcription: { model, language, prompt }`, com o `prompt` em texto livre:
-    `Names and terms that may appear: <termo>, <termo>.`
-  - **Simulado:** ignora.
-- O cabeçalho de fontes de cada motor ganha as linhas acima, e a lista "Não confirmado contra o
-  servidor real" ganha: `customVocabulary` aceito pela Live API (está na referência, nenhum guia
-  mostra); efeito do `prompt` no `gpt-4o-mini-transcribe`; limite de tamanho do `prompt`.
+  - **OpenAI:** `transcription: { model, language, prompt }`, with
+    `Names and terms that may appear: <termo>, <termo>.` as free text.
+  - **Simulated engine:** Ignore the vocabulary.
+- Update each engine's source notes and unverified-provider list with Live API acceptance of
+  `customVocabulary` (reference only), whether `prompt` affects `gpt-4o-mini-transcribe`, and
+  the valid prompt length.
 
-### Conversão de áudio
+<a name="conversão-de-áudio"></a>
 
-- `resample`, ao subir de taxa, filtra o resultado com passa-baixa abaixo da Nyquist da taxa de
-  origem (a mesma `lowPass` que a descida já usa), para não criar imagem espelhada.
-- O pedaço continua reamostrado isolado, como hoje: o estado entre pedaços (o `ponytail` do Gemini)
-  não entra.
+### Audio conversion
 
-## Fatias
+- When upsampling, run the result through the existing `lowPass` below the source Nyquist
+  frequency to suppress spectral images.
+- Continue resampling chunks independently. Gemini's stateful `ponytail` approach remains outside scope.
 
-Cada uma é um PR de rascunho contra `main`, com fragmento em `.changes/`.
+<a name="fatias"></a>
 
-### Fatia 1: subida de taxa sem imagem espelhada
+## Implementation stages
 
-`packages/voice-engine/src/resample.ts` e o teste dele. Aceite, provado em teste com tom gerado:
-- 8 → 16 kHz: a imagem em `8000 − f` fica ao menos 40 dB abaixo do tom, para f = 1, 2, 3 e 3,4 kHz;
-- o tom de 300 Hz a 3 kHz perde no máximo 1 dB;
-- os testes atuais de `resample` continuam passando, e a descida não muda.
+Use one draft PR against `main` and one `.changes/` fragment per stage.
 
-Uma pessoa liga pelo Gemini e o provedor deixa de receber chiado falso acima de 4 kHz.
-Fracasso mesmo funcionando: filtro que corta o próprio topo da faixa telefônica (perda > 1 dB em
-3 kHz), ou que deixa a chamada mais lenta de forma perceptível. O teste mede o tempo de reamostrar
-um segundo de áudio e registra o número no PR (não há régua anterior; o número vira a régua).
+<a name="fatia-1-subida-de-taxa-sem-imagem-espelhada"></a>
 
-### Fatia 2: vocabulário de ponta a ponta, sem tela
+### Stage 1: Suppress spectral images when upsampling
 
-Migration, API de agentes (`apps/panel/src/app/api/v1/agents/store.ts`, `apps/panel/src/server/shapes.ts`),
-`call-session.ts`, `types.ts`, os dois motores e a frase comum. Aceite:
-- teste de cada motor, com o servidor falso que os testes já usam, prova que os termos chegam no
-  campo documentado (`customVocabulary`, `transcription.prompt`) **e** na instrução;
-- teste de cada motor prova que, sem termos, a mensagem de abertura é idêntica à de hoje;
-- teste da API recusa termo fora da regra, com o motivo, e aceita a lista vazia;
-- teste de `call-session` prova que a coluna chega ao `VoiceSessionConfig`.
+Change `packages/voice-engine/src/resample.ts` and its test. With generated tones, verify:
 
-### Fatia 3: o campo na tela do agente
+- On 8-to-16 kHz conversion, the image at `8000 − f` is at least 40 dB below the tone for
+  f = 1, 2, 3, and 3.4 kHz.
+- Tones from 300 Hz to 3 kHz lose no more than 1 dB.
+- Existing `resample` tests pass and downsampling behavior remains unchanged.
 
-`apps/panel/src/app/(app)/agents/[id]/page.tsx` e i18n nas três línguas. Um termo por linha,
-contador "N de 50", a mesma regra da API com o erro dito ao lado do campo, e uma frase curta que diz
-para que serve: nomes de pessoa, da empresa, de produtos e termos que quem liga costuma dizer.
-Aceite: a pessoa escreve "Melgaço", salva, recarrega e vê o termo; termo inválido mostra o erro
-sem salvar. Fracasso mesmo funcionando: campo escondido em "avançado", ou texto que promete que o
-agente "vai entender" (é dica, e o provedor pode ignorar).
+The user outcome is that Gemini no longer receives the artificial hiss above 4 kHz. A filter
+that loses more than 1 dB at 3 kHz or noticeably delays calls fails even if the image is removed.
+Measure the time to resample one second of audio and record it in the PR as the first baseline.
 
-### Fatia 4: medida contra o provedor (depende do pedido de decisão)
+<a name="fatia-2-vocabulário-de-ponta-a-ponta-sem-tela"></a>
 
-Um script manual em `scripts/`, fora do CI, que:
-1. gera frases com nomes e termos difíceis ("Rafael Melgaço", "DeskVoice", "Itaquaquecetuba") por
-   voz sintética (TTS do próprio provedor), nunca voz de pessoa;
-2. passa cada uma pelo caminho real do canal (8 kHz da ponte, e μ-law no OpenAI);
-3. abre uma sessão de cada motor, com e sem vocabulário, com uma instrução de teste que manda o
-   agente repetir o nome que ouviu;
-4. grava, por frase: a transcrição lateral, o que o agente falou (transcrição da saída) e se cada
-   um acertou o termo.
+### Stage 2: End-to-end vocabulary without a panel field
 
-O resultado vira uma seção "Medida contra o provedor" neste documento, com data, modelo, número de
-frases e o custo. "Melhorou" só com essa tabela.
+Change the migration, agent API (`apps/panel/src/app/api/v1/agents/store.ts` and
+`apps/panel/src/server/shapes.ts`), `call-session.ts`, `types.ts`, both engines, and shared phrase.
 
-## Pedido de decisão
+- Each engine test uses the existing fake server to verify the terms appear in the documented
+  `customVocabulary` or `transcription.prompt` field and in the conversation instructions.
+- Each engine test verifies that empty vocabulary produces an unchanged opening message.
+- The API accepts an empty list and rejects an invalid term with its reason.
+- The call-session test checks that the column reaches `VoiceSessionConfig`.
 
-Fica no comentário da DESA-10, no formato do `GOVERNANCE.md`. Resumo:
-1. Fatia 4: rodar com uma chave do dono, com teto de gasto. **Sem resposta:** não roda, e este
-   documento continua dizendo que a origem do erro não foi medida.
-2. OpenAI: manter `gpt-4o-mini-transcribe` (o `prompt` existe, o efeito nele não está documentado)
-   ou trocar por `gpt-4o-transcribe` (efeito documentado, preço diferente). **Sem resposta:** mantém,
-   porque trocar muda o custo de quem já instalou.
+<a name="fatia-3-o-campo-na-tela-do-agente"></a>
 
-## Regras de produto
+### Stage 3: Agent vocabulary field
 
-- **Núcleo ou peça opcional:** núcleo. Todo agente ouve nomes; não é nicho.
-- **Disparo em massa:** não facilita.
-- **Ação de quem já instalou:** nenhuma. Coluna com padrão vazio, e vazio envia o mesmo que hoje.
-  A fatia 1 muda o som que vai ao Gemini para todos, sem configuração: é correção de defeito,
-  com o fragmento dizendo isso.
-- **Sem SSH, sem recurso pago, sem telemetria:** atendido.
+Edit `apps/panel/src/app/(app)/agents/[id]/page.tsx` and the three language dictionaries. Show
+one term per line, a count out of 50, and validation errors beside the field. Briefly explain
+when to add names, business names, product names, and terms that callers use. Verify that
+"Melgaço" can be saved and appears after reload, and that invalid terms cannot be saved. Keep
+the field visible outside **Advanced** and describe it as a hint without promising recognition.
 
-## Fora do escopo
+<a name="fatia-4-medida-contra-o-provedor-depende-do-pedido-de-decisão"></a>
 
-- Trocar o serviço de transcrição: vem com o motor em pipeline (R5), que reaproveita
-  `VoiceSessionConfig.vocabulary`.
-- Ponte em banda larga (16 kHz) para WhatsApp e navegador: muda o contrato de todos os transportes
-  e motores. Se a fatia 4 mostrar que a banda pesa, vira item de roteiro.
-- Reamostrador com estado entre pedaços (o `ponytail` do Gemini).
-- Vocabulário por organização (compartilhado entre agentes).
-- Corrigir a transcrição depois da ligação (reescrever o texto com o vocabulário).
+### Stage 4: Provider measurement after the spending decision
 
-## Não medido (deste documento)
+Add a manual script under `scripts/`, outside CI:
 
-- Nenhuma chamada a provedor: a origem do erro do pedido (lateral ou modelo) está em aberto.
-- O efeito real do filtro da fatia 1 no reconhecimento do Gemini.
-- Os limites de quantidade e tamanho de `customVocabulary` e do `prompt`: nenhuma das duas páginas
-  os publica. Os limites de 50 termos e 60 caracteres são escolha deste desenho.
-- Se `customVocabulary` é aceito pela Live API na prática (está só na referência).
-- O efeito do `prompt` no `gpt-4o-mini-transcribe`.
-- Se vocabulário na instrução muda o entendimento do modelo de voz.
-- A afirmação de que a transcrição lateral sai de um reconhecedor à parte vem do próprio código
-  (modelo de transcrição declarado à parte no OpenAI; configuração à parte no Gemini), e não de uma
-  página do provedor conferida hoje.
+1. Generate difficult names and terms such as "Rafael Melgaço", "DeskVoice", and
+   "Itaquaquecetuba" with the provider's synthetic voice. Use no human speech.
+2. Send each clip through the actual channel format, with the 8 kHz bridge and μ-law for OpenAI.
+3. Open one session per engine with and without vocabulary. Ask the agent to repeat the name.
+4. Save the parallel transcript, the agent's output transcript, and whether each got the term right.
+
+Record date, model, number of phrases, and cost in a provider measurement section. An
+improvement claim needs those results.
+
+<a name="pedido-de-decisão"></a>
+
+## Decision requests
+
+Use the governance format in the DESA-10 discussion:
+
+1. **Stage 4 spend.** Run it with an owner-supplied key and spending cap only if approved.
+   Otherwise keep the cause of the reported recognition error unverified.
+2. **OpenAI recognizer.** Keep `gpt-4o-mini-transcribe`, where the effect of `prompt` is
+   undocumented, or switch to `gpt-4o-transcribe`, which documents the effect and may change cost.
+   The default is to keep the current recognizer.
+
+<a name="regras-de-produto"></a>
+
+## Product rules
+
+- Vocabulary belongs in the core because agents in every industry hear names.
+- The design adds no bulk dialing capability.
+- Existing installations need no action. The default empty list preserves the payload. Stage 1
+  changes Gemini audio for all operators as a defect fix and says so in the release fragment.
+- The feature requires no SSH, paid project feature, or telemetry.
+
+<a name="fora-do-escopo"></a>
+
+## Outside scope
+
+- Changing the transcription service. The R5 pipeline can reuse `VoiceSessionConfig.vocabulary`.
+- A 16 kHz bridge for WhatsApp and browser calls, which changes every transport and engine contract.
+  Add a roadmap item if stage 4 demonstrates a bandwidth effect.
+- Stateful resampling across chunks, including Gemini's `ponytail`.
+- Shared vocabulary per organization.
+- Rewriting transcripts after calls using the vocabulary.
+
+<a name="não-medido-deste-documento"></a>
+
+## Unverified items in this design
+
+- No provider call established whether the reported error was in parallel transcription or the
+  voice model.
+- The stage 1 filter's effect on Gemini recognition was unmeasured.
+- Provider term counts and input size limits for `customVocabulary` and `prompt` were
+  unpublished. The 50-term, 60-character thresholds come from this design.
+- The Live API's real acceptance of `customVocabulary` was unverified at design time.
+- The effect of `prompt` on `gpt-4o-mini-transcribe` was unverified.
+- The effect of terms in conversation instructions was unverified.
+- The assertion that a separate recognizer supplies the parallel transcript came from code,
+  through the separately declared OpenAI model and Gemini configuration. The design did not
+  verify it against a provider page.

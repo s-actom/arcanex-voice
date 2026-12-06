@@ -1,7 +1,7 @@
-// O bloco "Pipeline" da tela do agente desenhado no servidor (fatia 5b-1): a transcrição que falta, os
-// cérebros que conversam com os modelos com preço, as vozes da ElevenLabs com o rótulo e o Ouvir, a
-// linha sem chave, a voz sem amostra, o aviso da 9.1 confirmado e não confirmado, nos três idiomas.
-// Nada é baixado sem clique, e o bloco não tem o que salvar.
+// Server-render the agent page's "Pipeline" section (slice 5b-1). In all three languages, check missing
+// transcription, conversational brains with priced models, ElevenLabs voices with labels and Listen, missing
+// keys, voices without samples, and the 9.1 notice with and without confirmation. Download nothing before a
+// click. This section does not save independently.
 import { createElement, isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
@@ -87,44 +87,44 @@ const escaped = (text: string): string => text.replaceAll("&", "&amp;").replaceA
 const fill = (text: string, values: Record<string, string>): string => text.replace(/\{(\w+)\}/g, (_, key: string) => values[key] ?? "");
 
 describe("PipelinePanel", () => {
-  it.each(DICTS)("em %s: a transcrição que falta, as vozes da ElevenLabs com o rótulo e o Ouvir, e o aviso da 9.1 confirmado", (locale, t, voiceT) => {
+  it.each(DICTS)("In %s, shows missing transcription, labeled voices from ElevenLabs with a Listen button, and the confirmed 9.1 notice", (locale, t, voiceT) => {
     const html = render({}, [locale, t, voiceT]);
     expect(html).toContain('id="pipeline"');
     expect(html).toContain(escaped(t.pipelineTranscriberNone));
-    // Sem transcrição de verdade, não há o que confirmar ao lado dela.
+    // Without a real transcription option, hide its confirmation.
     expect(html).not.toContain(escaped(fill(t.pipelineTranscriberNotice, { provider: "OpenAI" })));
     expect(html).toContain(escaped(t.pipelineVoicesNote));
-    // Cada voz leva o rótulo do fornecedor; a com amostra tem o Ouvir, a sem diz "sem amostra".
+    // Every voice has a provider label. Voices with samples have Listen and those without say "sem amostra".
     expect(html.match(/>ElevenLabs</g)?.length).toBeGreaterThanOrEqual(3);
     expect(html).toContain(`aria-label="${escaped(fill(t.pipelineVoiceListen, { voice: "Bia" }))}"`);
     expect(html).toContain('<audio preload="none" src="https://storage.example.invalid/bia.mp3">');
     expect(html).toContain(escaped(t.pipelineVoiceNoSample));
     expect(html).not.toContain(fill(t.pipelineVoiceListen, { voice: "Zé" }));
-    // O aviso da 9.1 ao lado da voz: o que vai, por quem e quando foi confirmado.
+    // Show the 9.1 notice next to the voice, describing what is sent and who confirmed it and when.
     expect(html).toContain(escaped(fill(voiceT.confirm, { provider: "ElevenLabs" })));
     expect(html).toContain(escaped(fill(t.pipelineConfirmedBy, { who: "Ana Souza", when: formatDateTime(CONFIRMED_AT, locale) })));
   });
 
-  it("sem amostra em nenhuma voz: nenhum elemento de áudio, e cada uma diz isso", () => {
+  it("When no voice has a sample, renders no audio elements and states that for each voice", () => {
     const html = render({ voicesOf: { elevenlabs: { state: "ready", failure: null, voices: [{ id: "a", name: "A", languages: [] }, { id: "b", name: "B", languages: [] }] } } });
     expect(html).not.toContain("<audio");
     expect(html.split(ptBR.pipelineVoiceNoSample).length - 1).toBe(2);
   });
 
-  it.each(DICTS)("em %s: sem chave salva, a linha diz isso e leva a Configurações → Voz, sem lista", (locale, t, voiceT) => {
+  it.each(DICTS)("In %s, reports that no key is saved, links to Settings → Voice, and omits the list", (locale, t, voiceT) => {
     const html = render({ synthesizers: [{ ...ELEVENLABS, configured: false, consent: null }], voicesOf: {} }, [locale, t, voiceT]);
     expect(html).toContain(escaped(fill(t.pipelineVoiceNoKey, { provider: "ElevenLabs" })));
     expect(html).toContain('href="/settings/voice"');
     expect(html).toContain(escaped(t.pipelineVoiceLink));
     expect(html).not.toContain("<audio");
     expect(html).not.toContain("<ul");
-    // O aviso fica com ou sem chave, e diz que não foi confirmado.
+    // The unconfirmed notice stays visible with or without a key.
     expect(html).toContain(escaped(t.pipelineUnconfirmed));
   });
 
-  it.each(DICTS)("em %s: o aviso da 9.1 não confirmado, e o de quem saiu da equipe", (locale, t, voiceT) => {
+  it.each(DICTS)("In %s, shows the unconfirmed 9.1 notice and identifies the person who left the team", (locale, t, voiceT) => {
     const unconfirmed = render({ synthesizers: [{ ...ELEVENLABS, consent: null }] }, [locale, t, voiceT]);
-    // Uma vez, a da voz: sem transcrição de verdade, a dela não aparece.
+    // Show the voice notice once. Without real transcription, there is no corresponding notice.
     const times = (html: string): number => html.split(escaped(t.pipelineUnconfirmed)).length - 1;
     expect(times(unconfirmed)).toBe(1);
     expect(times(render({}, [locale, t, voiceT]))).toBe(0);
@@ -134,7 +134,7 @@ describe("PipelinePanel", () => {
     expect(gone).toContain(escaped(fill(t.pipelineConfirmedBy, { who: t.pipelineRemovedPerson, when: formatDateTime(CONFIRMED_AT, locale) })));
   });
 
-  it("a voz que roda neste servidor não leva aviso: o texto não sai daqui", () => {
+  it("A voice that runs on this server needs no notice because text stays here", () => {
     const html = render({ synthesizers: [{ ...ELEVENLABS, processingLocation: { kind: "this-server" }, consent: null }] });
     expect(html).not.toContain(escaped(fill(ptBRVoice.confirm, { provider: "ElevenLabs" })));
     expect(html.match(/data-testid="pipeline-consent"/g)).toBeNull();
@@ -143,7 +143,7 @@ describe("PipelinePanel", () => {
   const OPENAI_EAR: PipelineTranscriber = { id: "openai", label: "OpenAI (gpt-4o-mini-transcribe)", provider: "openai", processingLocation: { kind: "undeclared" }, keyConfigured: true, consent: null };
   const LIVE: Engine = { ...PIPELINE, unavailable: null };
 
-  it.each(DICTS)("em %s (fatia 6): a transcrição da OpenAI com o aviso da 9.1 e o botão que confirma, sem enviar formulário", (locale, t, voiceT) => {
+  it.each(DICTS)("In %s (slice 6), OpenAI transcription has a 9.1 notice and a confirmation button that does not submit the form", (locale, t, voiceT) => {
     const html = render({ pipeline: LIVE, transcribers: [OPENAI_EAR] }, [locale, t, voiceT]);
     expect(html).not.toContain(escaped(t.pipelineTranscriberNone));
     expect(html).toContain("OpenAI (gpt-4o-mini-transcribe)");
@@ -154,7 +154,7 @@ describe("PipelinePanel", () => {
     expect(html).not.toContain('type="submit"');
   });
 
-  it.each(DICTS)("em %s (fatia 6): a confirmada diz por quem e quando, e oferece apagar; a sem a chave diz onde fica a chave", (locale, t, voiceT) => {
+  it.each(DICTS)("In %s (slice 6), confirmed transcription shows who confirmed and when and offers removal. A missing key shows where to find it", (locale, t, voiceT) => {
     const confirmed = render({ pipeline: LIVE, transcribers: [{ ...OPENAI_EAR, consent: { name: "Ana Souza", at: CONFIRMED_AT } }] }, [locale, t, voiceT]);
     expect(confirmed).toContain(escaped(fill(t.pipelineConfirmedBy, { who: "Ana Souza", when: formatDateTime(CONFIRMED_AT, locale) })));
     expect(confirmed).toContain(escaped(t.pipelineTranscriberRemove));
@@ -167,21 +167,22 @@ describe("PipelinePanel", () => {
     ["pt-BR", ptBR, ptBRVoice, "Transcrição provisória: a definitiva vem com a medida da transcrição."],
     ["en", en, enVoice, "Provisional transcription: the final one comes with the transcription measurement."],
     ["es", es, esVoice, "Transcripción provisional: la definitiva llega con la medición de la transcripción."],
-  ] as const)("em %s (fatia 6b): a escolha da transcrição diz que ela é provisória; a não confirmada não entra na escolha", (locale, t, voiceT, line) => {
+  ] as const)("In %s (slice 6b), describes transcription as provisional and leaves unconfirmed options out of the picker", (locale, t, voiceT, line) => {
     const confirmed = { ...OPENAI_EAR, consent: { name: "Ana Souza", at: CONFIRMED_AT } };
     const html = render({ pipeline: LIVE, transcribers: [confirmed], pieces: { ...NO_PIECES, transcriber: "openai" } }, [locale, t, voiceT]);
     expect(html).toContain(escaped(line));
     expect(html).toContain(`>${t.pipelineTranscriberChoice}<`);
     expect(html).toContain('<option value="openai" selected="">OpenAI (gpt-4o-mini-transcribe)</option>');
-    // Sem confirmação, a linha provisória fica, e a escolha não aparece: só o botão de confirmar.
+    // Without confirmation, keep the provisional description and hide the selection. Show only the confirm
+    // button.
     const unconfirmed = render({ pipeline: LIVE, transcribers: [OPENAI_EAR] }, [locale, t, voiceT]);
     expect(unconfirmed).toContain(escaped(line));
     expect(unconfirmed).not.toContain(`>${t.pipelineTranscriberChoice}<`);
-    // Sem transcrição de verdade, nada de provisória.
+    // Without real transcription, omit the provisional description.
     expect(render({}, [locale, t, voiceT])).not.toContain(escaped(line));
   });
 
-  it.each(DICTS)("em %s (fatia 6b): cada voz da conta confirmada tem o \"Usar\", com a escolhida marcada; a conta sem confirmação, não", (locale, t, voiceT) => {
+  it.each(DICTS)("In %s (slice 6b), each voice from the confirmed account has \"Usar\" and the selected voice is marked. The unconfirmed account has neither", (locale, t, voiceT) => {
     const html = render({ pieces: { ...NO_PIECES, synthesizer: "elevenlabs", voiceId: "v-ze" } }, [locale, t, voiceT]);
     expect(html).toContain(`aria-label="${escaped(fill(t.pipelineVoiceUse, { voice: "Bia" }))}"`);
     const radios = html.match(/<input type="radio"[^>]*>/g) ?? [];
@@ -194,17 +195,17 @@ describe("PipelinePanel", () => {
     expect(unconfirmed).toContain(`aria-label="${escaped(fill(t.pipelineVoiceListen, { voice: "Bia" }))}"`);
   });
 
-  it("com a transcrição de verdade ainda carregando, o bloco espera, e não diz que falta", () => {
+  it("Waits for the transcription request to finish before reporting a missing component", () => {
     expect(render({ pipeline: LIVE, transcribers: undefined })).not.toContain(escaped(ptBR.pipelineTranscriberNone));
   });
 
-  it("a falha da lista diz a frase, e nunca fica em silêncio", () => {
+  it("Shows the message when the list fails to load", () => {
     expect(render({ voicesOf: { elevenlabs: { state: "failed", text: "Muitas leituras." } } })).toContain("Muitas leituras.");
     expect(render({ voicesOf: { elevenlabs: { state: "ready", voices: [], failure: "Não foi possível ler as vozes: sem crédito." } } })).toContain("Não foi possível ler as vozes: sem crédito.");
     expect(render({ loadError: "Sem permissão." })).toContain("Sem permissão.");
   });
 
-  it("o cérebro: só os que conversam com a chave aceita; o modelo: só os com preço, pela regra de `pricePipeline`", () => {
+  it("Offers brains that accept the key and models with prices, under the `pricePipeline` rule", () => {
     expect(conversationalBrains(BRAINS).map((brain) => brain.id)).toEqual(["openai"]);
     const html = render();
     expect(html).toContain('<option value="openai" selected="">OpenAI</option>');
@@ -219,7 +220,7 @@ describe("PipelinePanel", () => {
     expect(none).toContain('href="/settings/brains"');
   });
 
-  it.each(DICTS)("em %s: a peça gravada fora da lista fica a gravada, marcada, e nenhuma outra aparece como a do agente", (locale, t, voiceT) => {
+  it.each(DICTS)("In %s, keeps a saved component that left the list selected and avoids showing another as the agent's choice", (locale, t, voiceT) => {
     const brainGone = render({ pieces: { ...NO_PIECES, brain: "anthropic", model: "modelo-velho" } }, [locale, t, voiceT]);
     expect(brainGone).toContain(`<option value="anthropic" disabled="" selected="">${escaped(fill(t.pipelineStoredGone, { piece: "anthropic" }))}</option>`);
     expect(brainGone).toContain('<option value="openai">OpenAI</option>');
@@ -232,18 +233,18 @@ describe("PipelinePanel", () => {
     expect(modelGone).toContain(escaped(t.pipelineStoredGoneHint));
     const earGone = render({ pipeline: { ...PIPELINE, unavailable: null }, transcribers: [{ id: "openai", label: "OpenAI", provider: "openai", processingLocation: { kind: "undeclared" }, keyConfigured: true, consent: { name: "Ana", at: CONFIRMED_AT } }], pieces: { ...NO_PIECES, transcriber: "velha" } }, [locale, t, voiceT]);
     expect(earGone).toContain(`<option value="velha" disabled="" selected="">${escaped(fill(t.pipelineStoredGone, { piece: "velha" }))}</option><option value="openai">OpenAI</option></select>`);
-    // Sem peça gravada, nada é marcado como fora da lista.
+    // Without a saved component, do not mark a selection as absent from the list.
     expect(render({}, [locale, t, voiceT])).not.toContain(escaped(t.pipelineStoredGoneHint));
   });
 
-  it("quem só lê vê uma linha, e nenhuma lista nem áudio", () => {
+  it("Read-only users see one line without lists or audio", () => {
     const html = render({ canConfigure: false });
     expect(html).toContain(escaped(ptBR.pipelineReadOnly));
     expect(html).not.toContain("<audio");
     expect(html).not.toContain("<select");
   });
 
-  it("não envia formulário sozinho: nenhum botão de enviar, o único botão é o Ouvir, e o único campo com nome é a escolha da voz", () => {
+  it("Has no submit button, offers only the Listen button, and names only the voice picker field", () => {
     const html = render();
     expect([...html.matchAll(/\sname="([^"]*)"/g)].map((match) => match[1])).toEqual(["pipeline-voice", "pipeline-voice"]);
     expect(html).not.toContain('type="submit"');
@@ -253,20 +254,20 @@ describe("PipelinePanel", () => {
     expect(buttons[0]).toContain(escaped(fill(ptBR.pipelineVoiceListen, { voice: "Bia" })));
   });
 
-  it("a página não toca nem baixa áudio sem clique: todo áudio com `preload=\"none\"` e sem `autoplay`", () => {
+  it("The page plays or downloads audio only after a click. Every audio element has `preload=\"none\"` and omits `autoplay`", () => {
     const html = render();
     const audios = html.match(/<audio[^>]*>/g) ?? [];
     expect(audios.length).toBeGreaterThan(0);
     for (const audio of audios) {
       expect(audio).toContain('preload="none"');
-      // O React escreve `autoPlay=""`: a conferência não olha maiúsculas, para pegar as duas grafias.
+      // React writes `autoPlay=""`. Match without case sensitivity to cover both spellings.
       expect(audio).not.toMatch(/autoplay/i);
     }
   });
 });
 
-describe("playSample: o Ouvir nunca fica mudo sem dizer nada", () => {
-  it("o `play()` recusado diz o erro, e começa do início", async () => {
+describe("playSample: Listen reports playback failures", () => {
+  it("A rejected `play()` shows an error and restarts from the beginning", async () => {
     const element = { currentTime: 12, play: vi.fn(() => Promise.reject(new DOMException("blocked", "NotAllowedError"))) };
     const failed = vi.fn();
     await playSample(element, failed);
@@ -275,7 +276,7 @@ describe("playSample: o Ouvir nunca fica mudo sem dizer nada", () => {
     expect(failed).toHaveBeenCalledTimes(1);
   });
 
-  it("o `play()` que toca não diz erro; sem elemento, diz", async () => {
+  it("A successful `play()` shows no error, and a missing element shows one", async () => {
     const failed = vi.fn();
     await playSample({ currentTime: 0, play: () => Promise.resolve() }, failed);
     expect(failed).not.toHaveBeenCalled();
@@ -284,8 +285,8 @@ describe("playSample: o Ouvir nunca fica mudo sem dizer nada", () => {
   });
 });
 
-// DESA-589: a voz da ElevenLabs escolhida no bloco com o campo Motor fora do Pipeline não vai no salvar.
-describe("a voz do bloco com o campo Motor fora do Pipeline (DESA-589)", () => {
+// DESA-589: saving with a non-Pipeline engine does not submit a ElevenLabs voice selected in the section.
+describe("Block voice selection with a non-Pipeline engine (DESA-589)", () => {
   const BIA: PipelinePieces = { transcriber: "openai", brain: "openai", model: "com-preco", synthesizer: "elevenlabs", voiceId: "v-bia" };
   const REALTIME = "OpenAI Realtime";
   const off = (over: Partial<NonNullable<PipelinePanelProps["engineField"]>> = {}): NonNullable<PipelinePanelProps["engineField"]> => ({
@@ -297,7 +298,7 @@ describe("a voz do bloco com o campo Motor fora do Pipeline (DESA-589)", () => {
   });
   const noticeOf = (t: AgentsDictionary, voice = "Bia"): string => escaped(fill(t.pipelineVoiceOffPipeline, { voice, provider: "ElevenLabs", engine: REALTIME }));
 
-  it.each(DICTS)("T1 em %s: motor realtime e voz marcada no bloco: o aviso diz a voz e o motor, com o botão do Pipeline", (locale, t, voiceT) => {
+  it.each(DICTS)("T1 in %s: a realtime engine with a voice selected shows both names and the Pipeline button", (locale, t, voiceT) => {
     const html = render({ pieces: BIA, engineField: off() }, [locale, t, voiceT]);
     expect(html).toContain(noticeOf(t));
     expect(html).toContain("OpenAI Realtime");
@@ -311,15 +312,15 @@ describe("a voz do bloco com o campo Motor fora do Pipeline (DESA-589)", () => {
     expect(notice).toBeLessThan(ze);
   });
 
-  it("T1: o aviso aparece antes do salvar, também quando a escolha mudou num agente que estava no Pipeline", () => {
+  it("T1: shows the warning before saving, including when a former Pipeline agent changes its choice", () => {
     const html = render({ pieces: { ...BIA, voiceId: "v-ze" }, engineField: off({ saved: BIA }) });
     expect(html).toContain(noticeOf(ptBR, "Zé"));
   });
 
-  it("T2: sem mudança no bloco, nenhum aviso: nenhuma voz marcada, a escolha igual à gravada, o Pipeline no campo Motor, ou sem o campo", () => {
+  it("T2: shows no warning without block changes, with no voice selected, with the saved choice, with Pipeline selected, or with no engine field", () => {
     const none = (over: Partial<PipelinePanelProps>): void => expect(render(over)).not.toContain('data-testid="pipeline-voice-off"');
     none({ pieces: NO_PIECES, engineField: off() });
-    // Só o cérebro mudou num agente sem Pipeline: não há voz para avisar.
+    // Only the brain changed for a non-Pipeline agent, so there is no voice warning.
     none({ pieces: { ...NO_PIECES, brain: "openai" }, engineField: off() });
     none({ pieces: BIA, engineField: off({ saved: BIA }) });
     none({ pieces: BIA, engineField: off({ pipelineOn: true }) });
@@ -332,13 +333,13 @@ describe("a voz do bloco com o campo Motor fora do Pipeline (DESA-589)", () => {
     expect(choiceOnlyOnScreen(false, { ...BIA, voiceId: "v-ze" }, BIA)).toBe(true);
   });
 
-  it("sem o Pipeline montado na organização, o aviso fica e o botão não aparece: o campo Motor também não o deixa escolher", () => {
+  it("If Pipeline is unavailable to the organization, keeps the warning and hides the button. The Engine field also prevents selecting it", () => {
     const html = render({ pieces: BIA, engineField: off({ onUsePipeline: undefined }) });
     expect(html).toContain(noticeOf(ptBR));
     expect(html).not.toContain(escaped(ptBR.pipelineVoiceUsePipeline));
   });
 
-  /** Os elementos da árvore, abrindo o aviso (sem estado); o Ouvir, com estado, fica fechado. */
+  /** Inspect the tree with the stateless notice expanded. Leave the stateful Listen control closed. */
   const elements = (node: ReactNode): ReactElement<Record<string, unknown>>[] => {
     if (Array.isArray(node)) return node.flatMap(elements);
     if (!isValidElement<Record<string, unknown>>(node)) return [];
@@ -346,7 +347,7 @@ describe("a voz do bloco com o campo Motor fora do Pipeline (DESA-589)", () => {
     return [node, ...own, ...elements(node.props.children as ReactNode)];
   };
 
-  it("T3: o botão só chama `onUsePipeline`: não salva, não chama a API", () => {
+  it("T3: the button calls only `onUsePipeline` and skips saving and calling API", () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(() => Promise.reject(new Error("a API não pode ser chamada")));
     const onUsePipeline = vi.fn();
     const onChoose = vi.fn();
@@ -354,7 +355,7 @@ describe("a voz do bloco com o campo Motor fora do Pipeline (DESA-589)", () => {
     const buttons = elements(tree).filter((element) => typeof element.props.onClick === "function");
     expect(buttons).toHaveLength(1);
     const button = buttons[0] as ReactElement<{ type: string; onClick(): void }>;
-    // `type="button"`: dentro do formulário do agente, ele não envia.
+    // `type="button"` prevents submission from inside the agent form.
     expect(button.props.type).toBe("button");
     button.props.onClick();
     expect(onUsePipeline).toHaveBeenCalledTimes(1);
@@ -363,33 +364,34 @@ describe("a voz do bloco com o campo Motor fora do Pipeline (DESA-589)", () => {
     fetchSpy.mockRestore();
   });
 
-  it("T4: `pipelineToSave` segue igual: fora do Pipeline, num agente sem Pipeline, o salvar não leva `pipeline`", () => {
+  it("T4: `pipelineToSave` remains unchanged. Saving a non-Pipeline agent omits `pipeline`", () => {
     const data = { transcribers: [], brains: BRAINS, synthesizers: [ELEVENLABS] };
     expect(pipelineToSave(false, BIA, null, data, MODELS)).toEqual({ unchanged: true });
     expect(pipelineToSave(false, BIA, BIA, data, MODELS)).toEqual({ choice: null });
   });
 
-  // O rascunho mínimo: os campos de `DRAFT_TAB`, e as peças.
+  // Minimal draft with `DRAFT_TAB` fields and pipeline components.
   type MiniDraft = { pipelineOn: boolean; pieces: PipelinePieces; voiceId: string };
   const TABS = DRAFT_TAB as unknown as Record<keyof MiniDraft, AgentTab>;
 
-  it("T5: depois do salvar com motor realtime, as peças continuam no rascunho e a aba Agente continua marcada", () => {
+  it("T5: saving with a realtime engine keeps the draft components and marks the Agent tab as changed", () => {
     const before: MiniDraft = { pipelineOn: false, pieces: BIA, voiceId: "marin" };
-    // O que o salvar devolve: `pipeline` nulo, as outras escolhas gravadas.
+    // Result returned after saving: null `pipeline` and other saved choices.
     const stored: MiniDraft = { pipelineOn: false, pieces: NO_PIECES, voiceId: "marin" };
     const after = draftAfterSave(stored, before, BIA, null);
     expect(after.pieces).toEqual(BIA);
     expect(after.voiceId).toBe("marin");
     expect(changedTabs(after, stored, TABS)).toEqual(["agente"]);
-    // Com a escolha ainda só na tela, o aviso continua depois do salvar.
+    // If the choice remains only in the panel, keep the warning after saving.
     expect(render({ pieces: after.pieces, engineField: off() })).toContain(noticeOf(ptBR));
   });
 
-  it("T5: sem escolha só na tela, o rascunho é o gravado, e a aba fica limpa", () => {
-    // Saindo do Pipeline sem mexer no bloco: o salvar grava `pipeline` nulo, e as peças de antes não voltam.
+  it("T5: with no local choice, uses the saved draft and leaves the tab clean", () => {
+    // Switching away from Pipeline without changing the section saves a null `pipeline`. Previous components
+    // do not reappear.
     const leaving = draftAfterSave<MiniDraft>({ pipelineOn: false, pieces: NO_PIECES, voiceId: "" }, { pipelineOn: false, pieces: BIA, voiceId: "" }, BIA, BIA);
     expect(leaving.pieces).toEqual(NO_PIECES);
-    // No Pipeline, o gravado vale.
+    // In Pipeline, use the saved value.
     const stored: MiniDraft = { pipelineOn: true, pieces: BIA, voiceId: "" };
     const inPipeline = draftAfterSave(stored, { pipelineOn: true, pieces: { ...BIA, model: "" }, voiceId: "" }, BIA, null);
     expect(inPipeline).toBe(stored);

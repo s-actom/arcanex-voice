@@ -80,10 +80,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0 # The migration order check needs release tags and the bootstrap commit.
           persist-credentials: false
-      # Fetch shallow release tags so the migration fence can compare against the latest release.
-      - name: Fetch release tags
-        run: git fetch --no-recurse-submodules --depth=1 origin '+refs/tags/v*:refs/tags/v*'
       - uses: ./.github/actions/setup
         id: setup
       - run: pnpm lint
@@ -125,20 +123,16 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0 # The upgrade test needs release tags.
+          fetch-depth: 0 # The upgrade test needs release tags and the bootstrap commit.
           persist-credentials: false
       - uses: ./.github/actions/setup
         id: setup
       - name: Fresh install (all migrations on an empty database)
         run: pnpm test:db
-      - name: Upgrade from the latest published release
+      - name: Upgrade from the last release or bootstrap commit
         run: |
           set -euo pipefail
-          last="$(git tag --list 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | head -n 1)"
-          if [ -z "${last}" ]; then
-            echo "Upgrade test skipped because no release tag exists. It will run automatically once the first release is published." | tee -a "${GITHUB_STEP_SUMMARY}"
-            exit 0
-          fi
+          last="$(pnpm exec tsx .github/scripts/migration-baseline.ts)"
           previous="${RUNNER_TEMP}/previous"
           mkdir -p "${previous}"
           git archive "${last}" db/migrations | tar -x -C "${previous}"
@@ -146,7 +140,7 @@ jobs:
           pnpm exec tsx .github/scripts/upgrade-from-last-release.ts \
             "postgres://postgres:postgres@127.0.0.1:5432/deskvoice_upgrade" \
             "${previous}/db/migrations" db/migrations
-          echo "Upgrade from ${last}: passed." >> "${GITHUB_STEP_SUMMARY}"
+          echo "Upgrade from ${last#refs/tags/}: passed." >> "${GITHUB_STEP_SUMMARY}"
       - uses: ./.github/actions/explain-failure
         if: failure()
         with:
@@ -415,7 +409,7 @@ jobs:
           esac
           [ "${before}" = "${after}" ] || problems="${problems} the Asterisk container restarted or was recreated;"
           case "${telephony}" in ok\ *) ;; *) problems="${problems} the Telephony control health check failed;" ;; esac
-          [ "${dropped}" = 0 ] || problems="${problems} a ARI do processo de voz caiu durante a recarga;"
+          [ "${dropped}" = 0 ] || problems="${problems} the voice worker lost its ARI connection during the reload;"
           if [ -n "${problems}" ]; then
             echo "::error::Asterisk configuration reload:${problems}"
             echo "--- Asterisk"; dc logs --no-color --tail 60 asterisk 2>&1 | mask_secrets

@@ -17,7 +17,7 @@ import { engineRowLabel, engineRowNote } from "./engine-row";
 const PERIODS = [7, 30, 90];
 const isoDay = (date: Date): string => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 
-/** Barra proporcional ao maior valor da lista. Em sage: cobre é só para o que está vivo. */
+/** Scale bars to the maximum listed value. Use sage here and reserve copper for live activity. */
 function Bar({ share }: { share: number }) {
   return (
     <span className="block h-2 overflow-hidden rounded-full bg-sunken">
@@ -110,7 +110,7 @@ export default function CostsPage() {
                     {data.byEngine.map((row) => (
                       <li key={`${row.engine}:${row.source ?? ""}`} className="grid gap-1.5">
                         <span className="flex items-baseline justify-between gap-3">
-                          {/* A linha do analista ao vivo sai separada do mesmo modelo usado pelo filtro da fala, e a dos testes do agente, do mesmo motor nas ligações. */}
+                          {/* Separate the live analyst from speech filtering on the same model, and agent tests from calls on the same engine. */}
                           <span className="truncate font-bold">{engineRowLabel(row, t)}</span>
                           <span className="data">
                             <Amount cents={row.costCents} unmeasuredCount={row.unmeasuredCount} estimatedCount={row.estimatedCount} />

@@ -1,23 +1,22 @@
 // dono: @s-actom
-// motivo: um PR aberto antes de uma versão pode trazer de volta, editado ou recriado, um fragmento
-//   que essa versão já consumiu e apagou (quase entrou no #511 e no #538); entrando, o item sairia
-//   repetido na nota da versão seguinte, e só leitura à mão pegava.
+// motivo: A PR opened before a release can restore a fragment that the release already
+//   consumed and removed. This almost happened in #511 and #538 and would have repeated the
+//   entry in the next release notes.
 // revisar em: 2027-05-21
 //
-// Como detecta: pelo título. A release transforma cada fragmento na linha `- **<título>** …` sob
-// `## [X.Y.Z]` do CHANGELOG.md e apaga o arquivo no mesmo commit; então um fragmento em `.changes/`
-// cujo título já abre um item do CHANGELOG é um fragmento publicado que voltou. Lê só a árvore,
-// sem `git log`: funciona com o checkout raso do CI (`fetch-depth` 1) e numa cópia sem `.git`.
-// Pelo nome do arquivo apagado em `chore(release): …` exigiria o histórico inteiro no job.
-// O que ela não pega: o fragmento publicado que volta com o título trocado. Nos dois casos medidos
-// (#511 e #538) o título veio igual, porque o PR só mexia no corpo.
+// Match fragments by title. A release writes each item as `- **<título>** …` under `## [X.Y.Z]` in
+// CHANGELOG.md and deletes the file in the same commit. A matching title under `.changes/`
+// identifies a published fragment that returned. Read the tree without `git log`, including with
+// `fetch-depth` 1 or without `.git`. Finding the deleted file in `chore(release): …` would require
+// full history. A changed title evades detection. Both observed cases (#511 and #538) kept their
+// titles because the PR changed only the body.
 import { describe, it, expect } from "vitest";
 import { parseFragment } from "../scripts/release/fragment";
 import { REPO_ROOT, expectClean, fixture, listFiles, read, readReleaseHistory } from "./_lib";
 
 const VERSION_HEADING = /^## \[(\d+\.\d+\.\d+)\]/;
 
-/** Título de cada item do CHANGELOG → a versão mais nova em que ele saiu. */
+/** Map each CHANGELOG item title to the newest version that contains it. */
 function publishedTitles(changelog: string): Map<string, string> {
   const titles = new Map<string, string>();
   let version: string | null = null;
@@ -28,7 +27,7 @@ function publishedTitles(changelog: string): Map<string, string> {
       continue;
     }
     const title = /^- \*\*(.+?)\*\*(?:\s|$)/.exec(line)?.[1];
-    // O CHANGELOG vem do mais novo para o mais antigo: a primeira versão vista é a mais recente.
+    // CHANGELOG is newest first so the first match is the newest release.
     if (version && title && !titles.has(title)) titles.set(title, version);
   }
   return titles;
@@ -42,7 +41,7 @@ function check(root: string): string[] {
     try {
       title = parseFragment(file, read(root, file)).title;
     } catch {
-      continue; // fragmento malformado é da cerca release-fragments-are-valid
+      continue; // release-fragments-are-valid handles malformed fragments.
     }
     const version = published.get(title);
     if (version) {
@@ -53,14 +52,14 @@ function check(root: string): string[] {
 }
 
 describe("released-fragments-do-not-return", () => {
-  it("nenhum fragmento em .changes/ já saiu numa versão", () => {
+  it("rejects previously released fragments under .changes/", () => {
     expectClean(
       check(REPO_ROOT),
       "Remove fragments already published in the current or upstream release history. Give new changes distinct titles.",
     );
   });
 
-  it("reprova o fragmento da latência de volta depois da 0.45.0 e o do prazo do webhook depois da 0.44.0, e deixa passar o novo", () => {
+  it("rejects the latency fragment after 0.45.0 and the webhook timeout fragment after 0.44.0 and accepts a new fragment", () => {
     expect(check(fixture("released-fragments-do-not-return"))).toEqual([
       '.changes/latencia-por-turno.md: version 0.45.0 already published "A tela da ligação mostra quanto o agente demorou para responder". Remove the duplicate fragment.',
       '.changes/webhook-prazo.md: version 0.44.0 already published "Cada webhook permitido ganha o seu prazo de resposta, de 1 a 30 segundos". Remove the duplicate fragment.',

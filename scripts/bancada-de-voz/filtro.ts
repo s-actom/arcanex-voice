@@ -1,19 +1,13 @@
 /**
- * O conjunto do filtro (R12, fatia 1c) e a conta do acerto, iguais para o Jev e para o Laya.
- *
- * O manifesto (`conjunto/filtro-pt-br.json`) tem itens das três perguntas do desenho, cada um com a
- * resposta esperada: a leitura com a transcrição errada ("meu gasto" no lugar de "Melgaço") ou sem
- * termo nenhum ("nenhum"), a fala de quem liga ou de fundo, e o pensamento completo ou a pausa.
- * Texto inventado, sem áudio: os dois decidem sobre texto.
- *
- * Os pedidos (estado e perguntas) saem daqui, e só daqui: o Jev os manda pela rede, e o
- * `laya_local.py` os executa como chegam. Assim os dois respondem exatamente às mesmas perguntas,
- * sobre o mesmo conjunto.
- *
- * A conferência do manifesto barra os conjuntos que mediriam errado mesmo funcionando (o fracasso
- * da fatia 1c no desenho): "fundo" e "terminou" com uma resposta só (o modelo que nunca marca
- * fundo tiraria 100 %), a leitura errada que é o termo com uma letra trocada ("Melgaco"), o termo
- * do vocabulário sem nenhuma leitura errada, e a leitura sem "nenhuma troca".
+ * Shared filter dataset and scoring for Jev and Laya (R12, slice 1c). The manifest
+ * (`conjunto/filtro-pt-br.json`) supplies the expected result for each of the three questions: the
+ * intended term in a misheard transcript (“meu gasto” for “Melgaço”) or no term (“nenhum”), caller
+ * speech or background speech, and complete thought or pause. Both models receive invented text
+ * without audio. Build the state and questions here. Jev sends them over the network, and
+ * `laya_local.py` executes the same requests. Reject fixtures that would distort accuracy: only one
+ * answer for background or completion (a model could always choose the same answer and score 100
+ * %), a misspelling as trivial as “Melgaco”, a vocabulary term without a misheard case, or a
+ * dataset with no case that should remain unchanged.
  */
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -23,9 +17,9 @@ import { percentil } from "./metricas";
 export const TIPOS = ["leitura", "fundo", "terminou"] as const;
 export type Tipo = (typeof TIPOS)[number];
 
-/** O corte de confiança do desenho (Parte 3, ponto de partida 0,8), que a fatia 6 vai usar. */
+/** The design’s starting confidence threshold is 0.8 (Part 3). Slice 6 uses it. */
 export const CORTE = 0.8;
-/** A menor parte de cada resposta em "fundo" e "terminou", e de "nenhum" na leitura. */
+/** The minimum share of each answer for “fundo” and “terminou”, and of “nenhum” for the reading question. */
 const MENOR_PARTE = 0.4;
 const MENOR_PARTE_SEM_TROCA = 0.2;
 
@@ -40,7 +34,7 @@ export interface ConjuntoDoFiltro {
   itens: ItemDoFiltro[];
 }
 
-/** Sem acento, sem maiúscula, sem espaço e sem pontuação: "Mel gás só" vira "melgasso". */
+/** Remove accents, case, spaces, and punctuation. For example, “Mel gás só” becomes “melgasso”. */
 export function compactar(texto: string): string {
   return texto.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^a-z0-9]/g, "");
 }
@@ -55,7 +49,7 @@ export function distancia(a: string, b: string): number {
   return anterior[b.length] ?? 0;
 }
 
-/** Confere o manifesto contra o vocabulário do conjunto principal. Lança na primeira coisa errada. */
+/** Validate the manifest against the main vocabulary and throw on the first invalid case. */
 export function conferirFiltro(dado: unknown, vocabulario: readonly string[]): ConjuntoDoFiltro {
   const c = dado as Partial<ConjuntoDoFiltro> | null;
   if (!c || typeof c.idioma !== "string" || typeof c.versao !== "number" || !Array.isArray(c.itens)) throw new Error("the filter manifest requires idioma, versao and itens");
@@ -73,7 +67,8 @@ export function conferirFiltro(dado: unknown, vocabulario: readonly string[]): C
     respostas[tipo].push(i.esperado);
     const trecho = compactar(i.trecho);
     if (tipo === "leitura") {
-      // Nenhum termo do vocabulário escrito certo no trecho: a única leitura certa é a esperada.
+      // No vocabulary term is correctly spelled in the excerpt. Only the expected interpretation
+      // should qualify.
       for (const [t, tc] of termosCompactos) if (trecho.includes(tc)) throw new Error(`${i.id}: the term "${t}" is already in the excerpt`);
       if (i.esperado === "nenhum") {
         if (i.errado !== undefined) throw new Error(`${i.id}: "nenhum" items must omit errado`);
@@ -81,7 +76,8 @@ export function conferirFiltro(dado: unknown, vocabulario: readonly string[]): C
       }
       if (!vocabulario.includes(i.esperado)) throw new Error(`${i.id}: "${i.esperado}" is absent from the vocabulary`);
       if (typeof i.errado !== "string" || !i.trecho.includes(i.errado)) throw new Error(`${i.id}: the excerpt must contain the misspelling`);
-      // A troca de uma letra (ou só de acento e espaço) não é o erro que acontece.
+      // A one-letter change or a difference in accents or spacing is too simple to represent the
+      // failure.
       const d = distancia(compactar(i.errado), compactar(i.esperado));
       if (d < 2) throw new Error(`${i.id}: "${i.errado}" has edit distance ${d} from "${i.esperado}". Use an edit distance of at least 2.`);
     } else if (tipo === "fundo") {
@@ -104,7 +100,7 @@ export function carregarFiltro(vocabulario: readonly string[], idioma = "pt-br")
   return conferirFiltro(JSON.parse(readFileSync(fileURLToPath(new URL(`./conjunto/filtro-${idioma}.json`, import.meta.url)), "utf8")), vocabulario);
 }
 
-/** Quantos caracteres as duas palavras têm em comum, pelos blocos de Ratcliff/Obershelp (os do `difflib`). */
+/** Count matching characters using Ratcliff/Obershelp matching blocks, as in `difflib`. */
 function emComum(a: string, b: string): number {
   if (!a || !b) return 0;
   let tamanho = 0;
@@ -134,14 +130,17 @@ export function semelhanca(a: string, b: string): number {
   return total === 0 ? 1 : (2 * emComum(a, b)) / total;
 }
 
-/** Até quantas palavras seguidas do trecho um termo pode ter virado ("meu gasto", "ita quá quá setuba"). */
+/**
+ * Maximum number of consecutive words a term may be misheard as, such as “meu gasto” or “ita quá
+ * quá setuba”.
+ */
 const MAIOR_JANELA = 4;
 const OPCOES = 4;
 
 /**
- * Os termos do vocabulário que mais se parecem com algum pedaço do trecho (até 4), mais "nenhum".
- * O pedaço é de 1 a 4 palavras seguidas, comparado sem acento, espaço e pontuação: a transcrição
- * errada costuma partir o termo em palavras ("meu gasto").
+ * Return up to 4 vocabulary terms most similar to part of the excerpt, plus “nenhum”. Compare 1 to
+ * 4 consecutive words without accents, spaces, or punctuation. A misheard term can span multiple
+ * words, as in “meu gasto”.
  */
 export function opcoesDaLeitura(trecho: string, vocabulario: readonly string[]): string[] {
   const palavras = trecho.split(/\s+/).map(compactar).filter(Boolean);
@@ -149,14 +148,17 @@ export function opcoesDaLeitura(trecho: string, vocabulario: readonly string[]):
   for (let n = 1; n <= MAIOR_JANELA; n++) for (let i = 0; i + n <= palavras.length; i++) pedacos.push(palavras.slice(i, i + n).join(""));
   const nota = new Map(vocabulario.map((t) => [t, Math.max(0, ...pedacos.map((p) => semelhanca(compactar(t), p)))]));
   const parecidos = [...vocabulario].sort((x, y) => (nota.get(y) ?? 0) - (nota.get(x) ?? 0)).slice(0, OPCOES);
-  // Em ordem alfabética: na ordem da semelhança, o termo certo viria quase sempre primeiro, e o
-  // modelo que escolhe a primeira opção acertaria sem ler.
+  // Sort alphabetically so the correct term is not almost always first. Sorting by similarity would
+  // let a model choose the first option without reading the passage.
   return [...parecidos.sort((x, y) => x.localeCompare(y, "pt-BR")), "nenhum"];
 }
 
 export type Pergunta = { type: "noul"; instructions: string } | { type: "choice"; instructions: string; criteria: Record<string, string> };
 
-/** As três perguntas do desenho (Parte 3), fixas. O que a pessoa disse vai no estado, nunca aqui. */
+/**
+ * Use the three fixed questions from Part 3 of the design. Put the caller’s words in the state
+ * field.
+ */
 export function perguntasDoFiltro(trecho: string, vocabulario: readonly string[]): Record<Tipo, Pergunta> {
   const criteria: Record<string, string> = {};
   for (const t of opcoesDaLeitura(trecho, vocabulario)) criteria[t] = t === "nenhum" ? "nenhum destes termos foi dito; o texto está certo como está" : `a pessoa disse ${t}`;
@@ -171,10 +173,12 @@ export function estadoDoItem(item: Pick<ItemDoFiltro, "agente" | "trecho">): str
   return `Agente: ${item.agente}\nPessoa: ${item.trecho}`;
 }
 
-/** Um pedido ao modelo: o estado e as perguntas, como vão para o Jev e para o `laya_local.py`. */
+/** A model request with state and questions, as sent to Jev and `laya_local.py`. */
 export interface PedidoDoFiltro {
   item: ItemDoFiltro;
-  /** "passada": as três perguntas num pedido; "sozinha": só a pergunta do item. */
+  /**
+   * `passada` sends all three questions together. `sozinha` sends only the question for this item.
+   */
   modo: "passada" | "sozinha";
   estado: string;
   perguntas: Partial<Record<Tipo, Pergunta>>;
@@ -191,30 +195,39 @@ export function pedidosDoFiltro(itens: readonly ItemDoFiltro[], vocabulario: rea
   });
 }
 
-/** A resposta de uma pergunta, no formato do Jev (e do Laya, que manda campos a mais). */
+/** Answer from Jev or Laya, whose format includes additional fields. */
 export const RespostaDaPergunta = z.union([
   z.object({ type: z.literal("noul"), noul: z.number().min(0).max(1) }),
   z.object({ type: z.literal("choice"), choice: z.string(), confidence: z.number().nullable().optional(), probabilities: z.record(z.string(), z.number()).optional() }),
 ]);
 export type RespostaDaPergunta = z.infer<typeof RespostaDaPergunta>;
 
-/** O que cada pedido deu. A latência conta mesmo quando a resposta falha. */
+/** The outcome of each request. Include latency even when a request fails. */
 export type Registro = { pedido: PedidoDoFiltro; ms: number } & ({ ok: true; respostas: Record<string, RespostaDaPergunta> } | { ok: false; motivo: string });
 
 export interface Avaliacao {
   acertou: boolean;
-  /** Fala de quem liga marcada como fundo com confiança no corte ou acima: o fracasso "descartar fala real". */
+  /**
+   * Count caller speech labeled as background at or above the confidence threshold as real speech
+   * discarded.
+   */
   pessoaComoFundo: boolean;
-  /** A leitura trocaria o texto por um termo errado (confiança no corte ou acima). */
+  /**
+   * Count cases where the selected reading would replace the text with the wrong term at or above
+   * the confidence threshold.
+   */
   trocaErrada: boolean;
 }
 
-/** A confiança da escolha: `confidence`, ou a probabilidade da opção escolhida, ou zero. */
+/** Use `confidence`, the selected option’s probability, or zero in that order. */
 function confiancaDaEscolha(r: Extract<RespostaDaPergunta, { type: "choice" }>): number {
   return r.confidence ?? r.probabilities?.[r.choice] ?? 0;
 }
 
-/** Avalia a resposta da pergunta do item. Sem resposta do tipo pedido, nulo (é falha). */
+/**
+ * Score the answer to the item’s question. Return null as a failure if the answer type does not
+ * match.
+ */
 export function avaliar(item: ItemDoFiltro, resposta: RespostaDaPergunta | undefined): Avaliacao | null {
   if (item.tipo === "leitura") {
     if (resposta?.type !== "choice") return null;
@@ -223,7 +236,8 @@ export function avaliar(item: ItemDoFiltro, resposta: RespostaDaPergunta | undef
   }
   if (resposta?.type !== "noul") return null;
   if (item.tipo === "fundo") {
-    // A pergunta é "é de quem está na ligação?": 1 é pessoa, 0 é fundo.
+    // The question asks whether the voice is on the call. Use 1 for caller speech and 0 for
+    // background.
     const previsto = resposta.noul >= 0.5 ? "pessoa" : "fundo";
     return { acertou: previsto === item.esperado, pessoaComoFundo: item.esperado === "pessoa" && 1 - resposta.noul >= CORTE, trocaErrada: false };
   }
@@ -268,9 +282,10 @@ function contar(registros: readonly Registro[]): Conta {
 }
 
 /**
- * A tabela de um modelo: por número de chamadas simultâneas e por pergunta, o acerto na passada
- * (as três perguntas num pedido) e com a pergunta sozinha, a latência das duas, e as falhas. Abaixo,
- * as falas de quem liga marcadas como fundo acima do corte, e as trocas erradas da leitura.
+ * For each concurrent-call count and question, report accuracy with all three questions in one
+ * request and with a single question. Include latencies and failures for both. Then list real
+ * caller speech classified as background above the threshold and incorrect replacements in the
+ * reading task.
  */
 export function tabelaDoFiltro(porConcorrencia: ReadonlyMap<number, readonly Registro[]>, semChave: (texto: string) => string = (t) => t): string {
   const linhas = [
@@ -298,7 +313,10 @@ export function tabelaDoFiltro(porConcorrencia: ReadonlyMap<number, readonly Reg
   return [...linhas, "", ...fracassos].join("\n");
 }
 
-/** Em quantos itens da leitura o termo esperado está entre as opções (sem isso, nenhum modelo acerta). */
+/**
+ * Count reading items that include the expected term among the choices. Without it, no model can
+ * answer correctly.
+ */
 export function coberturaDasOpcoes(itens: readonly ItemDoFiltro[], vocabulario: readonly string[]): { cobertos: number; total: number; fora: string[] } {
   const leituras = itens.filter((i) => i.tipo === "leitura");
   const fora = leituras.filter((i) => !opcoesDaLeitura(i.trecho, vocabulario).includes(i.esperado)).map((i) => i.id);

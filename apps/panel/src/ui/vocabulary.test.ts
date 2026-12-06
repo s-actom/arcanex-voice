@@ -5,19 +5,19 @@ import pt from "../i18n/pt-BR/agents";
 import { readVocabulary, vocabularyCountText, vocabularyErrorText, vocabularyLines } from "./vocabulary";
 
 describe("vocabularyLines", () => {
-  it("caixa vazia ou só com Enter vira a lista vazia", () => {
+  it("An empty input or one with only Enter yields an empty list", () => {
     expect(vocabularyLines("")).toEqual([]);
     expect(vocabularyLines("\n\n  \n")).toEqual([]);
   });
 
-  it("corta em linhas, qualquer que seja a quebra, e ignora só as linhas em branco do fim", () => {
+  it("splits on any line break and ignores only trailing blank lines", () => {
     expect(vocabularyLines("Melgaço\r\nArcanex Voice\rPix\n\n")).toEqual(["Melgaço", "Arcanex Voice", "Pix"]);
     expect(vocabularyLines("Melgaço\n\nPix")).toEqual(["Melgaço", "", "Pix"]);
   });
 });
 
 describe("readVocabulary", () => {
-  it("vazio grava [], igual a quem nunca preencheu", () => {
+  it("An empty field saves [], as for a user who has never set it", () => {
     expect(readVocabulary("")).toEqual({ count: 0, result: { ok: true, terms: [] } });
   });
 
@@ -25,11 +25,11 @@ describe("readVocabulary", () => {
     expect(readVocabulary("  Melgaço \nArcanex Voice\n")).toEqual({ count: 2, result: { ok: true, terms: ["Melgaço", "Arcanex Voice"] } });
   });
 
-  it("linha em branco no meio é termo vazio, como na API", () => {
+  it("a blank line in the middle is an empty term, as in the API", () => {
     expect(readVocabulary("Melgaço\n \nPix").result).toMatchObject({ ok: false, problem: { kind: "empty", position: 2 } });
   });
 
-  it("conta os termos escritos, mesmo acima do limite", () => {
+  it("Counts the entered terms even above the limit", () => {
     const text = Array.from({ length: 51 }, (_, index) => `termo ${index}`).join("\n");
     const read = readVocabulary(text);
     expect(read.count).toBe(51);
@@ -52,7 +52,7 @@ describe("vocabularyErrorText", () => {
     expect(vocabularyErrorText(result.problem, pt)).toBe(message);
   });
 
-  it("toda mensagem sai preenchida nas três línguas", () => {
+  it("Every message is populated in all three languages", () => {
     for (const [text] of cases) {
       const { result } = readVocabulary(text);
       if (result.ok) throw new Error("expected a refusal");

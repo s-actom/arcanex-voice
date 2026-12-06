@@ -5,10 +5,10 @@ import { handle } from "../../../../../server/context";
 const body = z.object({ enabled: z.boolean() }).strict();
 
 /**
- * Liga ou desliga a memória do número no agente (decisão 4B, revista na #272; registro 0020, item 4)
- * e registra quem mudou, de quanto para quanto, sem texto livre. Desligada é a ausência da chave, como
- * vem de fábrica. Vale nas duas direções, a partir da próxima chamada: a que está em curso continua
- * como começou. Nenhum dos dois lados apaga nota: elas seguem o prazo da memória.
+ * Toggle whether the agent remembers this number (decision 4B, revised in #272, record 0020, item 4). Record
+ * who changed it and the old and new values without free text. Absent is off, the factory default. The
+ * change applies in either direction starting with the next call. Existing notes keep their scheduled
+ * retention.
  */
 export const PUT = handle({ body, configure: true }, async ({ q, body, session, deps }) => {
   const now = deps.clock.now();

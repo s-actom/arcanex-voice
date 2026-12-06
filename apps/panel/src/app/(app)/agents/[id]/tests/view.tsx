@@ -1,5 +1,5 @@
-// As peças da tela dos testes do agente (fatia 7c) que só desenham: a lista, os botões e o resultado
-// de uma rodada. Tudo chega por propriedade, para o teste de componente desenhar no servidor.
+// Display-only parts of agent tests (slice 7c): list, controls, and run result. Props supply all their data
+// so component tests can render on the server.
 import type { AgentTestTurns, TurnFailure } from "@deskvoice/core";
 import type { ReactNode } from "react";
 import { fill, type Locale } from "../../../../../i18n/locales";
@@ -23,18 +23,18 @@ export interface ListedTest {
   turns: AgentTestTurns;
   updatedAt: string;
   lastRun: RunSummary | null;
-  /** A última rodada é de outra configuração (seção 5.2): "não rodado com a configuração atual". */
+  /** The last run used a different configuration (section 5.2): "não rodado com a configuração atual". */
   stale: boolean;
 }
 
 export interface TestsList {
-  /** `null`: o processo de voz não respondeu. */
+  /** `null` means the voice process did not respond. */
   textMode: boolean | null;
   configHash: string | null;
   tests: ListedTest[];
 }
 
-/** Um turno da rodada, como o processo de voz grava. */
+/** One run turn as stored by the voice process. */
 export interface RunTurn {
   user: string;
   says: string;
@@ -60,8 +60,8 @@ export function RunBadge({ status, t }: { status: RunStatus | null; t: AgentTest
 }
 
 /**
- * A frase de custo e o motivo do botão desligado: estão na tela antes do primeiro clique. Quem só vê
- * o agente não tem botão, e então também não tem a frase de custo.
+ * Show the cost notice and why the button is disabled before the first click. Read-only users see neither
+ * run controls nor the notice.
  */
 export function RunControls({
   t,
@@ -167,14 +167,14 @@ export function TestRow({
   );
 }
 
-/** O valor como a tela mostra: texto como está, o resto em JSON legível. */
+/** Display text as entered and format other values as readable JSON. */
 export const shown = (value: unknown): string => (typeof value === "string" ? value : (JSON.stringify(value, null, 2) ?? String(value)));
 
 function Value({ value }: { value: unknown }) {
   return <pre className="data overflow-x-auto rounded-sm bg-sunken p-2 text-[0.83rem] whitespace-pre-wrap">{shown(value)}</pre>;
 }
 
-/** Uma reprovação, com o esperado e o que veio lado a lado. */
+/** A failing assertion with expected and actual values side by side. */
 export function FailureView({ failure, t }: { failure: TurnFailure; t: AgentTestsDictionary }) {
   return (
     <div className="grid gap-2 rounded-sm border border-fail/40 p-3">
@@ -197,9 +197,8 @@ const errorText = (code: string | null, t: AgentTestsDictionary): string =>
   code !== null && Object.hasOwn(t.result.errors, code) ? t.result.errors[code as keyof AgentTestsDictionary["result"]["errors"]] : t.result.unknownError;
 
 /**
- * O resultado de uma rodada: o veredito, a frase do que o teste não cobre e a conversa turno a
- * turno, com as ferramentas pedidas e cada reprovação lado a lado. Os turnos do teste que a rodada
- * não alcançou (ela parou com erro) aparecem como não rodados.
+ * The run result includes the verdict, coverage note, and turn-by-turn conversation with requested tools and
+ * each failure shown side by side. If the run stops with an error, mark unreached turns as not run.
  */
 export function RunResult({ run, testTurns, t, gaveUp = false }: { run: RunDetail; testTurns: AgentTestTurns; t: AgentTestsDictionary; gaveUp?: boolean }) {
   const headline =
@@ -220,7 +219,7 @@ export function RunResult({ run, testTurns, t, gaveUp = false }: { run: RunDetai
         <RunBadge status={run.status} t={t} />
       </div>
       {headline}
-      {/* O verde não garante a ligação: a frase fica no resultado, e não só na ajuda (fatia 7c). */}
+      {/* A passing test does not guarantee a live call. Keep the note in the result as well as the help text (slice 7c). */}
       <p className="text-[0.93rem] font-bold">{t.scope}</p>
       <ol className="grid gap-4">
         {run.turns.map((turn, index) => (

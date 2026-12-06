@@ -1,5 +1,5 @@
-// O formulário do teste do agente (fatia 7c): os campos da tela viram o formato que o banco guarda,
-// sem ninguém escrever JSON, e o teste gravado volta aos campos sem perder nada.
+// Agent test form (slice 7c). The fields produce the stored representation without asking the operator to
+// write JSON. Loading the saved test repopulates every field.
 import { AGENT_TEST_MAX_TURNS, AGENT_TEST_MAX_USER_CHARACTERS, agentTestTurns, judgeTurn, type AgentTestTurns } from "@deskvoice/core";
 import { describe, expect, it } from "vitest";
 import { LIA_TEST_TURNS } from "../../../../../../../voice/src/cli/demo-agent-test";
@@ -34,11 +34,11 @@ function filled(): TestDraft {
 }
 
 describe("o formulário do teste do agente", () => {
-  it("os tetos da tela são os do core", () => {
+  it("Uses the limits defined in core", () => {
     expect([MAX_TURNS, MAX_USER_CHARACTERS]).toEqual([AGENT_TEST_MAX_TURNS, AGENT_TEST_MAX_USER_CHARACTERS]);
   });
 
-  it("os campos viram o formato do banco: o que está vazio não entra, e o resultado aceita", () => {
+  it("Converts fields to the database format, omits empty values, and produces valid input", () => {
     const turns = toTurns(filled());
     expect(turns).toEqual([
       {
@@ -58,20 +58,20 @@ describe("o formulário do teste do agente", () => {
       { user: "Obrigado.", expect: { onlyThese: false, saysNot: ["desconto"] } },
     ]);
     expect(agentTestTurns.safeParse(turns).success).toBe(true);
-    // O campo sem nome não entra (o formulário o aponta antes, em `draftProblems`).
+    // Omit an unnamed field. The form flags it first in `draftProblems`.
     const blankField = filled();
     blankField.turns[0]?.tools[0]?.args.push({ field: "  ", kind: "equalsText", value: "ignorado" });
     expect(toTurns(blankField)).toEqual(turns);
-    // O turno sem nada esperado fica sem `expect`, e a ferramenta sem resposta devolve `{ ok: true }`.
+    // A turn with no expectations has no `expect`, and a tool without a response returns `{ ok: true }`.
     expect(toTurns({ name: "x", turns: [{ ...blankTurn(), user: "Oi", tools: [blankTool("end_call")] }] })).toEqual([{ user: "Oi", expect: { tools: [{ tool: "end_call", result: { ok: true } }] } }]);
   });
 
-  it("o teste do pnpm demo volta aos campos e sai igual, inclusive a resposta escrita", () => {
+  it("The pnpm demo test round-trips through the form, including its written response", () => {
     const back = toTurns(toDraft("Lia", LIA_TEST_TURNS));
     expect(back).toEqual(LIA_TEST_TURNS);
   });
 
-  it("a resposta gravada em outro formato fica como está enquanto ninguém escrever outra", () => {
+  it("Preserves a response stored in a different format until the user enters a replacement", () => {
     const turns: AgentTestTurns = [{ user: "Oi", expect: { tools: [{ tool: "check_slots", result: { slots: ["9h", "10h"] } }] } }];
     const draft = toDraft("Agenda", turns);
     expect(draft.turns[0]?.tools[0]).toMatchObject({ answer: "", keptResult: { slots: ["9h", "10h"] } });
@@ -82,13 +82,13 @@ describe("o formulário do teste do agente", () => {
     expect(toTurns(rewritten)[0]?.expect?.tools?.[0]?.result).toEqual({ ok: true, message: "Há vaga às 9h." });
   });
 
-  it("o que o formulário esperava é o que o juiz confere", () => {
+  it("The judge checks what the form specified", () => {
     const [turn] = toTurns(filled());
     const verdict = judgeTurn(turn?.expect, { tools: [{ name: "create_task", args: { title: "Terca às 9h", minutes: 30.5, urgent: false, phone: "+5511999990000", note: null } }], says: "A recepção confirma terça." });
     expect(verdict).toEqual({ passed: true, failures: [] });
   });
 
-  it("aponta cada problema no lugar dele, antes de mandar", () => {
+  it("Shows each issue at its field before submission", () => {
     const draft: TestDraft = {
       name: " ",
       turns: [
@@ -110,7 +110,7 @@ describe("o formulário do teste do agente", () => {
     expect(draftProblems(filled())).toEqual([]);
   });
 
-  it("oferece as ferramentas do agente, a passagem quando há destino, e as que o teste já cita", () => {
+  it("Offers the agent's tools, handoff when a destination exists, and tools already named in the test", () => {
     expect(toolChoices(["create_task", "end_call"], false, blankTest())).toEqual(["create_task", "end_call"]);
     expect(toolChoices(["create_task"], true, toDraft("x", LIA_TEST_TURNS))).toEqual(["create_task", "transfer_to_agent", "transfer_to_human", "end_call"]);
   });

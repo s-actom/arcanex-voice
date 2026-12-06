@@ -1,15 +1,14 @@
 /// <reference lib="dom" />
-// O que a sonda põe na página da reunião antes de ela carregar (Playwright `addInitScript`).
-// É a troca do microfone e a mistura das faixas da seção 4 do desenho
-// (docs/specs/2026-11-23-canal-de-reunioes.md), e é exatamente isso que a fatia 1 prova ou não.
+// Install the microphone substitute and remote audio mixer before the page loads via Playwright
+// `addInitScript`. This is the slice 1 behavior defined in section 4 of
+// docs/specs/2026-11-23-canal-de-reunioes.md.
 //
-// - O microfone vira uma faixa WebAudio (`MediaStreamAudioDestinationNode`): o que a sonda toca
-//   nela é o que a reunião ouve. A câmera, se pedida, é um quadro preto.
-// - Cada faixa de áudio que chega por `RTCPeerConnection` entra num só misturador, e o que sai dele
-//   é gravado em PCM16 na taxa do contexto (em geral 48 kHz).
-// - Os números do WebRTC (pacotes de áudio enviados e recebidos) vêm do `getStats` das conexões.
+// Replace the microphone with a WebAudio track (`MediaStreamAudioDestinationNode`) playing audio
+// into the room. When requested, supply a black camera frame. Mix remote audio tracks from every
+// `RTCPeerConnection` and record PCM16 at the context rate, usually 48 kHz. Read audio packet
+// statistics from the connections via `getStats`.
 //
-// A função roda dentro do navegador: não pode usar nada de fora dela.
+// This function runs in the browser and must be self-contained.
 
 export interface PageCapture {
   sampleRate: number;
@@ -54,8 +53,9 @@ export function installInPage(): void {
       context = new AudioContext();
       microphone = context.createMediaStreamDestination();
       mixer = context.createGain();
-      // ScriptProcessor é antigo, mas não precisa de módulo externo (a página da reunião pode
-      // barrar `blob:` para o AudioWorklet). A saída vai a um ganho zero: o nó só roda ligado.
+      // ScriptProcessor is legacy but requires no external module, which the meeting page could
+      // block for an AudioWorklet using a `blob:` URL. Connect it to zero gain because the node
+      // runs only when connected.
       const tap = context.createScriptProcessor(4096, 1, 1);
       tap.onaudioprocess = (event) => {
         if (!recording) return;
@@ -101,9 +101,9 @@ export function installInPage(): void {
         if (event.track.kind !== "audio") return;
         audioTracksIn += 1;
         const stream = new MediaStream([event.track]);
-        // Versões antigas do Chrome só faziam o áudio remoto correr no WebAudio com a faixa também
-        // num elemento de mídia. Na prova em laço do Chromium 159 não fez falta; fica porque a
-        // reunião real não foi medida. O elemento é mudo: quem ouve é o misturador.
+        // Older Chrome needed a media element for a remote track before processing it in WebAudio.
+        // Chromium 159 loopback did not need this. Keep the muted element until the real meeting
+        // path is measured. The mixer receives the track.
         const element = new Audio();
         element.muted = true;
         element.srcObject = stream;
@@ -172,8 +172,8 @@ export function installInPage(): void {
 }
 
 /**
- * O texto que vai para `addInitScript`. O `tsx` (esbuild) acrescenta chamadas `__name(...)` às
- * funções, e na página esse nome não existe: sem o `__name` local, o script quebra calado e a
- * sonda fica sem microfone e sem escuta (achado na prova com o Chromium, 27/11/2026).
+ * Build the script text for `addInitScript`. `tsx` (esbuild) adds `__name(...)` calls, so define a
+ * local `__name` before injecting. Otherwise the script silently breaks and the probe loses its
+ * microphone and remote audio, as the Chromium trial on November 27, 2026 showed.
  */
 export const pageScript = (): string => `(() => { const __name = (fn) => fn; (${installInPage.toString()})(); })();`;

@@ -1,5 +1,5 @@
-// A transferência que ninguém atende volta para o agente (Vapi · fatia 5a, DESA-345), do lado do
-// Asterisk, com a ARI falsa: o que se prova é o caminho do canal, e não a conversa.
+// An unanswered transfer returns to the agent (Vapi slice 5a, DESA-345) on the Asterisk side with fake ARI.
+// This verifies channel routing rather than the conversation.
 import { withSystem } from "@deskvoice/core";
 import { afterAll, describe, expect, it } from "vitest";
 import { openTestDbs } from "../../../packages/core/test/helpers";
@@ -17,7 +17,7 @@ afterAll(async () => {
 const DESTINO = "+5511988887777";
 const VOLTA = "7f1c3a52-6a4e-4a7b-9f0e-5d2c1b0a9e88";
 
-/** Uma conexão de AudioSocket que o teste fecha e alimenta. */
+/** A AudioSocket connection the test can feed and close. */
 interface FakeConnection extends AudioSocketConnection {
   sent: Buffer[];
   closedLocally: boolean;
@@ -79,8 +79,8 @@ async function cenario(label: string) {
 
 const hangups = (log: string[]) => log.filter((line) => line.startsWith("hangup"));
 
-describe("transferência com volta, do lado do Asterisk", () => {
-  it("NOANSWER: o canal ganha o AUDIOSOCKET_UUID novo e volta para deskvoice-audio; o áudio passa para a conexão nova", async () => {
+describe("Asterisk transfer with return", () => {
+  it("NOANSWER assigns a new AUDIOSOCKET_UUID and returns the channel to deskvoice-audio, which receives the new connection", async () => {
     const { callId, channelId, ari, calls, first, transport, avisos } = await cenario("asterisk-return-noanswer");
     const heard: Buffer[] = [];
     transport.onAudio((pcm) => heard.push(pcm));
@@ -96,15 +96,16 @@ describe("transferência com volta, do lado do Asterisk", () => {
 
     expect(ari.log.slice(-2)).toEqual([`set ${channelId} AUDIOSOCKET_UUID=${VOLTA}`, `continue ${channelId} deskvoice-audio,s`]);
     expect(hangups(ari.log)).toEqual([]);
-    // Pedida a volta, a linha do tempo ainda não diz que voltou: só quando o áudio reconectar (ajuste 2).
+    // Requesting return does not write a return event until audio reconnects (adjustment 2).
     const events = await eventsOf(app, callId);
     expect(events.at(-1)).toEqual(expect.objectContaining({ kind: "transfer_completed", payload: expect.objectContaining({ status: "NOANSWER", answered: false }) }));
     expect(events.map((event) => event.kind)).not.toContain("transfer_returned");
-    // O aviso "Call them back" fica para o fim do trecho de volta, e o motivo do fim não muda aqui.
+    // Defer "Call them back" notification until the return segment ends and keep the original end reason for
+    // now.
     expect(await avisos()).toEqual([]);
     expect((await callOf(app, callId)).end_reason).not.toBe("transfer_unanswered");
 
-    // Um AudioSocket com outro id não é a volta; com o da volta, é.
+    // A AudioSocket with a different ID is not a return. The matching return ID is.
     expect(calls.resume(conexao("00000000-0000-4000-8000-000000000000"))).toBe(false);
     const second = conexao(VOLTA);
     expect(calls.resume(second)).toBe(true);
@@ -112,7 +113,7 @@ describe("transferência com volta, do lado do Asterisk", () => {
     expect(await outcome).toEqual({ returned: true, status: "NOANSWER" });
     expect((await eventsOf(app, callId)).at(-1)).toEqual({ kind: "transfer_returned", payload: { status: "NOANSWER" } });
 
-    // O transporte agora fala e ouve pela conexão nova, e o que tocou antes continua somado.
+    // Transport now sends and receives through the new connection and counts previously played audio.
     transport.sendAudio(Buffer.alloc(320));
     expect([first.sent.length, second.sent.length, transport.playedMs?.()]).toEqual([1, 1, 40]);
     second.callerAudio(Buffer.alloc(320, 1));
@@ -120,13 +121,13 @@ describe("transferência com volta, do lado do Asterisk", () => {
     second.remoteClose();
     expect(hungUp).toBe(1);
 
-    // O fim do trecho de volta desliga, e não transfere de novo.
+    // The return segment ends by hanging up without another transfer.
     await calls.afterAudio(channelId);
     expect(hangups(ari.log)).toEqual([`hangup ${channelId}`]);
     expect(ari.log.filter((line) => line.includes("deskvoice-transfer"))).toHaveLength(1);
   });
 
-  it.each(["BUSY", "CONGESTION", "CHANUNAVAIL"])("%s também volta", async (status) => {
+  it.each(["BUSY", "CONGESTION", "CHANUNAVAIL"])("%s returns as well", async (status) => {
     const { channelId, ari, calls, transport } = await cenario(`asterisk-return-${status.toLowerCase()}`);
     const outcome = transport.transfer(DESTINO, { returnIfUnanswered: true });
     await calls.afterAudio(channelId);
@@ -136,7 +137,7 @@ describe("transferência com volta, do lado do Asterisk", () => {
     expect(await outcome).toEqual({ returned: true, status });
   });
 
-  it.each(["INVALIDARGS", "DONTCALL", ""])("outro estado (%j) não volta: desliga como antes", async (status) => {
+  it.each(["INVALIDARGS", "DONTCALL", ""])("hangs up without returning on another status (%j)", async (status) => {
     const { channelId, ari, calls, transport } = await cenario(`asterisk-return-other-${status.toLowerCase() || "empty"}`);
     const outcome = transport.transfer(DESTINO, { returnIfUnanswered: true });
     await calls.afterAudio(channelId);
@@ -146,11 +147,11 @@ describe("transferência com volta, do lado do Asterisk", () => {
     expect(await outcome).toEqual({ returned: false, status: status || "UNKNOWN" });
   });
 
-  it("o AudioSocket reconecta antes de a volta ser gravada: a conversa só volta com transfer_returned na linha do tempo", async () => {
+  it("if AudioSocket reconnects before recording the return, waits for transfer_returned before resuming the conversation", async () => {
     const { callId, channelId, ari, calls, transport } = await cenario("asterisk-return-early-socket");
     const outcome = transport.transfer(DESTINO, { returnIfUnanswered: true });
     await calls.afterAudio(channelId);
-    // O Asterisk reconecta no mesmo instante do `continue`, antes de qualquer gravação.
+    // Asterisk reconnects at the time of `continue` before any write.
     const resumed: boolean[] = [];
     const continueDialplan = ari.continueDialplan;
     ari.continueDialplan = async (id, context, extension) => {
@@ -164,7 +165,7 @@ describe("transferência com volta, do lado do Asterisk", () => {
     await ending;
   });
 
-  it("CALLER_HANGUP: quem ligou desistiu enquanto tocava; não volta, e o aviso sai como antes", async () => {
+  it("CALLER_HANGUP during ringing does not return and sends the standard notice", async () => {
     const { callId, channelId, ari, calls, transport, avisos } = await cenario("asterisk-return-caller-hangup");
     const outcome = transport.transfer(DESTINO, { returnIfUnanswered: true });
     await calls.afterAudio(channelId);
@@ -175,7 +176,7 @@ describe("transferência com volta, do lado do Asterisk", () => {
     expect((await eventsOf(app, callId)).map((event) => event.kind)).not.toContain("transfer_returned");
   });
 
-  it("ANSWER: a pessoa atendeu; não volta, e a espera resolve no atendimento, com o canal ainda vivo", async () => {
+  it("ANSWER resolves the wait on answer with the channel still live and without returning", async () => {
     const { callId, channelId, ari, calls, transport, avisos } = await cenario("asterisk-return-answer");
     const outcome = transport.transfer(DESTINO, { returnIfUnanswered: true });
     await calls.afterAudio(channelId);
@@ -183,7 +184,7 @@ describe("transferência com volta, do lado do Asterisk", () => {
     expect(await outcome).toEqual({ returned: false, status: "ANSWER" });
     const answered = await eventsOf(app, callId);
     expect(answered.at(-1)).toMatchObject({ kind: "transfer_completed", payload: { status: "ANSWER", answered: true } });
-    // O canal deixa de existir quando a conversa com a pessoa acaba: só se esquece o canal.
+    // When the conversation with the person ends, the channel disappears. Only forget the channel.
     await calls.channelDestroyed(channelId, "Normal Clearing");
     expect(await eventsOf(app, callId)).toEqual(answered);
     expect(hangups(ari.log)).toEqual([]);
@@ -191,7 +192,7 @@ describe("transferência com volta, do lado do Asterisk", () => {
     expect(await avisos()).toEqual([]);
   });
 
-  it("ANSWER com o ChannelDestroyed chegando enquanto o atendimento é gravado: a conversa só termina com o transfer_completed na linha do tempo", async () => {
+  it("on ANSWER with ChannelDestroyed arriving while answer is being recorded, ends the conversation only after transfer_completed enters the timeline", async () => {
     const { callId, channelId, calls, transport } = await cenario("asterisk-return-answer-race");
     const outcome = transport.transfer(DESTINO, { returnIfUnanswered: true });
     await calls.afterAudio(channelId);
@@ -203,7 +204,7 @@ describe("transferência com volta, do lado do Asterisk", () => {
     expect((await eventsOf(app, callId)).filter((event) => event.kind === "transfer_completed")).toHaveLength(1);
   });
 
-  it("ANSWER sem pedir a volta (a chave desligada): o transfer_completed sai no ChannelDestroyed, como antes", async () => {
+  it("ANSWER with return disabled records transfer_completed at ChannelDestroyed as before", async () => {
     const { callId, channelId, calls, transport } = await cenario("asterisk-return-answer-off");
     expect(await transport.transfer(DESTINO)).toBeUndefined();
     await calls.afterAudio(channelId);
@@ -213,7 +214,7 @@ describe("transferência com volta, do lado do Asterisk", () => {
     expect((await eventsOf(app, callId)).at(-1)).toMatchObject({ kind: "transfer_completed", payload: { status: "ANSWER", answered: true } });
   });
 
-  it("sem pedir a volta (a chave desligada): NOANSWER desliga como antes, e o transporte resolve na hora", async () => {
+  it("NOANSWER with return disabled hangs up as before and resolves the transport immediately", async () => {
     const { callId, channelId, ari, calls, transport, avisos } = await cenario("asterisk-return-off");
     expect(await transport.transfer(DESTINO)).toBeUndefined();
     await calls.afterAudio(channelId);
@@ -224,7 +225,7 @@ describe("transferência com volta, do lado do Asterisk", () => {
     expect(await callOf(app, callId)).toMatchObject({ end_reason: "transfer_unanswered" });
   });
 
-  it("a conversa acabou enquanto tocava (signal): NOANSWER desliga como antes", async () => {
+  it("NOANSWER hangs up when the conversation already ended during ringing (signal)", async () => {
     const { channelId, ari, calls, transport } = await cenario("asterisk-return-aborted");
     const ended = new AbortController();
     const outcome = transport.transfer(DESTINO, { returnIfUnanswered: true, signal: ended.signal });
@@ -235,24 +236,24 @@ describe("transferência com volta, do lado do Asterisk", () => {
     expect(await outcome).toEqual({ returned: false, status: "NOANSWER" });
   });
 
-  it("o AudioSocket não reconecta no prazo: desliga, e a espera resolve sem volta", async () => {
+  it("hangs up and resolves without return when AudioSocket fails to reconnect before the deadline", async () => {
     const { callId, channelId, ari, calls, transport, timers, avisos } = await cenario("asterisk-return-timeout");
     const outcome = transport.transfer(DESTINO, { returnIfUnanswered: true });
     await calls.afterAudio(channelId);
     await calls.transferEnded(channelId, "NOANSWER");
     expect(timers.fire(5000)).toBe(1);
     expect(await outcome).toEqual({ returned: false, status: "NOANSWER" });
-    // Ninguém atendeu, e a ligação não voltou: o aviso sai aqui, uma vez (ajuste 2).
+    // With neither an answer nor a return, send the notice once here (adjustment 2).
     expect((await avisos()).filter((aviso) => aviso.body.includes("Call them back"))).toHaveLength(1);
     expect(await callOf(app, callId)).toMatchObject({ end_reason: "transfer_unanswered" });
     expect((await eventsOf(app, callId)).map((event) => event.kind)).not.toContain("transfer_returned");
     await new Promise((resolve) => setImmediate(resolve));
     expect(hangups(ari.log)).toEqual([`hangup ${channelId}`]);
-    // A conexão que chegar atrasada não é mais da ligação.
+    // A late audio connection no longer belongs to the call.
     expect(calls.resume(conexao(VOLTA))).toBe(false);
   });
 
-  it("a ARI recusa a volta: desliga como antes, com o aviso", async () => {
+  it("hangs up and notifies when ARI refuses the return", async () => {
     const { channelId, ari, calls, transport, avisos } = await cenario("asterisk-return-ari-down");
     const outcome = transport.transfer(DESTINO, { returnIfUnanswered: true });
     await calls.afterAudio(channelId);

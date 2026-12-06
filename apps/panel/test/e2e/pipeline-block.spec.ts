@@ -1,11 +1,10 @@
-// O bloco "Pipeline" da tela do agente no navegador (fatia 5b-2 do pipeline, ressalvas 1 e 2 da DESA-437):
-// o Ouvir de uma voz da ElevenLabs diz o erro quando a amostra não toca, pelo endereço que falha e pelo
-// navegador que recusa o `play()`, e salvar um agente pela tela só leva `pipeline` no PATCH quando o campo
-// Motor está no Pipeline ou sai dele (fatia 6b).
-//
-// A instalação do CI não tem chave da ElevenLabs nem de cérebro: a lista de vozes, a de cérebros e a de
-// modelos vêm interceptadas no navegador, no formato das rotas. O resto (a página, o salvar, o PATCH e a
-// leitura do agente depois) é o da instalação de verdade.
+// Agent page's "Pipeline" section in the browser (pipeline slice 5b-2, caveats 1 and 2 of DESA-437). For
+// ElevenLabs voices, Listen reports an error when the sample URL fails and when the browser rejects
+// `play()`. Saving an agent includes `pipeline` in PATCH only when selecting Pipeline or switching away from
+// it (slice 6b).
+// The CI installation has no ElevenLabs or brain keys. Intercept the voice, brain, and model lists in the
+// browser with the expected route shapes. The page, save, PATCH, and subsequent agent read are from the real
+// installation.
 import { expect, test, type Page, type Route } from "@playwright/test";
 import agents from "../../src/i18n/en/agents";
 import common from "../../src/i18n/en/common";
@@ -17,7 +16,7 @@ const fill = (text: string, values: Record<string, string>): string => text.repl
 
 const answer = (route: Route, data: unknown) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, data }) });
 
-/** A conta da ElevenLabs com uma voz e a amostra dela, e um cérebro que conversa com um modelo com preço. */
+/** A ElevenLabs account with one voice and sample, plus a brain that supports conversation with a priced model. */
 async function interceptPieces(page: Page): Promise<{ sampleRequests: () => number }> {
   let sampleRequests = 0;
   await page.route(/\/api\/v1\/synthesizers$/, (route) =>
@@ -35,7 +34,7 @@ async function interceptPieces(page: Page): Promise<{ sampleRequests: () => numb
   await page.route(/\/api\/v1\/brains\/openai\/models$/, (route) =>
     answer(route, { fetchedAt: "2026-11-24T12:00:00.000Z", stale: false, models: [{ id: "modelo-a", label: "Modelo A", price }, { id: "modelo-b", label: "Modelo B", price }] }),
   );
-  // A amostra: o fornecedor que não responde direito (404, sem áudio).
+  // The provider fails to serve the sample (404, no audio).
   await page.route(`**${SAMPLE}`, (route) => {
     sampleRequests += 1;
     return route.fulfill({ status: 404, contentType: "text/plain", body: "not found" });
@@ -60,7 +59,7 @@ test("shows a preview playback error and waits for a click before downloading", 
   await page.goto(`/agents/${agentId}`);
 
   await expect(listen(page)).toBeVisible();
-  // `preload="none"`: a página aberta não pediu a amostra.
+  // `preload="none"`: opening the page did not request the sample.
   expect(pieces.sampleRequests()).toBe(0);
   await expect(failure(page)).toHaveCount(0);
 
@@ -70,8 +69,8 @@ test("shows a preview playback error and waits for a click before downloading", 
 });
 
 test("shows a preview playback error when the browser rejects play()", async ({ page }) => {
-  // O `play()` recusado sem que o endereço falhe (o bloqueio de áudio do navegador): só a recusa do
-  // `play()` avisa, porque nenhum `error` chega ao elemento.
+  // `play()` is rejected without a bad URL because the browser blocks audio playback. Only the `play()`
+  // rejection reports it because the element receives no `error`.
   await page.addInitScript(() => {
     HTMLMediaElement.prototype.play = () => Promise.reject(new DOMException("blocked by the test", "NotAllowedError"));
   });
@@ -84,7 +83,7 @@ test("shows a preview playback error when the browser rejects play()", async ({ 
   await expect(failure(page)).toHaveCount(0);
   await listen(page).click();
   await expect(failure(page)).toBeVisible();
-  // Nada foi baixado: a recusa veio antes de qualquer pedido.
+  // Nothing downloaded because the browser refused before any request.
   expect(pieces.sampleRequests()).toBe(0);
 });
 
@@ -94,12 +93,12 @@ test("saves changes on a Gemini agent without sending pipeline settings and disa
   const agentId = await createAgent(page, { engine: "gemini-live" });
   await page.goto(`/agents/${agentId}`);
 
-  // O campo Motor mostra o Pipeline, desligado.
+  // The Engine field shows Pipeline as disabled.
   const engine = page.getByRole("combobox", { name: agents.engine, exact: true });
   await expect(engine).toHaveValue("gemini-live");
   await expect(engine.locator('option[value="pipeline"]')).toBeDisabled();
 
-  // Mexe nas escolhas do bloco: elas ficam só na tela.
+  // Change the pipeline selections. They stay in the panel draft.
   const model = pipelineBlock(page).getByRole("combobox", { name: agents.pipelineModel });
   await expect(model).toHaveValue("modelo-a");
   await model.selectOption("modelo-b");
@@ -112,14 +111,15 @@ test("saves changes on a Gemini agent without sending pipeline settings and disa
   expect(body).toEqual(expect.objectContaining({ engine: "gemini-live" }));
   expect(Object.keys(body)).not.toContain("pipeline");
 
-  // O agente continua no Gemini, sem pipeline.
+  // The agent remains on Gemini without a pipeline.
   const stored = (await (await page.request.get(`/api/v1/agents/${agentId}`)).json()) as { data: { engine: string; pipeline: unknown } };
   expect([stored.data.engine, stored.data.pipeline]).toEqual(["gemini-live", null]);
 });
 
 /**
- * O Pipeline montado nesta organização (fatia 6b): `/engines` sem motivo no pipeline, a transcrição da
- * OpenAI com a chave e a confirmação, e a conta da ElevenLabs confirmada. O resto é o da instalação.
+ * Pipeline ready for this organization (slice 6b): `/engines` with no pipeline refusal, OpenAI transcription
+ * with a key and confirmation, and a confirmed ElevenLabs account. Everything else uses the real
+ * installation.
  */
 async function interceptAssembled(page: Page): Promise<void> {
   await interceptPieces(page);
@@ -148,10 +148,10 @@ test("saves Pipeline component selections and shows the server rejection", async
   await expect(engineField(page).locator('option[value="pipeline"]')).toBeEnabled();
   await engineField(page).selectOption("pipeline");
   await expect(engineField(page)).toHaveValue("pipeline");
-  // A linha da transcrição provisória, no campo Motor e no bloco.
+  // The provisional transcription notice appears in the Engine field and the Pipeline section.
   await expect(page.getByText(agents.pipelineTranscriberProvisional, { exact: true })).toHaveCount(2);
 
-  // Sem voz marcada, o salvar diz o que falta e não manda nada.
+  // Without a voice selected, saving names the missing component and sends no request.
   let patches = 0;
   page.on("request", (request) => {
     if (request.method() === "PATCH" && /\/api\/v1\/agents\/[^/]+$/.test(request.url())) patches += 1;
@@ -165,10 +165,11 @@ test("saves Pipeline component selections and shows the server rejection", async
   const patch = agentPatch(page);
   await page.getByRole("button", { name: common.actions.save, exact: true }).click();
   const body = (await patch).postDataJSON() as Record<string, unknown>;
-  // O motor de antes fica em `engine`; as peças vão em `pipeline`, na forma da 5a.
+  // The previous engine stays in `engine`. Component choices go into `pipeline` using the 5a shape.
   expect(body).toEqual(expect.objectContaining({ engine: "gemini-live", pipeline: CHOICE }));
 
-  // A instalação do CI não tem a lista de preços do cérebro: o servidor recusa com `pipeline_piece_unpriced`, e a tela diz qual peça.
+  // The CI installation has no brain price list. The server returns `pipeline_piece_unpriced` and the panel
+  // identifies the component.
   await expect(page.getByText(common.errors.pipeline_piece_unpriced.replace("{piece}", common.pipelinePieces.brain ?? ""), { exact: true })).toBeVisible();
   const stored = (await (await page.request.get(`/api/v1/agents/${agentId}`)).json()) as { data: { engine: string; pipeline: unknown } };
   expect([stored.data.engine, stored.data.pipeline]).toEqual(["gemini-live", null]);
@@ -178,7 +179,8 @@ test("restores saved Pipeline selections and clears them when switching back to 
   await signIn(page);
   await interceptAssembled(page);
   const agentId = await createAgent(page, { engine: "gemini-live" });
-  // A leitura do agente como se ele já estivesse no Pipeline: o CI não consegue gravar a escolha (sem preço do cérebro).
+  // Read the agent as if already on Pipeline. CI cannot save that configuration because the brain has no
+  // price.
   await page.route(new RegExp(`/api/v1/agents/${agentId}$`), async (route) => {
     if (route.request().method() !== "GET") return route.fallback();
     const real = (await (await route.fetch()).json()) as { data: Record<string, unknown> };
@@ -198,8 +200,9 @@ test("restores saved Pipeline selections and clears them when switching back to 
 });
 
 test("opens Agent, scrolls to the missing component, and skips the PATCH from another tab", async ({ page }) => {
-  // Ressalva da revisora no #605: a peça que falta está no bloco da aba Agente, e o salvar pode vir de
-  // qualquer aba do formulário. O bloco não é um campo que o navegador recuse: quem abre a aba e rola é o `reveal`.
+  // Reviewer caveat on #605. The missing component is in a section of the Agent tab, but save can come from
+  // any tab. The browser does not validate this section as an input. `reveal` opens the tab and scrolls to
+  // the section.
   await signIn(page);
   await interceptAssembled(page);
   const agentId = await createAgent(page, { engine: "gemini-live" });
@@ -207,10 +210,10 @@ test("opens Agent, scrolls to the missing component, and skips the PATCH from an
   const agentTab = page.getByRole("tab", { name: agents.tabs.agente, exact: true });
   const advancedTab = page.getByRole("tab", { name: agents.tabs.avancado, exact: true });
 
-  // O Pipeline escolhido, sem voz marcada: a peça que falta é a voz.
+  // Pipeline is selected without a voice, so the voice is the missing component.
   await engineField(page).selectOption("pipeline");
   await expect(engineField(page)).toHaveValue("pipeline");
-  // Do alto da aba Agente, o bloco fica abaixo da dobra: sem a rolagem, ele não estaria na tela.
+  // From the top of the Agent tab, the section is below the fold and needs scrolling to be visible.
   await page.evaluate(() => window.scrollTo(0, 0));
   await expect(pipelineBlock(page)).not.toBeInViewport();
 
@@ -243,16 +246,17 @@ test("keeps a pending voice visible when another engine is selected and switches
   const usePipeline = pipelineBlock(page).getByRole("button", { name: agents.pipelineVoiceUsePipeline, exact: true });
   const radio = pipelineBlock(page).getByRole("radio", { name: fill(agents.pipelineVoiceUse, { voice: VOICE }), exact: true });
 
-  // Sem mexer no bloco, nenhum aviso.
+  // No warning before the section is changed.
   await expect(radio).toBeVisible();
   await expect(notice).toHaveCount(0);
 
-  // Marcar a voz avisa na hora, antes do salvar.
+  // Selecting a voice shows the warning immediately, before saving.
   await radio.check();
   await expect(notice).toBeVisible();
   await expect(usePipeline).toBeVisible();
 
-  // O salvar grava os outros campos, sem `pipeline`; a voz continua marcada, o aviso fica e a aba diz que há mudança.
+  // Saving writes the other fields without `pipeline`. The voice stays selected, the warning stays, and the
+  // tab marks an unsaved change.
   const patch = agentPatch(page);
   await page.getByRole("button", { name: common.actions.save, exact: true }).click();
   await expect(page.getByRole("status").filter({ hasText: common.actions.saved })).toHaveText(common.actions.saved);
@@ -263,7 +267,7 @@ test("keeps a pending voice visible when another engine is selected and switches
   await expect(page.getByText(agents.unsavedChanges)).toBeVisible();
   await page.getByRole("tab", { name: agents.tabs.agente, exact: true }).click();
 
-  // O botão troca o campo Motor e não manda nada: quem grava é o Salvar.
+  // The button switches the Engine selection without sending a request. Save writes it.
   let patches = 0;
   page.on("request", (request) => {
     if (request.method() === "PATCH" && /\/api\/v1\/agents\/[^/]+$/.test(request.url())) patches += 1;
@@ -276,7 +280,7 @@ test("keeps a pending voice visible when another engine is selected and switches
   const stored = (await (await page.request.get(`/api/v1/agents/${agentId}`)).json()) as { data: { engine: string; pipeline: unknown } };
   expect([stored.data.engine, stored.data.pipeline]).toEqual(["gemini-live", null]);
 
-  // O Salvar leva as peças (o servidor do CI recusa o cérebro sem preço, como no teste da 6b).
+  // Save sends the component choices. The CI server refuses the unpriced brain as in the 6b test.
   const second = agentPatch(page);
   await page.getByRole("button", { name: common.actions.save, exact: true }).click();
   expect((await second).postDataJSON()).toEqual(expect.objectContaining({ engine: "gemini-live", pipeline: CHOICE }));

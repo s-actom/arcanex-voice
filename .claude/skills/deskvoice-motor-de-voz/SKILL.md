@@ -16,35 +16,35 @@ use the source.
 
 ```ts
 interface VoiceEngine {
-  id: string;            // "gemini-live": é o valor gravado em agents.engine
-  label: string;         // nome mostrado no painel
-  provider: string;      // quem processa o áudio: "google", "openai"; "none" se nada sai do servidor
-  // Onde o áudio é processado. País só com fonte; provedor que não publica é "undeclared", nunca um palpite.
+  id: string;            // "gemini-live" is stored in agents.engine
+  label: string;         // name shown in the panel
+  provider: string;      // audio processor, e.g. "google" or "openai". Use "none" for local processing
+  // Where the audio is processed. Cite a source for the country or use "undeclared".
   processingLocation: { kind: "this-server" } | { kind: "undeclared" }
     | { kind: "country"; country: string; source: { url: string; checkedOn: string } };
-  voices?: readonly { id: string; style?: string; recommended?: boolean }[];  // nome exato no provedor;
-  defaultVoice?: string; // style só com o descritor da documentação dele; a tela escreve "recomendada"
-  keyless?: boolean;     // true só para motor que não precisa de chave (o simulado)
+  voices?: readonly { id: string; style?: string; recommended?: boolean }[];  // exact name used by the provider
+  defaultVoice?: string; // set style only from provider docs. The panel labels this voice "Recommended"
+  keyless?: boolean;     // true only for an engine that needs no API key (the simulated engine)
   pricing: EnginePricing;
   connect(config: VoiceSessionConfig, apiKey: string): Promise<VoiceSession>;
-  // Confere a chave sem abrir sessão e sem gastar (ex.: GET do modelo na API HTTP). Nunca lança.
+  // Check the key without opening a session or incurring a charge, e.g. by fetching the model over HTTP. Never throw.
   checkKey(apiKey: string, options?: KeyCheckOptions): Promise<KeyCheck>;
 }
 interface VoiceSessionConfig { instructions: string; greeting?: string; voiceId?: string; language: string; tools: ToolSpec[] }
 interface VoiceSession {
   on<K extends keyof VoiceSessionEvents>(event: K, handler: VoiceSessionEvents[K]): void;
-  sendAudio(pcm16_8k: Buffer): void;                  // áudio de quem ligou
+  sendAudio(pcm16_8k: Buffer): void;                  // caller audio
   sendToolResult(id: string, result: unknown): void;
-  say(text: string): void;                            // fala pedida pelo sistema (aviso de gravação, desculpa)
-  closeCallerTurn(): void;                            // a guarda do silêncio pede o fim do turno de quem ligou
-  guide?(text: string): void;                         // contexto para o agente, que nunca vira fala (seção 2.1)
+  say(text: string): void;                            // system-requested speech such as the recording notice or apology
+  closeCallerTurn(): void;                            // the silence guard closes the caller turn
+  guide?(text: string): void;                         // context the agent never reads aloud (section 2.1)
   close(): Promise<void>;
 }
 interface VoiceSessionEvents {
-  audio(pcm16_8k: Buffer): void;                      // fala do agente
+  audio(pcm16_8k: Buffer): void;                      // agent speech
   transcript(turn: { speaker: "user" | "agent"; text: string }): void;
   toolCall(call: { id: string; name: string; args: unknown }): void;
-  interrupted(): void;                                // a pessoa falou por cima
+  interrupted(): void;                                // the caller interrupted
   usage(usage: Usage): void;
   error(error: Error): void;
   closed(reason: string): void;
@@ -110,11 +110,11 @@ For WebSockets, use `SessionEmitter` from `../emitter` for events and `openProvi
 
 ```ts
 pricing: {
-  centsPerMinute?: number,               // provedor que cobra por tempo
-  centsPerMillionInputTokens?: number,   // provedor que cobra por token de áudio
+  centsPerMinute?: number,               // provider bills by time
+  centsPerMillionInputTokens?: number,   // provider bills by audio token
   centsPerMillionOutputTokens?: number,
-  checkedOn: "AAAA-MM-DD",               // o dia em que VOCÊ abriu a página de preços
-  source: "https://...",                 // a página
+  checkedOn: "YYYY-MM-DD",               // the date you checked the pricing page
+  source: "https://...",                 // pricing page
 }
 ```
 
@@ -141,7 +141,7 @@ the provider protocol. Use no internet requests or real keys. Cover these cases.
 
 ```bash
 pnpm vitest run --project unit packages/voice-engine
-pnpm vitest run --project unit apps/voice     # a chamada simulada continua inteira
+pnpm vitest run --project unit apps/voice     # verify the full simulated call
 pnpm verify
 ```
 

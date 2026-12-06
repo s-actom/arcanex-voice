@@ -6,9 +6,9 @@ import { loadMember, requireAnotherOwner, requireOwnerToManage, revokeInvitesCre
 
 const PERSON = `id, name, email::text as email, role, disabled_at is null as active`;
 
-// Papel ou situação novos podem tirar da conta o suporte da instalação (o último vínculo `member`
-// ativo, ou a administração pela regra da fundadora): o `after` confere pelo papel de sistema, que
-// enxerga as outras organizações, e encerra o acesso com `revoked`.
+// A new role or status can revoke the account's installation support access by removing its last active
+// `member` membership or its admin rights under the founding organization rule. `after` checks through the
+// system role across organizations and ends access with `revoked`.
 export const PATCH = handle(
   {
     support: false,
@@ -24,7 +24,7 @@ export const PATCH = handle(
     requireOwnerToManage(session, member.role, body.role);
     const role = body.role ?? member.role;
     const disabled = body.disabled ?? member.disabled;
-    // Trocar o próprio papel é sempre recusado: quem se rebaixa por engano não consegue desfazer.
+    // Reject changes to the requester's own role because someone who demotes themselves could not undo it.
     if (member.id === session.userId && role !== member.role) throw new ApiError(400, "cannot_change_self_role", "You cannot change your own role. Ask another owner.");
     if (role !== "owner" || disabled) await requireAnotherOwner(q, member);
 
@@ -34,16 +34,16 @@ export const PATCH = handle(
       disabled,
       deps.clock.now(),
     ]);
-    // Desativar derruba na hora quem está com o painel aberto, e os convites que a pessoa criou.
+    // Deactivation immediately signs the person out and invalidates the invitations they created.
     if (disabled) {
       await q.exec("delete from sessions where user_id = $1", [member.id]);
       await revokeInvitesCreatedBy(q, member.id, deps.clock.now());
-      // Quem saiu não cumpre mais o combinado: as pendências abertas dela voltam para a equipe, e os
-      // agentes que a tinham como dono das pendências passam a entregá-las à equipe.
+      // When someone leaves, reassign their open follow-ups to the team. Agents that previously assigned
+      // them follow-ups now assign them to the team.
       await returnFollowUpsToTeam(q, member.id, deps.clock.now());
       await q.exec("update agents set follow_up_owner_user_id = null where follow_up_owner_user_id = $1", [member.id]);
     } else if (role !== member.role) {
-      // Papel novo: caem os convites que a pessoa criou e que, com ele, não poderia mais emitir.
+      // After a role change, invalidate invitations that the person can no longer issue.
       await revokeInvitesCreatedBy(q, member.id, deps.clock.now(), role);
     }
     if (!person) throw new ApiError(404, "not_found", "Not found.");
@@ -52,18 +52,19 @@ export const PATCH = handle(
   },
 );
 
-// Remover de vez só quem nunca decidiu uma aprovação nem fechou uma pendência: o histórico precisa
-// continuar dizendo quem decidiu e quem fechou (a chave estrangeira zeraria `closed_by`). Para os
-// outros, o caminho é desativar. A pendência fechada que sai pelo prazo de guarda deixa de contar.
+// Permanently remove only members who have never decided an approval or closed a follow-up. History needs
+// their identity because deletion would clear the foreign key `closed_by`. Deactivate anyone else. Closed
+// follow-ups no longer count once retention deletes them.
 export const DELETE = handle(
   {
     support: false,
     configure: true,
-    // A conta fica fora do alcance de `deskvoice_app`: ela só sai depois que o vínculo saiu, pelo
-    // papel de sistema. Sem isso, o e-mail fica preso numa conta sem vínculo e o convite novo para
-    // ele cai em `email_taken`. Se este passo falhar, a remoção do vínculo já valeu.
+    // `deskvoice_app` cannot delete the account. Delete it through the system role only after removing its
+    // membership. Otherwise the email is tied to an account without membership and new invitations to it
+    // fail with `email_taken`. If account deletion fails, membership removal still applies.
     after: async (removed: Removed, { deps, session }) => {
-      // Sem este vínculo, a conta pode ter perdido o último `member` ativo: o suporte dela acaba.
+      // Removing this membership may remove the account's last active `member`. End its support access if
+      // so.
       await endSupportAccessesIfNotAllowed(deps.db, removed.accountId, deps.clock.now(), removed.actorAccountId);
       await deleteAccountIfOrphan(deps.db, removed.accountId, deps.clock.now(), { actorAccountId: removed.actorAccountId, organizationId: session.organizationId });
       return null;
@@ -76,7 +77,8 @@ export const DELETE = handle(
     if (await q.one("select 1 from approvals where decided_by = $1 union all select 1 from follow_ups where closed_by = $1 limit 1", [member.id])) {
       throw new ApiError(409, "has_history", "This person decided approvals or closed follow-ups. Disable the account instead of removing it.");
     }
-    // Antes de apagar: a remoção zera `created_by` nos convites, e depois disso não daria mais para achá-los.
+    // Do this before deletion. Removing the member clears invitation `created_by`, which would make the
+    // invitations impossible to find afterward.
     await revokeInvitesCreatedBy(q, member.id, deps.clock.now());
     const removed = await q.one<{ accountId: string }>("delete from users where id = $1 returning account_id as \"accountId\"", [member.id]);
     if (!removed) throw new ApiError(404, "not_found", "Not found.");

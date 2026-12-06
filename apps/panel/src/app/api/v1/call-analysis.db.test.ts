@@ -4,7 +4,7 @@ import { NOW, call, createCall, createOrganization, createUser, startPanel } fro
 import { GET as detail } from "./calls/[id]/route";
 import { GET as list } from "./calls/route";
 
-/** A análise que chega à tela: a nota na lista, a análise lida com o schema de `core` no detalhe. */
+/** Analysis sent to the panel: score in the list and analysis parsed with `core` in call detail. */
 const panel = startPanel();
 afterAll(() => panel.close());
 
@@ -71,7 +71,7 @@ describe("call analysis in the panel API", () => {
     const organizationId = await createOrganization(panel.app, "analysis-erased-midway");
     const { cookie } = await createUser(panel.app, organizationId, "operator");
     const midway = await createCall(panel.app, organizationId, NOW);
-    // O que a rotina grava quando o apagamento chega enquanto o provedor responde.
+    // What the routine writes if erasure arrives while waiting for the provider.
     await setAnalysis(midway, null, 7, true);
 
     const rows = (await call(list, { cookie })).data as Array<{ id: string; analysisScore: number | null }>;
@@ -85,7 +85,7 @@ describe("call analysis in the panel API", () => {
     const organizationId = await createOrganization(panel.app, "analysis-unreadable");
     const { cookie } = await createUser(panel.app, organizationId, "operator");
     const broken = await createCall(panel.app, organizationId, NOW);
-    // Inteira e com `purged` ao mesmo tempo: nenhuma das duas formas estritas aceita.
+    // Full analysis combined with `purged` matches neither strict shape.
     await setAnalysis(broken, { ...FULL, purged: true }, 9);
 
     const shown = await call(detail, { cookie, params: { id: broken } });

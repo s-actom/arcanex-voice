@@ -1,13 +1,11 @@
-// globalSetup do projeto Vitest `db`: garante um Postgres com o schema aplicado e entrega aos
-// testes três conexões:
-//   TEST_DATABASE_URL            papel de aplicação (`deskvoice_app`), sujeito a RLS
-//   TEST_SYSTEM_DATABASE_URL     papel de sistema (`deskvoice_system`), atravessa organizações
-//   TEST_MIGRATION_DATABASE_URL  dono do schema
+// globalSetup for the Vitest `db` project applies the schema to Postgres and exposes three URLs:
+//   TEST_DATABASE_URL            application role (`deskvoice_app`) subject to RLS
+//   TEST_SYSTEM_DATABASE_URL     system role (`deskvoice_system`) spanning organizations
+//   TEST_MIGRATION_DATABASE_URL  schema owner
 //
-// - Nada definido: sobe um contêiner descartável e o derruba no fim.
-// - Só TEST_DATABASE_URL: é a URL do dono de um Postgres já no ar (a que `pnpm db:test:up`
-//   imprime); os dois papéis ganham senha de teste e as três URLs são derivadas dela.
-// - As três definidas: são usadas como estão.
+// With no URLs, start a disposable container and remove it afterward. If only TEST_DATABASE_URL
+// is set, use it as the owner URL of a running Postgres (as printed by `pnpm db:test:up`), set test
+// passwords for both roles, and derive all three URLs. If all URLs are set, use them as given.
 import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { createDb } from "../packages/core/src/db";
@@ -25,7 +23,7 @@ export default async function setup(): Promise<() => Promise<void>> {
     throw new Error("TEST_DATABASE_URL and TEST_MIGRATION_DATABASE_URL are set, so TEST_SYSTEM_DATABASE_URL must be set too");
   }
 
-  // Nome próprio por execução: duas suítes na mesma máquina não derrubam o banco uma da outra.
+  // Use a distinct database name per run so suites on the same host do not affect each other.
   const containerEnv = { ...process.env, DESKVOICE_TEST_DB_CONTAINER: `deskvoice-test-db-${process.pid}` };
   const startedContainer = given === undefined;
   const stopContainer = (): void => {

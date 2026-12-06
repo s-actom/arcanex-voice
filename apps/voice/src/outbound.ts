@@ -15,14 +15,11 @@ export interface OutboundDeps {
 export type OutboundResult = { callId: string } | { code: string; message: string };
 
 /**
- * Origina uma ligação do agente para `toE164`. Só depois de `checkOutboundAllowed`: não existe
- * outro caminho que origine chamada. A recusa da política também fica gravada, como chamada
- * `refused` com o evento `call_refused`, para quem audita ver o que foi tentado.
- *
- * `callBackOf` é a religação da ligação que caiu (desenho 2026-11-16-follow-up-da-ligacao-que-caiu,
- * seção 3.6): a chamada nasce com `calls.call_back_of` no mesmo insert, e a política é conferida aqui,
- * na hora de discar, como em qualquer ligação de saída. Só o processo de voz passa o campo
- * (`call-backs.ts`); a API interna não o aceita.
+ * Originates an agent call to `toE164` through the single gate guarded by `checkOutboundAllowed`.
+ * Record policy refusal as `refused` with `call_refused` for audit. `callBackOf` identifies the
+ * original dropped call (2026-11-16-follow-up-da-ligacao-que-caiu, section 3.6). Write
+ * `calls.call_back_of` on insert and check policy at dial time like any outbound call. Only
+ * `call-backs.ts` can set it, and the internal API does not accept it.
  */
 export async function startOutboundCall(deps: OutboundDeps, input: { organizationId: string; agentId: string; toE164: string; callBackOf?: string }): Promise<OutboundResult> {
   const { db, ari, clock, log } = deps;
@@ -34,7 +31,8 @@ export async function startOutboundCall(deps: OutboundDeps, input: { organizatio
     const agent = await q.one<{ enabled: boolean }>("select enabled from agents where id = $1", [input.agentId]);
     if (!agent) return { code: "agent_not_found", message: "This agent does not exist in this organization." };
     if (!agent.enabled) return { code: "agent_disabled", message: "This agent is turned off." };
-    // A linha de saída é a do número do agente; sem número, a única linha da organização.
+    // Use the line for the agent's number, or the organization's only line if the agent has no
+    // number.
     const trunks = await q.many<Line>(
       `select t.id, t.caller_id_e164, t.outbound_host from trunks t
         where exists (select 1 from phone_numbers p where p.trunk_id = t.id and p.agent_id = $1)
@@ -61,12 +59,11 @@ export async function startOutboundCall(deps: OutboundDeps, input: { organizatio
   if (!("callId" in prepared)) return prepared;
 
   const { callId, trunk } = prepared;
-  // O id do canal é o da chamada, escolhido antes de originar: quando o AudioSocket conectar, a
-  // chamada já é esperada.
+  // Set channel ID to call ID before originating so the voice process expects its AudioSocket.
   deps.calls.expect({ callId, channelId: callId, organizationId: input.organizationId, agentId: input.agentId, trunkId: trunk.id });
   try {
     await ari.originate({
-      // A linha com endereço de saída (a da Twilio) disca o E.164 com `+` (#675).
+      // An outbound address line such as Twilio dials full E.164 with `+` (#675).
       endpoint: dialString(to, trunk.id, { keepPlus: Boolean(trunk.outbound_host?.trim()) }),
       context: "deskvoice-audio",
       extension: "s",
@@ -76,7 +73,7 @@ export async function startOutboundCall(deps: OutboundDeps, input: { organizatio
     });
   } catch (error) {
     log("error", "could not originate the outbound call", { callId, error: messageOf(error) });
-    // Fecha a chamada como falha (o canal não chegou a existir).
+    // Marks the call failed because the channel never opened.
     await deps.calls.channelDestroyed(callId, messageOf(error));
     return { code: "originate_failed", message: `The telephony server could not place the call: ${messageOf(error)}` };
   }

@@ -16,8 +16,8 @@ export class SessionEmitter {
       try {
         handler(...args);
       } catch (cause) {
-        // Roda dentro do callback do socket: exceção de quem escuta não pode derrubar o processo.
-        // Se quem falhou foi o próprio handler de erro, não há para onde avisar sem entrar em laço.
+        // Runs inside the socket callback so a listener exception must not take down the process.
+        // An error in the error handler has no further handler without causing a loop.
         if (event === "error") continue;
         this.emit("error", cause instanceof Error ? cause : new Error(String(cause)));
       }

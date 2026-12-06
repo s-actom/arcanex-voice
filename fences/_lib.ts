@@ -1,7 +1,6 @@
 /**
- * Utilitários das cercas. Uma cerca é um teste que só lê o repositório: cada uma expõe um
- * `check(root)` que devolve a lista de violações, para rodar igual contra o repositório de
- * verdade e contra uma fixture que prova que ela reprova o caso ruim.
+ * Each repository check exposes `check(root)` and returns a list of violations. Run it against the
+ * repository and against a fixture that proves it catches the violation.
  */
 import fs from "node:fs";
 import os from "node:os";
@@ -11,8 +10,8 @@ import { parse } from "yaml";
 
 export const REPO_ROOT = path.resolve(import.meta.dirname, "..");
 
-// Saída gerada fica de fora: o relatório dos testes de tela (`playwright-report`) é uma página de
-// meio megabyte em base64, que uma busca por regex varre em tempo quadrático.
+// Exclude generated output. The browser test report (`playwright-report`) contains half a megabyte
+// of Base64, which a regex scan processes in quadratic time.
 const SKIPPED_DIRS = new Set(["node_modules", ".git", ".next", "dist", ".tsbuild", "coverage", "test-results", "playwright-report", "backups", "__fixtures__"]);
 
 /** Arquivos sob `dir`, recursivo, como caminhos relativos a `root` com `/`. Pasta ausente devolve lista vazia. */
@@ -51,17 +50,16 @@ export function readReleaseHistory(root: string): string {
 
 export const isSource = (file: string): boolean => /\.(ts|tsx|mts|js|mjs|jsx)$/.test(file);
 /**
- * Arquivo de teste: `*.test.ts(x)` em qualquer lugar, ou qualquer arquivo na pasta `test/` da raiz
- * de um pacote (`apps/<pacote>/test/`, `packages/<pacote>/test/`). Uma pasta `test` mais funda é
- * código de produção, como a rota `apps/panel/src/app/api/v1/whatsapp/test/route.ts`, e as cercas
- * precisam lê-la.
+ * Test files include `*.test.ts(x)` anywhere and files in `test/` at a package root
+ * (`apps/<pacote>/test/`, `packages/<pacote>/test/`). Repository checks must scan deeper `test`
+ * directories as production code, such as `apps/panel/src/app/api/v1/whatsapp/test/route.ts`.
  */
 export const isTest = (file: string): boolean => /\.test\.tsx?$/.test(file) || /^(apps|packages)\/[^/]+\/test\//.test(file);
 
 /**
- * Copia `fences/__fixtures__/<name>` para uma pasta temporária e devolve o caminho, que serve de
- * `root` para o `check`. Arquivos terminados em `.fixture` perdem o sufixo na cópia: é assim que
- * uma fixture `.ts` ou `.tsx` propositalmente ruim fica fora do lint e do typecheck do repositório.
+ * Copy `fences/__fixtures__/<name>` to a temporary directory and return its path as the `root` for
+ * `check`. Remove the `.fixture` suffix from copies so deliberately invalid `.ts` and `.tsx`
+ * fixtures stay out of repository lint and type checks.
  */
 export function fixture(name: string): string {
   const target = fs.mkdtempSync(path.join(os.tmpdir(), `deskvoice-fence-${name}-`));
@@ -89,7 +87,7 @@ export function asRecord(value: unknown): Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
 }
 
-/** Nomes dos eventos de `on:`, que pode ser texto, lista ou mapa. */
+/** The event names in `on:`, which accepts a string, a list, or a map. */
 export function triggers(doc: Record<string, unknown>): string[] {
   const on = doc.on;
   if (typeof on === "string") return [on];
@@ -101,7 +99,7 @@ export function jobs(doc: Record<string, unknown>): Array<[string, Record<string
   return Object.entries(asRecord(doc.jobs)).map(([name, job]) => [name, asRecord(job)]);
 }
 
-/** Falha listando cada violação e, na primeira linha, o que fazer para consertar. */
+/** Fail with a fix on the first line and each violation listed below it. */
 export function expectClean(violations: string[], howToFix: string): void {
   expect(violations, `${howToFix}\n\n${violations.map((v) => `  - ${v}`).join("\n")}\n`).toEqual([]);
 }

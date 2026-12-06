@@ -1,7 +1,6 @@
-// A visão geral da instalação (R8, seção 3.7, fatia 6). O aceite: para cada organização, cada número
-// da visão geral é o que a rota da própria organização devolve (`system/costs` para o custo do mês,
-// `system/health` para a linha e o motor). O teste compara as duas respostas, não um número escrito
-// à mão.
+// Installation overview (R8, section 3.7, slice 6). For each organization, its overview figures must match
+// its own routes: `system/costs` for monthly cost and `system/health` for line and engine status. Compare
+// responses directly instead of hard-coding expected totals.
 import { randomUUID } from "node:crypto";
 import { enqueueTask, startSupportAccess, withOrg, withSystem } from "@deskvoice/core";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
@@ -15,7 +14,7 @@ import { GET as health } from "./system/health/route";
 const panel = startPanel();
 const { owner } = openTestDbs();
 
-// Meio de março em UTC; em Tóquio já é dia 21 e, em São Paulo, ainda 20.
+// Mid-March in UTC. It is already day 21 in Tokyo and still day 20 in São Paulo.
 const NOW = new Date("2026-03-20T20:00:00.000Z");
 const clearInstallationState = (): Promise<void> => clear(owner);
 beforeEach(async () => {
@@ -53,7 +52,7 @@ const accountOf = async (userId: string): Promise<string> =>
 const at = (iso: string): Date => new Date(iso);
 const HOUR = 3_600_000;
 
-/** Uma organização com ligações, extrato, linhas, chaves e fila, todos diferentes da outra. */
+/** Use different calls, ledger rows, trunks, keys, and queued tasks for each organization. */
 async function organization(label: string, zone: string | null) {
   const org = await createOrganization(panel.app, `Visão ${label}`);
   const person = await createUser(panel.app, org, "owner");
@@ -77,20 +76,20 @@ async function organization(label: string, zone: string | null) {
   return { org, person, newCall, ledger, trunk, setting, task };
 }
 
-/** Duas organizações com tudo diferente, e uma pessoa que administra a instalação. */
+/** Two organizations with distinct data, plus an installation admin. */
 async function scene() {
-  const a = await organization("A", null); // São Paulo, o padrão
+  const a = await organization("A", null); // Use São Paulo, the default.
   const b = await organization("B", "Asia/Tokyo");
 
-  // Ligações: A tem três nos últimos 30 dias e uma antes; B, uma.
+  // A has three calls in the last 30 days and one before. B has one.
   const a1 = await a.newCall(at("2026-03-19T12:00:00Z"));
   await a.newCall(at("2026-02-25T12:00:00Z"));
-  await a.newCall(at("2026-02-18T12:00:00Z")); // 19/02 em São Paulo é o primeiro dia da janela; 18/02, fora
+  await a.newCall(at("2026-02-18T12:00:00Z")); // In São Paulo, 19/02 is the first day of the window and 18/02 is outside it.
   await a.newCall(at("2026-02-19T12:00:00Z"));
   const b1 = await b.newCall(at("2026-03-20T16:00:00Z")); // já dia 21 em Tóquio
 
-  // Custo: em A, um medido e um estimado em março, um não medido, e um em fevereiro pelo fuso
-  // (01/03 às 02h UTC ainda é 28/02 em São Paulo). Em B, 01/03 às 02h UTC já é março em Tóquio.
+  // A has one measured and one estimated cost in March, one unmeasured cost, and one in February because
+  // 01/03 at 02:00 UTC is still 28/02 in São Paulo. In B, 01/03 at 02:00 UTC is already March in Tokyo.
   await a.ledger(a1, 1_234_567, "measured", at("2026-03-10T12:00:00Z"));
   await a.ledger(a1, 2_500_000, "estimated", at("2026-03-11T12:00:00Z"));
   await a.ledger(a1, 0, "unmeasured", at("2026-03-12T12:00:00Z"));
@@ -101,7 +100,7 @@ async function scene() {
   await b.ledger(b1, 7_777_777, "measured", at("2026-03-01T02:00:00Z"));
   await b.ledger(b1, 400_000, "measured", at("2026-03-20T16:00:00Z"));
 
-  // Linhas: A tem uma no ar e uma caída; B, uma com aviso.
+  // A has one up line and one down. B has one with a warning.
   const [aUp, aDown, bWarn] = [await a.trunk(), await a.trunk(), await b.trunk()];
   panel.voice.respond = (url) => {
     if (url === "http://voice.test/health")
@@ -111,18 +110,18 @@ async function scene() {
           { id: aUp, status: "ok", detail: "The provider answers." },
           { id: aDown, status: "fail", detail: "The provider does not answer." },
           { id: bWarn, status: "warn", detail: "Not checked yet." },
-          // Uma linha de outra organização, que nenhuma das duas lê.
+          // Neither organization can read the line from a third organization.
           { id: randomUUID(), status: "fail", detail: "The provider does not answer." },
         ],
       });
     throw new Error(`unexpected request to ${url}`);
   };
 
-  // Motor: A tem a chave recusada no último teste; B não tem chave.
+  // A's key failed its last test. B has no key.
   await a.setting("engine.openai-realtime.api_key", "cifrada", true);
   await a.setting("engine.openai-realtime.key_check", { result: "rejected", model: "gpt-realtime", checkedAt: "2026-03-19T10:00:00.000Z" }, false);
 
-  // Fila: em A, uma em atraso e uma falha nas últimas 24 horas; em B, uma falha antiga.
+  // A has a late task and a failure in the last 24 hours. B has an old failure.
   await a.task("queued", new Date(NOW.getTime() - HOUR));
   await a.task("queued", new Date(NOW.getTime() + HOUR));
   await a.task("failed", new Date(NOW.getTime() - 2 * HOUR));
@@ -159,19 +158,19 @@ describe("installation overview", () => {
 
     for (const { org, person } of [a, b]) {
       const row = rowOf(data, org);
-      // Custo do mês: o que Custos devolve com o mesmo período.
+      // Compare monthly cost with Costs for the same period.
       const own = (await call(costs, { cookie: person.cookie, query: `?from=${row.cost.from}&to=${row.cost.to}` })).data as { totalCents: number; unmeasuredCount: number; estimatedCount: number };
       expect({ cents: row.cost.cents, unmeasuredCount: row.cost.unmeasuredCount, estimatedCount: row.cost.estimatedCount }).toEqual({
         cents: own.totalCents,
         unmeasuredCount: own.unmeasuredCount,
         estimatedCount: own.estimatedCount,
       });
-      // Linha e motor: as linhas da Saúde da própria organização.
+      // Compare line and engine rows with the organization's own Health response.
       expect(row.trunk?.check).toEqual(await healthLine(person.cookie, "trunk"));
       expect(row.engine.check).toEqual(await healthLine(person.cookie, "engine"));
     }
 
-    // O período é o do fuso de cada uma, e os números são os de cada uma, não trocados.
+    // Use each organization's time zone and ensure their figures are not swapped.
     const [rowA, rowB] = [rowOf(data, a.org), rowOf(data, b.org)];
     expect([rowA.cost.from, rowA.cost.to, rowB.cost.from, rowB.cost.to]).toEqual(["2026-03-01", "2026-03-20", "2026-03-01", "2026-03-21"]);
     expect([rowA.cost.cents, rowA.cost.unmeasuredCount, rowA.cost.estimatedCount]).toEqual([5, 1, 1]);
@@ -180,7 +179,7 @@ describe("installation overview", () => {
       { from: "2026-02-19", to: "2026-03-20", count: 3 },
       { from: "2026-02-20", to: "2026-03-21", count: 1 },
     ]);
-    // A linha em aviso de B pede atenção; não caiu.
+    // B's line has a warning and is still up.
     expect([rowA.trunk, rowB.trunk].map((trunk) => [trunk?.connected, trunk?.attention, trunk?.down])).toEqual([
       [1, 0, 1],
       [0, 1, 0],
@@ -225,7 +224,7 @@ describe("installation overview", () => {
     const [rowC, rowD] = [rowOf(data, c.org), rowOf(data, d.org)];
     expect([rowC.trunk?.connected, rowC.trunk?.attention, rowC.trunk?.down, rowC.trunk?.check.status]).toEqual([1, 1, 1, "fail"]);
     expect([rowD.trunk?.connected, rowD.trunk?.attention, rowD.trunk?.down, rowD.trunk?.check.status]).toEqual([1, 1, 0, "warn"]);
-    // A cor é a da Saúde de cada uma.
+    // Use each organization's Health color.
     expect(rowC.trunk?.check).toEqual(await healthLine(c.person.cookie, "trunk"));
     expect(rowD.trunk?.check).toEqual(await healthLine(d.person.cookie, "trunk"));
   });
@@ -252,7 +251,7 @@ describe("installation overview", () => {
     expect(requests).toEqual(["http://voice.test/health"]);
     expect(data.voiceAnswered).toBe(false);
     expect([rowOf(data, a.org).trunk, rowOf(data, b.org).trunk]).toEqual([null, null]);
-    // O resto segue: o motor não depende do processo de voz.
+    // The remaining checks continue because engine health does not depend on voice.
     expect(rowOf(data, a.org).engine.state).toBe("key_failed");
   });
 
@@ -272,8 +271,8 @@ describe("installation overview", () => {
       expect([result.status, result.code]).toEqual([403, "forbidden"]);
     }
 
-    // O acesso de suporte (seção 3.6): quem administra a instalação, `member` da organização de
-    // casa, entra em B pela própria sessão, com `startSupportAccess`, como na tela.
+    // Support access (section 3.6). The installation admin, `member` in the home organization, enters B from
+    // their own session using `startSupportAccess`, as in the panel.
     const home = await createOrganization(panel.app, "Casa do suporte");
     const supporter = await createUser(panel.app, home, "owner");
     const account = (await withSystem(panel.app, (q) => q.one<{ id: string }>("select account_id as id from users where id = $1", [supporter.id])))?.id ?? "";

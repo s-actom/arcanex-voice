@@ -8,9 +8,9 @@ import callBackRoutine from "./call_back";
 import { reviewCall, reviewTitle } from "./review_call";
 
 /**
- * O modo `call_back` na revisão e a rotina `call_back` (desenho 2026-11-16-follow-up-da-ligacao-que-caiu,
- * seção 3.6, passos 1, 2 e 5; fatia 3). A discagem, que é do processo de voz, está em
- * `apps/voice/src/call-backs.db.test.ts`.
+ * Covers `call_back` mode in call review and the `call_back` routine (design
+ * 2026-11-16-follow-up-da-ligacao-que-caiu, section 3.6, steps 1, 2 and 5, slice 3). The voice
+ * process handles dialing. See `apps/voice/src/call-backs.db.test.ts` .
  */
 const { app, owner } = openTestDbs();
 afterAll(async () => {
@@ -50,7 +50,7 @@ async function organization(label: string, options: { policy?: boolean; mode?: s
   return { org, agent: agent?.id ?? "", person };
 }
 
-/** Uma ligação encerrada em `ENDED`, com os eventos dados. */
+/** A call in `ENDED` with the supplied events. */
 async function callIn(
   base: { org: string; agent: string },
   events: Ev[],
@@ -103,7 +103,7 @@ const followUpsOf = (org: string) =>
 const payloadsOf = async (callId: string, kind: CallEventKind) => (await eventsOf(app, callId)).filter((event) => event.kind === kind).map((event) => event.payload);
 
 describe("review_call no modo call_back: o agendamento", () => {
-  it("com a política ligada, agenda a tentativa 1 para o fim + 30 minutos, enfileira a rotina na mesma hora e não abre pendência", async () => {
+  it("schedules attempt 1 for 30 minutes after the call ends and enqueues it without opening a follow-up task", async () => {
     const s = await dropped("cb schedules");
     expect(await review(s.org, s.callId)).toBe("call_back_scheduled");
     const due = new Date(ENDED.getTime() + CALL_BACK_INTERVAL_MINUTES * 60_000);
@@ -116,7 +116,7 @@ describe("review_call no modo call_back: o agendamento", () => {
     expect(JSON.stringify([await payloadsOf(s.callId, "drop_follow_up"), rows])).not.toContain("Joana");
   });
 
-  it("repetir a revisão não agenda a segunda religação", async () => {
+  it("does not schedule a second callback when the review repeats", async () => {
     const s = await dropped("cb twice");
     await review(s.org, s.callId);
     expect(await review(s.org, s.callId)).toBe("already_reviewed");
@@ -124,14 +124,14 @@ describe("review_call no modo call_back: o agendamento", () => {
     expect((await tasksOf(app, s.org)).filter((row) => row.kind === "call_back")).toHaveLength(1);
   });
 
-  it("o caso 1 (o motor caiu numa recebida e atendida) também agenda", async () => {
+  it("schedules a callback in case 1 when the engine fails during an answered inbound call", async () => {
     const base = await organization("cb engine failed");
     const callId = await callIn(base, [["call_answered", { engine: "simulated" }], ["engine_failed", { engine: "openai-realtime", error: "socket closed" }]], { endReason: "engine_failed", status: "failed" });
     expect(await review(base.org, callId)).toBe("call_back_scheduled");
     expect(await payloadsOf(callId, "drop_follow_up")).toEqual([{ case: "engine_failed", mode: "call_back", action: "call_back_scheduled", simulated: false, openTurn: null }]);
   });
 
-  it("com a política de saída desligada, o modo está indisponível: skipped com mode_unavailable e a pendência", async () => {
+  it("records skipped with mode_unavailable and opens a follow-up when outbound calling is disabled", async () => {
     const s = await dropped("cb policy off", { policy: false });
     expect(await review(s.org, s.callId)).toBe("opened");
     expect(await callBacksOf(s.org)).toEqual([]);
@@ -139,7 +139,7 @@ describe("review_call no modo call_back: o agendamento", () => {
     expect(await followUpsOf(s.org)).toEqual([expect.objectContaining({ call_id: s.callId, title: reviewTitle(CALLER, "call_dropped"), source: "review_call", owner_user_id: s.person })]);
   });
 
-  it("número na lista de não ligar: nada agendado e nenhuma pendência", async () => {
+  it("does not schedule a callback or open a follow-up for a do-not-call number", async () => {
     const s = await dropped("cb do not call");
     await withSystem(app, (q) => q.exec("insert into do_not_call (organization_id, e164) values ($1, $2)", [s.org, CALLER]));
     expect(await review(s.org, s.callId)).toBe("do_not_call");
@@ -148,7 +148,7 @@ describe("review_call no modo call_back: o agendamento", () => {
     expect(await payloadsOf(s.callId, "drop_follow_up")).toEqual([{ case: "call_dropped", mode: "call_back", action: "skipped", reason: "do_not_call", simulated: false, openTurn: "caller_waiting" }]);
   });
 
-  it("a segunda queda do mesmo número em menos de 24 horas não agenda: recent_follow_up e a pendência", async () => {
+  it("records recent_follow_up and opens a follow-up task instead of scheduling a callback for the same number within 24 hours", async () => {
     const s = await dropped("cb recent");
     await review(s.org, s.callId);
     const second = await callIn(s, hangup("caller_waiting"));
@@ -161,8 +161,9 @@ describe("review_call no modo call_back: o agendamento", () => {
     expect(await review(s.org, third, new Date(t0.getTime() + 25 * 60 * 60_000))).toBe("call_back_scheduled");
   });
 
-  it("duas revisões em paralelo de duas quedas do mesmo número agendam uma religação só", async () => {
-    // Não há índice único por número: quem segura é a trava por organização em callBackAction.
+  it("schedules only one callback when two dropped calls from the same number are reviewed concurrently", async () => {
+    // There is no unique index on the number. The per-organization lock in callBackAction prevents
+    // duplicates.
     for (let round = 0; round < 5; round++) {
       const s = await dropped(`cb parallel ${round}`);
       const second = await callIn(s, hangup("caller_waiting"));
@@ -174,7 +175,7 @@ describe("review_call no modo call_back: o agendamento", () => {
     }
   });
 
-  it("um follow-up por número vale entre os modos: a mensagem do WhatsApp conta para a religação, e a religação para a mensagem", async () => {
+  it("enforces one follow-up per number across WhatsApp messages and callbacks", async () => {
     const s = await dropped("cb after message");
     await withSystem(app, (q) => q.exec("insert into notifications (organization_id, channel, audience, target, body, created_at) values ($1, 'whatsapp', 'caller', $2, 'x', $3)", [s.org, CALLER, t0]));
     expect(await review(s.org, s.callId)).toBe("opened");
@@ -191,7 +192,7 @@ describe("review_call no modo call_back: o agendamento", () => {
     expect(await withSystem(app, (q) => q.many("select 1 from notifications where organization_id = $1 and audience = 'caller'", [other.org]))).toEqual([]);
   });
 
-  it("a simulada grava o que teria acontecido e não insere nada", async () => {
+  it("records the simulated outcome without inserting a callback", async () => {
     const s = await dropped("cb simulated", {}, { channel: "simulated", from: null });
     expect(await review(s.org, s.callId)).toBe("simulated");
     expect(await callBacksOf(s.org)).toEqual([]);
@@ -199,21 +200,21 @@ describe("review_call no modo call_back: o agendamento", () => {
     expect(await payloadsOf(s.callId, "drop_follow_up")).toEqual([{ case: "call_dropped", mode: "call_back", action: "call_back_scheduled", simulated: true, openTurn: "caller_waiting" }]);
   });
 
-  it("a ligação pelo WhatsApp não é religada: cai na reserva", async () => {
+  it("uses the fallback for a dropped WhatsApp call instead of placing a callback", async () => {
     const s = await dropped("cb whatsapp channel", {}, { channel: "whatsapp" });
     expect(await review(s.org, s.callId)).toBe("opened");
     expect(await callBacksOf(s.org)).toEqual([]);
     expect(await payloadsOf(s.callId, "drop_follow_up")).toMatchObject([{ action: "skipped", reason: "mode_unavailable" }]);
   });
 
-  it("a ligação de saída que cai não gera religação", async () => {
+  it("does not schedule a callback for a dropped outbound call", async () => {
     const s = await dropped("cb outbound drop", {}, { direction: "outbound" });
     expect(await review(s.org, s.callId)).toBe("no_case");
     expect(await callBacksOf(s.org)).toEqual([]);
     expect(await followUpsOf(s.org)).toEqual([]);
   });
 
-  it("o no_answer de uma ligação de saída comum (sem call_back_of) não abre pendência nem religação", async () => {
+  it("does not open a follow-up or schedule a callback for no_answer on a normal outbound call without call_back_of", async () => {
     const base = await organization("cb plain no answer");
     const callId = await callIn(base, [["call_ended", { status: "failed", reason: "no_answer", cause: null }]], { direction: "outbound", endReason: "no_answer", status: "failed" });
     expect(await review(base.org, callId)).toBe("no_case");
@@ -223,8 +224,11 @@ describe("review_call no modo call_back: o agendamento", () => {
   });
 });
 
-describe("review_call de uma religação: só o resultado, nunca a seção 2", () => {
-  /** A original que caiu, a tentativa 1 já `placed` e a chamada da religação, com `events`. */
+describe("records only the result in review_call for a callback, skipping section 2", () => {
+  /**
+   * The original dropped call, attempt 1 already marked `placed` , and the callback's call record
+   * with `events` .
+   */
   async function placed(label: string, events: Ev[], call: Parameters<typeof callIn>[2] = {}) {
     const s = await dropped(label);
     await review(s.org, s.callId);
@@ -233,19 +237,19 @@ describe("review_call de uma religação: só o resultado, nunca a seção 2", (
     return { ...s, result };
   }
 
-  it("atendida que cai de novo: grava call_back_answered com o custo e não gera nova religação nem pendência", async () => {
+  it("records call_back_answered and its cost if the callback drops, without scheduling another callback or follow-up", async () => {
     const s = await placed("cb answered drops", hangup("caller_waiting"), { costCents: 42 });
     expect(await review(s.org, s.result)).toBe("call_back_result");
     expect(await payloadsOf(s.callId, "drop_follow_up_result")).toEqual([{ action: "call_back_answered", attempt: 1, callId: s.result, costCents: 42 }]);
     expect(await callBacksOf(s.org)).toHaveLength(1);
     expect(await followUpsOf(s.org)).toEqual([]);
     expect(await payloadsOf(s.result, "drop_follow_up")).toEqual([]);
-    // Repetir não grava de novo.
+    // A replay adds no new records.
     expect(await review(s.org, s.result)).toBe("already_reviewed");
     expect(await payloadsOf(s.callId, "drop_follow_up_result")).toHaveLength(1);
   });
 
-  it("religação atendida em que o motor caiu (o caso 1) também não abre nada: a seção 2 não vale para ela", async () => {
+  it("skips section 2 when the engine fails during an answered callback in case 1", async () => {
     const s = await placed("cb answered engine", [["call_answered", { engine: "simulated" }], ["engine_failed", { engine: "openai-realtime", error: "socket closed" }]], { endReason: "engine_failed", status: "failed", costCents: 7 });
     expect(await review(s.org, s.result)).toBe("call_back_result");
     expect(await followUpsOf(s.org)).toEqual([]);
@@ -253,7 +257,7 @@ describe("review_call de uma religação: só o resultado, nunca a seção 2", (
     expect(await payloadsOf(s.callId, "drop_follow_up_result")).toEqual([{ action: "call_back_answered", attempt: 1, callId: s.result, costCents: 7 }]);
   });
 
-  it("não atendida na última tentativa (CALL_BACK_ATTEMPTS = 1): abre a pendência de reserva e não agenda a segunda", async () => {
+  it("opens a fallback follow-up without scheduling another callback after the last unanswered attempt (CALL_BACK_ATTEMPTS = 1)", async () => {
     const s = await placed("cb not answered", [["call_ended", { status: "failed", reason: "no_answer", cause: null }]], { endReason: "no_answer", status: "failed" });
     expect(await review(s.org, s.result)).toBe("call_back_result");
     expect(await payloadsOf(s.callId, "drop_follow_up_result")).toEqual([{ action: "call_back_not_answered", attempt: 1, callId: s.result, costCents: 0 }]);
@@ -263,7 +267,7 @@ describe("review_call de uma religação: só o resultado, nunca a seção 2", (
     expect(callBackFailedTitle(CALLER, "not_answered")).toBe(`Call back ${CALLER}: the callback was not made: no one answered`);
   });
 
-  it("a chamada com call_back_of que não é a tentativa (outra linha, ou já resolvida) não grava nada", async () => {
+  it("writes nothing when a call with call_back_of is not the active attempt (another row or already resolved)", async () => {
     const s = await placed("cb stray", [["call_ended", { status: "failed", reason: "no_answer", cause: null }]], { endReason: "no_answer", status: "failed" });
     const stray = await callIn(s, [["call_ended", { status: "failed", reason: "no_answer", cause: null }]], { direction: "outbound", callBackOf: s.callId, endReason: "no_answer", status: "failed" });
     expect(await review(s.org, stray)).toBe("skipped");
@@ -272,10 +276,10 @@ describe("review_call de uma religação: só o resultado, nunca a seção 2", (
   });
 });
 
-describe("a rotina call_back: a hora marcada", () => {
+describe("call_back routine at the scheduled time", () => {
   const runRoutine = (org: string, callBackId: string) => callBackRoutine.run(task(org, "call_back", { callBackId }), depsFor(app));
 
-  it("passa a linha a due e avisa no canal call_backs; não disca e não muda nada ao repetir", async () => {
+  it("transitions the row to due and notifies call_backs without dialing or changing the result on replay", async () => {
     const s = await dropped("cb routine");
     await review(s.org, s.callId);
     const [row] = await callBacksOf(s.org);
@@ -288,7 +292,7 @@ describe("a rotina call_back: a hora marcada", () => {
       expect((await callBacksOf(s.org))[0]?.status).toBe("due");
       await runRoutine(s.org, row?.id ?? "");
       expect((await callBacksOf(s.org))[0]?.status).toBe("due");
-      // Nenhuma chamada nova: quem disca é o processo de voz.
+      // The routine creates no new call. The voice process handles dialing.
       expect(await withSystem(app, (q) => q.many("select 1 from calls where organization_id = $1 and direction = 'outbound'", [s.org]))).toEqual([]);
     } finally {
       await stop();
@@ -296,7 +300,7 @@ describe("a rotina call_back: a hora marcada", () => {
     expect(heard).toHaveLength(1);
   });
 
-  it("duas rotinas ao mesmo tempo: a linha avança uma vez só", async () => {
+  it("concurrent routines advance the row only once", async () => {
     const s = await dropped("cb routine race");
     await review(s.org, s.callId);
     const [row] = await callBacksOf(s.org);
@@ -313,7 +317,7 @@ describe("a rotina call_back: a hora marcada", () => {
     expect((await callBacksOf(s.org))[0]?.status).toBe("due");
   });
 
-  it("a original apagada a pedido do titular: o apagamento anula o número e cancela; a rotina não avança", async () => {
+  it("erasing the original call clears the number and cancels the callback before the routine can advance", async () => {
     const s = await dropped("cb erased");
     await review(s.org, s.callId);
     const [row] = await callBacksOf(s.org);

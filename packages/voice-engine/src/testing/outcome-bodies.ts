@@ -1,7 +1,7 @@
 /**
- * O corpo do pedido só de desfecho, capturado da `main` em `296088b`, antes da análise existir.
- * A transcrição e as ferramentas são as de `TRANSCRICAO` e `FERRAMENTAS` abaixo. Não edite à mão:
- * se este texto mudar, quem usa só o desfecho passou a receber outro pedido.
+ * Outcome-only request body captured from `main` at `296088b`, before analysis was added.
+ * The transcript and tools use `TRANSCRICAO` and `FERRAMENTAS` below. Keep the captured text as
+ * recorded. A mismatch means the outcome-only request has changed.
  */
 export const OUTCOME_ONLY_BODY_BEFORE_ANALYSIS: Record<"openai-realtime" | "gemini-live", string> = {
   "openai-realtime":

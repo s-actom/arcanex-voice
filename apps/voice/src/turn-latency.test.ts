@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { fakeClock } from "./testing/db";
 import { createTurnLatencyMeter } from "./turn-latency";
 
-describe("latência por turno: a conta", () => {
-  it("percentil pelo posto mais próximo: com 10 turnos de 100 a 1000 ms, p50 500, p90 900, máximo 1000", () => {
+describe("turn latency calculation", () => {
+  it("nearest-rank percentiles for 10 turns from 100 to 1000 ms: p50 500, p90 900, maximum 1000", () => {
     const clock = fakeClock();
     const meter = createTurnLatencyMeter(clock);
     for (const ms of [1000, 100, 900, 200, 800, 300, 700, 400, 600, 500]) {
@@ -14,7 +14,7 @@ describe("latência por turno: a conta", () => {
     expect(meter.summary()).toEqual({ engine: "openai-realtime", source: "vad", turns: 10, p50Ms: 500, p90Ms: 900, maxMs: 1000, toolTurns: 0, toolP50Ms: null, guardTurns: 0 });
   });
 
-  it("um número de um motor só: depois de uma passagem para outro motor, os turnos dele ficam fora", () => {
+  it("measures one engine and excludes turns from a different engine after handoff", () => {
     const clock = fakeClock();
     const meter = createTurnLatencyMeter(clock);
     meter.callerTurnEnded("openai-realtime", "vad", false);
@@ -26,7 +26,7 @@ describe("latência por turno: a conta", () => {
     expect(meter.summary()).toMatchObject({ engine: "openai-realtime", source: "vad", turns: 1, p50Ms: 400 });
   });
 
-  it("só turnos com ferramenta: nenhum evento", () => {
+  it("emits no event when every turn uses a tool", () => {
     const clock = fakeClock();
     const meter = createTurnLatencyMeter(clock);
     meter.callerTurnEnded("openai-realtime", "vad", true);
@@ -35,33 +35,33 @@ describe("latência por turno: a conta", () => {
     expect(meter.summary()).toBeNull();
   });
 
-  it("a guarda agiu sem marco aberto: conta 1 na hora com o motor e o source da perna; sem source declarado, não conta; o marco depois não soma", () => {
+  it("if the guard acts before a marker, counts 1 immediately from the leg's engine and source, skips if source is missing, and ignores a later marker", () => {
     const clock = fakeClock();
     const meter = createTurnLatencyMeter(clock);
-    // Barulho: o provedor não viu o fim da fala, e a guarda fecha a vez sem marco nenhum.
+    // Noise: the provider misses end of speech and the guard closes the turn without any marker.
     meter.guardActed({ engine: "openai-realtime", source: "vad" });
     expect(meter.summary()).toMatchObject({ engine: "openai-realtime", source: "vad", turns: 0, guardTurns: 1 });
-    // O `speech_stopped` que chega depois do `commit`, antes da resposta: o mesmo turno.
+    // `speech_stopped` arrives after `commit` but before the reply, and belongs to the same turn.
     meter.callerTurnEnded("openai-realtime", "vad", false);
     clock.advance(1000);
     meter.guardActed({ engine: "openai-realtime", source: "vad" });
     meter.agentAudioDelivered();
     expect(meter.summary()).toMatchObject({ turns: 0, guardTurns: 1 });
 
-    // Motor que não declara o marco (o simulado): a vez fechada sem marco não conta.
+    // Without an engine marker, as with the simulated engine, a turn closed without one does not count.
     const bare = createTurnLatencyMeter(clock);
     bare.guardActed({ engine: "simulated", source: undefined });
     bare.agentAudioDelivered();
     expect(bare.summary()).toBeNull();
   });
 
-  it("a guarda agiu: o turno sai sem valor e conta uma vez em guardTurns; só com eles, o evento sai com turns 0 e os máximos null", () => {
+  it("the guard removes the measured value and counts the turn once in guardTurns; all-guard events have turns 0 and null maximums", () => {
     const clock = fakeClock();
     const meter = createTurnLatencyMeter(clock);
     const gemini = { engine: "gemini-live", source: "transcript" } as const;
     meter.callerTurnEnded("gemini-live", "transcript", false);
     clock.advance(2500);
-    // Fechamento e pedido para repetir no mesmo turno, com a transcrição atrasada no meio.
+    // Turn closure and the repeat prompt happen in one turn, with the late transcript between them.
     meter.guardActed(gemini);
     meter.callerTurnEnded("gemini-live", "transcript", false);
     clock.advance(4000);
@@ -69,7 +69,7 @@ describe("latência por turno: a conta", () => {
     clock.advance(500);
     meter.agentAudioDelivered();
     expect(meter.summary()).toEqual({ engine: "gemini-live", source: "transcript", turns: 0, p50Ms: null, p90Ms: null, maxMs: null, toolTurns: 0, toolP50Ms: null, guardTurns: 1 });
-    // Depois da fala do agente, o próximo turno é outro.
+    // After the agent speaks, the next turn is separate.
     meter.callerTurnEnded("gemini-live", "transcript", false);
     meter.guardActed(gemini);
     meter.agentAudioDelivered();
@@ -79,7 +79,7 @@ describe("latência por turno: a conta", () => {
     expect(meter.summary()).toMatchObject({ turns: 1, maxMs: 600, guardTurns: 2 });
   });
 
-  it("a fala do sistema (notAnswer) tira o turno sem contar em guardTurns", () => {
+  it("system speech marked notAnswer removes the turn without counting it in guardTurns", () => {
     const clock = fakeClock();
     const meter = createTurnLatencyMeter(clock);
     meter.callerTurnEnded("openai-realtime", "vad", false);

@@ -30,14 +30,14 @@ beforeAll(async () => {
   org = await createOrganization(panel.app, "rules");
   owner = (await createUser(panel.app, org, "owner")).cookie;
   operator = await createUser(panel.app, org, "operator");
-  // O aviso de faixa sobreposta (R8, fatia 10) olha as linhas da instalação inteira. As que outros
-  // arquivos deixaram no banco descartável, de outras organizações, fariam as linhas por IP daqui
-  // pedirem confirmação conforme a ordem dos arquivos. O aviso tem teste próprio.
+  // Overlap warnings (R8, slice 10) inspect trunks across the whole installation. Trunks in other
+  // organizations left by other files could make these IP trunks need confirmation depending on test order.
+  // Cover the warning separately.
   await withSystem(panel.app, (q) => q.exec("delete from trunks where organization_id <> $1", [org]));
 });
-// O limite por minuto da conferência de faixa é do processo, por organização, e o relógio de teste
-// é fixo: este arquivo cria e edita dezenas de linhas na mesma organização no mesmo "minuto". Cada
-// teste começa com o limite zerado. O limite tem teste próprio (`trunk-overlap.db.test.ts`).
+// Range check rate limit is per process and organization, and the test clock is fixed. This file creates and
+// edits dozens of trunks in one organization in the same "minuto". Reset the limiter before each test. Limit
+// behavior has its own test (`trunk-overlap.db.test.ts`).
 beforeEach(() => trunkOverlapLimiter.clear());
 afterAll(() => panel.close());
 
@@ -88,7 +88,7 @@ describe("agents", () => {
     const saved = await call(patchAgent, { method: "PATCH", cookie: owner, params: { id }, body: { vocabulary: [" Melgaço ", "Arcanex Voice"] } });
     expect(saved.data).toMatchObject({ vocabulary: ["Melgaço", "Arcanex Voice"] });
     expect(await stored("select vocabulary from agents where id = $1", [id])).toEqual({ vocabulary: ["Melgaço", "Arcanex Voice"] });
-    // Mudar outro campo não mexe nos termos.
+    // Editing another field preserves the vocabulary terms.
     expect((await call(patchAgent, { method: "PATCH", cookie: owner, params: { id }, body: { enabled: false } })).data).toMatchObject({ vocabulary: ["Melgaço", "Arcanex Voice"] });
 
     const refusals: [unknown, string][] = [
@@ -120,7 +120,7 @@ describe("agents", () => {
     const noisy = await call(patchAgent, { method: "PATCH", cookie: owner, params: { id }, body: { listeningEnvironment: "noisy" } });
     expect([noisy.status, noisy.data]).toMatchObject([200, { listeningEnvironment: "noisy" }]);
     expect(await stored("select listening_environment from agents where id = $1", [id])).toEqual({ listening_environment: "noisy" });
-    // Mudar outro campo não mexe no ambiente.
+    // Editing another field preserves the environment setting.
     expect((await call(patchAgent, { method: "PATCH", cookie: owner, params: { id }, body: { enabled: false } })).data).toMatchObject({ listeningEnvironment: "noisy" });
 
     for (const listeningEnvironment of ["loud", "NOISY", "", null, 1]) {
@@ -146,7 +146,7 @@ describe("agents", () => {
     const off = await call(patchAgent, { method: "PATCH", cookie: owner, params: { id }, body: { transferReturnsToAgent: false } });
     expect([off.status, off.data]).toMatchObject([200, { transferReturnsToAgent: false }]);
     expect(await stored("select transfer_returns_to_agent from agents where id = $1", [id])).toEqual({ transfer_returns_to_agent: false });
-    // Mudar outro campo não liga a chave de novo.
+    // Editing another field does not enable the flag again.
     expect((await call(patchAgent, { method: "PATCH", cookie: owner, params: { id }, body: { enabled: false } })).data).toMatchObject({ transferReturnsToAgent: false });
     for (const transferReturnsToAgent of ["true", null, 1]) {
       const refused = await call(patchAgent, { method: "PATCH", cookie: owner, params: { id }, body: { transferReturnsToAgent } });
@@ -165,7 +165,7 @@ describe("agents", () => {
     const off = await call(patchAgent, { method: "PATCH", cookie: owner, params: { id }, body: { callerIdleGuard: false } });
     expect([off.status, off.data]).toMatchObject([200, { callerIdleGuard: false }]);
     expect(await stored("select caller_idle_guard from agents where id = $1", [id])).toEqual({ caller_idle_guard: false });
-    // Mudar outro campo não liga a chave de novo.
+    // Editing another field does not enable the flag again.
     expect((await call(patchAgent, { method: "PATCH", cookie: owner, params: { id }, body: { enabled: false } })).data).toMatchObject({ callerIdleGuard: false });
     const on = await call(patchAgent, { method: "PATCH", cookie: owner, params: { id }, body: { callerIdleGuard: true } });
     expect([on.status, on.data]).toMatchObject([200, { callerIdleGuard: true }]);
@@ -187,10 +187,10 @@ describe("agents", () => {
     const task = await call(patchAgent, { method: "PATCH", cookie: owner, params: { id }, body: { dropFollowUp: "task" } });
     expect([task.status, task.data]).toMatchObject([200, { dropFollowUp: "task" }]);
     expect(await stored("select drop_follow_up from agents where id = $1", [id])).toEqual({ drop_follow_up: "task" });
-    // Mudar outro campo não mexe no modo.
+    // Editing another field keeps the mode.
     expect((await call(patchAgent, { method: "PATCH", cookie: owner, params: { id }, body: { enabled: false } })).data).toMatchObject({ dropFollowUp: "task" });
 
-    // O WhatsApp e a religação têm o teste próprio, abaixo.
+    // WhatsApp and callback have their own tests below.
     for (const dropFollowUp of ["TASK", "", null, 1]) {
       const refused = await call(patchAgent, { method: "PATCH", cookie: owner, params: { id }, body: { dropFollowUp } });
       expect([refused.status, refused.code, refused.message]).toEqual([400, "validation_error", expect.stringMatching(/dropFollowUp/)]);
@@ -204,7 +204,7 @@ describe("agents", () => {
   });
 });
 
-describe("agents: a mensagem no WhatsApp para quem ligou (R2, fatia 2)", () => {
+describe("Agents: message to the caller in WhatsApp (R2, slice 2)", () => {
   it("refuses whatsapp without a connector or without trusting the caller id, with the reason, and accepts it with both", async () => {
     const own = await createOrganization(panel.app, "drop whatsapp");
     const cookie = (await createUser(panel.app, own, "owner")).cookie;
@@ -231,8 +231,8 @@ describe("agents: a mensagem no WhatsApp para quem ligou (R2, fatia 2)", () => {
     expect([chosen.status, chosen.data]).toMatchObject([200, { dropFollowUp: "whatsapp", dropFollowUpMessage: "Sua ligação caiu. Ligue de novo." }]);
     expect(await read(id)).toEqual({ drop_follow_up: "whatsapp", drop_follow_up_message: "Sua ligação caiu. Ligue de novo." });
 
-    // O ajuste desligado depois: a rota não deixa escolher de novo, mas os outros campos continuam salvando
-    // (a revisão é que grava mode_unavailable e abre a pendência).
+    // If the setting is disabled later, disallow selecting it again but keep other fields editable. The
+    // review records mode_unavailable and opens a follow-up when acting.
     await call(putSetting, { method: "PUT", cookie, params: { key: "whatsapp.trust_caller_id" }, body: { value: false } });
     expect((await choose({ dropFollowUp: "whatsapp" })).code).toBe("drop_follow_up_caller_id_not_trusted");
     expect((await choose({ enabled: false })).data).toMatchObject({ enabled: false, dropFollowUp: "whatsapp" });
@@ -248,12 +248,12 @@ describe("agents: a mensagem no WhatsApp para quem ligou (R2, fatia 2)", () => {
     expect(await stored("select char_length(drop_follow_up_message) as n from agents where id = $1", [id])).toEqual({ n: 300 });
     expect((await patch("   ")).data).toMatchObject({ dropFollowUpMessage: null });
     expect((await patch(null)).data).toMatchObject({ dropFollowUpMessage: null });
-    // O banco confere o mesmo teto, para o texto gravado fora da rota.
+    // The database enforces the same length cap for text saved outside this route.
     await expect(withOrg(panel.app, org, (q) => q.exec("update agents set drop_follow_up_message = $2 where id = $1", [id, "x".repeat(301)]))).rejects.toThrow(/check/);
   });
 });
 
-describe("agents: a religação (R2, fatia 4)", () => {
+describe("Agents: callback after a dropped call (R2, slice 4)", () => {
   it("refuses call_back while outbound calls are off, even called directly, and accepts it once they are on", async () => {
     const own = await createOrganization(panel.app, "drop call back");
     const cookie = (await createUser(panel.app, own, "owner")).cookie;
@@ -262,13 +262,14 @@ describe("agents: a religação (R2, fatia 4)", () => {
     const id = (created.data as { id: string }).id;
     const choose = (body: object) => call(patchAgent, { method: "PATCH", cookie, params: { id }, body });
 
-    // A organização nasce com a política desligada: a rota recusa com o código próprio, na criação e na edição.
+    // The organization starts with outbound policy off. Create and edit both return the specific refusal
+    // code.
     const off = await choose({ dropFollowUp: "call_back" });
     expect([off.status, off.code]).toEqual([400, "drop_follow_up_outbound_disabled"]);
     const onCreate = await call(createAgent, { method: "POST", cookie, body: { name: "Z", engine: "simulated", dropFollowUp: "call_back" } });
     expect([onCreate.status, onCreate.code]).toEqual([400, "drop_follow_up_outbound_disabled"]);
     expect(await read(id)).toEqual({ drop_follow_up: "off" });
-    // Sem linha em `outbound_policy` (instalação antiga), vale a padrão: desligada.
+    // Without a `outbound_policy` row in an older installation, use the disabled default.
     await withOrg(panel.app, own, (q) => q.exec("delete from outbound_policy"));
     expect((await choose({ dropFollowUp: "call_back" })).code).toBe("drop_follow_up_outbound_disabled");
 
@@ -279,13 +280,13 @@ describe("agents: a religação (R2, fatia 4)", () => {
     expect(await read(id)).toEqual({ drop_follow_up: "call_back" });
     const createdOn = await call(createAgent, { method: "POST", cookie, body: { name: "Queda religação 2", engine: "simulated", dropFollowUp: "call_back" } });
     expect(createdOn.data).toMatchObject({ dropFollowUp: "call_back" });
-    // A política ligada desta organização não vale para outra, que continua com a dela desligada.
+    // This organization's enabled policy does not enable another organization's disabled policy.
     const elsewhere = await newAgent("Queda religação de outra");
     expect((await stored<boolean>("select enabled from outbound_policy"))?.enabled ?? false).toBe(false);
     expect((await call(patchAgent, { method: "PATCH", cookie: owner, params: { id: elsewhere }, body: { dropFollowUp: "call_back" } })).code).toBe("drop_follow_up_outbound_disabled");
 
-    // A política desligada depois: a rota não deixa escolher de novo, mas os outros campos continuam
-    // salvando (a revisão é que grava mode_unavailable e abre a pendência, fatia 3).
+    // If outbound calling is disabled later, disallow selecting callback again but keep other fields
+    // editable. The review records mode_unavailable and opens a follow-up (slice 3).
     await call(putPolicy, { method: "PUT", cookie, body: { enabled: false } });
     expect((await choose({ dropFollowUp: "call_back" })).code).toBe("drop_follow_up_outbound_disabled");
     expect((await choose({ enabled: false })).data).toMatchObject({ enabled: false, dropFollowUp: "call_back" });
@@ -300,16 +301,16 @@ describe("secrets", () => {
     const saved = await call(putSetting, { method: "PUT", cookie: owner, params, body: { value: key } });
     const read = await call(getSetting, { cookie: owner, params });
     const engines = await call(listEngines, { cookie: owner });
-    // Gravar testa a chave; aqui o provedor não responde (o `fetch` do teste recusa tudo).
+    // Saving tests the key. Here the provider is unavailable because test `fetch` rejects all requests.
     expect(saved.data).toEqual({ key: params.key, value: { configured: true }, check: expect.objectContaining({ result: "unreachable" }) });
     expect(read.data).toEqual({ key: params.key, value: { configured: true } });
     for (const response of [saved, read, engines]) expect(response.text).not.toContain(key);
     expect(engines.data).toContainEqual(expect.objectContaining({ id: "openai-realtime", requiresKey: true, keyConfigured: true }));
     expect(engines.data).toContainEqual(expect.objectContaining({ id: "simulated", requiresKey: false }));
-    // A tela escolhe a voz pela lista do motor; o simulado não oferece escolha.
+    // The panel selects a voice from the engine list. The simulated engine has no voice choice.
     expect(engines.data).toContainEqual(expect.objectContaining({ id: "openai-realtime", defaultVoice: "marin", voices: expect.arrayContaining([{ id: "cedar", recommended: true }]) }));
     expect(engines.data).toContainEqual(expect.objectContaining({ id: "simulated", voices: [], defaultVoice: null }));
-    // Onde o áudio é processado chega à tela como o motor declara.
+    // Show the audio processing location declared by the engine.
     expect(engines.data).toContainEqual(expect.objectContaining({ id: "simulated", provider: "none", processingLocation: { kind: "this-server" } }));
     expect(engines.data).toContainEqual(expect.objectContaining({ id: "openai-realtime", provider: "openai", processingLocation: { kind: "undeclared" } }));
 
@@ -329,7 +330,7 @@ describe("secrets", () => {
     expect(saved.data).toEqual({ key: params.key, value: { type: "webhook", url: "https://hooks.example.test/wa", token: { configured: true } } });
     expect(saved.text).not.toContain(token);
 
-    // Mesmo endereço e mesmo tipo, sem token: o gravado continua.
+    // With the same address and type and no token, retain the saved token.
     const same = await call(putSetting, { method: "PUT", cookie: owner, params, body: { value: { type: "webhook", url: "https://hooks.example.test/wa" } } });
     expect(same.status).toBe(200);
     const row = () => stored<{ type: string; url: string; token: string }>("select value from settings where key = $1", [params.key]);
@@ -363,17 +364,18 @@ describe("secrets", () => {
     const crmUrl = "https://crm.example.test";
     const channel = "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c77";
 
-    // Com o endereço do CRM, a `url` gravada é o mesmo endereço, sem a barra final.
+    // With the CRM address set, store the same address in `url` without a trailing slash.
     const saved = await put({ type: "deskcomm", url: `${crmUrl}/`, crmUrl: `${crmUrl}/`, token });
     expect(saved.data).toEqual({ key: params.key, value: { type: "deskcomm", url: crmUrl, crmUrl, token: { configured: true } } });
     expect(saved.text).not.toContain(token);
 
-    // Escolher o canal no mesmo CRM, sem token: o gravado continua, e o canal volta na leitura.
+    // Selecting a channel on the same CRM without a token keeps the stored token and returns the selected
+    // channel on read.
     const withChannel = await put({ type: "deskcomm", url: crmUrl, crmUrl, channelSessionId: channel, channelLabel: "Número da loja" });
     expect(withChannel.data).toEqual({ key: params.key, value: { type: "deskcomm", url: crmUrl, crmUrl, channelSessionId: channel, channelLabel: "Número da loja", token: { configured: true } } });
     expect(decryptSecret((await row())?.value?.token ?? "", SECRET_KEY)).toBe(token);
 
-    // Voltar à regra do CRM tira o canal e mantém o token.
+    // Returning to the CRM routing rule clears the channel and preserves the token.
     await put({ type: "deskcomm", url: crmUrl, crmUrl });
     expect(await row()).toMatchObject({ value: { type: "deskcomm", url: crmUrl, crmUrl } });
     expect((await row())?.value).not.toHaveProperty("channelSessionId");
@@ -387,7 +389,8 @@ describe("secrets", () => {
 
     await put({ type: "deskcomm", url: "https://crm.example.test", token: "legado" });
     const legacy = await before();
-    // O mesmo endereço passando a ser lido como CRM: o token foi dado a um intermediário, e não ao CRM.
+    // When the same address now represents CRM, clear the token because it belonged to an intermediary
+    // instead of CRM.
     expect(refusalOf(await put({ type: "deskcomm", url: "https://crm.example.test", crmUrl: "https://crm.example.test" }))).toEqual([400, "token_required"]);
     expect(await before()).toEqual(legacy);
 
@@ -432,9 +435,9 @@ describe("secrets", () => {
     await put(original);
 
     const changed = await put([
-      { name: "crm", url: "https://crm.example.test/hook" }, // igual: mantém
-      { name: "erp", url: "https://attacker.example.test/collect" }, // endereço trocado, mesmo nome: perde
-      { name: "agenda-renamed", url: "https://agenda.example.test/hook" }, // renomeado, mesmo endereço: perde
+      { name: "crm", url: "https://crm.example.test/hook" }, // Keep it when unchanged.
+      { name: "erp", url: "https://attacker.example.test/collect" }, // Same name and new address clears the token.
+      { name: "agenda-renamed", url: "https://agenda.example.test/hook" }, // New name and same address clears the token.
     ]);
     expect(changed.data).toEqual({
       key: params.key,
@@ -462,7 +465,7 @@ describe("secrets", () => {
     }
     expect(await row()).toEqual(before);
 
-    // Só o nome: o destino é o mesmo, a senha fica.
+    // Changing only the name keeps the password because the destination is unchanged.
     expect((await patch({ name: "Segura 2", host: "sip.example.test" })).status).toBe(200);
     expect(decryptSecret((await row())?.secret_enc ?? "", SECRET_KEY)).toBe(password);
 
@@ -470,7 +473,7 @@ describe("secrets", () => {
     const moved = await row();
     expect([moved?.host, decryptSecret(moved?.secret_enc ?? "", SECRET_KEY)]).toEqual(["sip2.example.test", "new-password"]);
 
-    // Autenticação por IP não tem senha: a antiga é apagada, não reaproveitada.
+    // IP authentication needs no password. Clear the old password so it cannot be reused.
     expect((await patch({ authMode: "ip", host: "203.0.113.61" })).data).toMatchObject({ secret: { configured: false } });
     expect((await row())?.secret_enc).toBeNull();
   });
@@ -531,7 +534,7 @@ describe("settings", () => {
     for (const bad of [0, 31, 2.5, -1, "15", null]) expect((await put(hook(bad))).code, JSON.stringify(bad)).toBe("validation_error");
     expect(await stored<unknown>("select value from settings where key = $1", [params.key])).toEqual(before);
 
-    // A lista antiga, gravada sem o campo: a leitura diz o prazo que vale.
+    // Read the effective timeout for the old list stored without that field.
     await withOrg(panel.app, org, (q) => q.exec("update settings set value = $2 where key = $1", [params.key, JSON.stringify([{ name: "crm", url: "https://crm.example.test/hook" }])]));
     expect((await call(getSetting, { cookie: owner, params })).data).toEqual({ key: params.key, value: [{ name: "crm", url: "https://crm.example.test/hook", token: { configured: false }, timeoutSeconds: 10, events: [] }] });
 
@@ -553,7 +556,7 @@ describe("settings", () => {
     expect(asked.data).toEqual({ key: params.key, value: [{ name: "crm", url: "https://crm.example.test/hook", token: { configured: false }, timeoutSeconds: 10, events: ["call.report"] }] });
     expect((await stored<Array<{ events?: string[] }>>("select value from settings where key = $1", [params.key]))?.value?.[0]?.events).toEqual(["call.report"]);
 
-    // Desmarcar é a lista vazia, e ela não fica gravada: volta a ser o de fábrica.
+    // Clearing the checkbox gives an empty list and does not store it, restoring the factory default.
     expect((await put(hook([]))).data).toEqual({ key: params.key, value: [{ name: "crm", url: "https://crm.example.test/hook", token: { configured: false }, timeoutSeconds: 10, events: [] }] });
     expect((await stored<Array<Record<string, unknown>>>("select value from settings where key = $1", [params.key]))?.value?.[0]).not.toHaveProperty("events");
   });
@@ -590,8 +593,8 @@ describe("settings", () => {
   it.each(["whatsapp.trust_caller_id", "whatsapp.notify_owner_on_call_end"])("keeps %s as a plain boolean that starts unset, and an operator cannot change it", async (key) => {
     const params = { key };
     const put = (value: unknown, cookie = owner) => call(putSetting, { method: "PUT", cookie, params, body: { value } });
-    // Sem linha gravada quem lê entende desligado: enviar para quem ligou pede confirmação, e o
-    // aviso de fim de ligação pelo WhatsApp não sai.
+    // Without a setting row, use the disabled defaults. Sending to the caller requires confirmation and
+    // WhatsApp end-of-call notices are not sent.
     expect((await call(getSetting, { cookie: owner, params })).data).toEqual({ key: params.key, value: null });
 
     for (const bad of ["true", 1, { enabled: true }]) expect((await put(bad)).code, JSON.stringify(bad)).toBe("validation_error");
@@ -651,7 +654,7 @@ describe("outbound policy", () => {
 
     const on = await call(putPolicy, { method: "PUT", cookie: owner, body: { enabled: true, purpose: "Confirmar consultas", legalBasis: "Consentimento do paciente", windowEnd: "18:30" } });
     expect(on.data).toMatchObject({ enabled: true, windowEnd: "18:30", maxAttemptsPerContact: 3 });
-    // Apagar a finalidade com a política ligada também é recusado.
+    // Reject clearing the purpose while the outbound policy is enabled.
     expect((await call(putPolicy, { method: "PUT", cookie: owner, body: { purpose: null } })).code).toBe("purpose_required");
   });
 
@@ -726,12 +729,12 @@ describe("removing and correcting lines and numbers", () => {
     const removed = await call(deleteTrunk, { method: "DELETE", cookie: owner, params: { id: trunk } });
     expect(removed.data).toEqual({ applied: true, detail: "1 line(s) written, reloaded and listed by the telephony server." });
     expect(await stored("select id from trunks where id = $1", [trunk])).toBeNull();
-    // A linha saiu do banco: o processo de voz é chamado para tirá-la também do servidor de telefonia.
+    // Deleting the line from the database triggers voice to remove it from the phone switch too.
     expect(panel.voice.requests).toEqual([{ url: "http://voice.test/trunks/apply", body: { organizationId: org } }]);
   });
 
   it("does not claim a line was applied when the voice process says the telephony server did not load it", async () => {
-    // O processo de voz responde 200 nos dois casos; o que diz se carregou é o corpo.
+    // Voice returns 200 either way. The body tells whether the configuration loaded.
     const detail = "The lines were written, but the telephony server did not reload them: connect ECONNREFUSED";
     panel.voice.respond = () => Response.json({ applied: false, detail, skipped: [] });
 
@@ -776,7 +779,7 @@ describe("removing and correcting lines and numbers", () => {
   });
 
   it("stores more than one inbound block and an outbound name; extra addresses also in a line that registers, the outbound address only by IP", async () => {
-    // Os dois primeiros blocos que a Twilio publica para sinalização; a fonte está no PR.
+    // The first two signaling blocks published by Twilio, sourced in PR.
     const blocks = ["54.172.60.0/30", "54.244.51.0/30"];
     const created = await call(createTrunk, {
       method: "POST",
@@ -784,7 +787,7 @@ describe("removing and correcting lines and numbers", () => {
       body: { name: "Twilio", host: blocks[0], matchExtra: blocks.slice(1), outboundHost: "conta.pstn.twilio.com", authMode: "ip" },
     });
     expect(created.status).toBe(200);
-    // O primeiro bloco fica no `host`; os outros entram na lista, na ordem digitada.
+    // Put the first block in `host` and the rest in the list in input order.
     expect(created.data).toMatchObject({ matchExtra: blocks.slice(1), outboundHost: "conta.pstn.twilio.com" });
     const id = (created.data as { id: string }).id;
     const row = await withOrg(panel.app, org, (q) => q.one<{ match_extra: string[]; outbound_host: string | null }>("select match_extra, outbound_host from trunks where id = $1", [id]));
@@ -792,11 +795,11 @@ describe("removing and correcting lines and numbers", () => {
     const listed = (await call(listTrunks, { cookie: owner })).data as Array<{ id: string; matchExtra: string[]; outboundHost: string | null }>;
     expect(listed.find((entry) => entry.id === id)).toMatchObject({ matchExtra: blocks.slice(1), outboundHost: "conta.pstn.twilio.com" });
 
-    // O conjunto liberado é do processo de voz: o painel só devolve o que está gravado (aqui, nada ainda).
+    // Voice owns the allowlist. The panel only returns the saved value, which is not yet set here.
     expect(created.data).toMatchObject({ inboundAllowed: [], inboundResolvedAt: null });
 
-    // Na linha por registro, os extras liberam a entrada da operadora que entrega por outro servidor
-    // (R14); continuam numéricos. O destino de saída segue só da linha por IP.
+    // Extra addresses on registration trunks allow delivery from a different carrier server (R14) and must
+    // still be numeric. Only IP trunks accept a separate outbound destination.
     const register = { name: "Registro", host: "sip.example.test", username: "5531", password: "senha-longa", authMode: "register" };
     const registered = await call(createTrunk, { method: "POST", cookie: owner, body: { ...register, matchExtra: blocks } });
     expect(registered.status).toBe(200);
@@ -811,11 +814,11 @@ describe("removing and correcting lines and numbers", () => {
     const movedToRegister = await call(patchTrunk, { method: "PATCH", cookie: owner, params: { id }, body: { authMode: "register", username: "5531", password: "senha-longa" } });
     expect([movedToRegister.status, movedToRegister.code]).toEqual([400, "validation_error"]);
 
-    // Campo vazio limpa o destino de saída; a lista vazia volta a linha ao caso de um endereço só.
+    // An empty field clears the outbound destination. An empty list returns the trunk to a single address.
     const cleared = await call(patchTrunk, { method: "PATCH", cookie: owner, params: { id }, body: { outboundHost: "", matchExtra: [] } });
     expect(cleared.data).toMatchObject({ matchExtra: [], outboundHost: null });
 
-    // Item que não é nome, IP nem bloco é recusado na entrada.
+    // Reject an input that is neither a hostname, IP, nor an address block.
     const invalid = await call(createTrunk, { method: "POST", cookie: owner, body: { name: "Host", host: "203.0.113.0/24", matchExtra: ["[evil]"], authMode: "ip" } });
     expect([invalid.status, invalid.code]).toEqual([400, "validation_error"]);
   });
@@ -825,7 +828,7 @@ describe("removing and correcting lines and numbers", () => {
     const created = await call(createTrunk, { method: "POST", cookie: owner, body: register });
     expect(created.status).toBe(200);
     const id = (created.data as { id: string }).id;
-    // O que o processo de voz teria gravado das ligações recebidas pela linha.
+    // Incoming call data as it would have been saved by the voice process.
     const CALLS_SEEN = { "203.0.113.7": { at: "2026-11-29T12:00:00.000Z", calls: 41 } };
     const columns = () =>
       withOrg(panel.app, org, (q) =>
@@ -834,7 +837,7 @@ describe("removing and correcting lines and numbers", () => {
           [id],
         ),
       );
-    // O que o processo de voz teria gravado depois de resolver o nome.
+    // What the voice process would save after resolving the hostname.
     const resolved = async (): Promise<void> => {
       await withOrg(panel.app, org, (q) =>
         q.exec("update trunks set inbound_from_name = '{203.0.113.7}', inbound_from_name_seen = '{\"203.0.113.7\": \"2026-11-16T12:00:00.000Z\"}', inbound_allowed = '{203.0.113.7,198.51.100.1}', inbound_resolved_at = now(), inbound_seen = $2::jsonb where id = $1", [id, JSON.stringify(CALLS_SEEN)]),
@@ -849,10 +852,10 @@ describe("removing and correcting lines and numbers", () => {
     expect(await columns()).toEqual(kept);
     expect((await patch({ name: "Outro nome", callerId: null })).status).toBe(200);
     expect(await columns()).toEqual(kept);
-    // O mesmo host, regravado igual, também não zera.
+    // Saving the same host again also keeps the existing values.
     expect((await patch({ host: register.host })).status).toBe(200);
     expect(await columns()).toEqual(kept);
-    // Desligar e ligar o filtro também não.
+    // Disabling and re-enabling the filter also keeps the existing values.
     for (const enabled of [false, true]) {
       const switched = await call(switchTrunkFilter, { method: "PATCH", cookie: owner, params: { id }, body: { enabled } });
       expect(switched.status).toBe(200);
@@ -876,7 +879,7 @@ describe("removing and correcting lines and numbers", () => {
     const id = (created.data as { id: string }).id;
     expect(created.data).toMatchObject({ inboundFilter: true });
     const filter = async (): Promise<unknown> => (await stored("select inbound_filter from trunks where id = $1", [id]))?.inbound_filter;
-    // O que o processo de voz teria gravado: o botão não mexe nisso, nem no estado da linha.
+    // Data that voice would have written. The filter toggle preserves it and the line status.
     await withOrg(panel.app, org, (q) => q.exec("update trunks set inbound_allowed = '{203.0.113.9}', status = 'ok', last_error = null where id = $1", [id]));
     const others = () => stored("select name, host, username, auth_mode, match_extra, inbound_allowed, status, secret_enc is not null as secret from trunks where id = $1", [id]);
     const before = await others();
@@ -887,19 +890,19 @@ describe("removing and correcting lines and numbers", () => {
     expect(off.data).toMatchObject({ id, inboundFilter: false });
     expect(await filter()).toBe(false);
     expect(await others()).toEqual(before);
-    // Quem não configura não liga nem desliga o filtro, e um corpo que não é sim ou não é recusado.
+    // Read-only users cannot toggle the filter. Also reject a request body without a boolean.
     expect((await button(true, operator.cookie)).status).toBe(403);
     expect((await button("yes")).code).toBe("validation_error");
     expect(await filter()).toBe(false);
 
-    // Salvar a linha, trocar o `host` ou trocar o modo não mexe no filtro.
+    // Saving the line or changing `host` or its mode does not change the filter setting.
     expect((await call(patchTrunk, { method: "PATCH", cookie: owner, params: { id }, body: { name: "Filtro de novo" } })).status).toBe(200);
     expect((await call(patchTrunk, { method: "PATCH", cookie: owner, params: { id }, body: { host: "sip.outro-filtro.example.test", password: "senha-longa" } })).status).toBe(200);
     expect(await filter()).toBe(false);
     expect((await button(true)).data).toMatchObject({ inboundFilter: true });
     expect(await filter()).toBe(true);
 
-    // A linha por IP filtra sempre: o botão é recusado e nada muda.
+    // A IP trunk always filters. Reject the toggle without changes.
     expect((await call(patchTrunk, { method: "PATCH", cookie: owner, params: { id }, body: { authMode: "ip", host: "203.0.113.71", username: null } })).status).toBe(200);
     expect(await filter()).toBe(true);
     const refused = await button(false);
@@ -914,7 +917,7 @@ describe("removing and correcting lines and numbers", () => {
     const refused = async (result: ReturnType<typeof call>, code: string, value: string): Promise<void> => {
       const answer = await result;
       expect([value, answer.status, answer.code]).toEqual([value, 400, code]);
-      // A recusa diz qual campo, sem repetir o valor digitado.
+      // The refusal identifies the field without echoing the submitted value.
       expect(answer.message ?? "").not.toContain(value);
     };
     const before = await stored("select count(*)::int as n from trunks");
@@ -929,13 +932,14 @@ describe("removing and correcting lines and numbers", () => {
     }
     expect(await stored("select count(*)::int as n from trunks")).toEqual(before);
 
-    // O nome do provedor continua aceito na saída, e a linha por registro segue aceitando nome no host.
+    // Allow a provider hostname for outbound calls and a hostname in the host field of a registration trunk.
     const ok = await create({ matchExtra: ["54.172.60.0/30"], outboundHost: "conta.pstn.twilio.com" });
     expect(ok.status).toBe(200);
     const register = await call(createTrunk, { method: "POST", cookie: owner, body: { name: "Registro", host: "sip.example.test", username: "5531", password: "senha-longa", authMode: "register" } });
     expect(register.status).toBe(200);
 
-    // A edição passa pela mesma regra: no host, na lista e ao mudar a linha de registro para IP.
+    // The same numeric rule applies on edit, including the host, the list, and a switch from registration to
+    // IP.
     const id = (ok.data as { id: string }).id;
     const patch = (body: object) => call(patchTrunk, { method: "PATCH", cookie: owner, params: { id }, body });
     await refused(patch({ host: "sip.example.test" }), "trunk_inbound_name", "sip.example.test");
@@ -955,13 +959,13 @@ describe("my contact", () => {
     expect(saved.data).toEqual({ name: "Ana Operadora", email: operator.email, role: "operator", phone: "+5531988881111", whatsapp: "+5531988882222", organizationName: "rules", organizationLanguage: null });
     expect((await call(getMe, { cookie: operator.cookie })).data).toEqual(saved.data);
     expect(await stored("select phone_e164, whatsapp_e164 from users where id = $1", [operator.id])).toEqual({ phone_e164: "+5531988881111", whatsapp_e164: "+5531988882222" });
-    // O dono, na mesma organização, não foi tocado.
+    // No change to the owner in the same organization.
     expect((await call(getMe, { cookie: owner })).data).toMatchObject({ phone: null, whatsapp: null, name: "Test owner" });
 
     const invalid = await call(patchMe, { method: "PATCH", cookie: operator.cookie, body: { whatsapp: "abc" } });
     expect([invalid.status, invalid.code]).toEqual([400, "validation_error"]);
 
-    // Vazio apaga; campo ausente fica como está; papel e e-mail não entram.
+    // An empty value clears it. An omitted field preserves it. Ignore role and email.
     const cleared = await call(patchMe, { method: "PATCH", cookie: operator.cookie, body: { whatsapp: "", role: "owner", email: "x@example.test" } });
     expect(cleared.data).toMatchObject({ name: "Ana Operadora", email: operator.email, role: "operator", phone: "+5531988881111", whatsapp: null });
     expect((await call(patchMe, { method: "PATCH", body: { name: "X" } })).status).toBe(401);
@@ -991,7 +995,8 @@ describe("voice process", () => {
   });
 
   it("a suspended organization takes no browser or simulated call, and the voice process is not even asked; the other organization still calls", async () => {
-    // Seção 3.3 do desenho do R8, fatia 4a: `suspended_at` marcado direto no banco (as ações são da 4b).
+    // Section 3.3 of the R8 design, slice 4a. Set `suspended_at` directly in the database because the
+    // actions are in 4b.
     const suspended = await createOrganization(panel.app, "rules-suspended");
     const suspendedOwner = (await createUser(panel.app, suspended, "owner")).cookie;
     const suspendedAgent = ((await call(createAgent, { method: "POST", cookie: suspendedOwner, body: { name: "Suspensa", engine: "simulated" } })).data as { id: string }).id;
@@ -1046,7 +1051,7 @@ describe("voice process", () => {
     };
     const down = await call(webCall, { method: "POST", cookie: owner, body: { agentId: agent } });
     expect([down.status, down.code]).toEqual([502, "voice_unavailable"]);
-    // Resposta sem convite não chega ao navegador como se fosse uma chamada.
+    // Never pass a response without an invitation to the browser as a call.
     panel.voice.respond = () => Response.json({ callId: "x" });
     expect((await call(webCall, { method: "POST", cookie: owner, body: { agentId: agent } })).code).toBe("voice_unavailable");
 
@@ -1086,7 +1091,7 @@ describe("voice process", () => {
     panel.voice.respond = () => {
       throw new Error("connect ECONNREFUSED");
     };
-    // A voz caiu: falha é dela; o que se pergunta a ela diz que não deu para conferir, e por quê.
+    // Voice is down. Its health row reports failure, and dependent checks explain why they could not run.
     expect((await call(health)).data).toMatchObject({ database: { status: "ok" }, voice: { status: "fail" }, telephony: { status: "warn", reason: "needs_voice" }, trunk: { status: "warn", reason: "needs_voice" } });
   });
 });
@@ -1094,7 +1099,7 @@ describe("voice process", () => {
 describe("costs", () => {
   it("adds usage by day, agent and engine inside the period, with the date the price was checked", async () => {
     const agent = await newAgent("Custos");
-    // Atendida às 15:00:02 e encerrada às 15:02:41: 159 s de ligação, que é o que os minutos do motor contam.
+    // Answered at 15:00:02 and ended at 15:02:41, giving 159 seconds for the engine time count.
     const callId = await insert(
       panel.app,
       org,
@@ -1104,8 +1109,8 @@ describe("costs", () => {
     for (const [cents, at] of [[12, NOW], [30, new Date(NOW.getTime() - 86_400_000)], [99, new Date(NOW.getTime() - 90 * 86_400_000)]] as const) {
       await insert(panel.app, org, "insert into usage_ledger (organization_id, call_id, engine, seconds, cost_cents, cost_microcents, at) values ($1, $2, 'simulated', 60, $3, ($3::int)::bigint * 1000000, $4) returning id", [org, callId, cents, at]);
     }
-    // A classificação de uma ligação custa menos de um centavo: 0,034 centavo entra no extrato em
-    // micro-centavos e não vira um centavo inteiro no total do período.
+    // Classifying one call costs less than a cent. 0,034 cents are stored in microcents and do not round to
+    // a full cent in the period total.
     await insert(panel.app, org, "insert into usage_ledger (organization_id, call_id, engine, seconds, cost_cents, cost_microcents, at) values ($1, $2, 'simulated', 0, 0, 34000, $3) returning id", [org, callId, NOW]);
     const result = await call(costs, { cookie: owner });
     expect(result.data).toMatchObject({
@@ -1119,7 +1124,7 @@ describe("costs", () => {
     expect((await call(costs, { cookie: owner, query: "?from=2026-03-02&to=2026-03-01" })).code).toBe("validation_error");
   });
 
-  it("os minutos do motor são a duração da ligação, também no motor que cobra por token e declara zero segundo (issue 244)", async () => {
+  it("Engine minutes reflect call duration even for an engine that bills by token and reports zero seconds (issue 244)", async () => {
     const agent = await newAgent("Por token");
     const callId = await insert(
       panel.app,
@@ -1127,25 +1132,25 @@ describe("costs", () => {
       "insert into calls (organization_id, agent_id, direction, channel, status, started_at, answered_at, ended_at, engine) values ($1, $2, 'inbound', 'whatsapp', 'completed', $3, $3, $3::timestamptz + interval '120 seconds', 'openai-realtime') returning id",
       [org, agent, NOW],
     );
-    // O OpenAI Realtime declara tokens: a linha do extrato tem custo e zero segundo, como a ligação de teste de 15/11.
+    // OpenAI Realtime reports tokens, so the ledger has a cost and zero seconds, as in the 15/11 test call.
     await insert(panel.app, org, "insert into usage_ledger (organization_id, call_id, engine, seconds, input_tokens, output_tokens, cost_cents, cost_microcents, at) values ($1, $2, 'openai-realtime', 0, 9000, 4000, 26, 26000000, $3) returning id", [org, callId, NOW]);
     const engines = (await call(costs, { cookie: owner })).data as { byEngine: Array<{ engine: string; callSeconds: number; costCents: number }> };
     expect(engines.byEngine.find((row) => row.engine === "openai-realtime")).toMatchObject({ costCents: 26, callSeconds: 120 });
-    // O desfecho classificado no dia seguinte põe a ligação no extrato de dois dias; a duração conta
-    // só no dia em que ela terminou.
+    // Classifying the next day creates entries on two days. Count duration only on the day the call ended.
     await insert(panel.app, org, "insert into usage_ledger (organization_id, call_id, engine, seconds, cost_cents, cost_microcents, at) values ($1, $2, 'openai-realtime', 0, 0, 34000, $3::timestamptz + interval '1 day') returning id", [org, callId, NOW]);
     const nextDay = (await call(costs, { cookie: owner, query: "?from=2026-03-02&to=2026-03-02" })).data as { byEngine: Array<{ engine: string; callSeconds: number }> };
     expect(nextDay.byEngine.find((row) => row.engine === "openai-realtime")).toMatchObject({ callSeconds: 0 });
   });
 });
 
-describe("o resumo da ligação como nota no CRM (issue 330, fatia 3)", () => {
-  it("só liga com o conector deskcomm apontando para o CRM, e desliga sempre", async () => {
+describe("Call summary as a note in CRM (issue 330, slice 3)", () => {
+  it("Enables only when the Deskcomm connector points to CRM and can always be disabled", async () => {
     const own = await createOrganization(panel.app, "rules nota no crm");
     const cookie = (await createUser(panel.app, own, "owner")).cookie;
     const put = (key: string, value: unknown) => call(putSetting, { method: "PUT", cookie, params: { key }, body: { value } });
 
-    // Sem conector, e com o conector no formato antigo (sem o endereço do CRM): a opção diria "ligado" e nada sairia.
+    // Without a connector, or with the old format missing the CRM address, the option would say "ligado" but
+    // send nothing.
     expect(refusalOf(await put("deskcomm.call_note", true))).toEqual([409, "crm_connector_required"]);
     await put("whatsapp.connector", { type: "deskcomm", url: "https://intermediario.example.test/wa", token: "legado" });
     expect(refusalOf(await put("deskcomm.call_note", true))).toEqual([409, "crm_connector_required"]);
@@ -1154,7 +1159,7 @@ describe("o resumo da ligação como nota no CRM (issue 330, fatia 3)", () => {
     await put("whatsapp.connector", { type: "deskcomm", url: "https://crm.example.test", crmUrl: "https://crm.example.test", token: "dsk_do-crm" });
     expect((await put("deskcomm.call_note", true)).data).toEqual({ key: "deskcomm.call_note", value: true });
     expect((await call(getSetting, { cookie, params: { key: "deskcomm.call_note" } })).data).toEqual({ key: "deskcomm.call_note", value: true });
-    // Quem só opera lê, e não muda.
+    // An operator can read the setting without changing it.
     const viewer = await createUser(panel.app, own, "operator");
     expect((await call(putSetting, { method: "PUT", cookie: viewer.cookie, params: { key: "deskcomm.call_note" }, body: { value: false } })).status).toBe(403);
   });

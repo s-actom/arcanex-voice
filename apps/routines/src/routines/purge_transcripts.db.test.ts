@@ -29,7 +29,7 @@ const orgEventsOf = (org: string) =>
 const run = (org: string): Promise<void> => purgeTranscripts.run(task(org, "purge_transcripts"), depsFor(app));
 
 describe("purge_transcripts", () => {
-  it("troca pelo marcador só a fala que passou do prazo, grava o evento com a contagem e marca a passagem de amanhã", async () => {
+  it("replaces expired speech with the marker, records the count, and schedules tomorrow's run", async () => {
     const org = await createOrganization(app, "purge org");
     const other = await createOrganization(app, "purge other");
     await putSetting(app, org, "transcripts.retention_days", 30, false);
@@ -40,7 +40,8 @@ describe("purge_transcripts", () => {
     const oldTool = await addEvent(org, call, "tool_called", { name: "end_call", args: {} }, daysAgo(31));
     const recent = await addEvent(org, call, "transcript_user", { text: "Ainda dentro do prazo." }, daysAgo(29));
     const recentCall = await createCall(app, org, daysAgo(29));
-    // A fala que sustenta o desfecho é cópia da transcrição: sai com o mesmo prazo, e o desfecho fica.
+    // The quote that supports the outcome is copied from the transcript and uses its retention
+    // period. The outcome remains after the quote is purged.
     await withSystem(app, (q) =>
       q.exec("update calls set outcome = 'booked', outcome_evidence = 'Pode marcar.' where id = any($1::uuid[])", [[call, recentCall]]),
     );
@@ -52,7 +53,8 @@ describe("purge_transcripts", () => {
 
     expect(await payloadOf(oldUser)).toEqual({ purged: true });
     expect(await payloadOf(oldAgent)).toEqual({ purged: true });
-    // Fora do vocabulário de fala, fora do prazo ou de outra organização: nada muda.
+    // An unrelated event type, an utterance still within retention, or another organization's data
+    // stays unchanged.
     expect(await payloadOf(oldTool)).toEqual({ name: "end_call", args: {} });
     expect(await payloadOf(recent)).toEqual({ text: "Ainda dentro do prazo." });
     expect(await payloadOf(foreign)).toEqual({ text: "Outra empresa." });
@@ -72,9 +74,9 @@ describe("purge_transcripts", () => {
     ]);
   });
 
-  // O resumo é escrito a partir das falas e guarda "Cliente: ...": vencido o prazo da transcrição, a
-  // linha da chamada fica, mas o texto do resumo sai com ela.
-  it("troca o resumo da chamada vencida pelo marcador, deixa o da chamada dentro do prazo e conta os dois tipos de texto no evento", async () => {
+  // The summary is built from utterances and contains "Cliente: ...". When transcript retention
+  // expires, the call row stays and the summary text is purged.
+  it("marks the expired call summary, keeps the summary still within retention, and counts both kinds of text in the event", async () => {
     const org = await createOrganization(app, "purge summary");
     await putSetting(app, org, "transcripts.retention_days", 30, false);
     const oldCall = await createCall(app, org, daysAgo(40));
@@ -92,10 +94,12 @@ describe("purge_transcripts", () => {
     await run(org);
     await run(org);
 
-    // Nenhuma fala de quem ligou sobra no resumo da chamada vencida, e a linha da chamada continua lá.
+    // The expired call's summary no longer contains any speech from the caller. The call row
+    // remains.
     expect(await summaryOf(oldCall)).toBe(PURGED_SUMMARY_TEXT);
     expect(await summaryOf(oldCall)).not.toContain("Cliente:");
-    // Dentro do prazo, o resumo inteiro fica. O apagamento a pedido do titular já tem o marcador dele e não é reescrito.
+    // Retains the full summary while it is within the retention period. A marker from data subject
+    // erasure is kept as-is.
     expect(await summaryOf(recentCall)).toBe(recentSpeech);
     expect(await summaryOf(erasedCall)).toBe(ERASED_TEXT);
     // A contagem do evento soma a fala trocada e o resumo trocado: 1 + 1.
@@ -104,9 +108,9 @@ describe("purge_transcripts", () => {
     ]);
   });
 
-  // A organização não tem a gravação ligada: desligar não apaga o que já foi gravado, e o que ficou
-  // segue o prazo (registro 0016).
-  it("apaga as gravações de áudio que passaram do prazo, mesmo com a gravação desligada, só da organização, e conta no mesmo evento", async () => {
+  // Disabling recording for the organization does not remove existing recordings. Retention still
+  // applies to them (record 0016).
+  it("removes the organization's expired audio even if recording is disabled and counts it in the same event", async () => {
     const dir = await mkdtemp(path.join(tmpdir(), "deskvoice-recordings-"));
     try {
       const org = await createOrganization(app, "purge recordings");
@@ -125,7 +129,8 @@ describe("purge_transcripts", () => {
 
       await purgeTranscripts.run(task(org, "purge_transcripts"), { ...depsFor(app), recordingsDir: dir });
 
-      // Saiu só a gravação velha desta organização; a recente e a de outra empresa ficam.
+      // Deletes only the expired recording for this organization. The recent recording and the
+      // other organization's recording remain.
       expect(await readdir(path.join(dir, org))).toEqual(["22222222-2222-4222-8222-222222222222.wav"]);
       expect(await readdir(path.join(dir, other))).toEqual(["33333333-3333-4333-8333-333333333333.wav"]);
       expect(await orgEventsOf(org)).toEqual([
@@ -136,7 +141,7 @@ describe("purge_transcripts", () => {
     }
   });
 
-  it("apaga a pendência fechada antes do limite (pelo fecho) com o aviso dela, deixa a aberta mesmo velha, e conta followUps", async () => {
+  it("removes a follow-up closed before cutoff and its notification, keeps an old open follow-up, and counts followUps", async () => {
     const org = await createOrganization(app, "purge follow-ups");
     await putSetting(app, org, "transcripts.retention_days", 30, false);
     const call = await createCall(app, org, daysAgo(200));
@@ -149,7 +154,7 @@ describe("purge_transcripts", () => {
     const close = (id: string, at: Date) => withOrg(app, org, (q) => closeFollowUp(q, id, { status: "done", note: "Feito.", closedBy: person }, at));
     await close(old.id, daysAgo(40));
     await close(recent.id, daysAgo(10));
-    // O aviso do sino aponta para a pendência: sai junto com ela.
+    // The bell notification points to the follow-up and is removed with it.
     for (const id of [old.id, stillOpen.id]) {
       await withSystem(app, (q) => q.exec("insert into notifications (organization_id, follow_up_id, channel, body, status, created_at) values ($1, $2, 'panel', 'Pendência para agora', 'sent', $3)", [org, id, daysAgo(199)]));
     }
@@ -165,7 +170,7 @@ describe("purge_transcripts", () => {
     ]);
   });
 
-  it("sem prazo gravado, a pendência fechada também fica para sempre", async () => {
+  it("keeps closed follow-ups indefinitely when no retention period is saved", async () => {
     const org = await createOrganization(app, "purge follow-ups forever");
     const call = await createCall(app, org, daysAgo(4000));
     const person = await createUser(app, org, null);
@@ -179,7 +184,7 @@ describe("purge_transcripts", () => {
     expect(await orgEventsOf(org)).toEqual([]);
   });
 
-  it("rodar de novo não reconta, não grava evento e não abre uma segunda corrente", async () => {
+  it("on rerun, does not count again, emit a new event, or start a second chain", async () => {
     const org = await createOrganization(app, "purge twice");
     await putSetting(app, org, "transcripts.retention_days", 30, false);
     const call = await createCall(app, org, daysAgo(90));
@@ -193,7 +198,7 @@ describe("purge_transcripts", () => {
     expect((await tasksOf(app, org)).filter((queued) => queued.status === "queued")).toHaveLength(1);
   });
 
-  it("sem prazo gravado, guarda para sempre e a corrente para", async () => {
+  it("with no saved period, keeps data indefinitely and stops scheduling purge tasks", async () => {
     const org = await createOrganization(app, "purge forever");
     const call = await createCall(app, org, daysAgo(4000));
     const ancient = await addEvent(org, call, "transcript_user", { text: "De muito tempo atrás." }, daysAgo(4000));
@@ -205,7 +210,7 @@ describe("purge_transcripts", () => {
     expect(await tasksOf(app, org)).toEqual([]);
   });
 
-  it("prazo gravado abaixo do piso não apaga nada", async () => {
+  it("deletes nothing when the saved period is below the minimum", async () => {
     const org = await createOrganization(app, "purge below floor");
     await putSetting(app, org, "transcripts.retention_days", 1, false);
     const call = await createCall(app, org, daysAgo(10));

@@ -13,7 +13,7 @@ afterAll(async () => {
 });
 
 describe("setRolePassword", () => {
-  it("define a senha do papel, mesmo com aspas e barras, e a senha passa a valer", async () => {
+  it("sets the role password and accepts it even when it contains quotes or backslashes", async () => {
     await withSystem(owner, (q) => q.exec(`create role ${role} login`));
     const password = `it's "quoted" \\ $1 ; drop role ${role}; --`;
     await setRolePassword(owner, role, password);
@@ -29,7 +29,7 @@ describe("setRolePassword", () => {
     }
   });
 
-  it("papel inexistente é erro, não silêncio", async () => {
+  it("reports an error for a nonexistent role", async () => {
     await expect(setRolePassword(owner, "no_such_role_here", "x")).rejects.toThrow(/does not exist/);
   });
 });

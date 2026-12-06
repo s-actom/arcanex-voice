@@ -1,6 +1,6 @@
-// Os limites por organização (R8, seção 3.4, fatia 7a): quantas linhas telefônicas e quantos agentes
-// cada organização cria. Quem administra a instalação define; a organização só lê. A conferência é
-// na rota de criação, na mesma transação do `insert`, com a trava da organização.
+// Per-organization limits (R8, section 3.4, slice 7a) for creating trunks and agents. Installation admins
+// set limits and the organization only reads them. The creation route checks under an organization lock in
+// the `insert` transaction.
 import { randomUUID } from "node:crypto";
 import { withOrg, withSystem } from "@deskvoice/core";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
@@ -30,7 +30,7 @@ afterAll(async () => {
 const accountOf = async (userId: string): Promise<string> =>
   (await withSystem(panel.app, (q) => q.one<{ id: string }>("select account_id as id from users where id = $1", [userId])))?.id ?? "";
 
-/** Uma organização com uma pessoa dona, e outra organização de onde alguém administra a instalação. */
+/** One organization with an owner and another organization with an installation admin. */
 async function scene() {
   const org = await createOrganization(panel.app, `Limites ${randomUUID().slice(0, 8)}`);
   const person = await createUser(panel.app, org, "owner");
@@ -38,8 +38,8 @@ async function scene() {
   const admin = await createUser(panel.app, home, "owner");
   await withSystem(panel.app, async (q) => q.exec("update accounts set installation_admin_at = now() where id = $1", [await accountOf(admin.id)]));
   const setLimits = (body: { maxTrunks: number | null; maxAgents: number | null; outboundAllowed?: boolean; monthlySpendCapCents?: number | null }) => call(writeLimits, { method: "PUT", cookie: admin.cookie, params: { id: org }, body });
-  // `confirmOverlap`: o banco de teste guarda linhas de outras organizações de outros testes, e a
-  // faixa pode cruzar a delas. O aviso tem teste próprio (`trunk-overlap.db.test.ts`).
+  // `confirmOverlap`: the test database contains other organizations' trunks and their ranges could overlap.
+  // The warning has a separate test (`trunk-overlap.db.test.ts`).
   const trunk = () => call(createTrunk, { method: "POST", cookie: person.cookie, body: { name: "Linha", host: "203.0.113.70", authMode: "ip", confirmOverlap: true } });
   const agent = () => call(createAgent, { method: "POST", cookie: person.cookie, body: { name: "Recepção", engine: "simulated" } });
   const count = async (table: "trunks" | "agents"): Promise<number> =>
@@ -110,7 +110,7 @@ describe("organization limits", () => {
     await s.trunk();
     expect((await s.setLimits({ maxTrunks: 2, maxAgents: 5 })).data).toEqual({ maxTrunks: 2, maxAgents: 5, outboundAllowed: true, monthlySpendCapCents: null });
     expect((await s.setLimits({ maxTrunks: 2, maxAgents: null })).status).toBe(200);
-    // Nada mudou: nada se grava.
+    // An unchanged value causes no write.
     expect((await s.setLimits({ maxTrunks: 2, maxAgents: null })).status).toBe(200);
     const events = await withSystem(panel.app, (q) =>
       q.many<{ actor: string; payload: unknown }>(
@@ -133,7 +133,7 @@ describe("organization limits", () => {
       usage: { trunks: 1, agents: 0 },
       monthCost: { from: expect.any(String), to: expect.any(String), cents: 0, unmeasuredCount: 0, estimatedCount: 0 },
     });
-    // A organização lê os próprios, só para leitura. Sem teto, o gasto do mês nem é somado.
+    // The organization reads its own limits. Without a cap, do not calculate monthly spending.
     expect((await call(ownLimits, { cookie: s.person.cookie })).data).toEqual({ maxTrunks: 2, maxAgents: null, monthlySpendCapCents: null, monthCost: null, usage: { trunks: 1, agents: 0 } });
   });
 
@@ -173,9 +173,9 @@ describe("organization limits", () => {
   });
 });
 
-// A trava da saída (R8, seção 3.4, fatia 7b): `false` desliga a saída e trava o interruptor da
-// organização, sem escrever na política dela. Quem garante na ligação é `checkOutboundAllowed`
-// (testado no processo de voz); aqui, a rota da instalação e a da política.
+// Outbound lock (R8, section 3.4, slice 7b). `false` disables outbound calls and locks the organization's
+// switch without writing its preference. The voice process tests enforcement through `checkOutboundAllowed`.
+// This test covers the installation and outbound policy routes.
 describe("outbound lock", () => {
   const policyRow = (org: string) => withSystem(panel.app, (q) => q.one("select * from outbound_policy where organization_id = $1", [org]));
   const turnOn = { enabled: true, purpose: "Confirmar consultas marcadas pelos pacientes", legalBasis: "Consentimento no cadastro" };
@@ -188,7 +188,7 @@ describe("outbound lock", () => {
     expect((await s.setLimits({ maxTrunks: null, maxAgents: null, outboundAllowed: false })).data).toEqual({ maxTrunks: null, maxAgents: null, outboundAllowed: false, monthlySpendCapCents: null });
     expect(await policyRow(s.org)).toEqual(before);
     expect((await call(readLimits, { cookie: s.admin.cookie, params: { id: s.org } })).data).toMatchObject({ outboundAllowed: false, outboundPolicyEnabled: true });
-    // Sem `outboundAllowed`, o pedido não mexe na trava.
+    // With no `outboundAllowed` field, keep the current lock.
     await s.setLimits({ maxTrunks: 3, maxAgents: null });
     expect((await call(readLimits, { cookie: s.admin.cookie, params: { id: s.org } })).data).toMatchObject({ maxTrunks: 3, outboundAllowed: false });
     await s.setLimits({ maxTrunks: 3, maxAgents: null, outboundAllowed: true });
@@ -201,7 +201,8 @@ describe("outbound lock", () => {
       { before: { max_trunks: null }, after: { max_trunks: 3 } },
       { before: { outbound_allowed: false }, after: { outbound_allowed: true } },
     ]);
-    // Destravada, a organização volta como tinha deixado: ligada, e a rota não diz trava.
+    // Unlocking restores the organization's previous enabled setting and clears the lock status in the route
+    // response.
     expect((await call(readPolicy, { cookie: s.person.cookie })).data).toMatchObject({ enabled: true, lockedByInstallation: false });
   });
 
@@ -218,7 +219,7 @@ describe("outbound lock", () => {
     const window = await call(writePolicy, { method: "PUT", cookie: s.person.cookie, body: { windowStart: "08:00", windowEnd: "18:00", dailyCapPerLine: 50, purpose: "Retorno de chamados" } });
     expect(window.status).toBe(200);
     expect(window.data).toMatchObject({ enabled: false, windowStart: "08:00", windowEnd: "18:00", dailyCapPerLine: 50, purpose: "Retorno de chamados", lockedByInstallation: true });
-    // A organização que tinha a saída ligada antes da trava também não religa por aqui.
+    // An organization already enabled when locked also cannot turn outbound calling back on here.
     await s.setLimits({ maxTrunks: null, maxAgents: null, outboundAllowed: true });
     expect((await call(writePolicy, { method: "PUT", cookie: s.person.cookie, body: turnOn })).status).toBe(200);
     await s.setLimits({ maxTrunks: null, maxAgents: null, outboundAllowed: false });
@@ -236,7 +237,8 @@ describe("outbound lock", () => {
     ]) {
       await expect(withOrg(panel.app, s.org, (q) => q.exec(sql))).rejects.toMatchObject({ code: "42501" });
     }
-    // Nem por permissão de coluna: o teste gerado de isolamento confere a tabela; aqui, a coluna.
+    // Column permissions prevent writes too. The generated isolation test checks the table, and this one
+    // checks the column.
     const column = await owner.pool.query<{ can_update: boolean; can_insert: boolean }>(
       "select has_column_privilege('deskvoice_app', 'public.organization_limits', 'outbound_allowed', 'update') as can_update, has_column_privilege('deskvoice_app', 'public.organization_limits', 'outbound_allowed', 'insert') as can_insert",
     );
@@ -245,10 +247,10 @@ describe("outbound lock", () => {
   });
 });
 
-// O teto de gasto do mês (R8, seção 3.4, fatia 7c): a rota da instalação grava e lê o teto, com o gasto
-// do mês ao lado, e a organização lê os dois. A conferência no começo das chamadas é do processo de voz.
+// Monthly cap (R8, section 3.4, slice 7c). The installation route saves and reads the cap with spend to
+// date. The organization reads both. Voice enforces the cap at call startup.
 describe("monthly spending cap", () => {
-  /** Uma linha do extrato de hoje (o relógio do painel de teste) na organização, numa chamada dela. */
+  /** Today's ledger entry in one of the organization's calls, using the test panel clock. */
   async function spend(org: string, microcents: number, extra: { estimated?: boolean; measured?: boolean } = {}): Promise<void> {
     await withSystem(panel.app, async (q) => {
       const old = await q.one<{ id: string }>("insert into calls (organization_id, direction, channel, status, started_at, ended_at) values ($1, 'inbound', 'simulated', 'completed', $2, $2) returning id", [org, panel.clock.at]);
@@ -267,7 +269,7 @@ describe("monthly spending cap", () => {
     const read = await call(readLimits, { cookie: s.admin.cookie, params: { id: s.org } });
     expect(read.data).toMatchObject({ monthlySpendCapCents: 5000, monthCost: { cents: 1235, unmeasuredCount: 1, estimatedCount: 1 } });
     expect((await call(ownLimits, { cookie: s.person.cookie })).data).toMatchObject({ monthlySpendCapCents: 5000, monthCost: { cents: 1235, unmeasuredCount: 1, estimatedCount: 1 } });
-    // Sem o campo, o teto fica como estava; com null, sai.
+    // Omitting the field keeps the cap. Null removes it.
     await s.setLimits({ maxTrunks: 1, maxAgents: null });
     expect((await call(readLimits, { cookie: s.admin.cookie, params: { id: s.org } })).data).toMatchObject({ monthlySpendCapCents: 5000 });
     await s.setLimits({ maxTrunks: 1, maxAgents: null, monthlySpendCapCents: null });

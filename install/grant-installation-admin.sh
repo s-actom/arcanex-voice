@@ -20,7 +20,7 @@ if [ -z "$email" ]; then
 fi
 reason="$(valid_email "$email")" || die "Invalid email address: $reason." "Check the address and try again. No changes were made."
 
-# Roda no serviço `migrate`, o mesmo de `reset-password.sh`: é o que tem a conexão certa.
+# Run inside `migrate`, which has the same connection used by `reset-password.sh`.
 status=0
 dc run --rm -T migrate pnpm --filter @deskvoice/routines run grant-installation-admin -- --email "$email" </dev/null || status=$?
 

@@ -10,8 +10,8 @@ import type { Db } from "./types";
 
 const REAL_MIGRATIONS = path.resolve(import.meta.dirname, "../../../db/migrations");
 
-// Cada teste roda num banco próprio, criado na hora: o executor mexe em `schema_migrations` e em
-// tabelas de exemplo, e isso não pode vazar para o schema que os outros arquivos usam.
+// Create a dedicated database for each test. The runner changes `schema_migrations` and example tables,
+// which must stay out of the schema used by other files.
 const { app, owner } = openTestDbs();
 let db: Db;
 let dbName: string;
@@ -127,11 +127,11 @@ describe("runMigrations", () => {
     expect((await db.pool.query("select name, language from ivr_menus order by name")).rows).toEqual(beforeAndAfter);
   });
 
-  it("o número conectado gravado sem o nono dígito ganha o dígito, e o resto fica como estava", async () => {
+  it("restores the missing ninth digit in the stored connected number and leaves the rest intact", async () => {
     const NINTH = "20261113T190000_whatsapp_nono_digito_gravado.sql";
     for (const name of await readdir(REAL_MIGRATIONS)) if (name !== NINTH) await copyFile(path.join(REAL_MIGRATIONS, name), path.join(dir, name));
     await runMigrations(db, dir);
-    // Uma sessão de cada tipo por organização: três organizações para os três casos.
+    // Use one session type per organization, with three organizations for the three cases.
     const orgs = (await db.pool.query<{ id: string }>("insert into organizations (name) values ('A'), ('B'), ('C') returning id")).rows.map((row) => row.id);
     await db.pool.query("insert into whatsapp_sessions (organization_id, session_name, phone_e164) values ($1, 'qr', '+553188887777')", [orgs[0]]);
     await db.pool.query(
@@ -149,7 +149,7 @@ describe("runMigrations", () => {
     ]);
   });
 
-  it("as chamadas que já existem herdam o canal do evento, a simulada vira simulada, o resto fica como linha, e a coluna perde o padrão", async () => {
+  it("existing calls inherit the event's channel, simulated calls use the simulated channel, other calls use the line channel, and the column loses its default", async () => {
     const CHANNEL = "20261114T014000_canal_da_chamada.sql";
     for (const name of await readdir(REAL_MIGRATIONS)) if (name < CHANNEL) await copyFile(path.join(REAL_MIGRATIONS, name), path.join(dir, name));
     await runMigrations(db, dir);
@@ -169,11 +169,12 @@ describe("runMigrations", () => {
     const web = await call({ direction: "inbound", channel: "web", userId: "u" });
     const phone = await call({ direction: "inbound" });
     const silent = await call(null);
-    // A simulada do botão não registrava canal: motor simulado e nenhum número chamado.
+    // The simulated call from the button had no source channel. It had a simulated engine and no dialed
+    // number.
     const simulated = await call({ direction: "inbound" }, { engine: "simulated" });
-    // Ligação da linha com agente de motor simulado: tem o número chamado, continua linha.
+    // A phone-line call using a simulated engine retains the line channel because it has a dialed number.
     const lineWithSimulatedEngine = await call({ direction: "inbound" }, { engine: "simulated", to: "+553132221100" });
-    // Navegador com agente de motor simulado: o evento manda.
+    // For a browser call using a simulated engine, the event supplies its source channel.
     const webWithSimulatedEngine = await call({ direction: "inbound", channel: "web" }, { engine: "simulated" });
     await copyFile(path.join(REAL_MIGRATIONS, CHANNEL), path.join(dir, CHANNEL));
     expect(await runMigrations(db, dir)).toEqual([CHANNEL]);
@@ -187,11 +188,11 @@ describe("runMigrations", () => {
       "phone",
       "web",
     ]);
-    // Sem padrão depois do backfill: quem cria uma chamada diz o canal.
+    // Drop the default after backfill so each caller that creates a call supplies its channel.
     await expect(db.pool.query("insert into calls (organization_id, direction, status, started_at) values ($1, 'inbound', 'completed', now())", [org])).rejects.toThrow(/channel/);
   });
 
-  it("o agente que já existe ganha a lista de termos vazia, o novo sem a coluna também, e a lista não aceita nulo", async () => {
+  it("existing agents and new agents without the column get an empty term list, and the list rejects null", async () => {
     const VOCABULARY = "20261114T063000_vocabulario_do_agente.sql";
     for (const name of await readdir(REAL_MIGRATIONS)) if (name < VOCABULARY) await copyFile(path.join(REAL_MIGRATIONS, name), path.join(dir, name));
     await runMigrations(db, dir);
@@ -208,7 +209,7 @@ describe("runMigrations", () => {
     await expect(db.pool.query("insert into agents (organization_id, name, engine, vocabulary) values ($1, 'Nulo', 'simulated', null)", [org])).rejects.toThrow(/vocabulary/);
   });
 
-  it("o agente que já existe fica no ambiente normal, o novo sem a coluna também, e o ambiente só aceita normal ou noisy", async () => {
+  it("existing agents and new agents without the column get normal ambience, and the column accepts only normal or noisy", async () => {
     const ENVIRONMENT = "20261114T094134_agents_listening_environment.sql";
     for (const name of await readdir(REAL_MIGRATIONS)) if (name < ENVIRONMENT) await copyFile(path.join(REAL_MIGRATIONS, name), path.join(dir, name));
     await runMigrations(db, dir);
@@ -227,7 +228,7 @@ describe("runMigrations", () => {
     await expect(db.pool.query("insert into agents (organization_id, name, engine, listening_environment) values ($1, 'Alto', 'simulated', 'loud')", [org])).rejects.toThrow(/listening_environment/);
     await expect(db.pool.query("insert into agents (organization_id, name, engine, listening_environment) values ($1, 'Nulo', 'simulated', null)", [org])).rejects.toThrow(/listening_environment/);
   });
-  it("o agente que já existe fica com o follow-up da queda desligado, o novo sem a coluna também, e o modo só aceita os quatro valores", async () => {
+  it("existing agents and new agents without the column have dropped-call follow-up disabled, and the mode accepts only the four supported values", async () => {
     const DROP = "20261116T222817_drop_follow_up.sql";
     for (const name of await readdir(REAL_MIGRATIONS)) if (name < DROP) await copyFile(path.join(REAL_MIGRATIONS, name), path.join(dir, name));
     await runMigrations(db, dir);
@@ -242,7 +243,7 @@ describe("runMigrations", () => {
     await expect(db.pool.query("insert into agents (organization_id, name, engine, drop_follow_up) values ($1, 'Outro', 'simulated', 'sms')", [org])).rejects.toThrow(/drop_follow_up/);
     await expect(db.pool.query("insert into agents (organization_id, name, engine, drop_follow_up) values ($1, 'Nulo', 'simulated', null)", [org])).rejects.toThrow(/drop_follow_up/);
   });
-  it("o aviso que já existe vira aviso à equipe, o agente que já existe fica sem texto, e os dois só aceitam o que o desenho diz", async () => {
+  it("existing alerts go to the team, existing agents get no text, and both accept only the values in the design", async () => {
     const WHATSAPP = "20261117T032318_drop_follow_up_whatsapp.sql";
     for (const name of await readdir(REAL_MIGRATIONS)) if (name < WHATSAPP) await copyFile(path.join(REAL_MIGRATIONS, name), path.join(dir, name));
     await runMigrations(db, dir);
@@ -261,7 +262,7 @@ describe("runMigrations", () => {
     await expect(db.pool.query("update agents set drop_follow_up_message = $1", ["x".repeat(301)])).rejects.toThrow(/drop_follow_up_message/);
     await expect(db.pool.query("update agents set drop_follow_up_message = ''")).rejects.toThrow(/drop_follow_up_message/);
   });
-  it("os destinos de passagem que já apontavam para agente apagado saem da lista, na ordem de antes, em toda organização", async () => {
+  it("removes handoff destinations pointing to previously deleted agents while preserving their order in each organization", async () => {
     const CLEANUP = "20261116T032848_apagar_agente_tira_destino.sql";
     for (const name of await readdir(REAL_MIGRATIONS)) if (name < CLEANUP) await copyFile(path.join(REAL_MIGRATIONS, name), path.join(dir, name));
     await runMigrations(db, dir);
@@ -274,7 +275,7 @@ describe("runMigrations", () => {
     await db.pool.query("update agents set agent_handoff_targets = $2 where id = $1", [recepcao, [suporte, agenda, vendas]]);
     await db.pool.query("update agents set agent_handoff_targets = $2 where id = $1", [outra, [apagada]]);
     await db.pool.query("update agents set agent_handoff_targets = $2 where id = $1", [vendas, [agenda]]);
-    // Antes desta mudança, apagar não mexia nas listas: o id ficava lá.
+    // Before this change, deletion left the ID in the lists.
     await db.pool.query("delete from agents where id = any($1::uuid[])", [[agenda, apagada]]);
     expect((await db.pool.query("select agent_handoff_targets from agents where id = $1", [recepcao])).rows[0]).toEqual({ agent_handoff_targets: [suporte, agenda, vendas] });
 
@@ -285,10 +286,10 @@ describe("runMigrations", () => {
     expect(await targets(vendas)).toEqual([]);
     expect(await targets(outra)).toEqual([]);
     expect(await targets(suporte)).toEqual([]);
-    // E a edição do agente volta a passar pelo gatilho de checagem.
+    // Editing the agent invokes the validation trigger again.
     await db.pool.query("update agents set name = 'Recepção 2', agent_handoff_targets = agent_handoff_targets where id = $1", [recepcao]);
   });
-  it("o que veio do nome fica à parte: o conjunto da linha por registro com nome menos os extras, comparados na forma canônica; as outras linhas ficam vazias", async () => {
+  it("stores addresses from the name separately, subtracts added addresses from the named registration line's set using canonical forms, and leaves other lines empty", async () => {
     const FROM_NAME = "20261116T161909_enderecos_do_nome_a_parte.sql";
     for (const name of await readdir(REAL_MIGRATIONS)) if (name < FROM_NAME) await copyFile(path.join(REAL_MIGRATIONS, name), path.join(dir, name));
     await runMigrations(db, dir);
@@ -300,10 +301,10 @@ describe("runMigrations", () => {
           [org, host, authMode, matchExtra, allowed],
         )
       ).rows[0]?.id ?? "";
-    // Os extras como foram digitados: zeros à esquerda, bloco com bits de host, maiúsculas, porta,
-    // colchetes e IPv4 escrito como IPv6 mapeado. O conjunto da fatia 1 tem tudo canônico. Endereço
-    // que é ao mesmo tempo do nome e extra sai da parte do nome: continua liberado pelo extra e, se o
-    // extra sair, volta na resolução seguinte.
+    // Original entries include leading zeros, host bits, uppercase letters, a port, brackets, and IPv4
+    // written as mapped IPv6. Slice 1 canonicalizes the set. If an address appears under the host name and
+    // as an explicit extra, omit it from the host-name set. The extra keeps it allowed. Removing the extra
+    // lets it return on the next resolution.
     const named = await trunk(
       "sip.operadora.example:5060",
       "register",
@@ -326,8 +327,8 @@ describe("runMigrations", () => {
     expect(await fromName(byIp)).toEqual([]);
     expect(await fromName(neverResolved)).toEqual([]);
     expect(await fromName(brokenExtra)).toEqual(["203.0.113.70"]);
-    // Cada endereço do nome conta como visto na hora em que a fatia 1 gravou o conjunto (a janela de
-    // 24 horas começa daí); a linha sem nada do nome fica sem hora nenhuma.
+    // Mark each resolved host address as seen when slice 1 stored the set. The 24-hour window starts then. A
+    // line with no resolved addresses keeps no timestamp.
     const seen = async (id: string): Promise<{ seen: Record<string, string>; at: Date } | undefined> =>
       (await db.pool.query<{ seen: Record<string, string>; at: Date }>("select inbound_from_name_seen as seen, inbound_resolved_at as at from trunks where id = $1", [id])).rows[0];
     const namedSeen = await seen(named);
@@ -335,13 +336,13 @@ describe("runMigrations", () => {
     for (const at of Object.values(namedSeen?.seen ?? {})) expect(Date.parse(at)).toBe(namedSeen?.at.getTime());
     expect((await seen(neverResolved))?.seen).toEqual({});
     expect((await seen(byIp))?.seen).toEqual({});
-    // A função de apoio era da sessão da migration: não fica no banco.
+    // The migration helper is local to its session and does not persist in the database.
     expect((await db.pool.query("select 1 from pg_proc where proname = 'endereco_canonico'")).rowCount).toBe(0);
-    // A linha nova nasce com a lista vazia.
+    // A new line starts with an empty list.
     const fresh = await trunk("sip.nova.example", "register", [], []);
     expect(await fromName(fresh)).toEqual([]);
-    // O filtro (contrato 11): a linha por registro que já existia começa desligada, com nome ou com
-    // IP no `host`; a linha por IP liga na hora; a linha criada depois nasce ligada, nos dois modos.
+    // Inbound filtering (contract 11): existing registration lines start disabled, whether `host` is a name
+    // or an IP. Existing IP lines enable immediately. New lines enable by default in both modes.
     const filter = async (id: string): Promise<boolean | undefined> =>
       (await db.pool.query<{ inbound_filter: boolean }>("select inbound_filter from trunks where id = $1", [id])).rows[0]?.inbound_filter;
     for (const id of [named, withoutExtras, numeric, neverResolved, brokenExtra]) expect(await filter(id)).toBe(false);

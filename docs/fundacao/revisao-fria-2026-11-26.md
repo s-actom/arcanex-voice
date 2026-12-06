@@ -1,58 +1,63 @@
-# Revisão fria do DeskVoice v0.50.0
+<a name="revisão-fria-do-deskvoice-v0500"></a>
 
-Revisor sem participação na construção e sem o contexto de quem constrói: um agente novo, chamado
-pela sessão que mantém o projeto, com o pedido do método da Fábrica (fase 7) e o roteiro da
-`conformidade.md`. Cópia lida: uma cópia limpa da etiqueta `v0.50.0`, commit `b11dea1b`
-(`chore(release): 0.50.0`). Data: 26/11/2026. Nada foi editado, nada foi para servidor, nenhum
-Docker subiu.
+# Independent review of DeskVoice v0.50.0
 
-**Três achados de segurança ficaram fora deste arquivo.** Pela política de
-[`SECURITY.md`](../../SECURITY.md), eles foram para o relato privado do GitHub, com evidência e
-passos: dois importantes e uma suspeita. A numeração abaixo foi refeita sem eles, e as contagens
-desta página não os incluem. O texto abaixo é o parecer como o revisor o entregou,
-sem esses três itens.
+The project maintainer asked a new agent without implementation context to review against phase 7 of
+the Factory method and `conformidade.md`. It read a clean checkout of `v0.50.0`, commit `b11dea1b`
+(`chore(release): 0.50.0`), on 26/11/2026. No files were edited, no server was accessed, and Docker
+was not started.
 
-## 1. Veredito
+**Three security findings are omitted.** Under [`SECURITY.md`](../../SECURITY.md), two important
+findings and one suspicion went to GitHub private reporting with evidence and steps. The numbering
+and totals below exclude them. This is the reviewer's report with those items omitted.
 
-**Lançaria com ressalvas.** Não achei nenhum bloqueador pelos critérios pedidos:
+<a name="1-veredito"></a>
 
-- a instalação padrão de uma linha funciona;
-- não vi vazamento de dado entre organizações;
-- o teto do mês vale nas quatro portas e falha fechado;
-- não há caminho que ligue para alguém sem passar pela política.
+## 1. Verdict
 
-As ressalvas são de três tipos.
+**Release with reservations.** The reviewer found no blocker under the requested criteria:
 
-- **Um controle legal mais fraco do que o texto diz.** O aviso de gravação é falado pelo modelo e
-  pode ser cortado. Mesmo assim, o evento que serve de prova é gravado sempre.
-- **Lacunas de auditoria em ações sensíveis.** Tirar número da lista de não ligar não deixa
-  registro. Quem fez a ligação de saída também não fica gravado.
-- **Gastos e procedimentos de servidor mais frouxos do que a documentação promete.** O trabalho
-  depois da ligação não respeita o teto do mês. Uma transcrição não é medida. O backup não é
-  agendado. A troca de servidor entre versões falha no fim.
+- the standard one-line installer worked;
+- no cross-organization data exposure was observed;
+- the monthly cap applied at all four entry points and failed closed;
+- outbound calls went through policy.
 
-O item mais perto de bloquear é o 3.1, se a operação ligar as ligações de saída.
+The reservations fell into three groups.
 
-## 2. Bloqueadores
+- **A legal control weaker than documented.** The voice model speaks the recording notice, and
+  callers can interrupt it even though the system always writes the evidence event.
+- **Audit gaps for sensitive actions.** Removing a do-not-call number leaves no actor record, and
+  outbound calls omit the requester.
+- **Gaps in spend control and server operations.** Post-call work omits the monthly cap. One
+  transcription cost is unmeasured. Backups are unscheduled. A cross-version migration to another
+  server can fail late.
 
-Nenhum.
+Item 3.1 was closest to a blocker, especially if operators enable outbound calls.
 
-Um item chegou perto, e por isso abre a lista dos importantes: o aviso de gravação (3.1). Ele não
-bloqueia porque o aviso é tentado em toda ligação, as ligações de saída nascem desligadas e o
-recebimento por operadora ainda está marcado como "aguardando prova real". Ele passa a bloquear
-se a divulgação disser que o aviso é garantido, ou se a operação usar ligação de saída.
+<a name="2-bloqueadores"></a>
 
-## 3. Importantes
+## 2. Blockers
 
-### 3.1 O aviso de gravação pode não chegar a quem ligou, e o evento que o prova é gravado sempre
+None.
 
-**O que está errado**
+The recording notice in 3.1 came close and heads the important findings. The system attempts the
+notice on every call, outbound calls default to off, and carrier inbound was marked "aguardando
+prova real". It would block a release claiming guaranteed playback or intended for outbound use.
 
-O aviso é pedido ao modelo de voz como instrução. Ele pode ser interrompido pela fala de quem
-atende. Mesmo assim, o evento `recording_notice` é gravado na hora do atendimento,
-independentemente do que tocou.
+<a name="3-importantes"></a>
 
-A doutrina e o guia de conformidade prometem mais que isso:
+## 3. Important findings
+
+<a name="31-o-aviso-de-gravação-pode-não-chegar-a-quem-ligou-e-o-evento-que-o-prova-é-gravado-sempre"></a>
+
+### 3.1 The recording notice may be inaudible even though its evidence event is always written
+
+**Finding**
+
+The voice model receives the notice as an instruction and the callee can interrupt it. The system
+still records `recording_notice` on answer regardless of what plays.
+
+The doctrine and compliance guide promise more:
 
 - `docs/doctrine/ligacoes-de-saida.md:58-61`: "A chamada começa com o aviso de que a conversa é
   registrada. O aviso é um evento na linha do tempo [...] o que permite conferir depois que ele
@@ -62,445 +67,469 @@ A doutrina e o guia de conformidade prometem mais que isso:
 - `.agents/skills/deskvoice-operar/SKILL.md:97`: "`recording_notice` | O aviso de gravação foi
   falado".
 
-**Evidência**
+**Evidence**
 
-- `apps/voice/src/call-session.ts:2091`: `event("recording_notice", { text: recordingNotice })`.
-  Está no mesmo `Promise.all` do atendimento, antes de qualquer áudio do aviso.
-- Na saída, `apps/voice/src/call-session.ts:2099-2102` chama `session.say(recordingNotice)` logo
-  depois de atender.
-- No OpenAI Realtime, `say` é um pedido ao modelo:
-  `packages/voice-engine/src/engines/openai-realtime.ts:551-554`, ``instructions: `Say exactly
-  the following to the caller, in ${config.language}, without adding anything: "${text}"` ``.
-  Esse texto é traduzido para o idioma do agente.
-- A mesma sessão interrompe a resposta quando a pessoa fala: `openai-realtime.ts:143`,
+- `apps/voice/src/call-session.ts:2091` writes
+  `event("recording_notice", { text: recordingNotice })` in the same `Promise.all` as answer, before
+  any notice audio.
+- On outbound calls, `apps/voice/src/call-session.ts:2099-2102` calls `session.say(recordingNotice)`
+  immediately after answer.
+- For OpenAI Realtime, `say` prompts the model.
+  `packages/voice-engine/src/engines/openai-realtime.ts:551-554` includes ``instructions: `Say
+  exactly the following to the caller, in ${config.language}, without adding anything:
+  "${text}"` ``. This text is translated into the agent's language.
+- The same session supports reply interruption on user speech in `openai-realtime.ts:143`:
   `turn_detection: { type: "semantic_vad", ..., interrupt_response: true }`.
-- No Gemini Live, `say` também passa pelo modelo: `gemini-live.ts:591-592`,
+- Gemini Live also sends `say` through the model at `gemini-live.ts:591-592`, with
   `realtimeInput: { text: literalSpeech(...) }`.
-- A gravação abre antes do aviso: `call-session.ts:1999`, `openRecording`. Por isso o "alô" de
-  quem atende já fica gravado antes de ele ouvir o aviso.
+- Recording opens before the notice at `call-session.ts:1999` (`openRecording`), so the callee's
+  "alô" can be recorded before they hear any notice.
 
-**Quem é afetado**
+**Who is affected**
 
-Toda organização que grava, sobretudo nas ligações de saída. Nelas quem atende diz "alô" no exato
-momento em que o aviso começa. Na auditoria, a linha do tempo mostra "aviso dado" mesmo quando a
-pessoa não ouviu.
+Any organization that records calls, especially outbound calls where the callee's "alô" coincides
+with notice playback. An audit timeline can say "aviso dado" without proving the caller heard it.
 
-**Como conferir**
+**How to verify**
 
-Ler as linhas acima. Para reproduzir: numa ligação real de saída pelo OpenAI Realtime, falar
-"alô, quem é?" por cima do início. A transcrição do agente (`transcript_agent`) não terá o aviso
-inteiro, e a linha do tempo terá `recording_notice` assim mesmo.
+The source above shows the recording notice event is independent of playback. The review describes
+an outbound conversation where ordinary overlapping speech ("alô, quem é?") could leave an
+incomplete `transcript_agent` notice alongside a complete `recording_notice` event.
 
-### 3.2 Tirar um número da lista de não ligar não deixa registro, e quem fez a ligação de saída também não
+<a name="32-tirar-um-número-da-lista-de-não-ligar-não-deixa-registro-e-quem-fez-a-ligação-de-saída-também-não"></a>
 
-**O que está errado**
+### 3.2 Do-not-call removals and outbound call requesters lack attribution
 
-A lista de não ligar é o controle que a doutrina chama de "quem pediu para não ser chamado não é
-chamado". Hoje:
+**Finding**
 
-- tirar um número da lista apaga a linha sem nenhum registro;
-- a sessão de suporte da instalação tem permissão para isso;
-- a ligação de saída feita pelo painel não guarda quem a pediu.
+The doctrine describes do-not-call as "quem pediu para não ser chamado não é chamado". The release
+under review behaved as follows:
 
-Somados, os três deixam alguém remover o pedido de uma pessoa e ligar para ela sem que nada mostre
-quem fez.
+- removing a number deleted the row without an audit entry;
+- installation support was allowed to remove it;
+- a dashboard outbound call did not retain the user who requested it.
 
-**Evidência**
+Together, the gaps leave no attribution if an opt-out is removed and a call follows.
 
-- `apps/panel/src/app/api/v1/do-not-call/route.ts:23-24`:
+**Evidence**
+
+- `apps/panel/src/app/api/v1/do-not-call/route.ts:23-24` contains
   `if ((await q.exec("delete from do_not_call where e164 = $1", [body.number])) === 0) throw notFound();`.
-  Não há `recordOrgEvent` nem no `DELETE` nem no `POST`.
-- `fences/support-session-routes.ts:110`:
-  `allow("do-not-call", "DELETE", "tira número da lista de não ligar")`. A linha 106 também
-  permite `calls/outbound`.
-- `apps/voice/src/internal-api.ts:54`: o corpo da ligação de saída é
-  `z.strictObject({ organizationId, agentId, toE164 })`. Não leva `userId`, ao contrário das
-  ligações pelo navegador e da pausa de gravação.
-- Nem o `insert` da chamada nem o `call_refused` guardam quem pediu: `apps/voice/src/outbound.ts:50-56`.
+  Neither `DELETE` nor `POST` calls `recordOrgEvent`.
+- `fences/support-session-routes.ts:110` contains
+  `allow("do-not-call", "DELETE", "tira número da lista de não ligar")`. Line 106 also allows
+  `calls/outbound`.
+- The outbound body at `apps/voice/src/internal-api.ts:54` is
+  `z.strictObject({ organizationId, agentId, toE164 })`, without `userId`, unlike browser calls or
+  recording pause.
+- Neither the call `insert` nor `call_refused` saves the requester at
+  `apps/voice/src/outbound.ts:50-56`.
 
-**Quem é afetado**
+**Who is affected**
 
-O dono da organização e quem responde pela lista diante de uma reclamação. Pesa mais numa
-instalação com vários clientes e sessão de suporte.
+The organization owner and anyone responsible for responding to opt-out complaints, especially in
+installations with multiple customers and support sessions.
 
-**Como conferir**
+**How to verify**
 
-Tirar um número da lista pela tela. Depois procurar em `organization_events` e na auditoria da
-instalação: não há linha. Pedir duas ligações de saída com usuários diferentes: as linhas em
-`calls` ficam iguais.
+The review compared attribution in `organization_events`, the installation audit, and `calls`. The
+do-not-call removal had no audit row, and outbound rows could not distinguish the requesting users.
 
-### 3.3 O trabalho pago depois da ligação ignora o teto de gasto do mês
+<a name="33-o-trabalho-pago-depois-da-ligação-ignora-o-teto-de-gasto-do-mês"></a>
 
-**O que está errado**
+### 3.3 Paid post-call work ignores the monthly cap
 
-O teto do mês recusa a chamada nova nas quatro portas. Mas classificar o desfecho, fazer a análise
-e transcrever (a automática e o botão "Transcrever") só conferem o teto por ligação do agente.
-Assim, uma organização que bateu o teto continua gastando.
+**Finding**
 
-Isso contraria a frase da tela da instalação. `apps/panel/src/i18n/pt-BR/installation.ts:68` diz
-"No teto, toda ligação nova é recusada". Quem lê essa frase entende que o mês ficou fechado para
-gasto novo.
+The cap refuses a new call at all four entry points. Outcome classification, analysis, automatic
+transcription, and the "Transcrever" action check only the agent's per-call cap, allowing new
+charges after the organization reaches its monthly budget.
 
-**Evidência**
+`apps/panel/src/i18n/pt-BR/installation.ts:68` says "No teto, toda ligação nova é recusada".
+Operators may read that as a cutoff for new spending.
 
-Nenhum destes caminhos chama `spendCapReached`:
+**Evidence**
 
-- desfecho e análise: `apps/routines/src/routines/classify_call_outcome.ts:290` e `:343`;
-- transcrição automática: `apps/routines/src/routines/transcribe_call.ts:138`;
-- o botão da tela: `apps/panel/src/app/api/v1/calls/[id]/transcription/route.ts:176`.
+These paths do not call `spendCapReached`:
 
-`spendCapReached` só aparece nas portas de entrada, nos testes do agente e na religação.
+- outcome and analysis at `apps/routines/src/routines/classify_call_outcome.ts:290` and `:343`;
+- automatic transcription: `apps/routines/src/routines/transcribe_call.ts:138`;
+- the dashboard button at `apps/panel/src/app/api/v1/calls/[id]/transcription/route.ts:176`.
 
-**Quem é afetado**
+`spendCapReached` appears at call entry points, agent tests, and callback.
 
-Quem usa o teto do mês para fechar o orçamento de um cliente.
+**Who is affected**
 
-**Como conferir**
+Operators using the monthly cap as a customer budget.
 
-Pôr o teto em zero. Depois apertar "Transcrever" numa chamada gravada e sem texto, abaixo do teto
-do agente. O pedido sai e o custo entra no extrato.
+**How to verify**
 
-### 3.4 A transcrição de quem ligou no motor OpenAI Realtime não é medida
+The audit identifies manual transcription as a path that can still send a request and create a
+ledger entry after the monthly cap, if the call remains within the agent cap and has a recording but
+no transcript.
 
-**O que está errado**
+<a name="34-a-transcrição-de-quem-ligou-no-motor-openai-realtime-não-é-medida"></a>
 
-Toda sessão do OpenAI Realtime pede ao provedor uma transcrição à parte, com o modelo
-`gpt-4o-mini-transcribe`. Esse consumo não entra no extrato, no teto por ligação nem no teto do
-mês. É o motor que o README chama de provado numa instalação real.
+### 3.4 OpenAI Realtime caller transcription is not metered
 
-**Evidência**
+**Finding**
 
-- O modelo é pedido em `packages/voice-engine/src/engines/openai-realtime.ts:517-518`, com
-  `transcription: { model: TRANSCRIBE_MODEL, ...`. A constante está na linha 135.
-- O evento que traria o consumo é lido sem `usage`. Linha 208:
+Each OpenAI Realtime session requests separate transcription with `gpt-4o-mini-transcribe`. Its
+usage is absent from the ledger, call cap, and monthly cap. This is the engine the README identifies
+as verified on a real installation.
+
+**Evidence**
+
+- `packages/voice-engine/src/engines/openai-realtime.ts:517-518` requests
+  `transcription: { model: TRANSCRIBE_MODEL, ...`. The constant is on line 135.
+- Line 208 validates the completion event without `usage`:
   `z.object({ type: z.literal("conversation.item.input_audio_transcription.completed"), transcript: z.string() })`.
-  Nas linhas 444-445 ele só emite o texto.
-- Só o `response.done` vai ao medidor (linhas 465-467).
-- O preço certo já está no mesmo arquivo, `TRANSCRIBE_PRICING`, nas linhas 152-158. Hoje ele só é
-  usado na transcrição de gravação.
-- O desenho do próprio projeto conta essa transcrição a "US$ 0,003/min [...] (é o que roda hoje)":
+  Lines 444–445 emit only the text.
+- The meter sees only `response.done` (lines 465–467).
+- `TRANSCRIBE_PRICING` at lines 152–158 gives the relevant price but is used only for recording
+  transcription.
+- The project design includes the price in "US$ 0,003/min [...] (é o que roda hoje)" at
   `docs/specs/2026-11-14-transcricao-pura.md:124`.
 
-**Quem é afetado**
+**Who is affected**
 
-Toda ligação pelo OpenAI Realtime. O valor é pequeno, mas quebra a regra "todo custo é medido"
-(antipadrão 14 do `AGENTS.md`). Ele também some da conferência contra a fatura.
+Any OpenAI Realtime call. The cost is small but violates "todo custo é medido" (antipattern 14 in
+`AGENTS.md`) and is absent when checking the provider invoice.
 
-**Como conferir**
+**How to verify**
 
-Procurar `input_audio_transcription.completed` no arquivo: nenhum consumo é lido.
+Review the `input_audio_transcription.completed` handler. It does not read usage.
 
-**Ressalva**
+**Caveat**
 
-Que a OpenAI cobra essa transcrição à parte é a leitura do próprio desenho do projeto. Não
-reconferi a página de preços.
+Separate billing comes from the project's own design. The reviewer did not check the provider
+pricing page again.
 
-### 3.5 Teto de custo por ligação igual a zero quer dizer "sem teto", e nenhuma tela diz isso
+<a name="35-teto-de-custo-por-ligação-igual-a-zero-quer-dizer-sem-teto-e-nenhuma-tela-diz-isso"></a>
 
-**O que está errado**
+### 3.5 A zero call spending cap means unlimited, which the dashboard does not explain
 
-O formulário do agente aceita zero, e a sessão trata zero como "sem teto". A tela diz só "Teto de
-custo, em dólares" e "Ao atingir um dos limites, o agente avisa quem está na linha e encerra". Quem
-digita 0, ou 0,004, que vira 0 no arredondamento, espera o contrário.
+**Finding**
 
-O guia de custos diz que "O pior caso de gasto simultâneo passa a ser o teto por chamada vezes esse
-limite". Essa conta não vale para o agente com zero.
+The agent form accepts zero and the session treats it as "sem teto". The dashboard says "Teto de
+custo, em dólares" and "Ao atingir um dos limites, o agente avisa quem está na linha e encerra". An
+operator entering 0 or 0.004 (rounded to 0) can expect a spending stop.
 
-**Evidência**
+The cost guide says "O pior caso de gasto simultâneo passa a ser o teto por chamada vezes esse
+limite". That estimate does not bound an agent with a zero cap.
+
+**Evidence**
 
 - `apps/panel/src/server/shapes.ts:58`: `costCeilingCents: z.number().int().min(0)`.
-- `apps/voice/src/call-session.ts:692-695`: "Zero é \"sem teto\"".
+- `apps/voice/src/call-session.ts:692-695` documents "Zero é \"sem teto\"".
 - `apps/panel/src/i18n/pt-BR/agents.ts:148,152`.
 - `docs/guides/custos.md:146`.
 
-O padrão de agente novo é seguro (US$ 5): `db/migrations/20261110T230000_foundation.sql:100`.
+New agents default to US$5 in `db/migrations/20261110T230000_foundation.sql:100`.
 
-**Quem é afetado**
+**Who is affected**
 
-Quem zera o campo achando que trava o gasto. A duração máxima continua limitando, até 2 horas.
+Operators who zero the field expecting a spending stop. The duration limit still applies, up to 2
+hours.
 
-**Como conferir**
+**How to verify**
 
-Salvar um agente com teto 0. A ligação segue até a duração máxima, sem o fim por custo.
+A zero-valued cap takes the uncapped path, so the call may reach its duration limit without ending
+on cost.
 
-### 3.6 O backup não é agendado, e agendá-lo exige editar um arquivo por SSH
+<a name="36-o-backup-não-é-agendado-e-agendá-lo-exige-editar-um-arquivo-por-ssh"></a>
 
-**O que está errado**
+### 3.6 Backups are unscheduled and require an SSH edit to automate
 
-O instalador agenda o agente de atualização, mas não o backup. O único caminho é `crontab -e`, à
-mão. A saúde também não avisa quando não há backup recente.
+**Finding**
 
-Isso contraria três frases:
+Installation schedules the update agent. The only backup scheduling instructions use manual
+`crontab -e`, and health does not warn about a missing recent backup.
 
-- o README diz que "Nenhum recurso exige SSH para ser ligado" (`README.md:69`);
-- o `AGENTS.md` diz que "Nada que exija editar arquivo à mão na VPS entra";
-- a conformidade 11.2 diz que nenhum passo pede editar arquivo.
+This conflicts with three statements:
 
-Quem instala e nunca lê o `install/README.md` só tem os backups que a atualização faz.
+- the README says "Nenhum recurso exige SSH para ser ligado" (`README.md:69`);
+- `AGENTS.md` says "Nada que exija editar arquivo à mão na VPS entra";
+- Conformance item 11.2 says no step requires editing a file.
 
-**Evidência**
+An operator who never opens `install/README.md` relies on backups created during updates.
+
+**Evidence**
 
 - `install/backup.sh:16`: "Agendar todo dia às 3h: crontab -e → 0 3 * * * ...".
-- `install/README.md:65` e `:341-342`.
-- Não há `backup` no agendamento do instalador: `install/_common.sh:804-876` agenda só o
-  `deskvoice-agent`.
-- `install/healthcheck.sh` só menciona backup na linha de disco (`:356-357`).
+- `install/README.md:65` and `:341-342`.
+- `install/_common.sh:804-876` schedules only `deskvoice-agent`, with no `backup` task.
+- `install/healthcheck.sh` mentions backups only in the disk check (`:356-357`).
 
-**Quem é afetado**
+**Who is affected**
 
-Toda instalação nova.
+All fresh installations.
 
-**Como conferir**
+**How to verify**
 
-Depois de instalar, `ls /etc/cron.d` e `systemctl list-timers`: só aparece o agente.
+The reviewer cites `ls /etc/cron.d` and `systemctl list-timers`: only the agent is scheduled.
 
-### 3.7 Trocar de servidor com um backup de versão anterior falha na última conferência, já depois da troca, e deixa os serviços parados
+<a name="37-trocar-de-servidor-com-um-backup-de-versão-anterior-falha-na-última-conferência-já-depois-da-troca-e-deixa-os-serviços-parados"></a>
 
-**O que está errado**
+### 3.7 Restoring an older release's backup on a new server can fail after database replacement and leave services stopped
 
-Com `--with-config`, `restore.sh` roda as migrations antes da contagem final. Se o backup é de uma
-versão anterior ao código instalado, as migrations acrescentam linhas em `schema_migrations`, que
-entra na contagem. Pode acrescentar em outras tabelas também. A contagem final diverge, e o script
-morre com "Depois da troca, o banco não bate com o backup". O banco já foi trocado, e ninguém
-religa painel, voz e rotinas.
+**Finding**
 
-Não se perde dado: o banco restaurado está no lugar, e o anterior fica guardado. Mas a mensagem
-manda parar e pedir ajuda, com tudo fora do ar.
+With `--with-config`, `restore.sh` runs migrations before comparing final counts. An older backup
+can gain rows in `schema_migrations`, which is counted, and possibly other tables. The different
+counts cause "Depois da troca, o banco não bate com o backup" after database replacement, before
+dashboard, voice, and routines are restarted.
 
-**Evidência**
+The restored database is already in place and the old one is retained. The error stops the operation
+and asks for help with services offline.
+
+**Evidence**
 
 - `install/restore.sh:114-117`: `&& dc run --rm migrate`.
-- A contagem vem depois, em `:121-127`.
-- `install/_common.sh:776`: a contagem pega toda tabela base do esquema `public`.
+- The count occurs afterward, at `:121-127`.
+- `install/_common.sh:776` counts all base tables in schema `public`.
 - `packages/core/src/migrate.ts:52`: `insert into schema_migrations`.
 
-**Quem é afetado**
+**Who is affected**
 
-Quem segue o passo a passo de "Trocando de VPS" (`install/README.md:336`): instala a versão mais
-nova na máquina nova e restaura um backup antigo. O README, na linha 176, diz que esse caminho não
-foi provado, mas o guia manda fazê-lo.
+Operators following "Trocando de VPS" (`install/README.md:336`) to install the latest release on a
+new server and restore an older backup. The same README says at line 176 that this path was still
+unverified.
 
-**Como conferir**
+**How to verify**
 
-Ler `restore.sh:102-127`. Reproduz com Postgres de verdade; os testes do kit usam Docker simulado e
-não mostram isso.
+An actual PostgreSQL run would be needed. The ordering is visible at `restore.sh:102-127`, and the
+kit's mocked Docker tests do not expose this behavior.
 
-### 3.8 "Se as imagens não baixam, nada foi alterado" só vale para as três imagens do DeskVoice
+<a name="38-se-as-imagens-não-baixam-nada-foi-alterado-só-vale-para-as-três-imagens-do-deskvoice"></a>
 
-**O que está errado**
+### 3.8 "Se as imagens não baixam, nada foi alterado" covers only the three DeskVoice images
 
-`update.sh` baixa antes só as imagens do DeskVoice, e as do WhatsApp quando ligadas. Se a versão
-nova muda o resumo fixo do Postgres, do Asterisk ou do Caddy, essa imagem só é baixada no `up`.
-Isso acontece depois das migrations. Uma falha de rede nesse ponto vira a volta completa, com o
-banco restaurado do backup. Contraria duas frases do `install/README.md`:
+**Finding**
 
-- linha 87: "Se as imagens não baixam, para sem alterar nada";
-- linha 459: "nada foi alterado [...] com o banco intocado".
+`update.sh` pulls DeskVoice images and enabled WhatsApp images first. New pinned PostgreSQL,
+Asterisk, or Caddy images are pulled on `up` after migrations. A network failure then triggers full
+rollback with database restore. This conflicts with two statements in `install/README.md`:
 
-**Evidência**
+- line 87: "Se as imagens não baixam, para sem alterar nada";
+- line 459: "nada foi alterado [...] com o banco intocado".
 
-- `install/update.sh:257`: `dc pull -q $APP_SERVICES`. As linhas 268 e 275 cuidam de waha e
+**Evidence**
+
+- `install/update.sh:257`: `dc pull -q $APP_SERVICES`. Lines 268 and 275 handle waha and
   wacalls.
 - `:293`: `dc run --rm migrate`.
 - `:297`: `dc up -d --remove-orphans || roll_back ...`.
-- `install.sh:535` baixa tudo antes; `update.sh` não.
+- `install.sh:535` pulls everything in advance, unlike `update.sh`.
 
-**Quem é afetado**
+**Who is affected**
 
-A atualização que troca uma imagem de terceiros.
+Updates that change a third-party image.
 
-**Como conferir**
+**How to verify**
 
-`grep -n pull install/update.sh`: Postgres, Asterisk e Caddy não aparecem.
+`grep -n pull install/update.sh` shows no early pull for PostgreSQL, Asterisk, or Caddy.
 
-## 4. Menores
+<a name="4-menores"></a>
 
-1. **O segundo comando de instalação do README para numa clonagem normal.**
-   - `README.md:60` diz "O mesmo resultado, passo a passo: git clone ... && cd DeskVoice && bash
-     install/install.sh". O clone fica na `main`.
-   - `install/install.sh:246-250` para se o código não for o da última etiqueta.
-   - A mensagem dá o `git checkout` certo e o `get.sh` faz isso sozinho, mas o comando escrito
-     não é "o mesmo resultado" sempre que a `main` andou depois da versão.
-2. **O pipeline da 0.50.0 é anunciado como "Pronto nesta organização", mas não há caminho
-   documentado para escolher as peças.**
-   - A escolha é "gravada pela API do agente, no campo `pipeline`" (`README.md:157`).
-   - Não existe token de API: a única autorização com `Bearer` é a do agente de atualização, em
-     `apps/panel/src/server/update.ts:124-125`.
-   - Nenhum guia ou skill diz como fazer essa chamada: `docs/guides/voz.md` não fala dela.
-   - O próprio roteiro admite que um nome de campo errado devolve "ok" sem gravar nada
-     (`ROADMAP.md:26-27`).
-   - O texto do painel está em `apps/panel/src/i18n/pt-BR/agents.ts:61`.
-3. **O guia de custos não fala do teto de gasto do mês nem dos custos que não são da voz.**
-   - "Como o DeskVoice limita" (`docs/guides/custos.md:130-153`) lista só os limites por agente,
-     os simultâneos e o teto diário de saída.
-   - Nenhum guia em `docs/guides/` menciona o teto do mês.
-   - Também faltam os cérebros, a ElevenLabs, a TypeSafe, a análise, a transcrição e os testes do
-     agente. Fere a conformidade 2.8.
-4. **`SECURITY.md:98-99` contradiz o README.** Ele diz "Nenhuma atualização pela tela rodou de
-   ponta a ponta numa instalação real". O `README.md:178` e o
-   `docs/fundacao/instalacao-real.md:156` e `:213` registram duas.
-5. **O `ARCHITECTURE.md:45` está velho sobre o WaCalls.** Diz "Nesta versão só conecta o número:
-   o atendimento chega na fatia seguinte" e põe o bloco em "Configurações → Ligação pelo
-   WhatsApp". O atendimento está provado (`README.md:160`), e o bloco foi para "Linha telefônica"
-   na 0.46.0.
-6. **O `ROADMAP.md` está velho em três pontos.**
-   - Linha 25: "Aviso de gravação antes da saudação (hoje sai logo depois)". O código já põe o
-     aviso na frente: `apps/voice/src/session-config.ts:28`.
-   - Linhas 31-32 e 38 tratam o pipeline e a ligação pelo WhatsApp como futuro.
-   - `README.md:195` diz que "várias empresas na mesma tela" não existe, ao lado de uma área da
-     instalação com Visão geral de várias organizações.
-7. **A lista "contatos com fora" do README está incompleta.**
-   - `README.md:290-314` não cita a imagem do WaCalls, baixada do `ghcr.io` pelo agente ao instalar
-     a ligação pelo WhatsApp.
-   - Também não cita os cérebros (Anthropic, DeepSeek, OpenRouter, Gemini), que leem a transcrição
-     quando escolhidos para a análise ou para o pipeline.
-   - Nem cita a TypeSafe e a ElevenLabs.
-   - Relacionado: a transcrição e a voz de fora pedem confirmação nomeando o fornecedor
-     (`apps/voice/src/call-session.ts:1393-1400`), e o filtro e os analistas também pedem. O
-     cérebro que recebe a conversa inteira no pipeline não pede: não há `consent` para `brain`.
-     Não é promessa quebrada, porque não achei doutrina que exija isso, mas o tratamento é
-     desigual.
-8. **A organização criada por `create-owner` nasce sem a trava de saída da instalação.**
-   - `packages/core/src/limits.ts:268-270`: só `addOrganization` copia os padrões. Sem linha de
-     limites, vale `outboundAllowed: true` (`:47`).
-   - O `README.md:179` diz que a nova "nasce [...] com a saída bloqueada".
-   - A política da própria organização continua desligada, então não liga sozinha.
-9. **A cerca de saída guarda menos do que o desenho diz.**
-   - `fences/outbound-requires-policy.test.ts:13-14` só procura `.originate(` num arquivo que não
-     cita `checkOutboundAllowed`.
-   - Escapam `const { originate } = ari`, `ari["originate"]`, um `fetch` direto ao ARI e o plano
-     de discagem em `deploy/asterisk/`.
-   - O cabeçalho da cerca admite parte disso. O `docs/specs/2026-11-10-fundacao-design.md:67` diz
-     que ela prova "quem origina chamada passa por `checkOutboundAllowed`".
-   - Hoje o único `originate` real fica atrás da checagem: `apps/voice/src/outbound.ts:48` e `:68`.
-10. **A lei diz "sem SQL fora de `packages/core`", e a cerca não cobra isso.**
-    - `docs/doctrine/isolamento.md:38` e `AGENTS.md:199` dizem a regra.
-    - `fences/no-raw-sql-outside-core.test.ts` só barra importar `pg` e chamar `.query(`. Há
-      centenas de `q.one/many/exec` com SQL em `apps/`.
-    - O isolamento se sustenta pelo RLS, mas o texto e a cerca divergem.
-11. **O comentário da migration de fundação promete mais que o `SECURITY.md`.**
-    - `db/migrations/20261110T230000_foundation.sql:9-11` diz que SQL injetado numa consulta de
-      organização não alcança as outras.
-    - O `SECURITY.md:72-76` admite o contrário: com injeção, `set_config('app.organization_id', ...)`
-      troca de organização.
-    - Também: `app.env` leva a conexão do papel de sistema, que atravessa organizações, aos três
-      processos (`install/_common.sh:232-233`).
-12. **O "O que o CI reprova" do `AGENTS.md` diz mais do que os jobs fazem.**
-    - "Instalação nova e atualização a partir da última versão" é só um teste de migrations
-      (`.github/workflows/ci.yml:141-158`), sobre um banco com uma linha em `organizations`
+## 4. Minor findings
+
+1. **The second README installation command stops on a normal clone.**
+   - `README.md:60` says "O mesmo resultado, passo a passo: git clone ... && cd DeskVoice && bash
+     install/install.sh". A regular clone checks out `main`.
+   - `install/install.sh:246-250` stops unless the checkout is at the latest tag.
+   - The error gives the correct `git checkout` and `get.sh` handles it automatically. After `main`
+     advances, the published manual command does not produce "o mesmo resultado".
+2. **The 0.50.0 pipeline says "Pronto nesta organização", but the component selection path is
+   undocumented.**
+   - `README.md:157` says "gravada pela API do agente, no campo `pipeline`".
+   - There is no general API token. The only `Bearer` authentication the reviewer found was for the
+     update agent at `apps/panel/src/server/update.ts:124-125`.
+   - No guide or skill explains how to make that request. It is absent from `docs/guides/voz.md`.
+   - `ROADMAP.md:26-27` notes that an incorrect field name can return "ok" without saving the
+     setting.
+   - Dashboard text is at `apps/panel/src/i18n/pt-BR/agents.ts:61`.
+3. **The cost guide omits the monthly spending cap and non-voice costs.**
+   - "Como o DeskVoice limita" in `docs/guides/custos.md:130-153` lists only agent limits,
+     concurrency, and the outbound daily cap.
+   - No guide in `docs/guides/` mentions the monthly cap.
+   - It also omits brain providers, ElevenLabs, TypeSafe, analysis, transcription, and agent tests.
+     This fails conformance item 2.8.
+4. **`SECURITY.md:98-99` contradicts the README.** It says "Nenhuma atualização pela tela rodou de
+   ponta a ponta numa instalação real". `README.md:178` and `docs/fundacao/instalacao-real.md:156`
+   and `:213` record two such updates.
+5. **`ARCHITECTURE.md:45` is stale about WaCalls.** It says "Nesta versão só conecta o número: o
+   atendimento chega na fatia seguinte" and locates the settings under "Configurações → Ligação pelo
+   WhatsApp". Answering was verified (`README.md:160`) and the block moved to "Linha telefônica" in
+   0.46.0.
+6. **Three statements in `ROADMAP.md` are stale.**
+   - Line 25 says "Aviso de gravação antes da saudação (hoje sai logo depois)".
+     `apps/voice/src/session-config.ts:28` already puts the notice first.
+   - Lines 31–32 and 38 put pipeline and WhatsApp calling in the future.
+   - `README.md:195` says "várias empresas na mesma tela" is unavailable despite an installation
+     area with an overview of multiple organizations.
+7. **The README's "contatos com fora" list is incomplete.**
+   - `README.md:290-314` omits the WaCalls image the update agent pulls from `ghcr.io` when
+     installing WhatsApp calling.
+   - It omits brain providers (Anthropic, DeepSeek, OpenRouter, and Gemini) that read transcripts
+     when selected for analysis or pipeline.
+   - It also omits TypeSafe and ElevenLabs.
+   - External transcription and voice require confirmation naming the provider
+     (`apps/voice/src/call-session.ts:1393-1400`), as do speech filtering and analysts. Pipeline
+     brains read the conversation without a `consent` field for `brain`. The reviewer found no
+     doctrine requiring it, but the controls differ.
+8. **`create-owner` starts an organization without the installation outbound lock.**
+   - Only `addOrganization` copies installation limits (`packages/core/src/limits.ts:268-270`).
+     Without a limits row, it reads `outboundAllowed: true` (`:47`).
+   - `README.md:179` says the new organization "nasce [...] com a saída bloqueada".
+   - The organization's own policy still defaults to off, so it cannot make calls by default.
+9. **The outbound check is narrower than the design claims.**
+   - `fences/outbound-requires-policy.test.ts:13-14` looks for `.originate(` in a file without
+     `checkOutboundAllowed`.
+   - It does not comprehensively follow indirect call sites or check the dialplan under
+     `deploy/asterisk/`. Examples cited in the review are `const { originate } = ari`,
+     `ari["originate"]`, and direct ARI `fetch`.
+   - The check header acknowledges part of this. The design at
+     `docs/specs/2026-11-10-fundacao-design.md:67` claims it proves "quem origina chamada passa por
+     `checkOutboundAllowed`".
+   - In the reviewed revision the only real `originate` call remains behind policy, as shown by
+     `apps/voice/src/outbound.ts:48` and `:68`.
+10. **The documented "sem SQL fora de `packages/core`" rule is broader than the repository check.**
+    - `docs/doctrine/isolamento.md:38` and `AGENTS.md:199` state the rule.
+    - `fences/no-raw-sql-outside-core.test.ts` rejects importing `pg` or calling `.query(`. Hundreds
+      of `q.one/many/exec` calls contain SQL in `apps/`.
+    - RLS enforces organization isolation. The documentation and check still disagree.
+11. **The foundation migration comment promises more than `SECURITY.md`.**
+    - `db/migrations/20261110T230000_foundation.sql:9-11` claims an injected organization query
+      cannot reach other organizations.
+    - `SECURITY.md:72-76` documents that the organization variable used for RLS is mutable through
+      `set_config('app.organization_id', ...)` if query injection occurs.
+    - Also, `app.env` gives the cross-organization system role connection to all three processes
+      (`install/_common.sh:232-233`).
+12. **The "O que o CI reprova" section in `AGENTS.md` overstates its coverage.**
+    - "Instalação nova e atualização a partir da última versão" describes a migration test
+      (`.github/workflows/ci.yml:141-158`) against a database with one row in `organizations`
       (`.github/scripts/upgrade-from-last-release.ts:26`).
-    - O job de instalação usa `--build` (`ci.yml:314`). Por isso o CI nunca exercita o caminho
-      padrão: escolher a versão pela etiqueta, baixar as imagens publicadas, `update.sh`, a volta,
-      e backup e restauração com Postgres de verdade.
-    - `SECURITY.md:94-99` e o antipadrão 8 admitem parte disso.
-13. **O `install/README.md` não lista todas as peças essenciais da saúde.**
-    - "Módulos SIP" é essencial: `install/healthcheck.sh:107` e `:120`. Dá código 1 e pode
-      provocar a volta de uma atualização, mas não está na lista em `install/README.md:83` e
-      `:322-323`.
-    - A lista do código 2 também não cita "Ligação pelo WhatsApp" (`healthcheck.sh:302-310`).
-14. **O registro do suporte não aparece na tabela de capacidades do README.** O suporte da
-    instalação existe por API (`apps/panel/src/app/api/v1/installation/organizations/[id]/support/route.ts`)
-    e fica registrado nas duas pontas, mas o README não o cita.
-15. **Os dados gravados durante a atualização se perdem na volta.** O backup é feito em
-    `install/update.sh:111`, e as aplicações seguem atendendo até `:292`, depois de baixar as
-    imagens. Está dito ("Nada se perdeu além do que entrou durante a tentativa", `:165`), mas a
-    janela inclui o download.
+    - The installation job uses `--build` (`ci.yml:314`), so CI does not exercise standard
+      release-tag selection, pulls of published images, `update.sh`, rollback, or backup and restore
+      on real PostgreSQL.
+    - `SECURITY.md:94-99` and antipattern 8 acknowledge some of these gaps.
+13. **`install/README.md` omits some essential health checks.**
+    - "Módulos SIP" is essential (`install/healthcheck.sh:107` and `:120`). It can exit 1 and
+      trigger rollback, but does not appear at `install/README.md:83` or `:322-323`.
+    - The code 2 list also omits "Ligação pelo WhatsApp" (`healthcheck.sh:302-310`).
+14. **The README capability table omits installation support audit.** Support access exists through
+    `apps/panel/src/app/api/v1/installation/organizations/[id]/support/route.ts` and records events
+    on both sides, but the README does not list it.
+15. **Rollback loses data entered after the update starts.** The backup runs at
+    `install/update.sh:111` and applications keep serving until `:292` after image pulls. The
+    updater discloses "Nada se perdeu além do que entrou durante a tentativa" at `:165`; the window
+    includes downloads.
 
-## 5. Suspeitas não confirmadas
+<a name="5-suspeitas-não-confirmadas"></a>
 
-Todas vêm de leitura de código, sem execução.
+## 5. Unconfirmed concerns
 
-- **O aviso de gravação pode sair depois da primeira resposta do agente.** Na saída pelo OpenAI, se
-  a detecção de voz responder ao "alô" antes, o `say` vai para a fila (`openai-realtime.ts:389-396`).
-- **A transcrição do pipeline pode deixar consumo fora do extrato** (`packages/voice-engine/src/transcribers/openai.ts`):
-  - item `.failed` não emite consumo (`:165-171`);
-  - item sem `usage` e sem marcas de fala não é medido (`:216-221`);
-  - itens pendentes no fechamento são descartados (`:224-233`).
-- **A classificação pode passar do teto por ligação**, porque confere o gasto feito e não o
-  próximo pedido (o código admite em `classify_call_outcome.ts:340-342`). No pipeline, a conferência
-  antes de cada pedido cobre só o cérebro, não a voz (`pipeline.ts:628-640`).
-- **A mensagem de WhatsApp da ligação que caiu não reconfere a lista de não ligar na hora do envio**
-  (`apps/routines/src/routines/deliver_notification.ts:70-104`). Só confere na revisão.
-- **O teto diário por linha pode zerar com a troca do número da linha.** Ele conta por
-  `from_e164` (`apps/voice/src/outbound-policy.ts:76`), e o número é editável na tela da linha
+All were based on source inspection without execution.
+
+- **The recording notice may follow the agent's initial reply.** In outbound OpenAI calls the callee
+  saying "alô" can trigger a model reply before `say` runs, which would then queue the notice
+  (`openai-realtime.ts:389-396`).
+- **Pipeline transcription may undercount usage**
+  (`packages/voice-engine/src/transcribers/openai.ts`):
+  - an item marked `.failed` does not emit usage (`:165-171`);
+  - an item with neither `usage` nor speech timing is unmetered (`:216-221`);
+  - pending items are discarded on close (`:224-233`).
+- **Classification may exceed the call cap.** It checks prior spending rather than the next request
+  (`classify_call_outcome.ts:340-342`). The pre-request check in pipeline covers the brain but not
+  synthesis (`pipeline.ts:628-640`).
+- **Dropped-call WhatsApp messages may not recheck do-not-call at send time**
+  (`apps/routines/src/routines/deliver_notification.ts:70-104`). The original check runs during
+  review.
+- **Changing a line's caller ID may reset its daily cap.** The count uses `from_e164`
+  (`apps/voice/src/outbound-policy.ts:76`), and the line form can edit that value
   (`apps/panel/src/app/api/v1/trunks/[id]/route.ts:55`).
-- **Não há trava comum entre `update.sh`, `restore.sh` e `install.sh`.** Só `agent.sh` e
-  `backup.sh` travam. Uma atualização pelo terminal pode cruzar com uma pedida pela tela.
-- **A senha do dono vinda de `--answers` fica exportada no ambiente** de processos filhos até
-  `install.sh:388`: o script do Docker e a descoberta do IP. Nunca vai em argumento, como o README
-  diz.
-- **A cópia dos arquivos do Asterisk no backup engole falha:** `install/backup.sh:84`, com `|| true`.
+- **No shared lock covers `update.sh`, `restore.sh`, and `install.sh`.** Only `agent.sh` and
+  `backup.sh` use locks. A terminal update could overlap one requested by the dashboard.
+- **The owner password from `--answers` remains in child process environments** until
+  `install.sh:388`, including for Docker and public-IP discovery. As the README states, it is never
+  passed in arguments.
+- **Backup suppresses Asterisk configuration copy errors:** `install/backup.sh:84` uses `|| true`.
 
-## 6. O que li e o que não li
+<a name="6-o-que-li-e-o-que-não-li"></a>
 
-**Li inteiros**
+## 6. Review scope
+
+**Read in full**
 
 - `AGENTS.md`, `README.md`, `ARCHITECTURE.md`, `install/README.md`;
-- `conformidade.md` e a seção 7 do método;
-- `CHANGELOG.md` das versões 0.45.0 a 0.50.0;
-- `SECURITY.md` ("Limites conhecidos"), o `ROADMAP.md` até "A seguir" e
-  `docs/doctrine/ligacoes-de-saida.md` (trecho);
-- `docs/guides/conformidade-brasil.md` (trecho), `docs/guides/custos.md` (limites e IA de voz).
+- `conformidade.md` and chapter 7 of the method;
+- `CHANGELOG.md` for 0.45.0 through 0.50.0;
+- `SECURITY.md` ("Limites conhecidos"), `ROADMAP.md` through "A seguir", and part of
+  `docs/doctrine/ligacoes-de-saida.md`;
+- parts of `docs/guides/conformidade-brasil.md` and the voice AI and limits sections of
+  `docs/guides/custos.md`.
 
-**Li no código**
+**Source inspected**
 
-- abertura da sessão de chamada, aviso de gravação, teto por ligação e pipeline:
-  `call-session.ts` em trechos, `session-config.ts`, `pipeline-choice.ts`, `server/pipeline.ts`;
-- os `say` dos motores OpenAI e Gemini;
-- `outbound.ts` e a consulta do teto diário em `outbound-policy.ts`;
-- `erasures.ts` (o apagamento cobre os tipos de evento com texto, inclusive os da 0.50.0);
-- a rota de configurações e o armazenamento das chaves;
-- a aprovação padrão, que falha fechada;
-- a porta do WhatsApp com o teto do mês;
-- `restore.sh` (troca e conferência), `update.sh` (baixar, migrar, subir), o portão de versão do
-  `install.sh`, `table_counts`;
-- as cercas de saída, de colunas de segredo e de escritor único de eventos;
-- o job de instalação do CI.
+- Call session startup, recording notice, call cap, and pipeline in selected parts of
+  `call-session.ts`, plus `session-config.ts`, `pipeline-choice.ts`, and `server/pipeline.ts`;
+- OpenAI and Gemini `say` handlers;
+- `outbound.ts` and the daily cap query in `outbound-policy.ts`;
+- `erasures.ts`, which covers events containing text including those from 0.50.0;
+- settings route and key storage;
+- fail-closed approval default;
+- WhatsApp monthly cap entry point;
+- `restore.sh` replacement and verification, `update.sh` downloads, migration, and startup,
+  `install.sh` version gate, and `table_counts`;
+- outbound policy, secret column, and single event writer checks;
+- CI installation job.
 
-**Por quatro revisores paralelos**, com escopo estreito e sem receber as minhas hipóteses:
+**Four independent reviewers worked in parallel** on narrow scopes without the primary reviewer's
+hypotheses:
 
-- custos e tetos;
-- ligações de saída;
-- isolamento entre organizações;
-- kit de instalação.
+- cost and spending caps;
+- outbound calls;
+- cross-organization isolation;
+- installation kit.
 
-Conferi pessoalmente, no código, cada achado deles que entrou nas seções 3 e 4. O que não consegui
-conferir ficou na seção 5.
+The primary reviewer confirmed each finding included in sections 3 and 4 against source. Items
+without confirmation remained in section 5.
 
-**Testes rodados pelos revisores**
+**Tests run by the reviewers**
 
-- `fences/outbound-requires-policy.test.ts`: 2/2 verdes.
-- `system-access-is-allowlisted`, `no-raw-sql-outside-core` e `every-table-has-organization-id`:
-  7/7 verdes.
-- `install/test/run.sh` com os filtros backup (68), update (220), get (24), version (159) e
-  install-entry (65): todos verdes.
+- `fences/outbound-requires-policy.test.ts`: 2/2 passed.
+- `system-access-is-allowlisted`, `no-raw-sql-outside-core`, and `every-table-has-organization-id`:
+  7/7 passed.
+- `install/test/run.sh` with backup (68), update (220), get (24), version (159), and install-entry
+  (65) filters all passed.
 
-Nenhum `*.db.test.ts` rodou, porque pedem Docker.
+No `*.db.test.ts` ran because they require Docker.
 
-**Não li**
+**Outside the reading scope**
 
-- as telas do painel (só os dicionários citados);
-- o motor Gemini Live por inteiro;
-- as ferramentas em `packages/tools` além da aprovação;
-- as rotinas além das citadas;
-- o conector do DeskcommCRM (0.49.0);
-- o Laya;
-- os desenhos em `docs/specs` (só os trechos citados);
-- os READMEs em inglês e espanhol (só a linha do pipeline);
-- a skill de instalar por inteiro;
-- os testes de tela, linha a linha.
+- Dashboard screens other than the cited dictionaries;
+- full Gemini Live engine implementation;
+- tools in `packages/tools` other than approval;
+- routines other than those cited;
+- DeskcommCRM connector (0.49.0);
+- Laya;
+- `docs/specs` beyond selected excerpts;
+- English and Spanish READMEs beyond the pipeline row;
+- the full installation skill;
+- individual UI test lines.
 
-Da coluna de prova do README, conferi por amostra que cada "teste de tela do CI" citado tem um
-arquivo em `apps/panel/test/e2e/`: pipeline, várias organizações, faixa sobreposta, queda com
-religação e com WhatsApp, área da instalação, vocabulário, ambiente, menu, esquecer o número,
-notas e histórico. Não achei divergência entre o nível declarado e os testes. Uma exceção: a
-"sonda de dois casos" dos testes do agente (`README.md:170`) não está no repositório e não se
-reproduz a partir dele.
+The reviewer sampled the README evidence column and located the claimed "teste de tela do CI" tests
+under `apps/panel/test/e2e/`, including pipeline, multiple organizations, overlapping ranges,
+callback and WhatsApp follow-up, installation area, vocabulary, environment, menu, number erasure,
+notes, and history. No discrepancy was found in the sample. The user-facing "sonda de dois casos"
+agent test probe (`README.md:170`) was absent from the repository, so the repository alone could not
+reproduce it.
 
-**Não fiz**
+**Not exercised**
 
-- não abri o painel num navegador;
-- não rodei o instalador;
-- não fiz ligação de nenhum tipo.
+- The dashboard was not opened in a browser.
+- The installer was not run.
+- No calls were placed.
 
-Nada aqui substitui a instalação real e o uso pelo dono.
+This review does not replace a real installation and use by the owner.

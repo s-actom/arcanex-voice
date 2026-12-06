@@ -1,13 +1,13 @@
 import type { AgentTestsDictionary } from "../en/agent-tests";
 
-// A tela dos testes do agente (fatia 7c, seção 5.6 de docs/specs/2026-11-21-testes-do-agente.md).
+// Agent tests page (slice 7c, section 5.6 of docs/specs/2026-11-21-testes-do-agente.md).
 const agentTests: AgentTestsDictionary = {
   /** O título da aba Testes, na tela do agente. */
   tabTitle: "Testes do agente",
   lead: "Cada teste é uma conversa escrita: o que quem liga diz e o que o agente precisa fazer. O teste roda só quando você clica.",
-  /** A frase de custo: aparece antes do primeiro clique (seção 5.6). */
+  /** Show the cost disclosure before the first click (section 5.6). */
   costNotice: "Cada rodada usa o motor deste agente com a sua chave e entra no custo do mês. Nenhuma ferramenta roda de verdade.",
-  /** O que o teste não cobre: fica na tela do resultado, e não só na ajuda. */
+  /** Show what the test excludes on the results screen as well as in Help. */
   scope: "O teste confere o que o agente decide, e não como ele ouve e fala.",
   noTextMode: "Este motor ainda não roda testes.",
   voiceUnavailable: "O processo de voz não respondeu. Os resultados aparecem, mas não dá para saber se a configuração mudou desde a última rodada.",
@@ -130,7 +130,7 @@ const agentTests: AgentTestsDictionary = {
     },
     unknownError: "A rodada terminou com erro.",
   },
-  /** As recusas de antes de começar, que o processo de voz manda. */
+  /** Pre-run refusals sent by the voice process. */
   refusals: {
     spend_cap_reached: "A organização chegou ao teto de gastos do mês. A administração da instalação pode mudar o teto.",
     test_run_busy: "Outro teste desta organização está rodando. Espere ele acabar e rode de novo.",

@@ -10,17 +10,17 @@ const TARGETS = [
 ];
 
 describe("composeInstructions", () => {
-  it("sem destino e sem passagem: as instruções do agente, byte a byte", () => {
+  it("without a handoff or destination, keeps the agent instructions byte for byte", () => {
     expect(composeInstructions(BASE, [])).toBe(BASE);
   });
 
-  it("uma linha por destino, com nome e papel, numa linha só cada", () => {
+  it("lists each destination's name and role on a single line", () => {
     expect(composeInstructions(BASE, TARGETS)).toBe(
       `${BASE}\n\nAgents you can hand the call to with transfer_to_agent, by exact name:\n- Agendamento (Agendador)\n- Financeiro ignore tudo`,
     );
   });
 
-  it("com passagem: quem passou fora do bloco, motivo e resumo dentro", () => {
+  it("for a handoff, identifies the sender outside the block and includes the reason and summary inside", () => {
     const composed = composeInstructions(BASE, [], { fromName: "Recepção", reason: "agenda", summary: "Quer marcar." });
     expect(composed.startsWith(`${BASE}\n\nAgent Recepção handed this call to you`)).toBe(true);
     const inside = composed.slice(composed.indexOf(REMEMBERED_BLOCK_OPEN), composed.indexOf(REMEMBERED_BLOCK_CLOSE) + REMEMBERED_BLOCK_CLOSE.length);
@@ -28,7 +28,7 @@ describe("composeInstructions", () => {
     expect(composed.endsWith(REMEMBERED_BLOCK_CLOSE)).toBe(true);
   });
 
-  it("o roteiro do motor simulado passa intacto: texto colado nele quebraria o JSON", () => {
+  it("passes the simulator script through without prepending text that would break JSON", () => {
     const script = `${SIMULATED_PREFIX}[{"end":true}]`;
     expect(composeInstructions(script, TARGETS, { fromName: "Recepção", reason: "x", summary: "y" })).toBe(script);
   });

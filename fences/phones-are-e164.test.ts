@@ -1,22 +1,22 @@
 // dono: @s-actom
-// motivo: a regra 13 do AGENTS.md diz que telefone é comparado em E.164. A normalização acontece
-//   em `toE164` antes de gravar, e é o sufixo `_e164` que denuncia, no schema, a coluna que pulou
-//   essa etapa — a mesma regra que mantém a lista de não ligar comparável.
-// teto: nome em que a palavra de telefone não fecha (`phone_raw`) passa, e `rename column` também;
-//   ficam com a revisão.
+// motivo: Rule 13 in AGENTS.md requires E.164 for phone comparisons, including the do-not-call
+//   list. Normalize with `toE164` before storing a number. The `_e164` suffix identifies normalized
+//   columns in the schema.
+//   Limit: names such as `phone_raw` and `rename column` require review.
 // revisar em: 2027-05-12
 import { describe, it, expect } from "vitest";
 import { REPO_ROOT, expectClean, fixture, listFiles, read } from "./_lib";
 
 const MIGRATIONS = "db/migrations";
-// A coluna nasce dentro de `create table` (linha recuada) ou por `alter table ... add column`.
+// A column can appear within `create table` on an indented line, or in `alter table ... add column`.
 const COLUMN = /^(?:\s{2,}|.*\badd\s+column\s+(?:if\s+not\s+exists\s+)?)([a-z][a-z0-9_]*)\s+(text|varchar)\b/i;
-// A palavra de telefone fecha o nome: `whatsapp_service` guarda o estado do serviço, não um número.
+// Match a telephone name at the end of the field. `whatsapp_service` stores service state rather
+// than a number.
 const PHONE = /(^|_)(phone|whatsapp|celular|telefone|mobile|caller_id|number)(_e164)?$/;
 const E164 = /_e164$/;
 const isSql = (file: string): boolean => file.endsWith(".sql");
 
-/** Sem comentários: `-- phone text` num comentário não é coluna. */
+/** Ignore comments such as `-- phone text` because they define no columns. */
 const code = (source: string): string => source.replace(/--[^\n]*/g, "");
 
 function check(root: string): string[] {
@@ -26,7 +26,7 @@ function check(root: string): string[] {
       const column = COLUMN.exec(line)?.[1];
       if (!column) continue;
       if (PHONE.test(column) && !E164.test(column)) {
-        violations.push(`${file}: coluna \`${column}\` guarda telefone sem \`_e164\``);
+        violations.push(`${file}: column \`${column}\` stores a phone number without an \`_e164\` suffix`);
       }
     }
   }
@@ -34,17 +34,17 @@ function check(root: string): string[] {
 }
 
 describe("phones-are-e164", () => {
-  it("coluna de telefone termina em _e164", () => {
+  it("requires phone column names ending in _e164", () => {
     expectClean(
       check(REPO_ROOT),
-      "Normalize com `toE164` (packages/core) antes de gravar e nomeie a coluna `*_e164`. É o que faz a comparação com a lista de não ligar valer.",
+      "Normalize with `toE164` from packages/core before saving and use a `*_e164` column name so do-not-call comparisons match.",
     );
   });
 
-  it("reprova telefone sem _e164 e aceita a coluna normalizada", () => {
+  it("rejects phone columns without _e164 and accepts normalized columns", () => {
     expect(check(fixture("phones-are-e164"))).toEqual([
-      "db/migrations/20260101T000000_lead_phone.sql: coluna `phone` guarda telefone sem `_e164`",
-      "db/migrations/20260101T000000_lead_phone.sql: coluna `caller_phone` guarda telefone sem `_e164`",
+      "db/migrations/20260101T000000_lead_phone.sql: column `phone` stores a phone number without an `_e164` suffix",
+      "db/migrations/20260101T000000_lead_phone.sql: column `caller_phone` stores a phone number without an `_e164` suffix",
     ]);
   });
 });

@@ -1,11 +1,9 @@
-// O aceite da fatia 5 (R8, seção 4, item 3): na sessão de suporte, nada da organização de origem nem
-// de uma terceira aparece em nenhuma rota. Três organizações com dados: a conta que administra a
-// instalação é `member` em A e entra em B como suporte; C é uma terceira.
-//
-// As rotas `GET` vêm do disco (todo `route.ts` do painel que exporta `GET`), nunca de uma lista
-// copiada aqui. Cada resposta, inteira, é procurada pelos `id` de A e de C (toda linha das tabelas com
-// `organization_id` e `id` uuid, lidas do catálogo) e pelo nome das duas, e por segredo: QR Code, chave de
-// provedor em claro e token.
+// Acceptance for slice 5 (R8, section 4, item 3). Under support access, no route reveals data from the home
+// organization or a third organization. Seed three organizations. The installation admin is `member` in A,
+// enters B for support, and should not see C.
+// Discover `GET` routes from disk by finding every panel `route.ts` exporting `GET`. Search each whole
+// response for `id` from A and C, using all rows from catalog tables with `organization_id` and UUID `id`,
+// plus their names. Search for secrets too: QR code, plaintext provider key, and token.
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { randomBytes, randomUUID } from "node:crypto";
@@ -41,7 +39,7 @@ type Handler = (request: Request, context: RouteContext) => Promise<Response>;
 const APP_DIR = path.resolve(import.meta.dirname, "../..");
 const GET_EXPORT = /^export\s+(?:const|async\s+function|function)\s+GET\b|^export\s*\{[^}]*\bGET\b[^}]*\}/m;
 
-/** Toda rota do painel que exporta `GET`, lida do disco: o caminho sob `src/app`, sem `/route.ts`. */
+/** Discover every panel route exporting `GET` on disk, using the path under `src/app` without `/route.ts`. */
 async function getRoutes(): Promise<string[]> {
   const out: string[] = [];
   const walk = async (dir: string): Promise<void> => {
@@ -56,14 +54,14 @@ async function getRoutes(): Promise<string[]> {
 }
 
 /**
- * Rotas `GET` que este teste não chama, com o motivo. Rota nova não entra aqui sozinha: ela é
- * chamada, e só sai se alguém escrever o motivo na revisão.
+ * List `GET` routes excluded from this test with reasons. A new route is tested unless a reviewer records a
+ * reason to exclude it.
  */
 const NOT_CALLED: Record<string, string> = {};
 
 /**
- * Tabelas cujas linhas são da instalação, mesmo tendo `organization_id`, com o motivo: o `id` delas
- * pode aparecer para qualquer sessão. Entrada nova é decisão de revisão.
+ * Tables with installation-scoped rows despite having `organization_id`, including why their `id` can appear
+ * in any session. Add a table only after review.
  */
 const INSTALLATION_ROWS: Record<string, string> = {};
 
@@ -84,7 +82,7 @@ interface Seeded {
   shareToken: string;
 }
 
-/** Uma organização com uma linha em cada canto que uma rota `GET` mostra. */
+/** Seed one row in each part of an organization that a `GET` route can show. */
 async function seed(label: string): Promise<Seeded> {
   const name = `${label} ${randomUUID()}`;
   const org = await createOrganization(panel.app, name);
@@ -135,7 +133,7 @@ async function seed(label: string): Promise<Seeded> {
   return { org, name, owner, callId, agent, analyst, inviteToken, shareToken };
 }
 
-/** Os valores de cada parâmetro de rota, sempre de B. Não é a lista de rotas: é o que preencher. */
+/** Use only B values for route parameters. This table supplies parameters independently of route discovery. */
 function paramsFor(route: string, b: Seeded): Record<string, string> {
   const params: Record<string, string> = {};
   for (const [, name] of route.matchAll(/\[(\w+)\]/g)) {
@@ -151,7 +149,7 @@ function paramsFor(route: string, b: Seeded): Record<string, string> {
   return params;
 }
 
-/** Chama a rota e devolve a resposta inteira como texto. Do fluxo de eventos, o que chegar primeiro. */
+/** Call the route and read the complete response as text. For an event stream, read the first value that arrives. */
 async function read(handler: Handler, route: string, params: Record<string, string>, cookie: string): Promise<{ status: number; text: string }> {
   const abort = new AbortController();
   const request = new Request(`https://panel.test/${route}`, { headers: { cookie }, signal: abort.signal });
@@ -166,7 +164,7 @@ async function read(handler: Handler, route: string, params: Record<string, stri
   return { status: response.status, text: Buffer.from(await response.arrayBuffer()).toString("latin1") };
 }
 
-/** Os `id` de toda linha de A e de C, de toda tabela do catálogo com `organization_id` e `id`. */
+/** `id` from every row in A and C in all catalog tables with `organization_id` and `id`. */
 async function idsOf(organizations: string[]): Promise<Map<string, string>> {
   return withSystem(panel.app, async (q) => {
     const tables = await q.many<{ name: string }>(
@@ -200,7 +198,7 @@ beforeAll(async () => {
   a = await seed("Origem A");
   b = await seed("Cliente B");
   c = await seed("Terceira C");
-  // Um pedido de atualização de A, com detalhe: o estado da atualização é da instalação.
+  // An update request from A with details. Update state belongs to the installation.
   await insert(
     panel.app,
     a.org,
@@ -208,13 +206,13 @@ beforeAll(async () => {
     [a.org, a.owner.id, REQUEST_DETAIL],
   );
 
-  // Os segredos de B, gravados por quem pode: uma chave de provedor e o token de um gancho.
+  // B's secrets, set by an authorized user: a provider key and a webhook token.
   expect((await call(putBrainKey, { method: "PUT", cookie: b.owner.cookie, params: { brain: "openrouter" }, body: { apiKey: LEAK_KEY } })).status).toBe(200);
   expect(
     (await call(putSetting, { method: "PUT", cookie: b.owner.cookie, params: { key: "webhooks.allowed" }, body: { value: [{ name: "CRM", url: "https://hooks.example.test/in", token: HOOK_TOKEN }] } })).status,
   ).toBe(200);
 
-  // Os dois canais de WhatsApp de B esperando o QR Code de verdade, pedidos pela dona de B.
+  // B's owner requested real WhatsApp channels that are both waiting for QR codes.
   panel.deps.waha = waha.options;
   panel.voice.respond = () => Response.json({ session: { id: "wacalls-leak", status: "qr", qr: PAIRING, phone: null } });
   for (const service of [whatsappService, callsService]) expect((await call(service, { method: "POST", cookie: b.owner.cookie, body: { wanted: true } })).status).toBe(200);
@@ -224,13 +222,13 @@ beforeAll(async () => {
   expect([connected.status, connected.code, connected.message, connected.data]).toMatchObject([200, undefined, undefined, { status: "qr" }]);
   expect((await call(connectCalls, { method: "POST", cookie: b.owner.cookie, body: {} })).data).toMatchObject({ status: "qr" });
 
-  // A conta que administra a instalação: dona de A, com a marca, entra em B como suporte.
+  // The installation admin is A's owner with the flag and enters B for support.
   const supporter = await createUser(panel.app, a.org, "owner");
   await withSystem(panel.app, (q) => q.exec("update accounts set installation_admin_at = $2 where id = (select account_id from users where id = $1)", [supporter.id, NOW]));
   const entered = await call(support, { method: "POST", cookie: supporter.cookie, params: { id: b.org }, body: { reason: "Conferir os canais do cliente", minutes: 60 } });
   expect(entered.status).toBe(200);
   supporterCookie = supporter.cookie;
-  // Uma segunda sessão da mesma conta, em A, fora do suporte: o controle de `system/update`.
+  // Another session for the same account in A, outside support, as the `system/update` control.
   const homeToken = await withOrg(panel.app, a.org, (q) => createSession(q, { id: supporter.id, organizationId: a.org }, NOW));
   supporterHomeCookie = `${supporter.cookie.split("=")[0]}=${homeToken}`;
   await withSystem(panel.app, (q) => q.exec("update update_agent_status set last_failure_at = $1, last_failure_detail = $2 where organization_id = any($3::uuid[])", [NOW, AGENT_FAILURE, [a.org, b.org]]));
@@ -241,7 +239,7 @@ beforeAll(async () => {
   secrets = [LEAK_KEY, HOOK_TOKEN, PAIRING, AGENT_FAILURE, REQUEST_DETAIL, QR_PNG, "data:image", tokenOf(supporterCookie), ...[a, b, c].flatMap((seeded) => [seeded.inviteToken, seeded.shareToken, tokenOf(seeded.owner.cookie)])];
 });
 
-/** O que a resposta traz que não podia: `id` ou nome de A e de C, ou segredo. */
+/** Forbidden response contents: `id` or names from A and C, or a secret. */
 function leaks(text: string): string[] {
   const found: string[] = [];
   for (const [value, table] of forbidden) if (text.includes(value)) found.push(`${table}:${value}`);
@@ -270,7 +268,7 @@ describe("a support session, on every GET route of the panel", () => {
     }
     const leaked = Object.entries(answered).filter(([, [, ...found]]) => found.length > 0);
     expect(Object.fromEntries(leaked)).toEqual({});
-    // Ela é uma sessão de verdade em B: as rotas da organização respondem.
+    // The support session is real in B and its organization routes respond.
     for (const route of ["api/v1/calls", "api/v1/agents", "api/v1/team", "api/v1/whatsapp", "api/v1/whatsapp-calls"]) expect([route, answered[route]?.[0]]).toEqual([route, "200"]);
   });
 
@@ -287,7 +285,7 @@ describe("a support session, on every GET route of the panel", () => {
     const data = result.data as { request: unknown; agent: { lastFailureDetail: string | null } | null };
     expect(data.request).toBeNull();
     expect(data.agent?.lastFailureDetail ?? null).toBeNull();
-    // A mesma conta, na sessão dela em A, administra a instalação e lê os dois.
+    // The same account in its A session administers the installation and reads both values.
     const home = await call(systemUpdate, { cookie: supporterHomeCookie });
     expect(home.data).toMatchObject({ request: { detail: REQUEST_DETAIL }, agent: { lastFailureDetail: AGENT_FAILURE } });
   });

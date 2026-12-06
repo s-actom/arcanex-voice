@@ -5,9 +5,9 @@ import purgeCallerNotes from "./purge_caller_notes";
 import purgeTranscripts from "./purge_transcripts";
 
 /**
- * O prazo da memória (decisão 2A, registro 0020), com relógio injetado: ausente vale 90 dias, e não
- * "para sempre"; o prazo em vigor é o menor entre o da memória e o da transcrição; a corrente é uma só
- * por organização e não existe sem nota.
+ * Tests memory retention with an injected clock (decision 2A, record 0020). No setting means 90
+ * days. The shorter of memory and transcript retention applies. Each organization has one recurring
+ * chain, and none when it has no notes.
  */
 const { app, owner } = openTestDbs();
 afterAll(async () => {
@@ -19,7 +19,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const daysAgo = (days: number): Date => new Date(t0.getTime() - days * DAY_MS);
 const PHONE = "+5531955550000";
 
-/** Uma nota de `days` dias atrás, numa chamada recebida de `PHONE`. */
+/** A note from `days` days ago on an inbound call from `PHONE`. */
 async function noteAged(org: string, days: number, text = `Nota de ${days} dias.`): Promise<string> {
   const callId = await createCall(app, org, daysAgo(days));
   await withSystem(app, (q) => q.exec("update calls set from_e164 = $2 where id = $1", [callId, PHONE]));
@@ -36,7 +36,7 @@ const runNotes = (org: string): Promise<void> => purgeCallerNotes.run(task(org, 
 const runTranscripts = (org: string): Promise<void> => purgeTranscripts.run(task(org, "purge_transcripts"), depsFor(app));
 
 describe("purge_caller_notes", () => {
-  it("sem chave, uma nota de 91 dias sai e uma de 89 fica; grava a contagem e marca a passagem de amanhã", async () => {
+  it("without a setting, removes a 91-day-old note and keeps an 89-day-old note, records the count, and schedules tomorrow's run", async () => {
     const org = await createOrganization(app, "notes purge default");
     const other = await createOrganization(app, "notes purge other");
     await noteAged(org, 91);
@@ -54,7 +54,7 @@ describe("purge_caller_notes", () => {
     expect((await queuedPurges(org)).map((row) => row.run_at)).toEqual([new Date(t0.getTime() + DAY_MS)]);
   });
 
-  it("o prazo gravado vale, e o da transcrição, quando menor, vence", async () => {
+  it("uses the saved retention period or the transcript period if shorter", async () => {
     const org = await createOrganization(app, "notes purge configured");
     await putSetting(app, org, "caller_notes.retention_days", 60, false);
     await noteAged(org, 61);
@@ -69,7 +69,7 @@ describe("purge_caller_notes", () => {
     expect((await orgEventsOf(org, "caller_notes_purged")).map((event) => event.payload.retentionDays)).toEqual([60, 30]);
   });
 
-  it("prazo gravado inválido não vira \"para sempre\": vale o de fábrica", async () => {
+  it("applies the factory retention period when the saved period is invalid", async () => {
     const org = await createOrganization(app, "notes purge invalid");
     await putSetting(app, org, "caller_notes.retention_days", 5000, false);
     await noteAged(org, 91);
@@ -77,7 +77,7 @@ describe("purge_caller_notes", () => {
     expect(await notesOf(org)).toEqual([]);
   });
 
-  it("organização sem nota não tem tarefa na fila; a corrente para quando não sobra nota", async () => {
+  it("queues no task for organizations without notes and stops scheduling once none remain", async () => {
     const empty = await createOrganization(app, "notes purge empty");
     await runNotes(empty);
     expect(await tasksOf(app, empty)).toEqual([]);
@@ -91,7 +91,7 @@ describe("purge_caller_notes", () => {
     expect(await queuedPurges(org)).toEqual([]);
   });
 
-  it("a primeira nota começa a corrente, e as seguintes não abrem outra", async () => {
+  it("schedules the first purge when the first note arrives and avoids starting another chain for later notes", async () => {
     const org = await createOrganization(app, "notes purge chain");
     expect(await tasksOf(app, org)).toEqual([]);
     await noteAged(org, 2);
@@ -101,7 +101,7 @@ describe("purge_caller_notes", () => {
 });
 
 describe("purge_transcripts e as notas", () => {
-  it("com a transcrição em 30 dias, uma nota de 31 dias sai e transcripts_purged conta notes", async () => {
+  it("with 30-day transcript retention, deletes a 31-day-old note and includes it in the notes count in transcripts_purged", async () => {
     const org = await createOrganization(app, "notes transcripts 30");
     await putSetting(app, org, "transcripts.retention_days", 30, false);
     await noteAged(org, 31);
@@ -115,7 +115,7 @@ describe("purge_transcripts e as notas", () => {
     expect(JSON.stringify(purged)).not.toContain("Nota de");
   });
 
-  it("sem prazo de transcrição, purge_transcripts não apaga nota: só a rotina nova, pelos 90", async () => {
+  it("without a transcript retention period, purge_transcripts keeps notes and only the new routine applies the 90-day limit", async () => {
     const org = await createOrganization(app, "notes transcripts forever");
     await noteAged(org, 120);
     await runTranscripts(org);

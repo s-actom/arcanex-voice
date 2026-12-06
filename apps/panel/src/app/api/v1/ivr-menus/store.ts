@@ -4,10 +4,10 @@ import { ApiError, notFound } from "../../../../server/context";
 import { phone } from "../../../../server/shapes";
 
 /**
- * O menu por teclas (URA, #223) no painel. O banco já recusa o estado ruim que cabe numa linha (os
- * `check`s e as chaves da migration); aqui fica o que olha outras linhas: o menu sem nenhuma tecla
- * que leve a uma pessoa, o número em `ivr` com um menu sem anúncio, e o menu ou o agente que ainda
- * está em uso. A lista nunca devolve o áudio: só a duração.
+ * Keypad menu (URA, #223) in the panel. The database already rejects invalid single-row states through the
+ * `check` constraints and migration keys. Check cross-row rules here: a menu needs a key that reaches a
+ * person, a `ivr` number cannot use a menu without an announcement, and menus and agents in use cannot be
+ * removed. The list returns durations alone.
  */
 export const MENU_COLUMNS = `id, name, language, timeout_ms as "timeoutMs", max_attempts as "maxAttempts", on_no_choice as "onNoChoice",
   prompt_audio_ms as "promptAudioMs", created_at as "createdAt", updated_at as "updatedAt"`;
@@ -49,7 +49,7 @@ export const menuCreateSettings = menuSettings.extend({
   onNoChoice: menuSettings.shape.onNoChoice.default("person"),
 });
 
-/** As teclas: cada uma uma vez, e o campo da ação presente só quando a ação o usa. */
+/** Each key can appear once, and the action field is present only for actions that use it. */
 export const optionList = z
   .array(
     z
@@ -73,12 +73,12 @@ export const optionList = z
 
 export type OptionInput = z.output<typeof optionList>[number];
 
-/** A regra que o `check` não enxerga: sem uma tecla `transfer`, quem liga não tem como chegar a uma pessoa. */
+/** The `check` cannot enforce this rule: without a `transfer` key, the caller cannot reach a person. */
 export function requirePersonExit(options: readonly OptionInput[]): void {
   if (!personExitOf(options)) throw new ApiError(400, "ivr_no_person_exit", "The menu needs at least one key that transfers to a person.");
 }
 
-/** Troca as opções inteiras, na transação da rota: ou entram todas, ou nenhuma. */
+/** Replace all options in the route transaction. Either all are saved or none are. */
 export async function replaceOptions(q: OrgQuery, menuId: string, options: readonly OptionInput[]): Promise<void> {
   requirePersonExit(options);
   await q.exec("delete from ivr_options where organization_id = $1 and menu_id = $2", [q.organizationId, menuId]);
@@ -106,20 +106,20 @@ export async function optionsOf(q: OrgQuery, menuIds: readonly string[]): Promis
   return byMenu;
 }
 
-/** O menu como a tela o lê: as configurações, as teclas e a duração do anúncio, nunca o áudio. */
+/** Return the menu settings, keys, and announcement duration for the panel. Exclude audio. */
 export async function readMenu(q: OrgQuery, id: string): Promise<MenuRow & { options: OptionRow[] }> {
   const menu = await q.one<MenuRow>(`select ${MENU_COLUMNS} from ivr_menus where id = $1`, [id]);
   if (!menu) throw notFound();
   return { ...menu, options: (await optionsOf(q, [id])).get(id) ?? [] };
 }
 
-/** Os números que atendem pelo menu: apagar o menu os deixaria sem nada para tocar. */
+/** Numbers routed to this menu would have nothing to ring if the menu were deleted. */
 export async function numbersUsing(q: OrgQuery, menuId: string): Promise<string[]> {
   const rows = await q.many<{ e164: string }>("select e164 from phone_numbers where ivr_menu_id = $1 order by e164", [menuId]);
   return rows.map((row) => row.e164);
 }
 
-/** Recusa de quem o banco também barraria (`on delete restrict`), mas com o nome de quem está em uso. */
+/** Reject what the database would also reject (`on delete restrict`), and include the name of the item in use. */
 export const menuInUse = (numbers: readonly string[]): ApiError =>
   new ApiError(409, "ivr_menu_in_use", numbers.join(", "));
 

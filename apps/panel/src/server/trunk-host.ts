@@ -5,10 +5,9 @@ const BRACKETED_IPV6 = /^\[([0-9a-fA-F:.]+)\](?::\d{1,5})?$/;
 const CIDR = /^([0-9a-fA-F:.]+)\/(\d{1,3})$/;
 
 /**
- * O endereço do provedor acaba dentro da configuração gerada do Asterisk, então a lista é do que
- * PODE entrar, não do que não pode: nome de host ou IPv4 (com porta opcional), IPv6 (solto ou
- * entre colchetes, com porta) e bloco CIDR, que o modo por IP usa. Qualquer outra coisa (espaço,
- * quebra de linha, `;`, colchete fora do IPv6) é recusada.
+ * Provider addresses go into generated Asterisk configuration, so allow only what can be used: hostname or
+ * IPv4 (with optional port), IPv6 (bare, or bracketed with a port), and CIDR blocks used in IP mode. Reject
+ * other content such as whitespace, line breaks, `;`, or brackets outside IPv6.
  */
 export function isTrunkHost(value: string): boolean {
   if (value.length > 260) return false;
@@ -26,16 +25,16 @@ const DOTTED = /^\d{1,3}(?:\.\d{1,3}){3}$/;
 const V4_SPACE = new BlockList();
 V4_SPACE.addSubnet("::ffff:0:0", 96, "ipv6");
 
-/** 4 ou 6 para um IP, 0 para o resto. IPv4 com zeros à esquerda conta, como no processo de voz. */
+/** Return 4 or 6 for a IP and 0 otherwise. Accept IPv4 with leading zeros as the voice process does. */
 function ipFamily(text: string): 0 | 4 | 6 {
   if (DOTTED.test(text)) return text.split(".").every((part) => Number(part) <= 255) ? 4 : 0;
   return isIP(text) === 6 ? 6 : 0;
 }
 
 /**
- * O que impede um valor já aceito por `isTrunkHost` de reconhecer a linha por IP: nome (a entrada
- * é só numérica) ou bloco largo demais (mais que /16 no IPv4 ou /32 no IPv6). Um bloco escrito em
- * IPv6 que alcança o espaço do IPv4 obedece o piso do IPv4, como no processo de voz.
+ * What prevents a value already accepted by `isTrunkHost` from identifying a trunk by IP: a hostname when
+ * inbound must be numeric, or a block broader than /16 for IPv4 or /32 for IPv6. An IPv6 block covering IPv4
+ * space obeys the IPv4 minimum, as in the voice process.
  */
 export function inboundAddressProblem(value: string): "name" | "too_wide" | null {
   const block = CIDR.exec(value);

@@ -6,22 +6,22 @@ import { engineLine, trunkLine, type HealthCheck } from "../../../../../server/h
 import { organizationTrunks, voiceHealthSchema, voiceRequest, type VoiceHealth } from "../../../../../server/voice";
 import { handleInstallation } from "../handle";
 
-/** O motor desta fatia: chave própria, nenhuma chave, ou uma chave cujo último teste falhou. */
+/** The engine covered in this slice may have its own key, no key, or a key whose latest test failed. */
 export type OverviewEngine = "own_key" | "no_key" | "key_failed";
 
 /**
- * A visão geral da instalação (seção 3.7 do desenho do R8): uma linha por organização, com os
- * números que a tela de cada uma mostra. A lista de organizações é a única leitura que atravessa;
- * cada número vem de um `withOrg` da própria organização, pelas mesmas funções da tela dela: o custo
- * por `costTotal` (Custos), a linha por `organizationTrunks` e `trunkLine` e o motor por
- * `readEngineKeys` e `engineLine` (Saúde). O teto do mês (fatia 7c) vem de `organization_limits` e é
- * comparado com o mesmo custo do mês. Fora desta fatia: a chave da instalação (8).
+ * Installation overview (section 3.7 of the R8 design). Show one row per organization with the figures from
+ * its own panel. Only the organization list is read across organizations. Each figure comes from the
+ * organization's own `withOrg` and uses the same functions as its panel: `costTotal` for cost (Costs),
+ * `organizationTrunks` and `trunkLine` for line, and `readEngineKeys` and `engineLine` for engine (Health).
+ * The monthly cap (slice 7c) comes from `organization_limits` and is compared with the same monthly spend.
+ * The installation key (8) is outside this slice.
  *
- * A linha conta em três: `connected` (`ok`), `attention` (`warn`: carregada sem conferir, ou o
- * conjunto de endereços pede atenção) e `down` (só `fail`). A linha em aviso não caiu.
+ * Lines have three states: `connected` (`ok`), `attention` (`warn`, meaning loaded without verification or
+ * an address set that needs attention), and `down` (only `fail`). A line with a warning is still up.
  *
- * O processo de voz é chamado uma vez por pedido. Se ele não responder, `trunk` vem nulo em toda
- * organização, e a tela diz que ele não respondeu, nunca "0 caídas".
+ * Call the voice process once per request. If it does not respond, `trunk` is null for every organization
+ * and the panel reports an unavailable voice process, never "0 caídas".
  */
 export const GET = handleInstallation({ support: false }, async ({ deps }) => {
   const now = deps.clock.now();
@@ -32,7 +32,7 @@ export const GET = handleInstallation({ support: false }, async ({ deps }) => {
     if (!(error instanceof ApiError)) throw error;
   }
   const organizations = [];
-  // Em série: uma transação curta por organização.
+  // Run in series with one short transaction per organization.
   for (const organization of await listOrganizations(deps.db)) {
     organizations.push(
       await withOrg(deps.db, organization.id, async (q) => {

@@ -1,9 +1,8 @@
-// A exclusão de organização, o núcleo (R8, fatia 9b). Desenho:
-// docs/specs/2026-11-17-varias-organizacoes-e-administracao-da-instalacao.md, 3.3, 3.11 e "Fatia 9".
-//
-// Banco real, com uma linha em cada tabela da organização (as fábricas de ./org-rows) e o WAHA falso.
-// A outra organização é comparada linha a linha (`to_jsonb`), e não só pela contagem: um `update`
-// numa linha dela não passa (ressalva S5b do Verificador no #480).
+// Core organization deletion (R8, slice 9b). See design sections 3.3, 3.11, and slice 9 in
+// docs/specs/2026-11-17-varias-organizacoes-e-administracao-da-instalacao.md.
+// Use a real database, one row per organization table via ./org-rows, and a WAHA stub. Compare the other
+// organization’s rows with `to_jsonb`, rather than just counting them, so an accidental `update` fails
+// (Verifier note S5b on #480).
 import { randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -30,7 +29,7 @@ const REASON = "Contrato encerrado em novembro";
 let recordings: string;
 let actor: string;
 
-// As tabelas que a cascata apaga, do catálogo: as que têm `organization_id` com chave em cascata.
+// Read cascaded tables from the catalog by finding `organization_id` foreign keys with cascade.
 const orgTables = (
   await owner.pool.query<{ name: string }>(`
     select c.conrelid::regclass::text as name
@@ -41,9 +40,8 @@ const orgTables = (
 ).rows.map((row) => row.name);
 
 /**
- * O WAHA falso: anota cada organização cuja sessão foi desfeita. `down = "unreachable"` é o WAHA que
- * não responde (fora do ar, ou o perfil `whatsapp` desligado); `down = "error"`, o que responde com
- * erro (5xx, chave recusada).
+ * The WAHA stub records every organization it unpairs. `down = "unreachable"` represents a stopped service
+ * or disabled `whatsapp` profile. `down = "error"` represents a server error or rejected key.
  */
 class FakeWahaError extends Error {
   constructor(readonly unreachable: boolean) {
@@ -56,7 +54,8 @@ function fakeWaha() {
     ended,
     down: false as false | "unreachable" | "error",
     endWhatsAppSession: (organizationId: string): Promise<void> =>
-      // O mesmo caminho da rotina: o WAHA que não responde conta como feito se ninguém quer o serviço.
+      // Use the routine’s rule: unreachable WAHA is treated as complete when no organization wants the
+      // service.
       endWhatsAppSessionUnlessUnused(
         app,
         async () => {
@@ -81,8 +80,8 @@ const wantWhatsApp = (organizationId: string): Promise<unknown> =>
   owner.pool.query("update whatsapp_sessions set service_wanted = true where organization_id = $1", [organizationId]);
 
 /**
- * Roda `fn` com nenhuma organização da instalação querendo o WhatsApp. O banco é um só para os
- * arquivos (em série): as linhas que outro arquivo deixou com `service_wanted` voltam como estavam.
+ * Run `fn` without any organization requesting WhatsApp. Database files share state serially, so restore all
+ * prior `service_wanted` values afterward.
  */
 async function withNobodyWantingWhatsApp(fn: () => Promise<void>): Promise<void> {
   const { rows } = await owner.pool.query<{ id: string }>("update whatsapp_sessions set service_wanted = false where service_wanted returning id");
@@ -99,12 +98,12 @@ interface Org {
   rows: Record<string, Row>;
 }
 
-/** Uma organização com uma linha em cada tabela, e uma gravação na pasta dela. */
+/** An organization with one row in every table and a recording in its directory. */
 async function buildOrg(label: string, options: { suspended: boolean }): Promise<Org> {
   const id = randomUUID();
   const name = `${label} ${id.slice(0, 8)}`;
-  // A conta da fábrica de `users` nasce aqui, e não numa reserva feita antes: uma conta de reserva é
-  // uma conta sem vínculo, e a exclusão sabotada que apaga toda conta órfã a levaria junto.
+  // Create the `users` factory account here instead of pre-creating it. A spare account is orphaned, so
+  // faulty deletion that removes all orphaned accounts would delete it too.
   const factories = organizationFactories(await spareAccounts(app, 1, "organization-deletion.db.test.ts"));
   const rows: Record<string, Row> = {};
   await withSystem(app, async (q) => {
@@ -130,7 +129,7 @@ const countsOf = async (organizationId: string): Promise<Record<string, number>>
   return counts;
 };
 
-/** O retrato de cada linha da organização, tabela por tabela, para comparar conteúdo e não só contagem. */
+/** Snapshot every organization row by table so the comparison checks content as well as counts. */
 const snapshotOf = async (organizationId: string): Promise<Record<string, string[]>> => {
   const snapshot: Record<string, string[]> = {};
   for (const table of orgTables) {
@@ -165,14 +164,15 @@ const request = (org: Org, overrides: Partial<{ typedName: string; reason: strin
 
 beforeAll(async () => {
   recordings = await mkdtemp(path.join(tmpdir(), "deskvoice-deletion-"));
-  // Quem pede a exclusão: uma conta com a marca da instalação, sem vínculo nas organizações do teste.
+  // Request deletion from an installation administrator account without a membership in the organizations
+  // under test.
   const id = await withSystem(app, (q) => createAccount(q, { email: `admin-${randomUUID()}@example.test`, passwordHash: "x" }));
   if (!id) throw new Error("account not created");
   await owner.pool.query("update accounts set installation_admin_at = $2 where id = $1", [id, now]);
   actor = id;
 });
 afterAll(async () => {
-  // Nenhuma lápide fica para trás: o runner de outro arquivo a apagaria.
+  // Leave no pending deletion marker behind because another file’s runner would process it.
   const left = await owner.pool.query<{ id: string }>("select id from organizations where deleting_at is not null");
   for (const { id } of left.rows) await executeOrganizationDeletion(deps(fakeWaha()), id);
   await rm(recordings, { recursive: true, force: true });
@@ -181,7 +181,7 @@ afterAll(async () => {
 });
 
 describe("requestOrganizationDeletion refuses, and a refusal writes nothing", () => {
-  /** Pede, confere o motivo e confere que nem a lápide nem o evento foram gravados. */
+  /** Request deletion, check the reason, and verify that neither the deletion marker nor the event was recorded. */
   async function refused(org: Org | { id: string; name: string }, expected: string, overrides: Partial<{ typedName: string; reason: string }> = {}): Promise<void> {
     const events = (await eventsOf("organization_deletion_started", org.id)).length;
     const result = await requestOrganizationDeletion(app, {
@@ -230,7 +230,7 @@ describe("requestOrganizationDeletion refuses, and a refusal writes nothing", ()
 
   it("last_organization: never the last one without a tombstone", async () => {
     const org = await buildOrg("Última", { suspended: true });
-    // Todas as outras do banco ganham lápide por um instante, e voltam como estavam.
+    // Mark every other organization for deletion momentarily, then restore its previous state.
     const others = (await owner.pool.query<{ id: string }>("update organizations set deleting_at = $2 where deleting_at is null and id <> $1 returning id", [org.id, now])).rows.map(
       (row) => row.id,
     );
@@ -295,7 +295,7 @@ describe("a tombstoned organization", () => {
   });
 });
 
-/** O que o aceite confere depois da exclusão: nada da A, a B igual, a pasta da B, um evento só. */
+/** Acceptance after deletion: A has no data, B and its recording directory are unchanged, and there is exactly one event. */
 async function expectDeleted(a: Org, b: { org: Org; snapshot: Record<string, string[]> }, countsA: Record<string, number>): Promise<void> {
   expect(await countsOf(a.id)).toEqual(Object.fromEntries(orgTables.map((table) => [table, 0])));
   expect(await orgRow(a.id)).toBeNull();
@@ -309,7 +309,7 @@ async function expectDeleted(a: Org, b: { org: Org; snapshot: Record<string, str
     actor_account_id: actor,
     payload: { organization_id: a.id, name: a.name, reason: REASON, counts: countsA },
   });
-  // Nem e-mail de conta nem dado de quem ligou: só nome, motivo, contagens e quantidades.
+  // Include name, reason, and counts. Keep account email and caller data out of the audit record.
   expect(JSON.stringify(deleted[0]?.payload)).not.toMatch(/@|\+55/);
 }
 
@@ -318,12 +318,13 @@ describe("executeOrganizationDeletion", () => {
     const a = await buildOrg("Aceite A", { suspended: true });
     const b = await buildOrg("Aceite B", { suspended: false });
     const countsA = await countsOf(a.id);
-    // Cada tabela tem linha das duas antes: senão o depois não prova nada.
+    // Each table contains rows from both organizations before deletion so the later comparison is
+    // meaningful.
     expect(Object.entries(countsA).filter(([, n]) => n < 1)).toEqual([]);
     expect(Object.entries(await countsOf(b.id)).filter(([, n]) => n < 1)).toEqual([]);
     const snapshot = await snapshotOf(b.id);
 
-    // O nome digitado vale depois de tirar os espaços das pontas.
+    // Trim outer whitespace before comparing the typed organization name.
     expect(await request(a, { typedName: `  ${a.name}  ` })).toEqual({ ok: true });
     expect(await orgRow(a.id)).toEqual({ deleting_at: now, deleting_reason: REASON, deleting_by: actor });
     expect(await eventsOf("organization_deletion_started", a.id)).toEqual([
@@ -335,7 +336,7 @@ describe("executeOrganizationDeletion", () => {
     expect(result).toMatchObject({ status: "deleted", counts: countsA });
     expect(waha.ended).toEqual([a.id]);
     await expectDeleted(a, { org: b, snapshot }, countsA);
-    // A organização que já saiu não tem mais o que fazer.
+    // An organization already deleted has no remaining work.
     expect(await executeOrganizationDeletion(deps(waha), a.id)).toEqual({ status: "nothing_to_do" });
     expect(waha.ended).toEqual([a.id]);
   });
@@ -355,7 +356,7 @@ describe("executeOrganizationDeletion", () => {
       a.id,
     );
     await expect(interrupted).rejects.toThrow(`interrupted after step ${step}`);
-    // O banco não perdeu nada: os passos 4 e 5 voltam junto com a transação deles.
+    // No database rows were lost. Steps 4 and 5 roll back together with their transaction.
     expect(await countsOf(a.id)).toEqual(countsA);
     expect(await eventsOf("organization_deleted", a.id)).toEqual([]);
 
@@ -363,7 +364,7 @@ describe("executeOrganizationDeletion", () => {
     await expectDeleted(a, { org: b, snapshot }, countsA);
   });
 
-  // W2 (ajuste 1 da 9b), e o teste "WAHA fora" do desenho: com alguma organização querendo o serviço.
+  // W2 (slice 9b adjustment 1): WAHA is down while at least one organization still wants the service.
   it("W2: with WAHA not answering and B wanting WhatsApp, it stops before the database; when WAHA is back, it finishes", async () => {
     const a = await buildOrg("WAHA fora A", { suspended: true });
     const b = await buildOrg("WAHA fora B", { suspended: false });
@@ -415,7 +416,7 @@ describe("executeOrganizationDeletion", () => {
       expect(await countsOf(a.id)).toEqual(countsA);
       expect(await exists(path.join(recordings, a.id))).toBe(true);
 
-      // Deixa a instalação sem lápide pendente para os outros testes.
+      // Leave no pending deletion marker for other tests.
       waha.down = false;
       expect(await executeOrganizationDeletion(deps(waha), a.id)).toMatchObject({ status: "deleted" });
     });
@@ -457,9 +458,9 @@ describe("executeOrganizationDeletion", () => {
     const adminOnlyA = await account();
     await join(a.id, adminOnlyA);
     await owner.pool.query("update accounts set installation_admin_at = $2 where id = $1", [adminOnlyA, now]);
-    // Sem vínculo nenhum desde antes: não é da A, e a exclusão não a apaga.
+    // An account orphaned before the request does not belong to A and must survive deletion.
     const lone = await account();
-    // A conta da fábrica de `users` da A também é só dela.
+    // The account from A’s `users` factory belongs only to A.
     const factoryA = String(a.rows.users?.account_id);
     const snapshot = await snapshotOf(b.id);
 
@@ -470,17 +471,17 @@ describe("executeOrganizationDeletion", () => {
       [onlyA, both, adminOnlyA, lone, factoryA],
     ])).rows;
     expect(Object.fromEntries(left.map((row) => [row.id, row.last_organization_id]))).toEqual({ [both]: null, [adminOnlyA]: null, [lone]: null });
-    // A conta da A e da B entra na B.
+    // The account shared by A and B signs in to B.
     const email = (await owner.pool.query<{ email: string }>("select email from accounts where id = $1", [both])).rows[0]?.email ?? "";
     expect((await findLoginAccount(app, email))?.member?.organizationId).toBe(b.id);
     expect((await eventsOf("organization_deleted", a.id))[0]?.payload).toMatchObject({ deleted_accounts: 2 });
-    // A B só ganhou nada e perdeu nada: o vínculo dela com a conta das duas continua igual.
+    // B’s data is unchanged, including its membership of the shared account.
     expect(await snapshotOf(b.id)).toEqual(snapshot);
   });
 });
 
-// A ligação pelo WhatsApp (fatia 9b2): só o processo de voz tem o token do WaCalls, e a rotina espera
-// a linha de `whatsapp_call_sessions` ficar sem `wacalls_session_id`.
+// WhatsApp calling (slice 9b2): only voice has the WaCalls token. The routine waits until
+// `whatsapp_call_sessions` no longer has a `wacalls_session_id`.
 describe("executeOrganizationDeletion waits for the voice process to unpair WhatsApp calls", () => {
   const pairCalls = (organizationId: string): Promise<unknown> =>
     owner.pool.query("update whatsapp_call_sessions set wacalls_session_id = 's-pareada', status = 'connected', phone_e164 = '+553133330000' where organization_id = $1", [organizationId]);
@@ -499,7 +500,7 @@ describe("executeOrganizationDeletion waits for the voice process to unpair What
     expect(await exists(path.join(recordings, a.id))).toBe(true);
     expect(await eventsOf("organization_deleted", a.id)).toEqual([]);
 
-    // E2: o processo de voz limpou a linha; a mesma chamada termina, com um evento só.
+    // E2: voice clears the row. The same request then completes with exactly one event.
     await owner.pool.query("update whatsapp_call_sessions set wacalls_session_id = null, status = 'disconnected', phone_e164 = null where organization_id = $1", [a.id]);
     expect(await executeOrganizationDeletion(deps(waha), a.id)).toMatchObject({ status: "deleted" });
     expect(await orgRow(a.id)).toBeNull();

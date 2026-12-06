@@ -24,8 +24,8 @@ import { ApiError } from "./context";
 import { engineKeySetting, listEngines } from "./pieces";
 
 /**
- * Uma configuração conhecida. `store` devolve o que vai para o banco (segredos já cifrados) e
- * `view` o que a API devolve: de um segredo, só `{ configured: true }`, nunca o valor.
+ * A supported setting. `store` returns what goes into the database, including encrypted secrets. `view` maps
+ * what API returns, with only `{ configured: true }` for a secret and never its value.
  */
 interface SettingDefinition<T> {
   schema: ZodType<T>;
@@ -36,16 +36,16 @@ interface SettingDefinition<T> {
 
 export interface Setting {
   secret: boolean;
-  /** O que vale sem nada gravado, quando a tela precisa mostrar o valor em vigor. */
+  /** Effective default when the panel needs to show a value that was not saved. */
   fallback?: unknown;
-  /** Valida a entrada (lança `ZodError`) e devolve o que gravar. */
+  /** Validate the input (throw `ZodError`) and return the value to store. */
   store(input: unknown, key: Buffer, previous: unknown): unknown;
   view(stored: unknown): unknown;
-  /** Recusa (lançando `ApiError`) trocar ou apagar o valor gravado por esta rota. */
+  /** Reject attempts to replace or delete the saved value through this route by throwing `ApiError`. */
   guard?(previous: unknown): void;
-  /** A chave de um motor: ao gravar, ela é testada, e o teste da chave anterior deixa de valer. */
+  /** Saving an engine key tests it and invalidates the previous key's result. */
   engine?: VoiceEngine;
-  /** Confere a entrada contra o que já está no banco (lança `ApiError`), antes de `store`. */
+  /** Validate input against the stored value before `store`, throwing `ApiError` if rejected. */
   check?(input: unknown, q: OrgQuery): Promise<void>;
 }
 
@@ -64,7 +64,7 @@ const secretText = setting<string>({
   view: () => CONFIGURED,
 });
 
-/** O destino da classificação como a tela o vê: da chave, só se existe. */
+/** Classification destination as shown in the panel, including only whether a key exists. */
 export function classifyTargetView(stored: unknown): { baseUrl: string | null; model: string | null; apiKey: { configured: boolean } } {
   const target = storedClassifyTargetOf(stored);
   return { baseUrl: classifyBaseUrlOf(target.baseUrl) ?? null, model: classifyModelOf(target.model) ?? null, apiKey: { configured: target.apiKey !== undefined } };
@@ -74,10 +74,10 @@ const httpUrl = z.url({ protocol: /^https?$/ });
 const storedConnector = z.object({ type: z.string(), url: z.string(), token: z.string() });
 const storedHooks = z.array(z.object({ name: z.string(), url: z.string(), token: z.string().optional(), timeoutSeconds: z.number().optional(), events: z.array(z.string()).optional() }));
 
-// O destino da classificação: `https` e host público (o processo de rotinas alcança a rede interna),
-// gravado sem a barra final, porque o caminho do provedor é colado depois. O modelo é o nome que o
-// provedor publica. A mesma regra vale na leitura da rotina: endpoint gravado por fora do painel
-// que não passe aqui não recebe pedido nenhum, e modelo que não passe fica no padrão do motor.
+// Classification destination uses `https` and a public host because the routines process can reach the
+// internal network. Save without a trailing slash because the provider path is appended. The model name
+// comes from the provider. The routine applies the rule on read too. An endpoint saved outside the panel
+// that fails validation receives no requests, and an invalid model falls back to the engine default.
 const classifyBaseUrlSchema = z
   .string()
   .max(500)
@@ -90,13 +90,12 @@ const classifyModelSchema = z
   .transform((value) => value.trim())
   .refine((value) => classifyModelOf(value) !== undefined, "model names take letters, digits and . _ : / -");
 
-// Endpoint, modelo e a chave do endpoint juntos, com a regra do conector abaixo: a chave foi dada
-// a um endereço, então chave em branco só mantém a gravada se o endpoint for o mesmo; endpoint novo
-// pede a chave de novo. A chave do motor nunca serve aqui. Sem endpoint não há chave: só o modelo,
-// e a classificação segue no endereço oficial do motor, com a chave do motor — mas só com modelo que
-// o motor saiba precificar (`classifyPricing`): quem cobra é ele, e custo sem preço não é medido.
-// Com endpoint, o modelo é o que o dono quiser: quem cobra é o provedor do endpoint.
-// A configuração é por motor, por isso a função: o preço de cada modelo é do motor.
+// Save the endpoint, model, and key together using the connector rule below. A key belongs to an address, so
+// a blank key keeps the existing key only for the same endpoint. A new endpoint needs a new key. Never reuse
+// the engine key for a custom endpoint. Without an endpoint, save only the model and classify at the
+// official engine address using its key. In that case the engine bills the request, so require a model the
+// engine can price (`classifyPricing`) to avoid unmeasured cost. With an endpoint, the owner chooses the
+// model because the endpoint provider bills it. Use a function because each engine defines its model prices.
 const classifyTargetOf = (engine: VoiceEngine): Setting =>
   setting<{ baseUrl?: string; model?: string; apiKey?: string }>({
     schema: z.object({ baseUrl: classifyBaseUrlSchema.optional(), model: classifyModelSchema.optional(), apiKey: z.string().trim().min(1).max(500).optional() }),
@@ -104,9 +103,9 @@ const classifyTargetOf = (engine: VoiceEngine): Setting =>
     store(value, key, previous) {
       if (value.baseUrl === undefined) {
         if (value.apiKey !== undefined) throw new ApiError(400, "endpoint_required", "The classification key belongs to an endpoint: enter the endpoint too.");
-        // Sem endpoint, o pedido vai ao provedor do próprio motor, que cobra por ele: modelo que o
-        // motor não sabe precificar seria cobrado com o custo "não medido". Com endpoint, o preço é
-        // do provedor do endpoint e o modelo passa.
+        // Without an endpoint, the engine provider bills the request. A model the engine cannot price would
+        // incur "não medido" cost. With an endpoint, use the endpoint provider's pricing and accept the
+        // supplied model.
         if (value.model !== undefined && engine.classifyPricing?.(value.model) === undefined)
           throw new ApiError(
             400,
@@ -123,18 +122,17 @@ const classifyTargetOf = (engine: VoiceEngine): Setting =>
     view: classifyTargetView,
   });
 
-// Token em branco numa alteração mantém o que já estava gravado: a tela nunca recebe o valor
-// para devolver, então "não mexi" precisa ser representável. Mas só para o MESMO destino: o token
-// foi dado a um endereço, e mantê-lo ao trocar a URL o entregaria a quem responde no endereço novo.
-// O tipo `waha` (número conectado por QR Code) não se grava nem se apaga por aqui: ele entra ao
-// conectar e sai ao desconectar, em Configurações > WhatsApp. Trocar o conector por baixo deixaria
-// um número pareado e sem uso, e a tela dizendo "conectado" enquanto o envio sai por outro lugar.
-//
-// O `deskcomm` pode ter o endereço do CRM (`crmUrl`), que liga o contrato do CRM (#330, fatia 2), e
-// o canal por onde a mensagem sai (`channelSessionId`, com o nome que a tela mostra em
-// `channelLabel`). O canal só existe com o endereço do CRM. O destino do token é o tipo, a `url` e
-// o `crmUrl` juntos: trocar o canal mantém o token, porque o CRM é o mesmo. Com `crmUrl`, a `url`
-// gravada é o mesmo endereço, que a leitura do envio não usa. Sem `crmUrl`, nada muda.
+// A blank token on edit keeps the stored token because the panel never receives its value and must be able
+// to express "não mexi". Keep it only for the MESMO destination. The token belongs to an address, and
+// keeping it across a URL change would expose it to the new host. This route cannot write or delete type
+// `waha` (a number connected through QR Code). Connect or disconnect it in Settings > WhatsApp. Replacing
+// the connector here would leave a paired number unused and show "conectado" while delivery uses a different
+// path.
+// `deskcomm` may include the address of CRM (`crmUrl`), which enables the CRM contract (#330, slice 2), and
+// an outgoing channel (`channelSessionId`, the name shown in `channelLabel`). A channel requires the CRM
+// address. The token's destination includes type, `url`, and `crmUrl`. Changing only the channel keeps the
+// token because CRM is the same. With `crmUrl`, stored `url` is the same address, which delivery does not
+// read. Without `crmUrl`, nothing changes.
 const isWaha = (stored: unknown): boolean => z.object({ type: z.literal("waha") }).safeParse(stored).success;
 const crmUrlSchema = httpUrl.transform((value) => value.replace(/\/+$/, ""));
 const connectorInput = z
@@ -184,10 +182,10 @@ const connector: Setting = {
   }),
 };
 
-// `timeoutSeconds`: quanto esperar a resposta, de 1 ao teto. Ausente vale o padrão, como nas listas
-// gravadas antes dele; a leitura devolve sempre o prazo que vale. `events`: o que o webhook recebe
-// fora da ligação (`call.report`, o relatório de cada ligação). Ausente é nenhum, o de fábrica; a
-// leitura devolve sempre a lista, vazia quando nada foi pedido.
+// `timeoutSeconds` controls response timeout from 1 up to the cap. Omit it to use the default, including for
+// previously saved lists. Reads always return the effective timeout. `events` controls what the webhook gets
+// outside the call (`call.report`, the per-call report). Absence means no subscriptions by default. Reads
+// return the list, which is empty if nothing was requested.
 const webhooks = setting<Array<{ name: string; url: string; token?: string; timeoutSeconds?: number; events?: string[] }>>({
   schema: z
     .array(
@@ -208,8 +206,8 @@ const webhooks = setting<Array<{ name: string; url: string; token?: string; time
   secret: true,
   store(value, key, previous) {
     const kept = storedHooks.safeParse(previous);
-    // Por item, com nome E endereço iguais. Endereço novo (ou item renomeado) sem token fica sem
-    // token: é opcional aqui, e o antigo nunca é copiado para outro destino.
+    // Match each item by both name and address. A new address or renamed item without a token stays without
+    // one. The token is optional and is never copied to another destination.
     const before = kept.success ? kept.data : [];
     return value.map((hook) => {
       const token = hook.token ? encryptSecret(hook.token, key) : before.find((old) => old.name === hook.name && old.url === hook.url)?.token;
@@ -228,10 +226,11 @@ const webhooks = setting<Array<{ name: string; url: string; token?: string; time
   },
 });
 
-// Quem lê a ligação (desfecho e análise): um cérebro e um modelo da lista guardada dele. Ausente é o
-// motor do agente, como antes. Modelo sem preço conhecido só com `acceptUnmeasured: true`, que a tela
-// manda depois do aviso: o custo da leitura não vai ser medido, e ela só roda em agente com teto.
-// `acceptUnmeasured` não é gravado: ele vale para este pedido, e a rotina relê o preço na leitura.
+// Call analysis and outcome use a brain and a model from its cached list. Absent means use the agent's
+// engine as before. An unpriced model needs `acceptUnmeasured: true`, which the panel sends after the
+// warning. Its cost cannot be measured, so run it only for an agent with a cap. Do not store
+// `acceptUnmeasured` because it applies only to this request. The routine checks the current price when
+// reading.
 const analysisBrainInput = z.object({ brain: z.string().trim().min(1).max(100), model: z.string().trim().min(1).max(300), acceptUnmeasured: z.boolean().optional() });
 const analysisBrain: Setting = {
   ...setting<z.infer<typeof analysisBrainInput>>({
@@ -242,13 +241,13 @@ const analysisBrain: Setting = {
   }),
   async check(input, q) {
     const parsed = analysisBrainInput.safeParse(input);
-    // A forma errada é dita pelo `store`, com o caminho do campo.
+    // `store` reports malformed input and includes the field path.
     if (parsed.success) await checkAnalysisBrain(q, parsed.data);
   },
 };
 
-// O resumo da ligação como nota no CRM (#330, fatia 3). Só liga com o conector `deskcomm` apontando
-// para o CRM: sem ele, a opção diria "ligado" e nada sairia. Desligar vale sempre.
+// Call summary as a note in CRM (#330, slice 3). Enable only when `deskcomm` points to CRM. Otherwise the
+// setting would show "ligado" without delivering anything. Disabling always works.
 const crmCallNote: Setting = {
   ...plain(z.boolean()),
   fallback: false,
@@ -262,51 +261,53 @@ const crmCallNote: Setting = {
   },
 };
 
-/** A definição da chave, ou `undefined` se a chave não for conhecida. Não existe configuração livre. */
+/** Definition of the key, or `undefined` for an unknown key. Arbitrary settings are unsupported. */
 export async function settingDefinition(key: string): Promise<Setting | undefined> {
   const engines = await listEngines();
   const definitions: Record<string, Setting> = {
-    // O pipeline nunca é o motor de um agente (fatia 5b-1), nem o padrão dos agentes novos.
+    // The pipeline is never an agent's engine (slice 5b-1) or the default for new agents.
     "engine.default": plain(z.string().refine((id) => engines.some((engine) => engine.id === id && engine.assembled !== true), "unknown voice engine")),
     "whatsapp.connector": connector,
-    // Ausente vale `false`: o envio para quem ligou pede confirmação humana (o número exibido é forjável).
+    // Default to `false` so sending to the caller requires human confirmation because caller ID can be
+    // spoofed.
     "whatsapp.trust_caller_id": plain(z.boolean()),
-    // Ausente vale `false`: o aviso de fim de ligação pelo WhatsApp nasce desligado.
+    // Default to `false` so the end-of-call notice through WhatsApp starts disabled.
     "whatsapp.notify_owner_on_call_end": plain(z.boolean()),
     "webhooks.allowed": webhooks,
     [CRM_CALL_NOTE_SETTING]: crmCallNote,
-    // O que vale quando ninguém responde a um pedido de aprovação. Ausente vale `denied`: é escolha
-    // do operador, não do modelo de IA.
+    // What happens when nobody answers an approval request. Default to `denied`. The operator makes this
+    // choice, rather than the IA model.
     "approvals.default_on_timeout": plain(z.enum(["denied", "approved"])),
     "recording_notice.text": plain(z.string().trim().min(1).max(500)),
-    // Classificar o desfecho de cada ligação com o motor do agente. Ausente vale desligado: é uma
-    // chamada paga ao provedor por ligação, e o dono decide.
+    // Classify each call outcome using the agent's engine. Off by default because it makes one paid provider
+    // request per call, at the owner's discretion.
     [OUTCOME_SETTING]: { ...plain(z.boolean()), fallback: false },
-    // Analisar cada ligação no fim (nota pela régua, temperatura, objeções). Ausente vale desligado:
-    // a análise vem na mesma chamada paga do desfecho, mais longa, e o dono decide.
+    // Analyze each call at the end for score, lead temperature, and objections. Off by default. Analysis
+    // adds length to the same paid request as outcome classification, at the owner's discretion.
     [ANALYSIS_SETTING]: { ...plain(z.boolean()), fallback: false },
-    // Quem lê a ligação: um cérebro e um modelo. Ausente vale o motor do agente (o de antes).
+    // Call analysis uses a brain and model. If absent, use the agent's engine as before.
     "calls.analysis_brain": analysisBrain,
-    // Transcrever a gravação de uma chamada sem texto, a pedido. Ausente vale desligado: o áudio
-    // gravado vai ao provedor do motor, e cada transcrição é paga.
+    // Transcribe a call recording without a transcript on request. Off by default. The recording goes to the
+    // engine provider and the transcription incurs a charge.
     [TRANSCRIPTION_SETTING]: { ...plain(z.boolean()), fallback: false },
-    // Transcrever sozinho, no fim, toda chamada que terminou sem fala. Ausente vale desligado: cada
-    // uma é um pedido pago ao provedor, sem ninguém pedir. Só age com a transcrição acima ligada.
+    // Automatically transcribe calls ending without speech. Off by default because each triggers a paid
+    // provider request without operator intervention. It requires the transcription setting above.
     [AUTO_TRANSCRIPTION_SETTING]: { ...plain(z.boolean()), fallback: false },
     "network.public_ip": plain(z.ipv4()),
-    // Ligações recebidas pela operadora ao mesmo tempo. Ausente vale o teto de fábrica.
+    // Concurrent inbound carrier calls. Use the factory cap when absent.
     [INBOUND_LIMIT_SETTING]: { ...plain(inboundLimitSchema), fallback: DEFAULT_INBOUND_LIMIT },
-    // Caixa postal: desligada de fábrica, o teto do recado em segundos e o idioma do aviso gravado.
-    // Ausentes valem os de fábrica.
+    // Voicemail settings: disabled by default, maximum message length in seconds, and language of the
+    // recorded notice. Use factory values when absent.
     [VOICEMAIL_ENABLED_SETTING]: { ...plain(z.boolean()), fallback: false },
     [VOICEMAIL_MAX_SECONDS_SETTING]: { ...plain(voicemailMaxSecondsSchema), fallback: DEFAULT_VOICEMAIL_MAX_SECONDS },
     [VOICEMAIL_LANGUAGE_SETTING]: { ...plain(voicemailLanguageSchema), fallback: DEFAULT_VOICEMAIL_LANGUAGE },
   };
-  // Uma chave por motor que pede chave: motor novo na pasta ganha a configuração sem editar aqui.
+  // One key per engine that needs one. Adding an engine to the directory adds its setting without edits
+  // here.
   for (const engine of engines) if (!engine.keyless) definitions[engineKeySetting(engine.id)] = { ...secretText, engine };
-  // Onde a classificação do desfecho acontece, por motor, para quem paga um provedor compatível com
-  // OpenAI em vez da OpenAI. A voz em tempo real não muda. Ausente vale o endereço, o modelo e a
-  // chave do motor, que é o de hoje: quem não configura nada não vê diferença no pedido.
+  // Choose where outcome classification runs per engine for operators using a paid OpenAI-compatible
+  // provider. Real-time voice continues to use the original provider. Without a setting, requests use the
+  // engine's default address, model, and key.
   for (const engine of engines) if (!engine.keyless && engine.classifyTarget) definitions[engineClassifyTargetSetting(engine.id)] = classifyTargetOf(engine);
   return Object.hasOwn(definitions, key) ? definitions[key] : undefined;
 }

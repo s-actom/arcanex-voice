@@ -4,7 +4,7 @@ import { z } from "zod";
 import { ApiError, type Session } from "../../../../server/context";
 import { listDecisionModels } from "../../../../server/pieces";
 
-/** Com o nome de hoje de quem confirmou (a tela o mostra); o recibo no Registro guarda o nome do momento. */
+/** The panel shows the current name of the person who confirmed. The Log receipt retains their name at the time of confirmation. */
 export const ANALYST_COLUMNS = `id, name, decision_model as "decisionModel", temperature, objections,
   provider_confirmed_by as "providerConfirmedBy", provider_confirmed_at as "providerConfirmedAt",
   (select u.name from users u where u.id = provider_confirmed_by) as "providerConfirmedByName",
@@ -24,26 +24,26 @@ const installedModel = async (id: string): Promise<DecisionModel | undefined> =>
 
 const analystFields = analystFieldsSchema.extend({
   decisionModel: analystFieldsSchema.shape.decisionModel.refine(async (id) => (await installedModel(id)) !== undefined, "unknown decision model"),
-  // A confirmação da seção 2.1 do desenho: o fornecedor que a pessoa leu na tela ("O texto do que a
-  // pessoa fala na ligação vai para a TypeSafe"). Só vale se for o fornecedor do modelo escolhido.
+  // Confirmation in section 2.1 of the design identifies the provider the person saw on the panel
+  // ("O texto do que a pessoa fala na ligação vai para a TypeSafe"). It is valid only for the selected
+  // model's provider.
   confirmedProvider: z.string().trim().min(1).max(80),
 });
 export const analystPatch = analystFields.partial();
 export const analystCreate = analystPatch.required({ name: true, decisionModel: true });
 export type AnalystPatch = z.output<typeof analystPatch>;
 
-/** O texto da ligação sai do servidor com este modelo: pede a confirmação nomeando o fornecedor. */
+/** This model sends the call transcript off the server. Ask for confirmation and name the provider. */
 export const processesElsewhere = (model: DecisionModel): boolean => model.processingLocation.kind !== "this-server";
 
 type Consent = "clear" | "keep" | "record";
 
 /**
- * O que fazer com `provider_confirmed_by`/`_at` ao salvar (seção 2.1 do desenho):
- * - modelo que processa aqui (o simulado): nada a confirmar, e uma confirmação antiga sai;
- * - modelo que processa fora, sem confirmação vigente (analista novo, modelo trocado, ou nunca
- *   confirmado): recusa sem a confirmação, e grava quem confirmou com ela;
- * - mesmo modelo, já confirmado: mantém, e uma nova confirmação é gravada de novo.
- * Um modelo gravado que esta versão não tem mais fica como está: não há fornecedor para conferir.
+ * How saving handles `provider_confirmed_by` and `_at` (design section 2.1). The simulated model runs
+ * locally and clears any old confirmation. A model that processes data externally requires consent when it
+ * has none, including for new analysts and model changes. Record who confirms. For the same model with
+ * existing consent, keep it and record a new confirmation if supplied. Keep a saved model that this version
+ * no longer lists because its provider cannot be checked.
  */
 function consentFor(model: DecisionModel | undefined, needsNew: boolean, confirmedProvider: string | undefined): Consent {
   if (!model) return "keep";
@@ -63,10 +63,10 @@ function consentFor(model: DecisionModel | undefined, needsNew: boolean, confirm
 }
 
 /**
- * Grava o analista (novo, sem `current`, ou a edição dele) com a confirmação do fornecedor resolvida,
- * e o recibo `analyst_provider_confirmed` na mesma transação quando há confirmação nova. O recibo é
- * só de acréscimo e leva o nome de quem confirmou no momento: `provider_confirmed_by` vira nulo se a
- * pessoa sair da equipe, e a prova continua ali.
+ * Save the analyst, either new without `current` or edited, with provider consent resolved. Write the
+ * `analyst_provider_confirmed` receipt in the same transaction whenever there is a new confirmation.
+ * Receipts are append-only and capture the person's name at the time. `provider_confirmed_by` becomes null
+ * if the person leaves the team, but the receipt stays.
  */
 export async function saveAnalyst(q: OrgQuery, session: Session, now: Date, body: AnalystPatch, current: AnalystRow | null): Promise<AnalystRow> {
   const name = body.name ?? current?.name ?? "";

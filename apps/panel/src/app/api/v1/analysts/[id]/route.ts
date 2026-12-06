@@ -14,9 +14,9 @@ export const PATCH = handle({ body: analystPatch, configure: true }, async ({ q,
 });
 
 /**
- * Apaga o analista. Os agentes que o usavam ficam sem analista (`on delete set null`), e a resposta
- * diz quantos: a tela nomeia o alvo antes de pedir a confirmação (fatia 4). A trava na linha segura a
- * contagem: um agente que tentasse ligar este analista no meio espera o fim do apagamento.
+ * Delete the analyst. Agents that used it lose their assignment (`on delete set null`). The response
+ * includes their count so the panel can name the target before asking for confirmation (slice 4). The row
+ * lock keeps the count accurate by blocking concurrent assignments while the analyst is being deleted.
  */
 export const DELETE = handle({ configure: true }, async ({ q, params }) => {
   if (!(await q.one("select 1 from analysts where id = $1 for update", [params.id]))) throw notFound();

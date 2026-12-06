@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type * as Fs from "node:fs";
 import { MAX_QUEUED_AUDIO_SECONDS, createRecorder, removePartialRecordings, startRecording, type RecordingFailureReason } from "./recording";
 
-/** A leitura que calcula a impressão digital, sabotável: o resto do arquivo usa o `node:fs` real. */
+/** Inject a failure into the file read for the fingerprint. The rest of the file uses real `node:fs`. */
 const leitura = vi.hoisted(() => ({ falha: false }));
 vi.mock("node:fs", async (importOriginal) => {
   const real = await importOriginal<typeof Fs>();
@@ -27,34 +27,34 @@ const channel = (wav: Buffer, side: 0 | 1): number[] => {
   return out;
 };
 
-describe("gravação da chamada", () => {
-  it("pausar a pedido guarda o que já foi dito — o pedido — e não grava o depois", () => {
+describe("call recording", () => {
+  it("pausing on request retains existing audio, including the request itself, without recording anything afterward", () => {
     let t = 0;
     const rec = createRecorder(() => t);
     t = 20;
-    rec.caller(frame(100)); // a frase em que a pessoa pediu para não ser gravada
+    rec.caller(frame(100)); // utterance in which the caller asked to stop recording
     const guardado = rec.pause();
     expect(guardado).toBeGreaterThan(0);
     t = 60;
-    rec.caller(frame(300)); // depois do pedido: não entra no arquivo
+    rec.caller(frame(300)); // spoken after the request and excluded from the file
 
     const wav = rec.wav();
     expect(wav).not.toBeNull();
     const left = channel(wav!, 0);
     expect(left).toContain(100);
     expect(left).not.toContain(300);
-    // Pausar de novo não muda o que já está guardado.
+    // Stopping again does not change the stored audio.
     expect(rec.pause()).toBe(guardado);
   });
 
-  it("WAV estéreo 8 kHz: quem ligou à esquerda, agente à direita, cada um no seu tempo", () => {
+  it("stereo WAV at 8 kHz, with caller on the left and agent on the right, each on its original timeline", () => {
     let t = 0;
     const rec = createRecorder(() => t);
     t = 20;
     rec.caller(frame(100)); // 0–20 ms
-    rec.agent(frame(200, 40)); // chega em 20 ms, toca de 20 a 60 ms
+    rec.agent(frame(200, 40)); // arrives at 20 ms and plays from 20 to 60 ms
     t = 60;
-    rec.caller(frame(100)); // depois de 20 ms sem áudio: o buraco vira silêncio
+    rec.caller(frame(100)); // fills a 20 ms audio gap with silence
 
     const wav = rec.wav();
     expect(wav?.subarray(0, 4).toString()).toBe("RIFF");
@@ -70,33 +70,33 @@ describe("gravação da chamada", () => {
     expect(right.slice(160, 480).every((s) => s === 200)).toBe(true);
   });
 
-  it("fala do agente em rajada fica em sequência, e a interrupção corta o que não chegou a tocar", () => {
+  it("keeps burst agent audio in sequence and trims audio that did not play when interrupted", () => {
     let t = 0;
     const rec = createRecorder(() => t);
     rec.agent(frame(1, 100));
-    rec.agent(frame(2, 100)); // mesma hora: toca depois da primeira
+    rec.agent(frame(2, 100)); // with the same timestamp, plays after the first
     t = 150;
-    rec.clear(); // quem ligou falou por cima aos 150 ms
+    rec.clear(); // caller interruption at 150 ms
     const right = channel(rec.wav()!, 1);
     expect(right).toHaveLength(1200); // 150 ms
     expect(right.slice(0, 800).every((s) => s === 1)).toBe(true);
     expect(right.slice(800).every((s) => s === 2)).toBe(true);
   });
 
-  it("sem áudio nenhum, não há gravação", () => {
+  it("produces no recording without audio", () => {
     expect(createRecorder(() => 0).wav()).toBeNull();
   });
 
-  it("em blocos: o alinhamento e o corte da interrupção valem também depois do que já foi para o disco", () => {
+  it("keeps alignment and interruption trimming when blocks have already reached disk", () => {
     let t = 0;
     const blocks: Buffer[] = [];
     const rec = createRecorder(() => t, (stereo) => void blocks.push(stereo));
     for (; t < 10_000; t += 20) {
       rec.caller(frame(100));
-      if (t === 2000) rec.agent(frame(200, 3000)); // 3 s de fala chegam de uma vez aos 2 s
-      if (t === 3000) rec.clear(); // e quem ligou fala por cima aos 3 s
+      if (t === 2000) rec.agent(frame(200, 3000)); // 3 seconds of speech arrive together at 2 seconds
+      if (t === 3000) rec.clear(); // and the caller interrupts at 3 seconds
     }
-    expect(blocks.length).toBeGreaterThan(5); // foi saindo durante a chamada, não só no fim
+    expect(blocks.length).toBeGreaterThan(5); // writes during the call, before hang-up
     const bytes = rec.end();
     const data = Buffer.concat(blocks);
     expect(data.length).toBe(bytes);
@@ -113,7 +113,7 @@ describe("gravação da chamada", () => {
     expect(right.slice(24_000).every((s) => s === 0)).toBe(true);
   });
 
-  it("chamada de 30 min: nenhuma cópia do que já foi gravado, blocos de tamanho fixo", () => {
+  it("on a 30-minute call, does not copy already recorded audio and uses fixed-size blocks", () => {
     const concat = vi.spyOn(Buffer, "concat");
     let t = 0;
     let largest = 0;
@@ -132,16 +132,16 @@ describe("gravação da chamada", () => {
       rec.agent(agent);
     }
     rec.end();
-    // Um Buffer.concat do acumulado seria uma cópia por pedaço, cada vez maior.
+    // A Buffer.concat of all audio so far would copy an ever larger buffer for each chunk.
     expect(concat).not.toHaveBeenCalled();
-    // Nenhum bloco passa de 2 s de áudio estéreo (64 kB), seja na 1ª fala ou na 90 000ª: o último
-    // leva o trecho que ainda podia mudar. É também o teto do que fica em memória.
+    // No block exceeds 2 seconds of stereo audio (64 kB), from utterance 1 through 90 000. The last block
+    // holds only audio that could still change. This also bounds memory use.
     expect(largest).toBeLessThanOrEqual(64_000);
     expect(written).toBe(30 * 60 * 8000 * 4);
   });
 });
 
-/** O `write` de todo arquivo aberto com `fs/promises`: é o que a gravação usa para cada bloco. */
+/** Capture `write` for every file opened with `fs/promises`, which the recorder uses for each block. */
 async function fileWrite(dir: string) {
   const probe = await open(path.join(dir, "probe"), "w");
   const prototype = Object.getPrototypeOf(probe) as { write: (...args: unknown[]) => Promise<unknown> };
@@ -151,7 +151,7 @@ async function fileWrite(dir: string) {
   return Object.assign(vi.spyOn(prototype, "write"), { original });
 }
 
-/** Quem ligou fala de `from` a `to` ms; a cada segundo de chamada, o disco tem a vez de escrever. */
+/** The caller speaks from `from` to `to` ms. Let disk writes run after each second of call time. */
 async function speak(recording: { caller(pcm: Buffer): void }, clock: { t: number }, to: number): Promise<void> {
   for (; clock.t < to; clock.t += 20) {
     recording.caller(frame(7));
@@ -159,14 +159,14 @@ async function speak(recording: { caller(pcm: Buffer): void }, clock: { t: numbe
   }
 }
 
-describe("gravação em disco", () => {
+describe("recording to disk", () => {
   let dir = "";
   afterEach(async () => {
     vi.restoreAllMocks();
     if (dir) await rm(dir, { recursive: true, force: true });
   });
 
-  it("escreve num .part durante a chamada e, no fim, acerta o cabeçalho e vira .wav", async () => {
+  it("writes a .part during the call and fixes the header before renaming it to .wav at the end", async () => {
     dir = await mkdtemp(path.join(tmpdir(), "deskvoice-recording-"));
     const file = path.join(dir, "org", "call.wav");
     let t = 0;
@@ -180,7 +180,7 @@ describe("gravação em disco", () => {
     expect(desfecho).toMatchObject({ bytes: expect.any(Number), sha256: expect.stringMatching(/^[0-9a-f]{64}$/) });
     expect(await readdir(path.dirname(file))).toEqual(["call.wav"]);
     const wav = await readFile(file);
-    // O hash tem de ser o do arquivo no disco, não um valor qualquer: é a prova de integridade.
+    // The hash must match the file on disk to verify its integrity.
     if (desfecho === false) throw new Error("a gravação devia ter fechado");
     expect(createHash("sha256").update(wav).digest("hex")).toBe(desfecho.sha256);
     expect(desfecho.bytes).toBe(wav.length);
@@ -189,7 +189,7 @@ describe("gravação em disco", () => {
     expect(wav.readUInt32LE(40)).toBe(150 * 320 * 2); // 3 s, dois canais
   });
 
-  it("a leitura da impressão digital falha: a gravação conta como salva, com sha256 null, e o .wav fica (issue 278)", async () => {
+  it("if fingerprinting fails, preserves the saved .wav with sha256 null (issue 278)", async () => {
     dir = await mkdtemp(path.join(tmpdir(), "deskvoice-recording-"));
     const file = path.join(dir, "org", "call.wav");
     let t = 0;
@@ -205,14 +205,14 @@ describe("gravação em disco", () => {
     expect(await readdir(path.dirname(file))).toEqual(["call.wav"]);
   });
 
-  it("sem áudio nenhum, o .part some e não fica .wav", async () => {
+  it("without audio, removes the .part and leaves no .wav", async () => {
     dir = await mkdtemp(path.join(tmpdir(), "deskvoice-recording-"));
     const file = path.join(dir, "org", "call.wav");
     expect(await (await startRecording(file, () => 0)).finish()).toBe(false);
     expect(await readdir(path.dirname(file))).toEqual([]);
   });
 
-  it("o .part de um processo que caiu sai quando a voz sobe de novo; o .wav fica", async () => {
+  it("on voice restart, removes .part from a crashed process and keeps .wav files", async () => {
     dir = await mkdtemp(path.join(tmpdir(), "deskvoice-recording-"));
     await mkdir(path.join(dir, "org"));
     await writeFile(path.join(dir, "org", "a.wav.part"), "RIFF");
@@ -222,7 +222,7 @@ describe("gravação em disco", () => {
     expect(await removePartialRecordings(path.join(dir, "nada"))).toBe(0);
   });
 
-  it("a escrita falha no meio: a falha é avisada na hora, uma vez, nada mais é gravado e não sobra arquivo", async () => {
+  it("reports a partial write failure immediately and only once, stops recording, and leaves no file", async () => {
     dir = await mkdtemp(path.join(tmpdir(), "deskvoice-recording-"));
     const file = path.join(dir, "org", "call.wav");
     const write = await fileWrite(dir);
@@ -231,25 +231,25 @@ describe("gravação em disco", () => {
     const recording = await startRecording(file, () => t, { onFailure: (reason, error) => void failures.push([reason, error.message]) });
     for (; t < 3000; t += 20) recording.caller(frame(7));
     await new Promise((resolve) => setTimeout(resolve, 10));
-    expect(failures).toEqual([]); // o cabeçalho e o primeiro bloco foram para o disco
+    expect(failures).toEqual([]); // the header and first block reached disk
     const healthy = write.mock.calls.length;
 
     // O disco enche aos 3 s.
     write.mockRejectedValue(Object.assign(new Error("ENOSPC: no space left on device, write"), { code: "ENOSPC" }));
     for (; t < 6000; t += 20) recording.caller(frame(7));
     await new Promise((resolve) => setTimeout(resolve, 10));
-    expect(failures).toEqual([["disk_full", "ENOSPC: no space left on device, write"]]); // antes do fim da chamada
+    expect(failures).toEqual([["disk_full", "ENOSPC: no space left on device, write"]]); // before the call ends
     const tried = write.mock.calls.length;
     expect(tried).toBe(healthy + 1);
 
-    for (; t < 60_000; t += 20) recording.caller(frame(7)); // a chamada segue, sem gravar
+    for (; t < 60_000; t += 20) recording.caller(frame(7)); // the call continues without recording
     await expect(recording.finish()).rejects.toThrow("ENOSPC");
-    expect(write.mock.calls.length).toBe(tried); // nem os blocos seguintes, nem o cabeçalho final
+    expect(write.mock.calls.length).toBe(tried); // neither later blocks nor the final header
     expect(failures).toHaveLength(1);
     expect(await readdir(path.dirname(file))).toEqual([]); // nem .wav, nem .part
   });
 
-  it("outro erro de escrita tem motivo próprio", async () => {
+  it("a different write error records its own reason", async () => {
     dir = await mkdtemp(path.join(tmpdir(), "deskvoice-recording-"));
     const write = await fileWrite(dir);
     write.mockRejectedValue(Object.assign(new Error("EIO: i/o error, write"), { code: "EIO" }));
@@ -259,28 +259,28 @@ describe("gravação em disco", () => {
     expect(failures).toEqual(["write_failed"]);
   });
 
-  it("o disco não dá conta: passado o teto da fila, a gravação para, a fila não cresce mais e não sobra arquivo", async () => {
+  it("when disk writes cannot keep up, stops recording at the queue cap, bounds the queue, and leaves no file", async () => {
     dir = await mkdtemp(path.join(tmpdir(), "deskvoice-recording-"));
     const file = path.join(dir, "org", "call.wav");
     const write = await fileWrite(dir);
     const failures: Array<[RecordingFailureReason, number]> = [];
     const clock = { t: 0 };
     const recording = await startRecording(file, () => clock.t, { onFailure: (reason) => void failures.push([reason, clock.t]) });
-    await new Promise((resolve) => setTimeout(resolve, 10)); // o cabeçalho vai para o disco
+    await new Promise((resolve) => setTimeout(resolve, 10)); // writes the header to disk
 
-    // O disco trava: a próxima escrita só volta quando o teste mandar.
+    // Block the next disk write until the test releases it.
     let release: () => void = () => undefined;
     write.mockImplementationOnce(() => new Promise((resolve) => (release = () => resolve({ bytesWritten: 0 }))));
     await speak(recording, clock, 120_000);
-    // Parou quando a fila chegou ao teto: o 1º bloco sai aos 2 s (1 s de folga mais 1 s de bloco),
-    // e cada segundo de chamada põe mais 1 s de áudio na fila, sem esperar a chamada acabar.
+    // Recording stops at the queue cap. Block 1 goes out at 2 seconds (1 seconds of buffer plus a 1-second
+    // block). Each second of call time adds 1 second of audio to the queue during the call.
     expect(failures).toHaveLength(1);
     expect(failures[0]?.[0]).toBe("disk_too_slow");
     const failedAt = failures[0]?.[1] ?? 0;
     expect(failedAt).toBeGreaterThanOrEqual((MAX_QUEUED_AUDIO_SECONDS + 2) * 1000);
     expect(failedAt).toBeLessThanOrEqual((MAX_QUEUED_AUDIO_SECONDS + 3) * 1000);
 
-    // O disco volta: o que estava na fila é descartado, nada mais chega a ele.
+    // When disk writes resume, discard the queue and send no more writes.
     const tried = write.mock.calls.length;
     release();
     await expect(recording.finish()).rejects.toThrow("did not keep up");
@@ -288,7 +288,7 @@ describe("gravação em disco", () => {
     expect(await readdir(path.dirname(file))).toEqual([]);
   });
 
-  it("disco lento, mas dentro do teto: a gravação sai inteira", async () => {
+  it("writes the full recording if disk latency stays within the queue limit", async () => {
     dir = await mkdtemp(path.join(tmpdir(), "deskvoice-recording-"));
     const file = path.join(dir, "org", "call.wav");
     const write = await fileWrite(dir);
@@ -308,17 +308,17 @@ describe("gravação em disco", () => {
       written.push({ at: Number(at), data: Buffer.from(data as Buffer) });
       return { bytesWritten: (data as Buffer).length };
     });
-    // O 1º bloco sai aos 2 s e a escrita dele fica presa até os 11 s: 9 s de áudio na fila quando
-    // o disco volta, abaixo do teto.
+    // Block 1 goes out at 2 seconds. Keep its write blocked until 11 seconds, when 9 seconds of audio are
+    // queued, below the cap.
     await speak(recording, clock, (MAX_QUEUED_AUDIO_SECONDS + 1) * 1000);
     release();
     await speak(recording, clock, 30_000);
-    // Disco simulado: o arquivo real fica vazio, mas o desfecho continua trazendo a impressão digital.
+    // With simulated disk, the real file stays empty but the outcome still reports a fingerprint.
     expect(await recording.finish()).toMatchObject({ bytes: expect.any(Number), sha256: expect.stringMatching(/^[0-9a-f]{64}$/) });
     expect(failures).toEqual([]);
     const audio = written.filter((block) => block.at >= 44).reduce((sum, block) => sum + block.data.length, 0);
     expect(audio).toBe(30 * 8000 * 4);
-    expect(written.at(-1)?.at).toBe(0); // o cabeçalho final, com o tamanho certo
+    expect(written.at(-1)?.at).toBe(0); // the final header with the correct size
     expect(written.at(-1)?.data.readUInt32LE(40)).toBe(30 * 8000 * 4);
     expect(await readdir(path.dirname(file))).toEqual(["call.wav"]);
   });

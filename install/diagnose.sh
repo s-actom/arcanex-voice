@@ -21,9 +21,9 @@ done
 [ -n "$out" ] || die "Missing file name after --out." "Example: bash install/diagnose.sh --out /tmp/report.txt"
 
 section() { printf '\n===== %s =====\n' "$1"; }
-# Roda um comando; se falhar, a seção registra a falha em vez de derrubar o diagnóstico.
+# Run the command. If it fails, record the failure in the section and continue the diagnostic.
 try() { "$@" 2>&1 || printf '(could not collect: "%s" exited with code %s)\n' "$1" "$?"; }
-env_keys() {  # nomes de todas as variáveis; valor só das que não são segredo
+env_keys() {  # List all variable names, with values only for nonsecret variables.
   local f="$1" line key
   [ -f "$f" ] || { echo "(file does not exist)"; return 0; }
   while IFS= read -r line; do
@@ -84,7 +84,7 @@ collect() {
 }
 
 umask 077
-# Tudo passa pelo filtro antes de tocar o disco: nenhum segredo chega a ser gravado.
+# Redact the diagnostic before writing it to disk.
 collect | mask_secrets > "$out"
 ok "Diagnostic report saved to: $out"
 info "The report masks passwords and keys. Include it when requesting help"

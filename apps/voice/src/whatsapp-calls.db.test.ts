@@ -1,6 +1,5 @@
-// A ligação recebida pelo WhatsApp, de ponta a ponta no processo de voz: um WaCalls falso (HTTP, SSE
-// e um par WebRTC de verdade no papel do dele, com o canal `pcm` a 16 kHz), o motor nas mãos do
-// teste e o banco real.
+// End-to-end incoming WhatsApp call in voice. Fake WaCalls provides HTTP, SSE, and a real WebRTC peer with a
+// `pcm` channel at 16 kHz. Use a test-controlled engine and a real database.
 import { encryptSecret, INBOUND_LIMIT_SETTING, whatsappCallsWanted, withSystem } from "@deskvoice/core";
 import { afterAll, afterEach, beforeEach, describe, expect, it, onTestFinished } from "vitest";
 import { openTestDbs } from "../../../packages/core/test/helpers";
@@ -49,21 +48,21 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   for (const session of sessions) session.stop("test_over");
-  // A fala que ainda estiver na fila só sai com o relógio da cadência andando.
+  // Queued speech plays only while the cadence clock advances.
   let over = false;
   void Promise.all(sessions.map((session) => session.done)).then(() => (over = true));
   await pump(() => over, "the calls to end");
   channel.close();
   await harness.approvals.close();
-  // Ligação que ficou tocando no falso apareceria no retrato da conexão do próximo teste, e o
-  // processo a atenderia (é o que ele faz com a que tocou com a escuta caída).
+  // A call still ringing in the fake would appear in the next test's connection snapshot and the process
+  // would answer it as it does for calls that rang during a listener outage.
   for (const call of wacalls.calls.values()) wacalls.hangUp(call);
-  // A escuta parada não reage a mais nada (`listenWacalls` ignora o que chegar depois de `stop`); o
-  // falso derruba o que sobrar aberto, para o próximo teste contar só a dele.
+  // The stopped listener ignores new events (`listenWacalls` ignores arrivals after `stop`). The fake drops
+  // any open channels so the next test counts only its own.
   wacalls.dropStreams();
 });
 
-/** Uma organização com o número conectado no WaCalls e, se pedido, o agente que atende. */
+/** An organization with a number connected in WaCalls and an answering agent if requested. */
 async function connected(label: string, options: { agent?: "none" | "disabled"; key?: boolean; transferTo?: string; tools?: string[] } = {}) {
   const organizationId = await createOrganization(app, label);
   const agentId = options.agent === "none" ? null : await createAgent(app, organizationId, { engine: "manual", enabled: options.agent !== "disabled", greeting: "Clínica Bem Viver, bom dia.", transferTo: options.transferTo ?? null, tools: options.tools });
@@ -82,13 +81,13 @@ async function connected(label: string, options: { agent?: "none" | "disabled"; 
 
 const callPaths = (call: FakeCall): string[] =>
   wacalls.requests.filter((request) => request.path.split("/")[5] === call.id).map((request) => `${request.method} ${request.path.split("/")[6] ?? call.id}`);
-/** Anda o relógio da cadência até a condição valer: cada passo é um pedaço de 20 ms. */
+/** Advance the cadence clock until the condition holds, in 20 ms chunks. */
 const pump = <T>(probe: () => T | Promise<T>, what: string) =>
   waitFor(async () => {
     time.advance(20);
     return probe();
   }, what);
-/** Derruba o SSE e espera a volta, que traz o `call-list`. */
+/** Drop SSE and wait for reconnect to deliver `call-list`. */
 async function reconnect(): Promise<void> {
   wacalls.dropStreams();
   await waitFor(() => {
@@ -98,8 +97,8 @@ async function reconnect(): Promise<void> {
 }
 const answeredCall = async (organizationId: string) => (await waitFor(async () => (await callsOf(app, organizationId)).find((call) => call.status === "in_progress"), "the call in progress")).id;
 
-describe("ligação pelo WhatsApp: entrada e atendimento", { timeout: 60_000 }, () => {
-  it("atende na hora: troca o SDP e atende com um dono próprio da chamada, e a conversa abre com o aviso e a saudação", async () => {
+describe("inbound WhatsApp calls and answer", { timeout: 60_000 }, () => {
+  it("answers immediately after exchanging SDP under a call-specific owner, then opens with the notice and greeting", async () => {
     const { organizationId, agentId, ring } = await connected("wa-answer");
     const call = ring();
     const callId = await answeredCall(organizationId);
@@ -108,7 +107,7 @@ describe("ligação pelo WhatsApp: entrada e atendimento", { timeout: 60_000 }, 
     expect(call.offers).toEqual([clientId]);
     expect(call.owner).toBe(clientId);
     expect(await callOf(app, callId)).toMatchObject({ direction: "inbound", channel: "whatsapp", agent_id: agentId, from_e164: CALLER, to_e164: NUMBER, engine: "manual" });
-    // A chamada vira `in_progress` antes de a sessão gravar o aviso: espera os três primeiros eventos.
+    // The call becomes `in_progress` before the session records the notice. Wait for the first three events.
     const opening = await waitFor(async () => {
       const events = await eventsOf(app, callId);
       return events.length >= 3 ? events.slice(0, 3) : null;
@@ -121,7 +120,7 @@ describe("ligação pelo WhatsApp: entrada e atendimento", { timeout: 60_000 }, 
     expect(engine.configs[0]?.greeting).toMatch(/^Esta ligação .* Clínica Bem Viver, bom dia\.$/);
   });
 
-  it("a fala do agente só sai depois de o áudio com o WhatsApp ficar de pé, a 16 kHz; a voz de quem ligou chega ao motor a 8 kHz", async () => {
+  it("sends agent speech only after WhatsApp audio comes up at 16 kHz and delivers caller speech to the engine at 8 kHz", async () => {
     const { organizationId, ring } = await connected("wa-audio");
     const call = ring();
     await answeredCall(organizationId);
@@ -135,15 +134,15 @@ describe("ligação pelo WhatsApp: entrada e atendimento", { timeout: 60_000 }, 
     expect(frames.slice(0, 10).every((frame) => frame.some((byte) => byte !== 0))).toBe(true);
     expect(frames[11]?.every((byte) => byte === 0)).toBe(true);
 
-    // Quem ligou não disse nada nesses 240 ms: o motor recebeu silêncio, e o detector de turno anda.
+    // The caller sent nothing for these 240 ms. The engine receives silence and turn detection proceeds.
     const silence = engine.audioBytes;
     expect(silence).toBeGreaterThan(0);
-    // Sem o relógio andar, nenhum silêncio novo: o que chega agora é só a voz.
+    // With no clock advance, no new silence is added. Only actual voice arrives now.
     wacalls.speak(call, Buffer.alloc(1920, 2));
     await waitFor(() => engine.audioBytes - silence === 960, "the caller audio at 8 kHz");
   });
 
-  it("quem ligou desliga: a chamada fecha como desligada por quem ligou, sem mandar desligar de novo no WaCalls", async () => {
+  it("records caller hang-up without sending WaCalls a duplicate hang-up request", async () => {
     const { organizationId, ring } = await connected("wa-caller-hangup");
     const call = ring();
     const callId = await answeredCall(organizationId);
@@ -154,7 +153,7 @@ describe("ligação pelo WhatsApp: entrada e atendimento", { timeout: 60_000 }, 
     expect(callPaths(call)).toEqual(["POST webrtc", "POST accept"]);
   });
 
-  it("o agente encerra (tempo máximo): a despedida sai, e só então a ligação é desligada no WaCalls", async () => {
+  it("at the agent duration limit, plays the farewell before hanging up through WaCalls", async () => {
     const { organizationId, ring } = await connected("wa-agent-ends");
     const call = ring();
     const callId = await answeredCall(organizationId);
@@ -168,7 +167,7 @@ describe("ligação pelo WhatsApp: entrada e atendimento", { timeout: 60_000 }, 
     expect(await callOf(app, callId)).toMatchObject({ end_reason: "max_duration" });
   });
 
-  it("transferir não existe neste canal: o motor nem recebe a ferramenta, e chamá-la assim mesmo não transfere", async () => {
+  it("omits the transfer tool on this channel and refuses a transfer even if the engine calls it", async () => {
     const { organizationId, ring } = await connected("wa-transfer", { transferTo: "+5531977776666", tools: ["transfer_to_human", "notify_human"] });
     ring();
     const callId = await answeredCall(organizationId);
@@ -179,7 +178,7 @@ describe("ligação pelo WhatsApp: entrada e atendimento", { timeout: 60_000 }, 
     expect(await kindsOf(app, callId)).not.toContain("transfer_started");
   });
 
-  it("o motor cai no meio: quem ligou ouve o sinal de falha, o painel recebe o aviso, e a ligação é desligada, sem transferência", async () => {
+  it("mid-call engine failure gives the caller a failure tone, notifies the dashboard, and hangs up without transfer", async () => {
     const { organizationId, ring } = await connected("wa-engine-drops", { transferTo: "+5531977776666" });
     const call = ring();
     const callId = await answeredCall(organizationId);
@@ -194,7 +193,7 @@ describe("ligação pelo WhatsApp: entrada e atendimento", { timeout: 60_000 }, 
     expect((await notificationsOf(app, organizationId)).at(-1)?.body).toMatch(/dropped during a call.*The call ended/);
   });
 
-  it("motor sem chave: atende, quem ligou ouve o sinal de falha e a ligação cai; o painel recebe o aviso", async () => {
+  it("without an engine key, answers, plays a failure tone, hangs up, and notifies the dashboard", async () => {
     const { organizationId, ring } = await connected("wa-no-key", { key: false });
     const call = ring();
     await waitFor(() => call.owner !== null, "the accept");
@@ -206,7 +205,7 @@ describe("ligação pelo WhatsApp: entrada e atendimento", { timeout: 60_000 }, 
     expect((await notificationsOf(app, organizationId))[0]?.body).toMatch(/is not ready/);
   });
 
-  it("o WaCalls recusa o atendimento: a chamada fecha como falha, o painel é avisado, e nada é desligado no WaCalls", async () => {
+  it("if WaCalls refuses to answer, marks the call failed and notifies the dashboard without requesting hang-up", async () => {
     const { organizationId, ring } = await connected("wa-accept-refused");
     wacalls.state.refuseAccept = true;
     const call = ring();
@@ -219,8 +218,8 @@ describe("ligação pelo WhatsApp: entrada e atendimento", { timeout: 60_000 }, 
     expect((await notificationsOf(app, organizationId))[0]?.body).toMatch(/could not answer.*kept ringing on the phone/);
     expect(callPaths(call)).toEqual(["POST webrtc", "POST accept"]);
 
-    // O WaCalls gravou o nosso dono antes de falhar; o retrato seguinte não a desliga. A sobra de
-    // outro processo, no mesmo retrato, mostra que ele foi lido.
+    // WaCalls saved our ownership before failing, so the next snapshot keeps the call active. An orphan from
+    // another process in the same snapshot proves it was read.
     expect(call.owner).toMatch(/^deskvoice-call-/);
     const session = wacalls.byName(wacallsSessionName(organizationId));
     if (!session) throw new Error("no WaCalls session");
@@ -233,8 +232,8 @@ describe("ligação pelo WhatsApp: entrada e atendimento", { timeout: 60_000 }, 
   });
 });
 
-describe("ligação pelo WhatsApp: quando o agente não atende, ela segue tocando no celular", { timeout: 60_000 }, () => {
-  /** Recusada: linha, evento e aviso, e nenhum pedido ao WaCalls para aquela ligação. */
+describe("WhatsApp keeps ringing on the phone when the agent does not answer", { timeout: 60_000 }, () => {
+  /** Refuse with a row, event, and notice without contacting WaCalls for that call. */
   async function refusedBy(organizationId: string, call: FakeCall) {
     const [refused] = await waitFor(async () => {
       const calls = (await callsOf(app, organizationId)).filter((row) => row.status === "refused");
@@ -245,25 +244,25 @@ describe("ligação pelo WhatsApp: quando o agente não atende, ela segue tocand
     return { refused, events: await eventsOf(app, refused?.id ?? ""), notices: await notificationsOf(app, organizationId) };
   }
 
-  it("celular que o WhatsApp manda sem o nono dígito fica gravado com ele", async () => {
+  it("restores the ninth digit on a mobile number received from WhatsApp without it", async () => {
     const { organizationId, ring } = await connected("wa-ninth-digit", { agent: "none" });
     const { refused } = await refusedBy(organizationId, ring("553188887777:28@s.whatsapp.net"));
     expect(refused).toMatchObject({ from_e164: CALLER });
   });
 
-  it("número oculto: vale o telefone que a oferta informa, com o nono dígito", async () => {
+  it("for a hidden number, uses the number supplied by the offer and restores the ninth digit", async () => {
     const { organizationId, ring } = await connected("wa-peer-phone", { agent: "none" });
     const { refused } = await refusedBy(organizationId, ring("62440234549366:28@lid", "553188887777@s.whatsapp.net"));
     expect(refused).toMatchObject({ from_e164: CALLER });
   });
 
-  it("número oculto sem telefone informado continua não identificado", async () => {
+  it("a hidden number without a supplied phone number remains unidentified", async () => {
     const { organizationId, ring } = await connected("wa-lid-only", { agent: "none" });
     const { refused } = await refusedBy(organizationId, ring("62440234549366:28@lid"));
     expect(refused).toMatchObject({ from_e164: null });
   });
 
-  it("sem agente escolhido", async () => {
+  it("no agent selected", async () => {
     const { organizationId, ring } = await connected("wa-no-agent", { agent: "none" });
     const { refused, events, notices } = await refusedBy(organizationId, ring());
     expect(refused).toMatchObject({ end_reason: "no_agent", from_e164: CALLER, to_e164: NUMBER });
@@ -273,7 +272,7 @@ describe("ligação pelo WhatsApp: quando o agente não atende, ela segue tocand
     );
   });
 
-  it("agente desligado", async () => {
+  it("disabled agent", async () => {
     const { organizationId, ring } = await connected("wa-agent-off", { agent: "disabled" });
     const { refused, notices } = await refusedBy(organizationId, ring());
     expect(refused).toMatchObject({ end_reason: "agent_disabled" });
@@ -282,7 +281,7 @@ describe("ligação pelo WhatsApp: quando o agente não atende, ela segue tocand
     );
   });
 
-  it("teto de recebidas: a ligação da operadora em andamento conta, no mesmo teto", async () => {
+  it("an active carrier call counts toward the shared inbound limit", async () => {
     const { organizationId, agentId, ring } = await connected("wa-limit");
     await putSetting(app, organizationId, INBOUND_LIMIT_SETTING, 1, false);
     await withSystem(app, (q) =>
@@ -298,7 +297,7 @@ describe("ligação pelo WhatsApp: quando o agente não atende, ela segue tocand
     expect(notices[0]?.body).toMatch(/because 1 carrier and WhatsApp calls were already in progress/);
   });
 
-  it("teto de recebidas: a ligação do WhatsApp em andamento ocupa a vaga da seguinte", async () => {
+  it("an active WhatsApp call holds a slot against the next inbound call", async () => {
     const { organizationId, ring } = await connected("wa-limit-two");
     await putSetting(app, organizationId, INBOUND_LIMIT_SETTING, 1, false);
     const first = ring();
@@ -309,8 +308,8 @@ describe("ligação pelo WhatsApp: quando o agente não atende, ela segue tocand
   });
 });
 
-describe("ligação pelo WhatsApp: organização suspensa", { timeout: 60_000 }, () => {
-  it("atende pelo mesmo transporte só para a fala de indisponível, e desliga, sem abrir o motor; a outra organização segue atendendo", async () => {
+describe("WhatsApp calls for a suspended organization", { timeout: 60_000 }, () => {
+  it("answers on the same transport only to play the unavailable prompt, then hangs up without opening the engine; another organization keeps taking calls", async () => {
     const suspended = await connected("wa-suspended");
     const active = await connected("wa-suspended-other");
     await withSystem(app, (q) => q.exec("update organizations set suspended_at = now(), suspended_reason = 'teste da fatia 4a' where id = $1", [suspended.organizationId]));
@@ -323,23 +322,24 @@ describe("ligação pelo WhatsApp: organização suspensa", { timeout: 60_000 },
     expect(refused).toMatchObject({ status: "refused", end_reason: "organization_suspended", agent_id: suspended.agentId, from_e164: CALLER, to_e164: NUMBER });
     expect(await eventsOf(app, refused?.id ?? "")).toEqual([{ kind: "call_refused", payload: { reason: "organization_suspended", from: CALLER, to: NUMBER, channel: "whatsapp" } }]);
 
-    // Atende com um dono próprio, como a conversa; a fala só sai com o áudio de pé, e depois dela, desliga.
+    // Answer with its own owner as for a conversation. Play the message only when audio is active, then hang
+    // up.
     await waitFor(() => call.status === "connected" || callPaths(call).includes("POST accept"), "the call to be answered");
     wacalls.connectMedia(call);
     await pump(() => call.status === "ended", "the DELETE after the notice");
     expect(callPaths(call)).toEqual(["POST webrtc", "POST accept", `DELETE ${call.id}`]);
     const notice = await unavailableNotice("pt-BR");
     const received = Buffer.concat(call.leg?.received ?? []);
-    // A 16 kHz, o dobro de bytes da fala a 8 kHz; o que passa disso é o silêncio entre as falas.
+    // At 16 kHz, speech takes twice as many bytes as at 8 kHz. Any remainder is silence between utterances.
     expect(received.length).toBeGreaterThanOrEqual(notice.length * 2 - 640);
     expect(received.some((byte) => byte !== 0)).toBe(true);
 
-    // Nenhum motor, nenhum aviso, e a chamada continua como nasceu.
+    // No engine opens and no notice is sent. The call retains its original state.
     expect(engine.configs).toEqual([]);
     expect(await notificationsOf(app, suspended.organizationId)).toEqual([]);
     expect(await callOf(app, refused?.id ?? "")).toMatchObject({ status: "refused", end_reason: "organization_suspended", channel: "whatsapp", engine: null });
 
-    // A outra organização, no mesmo processo: o agente atende, com o motor.
+    // The other organization's agent answers through its engine in the same process.
     const other = active.ring();
     await answeredCall(active.organizationId);
     expect(engine.configs).toHaveLength(1);
@@ -347,15 +347,15 @@ describe("ligação pelo WhatsApp: organização suspensa", { timeout: 60_000 },
   });
 });
 
-// DESA-591: em 30/11 o áudio de quem liga parou de chegar, a conversa recebeu só o silêncio que o
-// transporte inventa nas pausas, e nada ficou registrado. Agora a ligação grava `caller_audio_missing`.
-describe("ligação pelo WhatsApp: terminou sem nenhum som de quem ligou", { timeout: 60_000 }, () => {
-  /** Atende, diz `connected`, deixa quem ligou mandar `send`, e quem ligou desliga `ms` depois do `connected`. */
+// DESA-591: in 30/11, caller audio stopped arriving. The conversation received only generated padding
+// silence and recorded nothing. The call now writes `caller_audio_missing`.
+describe("WhatsApp call ended without caller sound", { timeout: 60_000 }, () => {
+  /** Answer, say `connected`, accept caller `send`, then have the caller hang up `ms` after `connected`. */
   async function talked(label: string, ms: number, send: (call: FakeCall) => Promise<void> = async () => undefined) {
     const { organizationId, ring } = await connected(label);
     const call = ring();
     const callId = await answeredCall(organizationId);
-    // O relógio anda até `ms` depois de o `connected` sair do WaCalls: a espera do primeiro pedaço também conta.
+    // Advance the clock to `ms` after `connected` leaves WaCalls. Include the wait for the first chunk.
     const from = time.now();
     wacalls.connectMedia(call);
     await pump(() => (call.leg?.received.length ?? 0) >= 1, "the first frame");
@@ -365,7 +365,7 @@ describe("ligação pelo WhatsApp: terminou sem nenhum som de quem ligou", { tim
     await waitFor(async () => (await callOf(app, callId)).status === "completed", "the call to close");
     return { callId, call };
   }
-  /** Quem ligou manda estes pedaços, e cada um atravessa antes do seguinte. */
+  /** The caller sends these chunks and each crosses the transport before the next. */
   const speak = (frames: Buffer[]) => async (call: FakeCall) => {
     const before = engine.audioBytes;
     for (const frame of frames) wacalls.speak(call, frame);
@@ -373,7 +373,7 @@ describe("ligação pelo WhatsApp: terminou sem nenhum som de quem ligou", { tim
   };
   const missing = async (callId: string) => (await eventsOf(app, callId)).filter((event) => event.kind === "caller_audio_missing");
 
-  it("nada chegou por mais de 10 s: grava o evento, mesmo com a conversa recebendo silêncio inventado o tempo todo", async () => {
+  it("after over 10 s without received audio, records the event even though the conversation is receiving generated silence", async () => {
     const { callId } = await talked("wa-audio-nothing", 12_000);
     expect(engine.audioBytes).toBeGreaterThan(0);
     expect(await waitFor(async () => ((await missing(callId)).length > 0 ? missing(callId) : null), "the event")).toEqual([
@@ -381,14 +381,14 @@ describe("ligação pelo WhatsApp: terminou sem nenhum som de quem ligou", { tim
     ]);
   });
 
-  it("só zeros chegaram por mais de 10 s: grava o evento com o que chegou", async () => {
+  it("after receiving only zero samples for over 10 s, records the event with the audio counts", async () => {
     const { callId } = await talked("wa-audio-zeros", 11_000, speak([Buffer.alloc(640), Buffer.alloc(640)]));
     expect(await waitFor(async () => ((await missing(callId)).length > 0 ? missing(callId) : null), "the event")).toEqual([
       { kind: "caller_audio_missing", payload: { channel: "whatsapp", messages: 2, samples: 640, connectedSeconds: 11 } },
     ]);
   });
 
-  it("uma amostra diferente de zero, e nada mais, por mais de 10 s: sem evento", async () => {
+  it("a single nonzero sample and no further audio for over 10 s suppresses the event", async () => {
     const one = Buffer.alloc(640);
     one.writeInt16LE(-1, 300);
     const { callId } = await talked("wa-audio-one-sample", 20_000, speak([Buffer.alloc(640), one]));
@@ -396,13 +396,13 @@ describe("ligação pelo WhatsApp: terminou sem nenhum som de quem ligou", { tim
     expect(await missing(callId)).toEqual([]);
   });
 
-  it("menos de 10 s conectada, sem som nenhum: sem evento", async () => {
+  it("no event for less than 10 s connected without audio", async () => {
     const { callId } = await talked("wa-audio-short", 9_980);
     await settled(callId);
     expect(await missing(callId)).toEqual([]);
   });
 
-  it("o connected nunca veio: sem evento, por mais tempo que a ligação dure", async () => {
+  it("if connected never arrives, records no event regardless of total call duration", async () => {
     const { organizationId, ring } = await connected("wa-audio-never-connected");
     const call = ring();
     const callId = await answeredCall(organizationId);
@@ -413,7 +413,7 @@ describe("ligação pelo WhatsApp: terminou sem nenhum som de quem ligou", { tim
     expect(await missing(callId)).toEqual([]);
   });
 
-  it("a fala de indisponível, sem som de quem ligou por mais de 10 s: sem evento (ela não espera ouvir ninguém)", async () => {
+  it("no event during the unavailable prompt even after 10 s without caller audio, because it does not wait for speech", async () => {
     const { organizationId, ring } = await connected("wa-audio-unavailable");
     await withSystem(app, (q) => q.exec("update organizations set suspended_at = now(), suspended_reason = 'DESA-591' where id = $1", [organizationId]));
     const call = ring();
@@ -431,16 +431,17 @@ describe("ligação pelo WhatsApp: terminou sem nenhum som de quem ligou", { tim
   });
 });
 
-/** Dá tempo a um evento que não deveria vir: o registro é assíncrono depois de a perna ser solta. */
+/** Allow time for an unexpected event to arrive because recording is asynchronous after the call leg is released. */
 async function settled(callId: string): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, 300));
   expect(callId).not.toBe("");
 }
 
-// O monthly spending limit (R8, fatia 7c): a mesma recusa da organização suspensa, com `spend_cap_reached`,
-// o teto no evento e um aviso no painel. As outras três portas estão em `spend-cap.db.test.ts`.
-describe("ligação pelo WhatsApp: monthly spending limit", { timeout: 60_000 }, () => {
-  /** Gasto no mês do relógio do teste, numa chamada antiga da organização. */
+// Monthly spending limit (R8, slice 7c). Use the same refusal path as a suspended organization, with
+// `spend_cap_reached`, the cap in the event, and a panel notice. `spend-cap.db.test.ts` covers the other
+// three entry points.
+describe("monthly spending cap for WhatsApp calls", { timeout: 60_000 }, () => {
+  /** An older organization call incurred spend in the test clock's current month. */
   async function spent(organizationId: string, microcents: number): Promise<void> {
     const at = new Date(harness.clock.now().getTime() - 3_600_000);
     await withSystem(app, async (q) => {
@@ -451,7 +452,7 @@ describe("ligação pelo WhatsApp: monthly spending limit", { timeout: 60_000 },
   const capAt = (organizationId: string, cents: number) =>
     withSystem(app, (q) => q.exec("insert into organization_limits (organization_id, monthly_spend_cap_cents) values ($1, $2)", [organizationId, cents]));
 
-  it("T1: sem teto, o agente atende mesmo com gasto alto no mês", async () => {
+  it("T1: without a cap, the agent answers even after high monthly spending", async () => {
     const free = await connected("wa-cap-none");
     await spent(free.organizationId, 9_000_000_000);
     const call = free.ring();
@@ -460,7 +461,7 @@ describe("ligação pelo WhatsApp: monthly spending limit", { timeout: 60_000 },
     wacalls.connectMedia(call);
   });
 
-  it("T2: no teto, atende só para a fala de indisponível e desliga, sem motor, com o evento e um aviso; 1 microcentavo a menos, o agente atende", async () => {
+  it("T2: at the cap, answers only to play the unavailable prompt and disconnects without an engine, with event and notice; 1 microcent below the cap, the agent answers", async () => {
     const capped = await connected("wa-cap");
     await capAt(capped.organizationId, 100);
     await spent(capped.organizationId, 99_999_999);
@@ -484,9 +485,10 @@ describe("ligação pelo WhatsApp: monthly spending limit", { timeout: 60_000 },
     expect(notices[0]?.body).toMatch(/monthly spending limit of US\$1\.00.*includes estimates/);
     expect(await callOf(app, refused.id)).toMatchObject({ status: "refused", end_reason: "spend_cap_reached", channel: "whatsapp", engine: null });
   });
-  it("duas recusas pelo teto em 10 minutos, com um aviso de simultâneas antes: um aviso do teto só", async () => {
-    // Sonda W1 do Verificador 2 (DESA-213): cai com o aviso pelo `end_reason` genérico (o de simultâneas
-    // calaria o do teto: 0 avisos) e com o aviso sem janela (2 avisos).
+  it("two cap refusals within 10 minutes produce one cap notice even after an earlier concurrency notice", async () => {
+    // Verifier probe W1 from 2 (DESA-213). It fails if the notice uses generic `end_reason`, letting the
+    // concurrency message suppress the cap notice (0 notices), or if notice deduplication has no window (2
+    // notices).
     const capped = await connected("wa-cap-window");
     await capAt(capped.organizationId, 0);
     const before = new Date(harness.clock.now().getTime() - 60_000);
@@ -509,8 +511,8 @@ describe("ligação pelo WhatsApp: monthly spending limit", { timeout: 60_000 },
     expect(engine.configs).toHaveLength(0);
   });
 
-  it("suspensa e no teto: a recusa é `organization_suspended`, sem o aviso do teto", async () => {
-    // Sonda W2 do Verificador 2 (DESA-213): cai com o teto conferido antes da suspensão.
+  it("when suspended and at the cap, refuses with `organization_suspended` and sends no cap notice", async () => {
+    // Verifier probe W2 from 2 (DESA-213) fails when the cap is checked before suspension.
     const capped = await connected("wa-cap-suspended");
     await capAt(capped.organizationId, 0);
     await withSystem(app, (q) => q.exec("update organizations set suspended_at = now(), suspended_reason = 'teste' where id = $1", [capped.organizationId]));
@@ -524,15 +526,15 @@ describe("ligação pelo WhatsApp: monthly spending limit", { timeout: 60_000 },
   });
 });
 
-describe("ligação pelo WhatsApp: a partida do processo de voz", { timeout: 60_000 }, () => {
-  it("diz que alguma organização pediu o serviço, para o processo ouvir o WaCalls desde a partida", async () => {
+describe("WhatsApp at voice process startup", { timeout: 60_000 }, () => {
+  it("reports when an organization needs the service so the voice process listens to WaCalls from startup", async () => {
     await connected("wa-wanted");
     expect(await whatsappCallsWanted(app)).toBe(true);
   });
 });
 
-describe("ligação pelo WhatsApp: a que sobrou de um processo de voz anterior", { timeout: 60_000 }, () => {
-  it("na volta do SSE, desliga no WaCalls a que um processo anterior atendeu; a deste processo e a de outro dono seguem", async () => {
+describe("WhatsApp call left by an earlier voice process", { timeout: 60_000 }, () => {
+  it("on SSE reconnect, hangs up a call answered by an earlier voice process in WaCalls and leaves calls from this process and other owners alone", async () => {
     const { organizationId, ring } = await connected("wa-sobra");
     const session = wacalls.byName(wacallsSessionName(organizationId));
     if (!session) throw new Error("no WaCalls session");
@@ -552,7 +554,7 @@ describe("ligação pelo WhatsApp: a que sobrou de um processo de voz anterior",
   });
 });
 
-describe("ligação pelo WhatsApp: a que tocou com a escuta caída", { timeout: 60_000 }, () => {
+describe("WhatsApp call that rang while the event stream was down", { timeout: 60_000 }, () => {
   const sessionOf = (organizationId: string) => {
     const session = wacalls.byName(wacallsSessionName(organizationId));
     if (!session) throw new Error("no WaCalls session");
@@ -560,11 +562,11 @@ describe("ligação pelo WhatsApp: a que tocou com a escuta caída", { timeout: 
   };
   const leftover = (organizationId: string) => wacalls.answeredBy(sessionOf(organizationId), "deskvoice-call-00000000-0000-0000-0000-000000000000");
 
-  it("o retrato de cada mudança não a atende; o da volta do SSE, sim", async () => {
+  it("answers it from the reconnect snapshot after SSE recovers, without answering on each change snapshot", async () => {
     const { organizationId } = await connected("wa-tocou");
     const quiet = wacalls.ringQuietly(sessionOf(organizationId), `${CALLER.slice(1)}@s.whatsapp.net`);
 
-    // A sobra no mesmo retrato mostra que ele foi lido.
+    // The orphan in the same snapshot proves it was read.
     const first = leftover(organizationId);
     wacalls.broadcastCallList();
     await waitFor(() => first.status === "ended", "the leftover call ended");
@@ -576,7 +578,7 @@ describe("ligação pelo WhatsApp: a que tocou com a escuta caída", { timeout: 
     expect(await callsOf(app, organizationId)).toMatchObject([{ from_e164: CALLER, status: "in_progress" }]);
   });
 
-  it("a recusada segue tocando e não é recusada de novo quando o retrato da volta a mostra", async () => {
+  it("a refused call keeps ringing and is not refused twice if it appears in the reconnect snapshot", async () => {
     const { organizationId, ring } = await connected("wa-tocou-recusada", { agent: "none" });
     const call = ring();
     await waitFor(async () => (await callsOf(app, organizationId))[0]?.status === "refused", "the refused call");
@@ -589,8 +591,8 @@ describe("ligação pelo WhatsApp: a que tocou com a escuta caída", { timeout: 
   });
 });
 
-describe("ligação pelo WhatsApp: o menu por teclas fica de fora (T9 da URA, #223)", { timeout: 60_000 }, () => {
-  it("a organização com um número da operadora em `ivr` atende o WhatsApp pelo agente do WhatsApp, como sempre", async () => {
+describe("WhatsApp call bypasses the keypad menu (IVR T9, #223)", { timeout: 60_000 }, () => {
+  it("a carrier number in `ivr` does not change WhatsApp routing to the configured WhatsApp agent", async () => {
     const { organizationId, agentId, ring } = await connected("wa-ivr-number");
     const trunkId = await createTrunk(app, organizationId);
     const phoneNumberId = await createPhoneNumber(app, organizationId, trunkId, "+553133339090", agentId);
@@ -606,9 +608,9 @@ describe("ligação pelo WhatsApp: o menu por teclas fica de fora (T9 da URA, #2
   });
 });
 
-// A exclusão de organização (R8, fatia 9b2): quem liga no meio dela, ou depois, sempre ouve a fala.
-describe("ligação pelo WhatsApp: organização excluída", { timeout: 60_000 }, () => {
-  /** Os pedidos ao falso sobre a sessão, em ordem, com a ligação e a sessão pelo nome. */
+// Organization deletion (R8, slice 9b2). Callers always hear the message during and after deletion.
+describe("WhatsApp calls for a deleted organization", { timeout: 60_000 }, () => {
+  /** Record fake service requests in order, naming the call and session. */
   const sessionPaths = (sessionId: string, call: FakeCall): string[] =>
     wacalls.requests
       .filter((request) => request.path.split("/")[3] === sessionId)
@@ -618,12 +620,12 @@ describe("ligação pelo WhatsApp: organização excluída", { timeout: 60_000 }
         return `${request.method} ${kind ?? "session"}`;
       });
 
-  it("F1: com a lápide gravada (suspensa, deleting_at), a ligação nasce recusada como organization_suspended, ouve a fala e desliga", async () => {
+  it("F1: with the tombstone saved (suspended, deleting_at), records organization_suspended, plays the prompt, and hangs up", async () => {
     const deleting = await connected("wa-deleting");
     await withSystem(app, (q) =>
       q.exec("update organizations set suspended_at = now(), suspended_reason = 'teste da 9b2', deleting_at = now(), deleting_reason = 'teste da 9b2' where id = $1", [deleting.organizationId]),
     );
-    // Sem lápide para trás, nem se o teste cair: o processo de voz de outro arquivo a desfaria.
+    // Clear the tombstone even on test failure, so voice from another file cannot act on it.
     onTestFinished(async () => void (await withSystem(app, (q) => q.exec("delete from organizations where id = $1", [deleting.organizationId]))));
     const call = deleting.ring();
     const [refused] = await waitFor(async () => {
@@ -639,10 +641,10 @@ describe("ligação pelo WhatsApp: organização excluída", { timeout: 60_000 }
     expect(engine.configs).toEqual([]);
   });
 
-  it("F2: a organização já apagada: atende, toca a fala no idioma padrão, desliga, não grava em calls, registra sem telefone e despareia depois da fala", async () => {
+  it("F2: for a deleted organization, answers and plays the default-language prompt, hangs up, logs without a phone number, writes no calls row, and unpairs after playback", async () => {
     const gone = await connected("wa-deleted");
     const sessionId = wacalls.byName(wacallsSessionName(gone.organizationId))?.id ?? "";
-    // A cascata passou, e a sessão ficou viva no WaCalls.
+    // Cascading deletion completed but the session remained active in WaCalls.
     await withSystem(app, (q) => q.exec("delete from organizations where id = $1", [gone.organizationId]));
     const before = await withSystem(app, (q) => q.one<{ n: number }>("select count(*)::int as n from calls"));
 
@@ -653,13 +655,14 @@ describe("ligação pelo WhatsApp: organização excluída", { timeout: 60_000 }
     await pump(() => call.status === "ended", "the DELETE after the notice");
     await waitFor(() => !wacalls.sessions.has(sessionId), "the session to be unpaired");
 
-    // A fala inteira, no idioma padrão, antes de desligar; e só depois o logout e o delete da sessão.
+    // Play the full message in the default language before hang-up, and only then log out and delete the
+    // session.
     const notice = await unavailableNotice("en");
     expect(Buffer.concat(call.leg?.received ?? []).length).toBeGreaterThanOrEqual(notice.length * 2 - 640);
     expect(sessionPaths(sessionId, call)).toEqual(["POST webrtc", "POST accept", "DELETE call", "POST logout", "DELETE session"]);
     expect(engine.configs).toEqual([]);
 
-    // Nenhuma linha nova em `calls`, e o registro da instalação sem número nem id do WaCalls.
+    // No new row in `calls`. The installation log contains neither the phone number nor the WaCalls ID.
     expect(await withSystem(app, (q) => q.one<{ n: number }>("select count(*)::int as n from calls"))).toEqual(before);
     const events = await withSystem(app, (q) =>
       q.many<{ organization_id: string | null; payload: Record<string, unknown>; text: string }>(

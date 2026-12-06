@@ -3,11 +3,11 @@ import { SHARE_MAX_USES, SHARE_TTL_HOURS, createShareLink, liveShareLinks, recor
 import { z } from "zod";
 import { ApiError, handle, notFound } from "../../../../../../server/context";
 
-// O link nasce sempre com o prazo e os usos do registro 0019. Um corpo que tente mudá-los é
-// recusado, em vez de ignorado: quem pediu 30 dias fica sabendo que não terá.
+// New links use the expiry and usage limit in 0019. Reject a body that tries to override them so anyone
+// asking for 30 days knows the request was refused.
 const body = z.object({}).strict();
 
-/** Os links vivos da chamada, sem o endereço (ele não é guardado), e o prazo e os usos de um link novo. */
+/** Return the call's active links without their URLs, which are never stored. Also return a new link's default expiry and usage limit. */
 export const GET = handle({ configure: true }, async ({ q, deps, params }) => {
   const id = params.id ?? "";
   if (!(await q.one("select 1 from calls where id = $1", [id]))) throw notFound();
@@ -15,15 +15,15 @@ export const GET = handle({ configure: true }, async ({ q, deps, params }) => {
 });
 
 /**
- * Cria o link temporário de quem ligou para UMA chamada. O endereço só aparece nesta resposta: o
- * banco guarda apenas o hash, então não há como recuperá-lo depois. Perdido o link, cria outro; o
- * antigo continua valendo até vencer, ou cai no `DELETE`.
+ * Create a temporary link for the caller to access the UMA call. The URL appears only in this response. The
+ * database stores a hash, so the URL cannot be recovered. If lost, create another link. The old link remains
+ * valid until it expires or is revoked through `DELETE`.
  *
- * O endereço é montado a partir do endereço público configurado da instalação (`PUBLIC_URL`, que o
- * instalador grava), nunca do endereço pelo qual o pedido chegou.
+ * Build the URL from the configured public installation address (`PUBLIC_URL`, written by the installer).
+ * Never use the address that received the request.
  *
- * Sem gravação no disco não há o que entregar: 409, em vez de um link que promete áudio e devolve
- * vazio. Chamada apagada a pedido do titular também não gera link.
+ * If there is no recording on disk, return 409 instead of creating a link that cannot deliver audio. Calls
+ * deleted at the data subject's request also cannot produce links.
  */
 export const POST = handle({ support: false, body, configure: true }, async ({ q, session, deps, params }) => {
   const id = params.id ?? "";
@@ -42,7 +42,7 @@ export const POST = handle({ support: false, body, configure: true }, async ({ q
   return { id: link.id, url: new URL(`/s/${link.token}`, deps.publicUrl).toString(), expiresAt: link.expiresAt, maxUses: link.maxUses };
 });
 
-/** Revoga na hora todos os links vivos da chamada. */
+/** Immediately revoke all active links for this call. */
 export const DELETE = handle({ configure: true }, async ({ q, session, deps, params }) => {
   const id = params.id ?? "";
   const now = deps.clock.now();

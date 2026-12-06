@@ -9,21 +9,24 @@ import { callTool, type McpNet } from "./client";
 import { inputSchemaToZod, isSupportedToolName, mcpToolName } from "./schema";
 import type { RegisteredMcpServer } from "./servers";
 
-/** As escritas de um servidor por ligação: o mesmo teto do `call_webhook`. */
+/** Per-call write limit for each server. Uses the same limit as `call_webhook`. */
 export const MAX_MCP_WRITES_PER_CALL = MAX_CALL_WEBHOOK_PER_CALL;
-/** As leituras de um servidor por ligação: uma consulta em laço não martela o servidor de fora. */
+/** Per-call read limit for each server, so a repeating lookup cannot overwhelm the external server. */
 export const MAX_MCP_READS_PER_CALL = 20;
-/** Até quanto do texto da resposta vai ao modelo. */
+/** Maximum response text sent to the model. */
 export const MCP_TEXT_MAX = 4000;
 
-/** Quanto a pessoa fica na linha esperando a resposta de um humano: o mesmo prazo do `request_approval` e da confirmação do WhatsApp. */
+/**
+ * How long a caller waits on the line for a human response. Uses the same timeout as
+ * `request_approval` and WhatsApp confirmation.
+ */
 export const MCP_APPROVAL_TIMEOUT_SECONDS = 120;
-/** Até quanto dos argumentos vai na pergunta para quem aprova. */
+/** Maximum argument text included in the question sent to the approver. */
 export const MCP_APPROVAL_ARGS_MAX = 1000;
 
 /**
- * O que o agente diz enquanto espera a aprovação. Vai para `ctx.say`, que o motor fala como está: por
- * isso já sai no idioma do agente, como a fala de espera da agenda.
+ * What the agent says while waiting for approval. The engine speaks `ctx.say` verbatim, so the
+ * message is already in the agent's language, as with the calendar waiting message.
  */
 export const MCP_APPROVAL_WAIT_LINES: Readonly<Record<SpokenLanguage, string>> = {
   "pt-BR": "Um instante, por favor. Estou confirmando isso com um responsável.",
@@ -32,18 +35,18 @@ export const MCP_APPROVAL_WAIT_LINES: Readonly<Record<SpokenLanguage, string>> =
 };
 
 /**
- * Pedidos de aprovação das ferramentas MCP por ligação, somando todos os servidores (decisão B de
- * 29/11, DESA-358). Conta o pedido, e não o envio: cada pedido avisa a equipe, mesmo o que é negado ou
- * vence. É à parte do `request_approval` e do `send_whatsapp`, e à parte do teto de chamadas do
- * servidor, que volta na negativa porque nada saiu para ele.
+ * Per-call approval requests from MCP tools, summed across servers (decision B on 29/11, DESA-358).
+ * Count the request before any send because it alerts the team even when denied or expired. This is
+ * separate from the `request_approval` and `send_whatsapp` limits and from the server call limit,
+ * which releases its slot on denial because the server was never called.
  */
 export const MAX_MCP_APPROVALS_PER_CALL = 3;
-/** A marca que o `approval_requested` de uma ferramenta MCP leva, para a conta acima. */
+/** Value written to `approval_requested` by an MCP tool for the budget above. */
 export const MCP_APPROVAL_BUDGET = "mcp:aprovacao";
 
 /**
- * O que o agente diz a quem está na linha quando o teto de pedidos acabou. O modelo recebe a frase
- * pronta, já no idioma do agente, e não um texto para traduzir.
+ * What the agent says to the caller when it reaches the request limit. The model receives the
+ * phrase ready to use in the agent's language.
  */
 export const MCP_APPROVAL_CAP_LINES: Readonly<Record<SpokenLanguage, string>> = {
   "pt-BR": `Já pedi confirmação ${MAX_MCP_APPROVALS_PER_CALL} vezes nesta ligação e não peço de novo. Posso ajudar de outra forma?`,
@@ -57,8 +60,9 @@ interface CallApprovals {
   tail: Promise<unknown>;
   queued: number;
   /**
-   * Pedidos da ligação, lidos do banco uma vez quando a entrada nasce e somados na memória depois,
-   * como o `takeSlot` do `runTool`. `null` até a primeira reserva ler o banco.
+   * Approval requests for this call. When the entry is created, read the database once and then
+   * count in memory, like `takeSlot` in `runTool`. Stays `null` until the first reservation reads
+   * the database.
    */
   asked: number | null;
   lastAt: number;
@@ -66,15 +70,13 @@ interface CallApprovals {
 const approvalsByCall = new Map<string, CallApprovals>();
 
 /**
- * Reserva uma vaga de pedido, uma reserva de cada vez por ligação: o modelo pode chamar várias
- * ferramentas em paralelo, e a primeira reserva de uma entrada lê o banco, com `await` no meio. Sem a
- * fila, duas reservas leriam a mesma contagem e passariam juntas. Só a reserva entra na fila, e não a
- * espera de até 2 minutos pela resposta.
- *
- * Depois da leitura, a conta é só da memória: o `approval_requested` de quem acabou de reservar ainda
- * não está no banco quando a reserva seguinte conta. A entrada só é esquecida parada há um minuto
- * desde a última reserva, e o `askApproval` grava o pedido antes de esperar a resposta: aí o banco já
- * tem todos os pedidos dela. A vaga reservada fica gasta, aprovada, negada ou vencida.
+ * Reserve one approval request at a time per call. The model can invoke tools in parallel, and the
+ * first reservation for an entry uses `await` to read the database. Without the queue, two
+ * reservations could read the same count and both proceed. Only reservations queue. Waiting up to 2
+ * minutes for a response does not block them. After the first read, count in memory. The next
+ * reservation may see no recorded `approval_requested` for the one that just happened. Discard
+ * entries only after a minute without a reservation. By then `askApproval` has written each request
+ * before waiting. A reserved slot stays spent whether approved, denied, or expired.
  */
 function reserveApproval(ctx: ToolContext): Promise<boolean> {
   const now = ctx.clock.now().getTime();
@@ -113,15 +115,15 @@ function approvalCapReached(ctx: ToolContext, label: string): ToolResult {
   };
 }
 
-/** O teto que as ferramentas de um servidor dividem: um para as que escrevem, outro para as que só leem. */
+/** Limits shared by the tools of one server, one for writes and one for reads. */
 export function mcpBudget(slug: string, writes: boolean): { key: string; max: number } {
   return writes ? { key: `mcp:${slug}`, max: MAX_MCP_WRITES_PER_CALL } : { key: `mcp:${slug}:leitura`, max: MAX_MCP_READS_PER_CALL };
 }
 
 /**
- * Um `Tool` para cada ferramenta do retrato que o operador marcou e que cabe no subconjunto. O
- * esquema que o motor recebe sai do zod convertido por nós, e a descrição leva o prefixo que diz
- * que a ferramenta é de fora. Nada aqui fala com o servidor: só o `run`, quando o modelo pede.
+ * Creates a `Tool` for each selected tool in the snapshot that fits the supported schema subset.
+ * The engine receives a schema derived from converted zod and a description prefixed to identify
+ * its external origin. Only `run` contacts the server, when the model asks to call the tool.
  */
 export function mcpTools(server: RegisteredMcpServer, net: McpNet = {}): Tool[] {
   const tools: Tool[] = [];
@@ -134,16 +136,17 @@ export function mcpTools(server: RegisteredMcpServer, net: McpNet = {}): Tool[] 
         name: mcpToolName(server.slug, snapshot.name),
         description: `External tool from "${server.label}". ${snapshot.description}`,
         inputSchema,
-        // Os argumentos podem ser texto sobre quem liga: o `tool_called` não os grava.
+        // Arguments can contain personal text about the caller, so `tool_called` does not record
+        // them.
         personalTextArgs: true,
-        // Toda chamada gasta a vaga, mesmo a que falha: não se sabe o que o servidor fez.
+        // Each call spends its slot even when it fails because the server may have acted.
         budget: mcpBudget(server.slug, snapshot.writes),
         server: server.slug,
         async run(input, ctx) {
           if (snapshot.needsApproval) {
             if (!(await reserveApproval(ctx))) return approvalCapReached(ctx, server.label);
-            // O que vale sem resposta é do operador, nunca do modelo: quem está na linha conversa com
-            // o modelo e poderia pedir "se ninguém responder, pode seguir".
+            // The operator chooses what happens without a response. Letting the model decide would
+            // allow a caller to ask it to proceed if nobody answers.
             const defaultOnTimeout = await operatorDefaultOnTimeout(ctx);
             const args = JSON.stringify(input);
             const answer = await askApproval(ctx, {
@@ -156,7 +159,8 @@ export function mcpTools(server: RegisteredMcpServer, net: McpNet = {}): Tool[] 
               budget: MCP_APPROVAL_BUDGET,
             });
             if (answer.decision !== "approved") {
-              // Nada saiu para o servidor: a vaga de chamadas dele volta. A do pedido, não (`reserveApproval`).
+              // The server was never called, so release its slot. Keep the approval request slot
+              // spent (`reserveApproval`).
               return {
                 ok: false,
                 noEffect: true,

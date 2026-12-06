@@ -1,13 +1,12 @@
-// A consulta da rodada (fatia 7c): a tela pergunta pela rodada até ela acabar, como a ligação pelo
-// navegador faz com a dela. Acabou é `passed`, `failed` ou `error` (inclusive `process_restarted`,
-// a rodada que o processo de voz fechou ao reiniciar). A tela nunca fica girando: depois do teto de
-// tempo de uma rodada no processo de voz (7 min) e mais uma folga, ela para e diz que não terminou.
+// Poll the test run (slice 7c) until it completes, as the browser call does. Terminal states are `passed`,
+// `failed`, and `error`, including `process_restarted` for a run closed during a voice process restart. Stop
+// after the voice process run limit of 7 minutes plus a grace period and report that the run did not finish.
 
 export type RunStatus = "running" | "passed" | "failed" | "error";
 
-/** De quanto em quanto tempo a tela pergunta. */
+/** The amount of time between requests. */
 export const POLL_INTERVAL_MS = 1000;
-/** Quando a tela desiste: o teto de uma rodada no processo de voz (`AGENT_TEST_STALE_MS`, 7 min) e mais 1 min. */
+/** The polling deadline is the voice process run limit (`AGENT_TEST_STALE_MS`, 7 minutes) plus 1 minutes. */
 export const POLL_GIVE_UP_MS = 8 * 60_000;
 
 export const runFinished = (status: RunStatus): boolean => status !== "running";
@@ -15,8 +14,8 @@ export const runFinished = (status: RunStatus): boolean => status !== "running";
 export type PollOutcome<T> = { finished: true; run: T } | { finished: false; run: T | undefined; reason: "gave_up" | "cancelled" };
 
 /**
- * Pergunta pela rodada até ela acabar. `fetchRun` que lança (rodada apagada, rede) para a consulta e
- * repassa o erro: a tela mostra a frase dele e para de girar.
+ * Poll until the test run ends. If `fetchRun` throws because the run was deleted or the network failed, stop
+ * polling and pass the error through for the panel to display.
  */
 export async function pollRun<T extends { status: RunStatus }>(
   fetchRun: () => Promise<T>,

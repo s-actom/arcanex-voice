@@ -51,65 +51,63 @@ for spec in $SPECS; do
 done
 
 ipt() { $SUDO iptables -w 5 "$@"; }
-# As duas conferências usam o mesmo privilégio da escrita: sem root, o iptables recusa até ler a
-# cadeia, e no Debian ele mora em /usr/sbin, que só entra no PATH pelo sudo.
+# Use the same privileges to check and write rules. iptables refuses even read access without root. On
+# Debian, sudo also makes it available under /usr/sbin.
 $SUDO sh -c 'command -v iptables' >/dev/null 2>&1 || die "Could not find iptables on this machine." "Install iptables (on AlmaLinux, run $SUDO dnf install -y iptables) and try again."
 ipt -S DOCKER-USER >/dev/null 2>&1 || die "The DOCKER-USER chain is missing. Docker creates it at startup." "Start Docker with $SUDO systemctl start docker, then try again."
 
-# Uma porta tem uma regra por família de ponte do Docker (docker0 e as br-* das redes do Compose),
-# em RULE: a que barra o que é roteado para dentro da ponte (-o). O que chega de fora a um contêiner,
-# pelo DNAT da porta publicada ou roteado direto ao IP dele, sai pela ponte, venha pela interface que
-# vier: nenhuma isenção depende do nome da interface de entrada, e uma ponte do host chamada br-algo
-# não abre caminho. A conexão que o contêiner abre para fora sai pela interface de fora, e a resposta
-# dela volta na direção REPLY: nenhuma das duas casa (fechar 5061/tcp não corta o SIP-TLS do Asterisk
-# para a operadora). O tráfego entre contêineres da mesma rede não é roteado, é passado de porta a
-# porta da ponte, e o ! --physdev-is-bridged o deixa de fora. O que fica sem cobertura é uma ponte do
-# Docker com nome escolhido à mão (fora de docker* e br-*); a do Compose do Arcanex Voice não escolhe nome.
-# Com o userland-proxy desligado, a conexão de um contêiner ao IP público desta máquina na porta
-# fechada (hairpin) também é barrada: falha fechada, não abre entrada (não medido).
-# O -m physdev carrega o br_netfilter (xt_physdev, também pelo iptables-nft), se ele ainda não
-# estiver carregado, com bridge-nf-call-iptables=1, e o apply sem portas não o descarrega (medido em
-# 18/11/2026): o tráfego de ponte de todos os contêineres passa a atravessar a FORWARD e o conntrack
-# até o reboot, e o serviço o carrega de novo no boot. Numa VPS só do Arcanex Voice a checagem de saúde
-# ficou igual com ele (medido). Numa máquina com outra ponte que não é do Docker (libvirt, LXD), o
-# tráfego entre as máquinas dela passa a cair na política da FORWARD, que o Docker deixa em DROP, e
-# pode parar (não medido). O physdev fica porque, sem ele, com o módulo carregado, a regra barraria o
-# tráfego entre contêineres da mesma rede na porta; com ele, esse tráfego passou (medido em TCP).
-# Para descarregar o módulo à mão: rmmod br_netfilter, ou reiniciar. Nunca modprobe -r br_netfilter:
-# ele descarrega também o bridge e derruba as redes do Docker até um systemctl restart docker (medido).
-# O que foi e o que não foi medido está em docs/fundacao/ufw-e-docker.md.
-# O --ctorigdstport enxerga a porta de fora: na DOCKER-USER o pacote já passou pelo DNAT do Docker.
-# Em LEGACY, a forma de antes (sem as interfaces), que o kit troca onde a achar.
+# RULE uses one rule per Docker bridge family (docker0 and the Compose br-* networks), matching packets
+# routed into the bridge via -o. Traffic to a container leaves through its bridge after DNAT or when
+# routed directly to its IP. Matching the outgoing bridge avoids relying on the ingress interface name.
+# A host bridge named br-algo does not exempt traffic.
+# Container-originated connections leave via the external interface and replies have direction REPLY.
+# Neither matches, so blocking 5061/tcp does not interrupt Asterisk's SIP-TLS connection to a carrier.
+# Intra-bridge container traffic is switched between ports and excluded by ! --physdev-is-bridged.
+# Manually named Docker bridges outside docker* and br-* are outside coverage. Arcanex Voice Compose
+# uses the default names. With userland-proxy disabled, hairpin access via the public IP to a blocked
+# port is expected to fail closed. That case was not measured.
+# -m physdev loads br_netfilter via xt_physdev, including with iptables-nft, if it is not already
+# loaded. With bridge-nf-call-iptables=1, apply with an empty port list does not unload it (measured
+# November 18, 2026). Bridge traffic passes through FORWARD and conntrack until reboot, when the
+# service loads the module again. On a VPS running only Arcanex Voice, the health check was unchanged.
+# Other bridges, such as libvirt or LXD, might lose traffic under Docker's FORWARD DROP policy. That
+# case was not measured. A TCP test confirmed that physdev preserved traffic between containers on the
+# same bridge.
+# To unload manually, use rmmod br_netfilter or reboot. Avoid modprobe -r br_netfilter, which also
+# removed bridge and disrupted Docker networking until systemctl restart docker in the test. See
+# docs/fundacao/ufw-e-docker.md for test coverage.
+# --ctorigdstport sees the host port because Docker applied DNAT before DOCKER-USER. LEGACY holds the
+# earlier form without bridge interfaces so the installer can replace it.
 BRIDGES="docker+ br-+"
 rule_args() {  # rule_args <spec> <ponte>
   local proto="${1#*/}" port="${1%/*}"
   RULE=(-o "$2" -p "$proto" -m physdev ! --physdev-is-bridged -m conntrack --ctorigdstport "$port" --ctdir ORIGINAL -j DROP)
   LEGACY=(-p "$proto" -m conntrack --ctorigdstport "$port" --ctdir ORIGINAL -j DROP)
-  # A forma que a documentação ensinava antes do #426: sem conntrack, com --dport. Medida numa
-  # instalação viva em 28/11/2026, escrita pela unit à mão de 15/11. Ela barra TODO UDP de entrada
-  # na porta, inclusive a resposta de mídia de uma conexão que o contêiner abriu. Convivendo com a
-  # nova, anula o --ctdir ORIGINAL: o primeiro pacote cai na nova, os seguintes caem nesta — e a
-  # mídia de retorno morre. Por isso ela sai pelo mesmo caminho da outra (swap_legacy).
+  # The rule documented before #426 used --dport without conntrack. It was observed on November 28,
+  # 2026 in an installation with the handwritten November 15 unit. It blocks all inbound UDP on that
+  # port, including return media for connections initiated by the container. When both forms exist, the
+  # new rule catches the first packet and the old one drops later packets despite --ctdir ORIGINAL.
+  # Remove the old rule through swap_legacy.
   LEGACY_DPORT=(-p "$proto" -m "$proto" --dport "$port" -j DROP)
 }
-current_rules() {  # as regras desta máquina na DOCKER-USER, uma por linha
+current_rules() {  # List this host’s DOCKER-USER rules, one per line.
   $SUDO iptables -w 5 -S DOCKER-USER 2>/dev/null | grep -- '--ctorigdstport' || true
 }
-dport_rules() {  # as que fecham a porta pela forma de antes do #426 (--dport), com ou sem interface
+dport_rules() {  # List pre-#426 rules that block the port with --dport, with or without an interface.
   $SUDO iptables -w 5 -S DOCKER-USER 2>/dev/null | grep -- '--dport' | grep -v -- '--ctorigdstport' | grep -E -- '-j (DROP|REJECT)' || true
 }
-delete_all() {  # delete_all <regra...>: todas as cópias; a criada à mão pode ter mais de uma
+delete_all() {  # delete_all <rule...> removes every copy, including manually added duplicates.
   while ipt -C DOCKER-USER "$@" >/dev/null 2>&1; do
     ipt -D DOCKER-USER "$@" >/dev/null || break
   done
 }
-remove_rule() {  # remove_rule <spec>: as regras da porta, e as das formas antigas
+remove_rule() {  # remove_rule <spec> removes current and legacy rules for the port.
   local bridge
   for bridge in $BRIDGES; do rule_args "$1" "$bridge"; delete_all "${RULE[@]}"; done
   delete_all "${LEGACY[@]}"
   delete_all "${LEGACY_DPORT[@]}"
 }
-swap_legacy() {  # swap_legacy <spec> <porquê> <regra...>: a forma antiga sai, e a troca é dita
+swap_legacy() {  # swap_legacy <spec> <reason> <rule...> removes the legacy rule and reports the replacement.
   local spec="$1" why="$2"; shift 2
   ipt -C DOCKER-USER "$@" >/dev/null 2>&1 || return 0
   if [ "$DRY_RUN_RULE" = 1 ]; then
@@ -119,7 +117,7 @@ swap_legacy() {  # swap_legacy <spec> <porquê> <regra...>: a forma antiga sai, 
     warn "Replaced the legacy rule for $spec ($*). $why"
   fi
 }
-apply_rule() {  # apply_rule <spec>: fecha a porta, uma regra por ponte
+apply_rule() {  # apply_rule <spec> blocks the port with one rule per bridge.
   local bridge missing=0
   for bridge in $BRIDGES; do
     rule_args "$1" "$bridge"
@@ -130,11 +128,10 @@ apply_rule() {  # apply_rule <spec>: fecha a porta, uma regra por ponte
   done
   if [ "$missing" = 0 ]; then dim "Already blocked: $1"
   elif [ "$DRY_RUN_RULE" != 1 ]; then ok "Port blocked: $1"; fi
-  # A forma antiga sai depois de a nova estar escrita: a porta não fica aberta entre as duas. Ela
-  # pode ter sido escrita à mão (a documentação ensinava essa), e a nova não barra tudo o que ela
-  # barrava: por isso a troca é dita, nunca calada. São duas formas antigas, e as duas convivem com
-  # a nova em vez de substituí-la: a de 15/11 (sem as interfaces) e a que a documentação de então
-  # ensinava (--dport, sem conntrack), que ainda barra a mídia de retorno — ver rule_args.
+  # Install the replacement before removing an old rule to keep the port closed throughout. Report the
+  # replacement because an operator may have copied it from the documentation, and the new rule permits
+  # some traffic the old rule blocked. Recognize both November 15 forms: no interface flags, and
+  # --dport without conntrack. The latter blocks return media alongside the new rule. See rule_args.
   swap_legacy "$1" "The old rule also blocked outbound traffic from containers to that port and traffic between containers on the same network. The new rule only blocks traffic routed into a Docker bridge (docker0, br-*)." "${LEGACY[@]}"
   swap_legacy "$1" "The old rule omitted conntrack, so it blocked every incoming UDP packet on the port, including return audio for calls placed by Asterisk. It could still catch packets after --ctdir ORIGINAL let them through, causing one-way audio." "${LEGACY_DPORT[@]}"
 }
@@ -142,14 +139,14 @@ apply_rule() {  # apply_rule <spec>: fecha a porta, uma regra por ponte
 remove_unit() {
   [ -f "$UNIT_FILE" ] || return 0
   if [ "$DRY_RUN_RULE" = 1 ]; then info "[dry run] would: disable and stop $UNIT_NAME.service and remove $UNIT_FILE"; return 0; fi
-  # Desligar e parar antes de apagar: depois do rm, a unidade ficaria na memória do systemd como
-  # "active (exited)", com o arquivo não encontrado, até o próximo boot.
+  # Disable and stop the unit before deleting it. Otherwise systemd would remember the missing unit as
+  # active (exited) until reboot.
   if have systemctl; then $SUDO systemctl disable --now "$UNIT_NAME.service" >/dev/null 2>&1 || true; fi
   $SUDO rm -f "$UNIT_FILE" || die "Could not remove $UNIT_FILE." "Run manually: $SUDO rm -f $UNIT_FILE"
   if have systemctl; then $SUDO systemctl daemon-reload >/dev/null 2>&1 || true; fi
 }
 
-install_unit() {  # install_unit <portas...>: o serviço que repõe a regra depois do boot e do Docker
+install_unit() {  # install_unit <ports...> installs a service to restore rules after boot and Docker restarts.
   if [ $# -eq 0 ]; then remove_unit; return 0; fi
   if [ "$DRY_RUN_RULE" = 1 ]; then
     info "[dry run] would: write $UNIT_FILE with 'apply $*' and enable it now and at boot (systemctl enable --now)"
@@ -159,7 +156,7 @@ install_unit() {  # install_unit <portas...>: o serviço que repõe a regra depo
     warn "systemd is unavailable. The rule lasts until the next reboot. Restore it with bash $KIT_DIR/docker-user.sh apply $*"
     return 0
   fi
-  # O caminho entra num arquivo de unidade, sem aspas.
+  # The path appears unquoted in the systemd unit.
   case "$KIT_DIR" in *[!A-Za-z0-9_./-]*)
     warn "The path $KIT_DIR contains a space or special character. The rule was not scheduled. After reboot, restore it with bash $KIT_DIR/docker-user.sh apply $*"
     return 0 ;;
@@ -173,12 +170,10 @@ install_unit() {  # install_unit <portas...>: o serviço que repõe a regra depo
     root_systemctl daemon-reload >/dev/null 2>&1 || true
   fi
   rm -f "$tmp"
-  # --now: o PartOf só chama de novo uma unidade ativa; sem ele, entre o apply e o boot, um reinício do
-  # Docker não chamaria o serviço. --no-block é obrigatório: o próprio serviço roda este script e chega
-  # aqui, e um start da unidade de dentro do ExecStart dela esperaria por ele mesmo (oneshot, sem
-  # prazo), travando o boot. Com ele, o pedido entra na fila do systemd e o script segue.
-  # A corrida do serviço rodando enquanto este apply termina é benigna: todas as regras já estão
-  # escritas, e ele só confere ("já estava fechada").
+  # --now activates the unit so PartOf can restart it if Docker restarts before the next boot.
+  # --no-block is required because ExecStart calls this script. A blocking start from a oneshot unit
+  # would wait for itself with no timeout. The queued run can overlap this apply safely because the
+  # rules already exist and it only confirms them.
   root_systemctl enable --now --no-block "$UNIT_NAME.service" >/dev/null 2>&1 || { warn "Saved $UNIT_FILE but could not enable it. Run once: $SUDO systemctl enable --now $UNIT_NAME.service"; return 0; }
   ok "$UNIT_NAME.service restores the rule at boot and after Docker restarts"
 }
@@ -186,8 +181,8 @@ install_unit() {  # install_unit <portas...>: o serviço que repõe a regra depo
 case "$VERB" in
   show)
     current_rules | sed 's/^-A DOCKER-USER //' | sed 's/^/  /'
-    # A regra com --dport fica de pé ao lado da nova, e é ela que corta o áudio: o show a mostra e
-    # avisa, mas não a troca nem apaga. O apply troca só a forma exata que a documentação ensinava.
+    # The legacy --dport rule can cut audio while the new rule is also installed. show reports it and
+    # warns. apply replaces only the exact documented legacy form.
     old_rules="$(dport_rules)"
     if [ -n "$old_rules" ]; then
       printf '%s\n' "$old_rules" | sed 's/^-A DOCKER-USER //' | sed 's/^/  /'
@@ -198,20 +193,20 @@ case "$VERB" in
     if [ -f "$UNIT_FILE" ]; then info "At boot the service restores: $(docker_user_unit_specs)"; fi
     ;;
   apply)
-    # As portas de antes que saíram da lista perdem a regra: o serviço passa a ser a lista nova.
+    # Remove an existing rule when its port is no longer in the service's list.
     for old in $(docker_user_unit_specs); do
       case " $SPECS " in *" $old "*) continue ;; esac
       if [ "$DRY_RUN_RULE" = 1 ]; then info "[dry run] would: reopen $old because it is no longer listed"
       else remove_rule "$old"; ok "Port reopened: $old is no longer listed"; fi
     done
     for spec in $SPECS; do apply_rule "$spec"; done
-    # shellcheck disable=SC2086  # cada porta é um argumento: a lista é separada por espaço de propósito
+    # shellcheck disable=SC2086  # The list is split on spaces so each port is a separate argument.
     install_unit $SPECS
     ;;
 esac
 
 [ "$DRY_RUN_RULE" = 1 ] && exit 0
-# A conferência é a mesma que o teste usa: as regras de cada porta estão lá.
+# Check for each port's rules using the same function as the test.
 for spec in $SPECS; do for bridge in $BRIDGES; do
   rule_args "$spec" "$bridge"
   ipt -C DOCKER-USER "${RULE[@]}" >/dev/null 2>&1 || die "The new rule for $spec is missing from DOCKER-USER." "Try again. If it persists, run $SUDO iptables -S DOCKER-USER."

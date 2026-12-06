@@ -3,9 +3,9 @@ import agents from "../../src/i18n/en/agents";
 import common from "../../src/i18n/en/common";
 import { signIn, unique, unlockOutbound } from "./session";
 
-// "Quando a ligação cai", a opção "Ligar de volta" (desenho 2026-11-16-follow-up-da-ligacao-que-caiu,
-// seções 3.6 e 3.8, fatia 4): com as ligações de saída desligadas, ela aparece desabilitada e diz por quê,
-// com o caminho; com elas ligadas, o operador escolhe e a escolha é gravada.
+// "Quando a ligação cai", the "Ligar de volta" option (design 2026-11-16-follow-up-da-ligacao-que-caiu,
+// sections 3.6 and 3.8, slice 4). Outbound calls off disables the option and explains why with a link. With
+// calls enabled, the operator can select and save it.
 
 type Policy = { enabled: boolean; purpose: string | null; legalBasis: string | null };
 const readPolicy = async (page: Page): Promise<Policy> => ((await (await page.request.get("/api/v1/outbound-policy")).json()) as { data: Policy }).data;
@@ -28,7 +28,7 @@ test("explains why callback is unavailable and saves it when outbound calls are 
     const agentId = ((await created.json()) as { data: { id: string } }).data.id;
 
     await page.goto(`/agents/${agentId}`);
-    // "Quando a ligação cai" fica na aba Depois da ligação (desenho 2026-11-26, fatia 1).
+    // "Quando a ligação cai" is on After call (design 2026-11-26, slice 1).
     await page.getByRole("tab", { name: agents.tabs.depois }).click();
     const field = page.getByRole("combobox", { name: agents.dropFollowUp });
     await expect(field).toHaveValue("off");
@@ -37,11 +37,12 @@ test("explains why callback is unavailable and saves it when outbound calls are 
     await expect(option).toHaveText(`${agents.dropFollowUpCallBack} (${agents.dropFollowUpWhatsAppUnavailable})`);
     await expect(page.getByText(agents.dropFollowUpOutboundDisabled)).toBeVisible();
     await expect(page.getByRole("link", { name: agents.dropFollowUpOutboundLink })).toHaveAttribute("href", "/outbound");
-    // O resto da tela continua salvando, e o modo que não mudou não vai no pedido.
+    // The rest of the form still saves without sending the unchanged mode.
     expect((await save(page)).dropFollowUp).toBeUndefined();
 
-    // Com as ligações de saída ligadas, a opção vale e diz quantas tentativas, quando, e a lista de não ligar.
-    // A organização do instalador nasce com a trava da saída: quem instalou a tira antes de ligar.
+    // With outbound calls enabled, the option shows the attempts, timing, and do-not-call list. The
+    // installer organization starts with outbound calling locked. The installer lifts it before enabling
+    // calls.
     relock = await unlockOutbound(page);
     await putPolicy(page, { enabled: true, purpose: before.purpose ?? "Retornar ligações que caíram (e2e)", legalBasis: before.legalBasis ?? "Legítimo interesse (e2e)" });
     await page.reload();
@@ -56,7 +57,7 @@ test("explains why callback is unavailable and saves it when outbound calls are 
     const stored = ((await (await page.request.get(`/api/v1/agents/${agentId}`)).json()) as { data: { dropFollowUp: string } }).data;
     expect(stored.dropFollowUp).toBe("call_back");
 
-    // As ligações de saída desligadas depois: a opção escolhida continua à vista, com o alerta e o caminho.
+    // If outbound calls are later disabled, keep the selected option visible with the warning and link.
     await putPolicy(page, { enabled: false });
     await page.reload();
     await expect(page.getByRole("combobox", { name: agents.dropFollowUp })).toHaveValue("call_back");

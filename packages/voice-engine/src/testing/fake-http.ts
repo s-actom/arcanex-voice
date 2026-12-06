@@ -4,13 +4,13 @@ import type { AddressInfo } from "node:net";
 
 export interface FakeReply {
   status: number;
-  /** Objeto vira JSON; texto vai como está. */
+  /** Serialize objects as JSON and send strings unchanged. */
   body?: unknown;
-  /** Não responde nunca: o pedido só termina pelo prazo de quem chamou. */
+  /** Never responds, so only the caller timeout can end the request. */
   hang?: boolean;
 }
 
-/** Servidor HTTP falso, em porta 0, que guarda o pedido e devolve o que o teste mandar. */
+/** Fake HTTP server on port 0. Records requests and sends the response configured by the test. */
 export async function startFakeHttp() {
   let reply: FakeReply = { status: 200, body: {} };
   const requests: Array<{ method: string; url: string; headers: IncomingHttpHeaders }> = [];
@@ -35,7 +35,7 @@ export async function startFakeHttp() {
   };
 }
 
-/** Agendador que dispara o prazo na hora: o teste do tempo limite não espera relógio nenhum. */
+/** Scheduler that expires the deadline immediately so timeout tests do not wait on a clock. */
 export const expireAtOnce = (fn: () => void): (() => void) => {
   queueMicrotask(fn);
   return () => undefined;

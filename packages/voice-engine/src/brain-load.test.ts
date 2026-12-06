@@ -21,13 +21,13 @@ export default {
 `;
 
 describe("loadBrains", () => {
-  it("descobre os cérebros da pasta", async () => {
+  it("discovers brains from the directory", async () => {
     const brains = await loadBrains();
     expect([...brains.keys()].sort()).toEqual(["anthropic", "deepseek", "gemini", "openai", "openrouter"]);
     for (const brain of brains.values()) expect(brain.keyUrl).toMatch(/^https:\/\//);
   });
 
-  it("`chat` é opcional: os cinco cérebros da pasta conversam, e um cérebro sem `chat` continua válido", async () => {
+  it("`chat` is optional: all five bundled brains support it and a brain without `chat` is still valid", async () => {
     const brains = await loadBrains();
     const talking = [...brains.values()].filter((brain) => typeof brain.chat === "function").map((brain) => brain.id);
     expect(talking.sort()).toEqual(["anthropic", "deepseek", "gemini", "openai", "openrouter"]);
@@ -38,13 +38,13 @@ describe("loadBrains", () => {
     expect(quiet.get("quiet")?.chat).toBeUndefined();
   });
 
-  it("recusa `chat` que não é função", async () => {
+  it("rejects a nonfunction `chat`", async () => {
     dir = await mkdtemp(join(tmpdir(), "deskvoice-brains-"));
     await writeFile(join(dir, "odd.ts"), fixtureBrain("odd").replace("export default {", 'export default { chat: "sim",'));
     await expect(loadBrains(dir)).rejects.toThrow(/odd\.ts/);
   });
 
-  it("cérebro novo é só um arquivo novo na pasta; arquivo de teste é ignorado", async () => {
+  it("discovers a new brain file and skips test files", async () => {
     dir = await mkdtemp(join(tmpdir(), "deskvoice-brains-"));
     await writeFile(join(dir, "fixture.ts"), fixtureBrain("fixture"));
     await writeFile(join(dir, "fixture.test.ts"), "throw new Error('arquivo de teste não pode ser importado');");
@@ -53,7 +53,7 @@ describe("loadBrains", () => {
     expect(brains.get("fixture")?.label).toBe("Cérebro de fixture");
   });
 
-  it("recusa arquivo sem cérebro no export default e id repetido", async () => {
+  it("rejects a missing default brain export and duplicate IDs", async () => {
     dir = await mkdtemp(join(tmpdir(), "deskvoice-brains-"));
     await writeFile(join(dir, "broken.ts"), "export default { id: 'broken', label: 'x' };");
     await expect(loadBrains(dir)).rejects.toThrow(/broken\.ts/);

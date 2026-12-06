@@ -1,265 +1,286 @@
-# Kit de skills de contribuição: o que o DeskcommCRM tem e o DeskVoice ainda não
+<a name="kit-de-skills-de-contribuição-o-que-o-deskcommcrm-tem-e-o-deskvoice-ainda-não"></a>
 
-- **Estado:** implementado. As cinco fatias estão na `main`: fatia 1 = #318 (`ec353ad`),
-  fatia 2 = #322 (`30b43b7`), fatia 3 = #372 (`4de49bb`), fatia 4 = #375 (`d0dcc7d`) e
-  fatia 5 = #379 (`0210f1d`). Em `0210f1d`, `pnpm skills:sync` não
-  deixa diferença e `pnpm fences` passa. O carregamento numa sessão nova do Claude Code, do Codex
-  e do Cursor não foi conferido (seção 7).
-- **Data:** 2026-11-16
-- **Quem pediu:** o dono, no roteiro de novembro (item R9), em 13/11: "o kit de skills de
+# Contributor skill kit for upstream DeskVoice
+
+- **Status.** All five parts landed on `main`: part 1 in #318 (`ec353ad`), part 2 in #322
+  (`30b43b7`), part 3 in #372 (`4de49bb`), part 4 in #375 (`d0dcc7d`), and part 5 in #379
+  (`0210f1d`). At `0210f1d`, `pnpm skills:sync` leaves no diff and `pnpm fences` passes. Loading
+  in fresh Claude Code, Codex, and Cursor sessions was unverified. See section 7.
+- **Date.** 2026-11-16.
+- **Request.** The owner described roadmap item R9 on November 13: "o kit de skills de
   contribuição que vai embutido no projeto, para quem clonar o projeto e quiser contribuir já vir
   com aquele carregamento automático de skill. Isso já tem no DeskcommCRM."
-- **Base medida:** `origin/main` do DeskVoice em `e775a21` e do DeskcommCRM em `9dea1ee29`. As
-  listas de arquivo abaixo saíram de `git ls-tree -r origin/main` nos dois, nessa data.
+- **Revisions compared.** DeskVoice at `e775a21` and DeskcommCRM at `9dea1ee29`. Both file lists
+  came from `git ls-tree -r origin/main` on that date.
 
-## 1. Problema
+<a name="1-problema"></a>
 
-O DeskVoice já tem a base do kit, e este desenho não refaz nada dela: seis skills em
-`.agents/skills/`, espelhadas em `.claude/skills` por `pnpm skills:sync`; o carregamento automático
-(`.claude/settings.json`, `.codex/hooks.json`, `.cursor/rules/deskvoice-guias.mdc`,
-`.agents/rules/deskvoice-guias.md`); e, em `deskvoice-contribuir`, o pré-voo, o `who-am-i.sh`, o
-`arm-hooks.sh`, os ganchos `pre-commit`, `pre-push` e `session.sh`, e as referências
-`depois-do-pr.md` e `erros-recorrentes.md`.
+## 1. Problem
 
-Comparando as duas árvores, falta isto:
+Keep the existing kit. The six skills in `.agents/skills/` are mirrored to `.claude/skills` by
+`pnpm skills:sync`. Automatic loading uses `.claude/settings.json`, `.codex/hooks.json`,
+`.cursor/rules/deskvoice-guias.mdc`, and `.agents/rules/deskvoice-guias.md`. The
+`deskvoice-contribuir` skill already contains preflight, `who-am-i.sh`, `arm-hooks.sh`,
+the `pre-commit`, `pre-push`, and `session.sh` hooks, and the references `depois-do-pr.md`
+and `erros-recorrentes.md`.
 
-| No DeskcommCRM | No DeskVoice | Destino |
+| DeskcommCRM component | State in DeskVoice | Planned part |
 |---|---|---|
-| `agents/openai.yaml` em cada uma das 10 skills | nenhuma das 6 tem | fatia 1 |
-| `deskcomm-contribuir/references/pre-voo.md` | o script `preflight.sh` existe; a referência que explica cada item não existe | fatia 1 |
-| `deskcomm-contribuir/references/receita-e2e-local.md` | não existe | fatia 1 |
-| `deskcomm-contribuir/scripts/hooks/avisar-identidade.sh`, chamado pelo `pre-commit` | não existe | fatia 1 |
-| `deskcomm-contribuir/scripts/hooks/check-migration-triple.sh` | **fica de fora**: aqui não há tripla de migration, e quem cobra o nome e o carimbo é o `pre-commit` e a cerca `migrations-are-timestamped-and-unique` | — |
-| `.claude/commands/triagem-de-pr.md` e os subagentes `triagem-medidor`, `triagem-reprodutor`, `triagem-cetico` | não existem | fatia 2 |
-| `.claude/commands/deskcomm-gov-loop.md` e os subagentes `gov-implementer`, `gov-verifier` | não existem | fatia 3 |
-| `deskcomm-metricas`, `deskcomm-prompt`, `sistema-vivo` | não existem | fatias 4 e 5 |
-| `deskcomm-cliente-novo`, `deskcomm-curso`, `deskcomm-extensao`, `deskcomm-saas`, `deskcomm-operacao` | **ficam de fora**: são do produto de lá. O que serve aqui já está em `deskvoice-operar` e `deskvoice-instalar` | — |
+| `agents/openai.yaml` in all 10 skills | Absent from all six skills | 1 |
+| `deskcomm-contribuir/references/pre-voo.md` | `preflight.sh` exists. The reference explaining its checks is missing. | 1 |
+| `deskcomm-contribuir/references/receita-e2e-local.md` | Missing | 1 |
+| `deskcomm-contribuir/scripts/hooks/avisar-identidade.sh`, called by `pre-commit` | Missing | 1 |
+| `deskcomm-contribuir/scripts/hooks/check-migration-triple.sh` | Out of scope. DeskVoice does not use migration triples. The `pre-commit` hook and `migrations-are-timestamped-and-unique` repository check enforce names and timestamps. | |
+| `.claude/commands/triagem-de-pr.md` and `triagem-medidor`, `triagem-reprodutor`, `triagem-cetico` agents | Missing | 2 |
+| `.claude/commands/deskcomm-gov-loop.md` and `gov-implementer`, `gov-verifier` agents | Missing | 3 |
+| `deskcomm-metricas`, `deskcomm-prompt`, `sistema-vivo` | Missing | 4 and 5 |
+| `deskcomm-cliente-novo`, `deskcomm-curso`, `deskcomm-extensao`, `deskcomm-saas`, `deskcomm-operacao` | Out of scope. The applicable procedures already live in `deskvoice-operar` and `deskvoice-instalar`. | |
 
-## 2. Regras que valem para todas as fatias
+<a name="2-regras-que-valem-para-todas-as-fatias"></a>
 
-1. **Adaptar, nunca colar.** Todo nome, caminho, comando, rota, evento, tabela e chave citado num
-   arquivo do kit existe em `origin/main` do DeskVoice na hora do PR. O que não existe é dito como
-   "ainda não existe", com a issue ou o PR que vai trazer. O autor confere com
-   `git grep` contra `origin/main` e cola a conferência no corpo do PR.
-2. **Nomes.** Skill nova se chama `deskvoice-<assunto>`, porque o `pnpm skills:sync` só limpa do
-   espelho o que começa com `deskvoice-` (`scripts/sync-skills.ts`). Script e gancho têm nome em
-   inglês (convenção 15 do `AGENTS.md`), como os vizinhos `preflight.sh` e `who-am-i.sh`.
-   Referência em pt-BR, como as que existem.
-3. **Espelho.** `pnpm skills:sync` depois de cada mudança em `.agents/skills/`, e
-   `pnpm skills:sync --check` diz "espelho fiel" no commit do PR.
-4. **Toda skill nova entra em quatro lugares na mesma mudança:** a tabela "Situação → skill" do
-   `AGENTS.md`, a tabela de `.cursor/rules/deskvoice-guias.mdc`, a de `.agents/rules/deskvoice-guias.md`
-   e a linha "Outras skills" do `session.sh`. As duas tabelas de regras são iguais hoje e continuam
-   iguais.
-5. **O gancho de início de sessão continua falando pouco**: uma vez por dia, só em clone de
-   contribuidor, sem linha nova além do nome da skill na lista. Nada de mensagem nova a cada sessão.
-6. **Crédito.** Cada fatia que traz texto ou estrutura do DeskcommCRM acrescenta ao `CREDITS.md`,
-   na seção do DeskcommCRM que já existe, o que veio de lá e se veio como texto adaptado ou como
-   lição.
-7. **Documentação só.** Nenhuma fatia toca `apps/`, `packages/`, `db/`, `install/` nem
-   `.github/workflows`. Se alguma precisar, para e vira pedido de decisão (seção 6).
-8. **Fragmento.** Cada fatia leva `.changes/<slug>.md` com `impact: nothing_changes` (nada muda
-   para quem instalou) e `section: added`, no formato de `.changes/README.md`. O texto diz que é
-   para quem contribui, não para quem opera.
+## 2. Rules for all parts
 
-## 3. As fatias
+1. **Adapt upstream material.** At PR time, every name, path, command, route, event, table, and
+   key in the kit must exist in DeskVoice's `origin/main`. Label planned items and cite the issue
+   or PR that introduces them. Verify against `origin/main` with `git grep` and include the result
+   in the PR body.
+2. **Names.** Use `deskvoice-<assunto>` for skills. `pnpm skills:sync` clears only the mirrored
+   files that start with `deskvoice-` (`scripts/sync-skills.ts`). Use English names for scripts
+   and hooks, as in `preflight.sh` and `who-am-i.sh` under convention 15 of `AGENTS.md`. The
+   original design used Brazilian Portuguese for references, following the reference files of its day.
+3. **Mirror.** Run `pnpm skills:sync` after every change to `.agents/skills/`.
+   `pnpm skills:sync --check` reports "espelho fiel" on the PR commit.
+4. **Discoverability.** Add each skill to the "Situação → skill" table in `AGENTS.md`, the tables
+   in `.cursor/rules/deskvoice-guias.mdc` and `.agents/rules/deskvoice-guias.md`, and the "Outras
+   skills" line in `session.sh`. Keep the two rules tables identical.
+5. **Session hook.** Print the skill list at most once per day, in contributor clones only. Add
+   the skill name to the current list.
+6. **Credit.** In the existing DeskcommCRM section of `CREDITS.md`, credit the text or structure
+   each part borrows and say whether it contributed adapted text or a lesson.
+7. **Scope.** Keep `apps/`, `packages/`, `db/`, `install/`, and `.github/workflows` out of these
+   changes. If a part needs any of them, stop and request a decision under section 6.
+8. **Release fragment.** Add `.changes/<slug>.md` to each part with `impact: nothing_changes` and
+   `section: added`, following `.changes/README.md`. The text addresses contributors because
+   there is no change for existing installations.
 
-### Fatia 1: o arquivo do Codex e o que falta em `deskvoice-contribuir`
+<a name="3-as-fatias"></a>
 
-**Contrato.**
+## 3. Implementation parts
 
-- `agents/openai.yaml` em cada uma das seis skills, no formato do DeskcommCRM:
-  `interface.display_name`, `interface.short_description` (uma linha, pt-BR),
-  `interface.default_prompt` ("Use a skill deskvoice-… e …") e
-  `policy.allow_implicit_invocation: true`. O texto sai do `description` do `SKILL.md` de cada
-  uma, encurtado, sem prometer nada que a skill não faz.
-- Uma cerca nova, `fences/skills-have-codex-manifest.test.ts`, com dono, motivo e data de revisão:
-  toda pasta de `.agents/skills/` tem `agents/openai.yaml` que o `yaml` lê, com os quatro campos.
-  Teste com fixture que reprova a skill sem o arquivo. Motivo: sem a cerca, a skill nova das fatias
-  4 e 5 nasce sem o arquivo e ninguém percebe.
-- `references/pre-voo.md`: cada item que o `preflight.sh` mede, por que existe, o que fazer quando
-  ele acusa. Os itens saem do script **atual**, não da lista do DeskcommCRM. O `SKILL.md` aponta
-  para ela no Passo 4.
-- `references/receita-e2e-local.md`: subir o banco de teste (`pnpm db:test:up`), rodar
-  `pnpm test:db`, `pnpm demo` e `pnpm test:e2e`, com o que cada um precisa (Docker, navegador do
-  Playwright) e o que fazer quando não dá para rodar (declarar no "Não medido" do PR). Os comandos
-  são os de `package.json` em `origin/main`; a receita não inventa variável de ambiente.
-- `scripts/hooks/warn-identity.sh`: o mesmo comportamento do `avisar-identidade.sh` (e-mail vazio,
-  `root@`, `@localhost`, `@vps*`, `@srv*`, `@*.local` → aviso em stderr; sai sempre com 0). O
-  `pre-commit` chama com `|| true`. A tabela de ganchos do Passo 2 ganha a linha na coluna "Só
-  avisa".
+<a name="fatia-1-o-arquivo-do-codex-e-o-que-falta-em-deskvoice-contribuir"></a>
 
-**Aceite.**
+### Part 1. Codex manifests and missing contributor references
 
-- Com o e-mail `root@vps-teste` num clone de teste, o commit sai, com o aviso; com um e-mail de
-  pessoa, sai sem aviso. Prova colada no PR.
-- `pnpm verify` verde; a cerca nova fica vermelha se um `openai.yaml` for apagado (sabotagem
-  colada no PR).
+**Contract**
 
-### Fatia 2: a triagem de PR, só lendo
+- Add `agents/openai.yaml` to each of the six skills using DeskcommCRM's format.
+  Include `interface.display_name`, `interface.short_description` (one line in the original pt-BR
+  locale), `interface.default_prompt` (original example: "Use a skill deskvoice-… e …"),
+  and `policy.allow_implicit_invocation: true`. Base the text on the `description` in each
+  `SKILL.md` and describe only capabilities the skill has.
+- Add `fences/skills-have-codex-manifest.test.ts` with an owner, rationale, and review date.
+  Every skill directory in `.agents/skills/` must have an `agents/openai.yaml` with all four
+  fields readable by `yaml`. A fixture must fail when the manifest is missing. This catches
+  omitted manifests when parts 4 and 5 add skills.
+- In `references/pre-voo.md`, explain each current `preflight.sh` check, its purpose, and what to
+  do if it fails. Link to it from step 4 of `SKILL.md`.
+- In `references/receita-e2e-local.md`, show how to start the test database (`pnpm db:test:up`),
+  then run `pnpm test:db`, `pnpm demo`, and `pnpm test:e2e`. State which checks need Docker
+  or a Playwright browser, and record any skipped checks under "Não medido" in the PR. Take
+  command and environment variable names from `package.json` on `origin/main`.
+- `scripts/hooks/warn-identity.sh` follows `avisar-identidade.sh`. An empty email address or
+  one matching `root@`, `@localhost`, `@vps*`, `@srv*`, or `@*.local` causes a warning on
+  stderr. It always exits with 0. `pre-commit` calls it with `|| true`. Add it to the "Só
+  avisa" column of the step 2 hook table.
 
-**Contrato.**
+**Acceptance**
 
-- `.claude/commands/deskvoice-triagem-de-pr.md`: recebe o número do PR. Lê do `origin/main` o
-  `AGENTS.md`, o `CONTRIBUTING.md` e o `GOVERNANCE.md` (`git show origin/main:<arquivo>`, nunca do
-  disco); baixa o PR num worktree descartável (`gh pr checkout` dentro de `git worktree add`); passa
-  pelos três subagentes; e **imprime** um rascunho de parecer no formato do `GOVERNANCE.md`
-  ("Parecer de revisão (sessão distinta da que escreveu)", head lido, veredito, **Não medido**).
-- O comando **não publica nada**: nada de `gh pr comment`, `gh pr review`, `gh pr merge`,
-  `gh pr close`, `gh pr edit`, `git push`, nem liberar CI de fork. Diz isso na primeira tela e
-  manda a pessoa publicar à mão, se quiser. Achado de segurança não entra no rascunho: o comando
-  aponta o caminho do `SECURITY.md`.
-- Subagentes em `.claude/agents/`, com `tools: Read, Bash, Grep, Glob` (sem `Write` e sem `Edit`):
-  - `deskvoice-triagem-medidor`: mede o diff contra a régua da `main`: a lista "O que o CI não vê"
-    da Definition of Done, os 16 antipadrões, as regras de produto do `GOVERNANCE.md` (núcleo ou
-    nicho, disparo em massa, SSH, telemetria, quem já instalou), fragmento em `.changes/`, crédito.
-    Cada afirmação com comando e saída.
-  - `deskvoice-triagem-reprodutor`: roda `pnpm verify` (e `pnpm test:db` se tocou em banco e houver
-    Docker) no worktree; sabota o teste novo para ver se fica vermelho; nunca commita.
-  - `deskvoice-triagem-cetico`: tenta derrubar o rascunho, com a tabela de recusa automática do de lá
-    (sem "Não medido", pedido sem medição, presença de símbolo como prova, `grep` vazio sem controle
-    positivo, código de saída lido através de pipe). Não inclui o "eixo self-host" do DeskcommCRM:
-    aqui o equivalente são as regras de produto, que o medidor já lê.
-- Caminho sensível (`install/`, `.github/`, `Dockerfile`, dependências, autenticação, isolamento,
-  atualização): o rascunho diz "pede segunda leitura de um mantenedor", sem veredito de aprovação.
+- In a test clone, `root@vps-teste` causes a warning and the commit still succeeds. A person's
+  email address commits without a warning. Include the output in the PR.
+- `pnpm verify` passes. The new repository check fails if an `openai.yaml` is removed. Include
+  the failure output in the PR.
 
-**Aceite.**
+<a name="fatia-2-a-triagem-de-pr-só-lendo"></a>
 
-- Rodado contra um PR aberto de verdade do DeskVoice, numa sessão nova do Claude Code, imprime o
-  rascunho e não deixa rastro no GitHub: `gh api repos/DeskLabs-OpenSource/DeskVoice/issues/<n>/comments`
-  e a lista de reviews iguais antes e depois. A sessão colada no PR (sem segredo).
-- Fracasso mesmo funcionando: o comando cita `triagem/TRIAGEM.md`, rótulo `triagem:*` ou qualquer
-  arquivo do DeskcommCRM; ou publica qualquer coisa.
+### Part 2. Read-only PR triage
 
-### Fatia 3: implementar e verificar uma fatia de desenho
+**Contract**
 
-**Contrato.**
+- `.claude/commands/deskvoice-triagem-de-pr.md` takes the PR number. It reads `AGENTS.md`,
+  `CONTRIBUTING.md`, and `GOVERNANCE.md` from `origin/main` using
+  `git show origin/main:<arquivo>`, checks out the PR in a disposable worktree
+  (`gh pr checkout` inside `git worktree add`), runs three subagents, and prints a draft in
+  the `GOVERNANCE.md` format. The original form is "Parecer de revisão (sessão distinta da que
+  escreveu)", with the reviewed head, verdict, and **Não medido**.
+- The opening instructions tell the reviewer to publish by hand if desired. The command never
+  uses `gh pr comment`, `gh pr review`, `gh pr merge`, `gh pr close`, `gh pr edit`, or
+  `git push`, and never approves fork CI. It directs security findings to `SECURITY.md`.
+- Agents live in `.claude/agents/` with `tools: Read, Bash, Grep, Glob`; they have neither
+  `Write` nor `Edit`.
+  - `deskvoice-triagem-medidor` measures the diff against the `main` criteria. It covers the
+    Definition of Done's "O que o CI não vê" list, all 16 antipatterns, the product rules in
+    `GOVERNANCE.md` (core versus niche, mass outreach, SSH, telemetry, and existing installations),
+    the `.changes/` fragment, and credit. It pairs each claim with a command and output.
+  - `deskvoice-triagem-reprodutor` runs `pnpm verify` and, with Docker available, `pnpm test:db`
+    when the change touches the database. It deliberately breaks the new test to show that it
+    fails, then leaves the worktree without committing.
+  - `deskvoice-triagem-cetico` challenges the draft using the upstream rejection criteria.
+    It rejects missing "Não medido" sections, unmeasured requests, symbol presence as proof,
+    empty `grep` without a positive control, and exit codes read through pipes. DeskVoice's
+    product rules already cover the equivalent of DeskcommCRM's "eixo self-host".
+- For `install/`, `.github/`, `Dockerfile`, dependencies, authentication, isolation, and
+  updates, the draft requests a second maintainer review and omits an approval verdict.
 
-- `.claude/commands/deskvoice-fatia.md`: recebe o caminho de um desenho em `docs/specs/` e o número
-  da fatia. Lê o desenho e o `AGENTS.md` do `origin/main`, chama o implementador com o contrato e o
-  aceite **verbatim**, depois o verificador, e repete até o verificador aprovar ou três voltas.
-  Não faz `git push` e não abre PR: entrega o worktree e o relatório à pessoa.
-- `.claude/agents/deskvoice-implementador.md` (com `Write` e `Edit`): uma fatia, a menor mudança,
-  teste com sabotagem, fragmento, `pnpm verify`. As "regras duras" são as convenções do `AGENTS.md`
-  do DeskVoice (`withOrg`, carimbo de migration, variável com padrão, texto de tela no dicionário,
-  peça em arquivo próprio), **não** as do DeskcommCRM (RLS, `getUser`, tripla, `baseline.sql`).
-  Ele lê a lista do `AGENTS.md` em vez de repeti-la, para não envelhecer.
-- `.claude/agents/deskvoice-verificador.md` (sem `Write` e sem `Edit`): tenta derrubar a entrega
-  contra o aceite do desenho e a lista "O que o CI não vê"; refaz a medição mais decisiva; devolve
-  APROVADO ou REPROVADO com achados e **Não medido**.
-- O que fica de fora do de lá: `loop/LOOP.md`, `features.json`, `update-feature.ts` e a "lane". O
-  DeskVoice não tem esse laço, e o estado é o próprio desenho e o PR.
-- Item à parte, pedido pelo board na revisão do #318 (fatia 1): o
-  `deskvoice-contribuir/scripts/hooks/warn-identity.sh` passa a ler a identidade de quem assina o
-  commit por `git var GIT_AUTHOR_IDENT`, não por `git config user.email`. Hoje ele dá aviso falso
-  quando a pessoa passa um e-mail certo por `GIT_AUTHOR_EMAIL` ou `-c user.email=…`, e não avisa
-  quando o `root@` vem do ambiente. Se o `git var` falhar (identidade desconhecida), o hook trata
-  como e-mail vazio e avisa. Continua saindo sempre com 0, e o `pre-commit` continua chamando com
-  `|| true`. A regra de `@vps*` não muda nesta fatia.
+**Acceptance**
 
-**Aceite.** Rodado numa sessão nova do Claude Code sobre uma fatia pequena e já entregue de um
-desenho existente (a escolha fica com o Desenvolvedor, num worktree jogado fora depois), o
-implementador produz a mudança, o verificador dá um veredito com "Não medido", e nada vai ao
-GitHub.
+- Running the command on a real open DeskVoice PR in a fresh Claude Code session prints a draft
+  and leaves GitHub untouched. Check that the output of
+  `gh api repos/DeskLabs-OpenSource/DeskVoice/issues/<n>/comments` and the review list match
+  before and after the run. Include the session in the PR without secrets.
+- The command fails acceptance if it cites `triagem/TRIAGEM.md`, `triagem:*` labels, or any
+  DeskcommCRM file, or if it publishes anything.
 
-Para o item do hook, a prova vai no PR, com `user.email=root@vps-teste` no `git config`:
-`GIT_AUTHOR_EMAIL=pessoa@exemplo.com.br git commit` sai sem aviso; `git -c
-user.email=pessoa@exemplo.com.br commit` sai sem aviso; com o `git config` de pessoa,
-`GIT_AUTHOR_EMAIL=root@vps-teste git commit` sai com aviso; sem e-mail nenhum sai com aviso. Todos
-com exit 0. Os casos da fatia 1 (`root@vps-teste` e e-mail de pessoa no `git config`) continuam
-iguais.
+<a name="fatia-3-implementar-e-verificar-uma-fatia-de-desenho"></a>
 
-### Fatia 4: as skills de doutrina e de métricas
+### Part 3. Implement and verify one design part
 
-**Contrato.**
+**Contract**
 
-- `deskvoice-sistema-vivo`: a lei é `docs/doctrine/sistema-vivo.md` e continua sendo. A skill é o
-  procedimento de aplicá-la a uma peça nova (as perguntas da lei, em ordem, com onde conferir cada
-  resposta no código) e aponta para a lei; não copia o texto dela. A `deskvoice-doutrina` ganha uma
-  linha apontando para a skill.
-- `deskvoice-metricas`: ler as métricas de uma instalação com régua declarada. Fonte, nesta ordem:
-  as telas e rotas que já existem (`/api/v1/system/costs`, `/api/v1/calls`,
-  `/api/v1/system/health`, a análise da ligação em `calls/[id]`); depois, SQL **só agregado e só
-  leitura**, filtrado por `organization_id`, nunca texto de transcrição, nome ou telefone. Cada
-  número com período, fuso (o da `outbound_policy`, como a rota de custos), definição e o que ficou
-  de fora. Termina em ação, e a ação "a IA está respondendo mal" aponta para a skill da fatia 5.
-  Não repete o que `deskvoice-operar` já ensina sobre a tela de custos: aponta para ela.
-- Referências adaptadas de `deskcomm-metricas` (acesso e LGPD, consultas, régua e armadilhas),
-  reescritas para as tabelas do DeskVoice. Cada consulta foi rodada contra o banco de teste
-  (`pnpm db:test:up` com os dados de semente dos testes) antes do PR, e a saída vai no corpo.
+- `.claude/commands/deskvoice-fatia.md` takes the `docs/specs/` design path and part number.
+  It reads the design and `AGENTS.md` from `origin/main`, gives the contract and acceptance
+  criteria verbatim to the implementer, then calls the verifier. It repeats until approval
+  or three rounds. It hands the worktree and report to the user. It neither runs `git push`
+  nor opens a PR.
+- `.claude/agents/deskvoice-implementador.md` can `Write` and `Edit`. It handles one part,
+  makes the smallest change, demonstrates that the test fails under a deliberate break, adds
+  the fragment, and runs `pnpm verify`. It reads the conventions in DeskVoice's `AGENTS.md`
+  to avoid duplicating them. Those include `withOrg`, migration timestamps, default values,
+  dictionary-based UI copy, and one file per component. DeskcommCRM's RLS, `getUser`, migration
+  triples, and `baseline.sql` are outside scope.
+- `.claude/agents/deskvoice-verificador.md` has neither `Write` nor `Edit`. It challenges the
+  result against the design's acceptance criteria and "O que o CI não vê", reruns the most
+  decisive measurement, and returns APROVADO or REPROVADO with findings and **Não medido**.
+- Leave `loop/LOOP.md`, `features.json`, `update-feature.ts`, and DeskcommCRM's "lane" out of
+  this feature. The design and PR hold the state.
+- The board requested an additional change while reviewing #318 in part 1.
+  `deskvoice-contribuir/scripts/hooks/warn-identity.sh` reads the actual author via
+  `git var GIT_AUTHOR_IDENT`. Reading only `git config user.email` warned incorrectly if an
+  override such as `GIT_AUTHOR_EMAIL` or `-c user.email=…` supplied a valid address, and missed
+  a `root@` address from the environment. If `git var` fails because the identity is unknown,
+  treat it as an empty email and warn. Keep exit code 0, the `pre-commit` hook's `|| true`,
+  and the `@vps*` rule.
 
-**Aceite.** As duas skills aparecem no Claude Code e no Codex numa sessão nova; cada consulta da
-referência roda sem erro no banco de teste; nenhuma cita tabela ou coluna que não existe.
+**Acceptance**
 
-### Fatia 5: afinar o agente de voz
+- In a fresh Claude Code session, the developer chooses a small, already shipped part of an
+  existing design and uses a disposable worktree. The implementer produces the change, the
+  verifier issues a verdict with "Não medido", and the command publishes nothing to GitHub.
+- For the hook, include this evidence in the PR. With `user.email=root@vps-teste` in `git config`,
+  both `GIT_AUTHOR_EMAIL=pessoa@exemplo.com.br git commit` and
+  `git -c user.email=pessoa@exemplo.com.br commit` run without warning. With a person's email
+  in `git config`, `GIT_AUTHOR_EMAIL=root@vps-teste git commit` warns. No email also warns.
+  All cases exit with 0. The two part 1 `git config` cases still apply.
 
-**Contrato.**
+<a name="fatia-4-as-skills-de-doutrina-e-de-métricas"></a>
 
-- `deskvoice-agente-de-voz`: diagnosticar e corrigir "as respostas da IA estão ruins", com dados da
-  operação. O que existe em `origin/main` hoje e a skill pode usar: o campo `instructions` do
-  agente, a análise da ligação no fim (seção da análise em `calls/[id]`, `analysis_not_done`) e a
-  linha do tempo da chamada. O que **ainda não existe** na `main` desta data e a skill diz assim:
-  o campo de vocabulário na tela (PR #290, rascunho). Se o #290 entrar antes da fatia 5, a skill
-  usa a tela.
-- **O vocabulário, como o #379 entregou.** Ler continua valendo: a lista atual sai do
-  `GET /api/v1/agents/<id>` (`data.vocabulary`), aberto pela pessoa logada no painel. **Trocar
-  pela API ficou de fora**: a skill não usa `POST`/`PATCH` com a sessão de ninguém nem entrega
-  código para colar no console do navegador, porque esse é o gesto do autoXSS (o golpe de colar
-  código numa sessão de dono ou administrador). Até o #290 entrar, a skill só mostra a lista atual
-  e a nova, recebe o sim e entrega o registro da lista aprovada (agente, data, antes, depois e o
-  sim), para a pessoa aplicar quando a tela existir.
-- Referências adaptadas de `deskcomm-prompt` (diagnóstico, anatomia e antipadrões de instrução),
-  reescritas para voz: fala curta, sem markdown, número e e-mail ditos, a falha que tem fala
-  (antipadrão 15), o vocabulário como dica que o provedor pode ignorar.
-- A skill nunca troca a instrução de um agente em produção sem mostrar antes e depois à pessoa e
-  pedir o sim dela; e diz como medir o efeito (análise de N ligações antes e depois), não afirma.
+### Part 4. Doctrine and metrics skills
 
-**Aceite.** Numa instalação de teste com agente simulado (`pnpm demo` ou a ligação simulada do
-painel), a skill segue o diagnóstico de ponta a ponta sem citar campo, rota ou tela que não exista.
+**Contract**
 
-## 4. Critério de aceite do conjunto
+- `deskvoice-sistema-vivo` applies `docs/doctrine/sistema-vivo.md` to a new component. Follow
+  its questions in order and show where to check each answer in the code. Link to the doctrine
+  so it remains the source of the rule. Add a link from `deskvoice-doutrina` to the new skill.
+- `deskvoice-metricas` reads installation metrics against stated criteria. Use the existing
+  screens and routes first: `/api/v1/system/costs`, `/api/v1/calls`,
+  `/api/v1/system/health`, and the call analysis in `calls/[id]`. Use aggregate, read-only SQL
+  filtered by `organization_id` as a fallback. Keep transcripts, names, and phone numbers out of
+  model context. Define the period, time zone, measurement, and exclusions for each figure. Use
+  the `outbound_policy` time zone just as the costs route does. Report an action. For "a IA está
+  respondendo mal", direct the operator to part 5. Link to the `deskvoice-operar` cost-screen
+  instructions.
+- Adapt the `deskcomm-metricas` references on access, LGPD, queries, measurement, and pitfalls
+  to DeskVoice's tables. Run every query against the test database with `pnpm db:test:up` and
+  test seed data. Include the output in the PR body.
 
-O que uma pessoa consegue fazer quando terminar: clonar o DeskVoice, abrir o Claude Code, o Codex
-ou o Cursor, receber a orientação curta de início (uma vez, se for contribuidor) e pedir em
-português "vou abrir um PR", "triar o PR 225", "as respostas da IA estão ruins" ou "como está a
-operação", e o assistente carregar a skill ou o comando certo, que só cita o que existe aqui.
+**Acceptance.** Both skills appear in fresh Claude Code and Codex sessions. All reference queries
+run against the test database and cite existing tables and columns.
 
-Fracasso mesmo funcionando:
+<a name="fatia-5-afinar-o-agente-de-voz"></a>
 
-- skill ou comando com nome, rota, tabela ou comando do DeskcommCRM que não existe no DeskVoice;
-- o gancho falando a cada sessão, ou falando para o mantenedor;
-- a triagem publicando qualquer coisa no GitHub;
-- uma skill nova que copia a doutrina em vez de apontar para ela (duas fontes que vão divergir);
-- uma skill de métricas que leva transcrição ou telefone para o modelo.
+### Part 5. Tune the voice agent
 
-## 5. O que fica de fora
+**Contract**
 
-- `.github/workflows`: nenhuma fatia toca.
-- As instruções dos agentes da Paperclip: são do dono, e os subagentes do repositório não as
-  substituem nem citam.
-- `check-migration-triple.sh` e as skills de produto do DeskcommCRM (seção 1).
-- Mudar o `session.sh` além da lista de skills.
-- Um laço autônomo de construção (o `gov-loop`) no repositório.
+- `deskvoice-agente-de-voz` diagnoses complaints such as "as respostas da IA estão ruins" with
+  operational data. The `origin/main` of this design has the agent's `instructions` field, the
+  post-call analysis in `calls/[id]` and `analysis_not_done`, and the call timeline. The
+  vocabulary field in the panel is still draft PR #290. Use it if #290 lands before this part.
+- As delivered by #379, a signed-in operator can read the vocabulary through
+  `GET /api/v1/agents/<id>` (`data.vocabulary`). The skill must never use `POST`/`PATCH` with
+  anyone's session or provide browser-console code to paste into an owner or administrator
+  session. The latter is a self-XSS pattern. Until #290 lands, show the current and proposed
+  lists, obtain approval, and return a record with the agent, date, old and new lists, and
+  approval. The operator can apply it when the screen exists.
+- Adapt the diagnosis, instruction structure, and antipattern references from `deskcomm-prompt`
+  for voice. Use short speech, omit Markdown from spoken replies, render numbers and email
+  addresses for speech, provide an audible error under antipattern 15, and treat vocabulary
+  as a hint that the provider may ignore.
+- Show the operator the current and proposed instructions and obtain approval before changing
+  any production agent. Explain how to measure the effect by comparing analysis of N calls
+  before and after the change.
 
-## 6. Pedidos de decisão
+**Acceptance.** On a test installation with a simulated agent (`pnpm demo` or a dashboard
+simulated call), the skill completes the diagnosis using existing fields, routes, and screens.
 
-Nenhum. Se uma fatia precisar tocar fora de documentação, `.claude/`, `.agents/`, `.cursor/`,
-`fences/` (a cerca da fatia 1), `CREDITS.md` e `.changes/`, ela para, e o pedido vai ao lote do
-Líder, com o padrão "fica de fora deste item".
+<a name="4-critério-de-aceite-do-conjunto"></a>
 
-## 7. Não medido
+## 4. Kit acceptance
 
-- **O carregamento do `agents/openai.yaml` pelo Codex não foi conferido**, nem na documentação do
-  Codex nem numa sessão. O formato vem do DeskcommCRM, que o usa. O desenho pedia que a fatia 1
-  conferisse numa sessão nova do Codex, e isso não foi feito em nenhuma das cinco fatias: segue
-  aberto, como diz o estado no topo.
-- Os subagentes e comandos de `.claude/` não foram rodados no DeskVoice. O formato do frontmatter
-  (`tools`, `model: inherit`, `description`) vem do DeskcommCRM, não da documentação do Claude Code.
-- Não li por inteiro os arquivos do DeskcommCRM que as fatias adaptam; li o começo de
-  `triagem-de-pr.md`, `deskcomm-gov-loop.md`, `gov-implementer.md`, `triagem-cetico.md` e
-  `deskcomm-metricas/SKILL.md`, e por inteiro só `avisar-identidade.sh` e dois `openai.yaml`.
-- O Cursor não lê `agents/openai.yaml` nem `.claude/`; para ele só valem as regras e as skills.
-  Não conferi se o Cursor desta data carrega `.agents/skills/` sozinho.
-- Não conferi se a cerca de links (`docs-point-to-existing-files`) cobre `.claude/agents` e
-  `.claude/commands`: pela leitura do código, ela lê só a raiz, `docs/` e `.agents/`. Os links
-  desses arquivos ficam sem cerca, e a revisão confere.
+After cloning DeskVoice and opening Claude Code, Codex, or Cursor, a contributor sees the short
+startup note once. These example requests were in Portuguese: "vou abrir um PR", "triar o PR 225",
+"as respostas da IA estão ruins", and "como está a operação". Each request loads the matching
+skill or command and only refers to items that exist in DeskVoice.
+
+Reject the kit if any of these happen.
+
+- A skill or command references a DeskcommCRM name, route, table, or command absent from DeskVoice.
+- The hook prints at each session start or prints for the maintainer.
+- Triage publishes anything on GitHub.
+- A skill duplicates the doctrine, creating a second source that can diverge.
+- The metrics skill gives a model a transcript or phone number.
+
+<a name="5-o-que-fica-de-fora"></a>
+
+## 5. Out of scope
+
+- `.github/workflows`.
+- The owner's Paperclip agent instructions. Repository agents neither replace nor reference them.
+- `check-migration-triple.sh` and the DeskcommCRM product skills listed in section 1.
+- Changes to `session.sh` beyond the skill list.
+- An autonomous implementation loop (`gov-loop`) in the repository.
+
+<a name="6-pedidos-de-decisão"></a>
+
+## 6. Decision requests
+
+None. If a part needs changes outside documentation, `.claude/`, `.agents/`, `.cursor/`,
+`fences/` (the part 1 check), `CREDITS.md`, and `.changes/`, stop and queue the decision for
+the Lead. The default is to leave the change outside this part.
+
+<a name="7-não-medido"></a>
+
+## 7. Unverified items
+
+- None of the five parts verified `agents/openai.yaml` loading in a fresh Codex session or against
+  Codex documentation. DeskcommCRM already used the format. Part 1 called for a fresh session
+  check; it remains open as noted in the status.
+- The `.claude/` subagents and commands had not run in DeskVoice. The frontmatter
+  (`tools`, `model: inherit`, `description`) came from DeskcommCRM.
+- The designer read the opening of `triagem-de-pr.md`, `deskcomm-gov-loop.md`,
+  `gov-implementer.md`, `triagem-cetico.md`, and `deskcomm-metricas/SKILL.md`. Only
+  `avisar-identidade.sh` and two `openai.yaml` files were read in full.
+- Cursor uses its rules and skills instead of `agents/openai.yaml` or `.claude/`. Automatic
+  `.agents/skills/` loading in that version of Cursor was unverified.
+- A reading of `docs-point-to-existing-files` indicated that it scans the root, `docs/`, and
+  `.agents/`, with no verified coverage of `.claude/agents` or `.claude/commands`. Review
+  those links directly.

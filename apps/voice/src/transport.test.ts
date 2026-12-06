@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { dtmfTones, FRAME_BYTES, SAMPLE_RATE } from "./transport";
 
-/** Potência de uma frequência no trecho (Goertzel): o mesmo cálculo de um detector de DTMF. */
+/** Power at one frequency over the segment (Goertzel), using the same calculation as a DTMF detector. */
 function power(pcm: Buffer, frequency: number): number {
   const coefficient = 2 * Math.cos((2 * Math.PI * frequency) / SAMPLE_RATE);
   let previous = 0;
@@ -24,7 +24,7 @@ const strongest = (pcm: Buffer): number[] =>
     .sort((a, b) => a - b);
 
 describe("dtmfTones", () => {
-  it("cada tecla soa nas duas frequências do teclado, com 100 ms de tom e 100 ms de pausa", () => {
+  it("plays each keypad key's two frequencies using a 100 ms tone and 100 ms pause", () => {
     const pcm = dtmfTones("15#D");
     expect(pcm.length).toBe(4 * 3200);
     expect(pcm.length % FRAME_BYTES).toBe(0);
@@ -35,7 +35,7 @@ describe("dtmfTones", () => {
     expect(pcm.subarray(1600, 3200).every((byte) => byte === 0)).toBe(true);
   });
 
-  it("recusa o que não é tecla de telefone", () => {
+  it("rejects characters not found on a telephone keypad", () => {
     expect(() => dtmfTones("1x")).toThrow(/not a telephone key/);
   });
 });

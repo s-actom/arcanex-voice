@@ -5,19 +5,20 @@ import common from "../../src/i18n/en/common";
 import ivr from "../../src/i18n/en/ivr";
 import { signIn, unique } from "./session";
 
-// O anúncio do menu por teclas, convertido no navegador (DESA-187, item 3 da DESA-180). Nunca se salva
-// silêncio: o que o Chromium abre vira o WAV da linha com a duração certa, e o resto é recusado com a
-// frase que diz o que tentar.
+// Convert the keypad menu announcement in the browser (DESA-187, item 3 of DESA-180). Chromium-decodable
+// inputs become the line's WAV with the correct duration. Reject other inputs with an explanation and a next
+// step. Never save silence.
+// Files in `fixtures/` contain a project-generated synthetic mono tone at 440 Hz for 1 seconds, with no
+// third-party copyright.
 //
-// Os arquivos de `fixtures/` são um tom sintético de 440 Hz, 1 s, mono, gerado aqui (sem direito
-// autoral de ninguém):
-//   ffmpeg -f lavfi -i "sine=frequency=440:duration=1:sample_rate=22050" -ac 1 -b:a 32k -map_metadata -1 -fflags +bitexact tone-1s.mp3
-//   ffmpeg -f lavfi -i "sine=frequency=440:duration=1:sample_rate=22050" -ac 1 -c:a aac -b:a 32k -map_metadata -1 -fflags +bitexact -movflags +faststart tom-1s.m4a
+// `ffmpeg -f lavfi -i "sine=frequency=440:duration=1:sample_rate=22050" -ac 1 -b:a 32k -map_metadata -1 -fflags +bitexact tone-1s.mp3`
+//
+// `ffmpeg -f lavfi -i "sine=frequency=440:duration=1:sample_rate=22050" -ac 1 -c:a aac -b:a 32k -map_metadata -1 -fflags +bitexact -movflags +faststart tom-1s.m4a`
 
-/** Ao lado do spec, sem depender de ESM ou CommonJS. */
+/** Resolve beside the spec without ESM or CommonJS. */
 const fixture = (name: string): Promise<Buffer> => readFile(path.join(path.dirname(test.info().file), "fixtures", name));
 const TOLERANCE_MS = 50;
-/** O que o banco gravou em `prompt_audio_ms` para o tom de 1 s: 1000 ms ± 100 (o desenho da 1d). */
+/** Duration written to `prompt_audio_ms` for a 1-second tone is 1000 ms ± 100 (slice 1d design). */
 const STORED_TOLERANCE_MS = 100;
 const MIN_MS = 200;
 
@@ -36,7 +37,7 @@ const createMenu = async (page: Page): Promise<Menu> => {
 
 const menuOf = async (page: Page, id: string): Promise<Menu> => ((await (await page.request.get(`/api/v1/ivr-menus/${id}`)).json()) as { data: Menu }).data;
 
-/** A linha do menu na tela de Linha telefônica. */
+/** Menu row in the Phone line page. */
 const rowOf = async (page: Page, menu: Menu): Promise<Locator> => {
   await page.goto("/line");
   const row = page.getByRole("listitem").filter({ has: page.getByText(menu.name, { exact: true }) });
@@ -53,9 +54,10 @@ const uploadsOf = (page: Page, menu: Menu): string[] => {
 };
 
 /**
- * O conteúdo do que foi gravado, e não só "passou": o `prompt_audio_ms` que o banco guardou, o WAV
- * que o "Ouvir" devolve com a mesma duração, e o som dentro dele. O tom de 440 Hz cruza o zero
- * ~880 vezes por segundo; silêncio não cruza, e um sinal com a taxa errada cruza em outro ritmo.
+ * Inspect the saved content as well as "passou". Check the `prompt_audio_ms` stored in the database, the WAV
+ * returned by "Ouvir" with the same duration, and the audio it contains. The 440 Hz tone crosses zero about
+ * 880 times per second. Silence never crosses it, and audio at the wrong sample rate crosses at a different
+ * cadence.
  */
 const expectToneOfOneSecond = async (page: Page, menu: Menu): Promise<void> => {
   const stored = (await menuOf(page, menu.id)).promptAudioMs;
@@ -64,7 +66,7 @@ const expectToneOfOneSecond = async (page: Page, menu: Menu): Promise<void> => {
   const { ms, pcm } = await savedWav(page, menu);
   expect(ms).toBe(stored);
   expect(Math.abs(ms - 1000), `${ms} ms`).toBeLessThanOrEqual(TOLERANCE_MS);
-  // Com histerese: o chiado perto do zero (o atraso do decodificador) não conta como cruzamento.
+  // Use hysteresis so noise around zero during decoder warm-up does not count as a crossing.
   let peak = 0;
   let crossings = 0;
   let side = 0;
@@ -80,7 +82,7 @@ const expectToneOfOneSecond = async (page: Page, menu: Menu): Promise<void> => {
   expect(Math.abs(perSecond - 880), `${Math.round(perSecond)} cruzamentos por segundo`).toBeLessThanOrEqual(80);
 };
 
-/** O WAV que o servidor devolve: PCM16 mono a 8 kHz, a duração dele em ms e as amostras. */
+/** Server's WAV: mono PCM16 at 8 kHz, its duration in milliseconds, and the samples. */
 const savedWav = async (page: Page, menu: Menu): Promise<{ ms: number; pcm: Buffer }> => {
   const response = await page.request.get(`/api/v1/ivr-menus/${menu.id}/audio`);
   expect(response.status()).toBe(200);
@@ -95,7 +97,7 @@ const savedWav = async (page: Page, menu: Menu): Promise<{ ms: number; pcm: Buff
   return { ms: Math.round((pcm.length / 2 / 8000) * 1000), pcm };
 };
 
-/** Um WAV PCM16 mono a 8 kHz com `ms` de silêncio: o navegador abre, mas é curto demais. */
+/** A mono WAV PCM16 at 8 kHz with `ms` of silence. The browser decodes it but it is too short. */
 const shortWav = (ms: number): Buffer => {
   const samples = (ms * 8000) / 1000;
   const wav = Buffer.alloc(44 + samples * 2);
@@ -141,7 +143,7 @@ test("converts a one-second M4A announcement or shows a clear rejection", async 
     .then(() => ({ kind: "refused" as const, status: 0 }));
   await row.locator('input[type="file"]').setInputFiles({ name: "tom-1s.m4a", mimeType: "audio/mp4", buffer: await fixture("tom-1s.m4a") });
   const outcome = await Promise.race([saved, refused]);
-  // A promessa que perdeu a corrida não pode virar rejeição sem tratamento quando o teste acabar.
+  // Handle the losing promise so it cannot produce an unhandled rejection after the test ends.
   void saved.catch(() => undefined);
   void refused.catch(() => undefined);
   test.info().annotations.push({ type: "m4a", description: outcome.kind });
@@ -150,7 +152,7 @@ test("converts a one-second M4A announcement or shows a clear rejection", async 
     expect((await menuOf(page, menu.id)).promptAudioMs).toBeGreaterThanOrEqual(MIN_MS);
     await expectToneOfOneSecond(page, menu);
   } else {
-    // Sem codec AAC: a frase na tela, nada subiu e nada foi gravado.
+    // Without the AAC codec, show the error and do not upload or save anything.
     await expect(row.getByText(ivr.unreadable)).toBeVisible();
     expect(uploads).toEqual([]);
     expect((await menuOf(page, menu.id)).promptAudioMs).toBeNull();
@@ -166,7 +168,7 @@ test("rejects a non-audio file and an announcement shorter than 0.2 seconds with
   await input.setInputFiles({ name: "nota.mp3", mimeType: "audio/mpeg", buffer: Buffer.from("isto não é áudio, é uma nota em texto") });
   await expect(row.getByText(ivr.unreadable)).toBeVisible();
 
-  // O navegador abre este, mas ele tem 0,1 s: seria silêncio salvo como anúncio.
+  // The browser opens this file, but at 0,1 seconds it would save silence as the announcement.
   await page.reload();
   const again = page.getByRole("listitem").filter({ has: page.getByText(menu.name, { exact: true }) });
   await again.locator('input[type="file"]').setInputFiles({ name: "curto.wav", mimeType: "audio/wav", buffer: shortWav(100) });
@@ -179,8 +181,8 @@ test("rejects a non-audio file and an announcement shorter than 0.2 seconds with
 test("shows the specific server error for announcements shorter than 0.2 seconds", async ({ page }) => {
   const menu = await createMenu(page);
   const row = await rowOf(page, menu);
-  // A tela recusa antes de subir; para chegar à recusa da rota, o PUT sai da tela com o tom de 1 s e
-  // chega ao servidor de verdade com um WAV de 0,1 s no lugar.
+  // The panel rejects it before upload. To exercise route rejection, send PUT from the panel using the
+  // 1-second tone and replace it before it reaches the server with a WAV of 0,1 seconds.
   await page.route(`**/api/v1/ivr-menus/${menu.id}/audio`, (route) =>
     route.request().method() === "PUT" ? route.continue({ postData: shortWav(100) }) : route.continue(),
   );

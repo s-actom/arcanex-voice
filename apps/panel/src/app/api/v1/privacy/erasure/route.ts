@@ -3,15 +3,15 @@ import { z } from "zod";
 import { ApiError, handle } from "../../../../../server/context";
 import { phone } from "../../../../../server/shapes";
 
-// Sem campo de motivo: o recibo mora em `organization_events`, que só aceita acréscimo, e um texto
-// livre digitado ali (que pode trazer o nome ou a fala da pessoa) nunca mais poderia ser apagado.
+// Omit a reason field. The receipt lives in append-only `organization_events`. Free text could contain a
+// person's name or speech and could never be erased from it.
 const body = z.object({ phone }).strict();
 
 /**
- * Atende o pedido de apagamento de UM titular (`eraseCaller`): sai a fala e o texto sobre a pessoa
- * nas chamadas encontradas, e o telefone dela vira nulo; o registro do serviço e a lista de não
- * ligar ficam. Recusa com 409 enquanto houver chamada viva desse número. Grava o recibo em
- * `organization_events` com quem pediu, as contagens e só os quatro últimos dígitos do telefone.
+ * Honor erasure for the UM data subject (`eraseCaller`). Remove speech and text about the person from
+ * matching calls and set their phone number to null. Keep the service records and do-not-call list. Return
+ * 409 while the number has an active call. Write a receipt in `organization_events` with the requester,
+ * counts, and only the phone number's last four digits.
  */
 export const POST = handle({ body, configure: true }, async ({ q, body, session, deps }) => {
   const now = deps.clock.now();

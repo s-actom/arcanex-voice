@@ -15,22 +15,21 @@ export type ResetPasswordInput = z.input<typeof inputSchema>;
 export type ResetPasswordResult = { changed: true; sessionsClosed: number } | { changed: false; reason: "email_not_found" };
 
 /**
- * Troca a senha da conta pelo e-mail e encerra as sessões abertas dela.
+ * Resets the account password by email and closes the account's existing sessions.
  *
- * Só roda por linha de comando, na própria VPS: quem tem acesso ao servidor já é dono da
- * instalação. Não existe rota de painel para isto de propósito (seria um caminho de tomada de
- * conta sem e-mail de confirmação, que a fundação ainda não envia).
+ * Runs only from the command line on the VPS, where server access already grants control of the
+ * installation. The dashboard has no reset endpoint because the foundation does not send
+ * confirmation emails for password resets.
  */
 export async function resetPassword(db: Db, input: ResetPasswordInput): Promise<ResetPasswordResult> {
   const parsed = inputSchema.safeParse(input);
   if (!parsed.success) throw new Error(parsed.error.issues.map((issue) => issue.message).join("; "));
   const { email, password } = parsed.data;
 
-  // Antes do hash, que é caro de propósito.
+  // Confirm the account exists before performing the expensive password hash.
   if (!(await accountExists(db, email))) return { changed: false, reason: "email_not_found" };
 
-  // A senha é da conta. Sessão aberta com a senha antiga não pode sobreviver à troca: quem perdeu a
-  // senha pode tê-la perdido para alguém. Caem as sessões de todos os vínculos da conta.
+  // An old password may be compromised. Close sessions across all memberships of the account.
   const sessionsClosed = await resetAccountPassword(db, email, await hashPassword(password));
   if (sessionsClosed === null) return { changed: false, reason: "email_not_found" };
   return { changed: true, sessionsClosed };

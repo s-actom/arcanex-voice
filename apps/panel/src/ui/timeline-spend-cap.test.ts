@@ -8,7 +8,7 @@ import ptBR from "../i18n/pt-BR/timeline";
 import type { CallEvent } from "./types";
 import { Timeline } from "./timeline";
 
-/** A recusa pelo teto de gasto do mês de uma chamada pelo navegador, como `web-calls.ts` a grava. */
+/** Browser call refusal after reaching the monthly cap, as recorded by `web-calls.ts`. */
 const refused = {
   id: "1",
   kind: "call_refused",
@@ -21,8 +21,8 @@ const visible = (locale: "pt-BR" | "en" | "es"): string =>
     .replace(/<[^>]+>/g, " ")
     .replace(/&#x27;/g, "'");
 
-describe("linha do tempo: a chamada pelo navegador recusada pelo teto do mês", () => {
-  it("diz que a chamada foi recusada e que a organização chegou ao teto, nos três idiomas, com as frases que já existem", () => {
+describe("Timeline: browser call refused at the monthly cap", () => {
+  it("Uses existing text in all three languages to report the call refusal and say the organization reached its cap", () => {
     for (const [locale, dict] of [["pt-BR", ptBR], ["en", en], ["es", es]] as const) {
       const html = visible(locale);
       expect(html).toContain(dict.events.call_refused);

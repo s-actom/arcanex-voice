@@ -5,7 +5,7 @@ import { inputSchemaToZod, isSupportedToolName, MCP_FIELD_DESCRIPTION_MAX } from
 const object = (properties: Record<string, unknown>, extra: Record<string, unknown> = {}) => ({ type: "object", properties, ...extra });
 
 describe("inputSchemaToZod: o subconjunto fechado", () => {
-  it("aceita os tipos do subconjunto e confere o que o modelo manda", () => {
+  it("accepts the supported types and validates model arguments", () => {
     const schema = inputSchemaToZod(
       object(
         {
@@ -21,21 +21,21 @@ describe("inputSchemaToZod: o subconjunto fechado", () => {
     );
     expect(schema).not.toBeNull();
     expect(schema?.safeParse({ pedido: "1234", status: "aberto", valor: 1.5, quantidade: 2, urgente: true, etiquetas: ["a"] }).success).toBe(true);
-    // O `format` é ignorado: o texto não precisa ser uuid.
+    // Ignore `format`, so the text does not need to be a UUID.
     expect(schema?.safeParse({ pedido: "1234" }).success).toBe(true);
     for (const bad of [{}, { pedido: "" }, { pedido: "12345678901" }, { pedido: "1", status: "outro" }, { pedido: "1", quantidade: 1.5 }, { pedido: "1", etiquetas: [1] }, { pedido: "1", extra: true }]) {
       expect(schema?.safeParse(bad).success, JSON.stringify(bad)).toBe(false);
     }
   });
 
-  it("o JSON Schema que o motor recebe sai do zod, com a descrição cortada", () => {
+  it("derives the engine JSON Schema from zod with a truncated description", () => {
     const schema = inputSchemaToZod(object({ nota: { type: "string", description: "x".repeat(500) } }, { required: ["nota"] }));
     const json = z.toJSONSchema(schema as z.ZodType, { io: "input" }) as unknown as { properties: { nota: { description: string } }; required: string[] };
     expect(json.properties.nota.description).toHaveLength(MCP_FIELD_DESCRIPTION_MAX);
     expect(json.required).toEqual(["nota"]);
   });
 
-  it("objeto sem propriedades é aceito", () => {
+  it("accepts an object without properties", () => {
     expect(inputSchemaToZod({ type: "object" })?.safeParse({}).success).toBe(true);
   });
 
@@ -59,13 +59,13 @@ describe("inputSchemaToZod: o subconjunto fechado", () => {
     ["__proto__ como campo", JSON.parse('{"type":"object","properties":{"__proto__":{"type":"string"}}}') as unknown],
     ["descrição que não é texto", object({ a: { type: "string", description: 1 } })],
     ["minLength negativo", object({ a: { type: "string", minLength: -1 } })],
-  ])("recusa %s", (_label, schema) => {
+  ])("rejects %s", (_label, schema) => {
     expect(inputSchemaToZod(schema)).toBeNull();
   });
 });
 
 describe("isSupportedToolName", () => {
-  it("o nome do motor só tem [a-zA-Z0-9_-] e cabe em 64 caracteres", () => {
+  it("limits engine names to 64 characters matching [a-zA-Z0-9_-]", () => {
     expect(isSupportedToolName("erp", "consultar_pedido")).toBe(true);
     expect(isSupportedToolName("erp", "a".repeat(59))).toBe(true);
     expect(isSupportedToolName("erp", "a".repeat(60))).toBe(false);

@@ -24,9 +24,9 @@ interface Hook {
   url: string;
   token?: string;
   tokenKept?: boolean;
-  /** Como está no campo; vai como número ao salvar. */
+  /** Keep the field value as entered and convert it to a number on save. */
   timeoutSeconds: string;
-  /** Recebe o relatório de cada ligação (`events: ["call.report"]`). Desligado de fábrica. */
+  /** Receives every call report (`events: ["call.report"]`). Disabled by default. */
   report: boolean;
 }
 
@@ -37,7 +37,7 @@ export default function IntegrationsSettings() {
   const webhooks = useApi<Setting<Array<{ name: string; url: string; token: { configured: boolean }; timeoutSeconds?: number; events?: string[] }>>>("/settings/webhooks.allowed");
   const saveHooks = useAction();
   const [hooks, setHooks] = useState<Hook[]>([]);
-  // A remoção espera confirmação: o botão só abre o pedido, nunca remove.
+  // The removal button opens confirmation. Deletion waits for confirmation.
   const [removingHook, setRemovingHook] = useState<number | null>(null);
 
   useEffect(() => {
@@ -97,7 +97,7 @@ export default function IntegrationsSettings() {
                     type="button"
                     aria-label={fill(t.removeHook, { name: hook.name })}
                     className="grid size-10 cursor-pointer place-items-center rounded-xs text-muted hover:bg-sunken hover:text-fail"
-                    // Linha em branco não tem o que perder; o resto pede confirmação com o nome.
+                    // Empty rows have nothing to remove. Otherwise, confirmation names the row.
                     onClick={() => (hook.name === "" && hook.url === "" ? dropHook(index) : setRemovingHook(removingHook === index ? null : index))}
                   >
                     <X size={16} weight="bold" aria-hidden />
@@ -136,7 +136,7 @@ export default function IntegrationsSettings() {
           ) : null}
         </form>
       </Panel>
-      {/* Os servidores MCP são só de quem administra: a leitura também, porque mostra destino e uso. */}
+      {/* Reading and managing MCP servers is restricted to administrators because the list reveals destinations and usage. */}
       {canConfigure ? <McpServers /> : null}
     </div>
   );

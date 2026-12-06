@@ -1,30 +1,30 @@
 #!/usr/bin/env bash
-# shellcheck disable=SC2034  # as variáveis daqui são usadas pelos scripts que carregam este arquivo
-# Funções compartilhadas pelos scripts do kit. É carregado com `source`, nunca executado.
-# Escrito para bash 3.2+ (sem vetor associativo, sem mapfile), para os testes rodarem em
-# qualquer máquina.
+# shellcheck disable=SC2034  # the scripts that source this file use these variables
+# Shared installer functions. Load this file with `source`.
+# Supports Bash 3.2 and later so tests run on any host.
+# Avoid associative arrays and mapfile.
 set -euo pipefail
 
 KIT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_DIR="$(cd "$KIT_DIR/.." && pwd)"
-# Os testes e a simulação trocam estas pastas por diretórios temporários.
+# Tests and dry runs substitute temporary directories.
 DEPLOY_DIR="${DESKVOICE_DEPLOY_DIR:-$REPO_DIR/deploy}"
 BACKUP_DIR="${DESKVOICE_BACKUP_DIR:-$REPO_DIR/backups}"
-# Três arquivos, por menor privilégio: cada contêiner recebe só o que usa.
-ENV_FILE="$DEPLOY_DIR/.env"                 # o que o Compose interpola (a senha do dono, só para o postgres; o segredo do agente, só para o painel; a chave do WAHA, para painel, voz e rotinas; as do WaCalls, para ele e a voz)
-APP_ENV_FILE="$DEPLOY_DIR/app.env"          # painel, voz e rotinas; sem a senha do dono do banco
-MIGRATE_ENV_FILE="$DEPLOY_DIR/migrate.env"  # só o serviço migrate e a criação do primeiro usuário
+# Each container receives only the environment file it needs.
+ENV_FILE="$DEPLOY_DIR/.env"                 # Compose interpolation. Only Postgres receives the owner password and only the panel receives the agent secret. WAHA credentials go to the panel, voice, and routines. WaCalls credentials go to WaCalls and voice.
+APP_ENV_FILE="$DEPLOY_DIR/app.env"          # Panel, voice, and routines. The database owner password stays out of this file.
+MIGRATE_ENV_FILE="$DEPLOY_DIR/migrate.env"  # Used only by the migrate service and by first-user creation.
 GENERATED_DIR="$DEPLOY_DIR/asterisk/generated"
-# Gravado pelo instalador em todo modo: diz onde o Caddy (a entrada única) escuta e que
-# portas publica. É o único lugar em que uma porta web é publicada.
+# The installer writes this in every mode. It defines where Caddy listens and which ports the single
+# web entry point publishes.
 PROXY_OVERRIDE="$DEPLOY_DIR/docker-compose.override.yml"
 DB_USER="deskvoice"
 DB_NAME="deskvoice"
-# O `laya` fica de fora de propósito: esta lista é o que a atualização e o instalador baixam, e o
-# Laya só é baixado quando alguém o liga (desenho R12, fatia 8a).
+# The installer and updater download the services in this list. Leave `laya` out because its image is
+# downloaded only on request (design R12, slice 8a).
 APP_SERVICES="panel voice routines"
 
-# ── Mensagens ────────────────────────────────────────────────────────────────
+# ── Messages ────────────────────────────────────────────────────────────────
 if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then
   C_RED=$'\033[31m'; C_GRN=$'\033[32m'; C_YLW=$'\033[33m'; C_BLD=$'\033[1m'; C_DIM=$'\033[2m'; C_OFF=$'\033[0m'
 else
@@ -37,7 +37,7 @@ warn() { printf '  %s⚠%s %s\n' "$C_YLW" "$C_OFF" "$*" >&2; }
 fail() { printf '  %s✗%s %s\n' "$C_RED" "$C_OFF" "$*" >&2; }
 dim()  { printf '  %s%s%s\n' "$C_DIM" "$*" "$C_OFF"; }
 
-# die "<o que aconteceu>" "<o que fazer agora>": nenhum erro sai sem o conserto.
+# Every error from die "<what happened>" "<how to recover>" should name a next step.
 die() {
   printf '\n%s✗ %s%s\n' "$C_RED" "$1" "$C_OFF" >&2
   [ -n "${2:-}" ] && printf '  Next step: %s\n' "$2" >&2
@@ -47,7 +47,7 @@ die() {
 
 have() { command -v "$1" >/dev/null 2>&1; }
 
-# Nenhum script do kit morre calado: comando que falha sem tratamento diz onde foi.
+# Unhandled failures in installer scripts report the location.
 set -E
 unexpected_failure() {
   printf '\n%s✗ Unexpected failure in %s, line %s (exit code %s).%s\n' "$C_RED" "$(basename "$0")" "$2" "$1" "$C_OFF" >&2
@@ -55,23 +55,23 @@ unexpected_failure() {
 }
 trap 'unexpected_failure "$?" "$LINENO"' ERR
 
-confirm() {  # confirm "<pergunta>" → 0 = sim. Com ASSUME_YES=1 responde sim sem perguntar.
+confirm() {  # confirm "<prompt>" returns 0 for yes. ASSUME_YES=1 skips the prompt.
   [ "${ASSUME_YES:-0}" = 1 ] && return 0
   local answer=""
   read -r -p "  $1 (y/n) " answer || return 1
   case "$answer" in s|S|sim|Sim|SIM|y|Y|yes|Yes|YES) return 0 ;; *) return 1 ;; esac
 }
 
-# ── Segredos ─────────────────────────────────────────────────────────────────
-random_hex() {  # random_hex <bytes>: seguro para ir dentro de URL
+# ── Secrets ─────────────────────────────────────────────────────────────────
+random_hex() {  # random_hex <bytes> produces URL-safe text.
   if have openssl; then openssl rand -hex "$1"
   else od -An -N "$1" -tx1 /dev/urandom | tr -d ' \n'; fi
 }
-random_base64_32() {  # 32 bytes em base64: o formato de DESKVOICE_SECRET_KEY
+random_base64_32() {  # 32 bytes in Base64, the format DESKVOICE_SECRET_KEY expects.
   if have openssl; then openssl rand -base64 32
   else head -c 32 /dev/urandom | base64 | tr -d '\n'; fi
 }
-sha512_of_text() {  # sha512_of_text <texto> → o hash em hexadecimal
+sha512_of_text() {  # sha512_of_text <text> returns the hash in hexadecimal.
   if have sha512sum; then printf '%s' "$1" | sha512sum | awk '{print $1}'
   elif have shasum; then printf '%s' "$1" | shasum -a 512 | awk '{print $1}'
   else printf '%s' "$1" | openssl dgst -sha512 | awk '{print $NF}'; fi
@@ -82,15 +82,15 @@ sha256_of() {
 }
 
 # ── .env ─────────────────────────────────────────────────────────────────────
-env_get() {  # env_get <arquivo> <CHAVE> → valor (vazio se não existir)
+env_get() {  # env_get <file> <KEY> returns the value, or an empty string when the key is missing.
   [ -f "$1" ] || return 0
   sed -n "s/^$2=//p" "$1" | head -n 1
 }
-env_set() {  # env_set <arquivo> <CHAVE> <valor>: troca ou acrescenta; arquivo sempre 600
+env_set() {  # env_set <file> <KEY> <value> replaces or adds a value and sets file mode to 600.
   local file="$1" key="$2" tmp
   ( umask 077; [ -f "$file" ] || : > "$file" )
   tmp="$(mktemp "$file.XXXXXX")"
-  # O valor vai pelo ambiente: na linha de comando o awk interpretaria barras invertidas.
+  # Pass the value through the environment so awk preserves backslashes.
   ENV_KEY="$key" ENV_VALUE="$3" awk '
     BEGIN { key = ENVIRON["ENV_KEY"]; value = ENVIRON["ENV_VALUE"] }
     index($0, key "=") == 1 { if (!done) print key "=" value; done = 1; next }
@@ -99,7 +99,7 @@ env_set() {  # env_set <arquivo> <CHAVE> <valor>: troca ou acrescenta; arquivo s
   chmod 600 "$tmp"
   mv "$tmp" "$file"
 }
-env_unset() {  # env_unset <arquivo> <CHAVE>: tira a chave, se existir
+env_unset() {  # env_unset <file> <KEY> removes the key if present.
   local file="$1" tmp
   [ -f "$file" ] || return 0
   tmp="$(mktemp "$file.XXXXXX")"
@@ -107,46 +107,46 @@ env_unset() {  # env_unset <arquivo> <CHAVE>: tira a chave, se existir
   chmod 600 "$tmp"
   mv "$tmp" "$file"
 }
-env_set_if_missing() {  # nunca troca um segredo que já existe
+env_set_if_missing() {  # Keep any existing secret.
   [ -n "$(env_get "$1" "$2")" ] || env_set "$1" "$2" "$3"
 }
 
-# O segredo do agente de atualização (install/agent.sh): só com ele a rota do agente responde.
-# Mora em deploy/.env, o arquivo que o Compose interpola, e chega SÓ ao painel (o Compose o entrega
-# pelo `environment` desse serviço, como faz com a senha do banco para o Postgres). Voz e rotinas,
-# que recebem o app.env, não o conhecem.
-# Devolve 0 se acabou de criar (o painel precisa ser recriado para recebê-lo) e 1 se já existia.
+# The update agent (install/agent.sh) authenticates to the agent route with this secret. Compose
+# interpolates deploy/.env and passes the secret only to the panel service through `environment`, as it
+# does with the database password for Postgres. Voice and routines receive app.env without the secret.
+# Returns 0 after creating it so the caller can recreate the panel, or 1 when it already exists.
 ensure_agent_token() {
   local old
-  # Instalação feita por uma versão de desenvolvimento, que guardava o segredo no app.env: muda de lugar.
+  # Move the secret out of app.env on installations created by the development kit that stored it
+  # there.
   old="$(env_get "$APP_ENV_FILE" UPDATE_AGENT_TOKEN)"
   if [ -n "$old" ]; then env_unset "$APP_ENV_FILE" UPDATE_AGENT_TOKEN; fi
   [ -z "$(env_get "$ENV_FILE" UPDATE_AGENT_TOKEN)" ] || return 1
   env_set "$ENV_FILE" UPDATE_AGENT_TOKEN "${old:-$(random_hex 32)}"
-  # Rodando com sudo numa instalação de outro usuário, o arquivo regravado não pode virar do root:
-  # o dono da instalação (e o agente, que roda como ele) deixaria de conseguir ler.
+  # If sudo rewrites the file for another installation user, keep that user's ownership so the owner
+  # and the agent can still read it.
   if [ "$(id -u)" = 0 ]; then chown "$(owner_of "$DEPLOY_DIR")" "$ENV_FILE" 2>/dev/null || true; fi
 }
 
-# WhatsApp por QR Code: a chave com que painel, voz e rotinas falam com o WAHA, o serviço que a
-# instalação liga pela tela (ver whatsapp_enabled). Mora em deploy/.env e o Compose a entrega só a esses três serviços, pelo `environment`
-# de cada um. O contêiner do WAHA recebe só o hash (WAHA_API_KEY_SHA512): quem lê o ambiente dele
-# não aprende a chave. Pode rodar quantas vezes for; a chave que já existe nunca é trocada.
-# Devolve 0 se acabou de criar a chave (os serviços precisam ser recriados para recebê-la) e 1 se
-# ela já existia.
+# The panel, voice and routines services use this key to talk to WAHA when the operator enables
+# WhatsApp by QR code (see whatsapp_enabled). Compose passes the key from deploy/.env through
+# `environment` only to those three services. WAHA receives only WAHA_API_KEY_SHA512. The function
+# preserves an existing key and returns 1. It returns 0 after creating a key so the caller can recreate
+# the services.
 #
-# A imagem do WAHA sem navegador é publicada com uma etiqueta por arquitetura. A de amd64 é o padrão
-# do Compose; em ARM, WAHA_IMAGE aponta para esta, da MESMA versão (um teste do kit confere).
+# WAHA publishes the browserless image with an architecture-specific tag. Compose defaults to amd64. On
+# ARM, WAHA_IMAGE selects the same version for that architecture. An installer test checks this.
 WAHA_IMAGE_ARM64="devlikeapro/waha:noweb-arm-2026.10.1@sha256:fce6ae58ba819221521b2673704ef9e6d87f98571d67daec62eb737edd77c2c9"
-# O que o serviço custa, para o agente conferir ANTES de baixar. A imagem ocupa 3,19 GB (medido em
-# 11/11/2026); durante o download o Docker guarda também as camadas comprimidas (cerca de 0,76 GB);
-# e sobra 1 GB, abaixo do qual a checagem de saúde já acusa o disco e o banco pode parar de gravar.
-# 3,19 + 0,76 + 1 ≈ 5 GB. A memória é o teto do serviço no Compose (mem_limit: 1280m).
+# Check disk and memory before downloading. The image used 3.19 GB on November 11, 2026, and Docker
+# temporarily stores about 0.76 GB of compressed layers. Reserve another 1 GB for the database and
+# health check threshold. The total is about 5 GB. The memory requirement comes from the service's
+# Compose limit (mem_limit: 1280m).
 WAHA_DISK_NEEDED_MB=5120
 WAHA_MEMORY_CEILING_MB=1280
 MEMINFO_FILE="${DESKVOICE_MEMINFO:-/proc/meminfo}"   # os testes trocam
-free_disk_mb() { df -Pm "$1" 2>/dev/null | awk 'NR == 2 { print $4 }'; }   # MB livres no disco da pasta
-# Onde o Docker guarda as imagens (pode ser outro disco). Sem resposta, vale o disco da instalação.
+free_disk_mb() { df -Pm "$1" 2>/dev/null | awk 'NR == 2 { print $4 }'; }   # Free disk space for the directory, in MB.
+# Docker may store images on another disk. Use the installation disk if Docker does not report a
+# location.
 docker_free_mb() {
   local root
   root="$(docker info --format '{{.DockerRootDir}}' 2>/dev/null || true)"
@@ -154,8 +154,8 @@ docker_free_mb() {
   free_disk_mb "$root"
 }
 available_memory_mb() { awk '/^MemAvailable:/ { print int($2 / 1024) }' "$MEMINFO_FILE" 2>/dev/null || true; }
-# A imagem do WAHA que ESTA instalação usa, na forma que o Docker guarda quando ela é baixada por
-# resumo: `repositório@sha256:...`. Sai do Compose (ou de WAHA_IMAGE, em ARM), nunca de fora.
+# Read the installation's WAHA image from Compose or WAHA_IMAGE on ARM. Docker identifies the
+# downloaded image by digest as `repository@sha256:...`.
 waha_image_ref() {
   local ref
   ref="$(env_get "$ENV_FILE" WAHA_IMAGE)"
@@ -172,7 +172,7 @@ ensure_waha() {
     aarch64|arm64) if [ "$(env_get "$ENV_FILE" WAHA_IMAGE)" != "$WAHA_IMAGE_ARM64" ]; then env_set "$ENV_FILE" WAHA_IMAGE "$WAHA_IMAGE_ARM64"; fi ;;
     *) if [ -n "$(env_get "$ENV_FILE" WAHA_IMAGE)" ]; then env_unset "$ENV_FILE" WAHA_IMAGE; fi ;;
   esac
-  # Como no segredo do agente: regravado com sudo, o arquivo não pode virar do root.
+  # As with the update agent secret, preserve file ownership when rewriting with sudo.
   if [ "$(id -u)" = 0 ]; then chown "$(owner_of "$DEPLOY_DIR")" "$ENV_FILE" 2>/dev/null || true; fi
   return "$created"
 }
@@ -204,20 +204,19 @@ wacalls_build() {
   dc --profile whatsapp-calls build -q wacalls
 }
 
-# Grava os três arquivos de ambiente. Segredo que já existe fica como está; o resto é
-# regravado com o que foi decidido nesta execução.
-#   write_env_files <public_url> <public_ip> <panel_domain> <rtp_start> <rtp_end>
+# Write the three environment files using the settings chosen for this run and keep existing secrets.
+# Usage: write_env_files <public_url> <public_ip> <panel_domain> <rtp_start> <rtp_end>
 write_env_files() {
   local pg app sys url_system
   # deploy/.env
   env_set_if_missing "$ENV_FILE" POSTGRES_PASSWORD "$(random_hex 24)"
-  # A versão não é gravada aqui: quem decide é o instalador (número publicado ou `local`) e o
-  # atualizador. O endereço das imagens saiu deste arquivo: a fonte única é deploy/images.env.
+  # The installer or updater writes the published version or `local`. Image addresses come from
+  # deploy/images.env.
   env_unset "$ENV_FILE" DESKVOICE_IMAGE_PREFIX
   env_set "$ENV_FILE" PANEL_DOMAIN "$3"
   env_set "$ENV_FILE" RTP_START "$4"
   env_set "$ENV_FILE" RTP_END "$5"
-  # O Caddy deixou de ser perfil opcional: a chave de instalações antigas sai.
+  # Caddy is always installed. Remove the old optional profile setting.
   env_unset "$ENV_FILE" COMPOSE_PROFILES
   # deploy/migrate.env
   env_set_if_missing "$MIGRATE_ENV_FILE" APP_DB_PASSWORD "$(random_hex 24)"
@@ -241,10 +240,10 @@ write_env_files() {
   env_set "$APP_ENV_FILE" PUBLIC_IP "$2"
 }
 
-# ── Modelos do Asterisk ──────────────────────────────────────────────────────
-# Troca só as variáveis do instalador. `${EXTEN}` e outras do próprio Asterisk ficam intactas.
+# Asterisk templates
+# Substitute only installer variables. Leave `${EXTEN}` and other Asterisk variables intact.
 TEMPLATE_VARS="ARI_PASSWORD PUBLIC_IP RTP_START RTP_END"
-render_template() {  # render_template <modelo> <destino>; os valores vêm do ambiente
+render_template() {  # render_template <template> <destination> reads values from the environment.
   local src="$1" dst="$2" name tmp
   [ -f "$src" ] || die "Could not find template $src." "Check that the repository download completed with git status, then try again."
   for name in $TEMPLATE_VARS; do
@@ -263,15 +262,16 @@ render_template() {  # render_template <modelo> <destino>; os valores vêm do am
         line = out line
       }
       print line }' "$src" > "$tmp"
-  # 644 no arquivo, 700 na pasta (ver render_asterisk_config): dentro do contêiner o
-  # Asterisk lê com o usuário dele; na VPS, ninguém além do dono entra na pasta.
+  # The file has mode 644 and its directory has mode 700 (see render_asterisk_config). The container
+  # reads the file as the Asterisk user. On the VPS, only the installation owner can enter the
+  # directory.
   chmod 644 "$tmp"
-  # Arquivo que já existe é reescrito NO LUGAR, e só se mudou. O Compose monta cada arquivo do
-  # Asterisk um a um, e um arquivo montado assim fica preso ao inode que existia quando o contêiner
-  # subiu: trocado por renomeação, o contêiner seguiria lendo o antigo, e recarregar não adiantaria.
-  # ponytail: a escrita no lugar não é atômica; o arquivo novo já está inteiro em $tmp antes, e se
-  # ela falhar (disco cheio) a renomeação abaixo ainda deixa o disco certo, e converge_asterisk vê o
-  # contêiner com o arquivo antigo e reinicia.
+  # Rewrite an existing file in place only when it has changed. Compose mounts Asterisk files
+  # individually and pins their inodes when the container starts. Replacing the inode would leave the
+  # container reading the old file even after a reload.
+  # ponytail: writing in place is not atomic. The new contents are complete in $tmp before the write.
+  # If the write fails, for example on a full disk, the rename below restores the disk contents and
+  # converge_asterisk detects the stale mount and restarts the container.
   if [ -f "$dst" ] && { cmp -s "$tmp" "$dst" || cat "$tmp" > "$dst" 2>/dev/null; }; then rm -f "$tmp"
   else mv "$tmp" "$dst"; fi
 }
@@ -279,25 +279,23 @@ render_asterisk_config() {  # render_asterisk_config [--rollback]
   ARI_PASSWORD="$(env_get "$APP_ENV_FILE" ARI_PASSWORD)" PUBLIC_IP="$(env_get "$APP_ENV_FILE" PUBLIC_IP)" \
   RTP_START="$(env_get "$ENV_FILE" RTP_START)" RTP_END="$(env_get "$ENV_FILE" RTP_END)"
   export ARI_PASSWORD PUBLIC_IP RTP_START RTP_END
-  # ari.conf guarda a senha de controle das chamadas. O contêiner monta cada arquivo
-  # direto (a permissão da pasta não o afeta), então fechar a pasta protege a senha de
-  # outros usuários da VPS sem depender do número de usuário que o Asterisk usa.
+  # ari.conf holds the password for call control. Compose mounts each file directly, so the directory
+  # permissions can protect the password from other VPS users without depending on the Asterisk user
+  # ID.
   mkdir -p "$GENERATED_DIR"
   chmod 700 "$GENERATED_DIR"
-  # TUDO o que o Asterisk monta sai desta pasta, com permissão definida aqui. Montar arquivo direto
-  # do repositório fazia a instalação depender do umask de quem baixou: num servidor endurecido
-  # (umask 077) o plano de discagem e a ARI ficavam ilegíveis para o Asterisk, que subia "saudável"
-  # e não atendia nada.
+  # Generate every Asterisk bind mount here with known permissions. Mounting files directly from the
+  # repository depended on the downloader's umask. With umask 077, Asterisk started as healthy but
+  # could not read the dial plan or ARI configuration.
   render_asterisk_file extensions.conf extensions.conf
   render_asterisk_file http.conf http.conf
   render_asterisk_file ari.conf.tmpl ari.conf
   render_asterisk_file rtp.conf.tmpl rtp.conf
   render_asterisk_file pjsip.conf.base pjsip.conf
-  # Na volta (só nela), a versão anterior pode não ter o modules.conf nem o logger.conf: as
-  # publicadas antes de cada um deixavam o arquivo com a imagem, e o Compose delas não o monta. Sem o
-  # modelo, não há o que gerar, e o que a ida gerou sai: o converge_asterisk desta versão (o que roda
-  # na volta) compararia esse arquivo com o da imagem, que o contêiner lê, e reiniciaria o Asterisk
-  # sem motivo. Fora da volta, faltar o modelo é repositório incompleto, como os outros cinco.
+  # On rollback, an older release may leave modules.conf or logger.conf to the image and omit its
+  # template and Compose mount. Remove a generated file whose template is absent, otherwise
+  # converge_asterisk compares it with the image's file and restarts Asterisk needlessly. Outside
+  # rollback, a missing template means the repository is incomplete, as with the other five templates.
   local f
   for f in modules.conf logger.conf; do
     if [ "${1:-}" = --rollback ] && [ ! -f "$DEPLOY_DIR/asterisk/$f" ]; then
@@ -312,18 +310,17 @@ render_asterisk_config() {  # render_asterisk_config [--rollback]
   done
   unset ARI_PASSWORD
 }
-# O que mudou num arquivo que o Asterisk já tinha fica anotado em ASTERISK_PENDING, para
-# converge_asterisk recarregar depois que os contêineres sobem. Arquivo novo (instalação nova)
-# não: o Asterisk que sobe pela primeira vez já lê o que está no disco.
+# Record changes to existing files in ASTERISK_PENDING so converge_asterisk can reload them once
+# containers start. A fresh Asterisk instance already reads newly created files from disk.
 ASTERISK_PENDING="$GENERATED_DIR/.reload-pending"
-render_asterisk_file() {  # render_asterisk_file <modelo em deploy/asterisk> <arquivo em generated>
+render_asterisk_file() {  # render_asterisk_file <template in deploy/asterisk> <file in generated>
   local dst="$GENERATED_DIR/$2" before=""
   if [ -f "$dst" ]; then before="$(cksum < "$dst")"; fi
   render_template "$DEPLOY_DIR/asterisk/$1" "$dst"
   if [ -n "$before" ] && [ "$before" != "$(cksum < "$dst")" ]; then echo "$2" >> "$ASTERISK_PENDING"; fi
 }
 
-# ── Validadores: devolvem 0 se vale; senão escrevem o motivo e devolvem 1 ─────
+# Validators return 0 for valid input. They print the reason and return 1 for invalid input.
 valid_email() {
   local v="$1" re='^[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$'
   if [ -z "$v" ]; then echo "enter an email address"; return 1; fi
@@ -339,7 +336,7 @@ valid_ipv4() {
     [ "$part" -le 255 ] || { echo "each IP address octet must be between 0 and 255"; return 1; }
   done
 }
-is_private_ipv4() {  # 0 = endereço que não é alcançável pela internet
+is_private_ipv4() {  # Returns 0 if the address is unreachable from the internet.
   case "$1" in
     10.*|192.168.*|127.*|169.254.*|0.*) return 0 ;;
     172.1[6-9].*|172.2[0-9].*|172.3[01].*) return 0 ;;
@@ -372,7 +369,7 @@ valid_port() {
   local re='^[0-9]{1,5}$'
   [[ "$1" =~ $re ]] && [ "$((10#$1))" -ge 1 ] && [ "$((10#$1))" -le 65535 ] || { echo "invalid port: use a number between 1 and 65535"; return 1; }
 }
-# A forma da porta na cadeia DOCKER-USER, a mesma do ufw: `porta` ou `min:max`, e /tcp ou /udp.
+# DOCKER-USER uses the ufw port format, `port` or `min:max`, followed by /tcp or /udp.
 docker_user_spec_valid() {
   local re='^[0-9]{1,5}(:[0-9]{1,5})?/(tcp|udp)$'
   [[ "$1" =~ $re ]] || return 1
@@ -390,12 +387,11 @@ valid_name() {
   case "$v" in *[[:cntrl:]]*) echo "remove invisible characters from the name"; return 1 ;; esac
 }
 
-# ── Sistema e rede: decisões puras, para o teste simular sem depender da máquina ──
-# Os sistemas aceitos, numa frase só: é a que as mensagens do kit mostram. Muda junto com os_supported.
-# O RHEL fica de fora até alguém instalar nele: pede assinatura ativa para o dnf baixar pacotes, um
-# passo que nenhuma instalação provou. Quem quiser tentar usa --force, como em qualquer outro sistema.
+# System and network decisions can be tested independently of the host.
+# Keep the supported systems text in sync with os_supported. RHEL requires a subscription for dnf, and
+# no installation has verified it. Operators can use --force to try an unsupported system.
 SUPPORTED_SYSTEMS="Ubuntu 22.04+, Debian 12+, AlmaLinux 9+ ou Rocky Linux 9+"
-os_supported() {  # os_supported <ID do os-release> <VERSION_ID>
+os_supported() {  # os_supported <ID from os-release> <VERSION_ID>
   local major="${2%%.*}"
   case "$major" in ''|*[!0-9]*) return 1 ;; esac
   case "$1" in
@@ -406,30 +402,30 @@ os_supported() {  # os_supported <ID do os-release> <VERSION_ID>
 }
 arch_supported() { case "$1" in x86_64|amd64|aarch64|arm64) return 0 ;; *) return 1 ;; esac; }
 
-nat_status() {  # nat_status <ip público> <ip da interface> → direct | nat | unknown
+nat_status() {  # nat_status <public IP> <interface IP> returns direct, nat, or unknown.
   if [ -z "$1" ] || [ -z "$2" ]; then echo unknown
   elif [ "$1" = "$2" ]; then echo direct
   else echo nat; fi
 }
 
-# Lê a saída de `ss -Hln` (tcp ou udp) e devolve as portas em uso, uma por linha.
+# Read TCP or UDP output from `ss -Hln` and print each in-use port on its own line.
 ports_from_ss() { awk '{ n = split($(NF >= 5 ? 4 : NF), a, ":"); if (a[n] ~ /^[0-9]+$/) print a[n] }' | sort -un; }
 
-busy_in_range() {  # busy_in_range <início> <fim> < lista de portas → as que caem na faixa
+busy_in_range() {  # busy_in_range <start> <end> reads ports on stdin and returns those in range.
   awk -v a="$1" -v b="$2" '$1 >= a && $1 <= b'
 }
-pick_free_port() {  # pick_free_port <primeira candidata> < lista de portas em uso
+pick_free_port() {  # pick_free_port <first candidate> reads busy ports on stdin.
   local busy candidate="$1"
   busy="$(cat)"
   while printf '%s\n' "$busy" | grep -qx "$candidate"; do candidate=$((candidate + 1)); done
   echo "$candidate"
 }
 
-# Grava a publicação da entrada única. Só o Caddy ganha porta; painel e voz, nunca.
-#   write_proxy_override <site do Caddy> <em quem o Caddy confia> <publicação>...
-# Cada publicação é uma linha de `ports` do Compose: "80:80", "127.0.0.1:3080:80".
-# O arquivo é reescrito por inteiro: o que uma versão antiga publicava (painel e voz em duas
-# portas) some na reinstalação, e o `up` seguinte recria os contêineres sem a porta antiga.
+# Write the single entry point's published ports. Only Caddy gets host ports.
+# Usage: write_proxy_override <Caddy site> <Caddy trusted proxies> <port mapping>...
+# Each mapping is a Compose `ports` entry such as "80:80" or "127.0.0.1:3080:80". Rewrite the entire
+# override so a reinstall removes any legacy panel or voice port the next time Compose recreates the
+# containers.
 write_proxy_override() {
   local tmp site="$1" trusted="$2" port network
   shift 2
@@ -458,11 +454,11 @@ write_proxy_override() {
   chmod 600 "$tmp"
   mv "$tmp" "$PROXY_OVERRIDE"
 }
-# A rede Docker do proxy de outro sistema desta VPS (o `_caddy-sites` do CRM, no guia
-# docs/guides/na-mesma-vps-do-crm.md) em que o Caddy do Arcanex Voice entra com o nome `deskvoice`.
-# Declarada no arquivo de publicação, a ligação sobrevive a todo `up` que recria o contêiner
-# (atualização, volta, restauração), em vez de se perder como o `docker network connect` à mão
-# (issue #221). DESKVOICE_PROXY_NETWORK=<rede> grava, `off` tira, e vazio mantém a gravada.
+# Join an existing proxy's Docker network (for example the CRM's `_caddy-sites` in
+# docs/guides/na-mesma-vps-do-crm.md) with the Caddy alias `deskvoice`. Declaring the network in the
+# published settings survives Compose recreation during an update, rollback, or restore. A manual
+# `docker network connect` does not persist (issue #221). Set DESKVOICE_PROXY_NETWORK to a network to
+# record it, `off` to remove it, or leave it empty to retain the current setting.
 proxy_network() {
   case "${DESKVOICE_PROXY_NETWORK:-}" in
     off) ;;
@@ -470,31 +466,31 @@ proxy_network() {
     *) echo "$DESKVOICE_PROXY_NETWORK" ;;
   esac
 }
-# A rede gravada que o Docker não conhece mais (o outro sistema a apagou): sem ela, o `up` do
-# Compose para inteiro, e nenhum serviço do Arcanex Voice sobe. Devolve o nome, ou nada.
+# Return the recorded external network name if Docker no longer knows it, otherwise return nothing. A
+# missing network prevents Compose from starting any Arcanex Voice service.
 missing_proxy_network() {
   local network
   network="$(proxy_network)"
   if [ -n "$network" ] && ! docker network inspect "$network" >/dev/null 2>&1; then echo "$network"; fi
 }
-# As redes de proxy de outro sistema que EXISTEM nesta máquina (`*_caddy-sites`), uma por linha.
-# Serve para o aviso da instalação anterior à 0.11.0: há rede de proxy aqui e o arquivo de publicação
-# não a declara, então a ligação foi feita com `docker network connect` e some no próximo recreate.
+# List any proxy networks matching `*_caddy-sites`, one per line. Use this to warn installations older
+# than 0.11.0 when a proxy network exists but the published settings do not declare it. A manually
+# connected network disappears when Compose recreates the container.
 redes_de_proxy() {
   have docker || return 0
-  # shellcheck disable=SC2016  # {{.Name}} é do Docker, não do shell
+  # shellcheck disable=SC2016  # Docker expands {{.Name}}.
   docker network ls --format '{{.Name}}' 2>/dev/null | grep '_caddy-sites$' || true
 }
-# O que o arquivo de publicação diz hoje, para a reinstalação manter a porta que o proxy do
-# operador (ou o túnel) já conhece. Lê o formato atual (Caddy, porta 80 de dentro) e o antigo
-# (painel direto, porta 3000 de dentro). Devolve "<endereço> <porta>" ou nada.
+# Read the saved published panel address and port so a reinstall preserves a proxy or tunnel. Supports
+# the current Caddy mapping (container port 80) and legacy direct panel mapping (container port 3000).
+# Returns "<address> <port>" or nothing.
 published_entry() {
   [ -f "$PROXY_OVERRIDE" ] || return 0
   sed -n -e 's/.*"\([0-9.]*\):\([0-9][0-9]*\):80".*/\1 \2/p' -e 's/.*"\([0-9.]*\):\([0-9][0-9]*\):3000".*/\1 \2/p' "$PROXY_OVERRIDE" | head -n 1
 }
-# Sem domínio, como o painel está publicado hoje: `local` (só em 127.0.0.1, por túnel) ou `public`
-# (HTTP aberto, na 80 ou numa porta). Nada = ainda não há publicação. É o que a reinstalação
-# consulta para NÃO mudar a exposição de quem já instalou sem que a pessoa peça.
+# Without a domain, the panel is either `local` (127.0.0.1 through a tunnel), `public` (open HTTP on
+# port 80 or another port), or unpublished. A reinstall uses the saved mode to keep exposure unchanged
+# unless the operator requests otherwise.
 published_exposure() {
   local entry
   entry="$(published_entry)"
@@ -502,13 +498,13 @@ published_exposure() {
     if [ "${entry%% *}" = "127.0.0.1" ]; then echo local; else echo public; fi
   elif [ -f "$PROXY_OVERRIDE" ]; then
     if grep -q '"80:80"' "$PROXY_OVERRIDE"; then echo public; fi
-  elif [ -n "$(env_get "$ENV_FILE" PANEL_DOMAIN)" ]; then echo public   # instalação de antes do arquivo de publicação
+  elif [ -n "$(env_get "$ENV_FILE" PANEL_DOMAIN)" ]; then echo public   # Installation predates the publishing settings file.
   fi
 }
-# O endereço que a publicação GRAVADA dá a quem abre o painel. Lê o mesmo arquivo que o Compose
-# publica e que a checagem de saúde sonda: o que o instalador anuncia no fim sai daqui, e não de
-# uma conta feita à parte.
-#   published_address <ip público>  →  https://<domínio> | http://localhost:<porta> | http://<ip>[:<porta>]
+# Return the operator's panel address using the same port configuration as Compose and the health
+# check. The installer uses this address in its completion message.
+# Usage: published_address <public IP>
+# Returns https://<domain>, http://localhost:<port>, or http://<ip>[:<port>].
 published_address() {
   local site entry
   site="$(sed -n 's/.*CADDY_SITE: "\(.*\)".*/\1/p' "$PROXY_OVERRIDE" 2>/dev/null | head -n 1 || true)"
@@ -519,20 +515,19 @@ published_address() {
   elif grep -q '"80:80"' "$PROXY_OVERRIDE" 2>/dev/null; then echo "http://$1"
   fi
 }
-# Por onde se fala com o Caddy de dentro da rede dos contêineres, a partir da publicação gravada.
-#   entry_target  →  "<http|https> <porta de dentro> <nome do site>", ou nada sem publicação
+# Read the published settings to find Caddy from within the container network.
+# entry_target returns "<http|https> <container port> <site name>", or nothing if unpublished.
 entry_target() {
   local site
   site="$(sed -n 's/.*CADDY_SITE: "\(.*\)".*/\1/p' "$PROXY_OVERRIDE" 2>/dev/null | head -n 1 || true)"
   case "$site" in "") ;; :*) echo "http 80 localhost" ;; *) echo "https 443 $site" ;; esac
 }
-# Entra de verdade pela entrada única, como a pessoa vai entrar: POST no login, uma rota que só
-# responde com sessão e, no fim, sai (não fica sessão aberta). Roda de dentro do contêiner do
-# painel, falando com o Caddy. Lê da ENTRADA PADRÃO "e-mail<quebra de linha>senha": a senha nunca
-# vai em argumento de processo. Escreve uma linha:
-#   ok|200 · rejected|<HTTP> (e-mail ou senha recusados) · limited|429 (limite de tentativas)
-#   session|<HTTP> (entrou, e a sessão não valeu) · unreachable|<motivo> (não chegou ao painel)
-#   login_probe_js <http|https> <porta> <nome do site>
+# Check the login through Caddy as the operator will use it. Send a login POST, call a route requiring
+# the resulting session, and log out. Run inside the panel container and read the email and password on
+# separate lines from stdin to keep the password out of process arguments.
+# Results: ok|200, rejected|<HTTP> for invalid credentials, limited|429 for throttling, session|<HTTP>
+# for an invalid session after login, or unreachable|<reason> if the panel could not be reached.
+# Usage: login_probe_js <http|https> <port> <site name>
 login_probe_js() {
   cat <<JS
 const m=require('$1');let s='';process.stdin.on('data',d=>s+=d).on('end',async()=>{
@@ -551,19 +546,19 @@ await call('POST','/api/v1/auth/logout',{cookie:login.cookie});
 console.log(me.status===200&&who===email?'ok|200':'session|'+me.status)});
 JS
 }
-# Uma tentativa de login pela entrada única, com a sonda acima. Devolve a linha dela (vazia se a
-# sonda não rodou). Uma tentativa só por chamada: o painel limita tentativas por e-mail.
-#   try_login <e-mail> <senha>
+# Try one login through the published entry point. Returns the probe line or nothing if the probe could
+# not run. The panel limits attempts per email address.
+# Usage: try_login <email> <password>
 try_login() {
   local target
   target="$(entry_target)"
   [ -n "$target" ] || return 0
-  # shellcheck disable=SC2086  # entry_target devolve três palavras, de propósito
+  # shellcheck disable=SC2086  # entry_target deliberately returns three separate words.
   printf '%s\n%s' "$1" "$2" | dc exec -T panel node -e "$(login_probe_js $target)" 2>/dev/null | tail -n 1 || true
 }
-# Onde a porta publicada responde, vista de dentro desta máquina: em 127.0.0.1 (publicada só
-# local ou aberta, tanto faz); com HTTPS, pelo próprio domínio, como quem abre o navegador.
-#   published_probe_url <ip público>  →  endereço, ou nada sem publicação
+# Find the published entry point from this host. Use 127.0.0.1 for HTTP regardless of exposure and the
+# configured domain for HTTPS.
+# published_probe_url <public IP> returns the address, or nothing if unpublished.
 published_probe_url() {
   local url
   url="$(published_address "$1")"
@@ -573,24 +568,23 @@ published_probe_url() {
     http://*) echo "http://127.0.0.1" ;;
   esac
 }
-# Pede a rota de saúde pela porta publicada. Devolve o código HTTP (000 sem resposta), ou nada
-# se esta máquina não tem curl.
-#   probe_published <endereço de published_probe_url>
+# Request the health route on the published port. Returns the HTTP status, 000 for no response, or
+# nothing if curl is unavailable.
+# Usage: probe_published <address from published_probe_url>
 probe_published() {
   have curl || return 0
   curl -s -o /dev/null -w '%{http_code}' --max-time 10 "$1/api/v1/system/health" 2>/dev/null || true
 }
-# O nosso Caddy é quem está nas portas 80/443? (1 = sim.) Rodando com o arquivo atual publicando
-# a 80, ou rodando numa instalação antiga, de antes de o arquivo existir nesse modo.
-own_caddy_on_80() {  # own_caddy_on_80 <o Caddy do Arcanex Voice está rodando: 0|1>
+# Check whether our running Caddy uses ports 80/443 (1 means yes), either through a current publication
+# on port 80 or through the older layout that predates the override.
+own_caddy_on_80() {  # own_caddy_on_80 <whether Arcanex Voice Caddy is running: 0|1>
   [ "$1" = 1 ] || { echo 0; return 0; }
   if [ ! -f "$PROXY_OVERRIDE" ] || grep -q '"80:80"' "$PROXY_OVERRIDE"; then echo 1; else echo 0; fi
 }
 
-# Aplica a entrada única de um modo: grava a publicação do Caddy, o número de saltos que o
-# painel conta e tira o que a versão de duas portas deixou. Usada pelo instalador (com o que
-# ele acabou de decidir) e pela atualização (com o que a instalação já tinha).
-#   apply_entry <caddy|external> <domínio ou vazio> [<endereço local> <porta local>]
+# Write Caddy's port mappings and the panel's proxy-hop count, and remove the old two-port publication.
+# The installer supplies the selected settings, and the updater supplies the existing settings.
+# Usage: apply_entry <caddy|external> <domain or empty> [<local address> <local port>]
 apply_entry() {
   local mode="$1" domain="$2" has_domain=0 trust hops
   if [ -n "$domain" ]; then has_domain=1; fi
@@ -599,12 +593,11 @@ apply_entry() {
   elif [ "$has_domain" = 1 ]; then write_proxy_override "$domain" "$trust" "80:80" "443:443"
   else write_proxy_override ":80" "$trust" "80:80"; fi
   env_set "$APP_ENV_FILE" TRUSTED_PROXY_HOPS "$hops"
-  # A segunda porta acabou: o navegador usa sempre /voice-ws no endereço do painel.
+  # The browser reaches /voice-ws through the panel address.
   env_unset "$APP_ENV_FILE" VOICE_WEB_PUBLIC_PORT
 }
-# Instalação feita antes da entrada única: passa para o formato atual sem perguntar nada,
-# mantendo o endereço e a porta que o proxy do operador (ou o túnel) já conhece.
-# Não faz nada em instalação que já está no formato atual.
+# Move legacy installations to the single entry point while preserving the address and port used by the
+# operator's proxy or tunnel. Leave installations using the current layout alone.
 converge_entry() {
   local domain entry
   domain="$(env_get "$ENV_FILE" PANEL_DOMAIN)"
@@ -617,63 +610,58 @@ converge_entry() {
   env_unset "$ENV_FILE" COMPOSE_PROFILES
 }
 
-# Quantos proxies o painel conta até chegar ao endereço do visitante (TRUSTED_PROXY_HOPS), e
-# em quem o Caddy confia (CADDY_TRUSTED_PROXIES). Sempre há o nosso Caddy na frente do painel.
-#   trust_for_mode <caddy|external> <tem domínio: 0|1>  →  "<saltos> <confiança do Caddy>"
+# The panel always sits behind our Caddy. Calculate how many proxies the panel counts before the client
+# (TRUSTED_PROXY_HOPS) and which proxies Caddy trusts (CADDY_TRUSTED_PROXIES).
+# trust_for_mode <caddy|external> <has domain: 0|1> returns "<hop count> <Caddy trusted proxies>".
 #
-# - Caddy recebendo o visitante direto (80/443, ou a porta local sem domínio, aberta ou por
-#   túnel): 1 salto. O Caddy não confia em ninguém, descarta o X-Forwarded-For que chegar e
-#   escreve o endereço real da conexão. Por túnel esse endereço é o da própria máquina, igual
-#   para todos: o limite de login fica único em vez de por visitante, e ninguém o forja.
-# - Caddy atrás do proxy do operador (modo externo com domínio; a porta só abre em 127.0.0.1):
-#   2 saltos. O Caddy confia só em vizinho de rede privada e ACRESCENTA o endereço dele; o
-#   painel lê o segundo item do fim, que foi escrito pelo proxy do operador. Preferido a
-#   "1 salto com o Caddy calculando o cliente" porque é posicional e falha fechado: se a cadeia
-#   vier mais curta que o esperado (conexão que não passou pelo proxy), o painel lê
-#   "desconhecido" em vez de aceitar um valor escrito pelo visitante.
+# Direct Caddy access (ports 80/443 or a domainless port, public or tunneled) uses one hop. Caddy
+# discards incoming X-Forwarded-For and writes the connection address. A tunnel uses the same host
+# address for all visitors, so they share a login limit they cannot spoof.
+# Behind the operator's proxy (external mode with a domain, published on 127.0.0.1), use two hops.
+# Caddy trusts private-network neighbors and appends the peer address. The panel reads the second entry
+# from the end, written by the operator's proxy. A chain shorter than expected fails closed as an
+# unknown client, rather than trusting a visitor-supplied value.
 trust_for_mode() {
   if [ "$1" = external ] && [ "$2" = 1 ]; then echo "2 private_ranges"; else echo "1 127.0.0.1/32"; fi
 }
 
-# Onde o nosso Caddy escuta? `caddy` = nas portas 80/443; `external` = já existe um proxy
-# nessas portas e a gente não briga: o nosso Caddy sai numa porta local única.
-#   decide_proxy_mode <80 ocupada: 0|1> <443 ocupada: 0|1> <quem ocupa é o nosso Caddy: 0|1>
+# Use `caddy` if our Caddy can handle host ports 80/443. Use `external` to publish a single local port
+# when another proxy owns them.
+# Usage: decide_proxy_mode <80 busy: 0|1> <443 busy: 0|1> <owned by our Caddy: 0|1>
 decide_proxy_mode() {
   if [ "$3" = 1 ]; then echo caddy
   elif [ "$1" = 1 ] || [ "$2" = 1 ]; then echo external
   else echo caddy; fi
 }
 
-# ── Imagens e versão: uma fonte só ───────────────────────────────────────────
-# O endereço das imagens mora em deploy/images.env. O formato da versão é um só: X.Y.Z, sem `v`,
-# na etiqueta da imagem e em DESKVOICE_VERSION. A tag do git é vX.Y.Z, e version_of_tag e
-# tag_of_version são a única conversão entre as duas: o atualizador e o publish-image.yml usam
-# estas mesmas funções.
+# Images and version
+# Keep image addresses in deploy/images.env. Image tags and DESKVOICE_VERSION use X.Y.Z without the `v`
+# that Git tags use. The updater and publish-image.yml both convert with version_of_tag and
+# tag_of_version.
 IMAGES_FILE="$DEPLOY_DIR/images.env"
-# O que fica gravado quando as imagens foram construídas nesta máquina (antes da primeira versão
-# publicada, ou com --build). Não é canal: não existe imagem publicada com esta etiqueta.
+# A build made on this machine, before the first release or with --build, records the local marker.
+# There is no published image with that tag.
 LOCAL_VERSION="local"
 version_of_tag() { printf '%s\n' "${1#v}"; }
 tag_of_version() { printf 'v%s\n' "$1"; }
-is_version() {  # 0 = número de versão no formato único (X.Y.Z, ou X.Y.Z-rc.1 para pré-versão)
+is_version() {  # Returns 0 for X.Y.Z or the prerelease format X.Y.Z-rc.1.
   local re='^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'
   [[ "$1" =~ $re ]]
 }
 image_prefix() { env_get "$IMAGES_FILE" DESKVOICE_IMAGE_PREFIX; }
-# O `laya` (deploy/laya/) também é imagem do projeto e usa os dois: image_ref laya <versão>. Ele
-# fica fora de APP_SERVICES, porque está num perfil do Compose que vem desligado.
-image_repo() {  # image_repo <panel|voice|routines|laya> → o nome sem a etiqueta
+# Laya (deploy/laya/) uses the project registry and version format through image_ref laya <version>.
+# Leave it out of APP_SERVICES because its Compose profile is off by default.
+image_repo() {  # image_repo <panel|voice|routines|laya> returns the image name without its tag.
   printf '%s/deskvoice-%s\n' "$(image_prefix)" "$1"
 }
-image_ref() {  # image_ref <panel|voice|routines|laya> <versão> → o nome completo, igual ao do Compose
+image_ref() {  # image_ref <panel|voice|routines|laya> <version> returns the full name used by Compose.
   printf '%s:%s\n' "$(image_repo "$1")" "$2"
 }
-# published_arm64 <versão> → 0: o índice publicado da versão lista arm64; 1: o registro respondeu e
-# não lista (versão de antes da 0017, ou sem imagem); 2: não deu para perguntar (sem curl, sem rede).
-# Pergunta como o `docker pull` pergunta: token anônimo de leitura e o índice da etiqueta. Basta o
-# painel: o publish-image.yml etiqueta as três juntas, e o verify-public confere as duas
-# arquiteturas em cada uma antes da release.
-# ponytail: o caminho do token é o do ghcr.io, o único registro em que o workflow publica.
+# published_arm64 <version> returns 0 if the published image index lists arm64, 1 if it does not (such
+# as a version before 0017), or 2 if the registry could not be queried. The check uses an anonymous
+# read token and the tag's index, like a pull. The panel index suffices because publish-image.yml tags
+# all three images together and verify-public checks both architectures in each before release.
+# ponytail: the token endpoint is specific to ghcr.io, the sole publishing registry.
 published_arm64() {
   local repo host path token reply
   have curl || return 2
@@ -689,14 +677,14 @@ published_arm64() {
     *) return 2 ;;
   esac
 }
-# A frase de quando a versão não tem imagem ARM: a mesma no instalador e no atualizador.
-no_arm64_image() {  # no_arm64_image <versão> <arquitetura>
+# Share the missing ARM image message between the installer and updater.
+no_arm64_image() {  # no_arm64_image <version> <architecture>
   printf 'Arcanex Voice version %s has no published image for ARM (%s). Use a release that includes ARM images.\n' "$1" "$2"
 }
 
-# A versão publicada mais recente é a maior tag final do clone. O Compose e o kit vêm do mesmo
-# repositório, e a tag só nasce no CI, de um commit da main. Pré-versão não conta: só entra com
-# pedido explícito. Devolve X.Y.Z, ou nada enquanto não houver nenhuma versão.
+# The most recent release is the greatest final version tag in the clone. The kit and Compose come from
+# this repository, and CI tags a commit on main. Exclude prereleases unless explicitly requested.
+# Return X.Y.Z, or nothing before the first release.
 is_clone() { have git && git -C "$REPO_DIR" rev-parse --git-dir >/dev/null 2>&1; }
 fetch_versions() { git -C "$REPO_DIR" fetch --tags --quiet origin; }
 latest_version() {
@@ -705,11 +693,10 @@ latest_version() {
   if [ -n "$tag" ]; then version_of_tag "$tag"; fi
 }
 
-# ── Docker ───────────────────────────────────────────────────────────────────
-# O serviço de WhatsApp (WAHA) fica num perfil do Compose e só existe na instalação que o pediu
-# pela tela. Quem liga e desliga é o agente (install/agent.sh), que grava DESKVOICE_WHATSAPP=on em
-# deploy/.env; com a marca, TODO comando do kit enxerga o serviço (subir, baixar, reiniciar).
-# A ligação pelo WhatsApp (WaCalls) segue o mesmo caminho, no perfil `whatsapp-calls`, com a marca
+# Docker
+# The update agent (install/agent.sh) sets DESKVOICE_WHATSAPP=on in deploy/.env when the operator
+# enables WAHA in the panel. Every installer command then includes its Compose profile. WhatsApp
+# calling through WaCalls follows the same pattern with profile `whatsapp-calls` and
 # DESKVOICE_WHATSAPP_CALLS=on.
 whatsapp_enabled() { [ "$(env_get "$ENV_FILE" DESKVOICE_WHATSAPP)" = on ]; }
 whatsapp_calls_enabled() { [ "$(env_get "$ENV_FILE" DESKVOICE_WHATSAPP_CALLS)" = on ]; }
@@ -717,20 +704,18 @@ dc() {
   local profile=""
   if whatsapp_enabled; then profile="--profile whatsapp"; fi
   if whatsapp_calls_enabled; then profile="$profile --profile whatsapp-calls"; fi
-  # shellcheck disable=SC2086  # vazio, ou pares de palavras, de propósito
+  # shellcheck disable=SC2086  # Deliberately expands to either no arguments or pairs of words.
   if [ -f "$PROXY_OVERRIDE" ]; then
     docker compose --env-file "$IMAGES_FILE" --env-file "$ENV_FILE" $profile -f "$DEPLOY_DIR/docker-compose.yml" -f "$PROXY_OVERRIDE" "$@"
   else
     docker compose --env-file "$IMAGES_FILE" --env-file "$ENV_FILE" $profile -f "$DEPLOY_DIR/docker-compose.yml" "$@"
   fi
 }
-# O projeto do Compose tem nome fixo (`name: deskvoice` no docker-compose.yml): toda pasta com o
-# kit manda nos MESMOS contêineres. Um segundo clone (ou uma cópia antiga) geraria segredos novos,
-# ou trocaria a versão e o banco da instalação de outra pasta.
-# Devolve a pasta deploy/ dona da instalação desta máquina, se ela NÃO é a desta pasta. Vazio: não
-# há contêiner do Arcanex Voice (instalação nova), ou a dona é esta pasta, ou o Docker não respondeu
-# (aí o próprio script para adiante, por não conseguir falar com ele). Conta contêiner parado: uma
-# instalação parada também tem dona.
+# Compose uses the fixed project name `deskvoice`. Another clone would target the same containers and
+# could overwrite secrets or switch their version and database. Return the other deploy directory if it
+# owns this machine's installation, including stopped containers. Return nothing for a new
+# installation, this directory owning it, or an unreachable Docker daemon. Commands handle Docker
+# connectivity later.
 foreign_install_dir() {
   local dirs dir mine theirs
   have docker || return 0
@@ -738,47 +723,48 @@ foreign_install_dir() {
   [ -n "$dirs" ] || return 0
   mine="$(cd "$DEPLOY_DIR" 2>/dev/null && pwd -P)"
   while IFS= read -r dir; do
-    # Rótulo vazio ou pasta que não existe mais também não é esta pasta.
+    # A missing or stale owner label does not identify this directory.
     theirs="$(cd "$dir" 2>/dev/null && pwd -P || true)"
     if [ -z "$theirs" ] || [ "$theirs" != "$mine" ]; then echo "${dir:-a directory Docker did not report}"; return 0; fi
   done <<EOF
 $(printf '%s\n' "$dirs" | sort -u)
 EOF
 }
-# Para o script antes de ele tocar em qualquer coisa, se a instalação desta máquina é de outra pasta.
+# Stop before making changes if a different directory owns the running installation.
 refuse_foreign_install() {
   local other
   other="$(foreign_install_dir)"
   [ -n "$other" ] || return 0
-  # Pasta que não existe mais (instalação movida, ou outro usuário): mandar para ela não tem saída.
+  # The owning path may no longer exist or may belong to another user. Sending the operator there would
+  # not help.
   [ -d "$other" ] || die "This installation was set up from $other, which no longer exists. This command is running from $DEPLOY_DIR. No changes were made." "To adopt the installation from this directory and keep the data, copy deploy/.env, deploy/app.env and deploy/migrate.env from the previous directory or backup to $DEPLOY_DIR, then run DESKVOICE_ADOPT=yes bash $KIT_DIR/install.sh."
   die "This installation is managed from another directory ($other). Running the command from $DEPLOY_DIR could apply different secrets, images, or database settings. No changes were made." "Run this command from the installation directory: cd $(dirname "$other") && bash install/$(basename "$0")"
 }
 require_install() {
   local f
-  # Antes dos arquivos: num segundo clone eles faltam, e "rode o instalador" seria o conselho errado.
+  # Check ownership before local files. A second clone has no files, so asking the operator to install
+  # it would be wrong.
   refuse_foreign_install
   for f in "$ENV_FILE" "$APP_ENV_FILE" "$MIGRATE_ENV_FILE"; do
     [ -f "$f" ] || die "Missing $f. Arcanex Voice is not installed here, or the installation did not finish." "Run bash install/install.sh."
   done
   have docker || die "Docker is not installed." "Run bash install/install.sh to install Docker."
 }
-psql_db() {  # psql_db <banco> <sql> → saída crua, uma linha por registro
+psql_db() {  # psql_db <database> <sql> returns raw output, one line per record.
   dc exec -T postgres psql -U "$DB_USER" -d "$1" -v ON_ERROR_STOP=1 -At -c "$2"
 }
 
-# Contagem exata de linhas por tabela, no formato `tabela=numero`, em ordem alfabética.
+# Print the exact row count for each table as `table=number`, sorted by table name.
 table_counts() {  # table_counts <banco>
   psql_db "$1" "select table_name || '=' || (xpath('/row/c/text()', query_to_xml(format('select count(*) as c from %I.%I', table_schema, table_name), false, true, '')))[1]::text from information_schema.tables where table_schema = 'public' and table_type = 'BASE TABLE' order by table_name"
 }
 
-# Compara o manifesto de um backup com as contagens do banco restaurado.
-# Escreve uma linha por tabela que diverge e devolve 1 se houver alguma.
-#   compare_counts <manifesto> <arquivo com tabela=numero>
+# Compare a backup manifest with the restored database counts.
+# Print one line per mismatched table and return 1 if any differ.
+#   compare_counts <manifest> <file with table=count>
 compare_counts() {
   local found status=0
-  # Sem PIPESTATUS de propósito: em bash antigo a armadilha de erro o zera, e a divergência
-  # passava como "igual" (medido no bash 3.2).
+  # Avoid PIPESTATUS here. On Bash 3.2, the error trap reset it and a mismatch was reported as equal.
   found="$(awk -F= '
     FNR == NR { if ($1 ~ /^table:/) { expected[substr($1, 7)] = $2; total++ } ; next }
     { actual[$1] = $2 }
@@ -795,18 +781,17 @@ compare_counts() {
   return "$status"
 }
 
-# ── Agente de atualização: o agendamento ─────────────────────────────────────
-# O agente (install/agent.sh) passa a cada minuto. Quem o chama é um timer do systemd; em máquina
-# sem systemd, uma linha em /etc/cron.d; sem nenhum dos dois, ninguém, e a tela diz "agente não
-# instalado". Tudo aqui pode rodar quantas vezes for: só grava o que mudou.
-AGENT_STATE_DIR="$DEPLOY_DIR/agent"   # trava, registro e resultado pendente do agente
+# Update agent scheduling
+# Run install/agent.sh every minute via a systemd timer or an /etc/cron.d entry. If neither exists, the
+# panel reports the agent as unavailable. Repeated runs rewrite only changed files.
+AGENT_STATE_DIR="$DEPLOY_DIR/agent"   # Agent lock, log, and pending result.
 AGENT_UNIT="deskvoice-agent"
-# Os testes trocam estas pastas: nenhum teste toca no systemd nem no cron de verdade.
+# Tests supply temporary scheduler configuration directories and leave systemd and cron alone.
 SYSTEMD_DIR="${DESKVOICE_SYSTEMD_DIR:-/etc/systemd/system}"
 SYSTEMD_RUN_DIR="${DESKVOICE_SYSTEMD_RUN_DIR:-/run/systemd/system}"
 CRON_DIR="${DESKVOICE_CRON_DIR:-/etc/cron.d}"
 DOCKER_USER_UNIT_FILE="$SYSTEMD_DIR/deskvoice-docker-user.service"
-docker_user_unit_specs() {  # as portas gravadas no serviço do DOCKER-USER: é a lista que ele repõe no boot
+docker_user_unit_specs() {  # The DOCKER-USER service restores these ports at boot.
   [ -f "$DOCKER_USER_UNIT_FILE" ] || return 0
   sed -n 's|^ExecStart=.*/docker-user\.sh apply \(.*\)$|\1|p' "$DOCKER_USER_UNIT_FILE"
 }
@@ -816,8 +801,8 @@ agent_scheduler() {  # → systemd | cron | none
   else echo none; fi
 }
 owner_of() { if stat -c %U "$1" >/dev/null 2>&1; then stat -c %U "$1"; else stat -f %Su "$1"; fi; }
-# Grava um arquivo de sistema. Sem permissão na pasta, tenta o sudo SEM pedir senha: o agente
-# roda sem terminal, e uma pergunta ali travaria a atualização.
+# Write a system file, using non-interactive sudo if the destination needs it. The agent has no
+# terminal, so a password prompt would stall updates.
 root_install() {  # root_install <origem> <destino>
   if [ -w "$(dirname "$2")" ]; then install -m 644 "$1" "$2"
   elif have sudo; then sudo -n install -m 644 "$1" "$2"
@@ -828,8 +813,8 @@ root_systemctl() {
   elif have sudo; then sudo -n systemctl "$@"
   else return 1; fi
 }
-# Instala ou atualiza o agendamento do agente. Nunca derruba quem chamou: se não der, avisa e
-# diz o comando. Devolve sempre 0.
+# Install or update the agent schedule. On failure, print a warning with the command to run and return
+# 0 so the caller can continue.
 install_agent_schedule() {
   local kind user file tmp changed=0 manual="sudo bash $KIT_DIR/agent.sh --install"
   kind="$(agent_scheduler)"
@@ -837,13 +822,14 @@ install_agent_schedule() {
     warn "Neither systemd nor cron is available. The dashboard will report the update agent as not installed. Run updates with bash install/update.sh."
     return 0
   fi
-  # O caminho entra num arquivo de unidade e numa linha de cron, sem aspas.
+  # The path appears unquoted in a systemd unit and a cron entry.
   case "$REPO_DIR" in *[!A-Za-z0-9_./-]*)
     warn "The path $REPO_DIR contains a space or special character, so the update agent was not scheduled. Run updates with bash install/update.sh."
     return 0 ;;
   esac
   user="$(owner_of "$REPO_DIR")"
-  # Montado numa pasta temporária: a pasta de estado do agente é dele, e este passo pode rodar como root.
+  # Prepare this in a temporary directory because the agent owns its state directory and this step can
+  # run as root.
   tmp="$(mktemp -d)"
   if [ "$kind" = systemd ]; then
     AGENT_USER="$user" AGENT_DIR="$REPO_DIR" TEMPLATE_VARS="AGENT_USER AGENT_DIR" render_template "$KIT_DIR/$AGENT_UNIT.service.tmpl" "$tmp/$AGENT_UNIT.service"
@@ -872,14 +858,12 @@ install_agent_schedule() {
     ok "Update agent scheduled with cron ($CRON_DIR/$AGENT_UNIT, once a minute as $user)"
   fi
 }
-# Arquivo de configuração montado como arquivo único: quando a troca de versão (ou a volta) o
-# regrava no disco, o contêiner que já estava de pé pode continuar com o antigo. Quem veio da 0.1.0
-# (cujo atualizador não reiniciava o Caddy) ficava sem a regra que recusa a rota do agente. Compara
-# o CONTEÚDO que o contêiner lê com o do disco (a data do arquivo não serve: depois de um checkout
-# ela é a do checkout).
-#   mount_differs <serviço> <caminho no contêiner> <arquivo no disco>  →  0 se diferem
+# After an update or rollback replaces a bind-mounted file, the running container may still read the
+# old inode. Upgrades from 0.1.0, whose updater did not restart Caddy, could miss the rule blocking the
+# agent route. Compare contents because a checkout resets file timestamps.
+# mount_differs <service> <container path> <host file> returns 0 if they differ.
 mount_differs() { ! dc exec -T "$1" cat "$2" 2>/dev/null | cmp -s - "$3"; }
-# O Caddy reinicia só se o Caddyfile que ele lê não é o do disco. Pode rodar quantas vezes for.
+# Restart Caddy only if its mounted Caddyfile differs from the file on disk. Repeated calls are safe.
 converge_caddy() {
   [ -n "$(dc ps -q --status running caddy 2>/dev/null)" ] || return 0
   [ -f "$DEPLOY_DIR/Caddyfile" ] || return 0
@@ -887,33 +871,30 @@ converge_caddy() {
   info "Restarting Caddy to read this version's Caddyfile. The dashboard will be briefly unavailable."
   dc restart caddy >/dev/null 2>&1 || warn "Could not restart Caddy. Run docker restart deskvoice-caddy-1"
 }
-# Os sete arquivos que render_asterisk_config grava e o Compose monta um a um. Reiniciar o Asterisk
-# derruba as ligações em andamento; recarregar o módulo de cada arquivo, não. Então:
-#   - o contêiner ainda lê um arquivo diferente do disco (ficou preso ao inode de antes de uma
-#     troca por renomeação, como fazia o kit até esta versão): recarregar relê o antigo, e só
-#     reiniciar resolve;
-#   - senão, o que render_asterisk_config anotou como mudado é recarregado, módulo a módulo
-#     (`module reload` diz o resultado de cada um; `core reload` não diz nada). Se algum não
-#     recarregar, reinicia, dizendo por quê;
-#   - o modules.conf é a exceção: a lista de módulos só vale na partida, e não há módulo que o
-#     recarregue (asterisk_module_of não tem entrada para ele). Mudou, reinicia.
-# Teto conhecido (código do Asterisk 20, res/res_pjsip/config_transport.c): com allow_reload=no, o
-# padrão, recarregar o transporte do PJSIP não aplica protocolo, bind, TLS, TCP, ToS e CoS. O
-# modelo do kit não muda nenhum deles por instalação; uma versão que mudar precisa reiniciar.
+# Compose mounts the seven Asterisk configuration files individually. Restarting Asterisk drops active
+# calls, but module reloads preserve them.
+# If a mount still reads an older inode, restart to pick up the new one. Otherwise, reload each changed
+# module recorded by render_asterisk_config. `module reload` reports individual results and `core
+# reload` does not. Restart with an explanation if a reload fails.
+# modules.conf is read only at startup and has no asterisk_module_of entry. Any change requires a
+# restart.
+# Under Asterisk 20's default allow_reload=no (res/res_pjsip/config_transport.c), reloading PJSIP does
+# not apply changes to protocol, bind, TLS, TCP, ToS, or CoS. The installer templates leave these
+# alone, but a release that changes them needs a restart.
 asterisk_module_of() {
   case "$1" in
     extensions.conf) echo pbx_config ;; http.conf) echo http ;; ari.conf) echo res_ari ;;
     rtp.conf) echo res_rtp_asterisk ;; pjsip.conf) echo res_pjsip ;; logger.conf) echo logger ;;
   esac
 }
-restart_asterisk() {  # restart_asterisk "<por quê>"
+restart_asterisk() {  # restart_asterisk "<reason>"
   info "Restarting Asterisk: $1. This will disconnect active calls and briefly interrupt new calls."
   if dc restart asterisk >/dev/null 2>&1; then rm -f "$ASTERISK_PENDING"
   else warn "Could not restart Asterisk. Run docker restart deskvoice-asterisk-1"; fi
 }
 converge_asterisk() {
   local f stale="" modules="" out wanted reloaded
-  # Parado, ele lê o que está no disco quando subir.
+  # A stopped container will read the current files when it starts.
   if [ -z "$(dc ps -q --status running asterisk 2>/dev/null)" ]; then rm -f "$ASTERISK_PENDING"; return 0; fi
   for f in extensions http ari rtp pjsip modules logger; do
     [ -f "$GENERATED_DIR/$f.conf" ] || continue
@@ -933,8 +914,8 @@ converge_asterisk() {
     restart_asterisk "configuration reload failed ($(printf '%s' "$out" | tr '\n' ' ' | cut -c1-200))"
   fi
 }
-# Deixa a instalação pronta para a atualização pela tela: o segredo (e o painel com ele) e o
-# agendamento. É o que leva o agente a quem instalou antes de ele existir.
+# Prepare an existing installation for updates from the panel by providing the agent secret, recreating
+# the panel when needed, and scheduling the agent.
 converge_agent() {
   if ensure_agent_token && [ -n "$(dc ps -q --status running panel 2>/dev/null)" ]; then
     info "Recreating the dashboard to load the update agent token. The dashboard will be briefly unavailable."
@@ -944,9 +925,9 @@ converge_agent() {
   install_agent_schedule
 }
 
-# As chaves do WAHA e do WaCalls nascem em toda instalação (são linhas no .env), para os serviços
-# poderem ser ligados pela tela sem recriar ninguém. Quem chegou a esta versão por um atualizador
-# antigo, que não as gerou, ganha as chaves aqui, e quem as recebe é recriado.
+# Create both WAHA and WaCalls keys in .env on every installation so the operator can enable them
+# without recreating services. An installation updated by an older updater may need the keys created
+# here and the recipients recreated.
 converge_whatsapp_keys() {
   local created=1
   if ensure_waha; then created=0; fi
@@ -957,12 +938,12 @@ converge_whatsapp_keys() {
   fi
 }
 
-# ── Sem segredo na tela nem em arquivo ───────────────────────────────────────
-# Filtro: troca por *** o valor de todo segredo do .env e o que tiver cara de senha,
-# chave ou token; encurta e-mail e telefone, que são dado pessoal de quem ligou. E-mail é o que
-# termina num rótulo de letras (o TLD): `pacote@1.2.3`, na saída do pnpm, não é e-mail.
+# Redact secrets from output and files
+# Replace values from .env and strings resembling passwords, keys, or tokens with ***. Abbreviate
+# callers' email addresses and phone numbers. Use a letters-only final domain label to avoid treating
+# pnpm package versions such as `package@1.2.3` as email addresses.
 SECRET_KEYS="POSTGRES_PASSWORD APP_DB_PASSWORD SYSTEM_DB_PASSWORD DESKVOICE_SECRET_KEY INTERNAL_TOKEN ARI_PASSWORD UPDATE_AGENT_TOKEN WAHA_API_KEY WACALLS_API_TOKEN WACALLS_ADMIN_PASSWORD"
-mask_secrets() {  # ... | mask_secrets   (lê os segredos dos três arquivos de ambiente)
+mask_secrets() {  # ... | mask_secrets   (reads secrets from all three environment files)
   local f key list=""
   for f in "$ENV_FILE" "$APP_ENV_FILE" "$MIGRATE_ENV_FILE"; do
     for key in $SECRET_KEYS; do list="$list$(env_get "$f" "$key")"$'\n'; done
@@ -985,7 +966,7 @@ mask_secrets() {  # ... | mask_secrets   (lê os segredos dos três arquivos de 
       -e 's#(^|[^0-9.])(\+?[0-9]{4})[0-9]{4,9}([0-9]{2})([^0-9.]|$)#\1\2****\3\4#g'
 }
 
-# ── Leitura da máquina ───────────────────────────────────────────────────────
+# Read host information
 udp_ports_in_use() { if have ss; then { ss -Hlun 2>/dev/null || true; } | ports_from_ss; fi; }
 tcp_ports_in_use() { if have ss; then { ss -Hltn 2>/dev/null || true; } | ports_from_ss; fi; }
 interface_ip() {
@@ -995,7 +976,7 @@ interface_ip() {
   echo "$ip"
 }
 PUBLIC_IP_SOURCES="${DESKVOICE_IP_SOURCES:-https://api.ipify.org https://ifconfig.me/ip https://icanhazip.com}"
-discover_public_ip() {  # tenta cada fonte; devolve vazio se nenhuma respondeu um IP válido
+discover_public_ip() {  # Try each source and return an empty string if none yields a valid IP.
   local url ip
   have curl || return 0
   for url in $PUBLIC_IP_SOURCES; do

@@ -9,9 +9,9 @@ interface Stored {
 }
 
 /**
- * A lista de modelos guardada. A que passou de 24 horas é relida antes de responder, contando no limite
- * de leituras; se a releitura não der (limite, provedor fora, chave recusada), vem a guardada com
- * `stale: true`.
+ * Return the cached model list. Refresh it before responding if older than 24 hours, subject to the read
+ * limit. If refreshing fails because of the limit, an unreachable provider, or a rejected key, return the
+ * cached list with `stale: true`.
  */
 export const GET = handle(
   {

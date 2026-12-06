@@ -106,7 +106,7 @@ describe("resolveInboundRoute", () => {
     it("does not count numbers of other trunks", async () => {
       const single = await createTrunk(b.org);
       const number = await createNumber(b.org, single, "+5531966660004", b.agent);
-      // b.trunk já tem outros números; eles não tornam este tronco ambíguo.
+      // b.trunk already has other numbers. They do not make this trunk ambiguous.
       expect(await resolveInboundRoute(app, single, null)).toEqual({ organizationId: b.org, trunkId: single, authMode: "register", phoneNumberId: number, agentId: b.agent });
     });
   });

@@ -4,8 +4,8 @@ import simulated, { createSimulatedDecider } from "./simulated";
 
 const input = { state: "Caller: alô", questions: speechFilterQuestions("alô", ["Melgaço"]) };
 
-describe("modelo de decisão simulado", () => {
-  it("o padrão responde o neutro, sem custo: fala de quem liga, leitura nenhum", async () => {
+describe("stub decision model", () => {
+  it("defaults to neutral answers at no cost: caller speech and no reading substitution", async () => {
     expect(await simulated.decide("", input)).toMatchObject({
       ok: true,
       costMicrocents: 0,
@@ -13,7 +13,7 @@ describe("modelo de decisão simulado", () => {
     });
   });
 
-  it("a demora passa do prazo: volta late, e a resposta que viria depois não é entregue", async () => {
+  it("returns late if the deadline expires and discards the eventual answer", async () => {
     const fns = new Map<number, () => void>();
     const schedule = (fn: () => void, delayMs: number) => (fns.set(delayMs, fn), () => fns.delete(delayMs));
     const decider = createSimulatedDecider(() => ({ answers: {}, delayMs: 5000 }));

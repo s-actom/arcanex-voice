@@ -3,9 +3,9 @@ import { handle } from "../../../../../server/context";
 import { requireActiveOrganization, requireAgent } from "../../../../../server/shapes";
 import { VOICE_SOCKET_PATH, voiceRequest, webCallSchema } from "../../../../../server/voice";
 
-// Chamada pelo navegador: o painel só pede o convite. Quem confere se o agente pode atender
-// (ligado, motor com chave, motor que conversa) é o processo de voz, e a recusa dele segue para
-// a tela com o código próprio. O convite vale para a organização e o usuário da sessão.
+// For a browser call, the panel just requests an invitation. The voice process checks whether the agent can
+// answer: the agent must be enabled and its engine must support conversation and have any required key. The
+// panel receives the refusal code. The invitation is bound to the session's organization and user.
 export const POST = handle(
   {
     body: z.object({ agentId: z.uuid() }),

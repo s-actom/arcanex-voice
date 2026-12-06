@@ -28,8 +28,9 @@ interface WhatsAppState extends ServiceData {
 }
 
 /**
- * Conexão do WhatsApp por QR Code. Só `owner` e `admin` veem o bloco: quem lê o código passa a
- * enviar pelo número. A imagem vem do painel; o navegador nunca fala com o serviço de WhatsApp.
+ * Connect WhatsApp using a QR Code. Only `owner` and `admin` see the section because scanning gives control
+ * of sending from the number. The panel serves the image and the browser never contacts the WhatsApp
+ * service.
  */
 export function WhatsAppPanel({ onChanged }: { onChanged(): void }) {
   const t = useDict(ptBR, en, es);
@@ -55,7 +56,8 @@ export function WhatsAppPanel({ onChanged }: { onChanged(): void }) {
     void act.run(() => api(path, { body })).then((ok) => {
       if (ok) setConfirming(null);
       reload();
-      // Conectar e desconectar trocam o conector da organização: o bloco do conector externo relê.
+      // Connecting or disconnecting changes the organization's connector, so refresh the external connector
+      // block.
       onChanged();
     });
   };
@@ -93,7 +95,7 @@ export function WhatsAppPanel({ onChanged }: { onChanged(): void }) {
   return (
     <Panel title={t.title} description={t.lead} actions={up && data.status === "connected" ? <Badge tone="ok">{t.connected}</Badge> : null}>
       <div className="grid gap-4">
-        {/* Uma falha de consulta com a tela já aberta não apaga o que ela mostrava. */}
+        {/* A failed poll keeps the previously loaded view visible. */}
         {state.error ? <Notice tone="fail">{errorText(state.error)}</Notice> : null}
         <ServiceStates data={data} t={t} risk={risk} busy={act.busy} removal={removal} removeButton={removeButton} onInstall={() => run("/whatsapp/service", { wanted: true })} />
 
@@ -115,7 +117,7 @@ export function WhatsAppPanel({ onChanged }: { onChanged(): void }) {
 
         {up && data.status === "qr" ? <QrCodeBox qr={data.qr} t={t} /> : null}
 
-        {/* O teste vale para os dois conectores: número conectado por QR Code e endereço do operador. */}
+        {/* The test works for both connector types, a number connected by QR Code and an operator-provided address. */}
         {up && (data.status === "connected" || data.replaces !== null) ? (
           <>
             {data.status === "connected" ? (

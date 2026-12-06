@@ -6,22 +6,21 @@ import { useLocale } from "../../../i18n/provider";
 import { Button, Notice } from "../../../ui/kit";
 
 /**
- * O que os blocos de serviço opcional de Configurações têm em comum (WhatsApp por QR Code, ligação
- * pelo WhatsApp): o serviço que o agente do servidor instala e remove, e o QR Code. Cada bloco
- * passa os próprios textos; a forma e o comportamento são estes.
+ * Shared Settings UI for optional services (WhatsApp via QR Code and WhatsApp calls). The server agent
+ * installs and removes each service. The blocks share the QR Code flow and supply their own copy.
  */
 
-// O QR Code do WhatsApp vale 20 segundos depois do primeiro. Com 5 segundos entre as consultas a
-// tela nunca mostra um código vencido por mais de um quarto da vida dele; mais que isso atrapalha
-// a leitura. A consulta só existe enquanto se espera o código ou a leitura, e para ao conectar.
+// The QR Code from WhatsApp lasts 20 seconds after the first. Poll every 5 seconds so an expired code stays
+// visible for at most a quarter of its lifetime, since longer delays make scanning harder. Poll only while
+// waiting for the code or for it to be scanned, and stop after connection.
 const POLL_MS = 5000;
-// Instalar e remover o serviço é trabalho do agente do servidor, que passa uma vez por minuto.
+// The server agent installs and removes services, checking once a minute.
 const SERVICE_POLL_MS = 15000;
 const QR_SIZE = 264;
-// Iguais em todo idioma: são comandos, não frases.
+// Commands are identical in all languages.
 const RUN_AGENT = "bash install/agent.sh";
 const RUN_UPDATE = "bash install/update.sh";
-/** MB em GB com uma casa, no formato do idioma. */
+/** Format MB as GB with one decimal place in the current locale. */
 const gigabytes = (megabytes: number, locale: string): string => (megabytes / 1024).toLocaleString(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
 export interface ServiceData {
@@ -61,19 +60,19 @@ export interface QrTexts {
   qrBetween: string;
 }
 
-/** Consulta de novo enquanto se espera o código ou a leitura (curta), ou o agente do servidor (longa). */
+/** Poll frequently while waiting for the code or scan, and less often while waiting for the server agent. */
 export function useServicePolling(data: ServiceData | undefined, reload: () => void): void {
   const up = data?.available === true && data.service === "running";
   const interval = up && (data.status === "starting" || data.status === "qr") ? POLL_MS : data?.service === "preparing" || data?.service === "removing" || data?.service === "failed" ? SERVICE_POLL_MS : 0;
   useEffect(() => {
     if (interval === 0) return;
-    // Aba em segundo plano não consulta: ninguém está olhando.
+    // A background tab stops polling because nobody is looking at it.
     const timer = setInterval(() => !document.hidden && reload(), interval);
     return () => clearInterval(timer);
   }, [interval, reload]);
 }
 
-/** A confirmação de remover o serviço, no lugar dos botões enquanto está aberta. */
+/** Replace the buttons with service removal confirmation while it is open. */
 export function RemovalConfirm({ t, busy, cancel, onYes, onCancel }: { t: ServiceTexts; busy: boolean; cancel: string; onYes(): void; onCancel(): void }) {
   return (
     <Notice tone="fail">
@@ -91,13 +90,14 @@ export function RemovalConfirm({ t, busy, cancel, onYes, onCancel }: { t: Servic
 }
 
 /**
- * Os estados do serviço no servidor: indisponível, não instalado, preparando, falhou, removendo e o
- * aviso de pouca memória. O que acontece com o serviço de pé (o número) é de cada bloco.
+ * Server-side service states include unavailable, not installed, preparing, failed, and removing, plus a
+ * low-memory warning. Each block handles the phone number when its service is running.
  */
 export function ServiceStates({ data, t, risk, busy, removal, removeButton, onInstall }: { data: ServiceData; t: ServiceTexts; risk: ReactNode; busy: boolean; removal: ReactNode; removeButton: ReactNode; onInstall(): void }) {
   const locale = useLocale();
   const gb = (megabytes: number): string => gigabytes(megabytes, locale);
-  // Quem instala e remove é o agente do servidor. Calado ou ausente, a tela diz e mostra o comando.
+  // The server agent installs and removes the service. When it is absent or unresponsive, say so and show
+  // the command.
   const agent =
     data.agent === "responding" ? null : (
       <Notice tone="warn">
@@ -166,7 +166,7 @@ export function ServiceStates({ data, t, risk, busy, removal, removeButton, onIn
   );
 }
 
-/** O QR Code com os passos ao lado. Fundo claro nos dois temas (token fixo): a câmera precisa do contraste. */
+/** Show the QR Code next to the instructions. Use the same light background token in both themes for camera contrast. */
 export function QrCodeBox({ qr, t }: { qr: string | null; t: QrTexts }) {
   return (
     <div className="grid gap-4 md:grid-cols-[auto_minmax(0,1fr)] md:items-start">

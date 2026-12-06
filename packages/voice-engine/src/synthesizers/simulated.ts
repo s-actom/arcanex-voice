@@ -2,12 +2,11 @@ import { countCharacters, speechUsageOf } from "../synthesis";
 import type { Speech, SpeechEvents, SpeechSynthesizer, SynthesizerPricing } from "../types";
 
 /**
- * Voz simulada do pipeline: um tom curto por caractere, sem rede e sem chave. Serve aos testes
- * das fatias 3 a 5 e à demonstração sem chave.
- *
- * Cada caractere enviado vira `MS_PER_CHARACTER` de um tom de `TONE_HZ`, em PCM16 mono 8 kHz. O
- * áudio sai pelo agendador (`setImmediate` por padrão), nunca pelo relógio. O `usage` sai no envio,
- * como na voz real, com custo zero: o simulado não chama provedor.
+ * Simulated pipeline voice: a short tone per character, with no network or key. Used in slice 3
+ * through 5 tests and the keyless demo. Each character produces `MS_PER_CHARACTER` of a `TONE_HZ`
+ * tone in 8 kHz mono PCM16. A scheduler (`setImmediate` by default) controls audio emission without
+ * a real-time clock. Report `usage` on send, as with a real synthesizer, with zero cost because no
+ * provider is contacted.
  */
 const SAMPLE_RATE = 8000;
 const MS_PER_CHARACTER = 10;
@@ -30,7 +29,7 @@ type Schedule = (task: () => void) => void;
 class SimulatedSpeech implements Speech {
   private readonly handlers = new Map<keyof SpeechEvents, Array<(...args: unknown[]) => void>>();
   private state: "open" | "ending" | "done" | "cancelled" = "open";
-  /** Texto enviado e ainda sem áudio: sai no `flush`, no `end`, ou ao passar de uma palavra. */
+  /** Text sent without audio yet. Emit on `flush`, `end`, or after a word boundary. */
   private buffered = "";
   private spoken = 0;
 
@@ -58,7 +57,7 @@ class SimulatedSpeech implements Speech {
     if (this.state !== "open") return;
     this.state = "ending";
     this.generate();
-    // O agendador roda em ordem: isto roda depois do último áudio agendado.
+    // The scheduler runs in order, so this follows the last scheduled audio.
     this.schedule(() => {
       if (this.state !== "ending") return;
       this.state = "done";
@@ -85,7 +84,7 @@ class SimulatedSpeech implements Speech {
   }
 }
 
-/** Uma voz simulada com o agendador dado; a peça da pasta usa `setImmediate`. */
+/** Simulated voice with an injected scheduler. The discovered voice uses `setImmediate`. */
 export function createSimulatedSynthesizer(schedule: Schedule = (task) => setImmediate(task)): SpeechSynthesizer {
   return {
     id: "simulated",

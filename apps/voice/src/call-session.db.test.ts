@@ -1,5 +1,5 @@
-// A conversa sobre um transporte nas mãos do teste: falhas do motor (Review Focus 1 e 2), teto de
-// duração e teto de custo.
+// Conversation over test-controlled transport: engine failure (Review Focus 1 and 2), call duration cap, and
+// cost cap.
 import { mkdtemp, open, readFile, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -62,7 +62,7 @@ afterAll(async () => {
 async function scene(label: string, agent: AgentOptions, manual?: ManualEngine, direction: "inbound" | "outbound" = "inbound") {
   const organizationId = await createOrganization(app, label);
   const agentId = await createAgent(app, organizationId, agent);
-  // Um teste pode montar mais de uma cena: a escuta de aprovações da anterior não fica aberta.
+  // A test can create multiple scenarios. Close the prior approval listener before starting the next one.
   await harness?.approvals.close();
   harness = await sessionHarness(app, manual ? [manual.engine] : [pricedSimulatedEngine(60)]);
   const callId = await createCall(app, organizationId, agentId, harness.clock.now(), direction);
@@ -73,10 +73,10 @@ async function scene(label: string, agent: AgentOptions, manual?: ManualEngine, 
 
 const summaries = async (organizationId: string) => (await tasksOf(app, organizationId)).filter((task) => task.kind === "summarize_call");
 
-describe("motor que cai no meio da chamada (Review Focus 1)", { timeout: 120_000 }, () => {
+describe("engine failure in the middle of a call (Review Focus 1)", { timeout: 120_000 }, () => {
   const script: SimulatedScript = [{ say: "Só um momento." }, { fail: "OpenAI Realtime: the connection dropped (code 1006)" }];
 
-  it("com número de transferência: evento engine_failed, aviso no painel, sinal para quem está na linha e transferência", async () => {
+  it("with a transfer number, records engine_failed, notifies the dashboard, plays a tone, and transfers the caller", async () => {
     const { organizationId, callId, transport, start } = await scene("engine-fail-transfer", { script, greeting: "Bom dia.", transferTo: "+5531988887777" });
     expect(await start().done).toEqual({ status: "transferred", endReason: "engine_failed", costCents: expect.any(Number) });
 
@@ -88,7 +88,7 @@ describe("motor que cai no meio da chamada (Review Focus 1)", { timeout: 120_000
     expect(events[6]?.payload).toEqual({ to: "+5531988887777", reason: "engine_failed" });
     expect(await callOf(app, callId)).toMatchObject({ status: "transferred", end_reason: "engine_failed" });
 
-    // Quem está na linha não fica em silêncio: ouve o sinal de falha e é transferido.
+    // The caller hears a failure signal and is transferred rather than hearing silence.
     expect(transport.transferredTo).toBe("+5531988887777");
     expect(transport.hangups).toBe(0);
     const spoken = transport.sentBytes - failureTone().length;
@@ -101,7 +101,7 @@ describe("motor que cai no meio da chamada (Review Focus 1)", { timeout: 120_000
     expect(await summaries(organizationId)).toHaveLength(1);
   });
 
-  it("sem número de transferência: mesmo rastro, sinal e desligamento; a chamada termina como falha", async () => {
+  it("without a transfer number, records the failure, plays a tone, ends the call, and marks it failed", async () => {
     const { organizationId, callId, transport, start } = await scene("engine-fail-hangup", { script });
     expect(await start().done).toMatchObject({ status: "failed", endReason: "engine_failed" });
 
@@ -113,7 +113,7 @@ describe("motor que cai no meio da chamada (Review Focus 1)", { timeout: 120_000
     expect((await notificationsOf(app, organizationId))[0]?.body).toMatch(/The call ended because the agent has no transfer number/);
   });
 
-  it("erro do motor que não fecha a sessão não derruba a chamada", async () => {
+  it("keeps the call active when an engine error does not close the session", async () => {
     const manual = manualEngine({ keyless: true });
     const { callId, transport, start } = await scene("engine-error-only", { engine: "manual" }, manual);
     const session = start();
@@ -131,7 +131,7 @@ describe("motor que cai no meio da chamada (Review Focus 1)", { timeout: 120_000
   });
 });
 
-describe("motor sem chave ao atender (Review Focus 2)", { timeout: 120_000 }, () => {
+describe("missing engine key when answering a call (Review Focus 2)", { timeout: 120_000 }, () => {
   async function refused(
     label: string,
     manual: ManualEngine,
@@ -144,7 +144,7 @@ describe("motor sem chave ao atender (Review Focus 2)", { timeout: 120_000 }, ()
     return made;
   }
 
-  it("chave ausente: a chamada não fica muda; call_refused com o motivo, aviso dizendo o que configurar, sinal e desligamento", async () => {
+  it("a missing key records call_refused with the reason, shows a configuration notice, and gives the caller a tone before hang-up", async () => {
     const manual = manualEngine();
     const { organizationId, callId, transport } = await refused("engine-no-key", manual);
 
@@ -152,7 +152,7 @@ describe("motor sem chave ao atender (Review Focus 2)", { timeout: 120_000 }, ()
     expect(events.map((event) => event.kind)).toEqual(["call_started", "call_refused", "call_ended", "task_queued", "task_queued"]);
     expect(events[1]?.payload).toEqual({ reason: "engine_not_configured", engine: "manual", detail: "no API key is saved for this voice engine" });
     expect(await callOf(app, callId)).toMatchObject({ status: "refused", end_reason: "engine_not_configured", answered_at: null, ended_at: expect.any(Date) });
-    // O motor nem foi chamado, e quem ligou ouviu o sinal antes de a ligação cair.
+    // The engine was never called, and the caller heard the signal before hang-up.
     expect(manual.configs).toEqual([]);
     expect(transport.sentBytes).toBe(failureTone().length);
     expect(transport.hangups).toBe(1);
@@ -165,7 +165,7 @@ describe("motor sem chave ao atender (Review Focus 2)", { timeout: 120_000 }, ()
     expect(await summaries(organizationId)).toHaveLength(1);
   });
 
-  it("chave que não decifra (cifrada com outra chave mestra): recusa do mesmo jeito, sem vazar o valor", async () => {
+  it("refuses an undecryptable key encrypted with a different master key without leaking it", async () => {
     const manual = manualEngine();
     const { callId } = await refused("engine-bad-cipher", manual, (organizationId) =>
       putSetting(app, organizationId, "engine.manual.api_key", encryptSecret("sk-segredo-123", Buffer.alloc(32, 7))),
@@ -176,7 +176,7 @@ describe("motor sem chave ao atender (Review Focus 2)", { timeout: 120_000 }, ()
     expect(manual.configs).toEqual([]);
   });
 
-  it("chave inválida (o provedor recusa a sessão): recusa com o que o provedor disse", async () => {
+  it("on an invalid key rejected by the provider, gives the provider's reason for refusing", async () => {
     const manual = manualEngine({ connectError: "OpenAI Realtime: não foi possível conectar (code 401)" });
     const { organizationId, callId, transport } = await refused(
       "engine-invalid-key",
@@ -187,14 +187,15 @@ describe("motor sem chave ao atender (Review Focus 2)", { timeout: 120_000 }, ()
     expect(manual.keys).toEqual(["sk-errada"]);
     expect((await eventsOf(app, callId))[1]?.payload).toMatchObject({ reason: "engine_refused", detail: expect.stringContaining("code 401") });
     expect(transport.hangups).toBe(1);
-    // A chave existe e foi enviada: o aviso não manda cadastrá-la, manda conferir a conta e a chave no provedor.
+    // The key is present and was sent. Prompt to check the provider account and key rather than asking to
+    // register it.
     const notice = (await notificationsOf(app, organizationId))[0]?.body ?? "";
     expect(notice).toMatch(/rejected the session or could not be reached: .*code 401/);
     expect(notice).toMatch(/provider balance/);
     expect(notice).not.toMatch(/Cadastre/);
   });
 
-  it("motor que não existe nesta instalação: recusa, e o aviso manda escolher outro motor, não cadastrar a chave", async () => {
+  it("if the engine is not installed, refuses the call and asks the operator to choose another engine", async () => {
     const { organizationId, callId } = await refused("engine-unknown", manualEngine({ id: "outro" }));
     expect((await eventsOf(app, callId))[1]?.payload).toMatchObject({ reason: "engine_not_configured", detail: 'the voice engine "manual" is not installed' });
     const notice = (await notificationsOf(app, organizationId))[0]?.body ?? "";
@@ -202,7 +203,7 @@ describe("motor sem chave ao atender (Review Focus 2)", { timeout: 120_000 }, ()
     expect(notice).not.toMatch(/Cadastre/);
   });
 
-  it("com a chave cadastrada, o motor recebe a chave decifrada, as instruções, a voz, o idioma e as ferramentas do agente", async () => {
+  it("supplies the engine with the decrypted key and the agent's instructions, voice, language, and tools", async () => {
     const manual = manualEngine();
     const made = await scene("engine-with-key", { engine: "manual", instructions: "Você atende a clínica.", greeting: "Bom dia.", tools: ["end_call", "notify_human", "nao_existe"] }, manual);
     await putSetting(app, made.organizationId, "engine.manual.api_key", encryptSecret("sk-certa", secretKey));
@@ -213,10 +214,10 @@ describe("motor sem chave ao atender (Review Focus 2)", { timeout: 120_000 }, ()
     expect(manual.configs[0]?.tools.map((tool) => tool.name)).toEqual(["end_call", "notify_human"]);
     expect(made.harness.logs.some((entry) => entry.message.includes("not installed") && entry.fields?.tool === "nao_existe")).toBe(true);
 
-    // O áudio corre nos dois sentidos, e a interrupção descarta a fala pendente.
+    // Audio flows both ways and interruption discards pending speech.
     made.transport.callerAudio(60);
     manual.emit("audio", Buffer.alloc(640));
-    // Antes de descartar, o motor fica sabendo quanto da fala tocou, para cortar no histórico.
+    // Before discarding speech, tell the engine how much played so it can trim the conversation history.
     made.transport.spoken = 20;
     let playedBeforeClear: number[] = [];
     made.transport.clearAudio = () => void ((made.transport.cleared += 1), (playedBeforeClear = [...manual.played]));
@@ -224,7 +225,8 @@ describe("motor sem chave ao atender (Review Focus 2)", { timeout: 120_000 }, ()
     expect([manual.audioBytes, made.transport.sentBytes, made.transport.cleared]).toEqual([960, 640, 1]);
     expect(playedBeforeClear).toEqual([20]);
 
-    // Ferramenta que o agente não tem habilitada: o modelo é avisado e fica o rastro.
+    // If the model calls a tool the agent has not enabled, it receives the refusal and the attempt remains
+    // traceable.
     manual.emit("toolCall", { id: "t1", name: "transfer_to_human", args: {} });
     await waitFor(() => manual.toolResults.length === 1, "the tool result");
     expect(manual.toolResults[0]).toMatchObject({ id: "t1", result: { ok: false } });
@@ -237,7 +239,7 @@ describe("motor sem chave ao atender (Review Focus 2)", { timeout: 120_000 }, ()
     expect(manual.closed).toBe(1);
   });
 
-  it("ferramenta instalada mas não ligada para o agente, com texto gigante: o tool_called grava a marca com o tamanho, nenhum pedaço do texto", async () => {
+  it("logs only a size marker in tool_called for oversized text sent to an installed tool that is off for the agent", async () => {
     const manual = manualEngine({ keyless: true });
     const made = await scene("tool-called-too-long", { engine: "manual", tools: ["end_call"] }, manual);
     const session = made.start();
@@ -258,7 +260,7 @@ describe("motor sem chave ao atender (Review Focus 2)", { timeout: 120_000 }, ()
     await session.done;
   });
 
-  it("ferramentas de agenda sem cliente não chegam ao motor, mesmo marcadas; com o cliente, chegam e respondem", async () => {
+  it("hides agenda tools from the engine when the client is missing even if enabled, and offers them when the client is present", async () => {
     const agenda = ["agenda_horarios_livres", "agenda_marcar", "agenda_remarcar"];
     const unwired = manualEngine({ keyless: true });
     const without = await scene("agenda-unwired", { engine: "manual", tools: [...agenda, "notify_human"] }, unwired);
@@ -283,7 +285,7 @@ describe("motor sem chave ao atender (Review Focus 2)", { timeout: 120_000 }, ()
     await session.done;
   });
 
-  it("offeredTools do contexto sai do que o motor recebeu no trecho: a agenda marcada mas sem cliente não entra", async () => {
+  it("offeredTools lists only the tools passed to the segment engine, omitting a configured agenda tool if its client is missing", async () => {
     let seen: ReadonlySet<string> | undefined;
     const probe: Tool = {
       name: "sonda",
@@ -309,7 +311,7 @@ describe("motor sem chave ao atender (Review Focus 2)", { timeout: 120_000 }, ()
     await session.done;
   });
 
-  it("o vocabulário do agente chega ao motor; sem termos, chega a lista vazia", async () => {
+  it("passes the agent's vocabulary to the engine, or an empty list if no terms are configured", async () => {
     const manual = manualEngine({ keyless: true });
     const made = await scene("engine-vocabulary", { engine: "manual", vocabulary: ["Melgaço", "DeskVoice"] }, manual);
     const session = made.start();
@@ -327,7 +329,7 @@ describe("motor sem chave ao atender (Review Focus 2)", { timeout: 120_000 }, ()
     await second.done;
   });
 
-  it("o ambiente do agente chega ao motor; sem escolha, chega normal", async () => {
+  it("passes the agent's listening environment to the engine and defaults to normal", async () => {
     const manual = manualEngine({ keyless: true });
     const made = await scene("engine-noisy", { engine: "manual", listeningEnvironment: "noisy" }, manual);
     const session = made.start();
@@ -345,13 +347,13 @@ describe("motor sem chave ao atender (Review Focus 2)", { timeout: 120_000 }, ()
     await second.done;
   });
 
-  it("na ligação feita pelo agente a saudação não é falada: quem atende fala primeiro", async () => {
+  it("on a call originated by the agent, skips the greeting and lets the recipient speak first", async () => {
     const manual = manualEngine({ keyless: true });
     const made = await scene("engine-outbound", { engine: "manual", greeting: "Bom dia." }, manual, "outbound");
     const session = made.start();
     await waitFor(() => manual.configs.length === 1, "the engine to connect");
     expect(manual.configs[0]?.greeting).toBeUndefined();
-    // Sem saudação, o aviso sai assim que a pessoa atende.
+    // With no greeting, play the notice as soon as the person answers.
     await waitFor(async () => (await kindsOf(app, made.callId)).includes("recording_notice"), "the notice event");
     expect(manual.said).toEqual([PORTUGUESE_RECORDING_NOTICE]);
     made.transport.callerHangup();
@@ -360,8 +362,8 @@ describe("motor sem chave ao atender (Review Focus 2)", { timeout: 120_000 }, ()
   });
 });
 
-describe("provedor de IA que não responde", { timeout: 120_000 }, () => {
-  it("connect que nunca volta: no prazo a chamada é recusada com evento, aviso de painel e sinal para quem está na linha", async () => {
+describe("unresponsive AI provider", { timeout: 120_000 }, () => {
+  it("when connect never resolves, times out the call with a refusal event, dashboard notice, and caller tone", async () => {
     const manual = manualEngine({ keyless: true, connectHangs: true });
     const { organizationId, callId, transport, start, harness } = await scene("engine-hangs", { engine: "manual", greeting: "Bom dia.", transferTo: "+5531988887777" }, manual);
     const session = start();
@@ -380,18 +382,18 @@ describe("provedor de IA que não responde", { timeout: 120_000 }, () => {
     expect(harness.timers.held()).toEqual([]);
   });
 
-  it("prazo do próprio motor (EngineTimeoutError): mesma recusa, com o que o motor disse", async () => {
+  it("handles EngineTimeoutError as the same refusal and includes the reason from the engine", async () => {
     const manual = manualEngine({ keyless: true, connectError: new EngineTimeoutError("Gemini Live: o provedor não confirmou a sessão em 10 s") });
     const { callId, transport, start, harness } = await scene("engine-timeout", { engine: "manual" }, manual);
     expect(await start().done).toMatchObject({ status: "refused", endReason: "engine_not_responding" });
     expect((await eventsOf(app, callId))[1]?.payload).toMatchObject({ reason: "engine_not_responding", detail: expect.stringContaining("não confirmou a sessão em 10 s") });
     expect(transport.sentBytes).toBe(failureTone().length);
-    // O prazo da conversa foi cancelado: nada fica armado.
+    // The conversation timer was canceled and nothing remains armed.
     expect(harness.timers.held()).toEqual([]);
   });
 });
 
-describe("aviso de gravação", { timeout: 120_000 }, () => {
+describe("recording notice", { timeout: 120_000 }, () => {
   const OPERATOR_TEXT = "Esta ligação pode ser gravada para a sua segurança.";
   async function answered(label: string, setting?: unknown) {
     const manual = manualEngine({ keyless: true });
@@ -406,7 +408,7 @@ describe("aviso de gravação", { timeout: 120_000 }, () => {
     return { manual, events: await eventsOf(app, made.callId) };
   }
 
-  it("instalação sem ajuste: fala o texto padrão, antes da saudação, e o evento vem entre o atendimento e a primeira fala", async () => {
+  it("with no installation setting, plays the default recording notice before greeting and writes its event after answer and before first speech", async () => {
     const { manual, events } = await answered("notice-default");
     expect(manual.configs[0]?.greeting).toBe(`${PORTUGUESE_RECORDING_NOTICE} Clínica Bem Viver, bom dia.`);
     expect(manual.said).toEqual([]);
@@ -415,13 +417,13 @@ describe("aviso de gravação", { timeout: 120_000 }, () => {
     expect(PORTUGUESE_RECORDING_NOTICE).toBe("Esta ligação é atendida por uma assistente virtual e a conversa fica registrada.");
   });
 
-  it("o texto do operador substitui o padrão", async () => {
+  it("uses the operator's text in place of the default", async () => {
     const { manual, events } = await answered("notice-operator", `  ${OPERATOR_TEXT}  `);
     expect(manual.configs[0]?.greeting).toBe(`${OPERATOR_TEXT} Clínica Bem Viver, bom dia.`);
     expect(events[2]).toEqual({ kind: "recording_notice", payload: { text: OPERATOR_TEXT } });
   });
 
-  it("texto em branco, ou que não é texto, volta ao padrão: o aviso nunca falta", async () => {
+  it("falls back to the default notice when the setting is blank or not text", async () => {
     for (const [index, blank] of ["", "   ", null, 42].entries()) {
       const { manual, events } = await answered(`notice-blank-${index}`, blank);
       expect(manual.configs[0]?.greeting, JSON.stringify(blank)).toBe(`${PORTUGUESE_RECORDING_NOTICE} Clínica Bem Viver, bom dia.`);
@@ -429,7 +431,7 @@ describe("aviso de gravação", { timeout: 120_000 }, () => {
     }
   });
 
-  it("agente sem saudação: a abertura é só o aviso", async () => {
+  it("when an agent has no greeting, opens with the recording notice alone", async () => {
     const manual = manualEngine({ keyless: true });
     const made = await scene("notice-no-greeting", { engine: "manual" }, manual);
     const session = made.start();
@@ -439,7 +441,7 @@ describe("aviso de gravação", { timeout: 120_000 }, () => {
     await session.done;
   });
 
-  it("chamada de saída também avisa: sem saudação, o aviso sai por say assim que a pessoa atende", async () => {
+  it("on an outbound call, speaks the recording notice through say as soon as the recipient answers and omits the greeting", async () => {
     const manual = manualEngine({ keyless: true });
     const made = await scene("notice-outbound", { engine: "manual", greeting: "Bom dia." }, manual, "outbound");
     await putSetting(app, made.organizationId, "recording_notice.text", OPERATOR_TEXT, false);
@@ -453,8 +455,8 @@ describe("aviso de gravação", { timeout: 120_000 }, () => {
   });
 });
 
-describe("gravação do áudio, por organização (registro 0016)", { timeout: 120_000 }, () => {
-  /** Uma chamada curta com fala dos dois lados, e onde a gravação dela ficaria. */
+describe("per-organization audio recording (record 0016)", { timeout: 120_000 }, () => {
+  /** A short call with speech on both sides, plus its expected recording path. */
   async function talk(label: string, recording?: unknown, minFreeBytes?: number) {
     const dir = await mkdtemp(path.join(tmpdir(), "deskvoice-recordings-"));
     const manual = manualEngine({ keyless: true });
@@ -469,7 +471,7 @@ describe("gravação do áudio, por organização (registro 0016)", { timeout: 1
     return { dir, callId: made.callId, file: recordingPath(dir, made.organizationId, made.callId), cleanup: () => rm(dir, { recursive: true, force: true }) };
   }
 
-  it("desligada de fábrica: sem a chave, ou com outro valor que não true, nada é gravado", async () => {
+  it("recording is off by default and stays off for any setting other than true", async () => {
     for (const [index, value] of [undefined, false, "true", 1].entries()) {
       const { dir, cleanup } = await talk(`recording-off-${index}`, value);
       expect(await readdir(dir), JSON.stringify(value)).toEqual([]);
@@ -477,26 +479,26 @@ describe("gravação do áudio, por organização (registro 0016)", { timeout: 1
     }
   });
 
-  it("ligada na organização: a chamada vira um WAV estéreo na pasta dela", async () => {
+  it("writes a stereo WAV to the organization's directory when recording is enabled", async () => {
     const { file, callId, cleanup } = await talk("recording-on", true);
     const wav = await readFile(file);
     expect(wav.subarray(0, 4).toString()).toBe("RIFF");
     expect(wav.readUInt16LE(22)).toBe(2);
     expect(wav.readUInt32LE(40)).toBe(wav.length - 44);
-    expect(await readdir(path.dirname(file))).toEqual([path.basename(file)]); // sem .part
+    expect(await readdir(path.dirname(file))).toEqual([path.basename(file)]); // without .part
     expect(await kindsOf(app, callId)).not.toContain("recording_skipped");
     expect(await kindsOf(app, callId)).not.toContain("recording_failed");
     await cleanup();
   });
 
-  it("quem ligou desliga com fala na fila: o que não tocou não entra na gravação (issue #109)", async () => {
+  it("when the caller hangs up with speech queued, excludes unplayed audio from the recording (issue #109)", async () => {
     const dir = await mkdtemp(path.join(tmpdir(), "deskvoice-recordings-"));
     const manual = manualEngine({ keyless: true });
     const made = await scene("recording-cut-at-end", { engine: "manual", greeting: "Bom dia." }, manual);
     await putSetting(app, made.organizationId, "calls.recording_enabled", true, false);
     const session = startCallSession({ ...made.harness.deps, recordingsDir: dir }, { organizationId: made.organizationId, callId: made.callId, agentId: made.agentId, transport: made.transport });
     await waitFor(async () => (await kindsOf(app, made.callId)).includes("recording_notice"), "the notice event");
-    // O motor manda 20 s de fala de uma vez, mais rápido que o tempo real; a ligação cai aos 5 s.
+    // The engine sends 20 seconds of speech faster than real time. The call drops at 5 seconds.
     manual.emit("audio", Buffer.alloc(20 * 8000 * 2, 1));
     made.harness.clock.advance(5000);
     made.transport.callerHangup();
@@ -508,14 +510,14 @@ describe("gravação do áudio, por organização (registro 0016)", { timeout: 1
     await rm(dir, { recursive: true, force: true });
   });
 
-  it("o agente encerra com fala na fila: a gravação guarda a fala inteira, que o transporte toca antes de desligar", async () => {
+  it("when the agent ends the call with speech queued, records the whole utterance and plays it before hanging up", async () => {
     const dir = await mkdtemp(path.join(tmpdir(), "deskvoice-recordings-"));
     const manual = manualEngine({ keyless: true });
     const made = await scene("recording-agent-ends", { engine: "manual", greeting: "Bom dia.", tools: ["end_call"] }, manual);
     await putSetting(app, made.organizationId, "calls.recording_enabled", true, false);
     const session = startCallSession({ ...made.harness.deps, recordingsDir: dir }, { organizationId: made.organizationId, callId: made.callId, agentId: made.agentId, transport: made.transport });
     await waitFor(async () => (await kindsOf(app, made.callId)).includes("recording_notice"), "the notice event");
-    // 20 s de despedida de uma vez; o relógio anda 5 s e a ligação é encerrada pelo agente.
+    // Send 20 seconds of goodbye audio at once. Advance 5 seconds and the agent ends the call.
     manual.emit("audio", Buffer.alloc(20 * 8000 * 2, 1));
     manual.emit("toolCall", { id: "t1", name: "end_call", args: { reason: "Fim.", farewell: "Até logo." } });
     await waitFor(() => manual.toolResults.length === 1, "the tool result");
@@ -527,7 +529,7 @@ describe("gravação do áudio, por organização (registro 0016)", { timeout: 1
     await rm(dir, { recursive: true, force: true });
   });
 
-  it("o disco enche no meio da chamada: recording_failed na hora, a chamada segue e não sobra arquivo (issue #103)", async () => {
+  it("a full disk mid-call records recording_failed immediately, keeps the call active, and leaves no partial file (issue #103)", async () => {
     const dir = await mkdtemp(path.join(tmpdir(), "deskvoice-recordings-"));
     const manual = manualEngine({ keyless: true });
     const made = await scene("recording-fails-midway", { engine: "manual", greeting: "Bom dia." }, manual);
@@ -535,7 +537,7 @@ describe("gravação do áudio, por organização (registro 0016)", { timeout: 1
     const session = startCallSession({ ...made.harness.deps, recordingsDir: dir }, { organizationId: made.organizationId, callId: made.callId, agentId: made.agentId, transport: made.transport });
     await waitFor(async () => (await kindsOf(app, made.callId)).includes("recording_notice"), "the notice event");
 
-    // O `write` de todo arquivo de `fs/promises` passa a falhar como disco cheio.
+    // Make `write` fail for every `fs/promises` file as if the disk were full.
     const probe = await open(path.join(dir, "probe"), "w");
     const write = vi.spyOn(Object.getPrototypeOf(probe) as { write: () => Promise<unknown> }, "write");
     await probe.close();
@@ -547,7 +549,7 @@ describe("gravação do áudio, por organização (registro 0016)", { timeout: 1
         made.transport.callerAudio(1000);
       }
       await waitFor(async () => (await kindsOf(app, made.callId)).includes("recording_failed"), "the recording failure event");
-      // A chamada segue: a fala de quem ligou ainda chega ao motor, e o agente ainda responde.
+      // The call continues. Caller speech still reaches the engine and the agent still responds.
       const heard = manual.audioBytes;
       made.transport.callerAudio(200);
       expect(manual.audioBytes).toBeGreaterThan(heard);
@@ -564,38 +566,38 @@ describe("gravação do áudio, por organização (registro 0016)", { timeout: 1
     const kinds = events.map((event) => event.kind);
     expect(events.find((event) => event.kind === "recording_failed")?.payload).toEqual({ reason: "disk_full", error: "ENOSPC: no space left on device, write" });
     expect(kinds.filter((kind) => kind === "recording_failed")).toHaveLength(1);
-    expect(kinds.indexOf("recording_failed")).toBeLessThan(kinds.indexOf("call_ended")); // gravado na hora, não no fim
+    expect(kinds.indexOf("recording_failed")).toBeLessThan(kinds.indexOf("call_ended")); // recorded immediately rather than at call end
     expect(await callOf(app, made.callId)).toMatchObject({ status: "completed", end_reason: "caller_hangup" });
     expect(await readdir(path.dirname(recordingPath(dir, made.organizationId, made.callId)))).toEqual([]); // nem .wav, nem .part
     await rm(dir, { recursive: true, force: true });
   });
 
-  it("sem espaço livre acima do piso: a chamada segue sem gravar, e a linha do tempo diz por quê", async () => {
+  it("below the free-space threshold, continues without recording and gives the reason in the timeline", async () => {
     const { dir, callId, cleanup } = await talk("recording-low-disk", true, Number.MAX_SAFE_INTEGER);
     expect(await readdir(dir)).toEqual([]);
     const events = await eventsOf(app, callId);
     const skipped = events.find((event) => event.kind === "recording_skipped");
     expect(skipped?.payload).toEqual({ reason: "low_disk", freeBytes: expect.any(Number), minFreeBytes: Number.MAX_SAFE_INTEGER });
-    // A conversa aconteceu e terminou como qualquer outra.
+    // The conversation proceeded and ended normally.
     expect(events.map((event) => event.kind)).toEqual(expect.arrayContaining(["call_answered", "recording_notice", "call_ended"]));
     expect(await callOf(app, callId)).toMatchObject({ status: "completed", end_reason: "caller_hangup" });
     await cleanup();
   });
 });
 
-describe("encerrar com despedida", { timeout: 120_000 }, () => {
-  it("end_call com farewell: o modelo recebe a despedida para falar uma vez, e só depois a ligação cai", async () => {
+describe("hang up with a goodbye", { timeout: 120_000 }, () => {
+  it("end_call with farewell lets the model speak the farewell once before ending the call", async () => {
     const manual = manualEngine({ keyless: true });
     const { callId, transport, start, harness } = await scene("end-farewell", { engine: "manual", tools: ["end_call"] }, manual);
     const session = start();
     await waitFor(async () => (await kindsOf(app, callId)).includes("call_answered"), "the call to be answered");
 
     manual.emit("toolCall", { id: "t1", name: "end_call", args: { reason: "A cliente se despediu.", farewell: "Foi um prazer, Jéssica! Tenha um ótimo dia." } });
-    // A despedida vai no resultado da ferramenta, e o modelo a fala uma vez só: o sistema não a pede de novo.
+    // The tool returns the goodbye for the model to say once. The system never requests a second reading.
     await waitFor(() => manual.toolResults.length === 1, "the tool result");
     expect(manual.toolResults[0]?.result).toMatchObject({ ok: true, message: expect.stringContaining('"Foi um prazer, Jéssica! Tenha um ótimo dia."') });
     expect(manual.said).toEqual([]);
-    // Ainda falando a despedida: a ligação não caiu.
+    // The call remains active while playing the goodbye.
     expect(transport.hangups).toBe(0);
     expect((await callOf(app, callId)).status).toBe("in_progress");
 
@@ -605,8 +607,8 @@ describe("encerrar com despedida", { timeout: 120_000 }, () => {
   });
 });
 
-describe("guarda contra o silêncio (antipadrão 15)", { timeout: 120_000 }, () => {
-  it("quem ligou fala e o agente fica calado: fecha o turno, pede para repetir e grava caller_unanswered com o payload do contrato", async () => {
+describe("silence guard (antipattern 15)", { timeout: 120_000 }, () => {
+  it("if caller speech gets no agent reply, closes the turn, asks for repetition, and records caller_unanswered with the specified payload", async () => {
     const manual = manualEngine({ keyless: true });
     const { callId, transport, start, harness } = await scene("silence-guard", { engine: "manual" }, manual);
     const session = start();
@@ -629,16 +631,15 @@ describe("guarda contra o silêncio (antipadrão 15)", { timeout: 120_000 }, () 
       { action: "asked_to_repeat", waitedMs: AFTER_WORDS_MS + AFTER_CLOSE_MS, words: true },
     ]);
 
-    // O agente responde: a guarda desarma e nada mais acontece.
+    // The agent responds, disarming the guard without further actions.
     manual.emit("callerActivity", { words: false });
     expect(harness.timers.held()).toContain(WHILE_SPEAKING_MS);
     manual.emit("audio", Buffer.alloc(320));
     expect(harness.timers.held()).not.toContain(WHILE_SPEAKING_MS);
 
-    // Este `callerActivity` cai dentro da janela do áudio de 20 ms logo acima, então a guarda não
-    // arma: estas linhas conferem só que desligar encerra a sessão sem prazo pendurado e sem fechar
-    // outro turno. Não cobrem a S16 (`finish` sem `guard.stop()`): quem cobre é o teste "quem
-    // ligou desliga com a guarda armada", mais abaixo.
+    // This `callerActivity` falls within the 20 ms audio window above, so it does not arm the guard. This
+    // check covers hang-up clearing timers without ending another turn. It does not cover S16 (`finish`
+    // without `guard.stop()`), which has test "quem ligou desliga com a guarda armada" below.
     manual.emit("callerActivity", { words: true });
     transport.callerHangup();
     expect(await session.done).toMatchObject({ status: "completed", endReason: "caller_hangup" });
@@ -647,14 +648,14 @@ describe("guarda contra o silêncio (antipadrão 15)", { timeout: 120_000 }, () 
   });
 });
 
-describe("guarda contra o silêncio: o fim da fala visto pelo VAD (DESA-586)", { timeout: 120_000 }, () => {
-  it("T7, a ligação passa o fim da fala do VAD à guarda: fecha 2,5 s depois dele, e o fim por transcrição não muda nada", async () => {
+describe("silence guard: end of speech detected by VAD (DESA-586)", { timeout: 120_000 }, () => {
+  it("T7: passes VAD speech end to the guard, which closes 2,5 s later and ignores transcript-based end", async () => {
     const manual = manualEngine({ keyless: true });
     const { callId, transport, start, harness } = await scene("silence-guard-vad-stopped", { engine: "manual" }, manual);
     const session = start();
     await waitFor(async () => (await kindsOf(app, callId)).includes("call_answered"), "the call to be answered");
 
-    // Fala longa, sem texto: o teto do ruído arma; aos 10 s o VAD vê o fim da fala.
+    // Long speech without text arms the noise deadline. At 10 seconds, VAD reports end of speech.
     manual.emit("callerActivity", { words: false });
     expect(harness.timers.held()).toContain(WHILE_SPEAKING_MS);
     harness.clock.advance(10_000);
@@ -665,11 +666,12 @@ describe("guarda contra o silêncio: o fim da fala visto pelo VAD (DESA-586)", {
     expect(harness.timers.fire(AFTER_WORDS_MS)).toBe(1);
     expect(manual.callerTurnsClosed).toBe(1);
     await waitFor(async () => (await kindsOf(app, callId)).includes("caller_unanswered"), "the guard event");
-    // O agente responde: a guarda desarma.
+    // The agent responds, disarming the guard.
     manual.emit("audio", Buffer.alloc(320));
     await new Promise((resolve) => setImmediate(resolve));
 
-    // O mesmo turno com o fim por transcrição (Gemini): o teto segue armado e fecha aos 20 s.
+    // With a transcription-based ending such as Gemini's, the noise deadline remains armed and ends the turn
+    // at 20 seconds.
     harness.clock.advance(1000);
     manual.emit("callerActivity", { words: false });
     expect(harness.timers.held()).toContain(WHILE_SPEAKING_MS);
@@ -692,8 +694,8 @@ describe("guarda contra o silêncio: o fim da fala visto pelo VAD (DESA-586)", {
   });
 });
 
-describe("guarda contra o silêncio: ferramenta e despedida", { timeout: 120_000 }, () => {
-  it("aprovação em espera: a guarda não age durante a espera, e volta a agir depois que a ferramenta acaba", async () => {
+describe("silence guard: tool use and farewell", { timeout: 120_000 }, () => {
+  it("pauses the guard during approval and resumes it after the tool finishes", async () => {
     const manual = manualEngine({ keyless: true });
     const { callId, transport, start, harness } = await scene("silence-guard-approval", { engine: "manual", tools: ["request_approval"] }, manual);
     const session = start();
@@ -701,13 +703,13 @@ describe("guarda contra o silêncio: ferramenta e despedida", { timeout: 120_000
 
     manual.emit("toolCall", { id: "t1", name: "request_approval", args: { question: "Posso dar 10% de desconto?", context: "Cliente antiga." } });
     const approval = await waitFor(async () => (await approvalsOf(app, callId)).find((candidate) => candidate.status === "pending"), "the approval to wait for the panel");
-    // Quem ligou fala enquanto o responsável decide: a guarda não arma.
+    // Caller speech while a person decides an approval does not arm the guard.
     manual.emit("callerActivity", { words: true });
     expect(harness.timers.held()).not.toContain(AFTER_WORDS_MS);
 
     await decideApproval(app, approval.id, "approved", harness.clock.now());
     await waitFor(async () => manual.toolResults.length === 1, "the tool result");
-    // Acabada a ferramenta, a guarda volta: sem isto, ela morreria pelo resto da chamada.
+    // Restore the guard after the tool finishes so it works for the rest of the call.
     await waitFor(async () => {
       manual.emit("callerActivity", { words: true });
       return harness.timers.held().includes(AFTER_WORDS_MS);
@@ -720,7 +722,7 @@ describe("guarda contra o silêncio: ferramenta e despedida", { timeout: 120_000
     await session.done;
   });
 
-  it("depois do end_call, a guarda não fecha turno nem pede para repetir durante a despedida", async () => {
+  it("after end_call, does not close turns or ask for repetition during the farewell", async () => {
     const manual = manualEngine({ keyless: true });
     const { callId, start, harness } = await scene("silence-guard-farewell", { engine: "manual", tools: ["end_call"] }, manual);
     const session = start();
@@ -729,7 +731,7 @@ describe("guarda contra o silêncio: ferramenta e despedida", { timeout: 120_000
     manual.emit("toolCall", { id: "t1", name: "end_call", args: { reason: "Fim.", farewell: "Até logo." } });
     await waitFor(() => manual.toolResults.length === 1, "the tool result");
     await new Promise((resolve) => setImmediate(resolve)); // a ferramenta termina de vez (toolFinished)
-    // Quem ligou ainda fala durante a despedida: a guarda está parada, nada arma.
+    // The caller can still speak during the goodbye, but the guard has stopped and no timer arms.
     manual.emit("callerActivity", { words: true });
     manual.emit("callerActivity", { words: false });
     expect(harness.timers.held()).not.toContain(AFTER_WORDS_MS);
@@ -743,14 +745,14 @@ describe("guarda contra o silêncio: ferramenta e despedida", { timeout: 120_000
   });
 });
 
-describe("ainda está aí? (item 9 da segunda leva Vapi)", { timeout: 120_000 }, () => {
-  it("a ligação calada: pergunta, pergunta de novo, se despede e termina com caller_silent, três caller_idle antes de call_ended", async () => {
+describe("still there prompt (item 9 in the second Vapi batch)", { timeout: 120_000 }, () => {
+  it("on a silent call, prompts twice, says farewell, and ends with caller_silent after three caller_idle events before call_ended", async () => {
     const manual = manualEngine({ keyless: true });
     const { callId, transport, start, harness } = await scene("caller-idle", { engine: "manual" }, manual);
     const session = start();
     await waitFor(async () => (await kindsOf(app, callId)).includes("call_answered"), "the call to be answered");
 
-    // A saudação: 20 ms de fala. O relógio conta do fim dela.
+    // The greeting contains 20 ms of speech. Begin timing after it plays.
     manual.emit("audio", Buffer.alloc(320));
     expect(harness.timers.held()).toContain(20 + IDLE_FIRST_MS);
     harness.clock.advance(20 + IDLE_FIRST_MS);
@@ -765,7 +767,7 @@ describe("ainda está aí? (item 9 da segunda leva Vapi)", { timeout: 120_000 },
     expect(harness.timers.fire(IDLE_END_MS)).toBe(1);
     expect(manual.said).toEqual([IDLE_ASK["pt-BR"], IDLE_ASK_AGAIN["pt-BR"], IDLE_FAREWELL["pt-BR"]]);
 
-    // A despedida toca, e a ligação cai depois dela.
+    // Play the goodbye and then hang up.
     expect(harness.timers.fire(6000)).toBe(1);
     expect(await session.done).toMatchObject({ status: "completed", endReason: "caller_silent" });
     expect(transport.hangups).toBe(1);
@@ -783,7 +785,7 @@ describe("ainda está aí? (item 9 da segunda leva Vapi)", { timeout: 120_000 },
     expect(harness.timers.held()).toEqual([]);
   });
 
-  it("com a chave do agente desligada (decisão B): 40 s calado, o agente não pergunta nem encerra, e a ligação segue", async () => {
+  it("with the agent setting off (decision B), 40 s of silence leaves the call active without an idle prompt", async () => {
     const manual = manualEngine({ keyless: true });
     const { callId, transport, start, harness } = await scene("caller-idle-off", { engine: "manual", callerIdleGuard: false }, manual);
     const session = start();
@@ -803,7 +805,7 @@ describe("ainda está aí? (item 9 da segunda leva Vapi)", { timeout: 120_000 },
     expect(await kindsOf(app, callId)).not.toContain("caller_idle");
   });
 
-  it("quem ligou faz qualquer som entre um lembrete e outro: volta ao zero e a ligação segue", async () => {
+  it("caller audio between reminders resets the idle timer and keeps the call active", async () => {
     const manual = manualEngine({ keyless: true });
     const { callId, transport, start, harness } = await scene("caller-idle-reset", { engine: "manual" }, manual);
     const session = start();
@@ -813,7 +815,7 @@ describe("ainda está aí? (item 9 da segunda leva Vapi)", { timeout: 120_000 },
     harness.clock.advance(20 + IDLE_FIRST_MS);
     harness.timers.fire(20 + IDLE_FIRST_MS);
     expect(manual.said).toEqual([IDLE_ASK["pt-BR"]]);
-    // Início de fala sem texto: a pessoa está na linha. O segundo lembrete não vem.
+    // Speech onset with no text still means the caller is present. Skip the second reminder.
     manual.emit("callerActivity", { words: false });
     expect(harness.timers.held()).not.toContain(IDLE_SECOND_MS);
     await waitFor(async () => (await kindsOf(app, callId)).includes("caller_idle"), "the first caller_idle");
@@ -823,7 +825,7 @@ describe("ainda está aí? (item 9 da segunda leva Vapi)", { timeout: 120_000 },
     expect(await session.done).toMatchObject({ endReason: "caller_hangup" });
   });
 
-  it("quem ligou interrompe o lembrete: a guarda volta ao zero, e o lembrete interrompido não conta como dito", async () => {
+  it("a caller interrupting a reminder resets the guard and the interrupted reminder does not count", async () => {
     const manual = manualEngine({ keyless: true });
     const { callId, transport, start, harness } = await scene("caller-idle-interrupted", { engine: "manual" }, manual);
     const session = start();
@@ -833,15 +835,16 @@ describe("ainda está aí? (item 9 da segunda leva Vapi)", { timeout: 120_000 },
     harness.clock.advance(20 + IDLE_FIRST_MS);
     expect(harness.timers.fire(20 + IDLE_FIRST_MS)).toBe(1);
     expect(manual.said).toEqual([IDLE_ASK["pt-BR"]]);
-    // O lembrete começa a tocar (1 s), e quem ligou fala por cima: só o `interrupted`, sem `callerActivity`.
+    // The caller interrupts a reminder when it starts playing (1 seconds). Only `interrupted` occurs and
+    // there is no `callerActivity`.
     manual.emit("audio", Buffer.alloc(320 * 50));
     expect(harness.timers.held()).toContain(1000 + IDLE_SECOND_MS);
     manual.emit("interrupted");
-    // Nada armado: a guarda espera a próxima fala do agente.
+    // With no timer armed, wait for the next agent utterance.
     expect(harness.timers.held()).not.toContain(1000 + IDLE_SECOND_MS);
     expect(harness.timers.held()).not.toContain(IDLE_SECOND_MS);
 
-    // O agente responde (20 ms) e quem ligou fica calado: a guarda recomeça do primeiro lembrete.
+    // After the agent replies for 20 ms and the caller stays quiet, restart the guard at the first reminder.
     manual.emit("audio", Buffer.alloc(320));
     harness.clock.advance(20 + IDLE_FIRST_MS);
     expect(harness.timers.fire(20 + IDLE_FIRST_MS)).toBe(1);
@@ -858,7 +861,7 @@ describe("ainda está aí? (item 9 da segunda leva Vapi)", { timeout: 120_000 },
     expect(await session.done).toMatchObject({ endReason: "caller_hangup" });
   });
 
-  it("aprovação em espera e 40 s de silêncio: a guarda não pergunta nem encerra; decidida, volta a contar", async () => {
+  it("stays silent through 40 s while an approval is pending and restarts the guard after the decision", async () => {
     const manual = manualEngine({ keyless: true });
     const { callId, transport, start, harness } = await scene("caller-idle-approval", { engine: "manual", tools: ["request_approval"] }, manual);
     const session = start();
@@ -867,12 +870,12 @@ describe("ainda está aí? (item 9 da segunda leva Vapi)", { timeout: 120_000 },
     manual.emit("audio", Buffer.alloc(320));
     manual.emit("toolCall", { id: "t1", name: "request_approval", args: { question: "Posso dar 10% de desconto?", context: "Cliente antiga." } });
     const approval = await waitFor(async () => (await approvalsOf(app, callId)).find((candidate) => candidate.status === "pending"), "the approval to wait for the panel");
-    // O agente avisa que vai consultar (fala durante a ferramenta) e a pessoa espera calada por 40 s.
+    // The agent announces a lookup while the tool runs and the caller waits silently for 40 seconds.
     manual.emit("audio", Buffer.alloc(320 * 50));
     harness.clock.advance(40_000);
     const toolSaid = [...manual.said];
     for (const delay of new Set(harness.timers.held())) if (delay <= 40_000) harness.timers.fire(delay);
-    // Só a frase da própria ferramenta ("um instante"), dita antes do silêncio.
+    // Only the tool's own phrase ("um instante") was spoken before silence.
     expect(manual.said).toEqual(toolSaid);
     expect(manual.said).not.toContain(IDLE_ASK["pt-BR"]);
     expect(await kindsOf(app, callId)).not.toContain("caller_idle");
@@ -880,7 +883,7 @@ describe("ainda está aí? (item 9 da segunda leva Vapi)", { timeout: 120_000 },
 
     await decideApproval(app, approval.id, "approved", harness.clock.now());
     await waitFor(async () => manual.toolResults.length === 1, "the tool result");
-    // Acabada a ferramenta, o relógio recomeça do zero: sem isto, a guarda morreria pelo resto da chamada.
+    // Reset the clock after the tool so the guard stays active in later turns.
     await waitFor(async () => harness.timers.held().includes(IDLE_FIRST_MS), "the guard to count again");
 
     transport.callerHangup();
@@ -889,27 +892,27 @@ describe("ainda está aí? (item 9 da segunda leva Vapi)", { timeout: 120_000 },
   });
 });
 
-describe("guarda contra o silêncio: a janela do áudio e o desligar", { timeout: 120_000 }, () => {
-  it("pedaços pequenos de áudio somam o tempo de tocar, e a interrupção solta a janela na hora", async () => {
+describe("silence guard: audio window and hang-up", { timeout: 120_000 }, () => {
+  it("adds the playback duration of small audio chunks and clears the window immediately on interruption", async () => {
     const manual = manualEngine({ keyless: true });
     const { callId, transport, start, harness } = await scene("silence-guard-window", { engine: "manual" }, manual);
     const session = start();
     await waitFor(async () => (await kindsOf(app, callId)).includes("call_answered"), "the call to be answered");
 
-    // Cem pedaços de 20 ms (320 bytes de PCM16 8 kHz) chegam juntos, como em produção: 2 s de fala
-    // na fila da ponte. A janela é a soma deles, e não o tamanho do último.
+    // One hundred 20 ms chunks (320 bytes of PCM16 8 kHz) arrive together as in production. The bridge
+    // queues 2 seconds. The speech window uses their sum rather than only the last chunk.
     for (let piece = 0; piece < 100; piece++) manual.emit("audio", Buffer.alloc(320));
     harness.clock.advance(1990);
-    // A transcrição atrasada da fala já respondida chega com o agente ainda tocando: não arma.
+    // A late transcript for an answered utterance arrives during playback and does not arm the guard.
     manual.emit("callerActivity", { words: true });
     expect(harness.timers.held()).not.toContain(AFTER_WORDS_MS);
-    // Tocados os 2 s, texto de quem ligou é fala nova: arma.
+    // Once 2 seconds have played, caller text is a new utterance and arms the guard.
     harness.clock.advance(20);
     manual.emit("callerActivity", { words: true });
     expect(harness.timers.held()).toContain(AFTER_WORDS_MS);
 
-    // O agente responde com mais 2 s, e quem ligou fala por cima: o resto é descartado, e o sinal de
-    // fala logo depois da interrupção arma a guarda, sem esperar a fala descartada "tocar".
+    // The agent replies for another 2 seconds and the caller interrupts. Discard the remainder and arm the
+    // guard on the next speech event without waiting for discarded audio to "tocar".
     for (let piece = 0; piece < 100; piece++) manual.emit("audio", Buffer.alloc(320));
     expect(harness.timers.held()).not.toContain(AFTER_WORDS_MS);
     manual.emit("interrupted");
@@ -921,7 +924,7 @@ describe("guarda contra o silêncio: a janela do áudio e o desligar", { timeout
     await session.done;
   });
 
-  it("quem ligou desliga com a guarda armada: nenhum prazo dela fica pendurado", async () => {
+  it("clears the guard's deadlines when the caller hangs up", async () => {
     const manual = manualEngine({ keyless: true });
     const { callId, transport, start, harness } = await scene("silence-guard-hangup", { engine: "manual" }, manual);
     const session = start();
@@ -937,13 +940,13 @@ describe("guarda contra o silêncio: a janela do áudio e o desligar", { timeout
   });
 });
 
-describe("latência por turno (item 6 da segunda leva Vapi)", { timeout: 120_000 }, () => {
-  /** Uma resposta do agente: dois pedaços de 20 ms. Só o primeiro fecha o turno. */
+describe("per-turn latency (item 6 in the second Vapi batch)", { timeout: 120_000 }, () => {
+  /** One reply with two 20 ms chunks. Only its first chunk ends the turn. */
   const answer = (manual: ManualEngine): void => {
     manual.emit("audio", Buffer.alloc(320));
     manual.emit("audio", Buffer.alloc(320));
   };
-  /** Um turno: quem ligou termina, o relógio anda `ms`, o agente responde. */
+  /** One turn: caller speech ends, the clock advances `ms`, and the agent responds. */
   const turn = (manual: ManualEngine, clock: SessionHarness["clock"], ms: number): void => {
     manual.emit("callerTurnEnded", { source: "vad" });
     clock.advance(ms);
@@ -959,12 +962,12 @@ describe("latência por turno (item 6 da segunda leva Vapi)", { timeout: 120_000
     return { ...made, manual, session };
   }
 
-  it("L1: três turnos de 400, 800 e 1200 ms viram um evento só, antes de call_ended, com p50 800 e máximo 1200", async () => {
+  it("L1: records one event before call_ended for three turns of 400, 800 and 1200 ms, with p50 800 and maximum 1200", async () => {
     const { callId, transport, manual, session, harness } = await answeredScene("latency-l1");
     turn(manual, harness.clock, 400);
     turn(manual, harness.clock, 1200);
     turn(manual, harness.clock, 800);
-    // O áudio que continua a mesma resposta, sem marco novo, não abre turno.
+    // Audio continuing the same reply without a new marker does not start a turn.
     harness.clock.advance(5000);
     answer(manual);
     transport.callerHangup();
@@ -974,12 +977,12 @@ describe("latência por turno (item 6 da segunda leva Vapi)", { timeout: 120_000
     expect(kinds.indexOf("turn_latency")).toBe(kinds.indexOf("call_ended") - 1);
   });
 
-  it("vale o último marco antes da resposta, e a interrupção apaga o marco de antes", async () => {
+  it("measures from the last marker before the response and drops an older marker on interruption", async () => {
     const { callId, transport, manual, session, harness } = await answeredScene("latency-last-mark");
     manual.emit("callerTurnEnded", { source: "vad" });
     harness.clock.advance(3000);
     turn(manual, harness.clock, 500);
-    // Quem ligou falou por cima depois de um marco: sem marco novo, a próxima fala não fecha turno.
+    // The caller interrupted after a marker. Without a new marker, the next speech does not finish a turn.
     manual.emit("callerTurnEnded", { source: "vad" });
     manual.emit("interrupted");
     harness.clock.advance(2000);
@@ -989,39 +992,39 @@ describe("latência por turno (item 6 da segunda leva Vapi)", { timeout: 120_000
     expect(await latencyOf(callId)).toEqual([{ engine: "manual", source: "vad", turns: 1, p50Ms: 500, p90Ms: 500, maxMs: 500, toolTurns: 0, toolP50Ms: null, guardTurns: 0 }]);
   });
 
-  it("L2: o turno em que uma ferramenta rodou vai para toolTurns, e não para turns, mesmo com a ferramenta começada antes do fim da fala", async () => {
+  it("L2: assigns a tool turn to toolTurns even when the tool started before the end of caller speech", async () => {
     const { callId, transport, manual, session, harness } = await answeredScene("latency-l2", { engine: "manual", tools: ["request_approval"] });
     turn(manual, harness.clock, 600);
-    // A ferramenta começa entre o fim da fala e a resposta.
+    // The tool starts after speech ends and before the reply.
     manual.emit("callerTurnEnded", { source: "vad" });
     manual.emit("toolCall", { id: "t1", name: "nao_instalada", args: {} });
     await waitFor(() => manual.toolResults.length === 1, "the tool result");
     harness.clock.advance(2500);
     answer(manual);
-    // Quem ligou termina de falar e a aprovação começa: a ferramenta pede ao motor a fala de espera
-    // (`ctx.say`). Ela toca, e não é resposta a ninguém: o turno aberto se perde, sem ir para
-    // `toolTurns` (com ele, a fala de espera fecharia um turno de 300 ms) nem para `guardTurns`.
+    // The caller finishes speaking and approval starts. The tool asks the engine to play its wait message
+    // (`ctx.say`). It plays without answering anyone, so drop the open turn without adding it to
+    // `toolTurns`, where the wait message would end a 300 ms turn, or to `guardTurns`.
     manual.emit("callerTurnEnded", { source: "vad" });
     harness.clock.advance(300);
     manual.emit("toolCall", { id: "t2", name: "request_approval", args: { question: "Posso dar 10% de desconto?", context: "Cliente antiga." } });
     await waitFor(async () => (await approvalsOf(app, callId)).some((candidate) => candidate.status === "pending"), "the approval to wait");
     await waitFor(() => manual.said.length === 1, "the waiting speech");
     answer(manual);
-    // A ferramenta já está em curso (aprovação em espera) quando quem ligou termina de falar.
+    // The tool is already in progress, awaiting approval, when caller speech ends.
     turn(manual, harness.clock, 900);
     transport.callerHangup();
     await session.done;
     expect(await latencyOf(callId)).toEqual([{ engine: "manual", source: "vad", turns: 1, p50Ms: 600, p90Ms: 600, maxMs: 600, toolTurns: 2, toolP50Ms: 900, guardTurns: 0 }]);
   });
 
-  /** A guarda fecha a vez de quem ligou: as palavras dela armam, e o prazo depois delas vence. */
+  /** The guard ends the caller's turn after the words arm it and the subsequent timer expires. */
   const guardCloses = (manual: ManualEngine, clock: SessionHarness["clock"], timers: SessionHarness["timers"]): void => {
     manual.emit("callerActivity", { words: true });
     clock.advance(AFTER_WORDS_MS);
     expect(timers.fire(AFTER_WORDS_MS)).toBe(1);
   };
 
-  it("L3a: o motor diz que não agiu (o provedor já fechou a vez, só está lento): a resposta de 3000 ms entra na conta", async () => {
+  it("L3a: counts a 3000 ms response if the provider had already closed the turn and the engine took no action", async () => {
     const { callId, transport, manual, session, harness } = await answeredScene("latency-l3a");
     manual.closeCallerTurnResult = false;
     turn(manual, harness.clock, 800);
@@ -1031,7 +1034,8 @@ describe("latência por turno (item 6 da segunda leva Vapi)", { timeout: 120_000
     expect(manual.callerTurnsClosed).toBe(1);
     harness.clock.advance(3000 - AFTER_WORDS_MS);
     answer(manual);
-    // Sem resposta nenhuma, a guarda pede para repetir: aí sim o turno sai, e conta em `guardTurns`.
+    // Without a reply, the guard asks the caller to repeat. This finishes the turn and counts in
+    // `guardTurns`.
     harness.clock.advance(5000);
     manual.emit("callerTurnEnded", { source: "vad" });
     guardCloses(manual, harness.clock, harness.timers);
@@ -1044,15 +1048,17 @@ describe("latência por turno (item 6 da segunda leva Vapi)", { timeout: 120_000
     expect(await latencyOf(callId)).toEqual([{ engine: "manual", source: "vad", turns: 2, p50Ms: 800, p90Ms: 3000, maxMs: 3000, toolTurns: 0, toolP50Ms: null, guardTurns: 1 }]);
   });
 
-  it("L3b: o motor agiu (fechou a vez à força): o turno sai da conta e vai para guardTurns, com o marco antes ou depois do fechamento", async () => {
+  it("L3b: if the engine forced the turn to close, assigns it to guardTurns regardless of marker timing", async () => {
     const { callId, transport, manual, session, harness } = await answeredScene("latency-l3b");
-    // Marco antes: o provedor viu o fim da fala, mas não respondeu, e a guarda fechou o turno.
+    // Early marker: the provider detected end of speech but did not answer before the guard finished the
+    // turn.
     manual.emit("callerTurnEnded", { source: "vad" });
     guardCloses(manual, harness.clock, harness.timers);
     expect(manual.callerTurnsClosed).toBe(1);
     harness.clock.advance(300);
     answer(manual);
-    // Marco depois: a transcrição chega depois do fechamento (como no Gemini), antes da resposta forçada.
+    // Late marker: the transcript arrives after the guard closes the turn, as with Gemini, before the forced
+    // reply.
     harness.clock.advance(5000);
     guardCloses(manual, harness.clock, harness.timers);
     expect(manual.callerTurnsClosed).toBe(2);
@@ -1065,11 +1071,11 @@ describe("latência por turno (item 6 da segunda leva Vapi)", { timeout: 120_000
     expect(await latencyOf(callId)).toEqual([{ engine: "manual", source: "vad", turns: 1, p50Ms: 700, p90Ms: 700, maxMs: 700, toolTurns: 0, toolP50Ms: null, guardTurns: 2 }]);
   });
 
-  it("L3c: o fechamento que agiu e o pedido para repetir no mesmo turno contam uma vez só", async () => {
+  it("L3c: a forced turn close and repeat prompt on the same turn count only once", async () => {
     const { callId, transport, manual, session, harness } = await answeredScene("latency-l3c");
     manual.emit("callerTurnEnded", { source: "vad" });
     guardCloses(manual, harness.clock, harness.timers);
-    // O agente segue calado, e a transcrição atrasada de quem ligou chega antes do pedido.
+    // The agent remains silent and the caller's late transcript arrives before the repeat request.
     manual.emit("callerTurnEnded", { source: "vad" });
     harness.clock.advance(AFTER_CLOSE_MS);
     expect(harness.timers.fire(AFTER_CLOSE_MS)).toBe(1);
@@ -1082,7 +1088,7 @@ describe("latência por turno (item 6 da segunda leva Vapi)", { timeout: 120_000
     expect(await latencyOf(callId)).toEqual([{ engine: "manual", source: "vad", turns: 1, p50Ms: 700, p90Ms: 700, maxMs: 700, toolTurns: 0, toolP50Ms: null, guardTurns: 1 }]);
   });
 
-  it("L6: a ligação só com turnos tirados pela guarda grava o evento com turns 0 e os máximos null, antes de call_ended", async () => {
+  it("L6: when all turns were handled by the guard, records turns 0 and null maximums before call_ended", async () => {
     const { callId, transport, manual, session, harness } = await answeredScene("latency-l6");
     manual.emit("callerTurnEnded", { source: "vad" });
     guardCloses(manual, harness.clock, harness.timers);
@@ -1095,8 +1101,9 @@ describe("latência por turno (item 6 da segunda leva Vapi)", { timeout: 120_000
     expect(kinds.indexOf("turn_latency")).toBe(kinds.indexOf("call_ended") - 1);
   });
 
-  it("D: um turno medido e a despedida (end_call): a despedida não entra em guardTurns", async () => {
-    // O motor declara o marco: com a despedida em `guardActed`, a vez contaria mesmo sem marco aberto.
+  it("D: a measured turn followed by an end_call farewell excludes the farewell from guardTurns", async () => {
+    // The engine reports the marker. With the goodbye in `guardActed`, the turn would count even without an
+    // open marker.
     const { callId, manual, session, harness } = await answeredScene("latency-d-farewell", { engine: "manual", tools: ["end_call"] }, "inbound", { callerTurnSource: "vad" });
     turn(manual, harness.clock, 800);
     harness.clock.advance(5000);
@@ -1111,7 +1118,7 @@ describe("latência por turno (item 6 da segunda leva Vapi)", { timeout: 120_000
     expect(await latencyOf(callId)).toEqual([{ engine: "manual", source: "vad", turns: 1, p50Ms: 800, p90Ms: 800, maxMs: 800, toolTurns: 1, toolP50Ms: 400, guardTurns: 0 }]);
   });
 
-  it("D: um turno medido e o teto de duração: a despedida do teto não entra em guardTurns", async () => {
+  it("D: a measured turn followed by the duration-limit farewell excludes the farewell from guardTurns", async () => {
     const { callId, manual, session, harness } = await answeredScene("latency-d-ceiling", { engine: "manual", maxCallSeconds: 45 }, "inbound", { callerTurnSource: "vad" });
     turn(manual, harness.clock, 800);
     harness.clock.advance(5000);
@@ -1125,10 +1132,10 @@ describe("latência por turno (item 6 da segunda leva Vapi)", { timeout: 120_000
     expect(await latencyOf(callId)).toEqual([{ engine: "manual", source: "vad", turns: 1, p50Ms: 800, p90Ms: 800, maxMs: 800, toolTurns: 0, toolP50Ms: null, guardTurns: 0 }]);
   });
 
-  it("L4: o say do aviso de gravação (chamada de saída) não fecha turno nenhum", async () => {
+  it("L4: say for the recording notice on an outbound call closes no turn", async () => {
     const { callId, transport, manual, session, harness } = await answeredScene("latency-l4", { engine: "manual", greeting: "Bom dia." }, "outbound");
     await waitFor(() => manual.said.length === 1, "the recording notice");
-    // Quem atendeu diz "alô" enquanto o aviso ainda não começou a tocar: o áudio é o do aviso.
+    // The person who answered says "alô" before the recording notice starts. Only the notice plays.
     turn(manual, harness.clock, 200);
     harness.clock.advance(5000);
     turn(manual, harness.clock, 700);
@@ -1137,11 +1144,11 @@ describe("latência por turno (item 6 da segunda leva Vapi)", { timeout: 120_000
     expect(await latencyOf(callId)).toEqual([{ engine: "manual", source: "vad", turns: 1, p50Ms: 700, p90Ms: 700, maxMs: 700, toolTurns: 0, toolP50Ms: null, guardTurns: 0 }]);
   });
 
-  it("sem turno medido, nenhum evento; o áudio que não chega ao transporte (a ligação já terminando) não fecha turno", async () => {
+  it("emits no event without measured turns and does not close a turn for audio that never reached the transport", async () => {
     const { callId, transport, manual, session, harness } = await answeredScene("latency-none");
     manual.emit("callerTurnEnded", { source: "vad" });
     transport.callerHangup();
-    // O motor ainda manda áudio depois do desligar: ele não sai para a linha, e não é resposta.
+    // The engine emits more audio after hang-up. It reaches no caller and does not count as a reply.
     harness.clock.advance(400);
     const sent = transport.sentBytes;
     answer(manual);
@@ -1152,11 +1159,11 @@ describe("latência por turno (item 6 da segunda leva Vapi)", { timeout: 120_000
   });
 });
 
-describe("retomada do motor Gemini no meio da ligação (servidor falso)", { timeout: 120_000 }, () => {
+describe("Gemini session resumption mid-call with a stub server", { timeout: 120_000 }, () => {
   let fake: Awaited<ReturnType<typeof startFakeProvider>>;
   afterEach(() => fake.stop());
 
-  /** O motor Gemini de verdade, falando com o servidor falso. A chave não importa: o servidor é nosso. */
+  /** Use the real Gemini engine against a fake server, so the key is irrelevant. */
   async function geminiCall(label: string, tools: Tool[] = []) {
     fake = await startFakeProvider();
     const engine: VoiceEngine = {
@@ -1178,7 +1185,7 @@ describe("retomada do motor Gemini no meio da ligação (servidor falso)", { tim
     return { callId, agentId, transport, session };
   }
 
-  it("goAway: o motor reconecta com o handle, a ligação segue, engine_resumed na linha do tempo e o consumo das duas conexões somado", async () => {
+  it("on goAway, reconnects with the handle, continues the call, records engine_resumed, and sums usage across connections", async () => {
     const { callId, agentId, transport, session } = await geminiCall("gemini-resume");
     fake.send({ sessionResumptionUpdate: { newHandle: "h-1", resumable: true } });
     fake.send({ usageMetadata: { promptTokenCount: 1000, responseTokenCount: 500 } });
@@ -1191,7 +1198,7 @@ describe("retomada do motor Gemini no meio da ligação (servidor falso)", { tim
     await waitFor(async () => (await kindsOf(app, callId)).includes("engine_resumed"), "the resumption event");
     expect((await eventsOf(app, callId)).find((event) => event.kind === "engine_resumed")?.payload).toEqual({ engine: "gemini-live" });
 
-    // A ligação segue pela conexão nova: a fala do agente chega a quem ligou, e o consumo dela conta.
+    // The call continues over the new connection. Agent speech reaches the caller and usage counts.
     fake.send({ serverContent: { modelTurn: { parts: [{ inlineData: { data: Buffer.alloc(960).toString("base64"), mimeType: "audio/pcm;rate=24000" } }] } } });
     await waitFor(() => transport.sentBytes > 0, "the agent audio over the new connection");
     fake.send({ usageMetadata: { promptTokenCount: 2000, responseTokenCount: 100 } });
@@ -1209,7 +1216,7 @@ describe("retomada do motor Gemini no meio da ligação (servidor falso)", { tim
     expect(ledger.reduce((sum, row) => sum + row.output_tokens, 0)).toBe(600);
   });
 
-  it("latência por turno no Gemini: o marco é a transcrição de quem ligou, e o evento diz que a medida é aproximada", async () => {
+  it("measures Gemini turn latency from caller transcription and marks the value approximate", async () => {
     const { callId, transport, session } = await geminiCall("gemini-latency");
     fake.send({ serverContent: { inputTranscription: { text: "quero remarcar" } } });
     fake.send({ serverContent: { modelTurn: { parts: [{ inlineData: { data: Buffer.alloc(960).toString("base64"), mimeType: "audio/pcm;rate=24000" } }] } } });
@@ -1220,12 +1227,12 @@ describe("retomada do motor Gemini no meio da ligação (servidor falso)", { tim
     expect(latency).toEqual([{ engine: "gemini-live", source: "transcript", turns: 1, p50Ms: 0, p90Ms: 0, maxMs: 0, toolTurns: 0, toolP50Ms: null, guardTurns: 0 }]);
   });
 
-  it("goAway e retomada recusada: a ligação segue pela conexão de antes, e quando ela fecha vem engine_failed, sem engine_resumed", async () => {
+  it("when resumption is rejected after goAway, continues on the old connection, then emits engine_failed without engine_resumed when it closes", async () => {
     const { callId, transport, session } = await geminiCall("gemini-resume-refused");
     fake.send({ sessionResumptionUpdate: { newHandle: "h-1", resumable: true } });
     fake.send({ goAway: { timeLeft: "10s" } });
     await fake.waitFor((message) => "setup" in message);
-    // Quem ligou fala durante a troca; com a recusa, o áudio guardado vai pela conexão de antes.
+    // The caller speaks during reconnection. On refusal, buffered audio goes over the previous connection.
     transport.callerAudio(100, 1000);
     fake.refuse(1008, "session not found");
     const audio = await fake.waitFor((message) => JSON.stringify(message).includes('"audio":{"data"'));
@@ -1234,7 +1241,7 @@ describe("retomada do motor Gemini no meio da ligação (servidor falso)", { tim
     expect((await callOf(app, callId)).status).toBe("in_progress");
     expect(await kindsOf(app, callId)).not.toContain("engine_failed");
 
-    // O provedor fecha a de antes quando o prazo acaba: aí a ligação cai, como antes.
+    // The provider closes the old connection once its deadline expires. The call then drops as before.
     fake.drop(0);
     expect(await session.done).toMatchObject({ status: "failed", endReason: "engine_failed" });
     const kinds = await kindsOf(app, callId);
@@ -1243,7 +1250,7 @@ describe("retomada do motor Gemini no meio da ligação (servidor falso)", { tim
     expect(fake.connections()).toBe(2);
   });
 
-  /** Uma ferramenta que só termina quando o teste manda, e diz se o `signal` dela foi abortado. */
+  /** A tool that finishes only when the test releases it and reports whether its `signal` was aborted. */
   function slowTool() {
     const finish = new Map<string, () => void>();
     const aborted = new Map<string, boolean>();
@@ -1261,7 +1268,7 @@ describe("retomada do motor Gemini no meio da ligação (servidor falso)", { tim
     return { tool: tool as Tool, finish, aborted };
   }
 
-  it("toolCallCancellation de uma ferramenta lenta: o resultado não vai ao motor, o signal é abortado e tool_cancelled entra na linha do tempo; a chamada ao lado, não cancelada, recebe o dela", async () => {
+  it("toolCallCancellation aborts the slow call's signal, suppresses its result, and records tool_cancelled; the other outstanding call still returns its result", async () => {
     const slow = slowTool();
     const { callId, transport, session } = await geminiCall("gemini-tool-cancel", [slow.tool]);
     fake.send({ toolCall: { functionCalls: [{ id: "fc-1", name: "consulta_lenta", args: { ref: "a" } }, { id: "fc-2", name: "consulta_lenta", args: { ref: "b" } }] } });
@@ -1271,7 +1278,7 @@ describe("retomada do motor Gemini no meio da ligação (servidor falso)", { tim
     expect(slow.aborted.get("b")).toBe(true);
     expect(slow.aborted.get("a")).toBeUndefined();
 
-    // A cancelada termina depois: o efeito dela fica registrado, e o resultado não sai.
+    // The canceled tool finishes later. Record its effect without returning a result.
     slow.finish.get("b")?.();
     await waitFor(async () => (await eventsOf(app, callId)).filter((event) => event.kind === "tool_result").length === 1, "the cancelled tool result to be recorded");
     slow.finish.get("a")?.();
@@ -1290,7 +1297,7 @@ describe("retomada do motor Gemini no meio da ligação (servidor falso)", { tim
     expect(await session.done).toMatchObject({ status: "completed", endReason: "caller_hangup" });
   });
 
-  it("toolCallCancellation de uma chamada que já respondeu não grava nada", async () => {
+  it("toolCallCancellation for a tool call that already returned writes nothing", async () => {
     const slow = slowTool();
     const { callId, transport, session } = await geminiCall("gemini-tool-cancel-late", [slow.tool]);
     fake.send({ toolCall: { functionCalls: [{ id: "fc-1", name: "consulta_lenta", args: { ref: "a" } }] } });
@@ -1305,11 +1312,11 @@ describe("retomada do motor Gemini no meio da ligação (servidor falso)", { tim
   });
 });
 
-describe("guarda contra o silêncio com o motor OpenAI (servidor falso)", { timeout: 120_000 }, () => {
+describe("silence guard with an OpenAI engine stub", { timeout: 120_000 }, () => {
   let fake: Awaited<ReturnType<typeof startFakeProvider>>;
   afterEach(() => fake.stop());
 
-  /** O motor OpenAI de verdade, falando com o servidor falso. A chave não importa: o servidor é nosso. */
+  /** Use the real OpenAI engine against a fake server, so the key is irrelevant. */
   async function openaiCall(label: string) {
     fake = await startFakeProvider();
     const engine: VoiceEngine = {
@@ -1327,21 +1334,21 @@ describe("guarda contra o silêncio com o motor OpenAI (servidor falso)", { time
     await fake.waitFor((message) => message.type === "session.update");
     fake.send({ type: "session.updated", session: {} });
     await waitFor(async () => (await kindsOf(app, callId)).includes("call_answered"), "the call to be answered");
-    // A saudação: o servidor responde e termina, e a fila de falas do motor fica livre.
+    // The server answers and finishes the greeting, freeing the engine's utterance queue.
     await fake.waitFor((message) => message.type === "response.create");
     fake.send({ type: "response.created", response: {} });
     fake.send({ type: "response.done", response: {} });
     return { callId, transport, session, harness };
   }
 
-  it("interrupção com o agente tocando: o sinal de fala que vem junto arma a guarda", async () => {
+  it("when the caller interrupts agent audio, the accompanying speech signal arms the guard", async () => {
     const { transport, session, harness } = await openaiCall("silence-guard-openai-interrupt");
 
-    // 2 s de fala do agente (μ-law 8 kHz, um byte por amostra) chegam à ponte de uma vez.
+    // The bridge gets 2 seconds of agent speech at once (μ-law 8 kHz, one byte per sample).
     fake.send({ type: "response.output_audio.delta", delta: Buffer.alloc(16_000, 0xff).toString("base64") });
     await waitFor(() => transport.sentBytes === 32_000, "the agent audio");
-    // Quem ligou fala por cima. O motor avisa a interrupção antes do sinal de fala; na ordem
-    // inversa, a janela ainda aberta engoliria o sinal.
+    // The caller interrupts. The engine reports interruption before speech onset. In the reverse order, the
+    // still-open playback window would swallow speech onset.
     fake.send({ type: "input_audio_buffer.speech_started" });
     await waitFor(() => transport.cleared === 1, "the interruption");
     expect(harness.timers.held()).toContain(WHILE_SPEAKING_MS);
@@ -1350,7 +1357,7 @@ describe("guarda contra o silêncio com o motor OpenAI (servidor falso)", { time
     await session.done;
   });
 
-  /** Quem ligou fala e o servidor fecha o item; a transcrição arma a guarda. */
+  /** The caller speaks, the server closes the item, and the transcript arms the guard. */
   const callerSpeaks = async (harness: SessionHarness, item: string): Promise<void> => {
     fake.send({ type: "input_audio_buffer.speech_started" });
     fake.send({ type: "input_audio_buffer.speech_stopped" });
@@ -1358,7 +1365,7 @@ describe("guarda contra o silêncio com o motor OpenAI (servidor falso)", { time
     fake.send({ type: "conversation.item.input_audio_transcription.delta", item_id: item, delta: "Quero marcar uma consulta" });
     await waitFor(() => harness.timers.held().includes(AFTER_WORDS_MS), "the guard to arm on the caller words");
   };
-  /** O servidor responde: o primeiro áudio chega ao transporte. */
+  /** The server responds and the first audio reaches transport. */
   const serverAnswers = async (transport: ManualTransport): Promise<void> => {
     const sent = transport.sentBytes;
     fake.send({ type: "response.created", response: {} });
@@ -1367,9 +1374,9 @@ describe("guarda contra o silêncio com o motor OpenAI (servidor falso)", { time
     fake.send({ type: "response.done", response: {} });
   };
   /**
-   * Um turno de barulho: o servidor vê o início da fala e nunca o fim (sem `speech_stopped`, sem item
-   * fechado). A guarda fecha a vez aos 20 s (`WHILE_SPEAKING_MS`), e o motor age: manda o `commit` e pede a resposta.
-   * `stoppedAfter`: o servidor manda o `speech_stopped` depois do `commit` manual.
+   * Noise turn: the server sees speech start without an end event (no `speech_stopped` or closed item). At
+   * 20 seconds (`WHILE_SPEAKING_MS`), the guard closes the turn, so the engine sends `commit` and requests a
+   * reply. `stoppedAfter`: the server sends `speech_stopped` after the manual `commit`.
    */
   const noiseClosed = async (harness: SessionHarness, stoppedAfter: boolean): Promise<void> => {
     fake.send({ type: "input_audio_buffer.speech_started" });
@@ -1382,14 +1389,15 @@ describe("guarda contra o silêncio com o motor OpenAI (servidor falso)", { time
   };
   const noiseUnanswered = [{ action: "turn_closed", waitedMs: WHILE_SPEAKING_MS, words: false }];
 
-  it("L3a: o servidor fecha o item e responde em 3000 ms: a guarda fecha a vez sem o motor agir, e o turno lento entra na conta", async () => {
+  it("L3a: server closes the item and responds in 3000 ms, so the guard closes without engine action and counts the slow turn", async () => {
     const { callId, transport, session, harness } = await openaiCall("latency-openai-slow");
     await callerSpeaks(harness, "i1");
     harness.clock.advance(800);
     await serverAnswers(transport);
     harness.clock.advance(5000);
     await callerSpeaks(harness, "i2");
-    // O servidor está lento: a guarda fecha a vez, e o motor não manda nada (o item já está fechado).
+    // The server is slow. The guard finishes the turn and the engine sends nothing because the item is
+    // already closed.
     harness.clock.advance(AFTER_WORDS_MS);
     expect(harness.timers.fire(AFTER_WORDS_MS)).toBe(1);
     harness.clock.advance(3000 - AFTER_WORDS_MS);
@@ -1405,7 +1413,7 @@ describe("guarda contra o silêncio com o motor OpenAI (servidor falso)", { time
   });
 
   for (const stoppedAfter of [false, true]) {
-    it(`${stoppedAfter ? "A2" : "A1"}: 800 ms e um turno de barulho que a guarda fecha${stoppedAfter ? ", com o speech_stopped depois do commit" : ""}: turns 1 e guardTurns 1`, async () => {
+    it(`${stoppedAfter ? "A2" : "A1"}: a 800 ms turn and a noise turn closed by the guard${stoppedAfter ? ", with speech_stopped after commit" : ""}: 1 measured turns and guardTurns 1`, async () => {
       const { callId, transport, session, harness } = await openaiCall(`latency-openai-noise-${stoppedAfter ? "a2" : "a1"}`);
       await callerSpeaks(harness, "i1");
       harness.clock.advance(800);
@@ -1417,15 +1425,15 @@ describe("guarda contra o silêncio com o motor OpenAI (servidor falso)", { time
       await session.done;
       const events = await eventsOf(app, callId);
       expect(events.filter((event) => event.kind === "caller_unanswered").map((event) => event.payload)).toEqual(noiseUnanswered);
-      // O turno de barulho não tem marco antes do `commit`: conta na hora em que o motor agiu, e o
-      // `speech_stopped` que vier depois é o mesmo turno. Com 1 turno medido, os máximos são os dele.
+      // The noise turn has no marker before `commit`. Measure from when the engine acted and treat any later
+      // `speech_stopped` as the same turn. With 1 measured turn, its values are the maxima.
       expect(events.filter((event) => event.kind === "turn_latency").map((event) => event.payload)).toEqual([
         { engine: "openai-realtime", source: "vad", turns: 1, p50Ms: 800, p90Ms: 800, maxMs: 800, toolTurns: 0, toolP50Ms: null, guardTurns: 1 },
       ]);
     });
   }
 
-  it("B: a ligação só com barulho grava um turn_latency com turns 0, guardTurns 1 e os máximos null", async () => {
+  it("B: a noise-only call emits turn_latency with turns 0, guardTurns 1, and null maximums", async () => {
     const { callId, transport, session, harness } = await openaiCall("latency-openai-noise-only");
     await noiseClosed(harness, false);
     await serverAnswers(transport);
@@ -1438,7 +1446,7 @@ describe("guarda contra o silêncio com o motor OpenAI (servidor falso)", { time
     ]);
   });
 
-  it("o servidor fecha o item e nunca começa a resposta: closeCallerTurn não age, e a guarda pede para repetir depois de 8 s", async () => {
+  it("if the server closes the item without responding, closeCallerTurn takes no action and the guard requests repetition after 8 s", async () => {
     const { callId, transport, session, harness } = await openaiCall("silence-guard-openai-stuck");
 
     fake.send({ type: "input_audio_buffer.speech_started" });
@@ -1446,17 +1454,17 @@ describe("guarda contra o silêncio com o motor OpenAI (servidor falso)", { time
     fake.send({ type: "conversation.item.input_audio_transcription.delta", item_id: "i1", delta: "Quero marcar uma consulta" });
     await waitFor(() => harness.timers.held().includes(AFTER_WORDS_MS), "the guard to arm on the caller words");
 
-    // O `response.created` nunca vem. A guarda fecha o turno, e o motor não manda nada, porque o
-    // servidor já fechou o item.
+    // `response.created` never arrives. The guard closes the turn and the engine sends nothing because the
+    // server already closed the item.
     harness.clock.advance(AFTER_WORDS_MS);
     expect(harness.timers.fire(AFTER_WORDS_MS)).toBe(1);
     harness.clock.advance(AFTER_CLOSE_MS);
     expect(harness.timers.fire(AFTER_CLOSE_MS)).toBe(1);
-    // O motor segue dizendo que responde (o item fechado sem resposta): a guarda espera um prazo a
-    // mais, e só um. Depois dele, pede mesmo assim.
+    // The engine reports that it is still responding because the item closed without a reply. Allow exactly
+    // one extra deadline. Then request a reply anyway.
     harness.clock.advance(AFTER_CLOSE_MS);
     expect(harness.timers.fire(AFTER_CLOSE_MS)).toBe(1);
-    // O agente não fica calado: a primeira mensagem de commit ou de resposta é o pedido para repetir.
+    // The first commit or response message asks the caller to repeat, so the agent does not remain silent.
     const first = await fake.waitFor((message) => message.type === "input_audio_buffer.commit" || message.type === "response.create");
     expect(first).toMatchObject({ type: "response.create", response: { instructions: expect.stringContaining(ASK_TO_REPEAT["pt-BR"]) } });
     await waitFor(async () => (await kindsOf(app, callId)).filter((kind) => kind === "caller_unanswered").length === 2, "the guard events");
@@ -1472,7 +1480,7 @@ describe("guarda contra o silêncio com o motor OpenAI (servidor falso)", { time
 });
 
 describe("teclas do menu", { timeout: 120_000 }, () => {
-  it("send_dtmf pedido pelo motor chega ao transporte da chamada e deixa o rastro", async () => {
+  it("engine-requested send_dtmf reaches the transport and leaves an event", async () => {
     const manual = manualEngine({ keyless: true });
     const { callId, transport, start } = await scene("send-dtmf", { engine: "manual", tools: ["send_dtmf"] }, manual);
     const session = start();
@@ -1489,8 +1497,8 @@ describe("teclas do menu", { timeout: 120_000 }, () => {
   });
 });
 
-describe("tetos da chamada", { timeout: 120_000 }, () => {
-  it("duração máxima: o agente se despede e a chamada termina, com o motivo", async () => {
+describe("call caps", { timeout: 120_000 }, () => {
+  it("the agent says farewell at the duration limit and ends the call with the reason", async () => {
     const manual = manualEngine({ keyless: true });
     const { callId, transport, start, harness } = await scene("ceiling-duration", { engine: "manual", maxCallSeconds: 45, transferTo: "+5531988887777" }, manual);
     const session = start();
@@ -1500,7 +1508,7 @@ describe("tetos da chamada", { timeout: 120_000 }, () => {
 
     expect(harness.timers.fire(45_000)).toBe(1);
     expect(manual.said).toEqual([expect.stringContaining("tempo máximo")]);
-    // Durante a despedida o que quem ligou diz não vai mais ao motor, e ferramenta não roda.
+    // During the goodbye, caller speech no longer reaches the engine and no tool runs.
     transport.callerAudio(100);
     expect(manual.audioBytes).toBe(0);
     manual.emit("toolCall", { id: "t9", name: "end_call", args: { reason: "x" } });
@@ -1517,7 +1525,7 @@ describe("tetos da chamada", { timeout: 120_000 }, () => {
     expect(harness.timers.held()).toEqual([]);
   });
 
-  it("teto de custo sem número de transferência: soma os incrementos de uso, grava o evento, despede e encerra", async () => {
+  it("without a transfer number, reaching the cap sums usage increments, records the event, plays the farewell, and hangs up", async () => {
     const manual = manualEngine({ keyless: true, centsPerMinute: 100 });
     const { callId, agentId, transport, start, harness } = await scene("ceiling-cost", { engine: "manual", costCeilingCents: 150 }, manual);
     const session = start();
@@ -1531,7 +1539,7 @@ describe("tetos da chamada", { timeout: 120_000 }, () => {
     await waitFor(async () => (await kindsOf(app, callId)).includes("cost_ceiling_reached"), "the ceiling event");
     expect(manual.said).toEqual([expect.stringContaining("encerrar esta ligação")]);
     expect((await callOf(app, callId)).status).toBe("in_progress");
-    // Uso que chega durante a despedida ainda é medido, e o teto não dispara de novo.
+    // Still measure usage arriving during the goodbye without triggering the cap again.
     manual.emit("usage", { seconds: 6 });
 
     expect(harness.timers.fire(6000)).toBe(1);
@@ -1540,7 +1548,7 @@ describe("tetos da chamada", { timeout: 120_000 }, () => {
     expect(events.map((event) => event.kind)).toEqual(["call_started", "call_answered", "recording_notice", "cost_ceiling_reached", "call_ended", "task_queued", "task_queued"]);
     expect(events[3]?.payload).toEqual({ costCents: 150, ceilingCents: 150 });
     expect(events[4]?.payload).toEqual({ status: "completed", reason: "cost_ceiling", costCents: 160, seconds: 96 });
-    // O extrato tem uma linha por medição, cada uma no agente da ligação, e a soma dele é o custo da chamada.
+    // The ledger records one row per measurement for the call's agent. The row sum is the call's cost.
     expect(await ledgerOf(app, callId)).toEqual([
       { engine: "manual", agent_id: agentId, seconds: 6, input_tokens: 0, output_tokens: 0, cost_cents: 10 },
       { engine: "manual", agent_id: agentId, seconds: 30, input_tokens: 0, output_tokens: 500, cost_cents: 50 },
@@ -1550,7 +1558,7 @@ describe("tetos da chamada", { timeout: 120_000 }, () => {
     expect(transport.hangups).toBe(1);
   });
 
-  it("teto de custo com número de transferência: avisa que vai transferir e transfere", async () => {
+  it("with a transfer number, reaching the cap announces the transfer and transfers", async () => {
     const manual = manualEngine({ keyless: true, centsPerMinute: 100 });
     const { callId, transport, start, harness } = await scene("ceiling-cost-transfer", { engine: "manual", costCeilingCents: 100, transferTo: "+5531988887777" }, manual);
     const session = start();
@@ -1566,7 +1574,7 @@ describe("tetos da chamada", { timeout: 120_000 }, () => {
     expect(transport.transferredTo).toBe("+5531988887777");
   });
 
-  it("teto zero é sem teto", async () => {
+  it("a zero cost cap means unlimited", async () => {
     const manual = manualEngine({ keyless: true, centsPerMinute: 100 });
     const { callId, transport, start } = await scene("ceiling-zero", { engine: "manual", costCeilingCents: 0 }, manual);
     const session = start();
@@ -1580,7 +1588,7 @@ describe("tetos da chamada", { timeout: 120_000 }, () => {
   });
 });
 
-describe("o modelo que o motor pede à parte (sideUsage, item 3.4 da revisão fria da 0.50.0)", { timeout: 120_000 }, () => {
+describe("separate model used by the engine (sideUsage, section 3.4 of the independent 0.50.0 review)", { timeout: 120_000 }, () => {
   const sideLines = (callId: string) =>
     withSystem(app, (q) =>
       q.many<{ engine: string; model: string | null; agent_id: string | null; seconds: number; input_tokens: number; output_tokens: number; cost_cents: number; cost_estimated: boolean; cost_measured: boolean }>(
@@ -1588,10 +1596,10 @@ describe("o modelo que o motor pede à parte (sideUsage, item 3.4 da revisão fr
         [callId],
       ),
     );
-  // A transcrição de quem ligou: 60 centavos por minuto, para a conta ficar redonda.
+  // Price caller transcription at 60 cents per minute for a round total.
   const transcription = { model: "gpt-4o-mini-transcribe", pricing: { centsPerMinute: 60, checkedOn: "2030-05-10", source: "teste" } };
 
-  it("entra no extrato com o modelo dele, soma ao custo da chamada e conta para o teto", async () => {
+  it("adds the side model to the ledger, call cost, and spending cap", async () => {
     const manual = manualEngine({ keyless: true, centsPerMinute: 100 });
     const { callId, agentId, start, harness } = await scene("side-usage-ceiling", { engine: "manual", costCeilingCents: 150 }, manual);
     const session = start();
@@ -1600,7 +1608,8 @@ describe("o modelo que o motor pede à parte (sideUsage, item 3.4 da revisão fr
     manual.emit("usage", { seconds: 60 });
     await waitFor(async () => (await callOf(app, callId)).cost_cents === 100, "the engine cost");
     expect(manual.said).toEqual([]);
-    // Sem o consumo do provedor: o motor estimou 60 s de áudio, a 60 centavos por minuto. Soma ao motor e passa o teto.
+    // With no provider usage, the engine estimates 60 seconds of audio at 60 cents per minute. Combined with
+    // engine use, this exceeds the cap.
     manual.emit("sideUsage", { ...transcription, usage: { seconds: 60 }, estimated: true });
     await waitFor(async () => (await kindsOf(app, callId)).includes("cost_ceiling_reached"), "the ceiling event");
     expect(manual.said).toEqual([expect.stringContaining("encerrar esta ligação")]);
@@ -1609,7 +1618,7 @@ describe("o modelo que o motor pede à parte (sideUsage, item 3.4 da revisão fr
     expect(await session.done).toEqual({ status: "completed", endReason: "cost_ceiling", costCents: 160 });
     const events = await eventsOf(app, callId);
     expect(events.find((event) => event.kind === "cost_ceiling_reached")?.payload).toEqual({ costCents: 160, ceilingCents: 150 });
-    // A duração da chamada é a do motor: o áudio que a transcrição ouviu é o mesmo, e não soma tempo.
+    // Call duration comes from the engine. Transcription heard the same audio and adds no time.
     expect(events.find((event) => event.kind === "call_ended")?.payload).toMatchObject({ costCents: 160, seconds: 60 });
     expect(await sideLines(callId)).toEqual([
       { engine: "manual", model: "gpt-4o-mini-transcribe", agent_id: agentId, seconds: 60, input_tokens: 0, output_tokens: 0, cost_cents: 60, cost_estimated: true, cost_measured: true },
@@ -1617,12 +1626,13 @@ describe("o modelo que o motor pede à parte (sideUsage, item 3.4 da revisão fr
     ]);
   });
 
-  it("com o consumo em tokens: a linha não é estimada, e os incrementos somam no preço dele", async () => {
+  it("with token usage, measures cost and sums increments at the side model's rate", async () => {
     const manual = manualEngine({ keyless: true, centsPerMinute: 100 });
     const { callId, transport, start } = await scene("side-usage-tokens", { engine: "manual", costCeilingCents: 0 }, manual);
     const session = start();
     await waitFor(async () => (await kindsOf(app, callId)).includes("call_answered"), "the call to be answered");
-    // 1 milhão de tokens de entrada a 125 centavos, em duas medições: a primeira leva 63 centavos (arredondado para cima), a segunda, a diferença.
+    // 1 million input tokens at 125 cents over two measurements. The first takes 63 cents rounded up, and
+    // the second takes the remainder.
     const pricing = { centsPerMillionInputTokens: 125, centsPerMillionOutputTokens: 500, checkedOn: "2030-05-10", source: "teste" };
     manual.emit("sideUsage", { model: "gpt-4o-mini-transcribe", pricing, usage: { inputTokens: 500_000, outputTokens: 0 }, estimated: false });
     manual.emit("sideUsage", { model: "gpt-4o-mini-transcribe", pricing, usage: { inputTokens: 500_000, outputTokens: 0 }, estimated: false });
@@ -1635,11 +1645,11 @@ describe("o modelo que o motor pede à parte (sideUsage, item 3.4 da revisão fr
   });
 });
 
-describe("gravação a pedido de quem ligou", { timeout: 120_000 }, () => {
+describe("stopping a recording at the caller’s request", { timeout: 120_000 }, () => {
   const PEDIDO = "Por favor, não quero que essa conversa fique gravada.";
   const USER = "0c000000-0000-4000-8000-000000000003";
 
-  /** Chamada com a gravação ligada ou não, pronta para o pedido chegar. */
+  /** A call with recording enabled or disabled, ready for the request. */
   async function chamada(label: string, recording: boolean) {
     const dir = await mkdtemp(path.join(tmpdir(), "deskvoice-recordings-"));
     const manual = manualEngine({ keyless: true });
@@ -1653,7 +1663,7 @@ describe("gravação a pedido de quem ligou", { timeout: 120_000 }, () => {
     return { dir, manual, made, session, file: recordingPath(dir, made.organizationId, made.callId) };
   }
 
-  /** `callOf` traz colunas fixas; as da parada ficam de fora, então vão por consulta direta. */
+  /** `callOf` selects fixed columns without the stop fields, so query those directly. */
   async function paradaDaChamada(callId: string) {
     return withSystem(app, (q) =>
       q.one<{ recording_paused_by: string | null; recording_pause_reason: string | null; recording_paused_at: Date | null }>(
@@ -1663,11 +1673,11 @@ describe("gravação a pedido de quem ligou", { timeout: 120_000 }, () => {
     );
   }
 
-  it("o agente para quando a pessoa pede, e a frase do pedido fica no arquivo e não nos argumentos da ferramenta", async () => {
+  it("when asked, stops recording and keeps the request in the file without including it in tool arguments", async () => {
     const { dir, manual, made, session, file } = await chamada("recording-agent-stop", true);
 
     made.transport.callerAudio(200); // a fala em que a pessoa pediu
-    await new Promise((resolve) => setTimeout(resolve, 120)); // deixa o quadro chegar ao gravador
+    await new Promise((resolve) => setTimeout(resolve, 120)); // Let the frame reach the recorder.
     manual.emit("toolCall", { id: "t1", name: "stop_recording", args: { reason: PEDIDO } });
 
     await waitFor(async () => manual.toolResults.length > 0, "o resultado da ferramenta");
@@ -1677,12 +1687,12 @@ describe("gravação a pedido de quem ligou", { timeout: 120_000 }, () => {
     expect(events.find((event) => event.kind === "recording_paused")?.payload).toEqual({ by: "agent", reason: PEDIDO });
     expect(events.find((event) => event.kind === "tool_called")?.payload).toEqual({ name: "stop_recording", args: { omitted: "personal_text" } });
 
-    // Um segundo pedido não registra de novo: a gravação já parou.
+    // A second stop request adds no record because recording already stopped.
     manual.emit("toolCall", { id: "t2", name: "stop_recording", args: { reason: PEDIDO } });
     await waitFor(async () => manual.toolResults.length > 1, "o segundo resultado");
     expect(manual.toolResults.at(-1)?.result).toMatchObject({ ok: true, data: { recording: "already_stopped" } });
 
-    made.transport.callerAudio(100); // dito DEPOIS do pedido: não pode entrar no arquivo
+    made.transport.callerAudio(100); // utterance spoken after the request: exclude it from the file
     made.transport.callerHangup();
     await session.done;
     expect((await kindsOf(app, made.callId)).filter((kind) => kind === "recording_paused")).toHaveLength(1);
@@ -1690,12 +1700,12 @@ describe("gravação a pedido de quem ligou", { timeout: 120_000 }, () => {
     // 8 kHz, 16 bits, dois canais: 32 bytes por milissegundo de áudio.
     const wav = await readFile(file);
     const audio = wav.length - 44;
-    expect(audio).toBeGreaterThan(200 * 32 * 0.8); // o pedido (200 ms) ficou gravado
-    expect(audio).toBeLessThan(300 * 32 * 0.9); // os 100 ms ditos depois da parada, não
+    expect(audio).toBeGreaterThan(200 * 32 * 0.8); // Verify that the request utterance (200 ms) was recorded.
+    expect(audio).toBeLessThan(300 * 32 * 0.9); // exclude the 100 ms spoken after recording stopped
     await rm(dir, { recursive: true, force: true });
   });
 
-  it("sem gravação, o agente ouve que a chamada not being recorded, e nada é registrado como parada", async () => {
+  it("with recording off, tells the agent the call is not being recorded and writes no stop event", async () => {
     const { dir, manual, made, session } = await chamada("recording-agent-off", false);
 
     manual.emit("toolCall", { id: "t1", name: "stop_recording", args: { reason: PEDIDO } });
@@ -1712,7 +1722,7 @@ describe("gravação a pedido de quem ligou", { timeout: 120_000 }, () => {
     await rm(dir, { recursive: true, force: true });
   });
 
-  it("o pedido do painel que chega enquanto o arquivo ainda abre espera a abertura e para a gravação", async () => {
+  it("a dashboard request made while the file is opening waits for it and then stops recording", async () => {
     const dir = await mkdtemp(path.join(tmpdir(), "deskvoice-recordings-"));
     const manual = manualEngine({ keyless: true });
     const made = await scene("recording-stop-while-opening", { engine: "manual", greeting: "Bom dia.", tools: ["stop_recording"] }, manual);
@@ -1721,8 +1731,8 @@ describe("gravação a pedido de quem ligou", { timeout: 120_000 }, () => {
       { ...made.harness.deps, recordingsDir: dir },
       { organizationId: made.organizationId, callId: made.callId, agentId: made.agentId, transport: made.transport },
     );
-    // A sessão já existe para o painel, mas o arquivo ainda não abriu: sem esperar, a resposta seria
-    // "não está gravando" e a gravação começaria logo depois.
+    // The session is visible to the panel before the file opens. Without waiting, the request would return
+    // "não está gravando" and recording would start afterward.
     expect(await session.stopRecording(USER, "não quero ser gravado")).toBe("stopped");
     expect(await paradaDaChamada(made.callId)).toMatchObject({ recording_paused_by: "human", recording_pause_reason: "não quero ser gravado" });
     made.transport.callerHangup();
@@ -1730,7 +1740,7 @@ describe("gravação a pedido de quem ligou", { timeout: 120_000 }, () => {
     await rm(dir, { recursive: true, force: true });
   });
 
-  it("o pedido do painel para a gravação e registra quem pediu; sem gravação, diz que não havia o que parar", async () => {
+  it("stops on a dashboard request and records the requester, or reports that no recording was active", async () => {
     const recorded = await chamada("recording-human-stop", true);
     recorded.made.transport.callerAudio(200);
     await new Promise((resolve) => setTimeout(resolve, 120));
@@ -1742,7 +1752,7 @@ describe("gravação a pedido de quem ligou", { timeout: 120_000 }, () => {
     recorded.made.transport.callerHangup();
     await recorded.session.done;
     expect((await readFile(recorded.file)).length).toBeGreaterThan(44);
-    // Chamada encerrada: não há mais o que pedir a ela.
+    // An ended call accepts no further request.
     expect(await recorded.session.stopRecording(USER, null)).toBe("call_ended");
     await rm(recorded.dir, { recursive: true, force: true });
 
@@ -1756,12 +1766,12 @@ describe("gravação a pedido de quem ligou", { timeout: 120_000 }, () => {
   });
 });
 
-describe("o eco do vocabulário na transcrição de quem ligou (DESA-588), com o motor OpenAI e o servidor falso", { timeout: 120_000 }, () => {
+describe("vocabulary echo in caller transcript (DESA-588) with an OpenAI engine stub", { timeout: 120_000 }, () => {
   let fake: Awaited<ReturnType<typeof startFakeProvider>>;
   afterEach(() => fake.stop());
   const ECHO = "Names and terms that may appear: Helena, Clínica Aurélia, botox, Dra. Camila Duarte.";
 
-  it("o eco vira `transcript_discarded` com `{ reason, words }` e sem o texto; o custo da transcrição fica no extrato; o resumo e a análise não leem o eco", async () => {
+  it("records echo as `transcript_discarded` with `{ reason, words }` and no text, keeps transcription cost, and excludes the echo from summary and analysis", async () => {
     fake = await startFakeProvider();
     const engine: VoiceEngine = {
       ...openaiRealtime,
@@ -1790,14 +1800,15 @@ describe("o eco do vocabulário na transcrição de quem ligou (DESA-588), com o
     const events = await eventsOf(app, callId);
     expect(events.filter((event) => event.kind === "transcript_discarded").map((event) => event.payload)).toEqual([{ reason: "echoed_vocabulary", words: 13 }]);
     expect(events.filter((event) => event.kind === "transcript_user").map((event) => event.payload)).toEqual([{ text: "Helena, botox?" }]);
-    // Nenhum evento da ligação guarda o texto ecoado: nem o descarte, nem outro.
+    // Neither the discard event nor any other call event keeps the echoed text.
     expect(events.filter((event) => JSON.stringify(event.payload).includes("Names and terms"))).toEqual([]);
 
-    // O custo da transcrição do eco é real: a linha do modelo de transcrição está no extrato.
+    // Transcribing the echo still costs money. Its transcription model appears in the ledger.
     const lines = await withSystem(app, (q) => q.many<{ model: string | null; input_tokens: number; output_tokens: number }>("select model, input_tokens, output_tokens from usage_ledger where call_id = $1 and model is not null order by at", [callId]));
     expect(lines).toContainEqual({ model: "gpt-4o-mini-transcribe", input_tokens: 120, output_tokens: 20 });
 
-    // O que o resumo e a análise leem (a mesma consulta de `summarize_call` e de `classify_call_outcome`): a fala real, sem o eco.
+    // The summary and analysis both read only actual speech, as in the `summarize_call` and
+    // `classify_call_outcome` queries.
     const read = await withSystem(app, (q) =>
       q.many<{ kind: string; text: string | null }>("select kind, payload->>'text' as text from call_events where call_id = $1 and kind in ('transcript_user', 'transcript_agent', 'tool_called') order by id", [callId]),
     );

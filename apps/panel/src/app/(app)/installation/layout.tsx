@@ -6,9 +6,8 @@ import { SESSION_COOKIE, findSession, serverDeps } from "../../../server/context
 import { InstallationNav } from "./nav";
 
 /**
- * A área da instalação (seção 5, fatia 2, do desenho do R8). Quem não administra a instalação não
- * vê a porta no menu e, se digitar o endereço, recebe "não encontrado": a página não diz que existe.
- * As rotas da API conferem de novo, com 403.
+ * Installation area (section 5, slice 2 of the R8 design). Users without installation admin access see no
+ * menu entry and receive "não encontrado" at the direct address. API routes check access again through 403.
  */
 export default async function InstallationLayout({ children }: { children: ReactNode }) {
   const deps = serverDeps();

@@ -1,14 +1,14 @@
-// Áudio da chamada pelo navegador: só contas, sem DOM, para poder testar.
-// Entre o navegador e o processo de voz o áudio é sempre PCM de 16 bits, mono, 8000 Hz,
-// em quadros de 20 ms.
+// Browser call audio uses pure calculations without DOM for testing. The browser and voice process exchange
+// mono PCM in 16 bits at 8000 Hz, using 20 ms frames.
 export const VOICE_RATE = 8000;
 export const FRAME_BYTES = 320;
 
-/** Amostras de -1 a 1 para inteiros de 16 bits. O que passar da faixa é cortado, nunca dá a volta. */
+/** Convert samples from -1 to 1 to 16-bit integers. Clamp overflow instead of letting it wrap. */
 export function floatToPcm16(input: Float32Array): Int16Array {
   const out = new Int16Array(input.length);
   for (let index = 0; index < input.length; index += 1) {
-    // Mesma escala nos dois sentidos (32768), para a ida e volta ser exata; +1 cheio cabe em 32767.
+    // Use the same scale in both directions (32768) for an exact round trip. Full-scale positive 1 fits in
+    // 32767.
     const scaled = Math.round((input[index] ?? 0) * 32768);
     out[index] = Number.isNaN(scaled) ? 0 : Math.max(-32768, Math.min(32767, scaled));
   }
@@ -29,7 +29,7 @@ export function rms(input: Float32Array): number {
   return Math.sqrt(sum / input.length);
 }
 
-// Passa-baixa por sinc janelado (Hamming), com ganho 1 em frequência zero.
+// Hamming-windowed sinc low-pass filter with a gain of 1 at zero frequency.
 function lowPassTaps(cutoffRatio: number, length = 95): Float32Array {
   const taps = new Float32Array(length);
   const middle = (length - 1) / 2;
@@ -45,18 +45,19 @@ function lowPassTaps(cutoffRatio: number, length = 95): Float32Array {
 }
 
 /**
- * Troca a taxa de amostragem de um fluxo, bloco a bloco: o estado entre os blocos fica guardado,
- * então juntar as saídas dá o mesmo que converter tudo de uma vez (sem estalo na emenda).
+ * Resample a stream one block at a time. Preserve state between blocks so the joined output matches the
+ * one-shot conversion, without clicks at boundaries.
  *
- * Para descer a taxa (microfone, em geral 48000 → 8000) o sinal passa antes por um passa-baixa:
- * sem ele, tudo acima de 4000 Hz dobra para dentro da faixa da voz como chiado.
+ * Downsampling (typically 48000 to 8000 for a microphone) first applies a low-pass filter. Without it,
+ * frequencies over 4000 Hz alias into the voice band as noise.
  */
 export function createResampler(fromRate: number, toRate: number): (input: Float32Array) => Float32Array<ArrayBuffer> {
   const taps = toRate < fromRate ? lowPassTaps((0.45 * toRate) / fromRate) : null;
   let history = new Float32Array(taps ? taps.length - 1 : 0);
   let last = 0;
-  // Posição da próxima amostra de saída, em frações de 1/toRate de amostra de entrada (inteiro:
-  // somar 1/6 em ponto flutuante desalinha uma amostra a cada tanto). 0 é `last`, a última do bloco anterior.
+  // Position of the next output sample in fractions of 1/toRate input sample, stored as an integer. Repeated
+  // floating-point additions of 1/6 can drift by a sample. 0 is `last`, the last sample of the previous
+  // block.
   let phase = 0;
 
   return (input) => {
@@ -105,7 +106,7 @@ export function createFramer(frameBytes = FRAME_BYTES): (samples: Int16Array) =>
   };
 }
 
-/** Lê PCM de 16 bits little-endian que chega em pedaços de qualquer tamanho; um byte solto espera o par. */
+/** Read little-endian PCM in 16 bits from chunks of any size. Hold a trailing byte until its pair arrives. */
 export function createPcmDecoder(): (chunk: ArrayBuffer) => Int16Array {
   let dangling: number | undefined;
   return (chunk) => {

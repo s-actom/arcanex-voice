@@ -25,7 +25,7 @@ const health: HealthDictionary = {
     whatsapp_calls: "Ligação pelo WhatsApp",
   },
   status: { ok: "funcionando", warn: "atenção", fail: "com falha" },
-  /** O que a linha está dizendo agora. `{when}` é uma data, formatada no idioma da tela. */
+  /** Current line status. `{when}` is a date formatted in the panel's locale. */
   reasons: {
     panel_ok: "respondendo",
     database_ok: "respondendo",
@@ -75,8 +75,8 @@ const health: HealthDictionary = {
     needs_voice: "não deu para conferir porque o processo de voz não respondeu; resolva o processo de voz primeiro",
   },
   /**
-   * O que fazer. Toda linha em falha tem um (o tipo cobra); aviso tem quando há um passo claro.
-   * O comando de terminal, quando há, aparece logo abaixo, igual em todo idioma.
+   * Suggested action. A type requirement ensures every failing row has one. A warning only has one when
+   * there is a clear step. Any terminal command appears below and is the same in every language.
    */
   actions: {
     database_down: "Confira no servidor se o Postgres está de pé e se há disco livre. A checagem de saúde mostra as duas coisas:",

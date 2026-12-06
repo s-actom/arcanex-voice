@@ -10,7 +10,7 @@ describe("createRateLimiter", () => {
     for (let index = 0; index < 300; index += 1) limiter.take(`pair:guess-${index}@example.test|198.51.100.1`, t0, { max: 5, windowMs: HOUR });
     expect(limiter.size()).toBeGreaterThan(0);
 
-    // Depois da maior janela em uso, a varredura seguinte apaga todas as chaves antigas.
+    // The next sweep after the largest active window removes all old keys.
     const later = new Date(t0.getTime() + HOUR);
     for (let index = 0; index < 256; index += 1) limiter.take("pair:same@example.test|198.51.100.2", later, { max: 1000, windowMs: HOUR });
     expect(limiter.size()).toBe(1);

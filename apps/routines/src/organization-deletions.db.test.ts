@@ -1,7 +1,7 @@
-// A rotina que termina a exclusão de organização (R8, fatia 9b), pelo runner de verdade e com o WAHA
-// falso por HTTP. As regras da exclusão em si estão em packages/core/test/organization-deletion.db.test.ts;
-// aqui fica o que é da rotina: acordar na partida e no pedido, falar com o WAHA pelo nome da sessão e
-// esperar 1 minuto, sem girar, quando o WAHA não responde.
+// Exercises organization deletion (R8, slice 9b) through the real runner and an HTTP WAHA stub.
+// packages/core/test/organization-deletion.db.test.ts covers the deletion rules. Here we verify
+// wakeup at startup and on request, lookup of the WAHA session by name, and a 1-minute retry delay
+// without busy looping when WAHA is unreachable.
 import { randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -18,7 +18,7 @@ import { startRunner, type Runner, type Schedule } from "./runner";
 const { app, owner } = openTestDbs();
 const waha = await startFakeWaha();
 
-// Como em runner.db.test.ts: a fila é uma só, e este arquivo vive em 2005.
+// Like runner.db.test.ts, this file uses the shared queue with its clock set in 2005.
 const t0 = new Date("2005-01-01T00:00:00Z");
 let now = t0;
 const clock = { now: () => now };
@@ -61,7 +61,7 @@ const sql = <T extends Record<string, unknown> = Record<string, unknown>>(text: 
 const orgExists = async (id: string): Promise<boolean> => (await sql("select 1 from organizations where id = $1", [id])).length === 1;
 const logouts = (organizationId: string): number => waha.requests.filter((request) => request.method === "POST" && request.path === `/api/sessions/${wahaSessionName(organizationId)}/logout`).length;
 
-/** Uma organização suspensa, com gravação e com a sessão do WhatsApp conectada no WAHA falso. */
+/** A suspended organization with a recording and a WhatsApp session connected to the WAHA stub. */
 async function suspendedOrg(label: string): Promise<{ id: string; name: string }> {
   const id = await createOrganization(app, `${label} ${randomUUID().slice(0, 8)}`);
   const name = (await sql<{ name: string }>("update organizations set suspended_at = $2, suspended_reason = 'teste da rotina de exclusão' where id = $1 returning name", [id, t0]))[0]?.name ?? "";
@@ -80,7 +80,7 @@ beforeAll(async () => {
   const id = await withSystem(app, (q) => createAccount(q, { email: `admin-${randomUUID()}@example.test`, passwordHash: "x" }));
   if (!id) throw new Error("account not created");
   actor = id;
-  // Outra organização ativa, para a exclusão nunca ser recusada como a última.
+  // A second active organization keeps the last-organization rule from blocking deletion.
   await createOrganization(app, "routine-deletion-keeps");
 });
 beforeEach(async () => {
@@ -119,8 +119,8 @@ describe("the organization deletion routine", () => {
 
   it("wakes up on the request itself, with nothing in the queue", async () => {
     await start();
-    // A primeira volta (a da partida) termina antes do pedido. O timer falso nunca dispara sozinho:
-    // o que acorda o runner daqui em diante é só a notificação do pedido.
+    // The startup pass finishes before the request. The fake timer never fires on its own. Only the
+    // request notification wakes the runner from this point.
     await new Promise((resolve) => setTimeout(resolve, 300));
     const org = await suspendedOrg("rotina pedido");
     await askToDelete(org);
@@ -140,7 +140,7 @@ describe("the organization deletion routine", () => {
     expect(await orgExists(org.id)).toBe(true);
     expect(await exists(path.join(recordings, org.id))).toBe(true);
 
-    // Uma tarefa acorda o runner antes do minuto: a exclusão não é tentada de novo.
+    // A task wakes the runner before the minute is up. Deletion stays deferred.
     const keeps = (await sql<{ id: string }>("select id from organizations where deleting_at is null and suspended_at is null limit 1"))[0]?.id;
     now = new Date(t0.getTime() + 10_000);
     await sql("insert into tasks (organization_id, kind, payload, run_at, status) values ($1, 'routine_deletion_wake', '{}', $2, 'queued') returning id", [keeps, now]);
@@ -148,15 +148,15 @@ describe("the organization deletion routine", () => {
     await until(() => liveTimer()?.delayMs === DELETION_RETRY_MS - 10_000, "the timer armed for what is left of the minute");
     expect(logouts(org.id)).toBe(1);
 
-    // Passado o minuto, tenta de novo; o WAHA voltou, e a exclusão termina.
+    // The runner retries after one minute. WAHA is back and deletion completes.
     waha.override(logoutRoute, undefined);
     fire(liveTimer() as FakeTimer);
     await until(async () => !(await orgExists(org.id)), "the organization to be deleted once WAHA is back");
     expect(logouts(org.id)).toBe(2);
   });
 
-  // Ajuste 1 da 9b: o WAHA que não está de pé (o perfil `whatsapp` desligado), com a chave gerada
-  // pelo instalador. A rotina fala com uma porta fechada de verdade: é o `unreachable` do cliente.
+  // Adjustment 1 of 9b covers an installer-generated key with WAHA down because its `whatsapp`
+  // profile is disabled. A genuinely closed port makes the client report `unreachable` .
   it("with WAHA not running and nobody wanting WhatsApp, finishes; with someone wanting it, waits", async () => {
     const closed = await new Promise<number>((resolve) => {
       const server = createServer().listen(0, "127.0.0.1", () => {
@@ -168,7 +168,7 @@ describe("the organization deletion routine", () => {
     const wanted = await sql<{ id: string }>("update whatsapp_sessions set service_wanted = false where service_wanted returning id");
     try {
       const org = await suspendedOrg("rotina WAHA desligado");
-      // Quem quer o serviço é outra organização: a rotina espera.
+      // A different organization still needs the service, so the routine waits.
       const other = await createOrganization(app, `rotina quer WhatsApp ${randomUUID().slice(0, 8)}`);
       await sql("insert into whatsapp_sessions (organization_id, session_name, service_wanted) values ($1, $2, true) returning id", [other, wahaSessionName(other)]);
       await askToDelete(org);
@@ -177,7 +177,7 @@ describe("the organization deletion routine", () => {
       expect(await orgExists(org.id)).toBe(true);
       expect(await exists(path.join(recordings, org.id))).toBe(true);
 
-      // Ninguém mais quer: na próxima volta, a exclusão termina sem o WAHA.
+      // No organization needs the service now. The next pass finishes deletion without WAHA.
       await sql("update whatsapp_sessions set service_wanted = false where organization_id = $1 returning id", [other]);
       fire(liveTimer() as FakeTimer);
       await until(async () => !(await orgExists(org.id)), "the organization to be deleted with WAHA not running");

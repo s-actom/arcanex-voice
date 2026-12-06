@@ -9,9 +9,9 @@ interface Stored {
 }
 
 /**
- * As vozes que a conta já tem, lidas do fornecedor com a chave salva, pt-BR primeiro. Nada é guardado:
- * nem a lista, nem áudio. A amostra é o endereço que o fornecedor hospeda (`previewUrl`), que a tela
- * toca direto de lá, sem gastar crédito. A falha volta no vocabulário fechado, nunca o texto do fornecedor.
+ * Fetch voices already in the account from the provider using the saved key, with pt-BR first. Retain
+ * neither the list nor audio. The panel plays the provider-hosted sample (`previewUrl`) directly and incurs
+ * no credit. Use a failure code from the closed vocabulary without returning the provider's raw text.
  */
 export const GET = handle(
   {

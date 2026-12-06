@@ -2,35 +2,33 @@ import { callerHistory, enqueueTask, type CallerHistory } from "@deskvoice/core"
 import { hasWhatsAppConnector } from "./connectors/whatsapp";
 import type { ToolContext } from "./types";
 
-/** Texto do aviso por canal. Uma string só vale igual para os dois. */
+/** Notification text by channel. A single string applies to both channels. */
 export type NotificationBody = string | { panel: string; whatsapp: string };
 
-/** Quantos títulos de pendência a linha de contexto do painel cita. A contagem é sempre a inteira. */
+/** Maximum follow-up titles in the panel's context line. The total count always includes all items. */
 export const CONTEXT_TITLES = 3;
 
 const times = (n: number): string => (n === 1 ? "once" : `${n} times`);
 const openFollowUps = (n: number): string => (n === 1 ? "1 open follow-up" : `${n} open follow-ups`);
-// O título é texto escrito pelo modelo: entra numa linha só, sem quebra que pareça outra parte do aviso.
+// The model writes the title. Keep it on one line so a title cannot look like another section of
+// the notification.
 const oneLine = (text: string): string => text.replace(/\s+/g, " ").trim();
 
 /**
- * A linha "Este número já ligou 3 vezes; 1 pendência aberta: …" que os avisos de transferência e de
- * recado ganham, para quem recebe saber que a pessoa já ligou (fatia 2 do desenho de 13/11).
- *
- * - `panel`: contagem e títulos das pendências abertas. O aviso de painel fica dentro da instalação.
- * - `whatsapp`: só as contagens. O título é texto livre escrito pelo modelo sobre a pessoa, e o
- *   WhatsApp é um canal fora da instalação: nenhum título, nota ou resumo vai por ele.
- *
- * O que nasceu numa chamada simulada (a ligação, a pendência) não entra nem na contagem nem nos
- * títulos: é um teste da equipe, e qualquer pessoa da equipe pode simular com o número de um cliente
- * (#291). A pendência criada pela tela, sem chamada, conta. As notas do agente nunca entram no aviso.
- *
- * `null` quando não há o que dizer: chamada sem número, ou número sem ligação anterior nem pendência
- * fora das simuladas.
+ * Adds a context line to transfer and message notifications, for example "This number has called 3
+ * times before; 1 open follow-up: …" (13/11 design, slice 2).
+ * - `panel`: includes counts and open follow-up titles. Panel notifications stay inside the
+ *   installation.
+ * - `whatsapp`: includes counts only. Follow-up titles are model-written free text about the
+ *   caller and WhatsApp is external, so titles, notes, and summaries stay inside. Exclude simulated
+ *   calls and their follow-ups from both counts and titles. A team member can simulate a call with
+ *   a customer's number (#291). A follow-up created in the panel without a call counts. Agent notes
+ *   never go in the notification. Return `null` for a call without a number or a number without
+ *   earlier calls or follow-ups outside simulations.
  */
 export function callerContextLine(history: CallerHistory | null, channel: "panel" | "whatsapp"): string | null {
   if (!history) return null;
-  // A simulada é um teste da equipe, não a pessoa ligando: não entra no "já ligou".
+  // A simulation is a team test, so it does not count as a prior call from the person.
   const called = history.callCount - history.simulatedCallCount;
   const open = history.openFollowUpCount - history.simulatedOpenFollowUpCount;
   if (called === 0 && open === 0) return null;
@@ -40,7 +38,7 @@ export function callerContextLine(history: CallerHistory | null, channel: "panel
     const count = called > 0 ? `Open follow-ups (${open} total)` : `This number has ${openFollowUps(open)}`;
     if (channel === "whatsapp") parts.push(count);
     else {
-      // `callerHistory` traz as reais primeiro: os títulos citados nunca são de uma simulada.
+      // `callerHistory` returns real calls first. No titles from simulations appear in this text.
       const titles = history.openFollowUps
         .filter((followUp) => !followUp.simulated)
         .slice(0, CONTEXT_TITLES)
@@ -53,8 +51,8 @@ export function callerContextLine(history: CallerHistory | null, channel: "panel
 }
 
 /**
- * O aviso com a linha de contexto do número no fim, um texto por canal. Lê só o banco da organização
- * (`callerHistory`, dentro de `withOrg`); nada daqui volta ao modelo.
+ * Notification text per channel, with the caller's context line appended. Reads only the
+ * organization's data (`callerHistory` inside `withOrg`) and returns nothing to the model.
  */
 export async function withCallerContext(ctx: ToolContext, body: string): Promise<{ panel: string; whatsapp: string }> {
   const history = await callerHistory(ctx.q, ctx.callId);
@@ -66,18 +64,18 @@ export async function withCallerContext(ctx: ToolContext, body: string): Promise
 export interface NotifyOutcome {
   channels: string[];
   /**
-   * Canais que teriam saído e não saíram porque a chamada é simulada (`channel = 'simulated'`).
-   * Vazio fora da simulação. A linha do tempo mostra o que teria saído.
+   * Channels withheld because the call was simulated (`channel = 'simulated'`). Empty for real
+   * calls. The timeline shows which channels would have received the notification.
    */
   withheld: string[];
 }
 
 /**
- * Cria os avisos para os humanos da organização e enfileira a entrega de cada um. O painel recebe
- * sempre; o WhatsApp, quando pedido, se houver conector e alguém com número cadastrado.
- *
- * Na chamada simulada nada sai da instalação: o aviso do painel é criado, e o do WhatsApp não,
- * nem é enfileirado. Ele volta em `withheld`, para a linha do tempo dizer o que teria saído.
+ * Creates notifications for the organization's staff and queues each delivery. Always notify the
+ * panel. Notify WhatsApp if requested when a connector exists and someone has a number on file.
+ * Simulated calls send nothing outside the installation. Create the panel notification and leave
+ * the WhatsApp notification uncreated and unqueued. Include it in `withheld` so the timeline shows
+ * what would have been sent.
  */
 export async function notifyHumans(ctx: ToolContext, body: NotificationBody, options: { whatsapp: boolean }): Promise<NotifyOutcome> {
   const texts = typeof body === "string" ? { panel: body, whatsapp: body } : body;
@@ -85,8 +83,8 @@ export async function notifyHumans(ctx: ToolContext, body: NotificationBody, opt
   const withheld: string[] = [];
   if (options.whatsapp && (await hasWhatsAppConnector(ctx.q))) {
     const users = await ctx.q.many<{ whatsapp_e164: string }>(
-      // Só quem está ativo: quem foi desativado saiu da equipe e não recebe mais dados de chamada.
-      // E só `member`: o vínculo de suporte da instalação nunca é avisado.
+      // Notify active `member` links only. Deactivated users no longer belong to the team or
+      // receive call data. Installation support links are never notified.
       "select distinct whatsapp_e164 from users where organization_id = $1 and kind = 'member' and whatsapp_e164 is not null and disabled_at is null order by whatsapp_e164",
       [ctx.organizationId],
     );
@@ -105,7 +103,7 @@ export async function notifyHumans(ctx: ToolContext, body: NotificationBody, opt
   return { channels: [...new Set(targets.map((entry) => entry.channel))], withheld };
 }
 
-/** A chamada é um teste da equipe (`channel = 'simulated'`). Chamada que não existe não é simulada. */
+/** The call is a team test if `channel = 'simulated'`. A missing call is not a simulation. */
 async function isSimulatedCall(ctx: ToolContext): Promise<boolean> {
   const call = await ctx.q.one<{ channel: string }>("select channel from calls where id = $1", [ctx.callId]);
   return call?.channel === "simulated";

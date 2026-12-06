@@ -1,18 +1,17 @@
 /**
- * Como mostrar um valor do extrato que pode ter linha de custo não medido (modelo sem preço, ou
- * consumo que não pôde ser medido). O zero dessa linha não é grátis: sem nada medido, a tela
- * mostra só "não medido", nunca "R$ 0,00"; com uma parte medida, mostra o valor e a marca de que
- * falta uma parte.
+ * Display ledger amounts that may contain unmeasured entries, such as unpriced models or usage that could
+ * not be measured. A zero value on such an entry does not imply free usage. Show only "não medido" when no
+ * cost was measured, without a "R$ 0,00" amount. When some cost was measured, show the amount with a
+ * partial-cost marker.
  */
 export type AmountShown = "money" | "unmeasured" | "money-and-unmeasured";
 
 export const amountShown = (cents: number, unmeasured: boolean): AmountShown => (!unmeasured ? "money" : cents === 0 ? "unmeasured" : "money-and-unmeasured");
 
 /**
- * As marcas de um valor do extrato, a partir das contagens que a API manda ao lado de cada soma. A
- * estimativa (`cost_estimated`, desde a fatia 7a) é ortogonal ao não medido: ela entra no valor,
- * acima do real, e a marca "inclui estimativa" vem ao lado do que `amountShown` decidiu, sem nunca
- * tomar o lugar do "não medido".
+ * The marks beside each ledger sum use counts from the API. Estimation (`cost_estimated`, since slice 7a) is
+ * independent of unmeasured cost. The estimated amount is included and overstates actual cost, and marker
+ * "inclui estimativa" appears alongside the `amountShown` output without replacing "não medido".
  */
 export interface AmountMarks {
   shown: AmountShown;

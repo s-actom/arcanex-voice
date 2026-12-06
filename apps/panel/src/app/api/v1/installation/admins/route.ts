@@ -3,12 +3,12 @@ import { z } from "zod";
 import { ApiError } from "../../../../../server/context";
 import { handleInstallation } from "../handle";
 
-/** Quem administra a instalação, e se a lista já é explícita. */
+/** Return the installation admins and whether the list is already explicit. */
 export const GET = handleInstallation({}, async ({ deps }) => listInstallationAdmins(deps.db));
 
 const body = z.object({ email: z.string().trim().toLowerCase().max(320).pipe(z.email()) });
 
-/** Põe uma conta na lista, pelo e-mail. */
+/** Add an account to the list by email. */
 export const POST = handleInstallation({ support: false, body }, async ({ body, accountId, deps }) => {
   const result = await grantInstallationAdminBy(deps.db, accountId, body.email, deps.clock.now());
   if (result.ok) return result;

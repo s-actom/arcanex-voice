@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, type Page } from "@playwright/test";
 
-/** O dono do painel. Sempre por variável: a varredura de segredos do CI reprova senha escrita em arquivo de teste. */
+/** Panel owner. Always supply the password through an environment variable. CI secret scanning rejects hard-coded passwords in test files. */
 export function owner(): { email: string; password: string } {
   const email = process.env.DESKVOICE_E2E_EMAIL;
   const password = process.env.DESKVOICE_E2E_PASSWORD;
@@ -9,21 +9,21 @@ export function owner(): { email: string; password: string } {
   return { email, password };
 }
 
-/** Entra pela API, na mesma sessão do navegador. A tela de login tem o teste dela (`sign-in.spec.ts`). */
+/** Sign in through API in the same browser session. The sign-in page has its own test (`sign-in.spec.ts`). */
 export async function signIn(page: Page): Promise<void> {
   const response = await page.request.post("/api/v1/auth/login", { data: owner() });
   expect(response.status(), "the owner could not sign in through the API").toBe(200);
 }
 
-/** Sufixo para o que o teste cria: nenhum teste depende do que outro deixou no banco. */
+/** Suffix for test-created records so tests never depend on existing data. */
 export const unique = (): string => randomUUID().slice(0, 8);
 
 type OrganizationLimits = { maxTrunks: number | null; maxAgents: number | null; monthlySpendCapCents: number | null; outboundAllowed: boolean };
 
 /**
- * Tira a trava da saída da organização em que a sessão está, se ela tiver uma, pela área da instalação,
- * como quem instalou faria (Administrar a instalação, Organizações, Limites). A organização criada pelo
- * instalador nasce com a trava (convenção 14). Devolve a função que põe a trava de volta como estava.
+ * If the session organization has an outbound lock, remove it through the installation area as an installer
+ * would (Manage installation, Organizations, Limits). The installer's default organization starts locked
+ * (convention 14). Return a function to restore the previous lock.
  */
 export async function unlockOutbound(page: Page): Promise<() => Promise<void>> {
   const policy = (await (await page.request.get("/api/v1/outbound-policy")).json()) as { data: { lockedByInstallation: boolean } };

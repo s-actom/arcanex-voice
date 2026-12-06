@@ -23,14 +23,14 @@ beforeEach(async () => {
   panel.clock.at = NOW;
   panel.deps.appVersion = "0.1.0";
   panel.deps.agentToken = AGENT_TOKEN;
-  // Por padrão a 0.2.0 está publicada, com notas, e é para ela que o servidor iria.
+  // By default 0.2.0 is published with release notes and is the server's target.
   publish(release("0.2.0"), release("0.1.0"));
   panel.voice.requests.length = 0;
-  // O índice de "um pedido aberto" vale para a instalação inteira: cada teste começa sem nenhum.
+  // The "um pedido aberto" index applies to the whole installation. Start each test with none.
   await withSystem(panel.app, (q) => q.exec("delete from update_requests"));
-  // Os booleanos de serviço são da instalação inteira, e moram em duas tabelas: `whatsapp_sessions`
-  // responde por `whatsapp` e `whatsapp_call_sessions` por `whatsappCalls`. Zerar só a primeira
-  // deixava o teste dependente da ordem dos arquivos (issue #177).
+  // Service booleans are installation-wide and stored in two tables, `whatsapp_sessions` for `whatsapp` and
+  // `whatsapp_call_sessions` for `whatsappCalls`. Clearing only the first made the test depend on file order
+  // (issue #177).
   await withSystem(panel.app, async (q) => {
     await q.exec("update whatsapp_sessions set service_wanted = false");
     await q.exec("update whatsapp_call_sessions set service_wanted = false");
@@ -40,17 +40,17 @@ afterAll(() => panel.close());
 
 type Person = Awaited<ReturnType<typeof createUser>>;
 /**
- * Quem administra a instalação é estado gravado e global (seção 3.2 do desenho do R8). O teste faz
- * de conta que esta organização é a de quem instalou, como a do `create-owner` numa instalação nova.
- * O produto nunca troca a fundadora: só o teste.
+ * Installation administration is persisted global state (section 3.2 of the R8 design). Treat this
+ * organization as the installer's, as `create-owner` would in a new installation. Only the test can replace
+ * the founding organization.
  */
 const makeFounding = (org: string): Promise<number> =>
   withSystem(panel.app, (q) =>
     q.exec("insert into installation_settings (key, value) values ($1, to_jsonb($2::text)) on conflict (key) do update set value = excluded.value", [FOUNDING_ORGANIZATION_KEY, org]),
   );
 /**
- * Uma organização com dono, que por padrão é a fundadora. Por padrão o agente já falou: anunciou a
- * 0.1.0 instalada e a 0.2.0 como alvo.
+ * An organization with an owner, defaulting to the founding organization. By default the agent has checked
+ * in with installed 0.1.0 and target 0.2.0.
  */
 const newOrg = async (label: string, agentSpoke = true, founding = true): Promise<{ org: string; owner: Person }> => {
   const org = await createOrganization(panel.app, label);
@@ -88,14 +88,14 @@ describe("the agent route", () => {
   it("does not exist for a request that came through a proxy, even with the right secret", async () => {
     const result = await speak({ version: "0.1.0" }, { authorization: `Bearer ${AGENT_TOKEN}`, "x-forwarded-for": "203.0.113.9" });
     expect(refusal(result)).toEqual([404, "not_found"]);
-    // Um proxy de confiança repassa a lista inteira: loopback forjado no começo não vale.
+    // A trusted proxy forwards the whole list. A forged loopback value at the start is not trusted.
     for (const forged of ["127.0.0.1, 203.0.113.9", "203.0.113.9, 127.0.0.1", "10.0.0.5", ""]) {
       expect(refusal(await speak({ version: "0.1.0" }, { authorization: `Bearer ${AGENT_TOKEN}`, "x-forwarded-for": forged }))).toEqual([404, "not_found"]);
     }
   });
 
   it("hears the agent as the real server delivers it: the header filled with this machine's own address", async () => {
-    // O servidor do Next preenche X-Forwarded-For com o endereço da conexão quando ele não vem.
+    // Next sets X-Forwarded-For from the connection address when it is absent.
     for (const loopback of ["127.0.0.1", "::1", "::ffff:127.0.0.1"]) {
       expect((await speak({ version: "0.1.0" }, { authorization: `Bearer ${AGENT_TOKEN}`, "x-forwarded-for": loopback })).data).toEqual({ update: false, whatsapp: false, whatsappCalls: false });
     }
@@ -154,13 +154,14 @@ describe("who can ask for an update", () => {
 
   it("never lets the owner of an organization that is not the founding one ask, and shows the request to whoever administers", async () => {
     const founding = await newOrg("update founding");
-    // Inserida por SQL direto, sem passar pelo `create-owner`: não dá papel na instalação a ninguém.
+    // Insert directly through SQL without `create-owner` so no account gains installation admin access.
     const other = await createOrganization(panel.app, "update other client");
     const otherOwner = await createUser(panel.app, other, "owner");
     const otherAdmin = await createUser(panel.app, other, "admin");
     for (const person of [otherOwner, otherAdmin]) expect(refusal(await ask(person.cookie))).toEqual([403, "forbidden"]);
     expect((await ask(founding.owner.cookie)).status).toBe(200);
-    // O pedido é da instalação: a outra organização vê o andamento, sem o detalhe do servidor.
+    // Update requests belong to the installation so another organization can see progress without server
+    // details.
     expect((await state(otherOwner.cookie)).request).toMatchObject({ status: "requested", detail: null });
   });
 
@@ -186,7 +187,8 @@ describe("one request at a time, and every request ends", () => {
   it("keeps a single open request in the whole installation", async () => {
     const first = await newOrg("update single A");
     const second = await newOrg("update single B", true, false);
-    // A segunda organização não é a fundadora: o dono dela só pede porque recebeu a marca.
+    // The second organization is not the founding one. Its owner can request the update only because they
+    // have the flag.
     expect(refusal(await ask(second.owner.cookie))).toEqual([403, "forbidden"]);
     await grantInstallationAdmin(panel.app, second.owner.email, NOW);
     expect((await ask(first.owner.cookie)).status).toBe(200);
@@ -194,7 +196,7 @@ describe("one request at a time, and every request ends", () => {
     expect(refusal(await ask(second.owner.cookie))).toEqual([409, "update_in_progress"]);
     await speak();
     expect(refusal(await ask(second.owner.cookie))).toEqual([409, "update_in_progress"]);
-    // O banco recusa por conta própria, sem depender da rota.
+    // The database rejects it independently of the route.
     await expect(
       withOrg(panel.app, second.org, (q) => q.exec("insert into update_requests (organization_id, from_version, target_version) values ($1, '0.1.0', '0.2.0')", [second.org])),
     ).rejects.toMatchObject({ code: "23505" });
@@ -218,7 +220,7 @@ describe("one request at a time, and every request ends", () => {
     expect((await ask(owner.cookie, { password: PASSWORD, target: "0.3.0" })).status).toBe(200);
     await speak({ version: "0.2.0", target: "0.3.0" });
     await speak({ version: "0.2.0", target: "0.3.0", result: { outcome: "rolled_back", detail: "As migrations da versão 0.3.0 falharam." } });
-    // O agente de uma versão anterior não manda o campo: a tela não aponta um arquivo que ele não guardou.
+    // An older agent omits this field, so the panel does not refer to a file it never saved.
     expect((await state(owner.cookie)).request).toMatchObject({ status: "rolled_back", detail: "As migrations da versão 0.3.0 falharam.", outputKept: false });
   });
 
@@ -230,7 +232,7 @@ describe("one request at a time, and every request ends", () => {
     later(2);
     expect((await state(owner.cookie)).request).toMatchObject({ status: "expired", acceptedAt: null, finishedAt: panel.clock.at.toISOString() });
     expect((await notices(org)).map((notice) => notice.body)).toEqual([expect.stringContaining("expired")]);
-    // O agente que voltar depois não executa um pedido vencido.
+    // An agent checking in after the deadline does not execute an expired request.
     expect((await speak()).data).toEqual({ update: false, whatsapp: false, whatsappCalls: false });
     expect((await ask(owner.cookie)).status).toBe(200);
   });
@@ -240,7 +242,7 @@ describe("one request at a time, and every request ends", () => {
     await ask(owner.cookie);
     await speak();
     later(RUN_MINUTES + 1);
-    // Ninguém abriu a tela: o próprio pedido seguinte vence o que ficou parado.
+    // With no page visits, the next request expires the stalled one itself.
     expect((await ask(owner.cookie)).status).toBe(200);
     const rows = await withSystem(panel.app, (q) => q.many<{ status: string; accepted: boolean }>("select status, accepted_at is not null as accepted from update_requests order by requested_at"));
     expect(rows).toEqual([
@@ -268,10 +270,10 @@ describe("the update notice says who can follow it", () => {
     const { org, owner } = await newOrg("update notice subject");
     await ask(owner.cookie);
     await speak();
-    // Um minuto entre cada aviso: a lista sai em ordem de criação, e o id não desempata.
+    // Space notices by one minute so the ordering uses creation time instead of ID.
     later(1);
     await speak({ version: "0.2.0", target: "0.3.0", result: { outcome: "rolled_back", detail: "" } });
-    // Vencido sem ser pego, e trocado por uma versão mais nova antes de ser pego.
+    // Expire one before pickup and replace another with a newer version before pickup.
     publish(release("0.3.0"), release("0.2.0"));
     await ask(owner.cookie, { password: PASSWORD, target: "0.3.0" });
     later(PICKUP_MINUTES + 1);
@@ -294,7 +296,8 @@ describe("the update notice says who can follow it", () => {
 
   it("leaves the WhatsApp service notice without the update mark", async () => {
     const { org } = await newOrg("update notice service");
-    // Só o que mudou vira aviso: passar por "failed" garante que "running" é mudança, venha o banco como vier.
+    // Notify only on changes. Going through "failed" makes "running" a change regardless of the initial
+    // database state.
     await speak({ version: "0.1.0", target: "0.2.0", whatsapp: { state: "failed", reason: "pull_failed" } });
     await speak({ version: "0.1.0", target: "0.2.0", whatsapp: { state: "running" } });
     const rows = await subjects(org);
@@ -304,7 +307,7 @@ describe("the update notice says who can follow it", () => {
 
   it("never sends the reader to Administer the installation without saying who goes there, in any update text", () => {
     const bodies = [STARTED, ...Object.values(FINISHED).map((text) => text("0.2.0"))];
-    // STARTED e os seis desfechos de FINISHED; um texto novo entra na conta sozinho.
+    // STARTED and the six FINISHED outcomes. New copy is included in the count automatically.
     expect(bodies.length).toBeGreaterThanOrEqual(7);
     const pointing = bodies.flatMap((body) => body.split(/(?<=\.)\s+/)).filter((sentence) => sentence.includes("Administer the installation"));
     expect(pointing.length).toBeGreaterThanOrEqual(5);
@@ -315,14 +318,14 @@ describe("the update notice says who can follow it", () => {
 describe("nobody is updated to a version they did not confirm", () => {
   it("names the version the server would go to, with the notes up to it, and keeps the version the person saw in the request", async () => {
     const { owner } = await newOrg("update target");
-    // A lista pública já tem a 0.3.0, mas o servidor ainda iria para a 0.2.0: é a 0.2.0 que a tela oferece.
+    // The public list already includes 0.3.0, while the server targets 0.2.0. The panel offers 0.2.0.
     publish(release("0.3.0"), release("0.2.0"), release("0.1.0"));
     const seen = await state(owner.cookie);
     expect(seen.published).toMatchObject({ ok: true, latest: "0.3.0" });
     expect(seen.offer.target).toBe("0.2.0");
     expect(seen.offer.notesReady).toBe(true);
     expect(seen.offer.releases.map((item) => item.version)).toEqual(["0.2.0"]);
-    // E a tela diz que a 0.3.0 existe e o servidor ainda não a viu, em vez de calar sobre ela.
+    // The panel says 0.3.0 exists and the server has not seen it yet.
     expect(seen.offer.unseen).toBe(true);
     await ask(owner.cookie);
     expect((await state(owner.cookie)).request).toMatchObject({ status: "requested", targetVersion: "0.2.0" });
@@ -344,7 +347,8 @@ describe("nobody is updated to a version they did not confirm", () => {
     const silent = await newOrg("update no agent", false);
     expect(refusal(await ask(silent.owner.cookie))).toEqual([409, "update_target_changed"]);
     const { owner } = await newOrg("update stale screen", true, false);
-    // A segunda organização do teste não é a fundadora: o dono dela pede porque recebeu a marca.
+    // The second test organization is not the founding one. Its owner can request the update because they
+    // have the flag.
     await grantInstallationAdmin(panel.app, owner.email, NOW);
     await speak({ version: "0.1.0", target: "0.3.0" });
     expect(refusal(await ask(owner.cookie))).toEqual([409, "update_target_changed"]);
@@ -359,7 +363,8 @@ describe("nobody is updated to a version they did not confirm", () => {
     expect(answer.data).toEqual({ update: false, whatsapp: false, whatsappCalls: false });
     expect((await state(owner.cookie)).request).toMatchObject({ status: "superseded", targetVersion: "0.2.0", acceptedAt: null, finishedAt: panel.clock.at.toISOString() });
     expect((await notices(org)).map((notice) => notice.body)).toEqual([expect.stringContaining("newer release")]);
-    // Nada ficou aberto: o agente segue ouvindo "não", e outro pedido pode ser feito para a versão nova.
+    // No request remains open. The agent keeps receiving "não" and another request can be made for the newer
+    // version.
     expect((await speak({ version: "0.1.0", target: "0.3.0" })).data).toEqual({ update: false, whatsapp: false, whatsappCalls: false });
     publish(release("0.3.0"), release("0.2.0"));
     expect((await ask(owner.cookie, { password: PASSWORD, target: "0.3.0" })).status).toBe(200);
@@ -430,11 +435,11 @@ describe("the version screen", () => {
         },
       ],
     });
-    // A consulta não leva nada desta instalação: nem versão, nem endereço, nem credencial.
+    // The lookup sends no installation version, address, or credential.
     const sent = panel.voice.requests.filter((request) => request.url.includes("api.github.com"));
     expect(sent.map((request) => request.url)).toEqual(["https://api.github.com/repos/s-actom/arcanex-voice/releases?per_page=30"]);
 
-    // A versão em execução é a do processo: trocou o processo, trocou a resposta, sem nada gravado.
+    // The process provides the running version. Replacing the process changes the response without a write.
     panel.deps.appVersion = "0.2.0";
     const after = await state(owner.cookie);
     expect(after.running.version).toBe("0.2.0");
@@ -442,19 +447,20 @@ describe("the version screen", () => {
   });
 
   it("tells a version the server has not seen yet apart from being on the latest one", async () => {
-    // A 0.2.0 saiu na lista pública, e o agente ainda não consultou as tags: não anunciou alvo.
+    // 0.2.0 was published and the agent has not checked its tags, so it has not announced a target.
     const { owner } = await newOrg("update not seen yet");
     await speak({ version: "0.1.0" });
     const before = await state(owner.cookie);
     expect(before.published).toMatchObject({ ok: true, latest: "0.2.0" });
     expect(before.offer).toMatchObject({ target: null, unseen: true });
-    // O agente viu: o alvo é a mais recente, e não há mais o que ele não tenha visto.
+    // The agent checked the tags. The target is the latest and there is no unseen version.
     await speak({ version: "0.1.0", target: "0.2.0" });
     expect((await state(owner.cookie)).offer).toMatchObject({ target: "0.2.0", unseen: false });
-    // O agente já atualizou e anuncia a 0.2.0, e o painel antigo ainda responde: ele não "deixou de ver".
+    // The agent has updated and reports 0.2.0 while the old panel still responds. The panel does not
+    // "deixou de ver".
     await speak({ version: "0.2.0" });
     expect((await state(owner.cookie)).offer).toMatchObject({ target: null, unseen: false });
-    // Depois da atualização: instalada igual à mais recente, sem alvo. É "está na mais recente".
+    // After updating, installed equals latest and there is no target. This is "está na mais recente".
     panel.deps.appVersion = "0.2.0";
     await speak({ version: "0.2.0" });
     const after = await state(owner.cookie);

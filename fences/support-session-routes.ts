@@ -1,18 +1,18 @@
 /**
- * O que a sessão de suporte da instalação (`users.kind = 'support'`, R8 seção 3.6) pode fazer em cada
- * rota de escrita do painel: toda rota com `POST`, `PUT`, `PATCH` ou `DELETE`, método por método.
+ * Classify each POST, PUT, PATCH, and DELETE route in the panel for installation support sessions
+ * (`users.kind = 'support'`, R8 section 3.6).
  *
- * A pergunta de cada linha: "esta ação cria credencial, convite ou acesso que sobrevive ao fim da
- * sessão de suporte, ou mexe na equipe ou na conta?". Sim, ou na dúvida, é `forbid`: a rota passa
- * `support: false` ao `handle` (ou `handlePublic`, `handleInstallation`, `requireRole`) e a sessão de
- * suporte recebe 403 `support_session_forbidden` antes de qualquer gravação. Não é `allow`.
+ * Use `forbid` if an action creates credentials, invitations, or access that persist after the
+ * support session, or if it changes the team or account. If unsure, use `forbid`. The route passes
+ * `support: false` to `handle`, `handlePublic`, `handleInstallation`, or `requireRole` and returns
+ * 403 `support_session_forbidden` before making any writes.
  *
- * A cerca `support-session-routes-are-classified.test.ts` confere a tabela contra o disco, e o teste
- * `apps/panel/src/app/api/v1/support-session.db.test.ts` chama cada linha `forbid` com uma sessão
- * de suporte e com um `admin` da equipe. Rota nova nasce sem linha, e o CI recusa. Toda rota em
- * `team/**` é `forbid`.
+ * `support-session-routes-are-classified.test.ts` checks that this table covers all routes.
+ * `apps/panel/src/app/api/v1/support-session.db.test.ts` calls each `forbid` route with a support
+ * session and with a team `admin`. CI rejects routes missing from this table. Every `team/**` route
+ * must be `forbid`.
  *
- * `route` é o caminho sob `apps/panel/src/app/api/v1/`, sem o `/route.ts`.
+ * `route` is the path under `apps/panel/src/app/api/v1/`, without `/route.ts`.
  */
 export type WriteMethod = "POST" | "PUT" | "PATCH" | "DELETE";
 
@@ -27,118 +27,118 @@ const forbid = (route: string, method: WriteMethod, reason: string): SupportSess
 const allow = (route: string, method: WriteMethod, reason: string): SupportSessionRoute => ({ route, method, rule: "allow", reason });
 
 export const SUPPORT_SESSION_ROUTES: SupportSessionRoute[] = [
-  // A equipe e os convites (seção 3.6: o vínculo de suporte não convida nem mexe na equipe).
-  forbid("team/invites", "POST", "o convite é um acesso novo que sobrevive à sessão de suporte"),
-  forbid("team/invites/[id]", "DELETE", "mexe nos convites da equipe; toda rota de team/** é recusada"),
-  forbid("team/users/[id]", "PATCH", "muda papel ou ativa pessoa da equipe"),
-  forbid("team/users/[id]", "DELETE", "tira pessoa da equipe"),
-  forbid("invites/[token]/accept", "POST", "aceitar convite cria vínculo e sessão que sobrevivem à de suporte"),
+  // Team and invitations. Support memberships cannot invite anyone or change the team (section 3.6).
+  forbid("team/invites", "POST", "An invitation grants access that outlasts the support session."),
+  forbid("team/invites/[id]", "DELETE", "This changes the team invitations. All team/** routes reject support sessions."),
+  forbid("team/users/[id]", "PATCH", "This changes a team member’s role or activates them."),
+  forbid("team/users/[id]", "DELETE", "This removes a team member."),
+  forbid("invites/[token]/accept", "POST", "Accepting an invitation creates a membership and session that outlast support access."),
 
-  // A conta e a sessão.
-  forbid("auth/password", "POST", "troca a senha da conta de quem administra a instalação"),
-  forbid("auth/me", "PATCH", "o vínculo de suporte nasce sem telefone e sem WhatsApp e assim fica"),
-  forbid("auth/switch", "POST", "leva a sessão para outra organização; a saída da sessão de suporte é `auth/support/end`"),
-  allow("auth/support/end", "POST", "encerra o acesso de suporte da própria sessão e a leva de volta à organização da conta"),
-  allow("auth/login", "POST", "rota sem sessão: o login só escolhe vínculo `member`"),
-  allow("auth/logout", "POST", "encerra a própria sessão, não cria nada"),
+  // Account and session.
+  forbid("auth/password", "POST", "This changes the installation administrator’s account password."),
+  forbid("auth/me", "PATCH", "Support memberships must keep their phone and WhatsApp fields empty."),
+  forbid("auth/switch", "POST", "This switches the session to another organization. Use `auth/support/end` to leave support access."),
+  allow("auth/support/end", "POST", "This ends support access for the current session and returns it to the account organization."),
+  allow("auth/login", "POST", "Sign-in needs no session and selects only a `member` membership."),
+  allow("auth/logout", "POST", "This closes the current session without creating access."),
 
-  // A área da instalação age pela conta, não pelo vínculo de suporte. `handleInstallation` recusa a
-  // sessão de suporte em toda rota, a de leitura também; a linha daqui é para a escrita.
-  forbid("installation/organizations/[id]/invite", "POST", "o vínculo de suporte não convida, nem pela área da instalação"),
-  forbid("installation/organizations", "POST", "cria organização com convite de dono: acesso que sobrevive"),
-  forbid("installation/organizations/[id]", "PATCH", "a área da instalação age pela conta, fora da sessão de suporte"),
-  forbid("installation/organizations/[id]/suspension", "POST", "suspender é ato da conta que administra, fora da sessão de suporte"),
-  forbid("installation/organizations/[id]/suspension", "DELETE", "reativar é ato da conta que administra, fora da sessão de suporte"),
-  forbid("installation/organizations/[id]/support", "POST", "uma sessão de suporte não abre outra; a área da instalação age pela conta"),
-  forbid("installation/organizations/[id]/limits", "PUT", "muda o limite da organização: ato da conta que administra a instalação, fora da sessão de suporte"),
-  forbid("installation/defaults/limits", "PUT", "muda os limites com que nasce toda organização nova: ato da conta que administra a instalação, fora da sessão de suporte"),
-  forbid("installation/defaults/organization", "PUT", "muda o fuso e o idioma com que nasce toda organização nova: ato da conta que administra a instalação, fora da sessão de suporte"),
-  forbid("installation/admins", "POST", "dá o papel da instalação a uma conta: acesso que sobrevive"),
-  forbid("installation/admins/[id]", "DELETE", "mexe em quem administra a instalação"),
+  // The installation area acts on behalf of the account. `handleInstallation` rejects support
+  // sessions on all routes, including reads. This table lists the write routes.
+  forbid("installation/organizations/[id]/invite", "POST", "Support memberships cannot issue invitations, including through the installation area."),
+  forbid("installation/organizations", "POST", "Creating the organization sends an owner invitation that grants persistent access."),
+  forbid("installation/organizations/[id]", "PATCH", "The installation area acts on behalf of the account outside the support session."),
+  forbid("installation/organizations/[id]/suspension", "POST", "Suspension is performed by the installation administrator’s account outside the support session."),
+  forbid("installation/organizations/[id]/suspension", "DELETE", "Reactivation is performed by the installation administrator’s account outside the support session."),
+  forbid("installation/organizations/[id]/support", "POST", "A support session cannot open another. The installation area acts on behalf of the account."),
+  forbid("installation/organizations/[id]/limits", "PUT", "The installation administrator’s account changes the organization limit outside the support session."),
+  forbid("installation/defaults/limits", "PUT", "The installation administrator’s account changes the limits for all new organizations outside the support session."),
+  forbid("installation/defaults/organization", "PUT", "The installation administrator’s account changes the time zone and language for all new organizations outside the support session."),
+  forbid("installation/admins", "POST", "This grants an account a persistent installation role."),
+  forbid("installation/admins/[id]", "DELETE", "This changes who administers the installation."),
 
-  // O servidor.
-  forbid("system/update", "POST", "dúvida: pede a atualização da instalação inteira com a senha da conta"),
-  allow("system/agent", "POST", "rota sem sessão: o agente de atualização se autentica pelo segredo"),
+  // Installation server.
+  forbid("system/update", "POST", "This requests an installation-wide update using the account password, so support access is denied by default."),
+  allow("system/agent", "POST", "The update agent authenticates with its secret and has no user session."),
 
-  // Destinos de saída que continuam recebendo dados depois da sessão.
-  forbid("calls/[id]/share", "POST", "o link público da ligação sobrevive à sessão de suporte"),
-  allow("calls/[id]/share", "DELETE", "revoga o link público, não cria acesso"),
-  forbid("settings/[key]", "PUT", "algumas chaves são destino de saída (conector, ganchos, endpoint de classificação)"),
-  // Os servidores MCP (item 8, fatia 8b): a mesma classificação do `PUT settings/[key]`, onde os webhooks moram.
-  forbid("mcp-servers/discover", "POST", "manda um segredo digitado a um destino de fora"),
-  forbid("mcp-servers/[slug]", "PUT", "grava uma credencial e um destino de saída que sobrevivem à sessão de suporte"),
-  forbid("mcp-servers/[slug]/refresh", "POST", "usa o segredo guardado contra o servidor de fora"),
-  forbid("mcp-servers/[slug]", "DELETE", "descadastra o servidor e tira as ferramentas dele de todo agente da organização"),
-  forbid("whatsapp/connect", "POST", "pareia um número por QR Code: canal de saída que sobrevive à sessão"),
-  allow("whatsapp/disconnect", "POST", "desliga o canal, não cria acesso"),
-  forbid("whatsapp/service", "POST", "dúvida: liga o serviço de WhatsApp da instalação inteira, não só da organização"),
-  allow("whatsapp/test", "POST", "manda uma mensagem de teste pelo canal que já existe"),
-  allow("whatsapp/crm-check", "POST", "só lê o CRM do conector já gravado, com o token que já existe: não cria credencial nem acesso, e nada é gravado"),
-  forbid("whatsapp-calls/connect", "POST", "pareia um número por QR Code: canal que sobrevive à sessão"),
-  allow("whatsapp-calls/disconnect", "POST", "desliga o canal, não cria acesso"),
-  forbid("whatsapp-calls/service", "POST", "dúvida: liga o serviço de ligação pelo WhatsApp da instalação inteira"),
-  allow("whatsapp-calls", "PATCH", "só escolhe entre atendentes que já existem na organização, não cria destino"),
+  // External destinations that can continue receiving data after the session.
+  forbid("calls/[id]/share", "POST", "The public call link remains accessible after the support session ends."),
+  allow("calls/[id]/share", "DELETE", "This revokes the public link without granting access."),
+  forbid("settings/[key]", "PUT", "Some settings point to external destinations, such as a connector, hooks, or the classification endpoint."),
+  // MCP servers (item 8, slice 8b) follow the same rule as webhook settings (`PUT settings/[key]`).
+  forbid("mcp-servers/discover", "POST", "This sends a supplied secret to an external destination."),
+  forbid("mcp-servers/[slug]", "PUT", "This stores a credential and destination that outlast the support session."),
+  forbid("mcp-servers/[slug]/refresh", "POST", "This uses the stored secret with the external server."),
+  forbid("mcp-servers/[slug]", "DELETE", "This unregisters the server and removes its tools from every agent in the organization."),
+  forbid("whatsapp/connect", "POST", "Pairing a number by QR code creates an outbound channel that outlasts the support session."),
+  allow("whatsapp/disconnect", "POST", "This disconnects the channel without granting access."),
+  forbid("whatsapp/service", "POST", "This enables WhatsApp across the installation, so support access is denied by default."),
+  allow("whatsapp/test", "POST", "This sends a test message over the existing channel."),
+  allow("whatsapp/crm-check", "POST", "This only reads the configured CRM connector using its stored token. It creates no credential or access and writes nothing."),
+  forbid("whatsapp-calls/connect", "POST", "Pairing a number by QR code creates a channel that outlasts the support session."),
+  allow("whatsapp-calls/disconnect", "POST", "This disconnects the channel without granting access."),
+  forbid("whatsapp-calls/service", "POST", "This enables WhatsApp calling across the installation, so support access is denied by default."),
+  allow("whatsapp-calls", "PATCH", "This selects an existing organization agent without creating a destination."),
 
-  // Chaves de provedor: gravar a chave é `forbid`; apagar e conferir não criam destino novo.
-  forbid("brains/[brain]/key", "PUT", "aponta o dado ou a ligação da organização para um destino que sobrevive à sessão"),
-  allow("brains/[brain]/key", "DELETE", "apaga a chave do provedor, não cria acesso"),
-  allow("brains/[brain]/models/refresh", "POST", "relê a lista de modelos do provedor"),
-  forbid("synthesizers/[synthesizer]/key", "PUT", "aponta o dado ou a ligação da organização para um destino que sobrevive à sessão"),
-  allow("synthesizers/[synthesizer]/key", "POST", "confere a chave do provedor"),
-  allow("synthesizers/[synthesizer]/key", "DELETE", "apaga a chave do provedor, não cria acesso"),
-  forbid("transcribers/[transcriber]/consent", "PUT", "aponta o dado ou a ligação da organização para um destino que sobrevive à sessão"),
-  allow("transcribers/[transcriber]/consent", "DELETE", "apaga a confirmação do envio, não cria acesso"),
-  forbid("speech-filter/[model]/key", "PUT", "aponta o dado ou a ligação da organização para um destino que sobrevive à sessão"),
-  allow("speech-filter/[model]/key", "DELETE", "apaga a chave do provedor, não cria acesso"),
-  allow("speech-filter", "PUT", "configuração do filtro de fala da organização"),
-  allow("engines/[engine]/key-check", "POST", "confere a chave do motor, não grava acesso"),
+  // Provider keys. Saving a key is `forbid`. Checking or removing it creates no new destination.
+  forbid("brains/[brain]/key", "PUT", "This can route organization data or calls to a destination that outlasts the support session."),
+  allow("brains/[brain]/key", "DELETE", "This deletes the provider key without granting access."),
+  allow("brains/[brain]/models/refresh", "POST", "This reloads the provider’s model list."),
+  forbid("synthesizers/[synthesizer]/key", "PUT", "This can route organization data or calls to a destination that outlasts the support session."),
+  allow("synthesizers/[synthesizer]/key", "POST", "This checks the provider key."),
+  allow("synthesizers/[synthesizer]/key", "DELETE", "This deletes the provider key without granting access."),
+  forbid("transcribers/[transcriber]/consent", "PUT", "This can route organization data or calls to a destination that outlasts the support session."),
+  allow("transcribers/[transcriber]/consent", "DELETE", "This withdraws consent to send data without granting access."),
+  forbid("speech-filter/[model]/key", "PUT", "This can route organization data or calls to a destination that outlasts the support session."),
+  allow("speech-filter/[model]/key", "DELETE", "This deletes the provider key without granting access."),
+  allow("speech-filter", "PUT", "This configures the organization’s speech filter."),
+  allow("engines/[engine]/key-check", "POST", "This verifies the engine key without keeping any access."),
 
-  // Atendimento: configuração e operação da organização, o motivo de existir suporte. Criar e editar
-  // atendente e tronco é `forbid`: apontam a ligação para um destino que sobrevive à sessão.
-  forbid("agents", "POST", "aponta o dado ou a ligação da organização para um destino que sobrevive à sessão"),
-  forbid("agents/[id]", "PATCH", "aponta o dado ou a ligação da organização para um destino que sobrevive à sessão"),
-  allow("agents/[id]", "DELETE", "configuração de atendente da organização"),
-  allow("agents/[id]/tests", "POST", "teste do agente: uma conversa escrita, sem destino fora e sem acesso"),
-  allow("agents/[id]/tests/[testId]", "PATCH", "teste do agente: uma conversa escrita, sem destino fora e sem acesso"),
-  allow("agents/[id]/tests/[testId]", "DELETE", "apaga um teste do agente, não cria acesso"),
-  allow("agents/[id]/tests/[testId]/run", "POST", "roda um teste do agente em texto; nenhuma ferramenta roda e nada sai"),
-  allow("analysts", "POST", "configuração de analista da organização"),
-  allow("analysts/[id]", "PATCH", "configuração de analista da organização"),
-  allow("analysts/[id]", "DELETE", "configuração de analista da organização"),
-  allow("approvals/[id]/decide", "POST", "decide um pedido pendente, não cria acesso"),
-  allow("caller-notes/[id]", "DELETE", "apaga uma nota, não cria acesso"),
-  allow("calls/[id]/recording/pause", "POST", "pausa a gravação de uma ligação em curso"),
-  allow("calls/[id]/transcription", "POST", "pede a transcrição de uma ligação"),
-  allow("calls/outbound", "POST", "faz uma ligação sob a política de saída da organização"),
-  allow("calls/simulate", "POST", "simula uma ligação para testar o atendente"),
-  allow("calls/web", "POST", "ligação de teste pelo navegador, que acaba com a página"),
-  allow("do-not-call", "POST", "acrescenta número à lista de não ligar"),
-  allow("do-not-call", "DELETE", "tira número da lista de não ligar"),
-  allow("follow-ups/[id]", "PATCH", "edita um retorno; responsável só entre vínculos `member` (5a)"),
-  allow("follow-ups/[id]/close", "POST", "fecha um retorno"),
-  allow("ivr-menus", "POST", "configuração do menu por teclas da organização"),
-  allow("ivr-menus/[id]", "PATCH", "configuração do menu por teclas da organização"),
-  allow("ivr-menus/[id]", "DELETE", "configuração do menu por teclas da organização"),
-  allow("ivr-menus/[id]/options", "PUT", "configuração do menu por teclas da organização"),
-  allow("ivr-menus/[id]/audio", "PUT", "o anúncio do menu por teclas da organização"),
-  allow("notifications/[id]/read", "POST", "marca um aviso como lido"),
-  forbid("outbound-policy", "PUT", "a política de saída da organização fica depois da sessão"),
-  allow("phone-numbers", "POST", "configuração de número da organização"),
-  allow("phone-numbers/[id]", "PATCH", "configuração de número da organização"),
-  allow("phone-numbers/[id]", "DELETE", "configuração de número da organização"),
-  forbid("trunks", "POST", "aponta o dado ou a ligação da organização para um destino que sobrevive à sessão"),
-  forbid("trunks/[id]", "PATCH", "aponta o dado ou a ligação da organização para um destino que sobrevive à sessão"),
-  allow("trunks/[id]", "DELETE", "configuração de telefonia da organização"),
-  allow("trunks/[id]/check", "POST", "confere o tronco, não grava acesso"),
-  allow("trunks/[id]/inbound-filter", "PATCH", "filtro de entrada do tronco da organização"),
+  // Support can configure and operate the organization. Creating or editing an agent or trunk is
+  // `forbid` because it can route calls to a destination that outlasts the session.
+  forbid("agents", "POST", "This can route organization data or calls to a destination that outlasts the support session."),
+  forbid("agents/[id]", "PATCH", "This can route organization data or calls to a destination that outlasts the support session."),
+  allow("agents/[id]", "DELETE", "This configures the organization’s agent."),
+  allow("agents/[id]/tests", "POST", "An agent test runs a written conversation without external destinations or new access."),
+  allow("agents/[id]/tests/[testId]", "PATCH", "An agent test runs a written conversation without external destinations or new access."),
+  allow("agents/[id]/tests/[testId]", "DELETE", "This deletes an agent test without granting access."),
+  allow("agents/[id]/tests/[testId]/run", "POST", "This runs a text-based agent test without running tools or sending anything out."),
+  allow("analysts", "POST", "This configures an analyst for the organization."),
+  allow("analysts/[id]", "PATCH", "This configures an analyst for the organization."),
+  allow("analysts/[id]", "DELETE", "This configures an analyst for the organization."),
+  allow("approvals/[id]/decide", "POST", "This decides a pending request without granting access."),
+  allow("caller-notes/[id]", "DELETE", "This deletes a note without granting access."),
+  allow("calls/[id]/recording/pause", "POST", "This pauses recording for an ongoing call."),
+  allow("calls/[id]/transcription", "POST", "This requests a call transcript."),
+  allow("calls/outbound", "POST", "This makes a call under the organization’s outbound policy."),
+  allow("calls/simulate", "POST", "This simulates a call to test the agent."),
+  allow("calls/web", "POST", "This starts a browser test call that ends when the page closes."),
+  allow("do-not-call", "POST", "This adds a number to the do-not-call list."),
+  allow("do-not-call", "DELETE", "This removes a number from the do-not-call list."),
+  allow("follow-ups/[id]", "PATCH", "This edits a follow-up. Only a `member` can be assigned (slice 5a)."),
+  allow("follow-ups/[id]/close", "POST", "This closes a follow-up."),
+  allow("ivr-menus", "POST", "This configures the organization’s keypad menu."),
+  allow("ivr-menus/[id]", "PATCH", "This configures the organization’s keypad menu."),
+  allow("ivr-menus/[id]", "DELETE", "This configures the organization’s keypad menu."),
+  allow("ivr-menus/[id]/options", "PUT", "This configures the organization’s keypad menu."),
+  allow("ivr-menus/[id]/audio", "PUT", "This manages the organization’s keypad menu announcement."),
+  allow("notifications/[id]/read", "POST", "This marks a notification as read."),
+  forbid("outbound-policy", "PUT", "The organization’s outbound policy remains in effect after the support session ends."),
+  allow("phone-numbers", "POST", "This configures a phone number for the organization."),
+  allow("phone-numbers/[id]", "PATCH", "This configures a phone number for the organization."),
+  allow("phone-numbers/[id]", "DELETE", "This configures a phone number for the organization."),
+  forbid("trunks", "POST", "This can route organization data or calls to a destination that outlasts the support session."),
+  forbid("trunks/[id]", "PATCH", "This can route organization data or calls to a destination that outlasts the support session."),
+  allow("trunks/[id]", "DELETE", "This configures telephony for the organization."),
+  allow("trunks/[id]/check", "POST", "This checks the trunk without storing access."),
+  allow("trunks/[id]/inbound-filter", "PATCH", "This configures inbound filtering for the organization’s trunk."),
 
-  // Privacidade: o conteúdo volta na resposta; nada fica publicado.
-  allow("privacy/export", "POST", "devolve os dados na própria resposta: não grava link nem arquivo para depois"),
-  allow("privacy/erasure/preview", "POST", "só mostra o que seria apagado"),
-  allow("privacy/erasure", "POST", "apaga dados, não cria acesso"),
-  allow("privacy/forget", "POST", "apaga dados de quem ligou, não cria acesso"),
-  allow("privacy/caller-memory", "PUT", "configuração de privacidade da organização"),
-  allow("privacy/caller-notes-retention", "PUT", "prazo de guarda das notas da organização"),
-  allow("privacy/recording", "PUT", "configuração de gravação da organização"),
-  allow("privacy/retention", "PUT", "prazo de guarda da organização"),
+  // Privacy. Return data in the response without publishing it.
+  allow("privacy/export", "POST", "This returns the data in the response without storing a link or file."),
+  allow("privacy/erasure/preview", "POST", "This previews the data that would be erased."),
+  allow("privacy/erasure", "POST", "This erases data without granting access."),
+  allow("privacy/forget", "POST", "This erases caller data without granting access."),
+  allow("privacy/caller-memory", "PUT", "This configures privacy for the organization."),
+  allow("privacy/caller-notes-retention", "PUT", "This sets the organization’s caller-note retention period."),
+  allow("privacy/recording", "PUT", "This configures recording for the organization."),
+  allow("privacy/retention", "PUT", "This sets the organization’s retention period."),
 ];

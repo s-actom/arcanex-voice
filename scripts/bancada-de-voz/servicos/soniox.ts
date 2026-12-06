@@ -1,26 +1,24 @@
 /**
- * Soniox em tempo real, falando direto com o serviço (sem SDK).
+ * Stream directly to the Soniox service without an SDK.
  *
- * Fontes, conferidas em 15/11/2026:
- * - idiomas: docs.soniox.com/stt/concepts/supported-languages. "Portuguese", código `pt`, e "all
- *   languages are available" na API de tempo real;
- * - protocolo: docs.soniox.com/api-reference/stt/websocket-api
- *   (`wss://stt-rt.soniox.com/transcribe-websocket`; a configuração vai numa mensagem de texto
- *   antes do áudio; a resposta traz `tokens` com `text` e `is_final`; um quadro de texto vazio
- *   fecha, e o serviço responde `finished: true`). A chave vai no cabeçalho
- *   `Authorization: Bearer`: o campo `api_key` da configuração está obsoleto;
- * - fim de trecho: docs.soniox.com/stt/rt/endpoint-detection. Com `enable_endpoint_detection`, um
- *   token final `<end>` fecha o trecho;
- * - vocabulário: `context.terms`;
- * - modelo: `stt-rt-v6`, o de tempo real da página;
- * - preço: soniox.com/pricing. US$ 0,12 por hora em tempo real. A página não diz se cobra o áudio
- *   ou a sessão, e por isso o teto conta o dobro por minuto de áudio. O serviço não declara o custo
- *   na sessão, e a bancada estima pela duração do áudio.
+ * Sources checked November 15, 2026:
+ * - docs.soniox.com/stt/concepts/supported-languages: Portuguese (`pt`) is available in realtime.
+ * - docs.soniox.com/api-reference/stt/websocket-api: connect to
+ *   `wss://stt-rt.soniox.com/transcribe-websocket` and send a configuration text message before
+ *   audio. Responses contain `tokens` with `text` and `is_final`. Send an empty text frame to finish
+ *   and expect `finished: true`. Use the `Authorization: Bearer` header because the configuration’s
+ *   `api_key` field is deprecated.
+ * - docs.soniox.com/stt/rt/endpoint-detection: with `enable_endpoint_detection`, a final `<end>` token
+ *   closes the segment.
+ * - Pass vocabulary in `context.terms` and use the `stt-rt-v6` realtime model.
+ * - soniox.com/pricing: realtime was listed at US$ 0.12 per hour. Since the billing unit was unclear
+ *   (audio time or session time), reserve twice the rate for each audio minute. The service sends
+ *   no session cost, so estimate actual cost from audio duration.
  *
- * Chave: `BANCADA_SONIOX_API_KEY`.
+ * Use `BANCADA_SONIOX_API_KEY`.
  *
- * Os tokens são pedaços de palavra, com o espaço junto. O final só sai no `<end>` (ou no fim da
- * sessão), com o trecho inteiro, para a bancada não partir uma palavra entre dois finais.
+ * Tokens can contain partial words and their spaces. Emit a complete final segment only at `<end>`
+ * or session end so one word cannot span two final events.
  */
 import { z } from "../dependencias";
 import type { Linha } from "../linhas";
@@ -41,7 +39,7 @@ const Mensagem = z.union([
   z.object({ error_code: z.number(), error_message: z.string(), error_type: z.string().optional() }),
 ]);
 
-/** A configuração da sessão, mandada antes do áudio. A chave não vai aqui: vai no cabeçalho. */
+/** Send session configuration before audio. Pass the key in the connection header. */
 export function configuracaoDaSessao(idioma: string, taxaHz: number, vocabulario: readonly string[]): Record<string, unknown> {
   return {
     model: MODELO,

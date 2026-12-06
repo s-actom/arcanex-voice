@@ -23,7 +23,7 @@ import type { MotorDeHoje } from "./servicos/_motor-de-hoje";
 
 const BYTES_POR_MS = 16;
 
-/** Relógio falso com agenda: `esperarAte` dispara, na ordem, os prazos que vencem até o instante pedido. */
+/** The stub clock’s `esperarAte` fires scheduled deadlines in order up to the requested time. */
 function relogioFalso(): RelogioComAgenda {
   let agora = 0;
   const prazos: { em: number; fn: () => void; vivo: boolean }[] = [];
@@ -49,7 +49,7 @@ function relogioFalso(): RelogioComAgenda {
   };
 }
 
-/** Sessão falsa: guarda o que a bancada mandou e deixa o teste emitir os eventos do motor. */
+/** The stub session records what the benchmark sends and lets the test emit engine events. */
 class SessaoFalsa implements VoiceSession {
   readonly handlers = new Map<string, ((...args: never[]) => void)[]>();
   bytesRecebidos = 0;
@@ -84,7 +84,7 @@ class SessaoFalsa implements VoiceSession {
   }
 }
 
-/** Preço falso: 1 centavo por segundo de `usage`, para o custo real ser fácil de conferir. */
+/** Stub pricing uses 1 cent per second of `usage` so the result is easy to check. */
 const motorFalso = { pricing: { centsPerMinute: 60, checkedOn: "2026-11-15", source: "teste" } } as unknown as VoiceEngine;
 
 const audioDoAgente = (ms: number): Buffer => Buffer.alloc(ms * BYTES_POR_MS);
@@ -94,23 +94,25 @@ function frase(falaInicioMs: number, falaFimMs: number, totalMs: number): AudioD
 }
 
 describe("medirResposta", () => {
-  it("mede do fim da fala ao primeiro áudio do agente, no ritmo da ligação, e para de mandar quando ele responde", async () => {
+  it("measures from speech end to first agent audio at call pace and stops sending after the agent replies", async () => {
     const relogio = relogioFalso();
     const sessao = new SessaoFalsa();
     const escuta = escutar(sessao, motorFalso, relogio, false);
-    // A fala acaba aos 3 s do áudio; o agente responde 700 ms depois, e o `usage` chega no fim da resposta.
+    // Speech ends 3 s into the audio. The agent replies 700 ms later and `usage` arrives when the
+    // reply ends.
     relogio.agendar(() => sessao.emitir("audio", audioDoAgente(1000)), 3700);
     relogio.agendar(() => sessao.emitir("usage", { seconds: 2 }), 4800);
     const r = await medirResposta(sessao, escuta, relogio, frase(1000, 3000, 24000));
 
     expect(r).toEqual({ respostaMs: 700, semResposta: false, antecipou: false, guardaFechou: false, guardaPediuRepetir: false, foraDoRitmo: false });
-    // Não manda o arquivo inteiro de uma vez: saiu só o que já "foi falado" até a resposta.
+    // Deliver only the audio that would have played before the reply rather than sending the whole
+    // file at once.
     expect(sessao.bytesRecebidos).toBe(3700 * BYTES_POR_MS);
-    // O custo é o do `usage`, depois da resposta.
+    // Use actual `usage` after the reply.
     expect(escuta.custoUsd).toBeCloseTo(0.02);
   });
 
-  it("o agente que fala antes do fim da frase antecipou: não entra no tempo de resposta", async () => {
+  it("excludes an agent reply that begins before the phrase ends from response latency", async () => {
     const relogio = relogioFalso();
     const sessao = new SessaoFalsa();
     const escuta = escutar(sessao, motorFalso, relogio, false);
@@ -120,12 +122,12 @@ describe("medirResposta", () => {
     expect(r.respostaMs).toBeNull();
   });
 
-  it("com a guarda: quem ligou falou e o provedor não fechou o turno, a guarda fecha no prazo e o agente responde", async () => {
+  it("the guard closes the turn on time when the provider leaves it open, and the agent replies", async () => {
     const relogio = relogioFalso();
     const sessao = new SessaoFalsa();
     const escuta = escutar(sessao, motorFalso, relogio, true);
     for (let t = 1000; t <= 3000; t += 500) relogio.agendar(() => sessao.emitir("callerActivity", { words: true }), t);
-    // O provedor só responde quando a bancada pede (`closeCallerTurn`), 300 ms depois.
+    // The provider replies 300 ms after the benchmark calls `closeCallerTurn`.
     sessao.aoFecharOTurno = () => relogio.agendar(() => sessao.emitir("audio", audioDoAgente(800)), 300);
     const r = await medirResposta(sessao, escuta, relogio, frase(1000, 3000, 24000));
 
@@ -134,7 +136,7 @@ describe("medirResposta", () => {
     expect(r).toMatchObject({ respostaMs: AFTER_WORDS_MS + 300, guardaFechou: true, guardaPediuRepetir: false, semResposta: false });
   });
 
-  it("com a guarda e o agente calado: fecha o turno, pede para repetir, e o pedido é o primeiro áudio", async () => {
+  it("with a silent agent, the guard closes the turn and the request to repeat is the first audio", async () => {
     const relogio = relogioFalso();
     const sessao = new SessaoFalsa();
     const escuta = escutar(sessao, motorFalso, relogio, true);
@@ -146,7 +148,7 @@ describe("medirResposta", () => {
     expect(r).toMatchObject({ respostaMs: AFTER_WORDS_MS + AFTER_CLOSE_MS + 200, guardaFechou: true, guardaPediuRepetir: true });
   });
 
-  it("sem a guarda, o mesmo caso fica sem resposta até o fim da cauda", async () => {
+  it("without the guard, the same case stays unanswered until the noise tail ends", async () => {
     const relogio = relogioFalso();
     const sessao = new SessaoFalsa();
     const escuta = escutar(sessao, motorFalso, relogio, false);
@@ -158,11 +160,11 @@ describe("medirResposta", () => {
     expect(sessao.bytesRecebidos).toBe(24000 * BYTES_POR_MS);
   });
 
-  it("o envio que saiu do ritmo não entra no tempo de resposta", async () => {
+  it("excludes off-pace delivery from response latency", async () => {
     const relogio = relogioFalso();
     const travado: RelogioComAgenda = {
       ...relogio,
-      // A máquina trava 500 ms antes do décimo pedaço.
+      // Simulate a 500 ms pause before the tenth chunk.
       esperarAte: (instante) => relogio.esperarAte(instante === 200 ? 700 : instante),
     };
     const sessao = new SessaoFalsa();
@@ -175,11 +177,11 @@ describe("medirResposta", () => {
 });
 
 describe("escutar com a guarda", () => {
-  it("o `interrupted` do motor solta a guarda: a fala de quem ligou depois dele volta a armar o prazo", async () => {
+  it("the engine’s `interrupted` event resets the guard so later caller speech can arm another deadline", async () => {
     const relogio = relogioFalso();
     const sessao = new SessaoFalsa();
     const escuta = escutar(sessao, motorFalso, relogio, true);
-    // O agente manda 10 s de fala, e o motor a interrompe 1 s depois: o agente parou de falar.
+    // The agent sends 10 s of speech. An engine interruption 1 s later stops it.
     sessao.emitir("audio", audioDoAgente(10000));
     relogio.agendar(() => sessao.emitir("interrupted"), 1000);
     relogio.agendar(() => sessao.emitir("callerActivity", { words: true }), 1500);
@@ -188,7 +190,7 @@ describe("escutar com a guarda", () => {
     expect(sessao.fechamentos).toBe(1);
   });
 
-  it("pararGuarda desarma o prazo que estava correndo: a sessão fechada não fecha turno nem fala", async () => {
+  it("pararGuarda cancels the running deadline so the closed session cannot end the turn or speak", async () => {
     const relogio = relogioFalso();
     const sessao = new SessaoFalsa();
     const escuta = escutar(sessao, motorFalso, relogio, true);
@@ -203,24 +205,24 @@ describe("escutar com a guarda", () => {
 });
 
 describe("piorCasoDoItem", () => {
-  // A 0,6 US$/min, escrito à mão: (segundos de áudio + 8 s de espera) / 60 × 0,6.
+  // At US$ 0.6/min, the calculation is (audio seconds + 8 s of waiting) / 60 × 0.6.
   const motor = { piorCasoUsdPorMinuto: 0.6 };
 
-  it("resposta e frase longa: o áudio inteiro do item mais 8 s de espera", () => {
-    // 1 s de áudio + 8 s = 9 s = US$ 0,09.
+  it("response and long phrase reserve the full clip plus 8 s of waiting", () => {
+    // 1 s of audio + 8 s = 9 s, or US$ 0.09.
     expect(piorCasoDoItem(motor, "resposta", Buffer.alloc(1000 * BYTES_POR_MS))).toBeCloseTo(0.09, 10);
-    // 13 s de áudio + 8 s = 21 s = US$ 0,21.
+    // 13 s of audio + 8 s = 21 s, or US$ 0.21.
     expect(piorCasoDoItem(motor, "longa", Buffer.alloc(13000 * BYTES_POR_MS))).toBeCloseTo(0.21, 10);
   });
 
-  it("interrupção: 10 s de silêncio até o agente falar, 12 s de janela e 8 s de espera", () => {
-    // 10 + 12 + 8 = 30 s = US$ 0,30, seja qual for o áudio por baixo.
+  it("interruption reserves 10 s of silence before agent speech, a 12 s window, and 8 s of waiting", () => {
+    // 10 + 12 + 8 = 30 s, or US$ 0.30 regardless of the background audio.
     expect(piorCasoDoItem(motor, "interrupcao")).toBeCloseTo(0.3, 10);
   });
 });
 
 describe("itensDoMotor", () => {
-  it("a frase longa roda só com a guarda, uma vez por ambiente; resposta e interrupção, com e sem", () => {
+  it("runs the long phrase once per environment with the guard and other measurements with and without it", () => {
     const itens = itensDoMotor(
       { nFrases: 1, frases: [frase(200, 800, 1000)], porBaixo: [{ caso: "uhum", snrDb: null, pcm8k: Buffer.alloc(0) }], longas: [frase(200, 12200, 13000)] },
       ["resposta", "interrupcao", "longa"],
@@ -251,14 +253,15 @@ describe("as tabelas", () => {
     r: { respostaMs: null, semResposta: false, antecipou: false, guardaFechou: false, guardaPediuRepetir: false, foraDoRitmo: false, ...r },
   });
 
-  it("resposta: mediana e p90 só das frases em que a guarda não pediu para repetir, com o total e o n da conta", () => {
+  it("calculates response median and p90 only when the guard did not ask for repetition and reports total and sample counts", () => {
     const linhas = [
       resposta({ respostaMs: 300 }),
       resposta({ respostaMs: 100 }),
       resposta({ respostaMs: 900 }),
       // A guarda fechou o turno e o motor respondeu: entra.
       resposta({ respostaMs: 2800, guardaFechou: true }),
-      // O primeiro áudio foi o "pode repetir" da guarda: fica fora da mediana.
+      // Exclude this case from the median because the first audio is the guard asking the caller to
+      // repeat.
       resposta({ respostaMs: 9000, guardaFechou: true, guardaPediuRepetir: true }),
       resposta({ semResposta: true }),
     ];
@@ -268,13 +271,13 @@ describe("as tabelas", () => {
     expect(tabela).toContain("| noisy | on | obra | 5 | 6 | 4 | 300 | 2800 | 1 | 0 | 2 | 1 | 0 |");
   });
 
-  it("resposta: um grupo por ambiente, guarda, ruído e nível", () => {
+  it("groups responses by environment, guard state, noise type, and level", () => {
     const tabela = tabelaDaResposta([resposta({ respostaMs: 500 }, false), resposta({ respostaMs: 700 }, true)]);
     expect(tabela).toContain("| noisy | off | obra | 5 | 1 | 1 | 500 | 500 | 0 | 0 | 0 | 0 | 0 |");
     expect(tabela).toContain("| noisy | on | obra | 5 | 1 | 1 | 700 | 700 | 0 | 0 | 0 | 0 | 0 |");
   });
 
-  it("interrupção: o número de `interrupted` de cada caso, e traço quando o agente não falou", () => {
+  it("reports the `interrupted` count per case and a dash when the agent does not speak", () => {
     const porBaixo: AudioPorBaixo = { caso: "musica", snrDb: 5, pcm8k: Buffer.alloc(0) };
     const base = { agenteNaoFalou: false, interrupcoes: 3, falaDoAgenteMs: 4500, guardaAgiu: false, foraDoRitmo: false };
     const tabela = tabelaDaInterrupcao([
@@ -289,19 +292,20 @@ describe("as tabelas", () => {
 describe("medirInterrupcao", () => {
   const porBaixo: AudioPorBaixo = { caso: "musica", snrDb: 5, pcm8k: Buffer.alloc(JANELA_S * 1000 * BYTES_POR_MS) };
 
-  it("conta o `interrupted` do motor que chega enquanto o áudio do agente tocaria, e não o que chega com ele calado", async () => {
+  it("counts engine `interrupted` events while agent audio would play and ignores them during silence", async () => {
     const relogio = relogioFalso();
     const sessao = new SessaoFalsa();
     const escuta = escutar(sessao, motorFalso, relogio, false);
     sessao.aoFalar = () => {
-      // O agente gera 10 s de fala de uma vez, aos 500 ms.
+      // The agent emits 10 s of speech at once, at 500 ms.
       relogio.agendar(() => sessao.emitir("audio", audioDoAgente(10000)), 500);
-      // O ruído interrompe aos 2 s (conta); a ponte descarta o resto.
+      // Noise interrupts at 2 s and counts. The bridge drops the remaining playback.
       relogio.agendar(() => sessao.emitir("interrupted"), 2000);
-      // O agente volta a falar (3 s) e é interrompido de novo aos 4 s (conta).
+      // The agent speaks again at 3 s. Another interruption at 4 s counts.
       relogio.agendar(() => sessao.emitir("audio", audioDoAgente(3000)), 3000);
       relogio.agendar(() => sessao.emitir("interrupted"), 4000);
-      // Aos 8 s o agente já está calado: o OpenAI manda `interrupted` a cada início de fala, e este não conta.
+      // At 8 s the agent is already silent. OpenAI sends `interrupted` on every speech onset, but
+      // this event does not count.
       relogio.agendar(() => sessao.emitir("interrupted"), 8000);
     };
     const r = await medirInterrupcao(sessao, escuta, relogio, porBaixo);
@@ -310,11 +314,11 @@ describe("medirInterrupcao", () => {
     expect(r.interrupcoes).toBe(2);
     expect(escuta.interrupcoesForaDaFala).toBe(1);
     expect(r.agenteNaoFalou).toBe(false);
-    // Da primeira fala (500 ms) até a última interrupção (4 s).
+    // Measure from first speech at 500 ms to the last interruption at 4 s.
     expect(r.falaDoAgenteMs).toBe(3500);
   });
 
-  it("o áudio que acaba sozinho não é interrupção", async () => {
+  it("does not count naturally completed playback as an interruption", async () => {
     const relogio = relogioFalso();
     const sessao = new SessaoFalsa();
     const escuta = escutar(sessao, motorFalso, relogio, false);
@@ -324,17 +328,17 @@ describe("medirInterrupcao", () => {
     expect(r.falaDoAgenteMs).toBe(3000);
   });
 
-  it("o ruído vai por baixo durante a janela inteira, no ritmo, depois de o agente começar", async () => {
+  it("plays noise at call pace for the whole window after agent speech starts", async () => {
     const relogio = relogioFalso();
     const sessao = new SessaoFalsa();
     const escuta = escutar(sessao, motorFalso, relogio, false);
     sessao.aoFalar = () => relogio.agendar(() => sessao.emitir("audio", audioDoAgente(3000)), 500);
     await medirInterrupcao(sessao, escuta, relogio, porBaixo);
-    // 500 ms de silêncio até o agente começar, e a janela inteira de ruído.
+    // Send 500 ms of silence until the agent speaks, followed by the full noise window.
     expect(sessao.bytesRecebidos).toBe((500 + JANELA_S * 1000) * BYTES_POR_MS);
   });
 
-  it("o agente que não fala não conta nada", async () => {
+  it("counts nothing if the agent never speaks", async () => {
     const relogio = relogioFalso();
     const sessao = new SessaoFalsa();
     const escuta = escutar(sessao, motorFalso, relogio, false);
@@ -344,15 +348,16 @@ describe("medirInterrupcao", () => {
 });
 
 describe("medirFraseLonga", () => {
-  // Fala de 1 s a 13 s (12 s), e a cauda de ruído até 33 s.
+  // Speech from 1 s to 13 s (12 s total), followed by noise through 33 s.
   const longa = frase(1000, 13000, 33000);
 
-  it("acusa a guarda que age antes de a frase acabar (o provedor só dá início de fala, sem texto, como o OpenAI)", async () => {
+  it("flags premature guard action when a provider like OpenAI signals speech onset without text", async () => {
     const relogio = relogioFalso();
     const sessao = new SessaoFalsa();
     const escuta = escutar(sessao, motorFalso, relogio, true);
     relogio.agendar(() => sessao.emitir("callerActivity", { words: false }), 1200);
-    // Sem o fim da fala visto pelo provedor, a guarda espera o teto (DESA-586): a frase passa dele.
+    // If the provider misses speech end, the guard waits for its hard limit (DESA-586). The phrase
+    // extends past that time.
     const r = await medirFraseLonga(sessao, escuta, relogio, frase(1000, 23000, 43000));
 
     expect(r.guardaAntesDoFim).toBe(true);
@@ -360,7 +365,7 @@ describe("medirFraseLonga", () => {
     expect(r.duracaoDaFalaMs).toBe(22000);
   });
 
-  it("não acusa a guarda que espera: com texto novo a cada segundo, ela só age depois do fim", async () => {
+  it("passes guard behavior when new text arrives once a second and the guard waits for the end", async () => {
     const relogio = relogioFalso();
     const sessao = new SessaoFalsa();
     const escuta = escutar(sessao, motorFalso, relogio, true);
@@ -369,12 +374,13 @@ describe("medirFraseLonga", () => {
     const r = await medirFraseLonga(sessao, escuta, relogio, longa);
 
     expect(r.guardaAntesDoFim).toBe(false);
-    // O último texto chegou aos 12,5 s; a guarda fecha o turno 2,5 s depois, e o agente responde 400 ms depois.
+    // The last text arrives at 12.5 s. The guard closes the turn 2.5 s later and the agent replies
+    // 400 ms after that.
     expect(r.guardaEmMs).toBe(12500 + AFTER_WORDS_MS - 1000);
     expect(r.respostaMs).toBe(12500 + AFTER_WORDS_MS + 400 - 13000);
   });
 
-  it("toca a frase inteira mesmo que o agente fale no meio dela", async () => {
+  it("plays the full phrase even if the agent speaks in the middle", async () => {
     const relogio = relogioFalso();
     const sessao = new SessaoFalsa();
     const escuta = escutar(sessao, motorFalso, relogio, true);
@@ -387,7 +393,9 @@ describe("medirFraseLonga", () => {
   });
 });
 
-/** Um motor de hoje falso: responde a cada item logo depois do primeiro áudio, e manda `usage` de 1 s. */
+/**
+ * Stub the current engine to reply just after the first audio of each item and send 1 s of `usage`.
+ */
 function motorDeHojeFalso(id: string, variavel: string, opcoes: { noisyNaoAbre?: boolean; calado?: boolean } = {}) {
   const sessoes: SessaoFalsa[] = [];
   const configs: VoiceSessionConfig[] = [];
@@ -416,7 +424,7 @@ function motorDeHojeFalso(id: string, variavel: string, opcoes: { noisyNaoAbre?:
             sessao.emitir("usage", { seconds: 1 });
           };
           if (opcoes.calado) {
-            // Não responde nunca, e o provedor só dá um início de fala sem texto aos 200 ms (como o OpenAI).
+            // Never reply. Like OpenAI, the provider signals speech onset without text at 200 ms.
             sessao.aoReceber = (bytes) => bytes === 200 * BYTES_POR_MS && sessao.emitir("callerActivity", { words: false });
           } else {
             sessao.aoReceber = (bytes) => bytes === 320 && responder();
@@ -460,7 +468,7 @@ function rodadaFalsa(motores: MotorDeHoje[], ambiente: NodeJS.ProcessEnv) {
 }
 
 describe("bancadaContraOProvedor", () => {
-  it("sem chave: os dois motores saem como \"chave não entregue\", sem áudio, sem sessão e com gasto zero", async () => {
+  it("without keys, reports both engines skipped, with no audio, no session, and no spend", async () => {
     const openai = motorDeHojeFalso("openai-hoje", "BANCADA_OPENAI_API_KEY");
     const gemini = motorDeHojeFalso("gemini-hoje", "BANCADA_GEMINI_API_KEY");
     const r = rodadaFalsa([openai.motor, gemini.motor], {});
@@ -475,32 +483,33 @@ describe("bancadaContraOProvedor", () => {
     expect(openai.carregou() + gemini.carregou()).toBe(0);
   });
 
-  it("sem --teto-usd não roda", async () => {
+  it("requires --teto-usd before benchmarking", async () => {
     const r = rodadaFalsa([motorDeHojeFalso("openai-hoje", "BANCADA_OPENAI_API_KEY").motor], {});
     await expect(bancadaContraOProvedor([], r.pecas)).rejects.toThrow(/--teto-usd is required/);
   });
 
-  it("com chave: mede normal e noisy, com e sem guarda, e escreve o custo real do `usage`, com data e modelo", async () => {
+  it("with a key, measures normal and noisy with and without the guard and reports actual `usage` cost, date, and model", async () => {
     const openai = motorDeHojeFalso("openai-hoje", "BANCADA_OPENAI_API_KEY");
     const r = rodadaFalsa([openai.motor], { BANCADA_OPENAI_API_KEY: "openai-chave-falsa-5555eeee" });
     await bancadaContraOProvedor(["--teto-usd", "5"], r.pecas);
     const texto = r.saida.join("\n");
 
-    // 2 ambientes × (2 guardas × (1 frase + 1 caso por baixo) + 1 frase longa com a guarda) = 10 sessões.
+    // 2 environments × (2 guard states × (1 response phrase + 1 interruption case) + 1 long guarded
+    // phrase) = 10 sessions.
     expect(openai.sessoes).toHaveLength(10);
     expect(openai.sessoes.every((s) => s.fechada)).toBe(true);
     expect(openai.configs.map((c) => c.listeningEnvironment)).toEqual([...Array(5).fill("normal"), ...Array(5).fill("noisy")]);
-    // 1 s de `usage` a 1 centavo por segundo, em cada sessão.
+    // Each session reports 1 s of `usage` at 1 cent per second.
     expect(texto).toContain("Actual cost (`usage` from provider): openai-hoje US$ 0.1000. Total: US$ 0.1000 of US$ 5.");
     expect(texto).toContain("### Engine openai-hoje, 2026-11-15");
     expect(texto).toContain("modelo-openai-hoje");
     expect(texto).not.toContain("openai-chave-falsa-5555eeee");
   });
 
-  it("para antes de passar do teto: o item cujo pior caso não cabe não abre sessão", async () => {
+  it("stops before the cap and skips opening a session whose reservation would exceed it", async () => {
     const openai = motorDeHojeFalso("openai-hoje", "BANCADA_OPENAI_API_KEY");
     const r = rodadaFalsa([openai.motor], { BANCADA_OPENAI_API_KEY: "openai-chave-falsa-5555eeee" });
-    // Cabe o pior caso da primeira frase (e o gasto real dela), e não cabe o do item seguinte.
+    // The first phrase’s reservation and actual charge fit, but the next reservation does not.
     const teto = piorCasoDoItem(openai.motor, "resposta", planoPequeno.frases[0]?.pcm8k) + 0.01;
     await bancadaContraOProvedor(["--teto-usd", String(teto)], r.pecas);
     const texto = r.saida.join("\n");
@@ -509,27 +518,27 @@ describe("bancadaContraOProvedor", () => {
     expect(texto).toContain("Run stopped early:** openai-hoje, interrupcao, normal, guard off: stopped at the budget cap");
   });
 
-  it("a frase longa da rodada roda com a guarda: com o motor calado, a guarda age antes do fim e a tabela diz isso", async () => {
+  it("runs the long phrase with the guard and reports early guard action when the engine stays silent", async () => {
     const openai = motorDeHojeFalso("openai-hoje", "BANCADA_OPENAI_API_KEY", { calado: true });
     const r = rodadaFalsa([openai.motor], { BANCADA_OPENAI_API_KEY: "openai-chave-falsa-5555eeee" });
     await bancadaContraOProvedor(["--teto-usd", "5", "--partes", "longa"], r.pecas);
     const texto = r.saida.join("\n");
 
     expect(openai.sessoes).toHaveLength(2);
-    // Início de fala sem texto junto do início da fala (200 ms), sem fim de fala visto: a guarda fecha
-    // o turno no teto, 20 s depois, antes do fim da frase (22,2 s).
+    // At speech onset (200 ms), send an onset event with no text and never signal speech end. The
+    // guard closes the turn at its 20 s limit, before the phrase ends at 22.2 s.
     expect(texto).toContain(`| normal | obra | 5 | 22.0 | **yes** | ${WHILE_SPEAKING_MS} |`);
     expect(texto).toContain(`| noisy | obra | 5 | 22.0 | **yes** | ${WHILE_SPEAKING_MS} |`);
   });
 
-  it("a sessão noisy que não abre fica anotada, e o normal é medido", async () => {
+  it("reports failure to open the noisy session and still measures normal", async () => {
     const gemini = motorDeHojeFalso("gemini-hoje", "BANCADA_GEMINI_API_KEY", { noisyNaoAbre: true });
     const r = rodadaFalsa([gemini.motor], { BANCADA_GEMINI_API_KEY: "gemini-chave-falsa-6666ffff" });
     await bancadaContraOProvedor(["--teto-usd", "5"], r.pecas);
     const texto = r.saida.join("\n");
 
     expect(gemini.sessoes).toHaveLength(5);
-    // Uma tentativa só: depois de não abrir, o ambiente não é tentado de novo.
+    // Try each environment once and do not retry an open failure.
     expect(gemini.configs.filter((c) => c.listeningEnvironment === "noisy")).toHaveLength(1);
     expect(texto).toContain("gemini-hoje: the `noisy` session failed to open (setup refused). Environment skipped.");
   });

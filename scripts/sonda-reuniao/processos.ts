@@ -1,12 +1,16 @@
-// CPU e memória do Chromium da sonda, lidos do /proc (Linux). É a medida que decide o limite de
-// reuniões por instalação (seção 4 do desenho). Fora do Linux, a sonda diz "não medido".
+// Read Chromium CPU and memory from Linux /proc to inform the meeting cap per installation (design
+// section 4). Report these metrics as unmeasured on other systems.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 
-/** Os campos que a sonda usa de /proc/<pid>/stat. O nome do processo vem entre parênteses e pode ter espaço. */
+/**
+ * Fields read from /proc/<pid>/stat. The process name appears in parentheses and may contain
+ * spaces.
+ */
 export function parseStat(text: string): { ppid: number; ticks: number; rssPages: number } | null {
   const close = text.lastIndexOf(")");
   if (close < 0) return null;
-  // Depois do ")": estado(3) ppid(4) ... utime(14) stime(15) ... rss(24), contando a partir de 1.
+  // After the closing parenthesis, fields include state(3), ppid(4), utime(14), stime(15), and
+  // rss(24), using one-based numbering.
   const fields = text.slice(close + 2).trim().split(/\s+/);
   const at = (n: number): number => Number(fields[n - 3]);
   const ppid = at(4);
@@ -15,7 +19,7 @@ export function parseStat(text: string): { ppid: number; ticks: number; rssPages
   return [ppid, ticks, rssPages].every(Number.isFinite) ? { ppid, ticks, rssPages } : null;
 }
 
-/** Todos os descendentes de `root` (sem ele), a partir do mapa pid → stat. */
+/** Get every descendant of `root` from the process stats map, excluding the root itself. */
 export function descendants(root: number, stats: Map<number, { ppid: number }>): number[] {
   const out: number[] = [];
   const queue = [root];
@@ -32,14 +36,14 @@ export function descendants(root: number, stats: Map<number, { ppid: number }>):
 }
 
 export interface Sample {
-  /** Milissegundos desde o início da medida. */
+  /** Elapsed milliseconds since measurement began. */
   atMs: number;
   ticks: number;
   rssBytes: number;
 }
 
-// Linux x86-64 e arm64: 100 tiques por segundo e página de 4 KiB. Escrito aqui porque o Node não
-// os expõe; o relatório os repete para quem rodar numa máquina diferente.
+// Linux x86-64 and arm64 use 100 ticks per second and 4 KiB pages here. Record these assumptions
+// because Node does not expose them and the report may come from another host.
 export const CLOCK_TICKS = 100;
 export const PAGE_BYTES = 4096;
 
@@ -68,14 +72,14 @@ export function sampleChildren(atMs: number, root = process.pid): Sample {
 
 export interface Usage {
   samples: number;
-  /** Em % de um núcleo: 100 = um núcleo inteiro ocupado. */
+  /** Percentage of one CPU core. 100 means one full core. */
   cpuMeanPercent: number;
   cpuMaxPercent: number;
   rssMaxMb: number;
   rssMeanMb: number;
 }
 
-/** CPU entre leituras seguidas e memória de cada leitura. Precisa de duas leituras ou mais. */
+/** Compute CPU from adjacent reads and memory from each read. At least two samples are required. */
 export function summarize(samples: Sample[]): Usage | null {
   if (samples.length < 2) return null;
   const cpu: number[] = [];

@@ -4,19 +4,17 @@ import { mkdir, open, readdir, rename, rm, statfs } from "node:fs/promises";
 import path from "node:path";
 
 /**
- * O que a gravação deixou no disco quando fechou: o tamanho final e a impressão digital do arquivo.
- *
- * A impressão serve para conferir se uma cópia do `.wav` (mandada por e-mail, guardada fora do
- * servidor) é igual ao arquivo que esta instalação gravou. Não prova nada contra quem administra o
- * servidor: ela fica no mesmo banco, na mesma máquina que o áudio. `null` quando a leitura para
- * calculá-la falhou: a gravação está salva do mesmo jeito, e a linha do tempo diz que a impressão
- * não pôde ser calculada.
+ * Final size and fingerprint of the saved recording. Compare an emailed or archived `.wav` against
+ * the file recorded by this installation. A server administrator can change the stored file and
+ * database fingerprint, so the comparison provides no independent proof against that administrator.
+ * A failed fingerprint read returns `null`, leaving the recording saved and the reason in the
+ * timeline.
  */
 export type RecordingOutcome = { bytes: number; sha256: string | null; sha256Error?: string };
 
 /**
- * A impressão digital lida do arquivo já fechado, por stream: uma hora de conversa passa de 100 MB,
- * e o fim da chamada não é lugar para carregar isso na memória.
+ * Stream the already-closed file to compute its fingerprint. An hour can exceed 100 MB, so do not
+ * allocate the whole file at call end.
  */
 async function sha256Of(file: string): Promise<string> {
   const digest = createHash("sha256");
@@ -30,38 +28,38 @@ async function sha256Of(file: string): Promise<string> {
 }
 
 /**
- * Abaixo deste espaço livre na pasta das gravações, a chamada não é gravada. As gravações dividem
- * o disco com o Postgres: disco cheio para o banco, e isso é pior que uma chamada sem áudio. 1 GiB
- * é cerca de 9 horas de gravação (1,9 MB por minuto), folga para o banco e para as chamadas em curso.
+ * Skip recording if the recordings directory has less free space than this. Recordings share disk
+ * with PostgreSQL, where a full disk can stop the service. Keeping 1 GiB free reserves roughly 9
+ * recording hours at 1,9 MB per minute for the database and ongoing calls.
  */
 export const MIN_FREE_BYTES_TO_RECORD = 1024 ** 3;
 
-// O que ficou mais que isto para trás do relógio da chamada não muda mais e vai para o disco.
-// Folga para o áudio de quem ligou que chega atrasado pela rede.
+// Audio older than this by the call clock can be written to disk. The margin accommodates caller
+// audio delayed by the network.
 const SETTLED_MS = 1000;
-// A escrita sai em blocos de pelo menos 1 s, não a cada pedaço de 20 ms.
+// Write in blocks of at least 1 s rather than every 20 ms chunk.
 const FLUSH_MS = 1000;
 
 /**
- * Um lado da chamada (mono PCM16), em posições absolutas da chamada, guardado só enquanto ainda
- * pode mudar. Acrescentar, cortar o fim e tirar do começo custam o tamanho do pedaço, nunca o da
- * gravação: nada aqui copia o que já foi guardado.
+ * Buffered mono PCM16 for one side of the call, using absolute byte positions. Retain only the
+ * portion that can still change. Append, trim, and consume work on the affected chunk size without
+ * copying earlier audio.
  */
 function track() {
   const chunks: Buffer[] = [];
-  let start = 0; // posição do primeiro byte ainda guardado
-  let end = 0; // posição do fim do que foi escrito
+  let start = 0; // Position of the first buffered byte.
+  let end = 0; // End position of the written audio.
   return {
     get end(): number {
       return end;
     },
-    /** Põe `pcm` em `at` (nunca antes do fim); o buraco até lá é silêncio. */
+    /** Writes `pcm` at `at`, which is at or after the end. Fill any gap with silence. */
     append(at: number, pcm: Buffer): void {
       if (at > end) chunks.push(Buffer.alloc(at - end));
       chunks.push(pcm);
       end = Math.max(at, end) + pcm.length;
     },
-    /** Apaga o que está depois de `at`. */
+    /** Removes anything past `at`. */
     truncate(at: number): void {
       let cut = end - Math.max(at, start);
       while (cut > 0) {
@@ -78,7 +76,10 @@ function track() {
         }
       }
     },
-    /** Tira `bytes` do começo para o canal `side` de `stereo`; o que falta é silêncio. */
+    /**
+     * Consumes `bytes` from the start for channel `side` of `stereo`, filling missing data with
+     * silence.
+     */
     shift(stereo: Buffer, side: 0 | 2, bytes: number): void {
       let written = 0;
       while (written < bytes && chunks.length > 0) {
@@ -96,14 +97,12 @@ function track() {
 }
 
 /**
- * Grava a chamada em WAV estéreo, PCM16 na taxa da chamada (8 kHz na telefonia): canal esquerdo é quem ligou, direito é o agente.
- * Cada lado é posto na posição do relógio da chamada, então silêncios e falas por cima ficam onde
- * aconteceram. A fala do agente chega mais rápido que o tempo real e sai na cadência do transporte;
- * aqui ela é enfileirada a partir do fim da fala anterior, que é quando ela toca do outro lado.
- *
- * O que já não muda (mais de 1 s atrás do relógio) sai intercalado para `sink`, em blocos; em
- * memória fica só esse trecho e a fala do agente que ainda vai tocar. Sem `sink`, os blocos ficam
- * em memória e `wav()` monta o arquivo, para os testes.
+ * Records stereo PCM16 WAV at the call rate (8 kHz for telephony), caller left and agent right.
+ * Place audio against the call clock to preserve gaps and overlaps. Agent audio arrives faster than
+ * realtime and is played at transport pace. Append it after the end of prior speech to match
+ * playout. Interleave audio older than 1 s into chunked writes to `sink`. Keep only mutable audio
+ * and agent speech awaiting playback in memory. Without `sink`, retain chunks for `wav()` to
+ * assemble in tests.
  */
 export function createRecorder(now: () => number, sink?: (stereo: Buffer) => void, sampleRate = 8000) {
   const BYTES_PER_MS = (sampleRate * 2) / 1000; // PCM16 mono
@@ -113,8 +112,7 @@ export function createRecorder(now: () => number, sink?: (stereo: Buffer) => voi
   const kept: Buffer[] = [];
   const write = sink ?? ((stereo: Buffer) => void kept.push(stereo));
   let flushed = 0;
-  // Depois da pausa o áudio não entra mais, mas o que já estava guardado sai: o pedido de quem
-  // ligou tem de estar no arquivo.
+  // After pausing, accept no new audio and flush what is buffered, including the caller's request.
   let paused = false;
 
   const bytesAt = (ms: number): number => Math.max(0, Math.floor((ms * BYTES_PER_MS) / 2) * 2);
@@ -130,7 +128,7 @@ export function createRecorder(now: () => number, sink?: (stereo: Buffer) => voi
     write(stereo);
   }
 
-  /** Escreve o resto e devolve quantos bytes de áudio a gravação tem. */
+  /** Writes remaining audio and reports its total byte count. */
   function end(): number {
     flush(Math.max(caller.end, agent.end));
     return flushed * 2;
@@ -144,7 +142,7 @@ export function createRecorder(now: () => number, sink?: (stereo: Buffer) => voi
   return {
     caller(pcm: Buffer): void {
       if (paused) return;
-      // Áudio de quem ligou chega no tempo real; um buraco (rede, mudo) vira silêncio.
+      // Caller audio arrives in realtime. Fill network or mute gaps with silence.
       caller.append(Math.max(caller.end, elapsedBytes() - pcm.length), pcm);
       settle();
     },
@@ -153,21 +151,21 @@ export function createRecorder(now: () => number, sink?: (stereo: Buffer) => voi
       agent.append(Math.max(agent.end, elapsedBytes()), pcm);
       settle();
     },
-    /** Quem ligou falou por cima: o que o agente ainda não tinha falado não foi ouvido, sai da gravação. */
+    /** On barge-in, discard agent audio the caller did not hear. */
     clear(): void {
       agent.truncate(elapsedBytes());
     },
     end,
     /**
-     * Para de aceitar áudio e devolve quantos bytes de áudio a gravação tem até aqui — o trecho
-     * inteiro, inclusive o pedido que acabou de ser feito. Chamar de novo não muda nada.
+     * Stops accepting audio and returns recorded byte count so far, including the caller's stop
+     * request. Repeating the operation does not change it.
      */
     pause(): number {
       if (paused) return flushed * 2;
       paused = true;
       return end();
     },
-    /** O WAV pronto, ou `null` se ninguém falou nada. Só sem `sink`. */
+    /** Completed WAV or `null` if no one spoke, available only without a `sink`. */
     wav(): Buffer | null {
       const bytes = end();
       return bytes === 0 ? null : Buffer.concat([wavHeader(bytes, sampleRate), ...kept]);
@@ -182,15 +180,18 @@ export interface Recording {
   agent(pcm: Buffer): void;
   clear(): void;
   /**
-   * Para de gravar, deixando no arquivo tudo o que foi dito até aqui. Espera os blocos chegarem ao
-   * disco antes de resolver: quem chamou pode contar que o pedido está salvo.
+   * Stops recording while keeping everything said up to now. Resolve after pending blocks reach
+   * disk so the caller can rely on the request being saved.
    */
   pause(): Promise<void>;
-  /** Fecha o arquivo. Com áudio, acerta o cabeçalho e troca `.part` por `.wav`; sem, ou com falha, apaga o `.part`. */
+  /**
+   * Closes the file. With audio and no failure, finalizes the header and renames `.part` to `.wav`.
+   * Otherwise removes `.part`.
+   */
   finish(): Promise<RecordingOutcome | false>;
 }
 
-/** O espaço livre na pasta das gravações, criando-a se ainda não existe. */
+/** Free space in the recordings directory, creating it if needed. */
 export async function freeBytes(dir: string): Promise<number> {
   await mkdir(dir, { recursive: true });
   const info = await statfs(dir);
@@ -198,25 +199,22 @@ export async function freeBytes(dir: string): Promise<number> {
 }
 
 /**
- * Teto da fila de escritas: 10 s de áudio (a 8 kHz estéreo PCM16, 32 kB por segundo, 320 kB).
- * Os blocos saem a cada ~1 s com ~32 kB, e um disco são escreve isso em menos de 1 ms: dez blocos
- * esperando querem dizer que o disco passou 10 s sem dar conta de 32 kB/s, e não vai alcançar a
- * chamada. 10 s, e não 2 ou 3, para que um engasgo de E/S da VPS de alguns segundos não perca a
- * gravação. Em memória, 320 kB por chamada, cinco vezes os 64 kB que o gravador segura (#102):
- * 50 chamadas presas no mesmo disco somam 16 MB, e não a chamada inteira de cada uma.
+ * Write queue cap is 10 s of audio. At 8 kHz stereo PCM16 this is 32 kB per second, or 320 kB. A ~1
+ * s block is ~32 kB and a healthy disk writes it in under 1 ms. Ten waiting blocks indicate the
+ * disk has not sustained the stream for 10 s. Allow 10 s rather than 2 or 3 so a short VPS I/O
+ * stall does not lose a recording. The 320 kB per call is five times the normal 64 kB buffer
+ * (#102). At most 16 MB is queued for 50 stuck calls, rather than all their audio.
  */
 export const MAX_QUEUED_AUDIO_SECONDS = 10;
 
-/** Por que a gravação parou no meio: o disco encheu, a escrita deu erro, ou o disco não deu conta. */
+/** Cause of a recording interrupted by a full disk, failed write, or write backlog. */
 export type RecordingFailureReason = "disk_full" | "write_failed" | "disk_too_slow";
 
 /**
- * Começa a gravar em `<file>.part`, com o cabeçalho WAV provisório (tamanhos zerados), e escreve
- * em blocos durante a chamada, na ordem. Só no fim o arquivo vira `.wav`: quem lê nunca vê um
- * arquivo pela metade.
- *
- * Se a escrita falha, ou a fila passa do teto, a gravação para ali, `onFailure` é chamado uma vez,
- * na hora, e o resto da chamada não é mais gravado; `finish` apaga o `.part` e lança a falha.
+ * Writes `<file>.part` with a provisional WAV header and zero sizes, then appends blocks in order.
+ * Rename to `.wav` only when complete so readers cannot fetch a partial file. On an I/O failure or
+ * excess backlog, stop immediately and call `onFailure` once. `finish` removes the `.part` and
+ * throws.
  */
 export async function startRecording(
   file: string,
@@ -239,9 +237,9 @@ export async function startRecording(
   let closing = false;
   const append = (data: Buffer, at: number): void => {
     if (failure !== undefined) return;
-    // Medido antes de cada bloco, durante a chamada: a fila passa do teto por no máximo um bloco.
-    // No fim não: depois do resto da fala do agente e do cabeçalho, nada mais entra na fila, e o
-    // resto já estava em memória.
+    // Check the cap before each block during the call, so the queue can exceed it by at most one
+    // block. Skip the check during finish: only buffered agent audio and header remain and no more
+    // data will arrive.
     if (!closing && queuedBytes >= maxQueuedBytes) {
       return fail("disk_too_slow", new Error(`the disk did not keep up: more than ${MAX_QUEUED_AUDIO_SECONDS} s of audio waiting to be written`));
     }
@@ -271,7 +269,7 @@ export async function startRecording(
 
   let paused = false;
   return {
-    // Depois da falha, nada mais é gravado: nem o trecho que ainda podia mudar fica em memória.
+    // After failure, stop writing and release even the mutable audio still in memory.
     caller: (pcm) => {
       if (failure === undefined) recorder.caller(pcm);
     },
@@ -284,8 +282,8 @@ export async function startRecording(
       paused = true;
       const bytes = recorder.pause();
       if (bytes > 0) append(wavHeader(bytes, sampleRate), 0);
-      // O pedido de quem ligou pode estar no último bloco, ainda na fila: só resolve depois que ele
-      // entrou no arquivo.
+      // The caller's stop request may be in the last queued block. Wait until it is written before
+      // resolving.
       await writing;
     },
     async finish() {
@@ -300,10 +298,10 @@ export async function startRecording(
         return false;
       }
       await rename(partial, file);
-      // Daqui em diante a gravação está salva, e nada mais pode fazê-la contar como perdida. O tamanho
-      // sai da conta, e não de um `stat` que poderia falhar: o arquivo é o cabeçalho de 44 bytes mais
-      // os bytes de áudio que o próprio cabeçalho declara. A impressão é um extra: se a leitura falhar,
-      // ela vira `null`, e o motivo vai junto para o log e a linha do tempo (issue 278).
+      // Once the file is saved, a later check cannot make it a failed recording. Calculate size
+      // from the 44-byte header and declared audio bytes without relying on `stat`. Fingerprinting
+      // is additional evidence. If it fails, return `null` and report why in the log and timeline
+      // (issue 278).
       const size = WAV_HEADER_BYTES + bytes;
       try {
         return { bytes: size, sha256: await sha256Of(file) };
@@ -315,8 +313,8 @@ export async function startRecording(
 }
 
 /**
- * Apaga os `.part` que um processo anterior deixou ao cair no meio de uma chamada. Roda ao subir o
- * processo de voz, antes de atender: nenhuma gravação está aberta nesse momento.
+ * At voice startup before answering calls, delete `.part` files left by a process that crashed
+ * mid-call. There is no active recording yet.
  */
 export async function removePartialRecordings(dir: string): Promise<number> {
   const folders = await readdir(dir, { withFileTypes: true }).catch((error: NodeJS.ErrnoException) => {

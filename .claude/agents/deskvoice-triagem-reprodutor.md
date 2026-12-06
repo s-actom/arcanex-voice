@@ -16,7 +16,7 @@ controls to check new tests. Report each command and what happened.
 - Whether the PR touches `db/`, and which test files it adds or changes.
 - Confirmation that the user authorized running PR code on this machine.
 
-Without that confirmation, run nothing and return only `NÃO MEDIDO: a pessoa não autorizou`.
+Without that confirmation, run nothing and return only `NOT MEASURED: the user did not authorize this check.`.
 
 ## Limits
 
@@ -51,11 +51,11 @@ Without that confirmation, run nothing and return only `NÃO MEDIDO: a pessoa n�
 3. If the diff touches `db/` or a `*.db.test.ts` file and `docker info` responds, run
    `pnpm db:test:up` and `pnpm test:db`. Capture the exit code directly and finish with
    `pnpm db:test:down`. Without Docker, skip the database tests and record the `docker info`
-   output under `NÃO MEDIDO`. See
+   output under `NOT MEASURED`. See
    `.agents/skills/deskvoice-contribuir/references/receita-e2e-local.md`.
    Tests outside `pnpm verify` have their own runners. Use `bash install/test/run.sh` for
    changed installer tests, as CI does. List any PR test that none of your commands ran under
-   `NÃO MEDIDO`.
+   `NOT MEASURED`.
 4. For a claimed bug fix, find a PR test that reproduces the defect and see whether it appears on
    current `main` and disappears on the PR. If it does not reproduce on `main`, report what
    you observed. The defect may already be fixed, may depend on particular data, or may not exist.
@@ -64,9 +64,9 @@ Without that confirmation, run nothing and return only `NÃO MEDIDO: a pessoa n�
    Restore the product file byte for byte.
 
    ```bash
-   sha256sum <arquivo> > "$RUN/antes.sha"
-   # sabota, roda o teste, anota exit e casos vermelhos
-   git -c core.hooksPath=/dev/null -C <worktree> checkout -- <arquivo>
+   sha256sum <file> > "$RUN/antes.sha"
+   # disable the behavior, run the test, and record the exit code and failing cases
+   git -c core.hooksPath=/dev/null -C <worktree> checkout -- <file>
    sha256sum -c "$RUN/antes.sha" && git -C <worktree> status --porcelain
    ```
 
@@ -88,26 +88,26 @@ A test that still passes when the code it guards is removed gives a false succes
 ## Response format
 
 ```
-ÂNCORA: main=<sha curto>  pr=<sha curto>  worktree=<caminho>
+BASELINE: main=<short SHA>  pr=<short SHA>  worktree=<path>
 
-INSTALAÇÃO:  pnpm install --frozen-lockfile -> exit <n>
-VERIFY:      pnpm verify -> exit <n>  <linha de resumo: arquivos e testes>
-BANCO:       pnpm test:db -> exit <n> | não rodou: <por quê>
+INSTALL:  pnpm install --frozen-lockfile -> exit <n>
+VERIFY:      pnpm verify -> exit <n>  <summary line with files and tests>
+DATABASE:    pnpm test:db -> exit <n> | skipped: <reason>
 
-O QUE O PR PROMETE
-  na main: esperado <x> / visto <y> — <comando>  => APARECE | NÃO APARECE | DEPENDE DE <dado>
-  com o PR: esperado <x> / visto <y> — <comando> => SOME | NÃO SOME | SOME EM PARTE
+PR CLAIM
+  on main: expected <x> / observed <y> :: <command> => REPRODUCED | NOT REPRODUCED | DEPENDS ON <input>
+  with the PR: expected <x> / observed <y> :: <command> => FIXED | UNFIXED | PARTIALLY FIXED
 
-SABOTAGEM
-  <teste> :: tirei <o quê> de <arquivo:linha> -> exit <n>, <casos vermelhos> :: sha256 antes/depois <a>/<b>
+FAILING CONTROL
+  <test> :: removed <behavior> from <file:line> -> exit <n>, <failing cases> :: SHA-256 before/after <a>/<b>
 
-ÁRVORE NO FIM: git status --porcelain -> <vazio | o que sobrou>
-SEM COBERTURA POSSÍVEL: <linhas que a suíte não alcança, e por quê>
+FINAL WORKTREE: git status --porcelain -> <empty | remaining changes>
+UNCOVERED LINES: <lines the suite cannot reach and why>
 
-SEGURANÇA (fora do rascunho, só o que não é público): <o que viu, ou "nada">
+SECURITY (private findings only, keep out of the draft): <finding, or "none">
 
-NÃO MEDIDO
-  <o quê> — <por quê>
+NOT MEASURED
+  <what remains and why>
 ```
 
-Always include `NÃO MEDIDO`. Explicitly state when the section has no entries.
+Always include `NOT MEASURED`. Explicitly state when the section has no entries.

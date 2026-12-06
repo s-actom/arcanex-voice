@@ -5,18 +5,20 @@ import { INVALID_INVITE, guardInviteAttempt } from "../../../../../../server/inv
 import { decoyHash, reservePasswordAttempt } from "../../../../../../server/login-limit";
 import { newPassword } from "../../../../../../server/shapes";
 
-// A senha é a nova (conta nova) ou a que a conta já tem. A que já existe pode ser de antes da regra
-// de senha nova, então só a nova passa por `newPassword`, depois de se saber qual é o caso.
+// Use the new password for a new account or the current password for an existing account. An existing
+// password may predate the current rule. Resolve which case applies before running new passwords through
+// `newPassword`.
 const body = z.object({ name: z.string().trim().min(1).max(120), password: z.string().min(1).max(1000) });
 
-// Enquanto o convite não é aceito, a recusa da senha é a mesma para todo e-mail: o mesmo código, o
-// mesmo texto e a mesma tentativa contada no limite do login.
+// Until the invitation is accepted, password rejection uses the same code, text, and sign-in attempt count
+// for every email.
 const REFUSED_PASSWORD = (): ApiError =>
   new ApiError(401, "invite_password_refused", "If this e-mail already has an account, enter its password. If not, choose a new password with at least 10 characters.");
 
 const REFUSALS: Record<Exclude<AcceptInviteResult, { ok: true }>["reason"], () => ApiError> = {
   invalid: INVALID_INVITE,
-  // O e-mail ganhou conta, ou a perdeu, entre a leitura do convite e o aceite: a mesma recusa.
+  // Use the same refusal if an account for the email appeared or disappeared between invitation lookup and
+  // acceptance.
   existing_account: REFUSED_PASSWORD,
   no_account: REFUSED_PASSWORD,
   invalid_credentials: REFUSED_PASSWORD,
@@ -27,14 +29,14 @@ export const POST = handlePublic({ support: false, body }, async ({ request, par
   const forgive = guardInviteAttempt(request, deps);
   const now = deps.clock.now();
   const token = params.token ?? "";
-  // Confere antes de calcular ou conferir o resumo da senha, que é caro de propósito: token
-  // inválido não pode custar esse trabalho ao servidor.
+  // Validate the token before computing or checking the password hash. Hashing is deliberately expensive and
+  // invalid tokens should not trigger that work.
   const invite = await findInviteByToken(deps.db, token, now);
   if (!invite) throw INVALID_INVITE();
 
-  // Uma tentativa de senha do e-mail, com o limite do login (as mesmas chaves e os mesmos tetos),
-  // reservada antes de se saber se a conta existe. A recusa conta para o login do mesmo e-mail, e o
-  // login cheio também trava aqui.
+  // Reserve one password attempt for the email before learning whether the account exists. Use the same keys
+  // and limits as sign-in. A refusal counts toward sign-in for that email, and an exhausted allowance also
+  // blocks this route.
   const attempt = reservePasswordAttempt(invite.email, request, deps);
   let accepted: AcceptInviteResult;
   try {
@@ -45,7 +47,8 @@ export const POST = handlePublic({ support: false, body }, async ({ request, par
       if (password.success) {
         accepted = await acceptInvite(deps.db, token, { account: "new", name: body.name, passwordHash: await hashPassword(password.data) }, now);
       } else {
-        // A senha nova fora da regra custa o mesmo resumo de senha que a conferência de uma conta.
+        // Rejecting an invalid new password incurs the same password hashing work as checking an existing
+        // account.
         await deps.verifyPassword(body.password, await decoyHash());
         accepted = { ok: false, reason: "invalid_credentials" };
       }
@@ -55,7 +58,7 @@ export const POST = handlePublic({ support: false, body }, async ({ request, par
     throw error;
   }
   if (accepted.ok || accepted.reason === "already_member") attempt.succeeded();
-  // O convite deixou de valer no meio do caminho: a senha não chegou a contar.
+  // The invitation became invalid during processing before the password attempt counted.
   else if (accepted.reason === "invalid") attempt.release();
   if (!accepted.ok) throw REFUSALS[accepted.reason]();
   forgive();

@@ -5,15 +5,13 @@ import type { Routine } from "../types";
 const payloadSchema = z.object({ callBackId: z.uuid() });
 
 /**
- * A hora da religação (desenho 2026-11-16-follow-up-da-ligacao-que-caiu, seção 3.6, passo 2). A tarefa
- * nasce com a linha de `call_backs`, com `runAt = due_at`. Na hora marcada, ela confere se a linha
- * ainda está `scheduled` e se a ligação original ainda existe e não foi apagada a pedido do titular;
- * passa a linha a `due` e avisa o processo de voz no canal `call_backs`, na mesma transação (o aviso
- * só sai quando o banco confirma).
- *
- * **A rotina não disca**: quem fala com o Asterisk é o processo de voz, e só por `startOutboundCall`,
- * que confere a política de saída na hora de discar. Rodar de novo não muda nada: só a linha
- * `scheduled` avança.
+ * Runs at callback time (design 2026-11-16-follow-up-da-ligacao-que-caiu, section 3.6, step 2). The
+ * task is created with the `call_backs` row and `runAt = due_at` . It checks that the row is still
+ * `scheduled` and that the original call still exists and has not been erased at the data subject's
+ * request. It moves the row to `due` and notifies the voice process on `call_backs` in the same
+ * transaction. The database delivers the notification on commit. The voice process handles Asterisk
+ * through `startOutboundCall` , which checks outbound policy at dial time. A replay has no effect
+ * because only a `scheduled` row advances.
  */
 const routine: Routine = {
   kind: CALL_BACK_TASK,

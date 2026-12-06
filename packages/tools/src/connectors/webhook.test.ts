@@ -3,7 +3,7 @@ import { fakeLookup } from "../../test/helpers";
 import { postToWebhook, webhookTimeoutMs, WEBHOOK_DEFAULT_TIMEOUT_SECONDS, WEBHOOK_MAX_TIMEOUT_SECONDS } from "./webhook";
 
 describe("prazo do webhook", () => {
-  it("vale o gravado; sem ele, o de quem chama (teste); sem nenhum, 10 s", () => {
+  it("uses the saved timeout, then the caller’s test value, then 10 s", () => {
     expect(WEBHOOK_DEFAULT_TIMEOUT_SECONDS).toBe(10);
     expect(WEBHOOK_MAX_TIMEOUT_SECONDS).toBe(30);
     expect(webhookTimeoutMs({})).toBe(10_000);
@@ -11,7 +11,7 @@ describe("prazo do webhook", () => {
     expect(webhookTimeoutMs({ timeoutSeconds: 25 }, { timeoutMs: 5 })).toBe(25_000);
   });
 
-  it("postToWebhook entrega ao pedido o prazo do webhook", async () => {
+  it("postToWebhook passes the configured webhook timeout to the request", async () => {
     let aborted = false;
     const hang: typeof fetch = (_input, init) =>
       new Promise((_resolve, reject) =>

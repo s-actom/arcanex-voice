@@ -1,20 +1,20 @@
 /**
- * A regra de normalização da bancada, num arquivo só. O resultado de toda medida diz qual regra usou
- * (`REGRA_DE_NORMALIZACAO`). Mudar a regra muda o número: troque o nome junto.
+ * Central word normalization rules for the benchmark. Each result names the rule it used
+ * (`REGRA_DE_NORMALIZACAO`). Change the rule identifier when changing its behavior.
  *
- * Para o erro de palavra (WER), referência e transcrição passam pela mesma regra:
- *   1. minúsculas; acento e cedilha **ficam** ("melgaço" e "melgaco" são palavras diferentes);
- *   2. pontuação vira espaço, menos o separador de milhar ("10.348") e o de hora ("3:15", "3h15"),
- *      que somem entre dígitos;
- *   3. número por extenso vira algarismo ("dez mil trezentos e quarenta e oito" → "10348"; "um" e
- *      "uma" também, dos dois lados);
- *   4. algarismos vizinhos se juntam, inclusive separados só por "e": "quatro sete dois", "472" e
- *      "quatrocentos e setenta e dois" dão "472"; "três e quinze" e "3:15" dão "315". É a forma de
- *      tratar como iguais o número por extenso e por algarismo sem adivinhar o agrupamento.
+ * For word error rate (WER), apply these steps to the reference and the transcript:
+ *   1. Lowercase the text and retain accents and cedillas. “melgaço” and “melgaco” are different.
+ *   2. Replace punctuation with spaces. Remove thousands separators (“10.348”) and time separators
+ *      (“3:15”, “3h15”) between digits instead.
+ *   3. Replace number words with digits. For instance, “dez mil trezentos e quarenta e oito” becomes
+ *      “10348”. Convert “um” and “uma” in both the reference and the transcript as well.
+ *   4. Merge adjacent digits, including those separated only by “e”. This equates “quatro sete dois”,
+ *      “472”, and “quatrocentos e setenta e dois”. Both “três e quinze” and “3:15” become “315”. It
+ *      matches words with digits without guessing how the speaker grouped them.
  *
- * Para o acerto em nomes, a regra é outra e mais dura (`termoExato`): o termo precisa aparecer
- * letra por letra, com maiúscula, acento e cedilha, entre limites de palavra. "Melgaco" é erro.
- * Só os números do manifesto (`numeros`) são comparados depois da normalização, como pede o desenho.
+ * Names require exact matching in `termoExato`, including case, accents, cedillas, and word
+ * boundaries. “Melgaco” is wrong. As the design specifies, only the manifest’s `numeros` entries
+ * use normalized comparisons.
  */
 
 export const REGRA_DE_NORMALIZACAO = "pt-br-v1";
@@ -31,7 +31,7 @@ const CENTENAS: Record<string, number> = {
   oitocentos: 800, oitocentas: 800, novecentos: 900, novecentas: 900,
 };
 
-/** Ordem de grandeza da palavra dentro de um grupo de três dígitos: 3 centena, 2 dezena, 1 unidade. */
+/** Magnitude of a word in a three-digit group: 3 hundreds, 2 tens, 1 units. */
 function ordem(palavra: string): number {
   if (palavra in CENTENAS) return 3;
   if (palavra in DEZENAS) return 2;
@@ -44,14 +44,14 @@ function valor(palavra: string): number {
 }
 
 /**
- * Lê um número por extenso a partir de `inicio`. Devolve o valor e quantas palavras consumiu, ou
- * nada se ali não começa um número. "e" só continua o número quando vem uma ordem menor depois
- * ("cento e dois", "mil e vinte"); "três e quinze" para em "três".
+ * Read a spelled-out number from `inicio`. Return its value and word count, or nothing if no number
+ * starts there. The Portuguese conjunction “e” continues the number only before a smaller
+ * magnitude, as in “cento e dois” or “mil e vinte”. In “três e quinze”, stop at “três”.
  */
 function lerExtenso(palavras: readonly string[], inicio: number): { valor: number; usadas: number } | null {
   let total = 0;
   let grupo = 0;
-  let ultimaOrdem = 4; // nada lido ainda: qualquer ordem cabe
+  let ultimaOrdem = 4; // Before reading a word, accept any magnitude.
   let i = inicio;
   let lidas = 0;
   while (i < palavras.length) {
@@ -75,8 +75,8 @@ function lerExtenso(palavras: readonly string[], inicio: number): { valor: numbe
     }
     const o = ordem(palavra);
     if (o === 0 || o >= ultimaOrdem) break;
-    // Depois de "e" ou direto: "vinte e um" ou "cento vinte" (forma falada solta). Sem "e", só
-    // continua se a ordem desce; "quatro sete" são dois números.
+    // Numbers can follow “e” or another number directly, as in “vinte e um” or colloquial “cento
+    // vinte”. Without “e”, continue only when the magnitude drops. “Quatro sete” is two numbers.
     grupo += valor(palavra);
     ultimaOrdem = o;
     i++;
@@ -86,7 +86,7 @@ function lerExtenso(palavras: readonly string[], inicio: number): { valor: numbe
   return { valor: total + grupo, usadas: lidas };
 }
 
-/** Palavras normalizadas, na ordem. É o que o WER compara. */
+/** Normalized words in order, as compared by WER. */
 export function normalizar(texto: string): string[] {
   const limpo = texto
     .toLowerCase()
@@ -108,7 +108,7 @@ export function normalizar(texto: string): string[] {
     }
   }
 
-  // Junta algarismos vizinhos, inclusive separados só por "e".
+  // Join adjacent digits, including when separated only by “e”.
   const saida: string[] = [];
   for (let i = 0; i < comNumeros.length; i++) {
     const palavra = comNumeros[i] ?? "";
@@ -124,13 +124,13 @@ export function normalizar(texto: string): string[] {
   return saida;
 }
 
-/** O termo aparece letra por letra (maiúscula, acento e cedilha), entre limites de palavra. */
+/** Require an exact term match with case, accents, and cedillas, bounded by word boundaries. */
 export function termoExato(transcricao: string, termo: string): boolean {
   const escapado = termo.normalize("NFC").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   return new RegExp(`(?<![\\p{L}\\p{N}])${escapado}(?![\\p{L}\\p{N}])`, "u").test(transcricao.normalize("NFC"));
 }
 
-/** O número aparece na transcrição depois da normalização (por extenso ou por algarismo). */
+/** Match the number in the normalized transcript whether it appeared in words or digits. */
 export function numeroPresente(transcricao: string, numero: string): boolean {
   const alvo = normalizar(numero).join(" ");
   return ` ${normalizar(transcricao).join(" ")} `.includes(` ${alvo} `);

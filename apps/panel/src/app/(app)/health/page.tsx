@@ -32,7 +32,7 @@ const COMMANDS: Partial<Record<HealthAction, string[]>> = {
 
 const DOT = { ok: "bg-ok", warn: "bg-warn", fail: "bg-fail" } as const;
 
-/** O motivo no idioma da tela. A data chega do servidor em ISO e é formatada aqui. */
+/** Display the reason in the panel's language. Format the server date from ISO here. */
 function reasonText(line: HealthLine, t: HealthDictionary, locale: Locale): string {
   const params = { ...line.params, ...(typeof line.params.when === "string" && line.params.when && { when: formatDateTime(line.params.when, locale) }) };
   return fill(t.reasons[line.reason], params);
@@ -69,13 +69,13 @@ function Line({ line, t, locale, administers }: { line: HealthLine; t: HealthDic
 export default function HealthPage() {
   const t = useDict(ptBR, en, es);
   const locale = useLocale();
-  // Operador vê cada linha e o estado; o "o que fazer" cita o servidor e é de quem o administra.
+  // Operators see each row and its status. "o que fazer" names the server and is for its administrators.
   const administers = useCanConfigure();
   const [report, setReport] = useState<HealthReport>();
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(true);
 
-  // Sem conferência automática: cada uma pergunta a todos os processos, e quem quer outra clica.
+  // Checks run only on request because each one queries all processes. Click to repeat.
   const check = useCallback(() => {
     setBusy(true);
     api<HealthReport>("/system/health")

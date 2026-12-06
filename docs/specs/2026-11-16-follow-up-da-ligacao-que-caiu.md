@@ -1,506 +1,530 @@
-# Follow-up da ligação que caiu sem conclusão
+<a name="follow-up-da-ligação-que-caiu-sem-conclusão"></a>
 
-- **Estado:** desenho. A fatia 1 está no #367. Os dois pedidos da seção 7 foram decididos em 18/11
-  (DESA-121). A fatia 3 (a religação, sem tela) está no #455, e a fatia 4 (a religação na tela), no PR
-  que sai junto com ele.
+# Follow-up after a call drops before completion
+
+- **Status.** This is a design document. Part 1 is in #367. The two requests in section 7 were
+  decided on November 18 (DESA-121). Part 3 adds callbacks without a panel control in #455. The
+  accompanying PR adds the control in part 4.
 - **Data:** 2026-11-16
-- **Quem pediu:** o dono, no roteiro de novembro (item R2): "Adicionar sistema de follow-up para
-  quando a ligação cair sem ser concluída". A decisão dele em 13/11 foi "deixar configurável, quem
-  configura escolhe como o follow-up rola".
-- **Base medida:** `origin/main` em `a9509bd`. Os nomes de função, tabela, coluna, chave e evento
-  citados abaixo foram conferidos nesse commit, salvo os marcados como **novo**.
-- **Alinhado com:** o supervisor de regras fixas
-  ([`2026-11-13-equipe-de-agentes-e-memoria.md`](2026-11-13-equipe-de-agentes-e-memoria.md), seção
-  4.4), que já está na `main` em [`review_call.ts`](../../apps/routines/src/routines/review_call.ts).
-  Este desenho **não cria um segundo revisor**: estende aquele.
+- **Request.** In November roadmap item R2, the owner requested follow-up for calls that drop before
+  completion. Original request: "Adicionar sistema de follow-up para quando a ligação cair sem ser
+  concluída". On November 13, the owner decided to let operators choose how to follow up: "deixar
+  configurável, quem configura escolhe como o follow-up rola".
+- **Reviewed revision.** The function, table, column, key, and event names below were checked
+  against `origin/main` at `a9509bd`, except those marked **new**.
+- This design extends the rules-based supervisor
+  ([`2026-11-13-equipe-de-agentes-e-memoria.md`](2026-11-13-equipe-de-agentes-e-memoria.md), section
+  4.4), already on `main` in [`review_call.ts`](../../apps/routines/src/routines/review_call.ts).
+  The supervisor remains the only reviewer.
 
-## 1. Problema
+<a name="1-problema"></a>
 
-Hoje, quando uma ligação cai, acontece uma de duas coisas:
+## 1. Problem
 
-- **O motor caiu** (`engine_failed`, ou `call_refused` por motor): o supervisor (`reviewCaseOf`,
-  caso 1) abre uma pendência "Retornar para +55…" para uma pessoa. Isso já funciona.
-- **Quem ligou desligou no meio da conversa** (`end_reason = 'caller_hangup'`): nada acontece. O
-  sistema não distingue "desligou depois de se despedir" de "a linha caiu enquanto o agente
-  respondia", e por isso não pode fazer nada.
+Before this change, one of two things happens when a call drops.
 
-O dono quer que o operador escolha, por agente, o que acontece quando a ligação cai: nada, uma
-pendência para uma pessoa, uma mensagem no WhatsApp para quem ligou ou a IA ligar de volta.
+- **The voice engine fails** (`engine_failed` or `call_refused` due to the engine). The supervisor
+  (`reviewCaseOf`, case 1) creates a task for someone to call back the number.
+- **The caller hangs up mid-conversation** (`end_reason = 'caller_hangup'`). No action follows
+  because the system cannot tell whether the caller said goodbye or the line dropped while the agent
+  was replying.
 
-Existem três riscos. O primeiro é tratar como queda uma ligação que terminou bem. O segundo é a
-religação contornar a política de saída. O terceiro é a religação gerar outra religação, num laço.
+The owner wants operators to select an action for each agent when a call drops: do nothing, assign
+someone a task, send the caller a WhatsApp message, or have the agent call back.
 
-## 2. A definição medida de "caiu sem conclusão"
+Three issues could cause failures: treating a normal hang-up as a drop, bypassing outbound policy,
+and scheduling a callback for a callback.
 
-Uma ligação **caiu sem conclusão** quando valem as quatro condições abaixo. A regra é fixa, não usa
-modelo e lê só a linha da chamada e o tipo e os campos estáveis dos eventos, como o supervisor já faz.
+<a name="2-a-definição-medida-de-caiu-sem-conclusão"></a>
 
-1. **É uma ligação recebida e atendida.** `calls.direction = 'inbound'` e há `call_answered`. Ligação
-   recusada antes de atender (`call_refused`) continua no caso 1 do supervisor, como hoje.
-2. **Terminou por um destes motivos** (`calls.end_reason`):
-   - (a) `engine_failed` ou `internal_error`: caiu do nosso lado, no meio da conversa;
-   - (b) `caller_hangup` **com a vez aberta**: no instante em que a linha caiu, quem ligou já
-     esperava resposta além do prazo da guarda do silêncio, ou uma ferramenta estava em curso
-     (seção 3.1). O `agent_speaking` é gravado, mas **não** conta como queda (decisão de 16/11,
-     depois da 1ª reprovação do #367);
-   - (c) `caller_hangup` **depois do "pode repetir?"**: a guarda já pediu para repetir
-     (`caller_unanswered` com `action: "asked_to_repeat"`), e quem ligou não falou mais até
-     desligar (seção 3.3). "Não falou mais" é um fato da sessão (`callerSpokeAfterAsk`, seção 3.1), e
-     não a ausência de transcrição: a última fala antes do desligar costuma não virar
-     `transcript_user` (decisão de 17/11, depois da 3ª reprovação do #367). É quem esperou mais tempo, e o `openTurn` dele sai `null`, porque a guarda
-     desarma ao pedir (decisão de 17/11, pedida pela revisão do #367).
-3. **Ninguém ficou com o próximo passo na própria ligação.** Não há `transfer_started`,
-   `voicemail_left`, `follow_up_created`, `human_notified` nem um `tool_result` de `send_whatsapp`
-   com `ok: true`.
-4. **Quem ligou tem número legível** (`toE164(from_e164)` não nulo). Sem número, não há a quem
-   retornar.
+## 2. How the supervisor identifies a dropped call
 
-O que **não** é queda, e portanto nunca gera follow-up: `end_call` (o agente encerrou),
-`transferred`, `script_finished`, `max_duration`, `cost_ceiling`, `no_answer`, `voicemail_left` e
-`caller_hangup` com a vez fechada, que é o "obrigado, tchau" seguido do desligar.
+A call qualifies as dropped before completion only if it meets all four conditions. Like the current
+supervisor, the rule reads only the call row and stable event fields, without asking a model.
 
-**Por que o desfecho (`classify_call_outcome`) não entra na regra.** Ele depende de modelo, vem
-desligado de fábrica (`calls.outcome_enabled`), chega depois da revisão e responde `unknown` quando a
-conversa não sustenta uma afirmação. Uma regra de produto que muda conforme o desfecho estar ligado
-deixaria de ser medível. A vez aberta é um fato da sessão, gravado no instante da queda.
+1. **The call was inbound and answered.** `calls.direction = 'inbound'` and there is a
+   `call_answered` event. Rejection before answer (`call_refused`) remains supervisor case 1.
+2. **The call ended for one of these reasons** (`calls.end_reason`)
+   - (a) `engine_failed` or `internal_error`: the system failed mid-conversation.
+   - (b) `caller_hangup` **with an open turn**: when the line dropped, the caller had waited past
+     the silence-guard deadline, or a tool was running (section 3.1). Record `agent_speaking`
+     without treating it as a drop (November 16 decision after the first rejection of #367).
+   - (c) `caller_hangup` **after the agent asks the caller to repeat**: the guard asked for a repeat
+     (`caller_unanswered` with `action: "asked_to_repeat"`), and the caller did not speak again
+     before hanging up (section 3.3). The session records whether the caller spoke in
+     `callerSpokeAfterAsk` (section 3.1). A final remark before disconnect often never reaches
+     `transcript_user` (November 17 decision after the third rejection of #367). The caller has
+     waited beyond the prompt and their `openTurn` is `null` because asking disarms the guard
+     (November 17 decision requested in the #367 review).
+3. **The next step was still open.** There is no `transfer_started`, `voicemail_left`,
+   `follow_up_created`, `human_notified`, or `tool_result` for `send_whatsapp` with `ok: true`.
+4. **The caller has a usable number** (`toE164(from_e164)` returns a value). Follow-up requires a
+   phone number.
 
-**A ligação simulada** (`channel = 'simulated'`) segue a mesma regra, com uma diferença: nada sai.
-A revisão grava na linha do tempo o que teria acontecido numa ligação de verdade (seção 3.3), e não
-abre pendência, não manda mensagem e não liga. É o jeito de o operador testar a configuração. A
-regra do supervisor para a simulada (#291) continua valendo.
+The following endings never trigger drop follow-up: `end_call` (agent ended the call),
+`transferred`, `script_finished`, `max_duration`, `cost_ceiling`, `no_answer`, `voicemail_left`, and
+`caller_hangup` with a closed turn, as when a caller says goodbye and hangs up.
 
-## 3. Contrato
+**Outcome classification.** `classify_call_outcome` depends on a model, is off by default
+(`calls.outcome_enabled`), runs after review, and returns `unknown` when the conversation supports
+no conclusion. The rule must remain measurable with or without classification. It uses session state
+recorded at hang-up.
 
-### 3.1 A vez aberta no fim da ligação (fatia 1, `apps/voice/src/call-session.ts`)
+**Simulation.** A simulated call (`channel = 'simulated'`) uses the same rule and logs what would
+have happened (section 3.3). It creates no task, sends no message, and makes no call. Operators can
+use it to test the setting. The existing supervisor rule for simulated calls (#291) still applies.
 
-Quando o fim é `caller_hangup` (o `transport.onHangup`), a sessão grava no `call_ended` um campo
-**novo**, `openTurn`, com um destes valores:
+<a name="3-contrato"></a>
 
-| Valor | Quando | De onde vem |
+## 3. Contract
+
+<a name="31-a-vez-aberta-no-fim-da-ligação-fatia-1-appsvoicesrccall-sessionts"></a>
+
+### 3.1 Open turn at hang-up (part 1, `apps/voice/src/call-session.ts`)
+
+On `caller_hangup` (`transport.onHangup`), record the **new** `openTurn` field in `call_ended` with
+one of these values.
+
+| Value | When | Source |
 |---|---|---|
-| `agent_speaking` | Havia fala do agente na fila de áudio, ainda não tocada | A mesma fila que hoje é descartada quando quem ligou desliga (o comentário da #109 em `finish`) |
-| `caller_waiting` | A última fala de quem ligou ficou sem resposta **além do prazo** da guarda: a guarda já fechou o turno à força (fase `closed`) | O guarda do silêncio (`silenceGuard`, R11 fatia 1). Na fase `listening` (o prazo ainda corre), a vez conta como fechada |
-| `tool_running` | Havia ferramenta em curso ou aprovação pendente | `toolsRunning.size > 0`, lido **antes** do `callEnded.abort` |
-| `null` | Nada disso: a vez estava fechada | |
+| `agent_speaking` | Audio from the agent was queued and had yet to play | The same queue the session already discards on caller hang-up (see the #109 comment in `finish`) |
+| `caller_waiting` | The caller's last turn remained unanswered **past the deadline**, and the guard forced it closed (`closed` phase) | The silence guard (`silenceGuard`, R11 part 1). During `listening`, the timer is still running and the turn counts as closed |
+| `tool_running` | A tool was running or waiting for approval | `toolsRunning.size > 0`, read **before** `callEnded.abort` |
+| `null` | No condition matched, so the turn was closed | |
 
-Em qualquer outro motivo de fim, o campo não é gravado. O valor é lido no instante do desligar,
-antes de `finish` soltar as ferramentas e esvaziar a fila: depois disso, tudo parece fechado.
+Omit the field for all other end reasons. Capture its value at hang-up before `finish` releases
+tools and drains the queue. After that, every turn appears closed.
 
-**Por que `caller_waiting` só depois do prazo** (decisão de 16/11). A guarda arma no **início** da
-fala de quem ligou. Sem o prazo, o fim comum ("Posso ajudar em algo mais?" / "Não, obrigado, tchau"
-e o desligar antes da resposta) sairia como vez aberta, e o modo `task` abriria pendência para uma
-ligação que terminou bem. O prazo é o da própria guarda (`AFTER_WORDS_MS`, 2,5 s depois do último
-texto de quem ligou; `WITHOUT_WORDS_MS`, 8 s quando não houve texto), sem constante nova: quando a
-fatia 5 da R11 medir e ajustar o prazo, esta regra acompanha. Quem desliga com a guarda já tendo
-agido esperou de verdade.
+**Only record `caller_waiting` after the deadline** (November 16 decision). The guard starts when
+the caller begins to speak. Without waiting for its deadline, a normal “Can I help with anything
+else?” / “No, thank you. Goodbye.” followed by a hang-up before the agent replies would count as an
+open turn, and `task` would create unnecessary work. Reuse the guard timing: `AFTER_WORDS_MS` is 2.5
+s after the caller's last text and `WITHOUT_WORDS_MS` is 8 s when no text arrived. The rule then
+follows changes from R11 part 5. A caller who hangs up after the guard acts has waited past the
+deadline.
 
-**O `caller_waiting` dura só 4 s** (`AFTER_CLOSE_MS`): ao pedir para repetir, a guarda desarma e a
-vez volta a `null`. Quem esperou mais, ouviu o "pode repetir?" e desligou não sai como vez aberta no
-`call_ended`. Esse caso é contado pela revisão, a partir dos eventos (condição 2(c) e seção 3.3),
-sem mudar a guarda nem o `openTurn`.
+**The `caller_waiting` state lasts only 4 s** (`AFTER_CLOSE_MS`). Once the guard asks the caller to
+repeat, it disarms and the turn returns to `null`. If a caller waits past the prompt and hangs up,
+`call_ended` therefore has no open turn. The reviewer handles that case from events (condition 2(c)
+and section 3.3) without changing the guard or `openTurn`.
 
-**O segundo campo, `callerSpokeAfterAsk`** (decisão de 17/11, depois da 3ª reprovação do #367).
-No mesmo fim por `caller_hangup`, e **só** se a guarda pediu para repetir ao menos uma vez nesta
-ligação, a sessão grava no `call_ended` o booleano `callerSpokeAfterAsk`: `true` se, depois do
-**último** `asked_to_repeat`, chegou ao menos um `callerActivity` com `words: true`; `false` se não.
-Sem pedido na ligação, o campo não é gravado.
+**The second field, `callerSpokeAfterAsk`** (November 17 decision after the third rejection of
+#367). On `caller_hangup`, if the guard asked the caller to repeat at least once, record the boolean
+`callerSpokeAfterAsk` in `call_ended`. Set it to `true` if at least one `callerActivity` with
+`words: true` arrived after the last `asked_to_repeat`, and to `false` otherwise. Omit the field
+when the guard never asked.
 
-- A sessão marca o fato no próprio `on("callerActivity")`, **antes** de a guarda filtrar o sinal
-  (a guarda ignora fala durante o áudio do agente, e quem diz "tchau" por cima do "pode repetir?"
-  falou do mesmo jeito). Vale só o sinal da sessão em curso (`current()`), como hoje.
-- O pedido zera o fato no mesmo instante em que o `caller_unanswered{asked_to_repeat}` é emitido.
-- `words: false` (início de fala sem texto) **não** conta: com ruído contínuo ele nunca para, e a
-  linha ruim é justamente o caso que a 2(c) quer cobrir.
-- É um fato fixo, sem texto. A transcrição sozinha não basta: no Gemini Live o texto de quem ligou
-  só vira `transcript_user` no `flush`, que não acontece no `close()`; no OpenAI Realtime o
-  `completed` chega depois do fim da fala e pode se perder no desligar. As palavras parciais, porém,
-  chegam à sessão como `callerActivity{words: true}`.
+- Set the value in `on("callerActivity")` before the guard filters the signal. The guard ignores
+  speech over the agent's audio, but “goodbye” over the repeat prompt still counts. Accept signals
+  only from the `current()` session, as before.
+- Reset the value when emitting `caller_unanswered{asked_to_repeat}`.
+- Ignore `words: false`, which marks the start of speech without text. Continuous noise can produce
+  this signal repeatedly, and condition 2(c) is intended to include that kind of poor connection.
+- The field records a boolean without storing speech. A transcript alone cannot establish that the
+  caller spoke. Gemini Live writes `transcript_user` on `flush`, which does not happen on `close()`.
+  OpenAI Realtime sends `completed` after speech ends, and hang-up may cut it off. Partial words
+  still reach the session as `callerActivity{words: true}`.
 
-**Por que `agent_speaking` não conta** (mesma decisão). Quem desliga no meio da fala do agente é,
-na maior parte, quem já ouviu o que precisava, inclusive a despedida do agente sem `end_call`. A
-regra é fixa e sem modelo, e não tem como separar isso de uma linha que caiu. O valor continua
-gravado no `call_ended`, para medir; o caso 5 não o usa. A estimativa é a do tempo de áudio da
-guarda (`agentAudio`), e não a fila do transporte: basta para um valor que só é gravado.
-O teste que prova isso usa uma sessão de verdade com motor manual (como `follow-up-call.db.test.ts`)
-e cobre os quatro valores.
+**Why `agent_speaking` does not count** (same decision). Most callers who hang up while the agent is
+speaking have heard what they needed, sometimes including a goodbye without `end_call`. A fixed rule
+cannot distinguish those calls from a dropped connection at that point. Keep recording the value in
+`call_ended` for measurement, and omit it in case 5. Use the silence guard's audio estimate
+(`agentAudio`) because this value only needs to be recorded. Test all four values in a real session
+with a manually controlled engine, as in `follow-up-call.db.test.ts`.
 
-### 3.2 A escolha do operador (fatia 1, migration **nova**)
+<a name="32-a-escolha-do-operador-fatia-1-migration-nova"></a>
 
-- `agents.drop_follow_up text not null default 'off' check (drop_follow_up in ('off', 'task',
-  'whatsapp', 'call_back'))` (**nova**). O padrão `off` mantém o comportamento de hoje para quem já
-  instalou: o caso 1 do supervisor continua abrindo a pendência, e o `caller_hangup` com a vez aberta
-  continua sem efeito.
-- `agents.drop_follow_up_message text` (**nova**, fatia 2), nula: o texto do WhatsApp para quem
-  ligou (seção 3.5).
-- A rota `PATCH /api/v1/agents/[id]` aceita os dois campos, validados com zod. A rota recusa
-  `whatsapp` ou `call_back` quando o modo está indisponível (seções 3.5 e 3.6), com o código da
-  recusa. A mesma conferência roda de novo na hora de agir, porque o pré-requisito pode ter sido
-  desligado depois.
+### 3.2 Operator selection (part 1, **new** migration)
 
-### 3.3 A revisão (fatia 1, `apps/routines/src/routines/review_call.ts`)
+- Add
+  `agents.drop_follow_up text not null default 'off' check (drop_follow_up in ('off', 'task', 'whatsapp', 'call_back'))`
+  (**new**). The default `off` preserves existing behavior: case 1 still opens a task, and
+  `caller_hangup` with an open turn has no effect.
+- Add nullable `agents.drop_follow_up_message text` (**new**, part 2) for the caller's WhatsApp
+  message (section 3.5).
+- The `PATCH /api/v1/agents/[id]` route accepts both fields and validates them with zod. The route
+  rejects `whatsapp` or `call_back` with a reason code if unavailable (sections 3.5 and 3.6). Repeat
+  the check at action time in case a prerequisite changed since saving.
 
-O supervisor continua sendo a única revisão depois da ligação. Ele ganha:
+<a name="33-a-revisão-fatia-1-appsroutinessrcroutinesreview_callts"></a>
 
-- **o caso 5, `call_dropped`** (**novo** em `REVIEW_CASES`, frase "a ligação caiu no meio da
-  conversa"), que é a condição 2(b) da seção 2 com `openTurn` em `caller_waiting` ou `tool_running`,
-  **e também** o `internal_error` da condição 2(a) numa ligação recebida e atendida (com `openTurn`
-  nulo no evento), **e também** a condição 2(c), o desligar depois do "pode repetir?" (abaixo). O caso 1 continua **igual a hoje**, sem o `internal_error`: assim o modo `off`
-  não muda nada para quem já instalou, e o `internal_error` só age em quem escolheu um modo;
-- **a leitura do modo do agente que atendeu** (`calls.agent_id`). Com passagem entre agentes, vale
-  o modo de quem atendeu, o mesmo agente cujo dono recebe a pendência hoje. É uma configuração só,
-  e não a soma de várias;
-- a consulta de eventos passa a ler `call_answered`, `transfer_started` e o `openTurn` de
-  `call_ended`, e, para a condição 2(c), a ordem de `caller_unanswered`, `transcript_user` e
+### 3.3 Review (part 1, `apps/routines/src/routines/review_call.ts`)
+
+Extend the existing post-call supervisor as follows.
+
+- **Case 5, `call_dropped`** (**new** in `REVIEW_CASES`, with a message that the call dropped during
+  the conversation). Covers condition 2(b) with `openTurn` of `caller_waiting` or `tool_running`,
+  condition 2(a) when an inbound answered call ends in `internal_error` (with a null `openTurn` on
+  the event), and condition 2(c) when the caller hangs up after the repeat prompt. Case 1 keeps its
+  existing behavior and excludes `internal_error`. This preserves existing behavior under `off` and
+  acts on `internal_error` only when an operator selected a follow-up mode.
+- **Read the answering agent's mode** from `calls.agent_id`. After a transfer, still use the
+  original answering agent, whose owner currently receives the task. Use that single setting for the
+  call.
+- Include `call_answered`, `transfer_started`, and `openTurn` from `call_ended` in the event query.
+  For condition 2(c), also read the order of `caller_unanswered`, `transcript_user`, and
   `transcript_agent`.
 
-**A condição 2(c), lida dos eventos** (decisão de 17/11). Vale quando o fim é `caller_hangup` e o
-`openTurn` é `null`, o `call_ended` tem `callerSpokeAfterAsk` **igual a `false`** (ausente não vale),
-há ao menos um `caller_unanswered` com `action: "asked_to_repeat"` e, depois do **último** deles:
-- não há nenhum `transcript_user`;
-- há **no máximo um** `transcript_agent`. Esse é o espaço da transcrição do próprio pedido, se o
-  motor gravar uma. A regra conta eventos, sem ler texto. Dois ou mais significam que o agente
-  respondeu de fato, e então não conta.
+**Condition 2(c) from events** (November 17 decision). It requires `caller_hangup` with a `null`
+`openTurn`, an explicit `false` for `callerSpokeAfterAsk` in `call_ended`, and one or more
+`caller_unanswered` events with `action: "asked_to_repeat"`. After the last matching event, require
+the following.
+- No `transcript_user`.
+- At most one `transcript_agent`, which may represent the repeat prompt itself if the engine
+  transcribes it. Count the events without reading text. Two or more mean the agent answered, so
+  this condition fails.
 
-A ordem é a da linha do tempo (`at`, e o `id` no empate). O evento `drop_follow_up` desse caminho sai
-com `case: "call_dropped"` e `openTurn: "caller_waiting"`: é a leitura da revisão, e o `call_ended`
-continua com `null`, que é o que a sessão viu.
+Order events by timeline `at` and use `id` to break ties. Emit `drop_follow_up` with
+`case: "call_dropped"` and `openTurn: "caller_waiting"` to represent the review result. Keep the
+session's `call_ended` value as `null`.
 
-O que cada modo faz com os casos 1 e 5:
+Behavior by mode for cases 1 and 5
 
-| Modo | Caso 1 (caiu do nosso lado) | Caso 5 (desligou com a vez aberta) |
+| Mode | Case 1 (system failure) | Case 5 (hung up with an open turn) |
 |---|---|---|
-| `off` (padrão) | Pendência, como hoje | Nada, como hoje |
-| `task` | Pendência | Pendência |
-| `whatsapp` | Mensagem para quem ligou; pendência só se a mensagem não sair (3.5) | Igual |
-| `call_back` | Religação agendada; pendência só se a religação não acontecer (3.6) | Igual |
+| `off` (default) | Create a task as before | No action, as before |
+| `task` | Create a task | Create a task |
+| `whatsapp` | Message the caller. Create a task only if the message fails. | Same behavior |
+| `call_back` | Schedule a callback. Create a task only if it does not happen. | Same behavior |
 
-Os casos 2, 3 e 4 não mudam com o modo. Continua valendo no máximo **uma** pendência do supervisor
-por ligação: o índice `follow_ups_one_review_per_call_idx` já garante isso, e a pendência de reserva
-dos modos `whatsapp` e `call_back` usa o mesmo `source = 'review_call'`.
+Cases 2, 3, and 4 keep their existing behavior. The `follow_ups_one_review_per_call_idx` index
+enforces at most one supervisor task per call. Fallback tasks from `whatsapp` and `call_back` use
+the same `source = 'review_call'`.
 
-**Evento novo, `drop_follow_up`** (**novo** em `CALL_EVENT_KINDS`), gravado na ligação original
-sempre que a regra da seção 2 bate e o modo não é `off`. O payload tem só campos fixos:
-`{ case: "engine_failed" | "call_dropped", mode, action, simulated, openTurn }`. `action` é uma
-destas: `task_opened`, `whatsapp_queued`, `call_back_scheduled`, `skipped` (com `reason`:
-`do_not_call`, `mode_unavailable`, `recent_follow_up`, `org_limit`). Na simulada, `simulated: true`, e a ação é a
-que teria acontecido. Nenhum texto da conversa entra no evento.
+**New event `drop_follow_up`** (**new** in `CALL_EVENT_KINDS`). Record it on the original call when
+section 2 applies and the mode is not `off`. The payload has fixed fields only:
+`{ case: "engine_failed" | "call_dropped", mode, action, simulated, openTurn }`. Set `action` to
+`task_opened`, `whatsapp_queued`, `call_back_scheduled`, or `skipped`. For the last case, use one of
+`do_not_call`, `mode_unavailable`, `recent_follow_up`, or `org_limit` in `reason`. On simulation use
+`simulated: true` and report the action that would have run. The event stores no call text.
 
-**Um follow-up por número a cada 24 horas.** Antes de mandar mensagem ou agendar religação, a
-revisão confere se o mesmo número já recebeu `whatsapp_queued` ou `call_back_scheduled` nas últimas
-24 horas, em qualquer ligação da organização. Se recebeu, grava `skipped` com `recent_follow_up` e
-cai no caminho da pendência. O motivo é que o número de quem liga pode ser forjado. Sem esse limite,
-quem quisesse incomodar alguém ligaria várias vezes com o número da vítima e desligaria no meio da
-conversa, e a instalação mandaria mensagens ou ligaria para ela.
+**Limit follow-up to one per number in 24 hours.** Before messaging or scheduling a callback, check
+for `whatsapp_queued` or `call_back_scheduled` on the same number in any of the organization's calls
+over the last 24 hours. If found, emit `skipped` with `recent_follow_up` and use the task path.
+Caller ID can be forged, so this limit helps prevent unwanted messages or callbacks to third
+parties.
 
-**Um teto de mensagens por organização protege o número.** No modo `whatsapp`, a organização manda
-no máximo 3 mensagens para quem ligou em 60 minutos corridos e 20 em 24 horas corridas
-(`CALLER_MESSAGE_ORG_PER_HOUR` e `CALLER_MESSAGE_ORG_PER_DAY`, constantes, sem ajuste na tela). A
-contagem usa as linhas de `notifications` com `audience = 'caller'` da organização criadas na janela,
-inclusive as que falharam e as apagadas a pedido do titular (o apagamento anula o `target`, mas a linha
-fica). A simulada não conta, porque não cria aviso. Acima do teto, a revisão grava `skipped` com
-`org_limit` e abre a pendência de reserva, com o título "Retornar para <número>: a mensagem para quem
-ligou passou do teto da organização". Uma trava por organização (`pg_advisory_xact_lock`) segura as
-duas contagens, a do número e a da organização, quando duas revisões correm ao mesmo tempo.
+**Apply an organization-wide message cap.** In `whatsapp` mode, allow at most 3 caller messages in a
+rolling 60 minutes and 20 in a rolling 24 hours (`CALLER_MESSAGE_ORG_PER_HOUR` and
+`CALLER_MESSAGE_ORG_PER_DAY`, fixed constants). Count the organization's `notifications` with
+`audience = 'caller'` created in the window, including failed notifications and erasures (which null
+`target` but keep the row). Simulations create no notification and do not count. Over the limit,
+emit `skipped` with `org_limit` and open a fallback task whose title asks for a callback and says
+the caller message exceeded the organization cap. Serialize both the per-number and per-organization
+checks with an organization `pg_advisory_xact_lock`.
 
-**A ordem no modo `whatsapp`:** lista de não ligar, pré-requisito, 24 horas por número, teto da
-organização. Número na lista não ganha pendência nem quando falta o pré-requisito. O modo `task` não
-muda.
+**Check in this order in `whatsapp` mode:** do-not-call list, prerequisites, the 24-hour per-number
+cap, and the organization cap. A blocked number never creates a fallback task, even if a
+prerequisite is missing. The `task` mode stays as it is.
 
-### 3.4 Pendência (fatia 1)
+<a name="34-pendência-fatia-1"></a>
 
-Modo `task`, ou a reserva dos outros modos: `createFollowUp` como o supervisor já faz, com o título
-fixo `reviewTitle(caller, case)` e o dono configurado no agente (`agents.follow_up_owner_user_id`).
-Nada novo além da frase do caso 5 e das frases da reserva, como "a mensagem para quem ligou não saiu"
-e "a religação não aconteceu: <motivo em frase fixa>".
+### 3.4 Follow-up task (part 1)
 
-### 3.5 Mensagem no WhatsApp para quem ligou (fatia 2)
+In `task` mode and on fallback from other modes, call `createFollowUp` as the supervisor does. Use
+the fixed title from `reviewTitle(caller, case)` and the configured owner in
+`agents.follow_up_owner_user_id`. Add only the case 5 and fallback messages, for example, “The
+message to the caller failed” or “Callback did not happen,” followed by the fixed reason.
 
-**Por que os avisos ao dono têm corpo fixo**
-([`follow_up.ts`](../../apps/routines/src/routines/follow_up.ts), linhas 6 a 13): o corpo de um
-aviso (`notifications.body`) não sai por prazo nenhum, e o WhatsApp é um canal fora da instalação.
-Por isso o título da pendência, que é texto sobre quem ligou, nunca vai no corpo.
+<a name="35-mensagem-no-whatsapp-para-quem-ligou-fatia-2"></a>
 
-A mensagem para quem ligou herda as duas razões e soma uma terceira: **o número pode não ser de
-quem ligou**, seja por um número forjado, seja por um fixo sem WhatsApp atendido por outra pessoa.
-Por isso:
+### 3.5 WhatsApp message to the caller (part 2)
 
-- **O texto é fixo por agente, escrito pelo operador**, em `agents.drop_follow_up_message`, com no
-  máximo 300 caracteres e **sem variável nenhuma**: nem nome, nem horário, nem assunto, nada que
-  venha da conversa. Vazio, vale um texto padrão do dicionário, na língua do agente que atendeu, com
-  uma única variável posta pelo sistema: o nome da organização (`organizations.name`), para a
-  mensagem dizer quem escreve. O nome é do operador, e não de quem ligou. Em pt-BR: "Olá, aqui é
+**Use a fixed body for owner notifications**
+([`follow_up.ts`](../../apps/routines/src/routines/follow_up.ts), lines 6 to 13). Notification
+bodies (`notifications.body`) have no timed expiry, and WhatsApp is external to the installation.
+Keep the follow-up task's title, which describes the caller, out of the body.
+
+The same reasons apply to caller messages, with one more: the number may belong to somebody else,
+for example when caller ID is forged or the voice line and WhatsApp account have different users.
+
+- **Use fixed text written by the operator per agent** in `agents.drop_follow_up_message`. Limit it
+  to 300 characters and allow no template variables or conversation details, including a name, time,
+  or subject. If blank, use the dictionary default in the answering agent's language. Its sole
+  interpolation is the organization's name from `organizations.name`, set by the system to identify
+  the sender. The original pt-BR example reads "Olá, aqui é
   <organização>. Sua ligação para nós caiu antes de terminarmos. Se ainda precisar, ligue de novo
-  neste número." A tela diz, junto do campo, que o texto vai para o número que ligou, que esse
-  número pode não ser de quem ligou, que nada da conversa deve entrar nele e que ele deve dizer o
-  nome da empresa. Diz também que a mensagem escreve primeiro para um número que pode nunca ter
-  falado com o WhatsApp da central, o que pode levar a restrição ou bloqueio do número, e mostra o
-  teto da organização (seção 3.3).
-- **Só com conector de WhatsApp** (`hasWhatsAppConnector`).
-- **Só com `whatsapp.trust_caller_id` ligado** (`TRUST_CALLER_ID_KEY` em `send_whatsapp.ts`). É o
-  ajuste em que a organização já aceitou mandar mensagem ao número de quem ligou sem confirmação
-  humana. Depois que a ligação caiu, não há a quem pedir confirmação na hora. Sem o ajuste, o modo
-  fica indisponível na tela e diz por quê.
-- **A lista de não ligar vale para a mensagem.** Número em `do_not_call` não recebe mensagem: a
-  pessoa pediu para não ser procurada. O resultado é `skipped` com `do_not_call`, sem pendência.
-- **O caminho é o dos avisos:** uma linha em `notifications` (`channel = 'whatsapp'`,
-  `target` = o número de quem ligou, `call_id` = a ligação original) e a tarefa
-  `deliver_notification`, que já entrega para um `target`. Nenhum caminho novo de envio.
-- **Coluna nova `notifications.audience text not null default 'team' check (audience in ('team',
-  'caller'))`**. Ela separa o aviso à equipe da mensagem a quem ligou, e diz ao apagamento o que
-  alcançar.
-- **O apagamento a pedido do titular alcança o número.** Hoje `erasures.ts` (linha 198) troca o
-  `body` dos avisos, mas não o `target`. Para `audience = 'caller'`, o apagamento também anula o
-  `target`. Sem isso, o número apagado ficaria guardado no aviso. O teste de banco prova isso.
-- **Falhou a entrega** (`deliver_notification` marca falha): a rotina de entrega, para
-  `audience = 'caller'` com `call_id`, abre a pendência de reserva e grava `drop_follow_up_result`
-  (3.7) com `whatsapp_failed`.
-- **A lista é conferida de novo na hora do envio** (revisão fria da 0.50.0). O número pode entrar
-  na lista entre a revisão e a entrega, ou entre duas tentativas. `deliver_notification` confere
-  `do_not_call` (com o número em E.164) antes de mandar a mensagem `audience = 'caller'`. Se ele
-  está na lista, nada sai, o aviso fica `failed` sem nova tentativa e sem pendência, e a ligação
-  original grava `drop_follow_up_result` com `whatsapp_do_not_call`.
+  neste número." Next to the field, explain that the message goes to the number that called, which
+  may belong to someone else. The operator should identify the organization and include no
+  conversation details. Explain that this may be the first message to that number from the PBX's
+  WhatsApp account, which may lead to WhatsApp restriction or blocking, and show the organization
+  cap (section 3.3).
+- Require a WhatsApp connector (`hasWhatsAppConnector`).
+- **Require `whatsapp.trust_caller_id`** (`TRUST_CALLER_ID_KEY` in `send_whatsapp.ts`). This setting
+  means the organization already authorized messages to the caller's number without human
+  confirmation. Confirmation is unavailable once the call has dropped. Without this setting, disable
+  the mode and explain why in the panel.
+- **Honor the do-not-call list for messages.** A number in `do_not_call` receives no message. Emit
+  `skipped` with `do_not_call` and create no task.
+- **Reuse notifications for delivery.** Insert a `notifications` row with `channel = 'whatsapp'`,
+  the caller's number in `target`, and the original `call_id`. Queue the existing
+  `deliver_notification` task, which already delivers to a `target`.
+- Add
+  **`notifications.audience text not null default 'team' check (audience in ('team', 'caller'))`**
+  to distinguish team notifications from caller messages and identify what erasure must cover.
+- **Erase the number on request from the data subject.** At the time, `erasures.ts` (line 198)
+  changed the `body` but left the `target`. For `audience = 'caller'`, also null out `target` so the
+  notification no longer retains the erased number. Verify with a database test.
+- **Delivery failure.** If `deliver_notification` marks a message as failed, the routine opens a
+  fallback task for `audience = 'caller'` with a `call_id` and emits `drop_follow_up_result` (3.7)
+  with `whatsapp_failed`.
+- **Check the do-not-call list again at send time** (0.50.0 cold review). A number can be added
+  between review and delivery or between attempts. Before sending a message with
+  `audience = 'caller'`, `deliver_notification` checks `do_not_call` using E.164. If it is listed,
+  send nothing. Mark the notification `failed` without retrying or creating a task, and record
+  `drop_follow_up_result` with `whatsapp_do_not_call` on the original call.
 
-### 3.6 A IA liga de volta (fatias 3 e 4)
+<a name="36-a-ia-liga-de-volta-fatias-3-e-4"></a>
 
-A religação é **ligação de saída**. Vale a lei inteira de
-[`ligacoes-de-saida.md`](../doctrine/ligacoes-de-saida.md), sem exceção. Ela nasce desligada (modo
-`off`) e só sai por `startOutboundCall`, que chama `checkOutboundAllowed` na mesma transação que cria
-a chamada. Não há um segundo caminho que origine chamada. A cerca `outbound-requires-policy` continua
-valendo, e o PR mostra que o caminho novo termina em `startOutboundCall`.
+### 3.6 Callback by the voice agent (parts 3 and 4)
 
-**Disponibilidade.** O modo `call_back` só pode ser escolhido com `outbound_policy.enabled`. Sem a
-política ligada, a tela mostra o modo indisponível, com a frase "As ligações de saída estão
-desligadas. Ligue-as em Ligações de saída, declarando finalidade e base legal" e o link. Se a
-política for desligada depois, a revisão grava `skipped` com `mode_unavailable` e abre a pendência.
+A callback is an outbound call and follows every rule in
+[`ligacoes-de-saida.md`](../doctrine/ligacoes-de-saida.md). The default is `off`. Place calls only
+through `startOutboundCall`, which calls `checkOutboundAllowed` in the same transaction that creates
+the outbound call. The `outbound-requires-policy` repository check still applies. Show that the new
+path ends in `startOutboundCall` in the PR.
 
-**Tabela nova `call_backs`** (fatia 3): `organization_id`, `id`, `origin_call_id` (chave composta para
-`calls`), `agent_id`, `to_e164`, `attempt` (1 a N), `due_at`, `status` (`scheduled`, `due`,
-`placed`, `refused`, `expired`, `cancelled`), `result_call_id` (nula; chave composta para `calls`),
-`refusal_code` (nulo; um `OutboundRefusalCode` ou `originate_failed`), `created_at`. RLS como em
-`follow_ups`. O índice único `(organization_id, origin_call_id, attempt)` impede duas tentativas com
-o mesmo número de ordem.
+**Availability.** Enable `call_back` only with `outbound_policy.enabled`. With outbound calls
+disabled, the panel disables this mode and links to Outbound calls to enable them and declare a
+purpose and legal basis. If the policy later turns off, the review emits `skipped` with
+`mode_unavailable` and opens a task.
 
-**Coluna nova `calls.call_back_of uuid`**, a ligação original (chave composta). A tela da religação
-mostra "Retorno da ligação de <hora>" com o link, e a tela da original mostra cada tentativa.
+**New `call_backs` table** (part 3): `organization_id`, `id`, `origin_call_id` (composite key
+referencing `calls`), `agent_id`, `to_e164`, `attempt` (1 to N), `due_at`, `status` (`scheduled`,
+`due`, `placed`, `refused`, `expired`, `cancelled`), nullable `result_call_id` (composite key
+referencing `calls`), nullable `refusal_code` (an `OutboundRefusalCode` or `originate_failed`), and
+`created_at`. Use the same RLS pattern as `follow_ups`. The unique index on
+`(organization_id, origin_call_id, attempt)` prevents duplicate attempt numbers.
 
-**O caminho, passo a passo:**
+**New `calls.call_back_of uuid` column.** Use a composite key referencing the original call. The
+callback detail labels and links the original call with its time. The original detail lists every
+attempt.
 
-1. `review_call` (caso 1 ou 5, modo `call_back`) confere a lista de não ligar e o limite de 24 horas
-   por número. Passando nos dois, insere `call_backs` (tentativa 1, `due_at = fim da ligação +
-   intervalo`) e enfileira a tarefa **nova** `call_back` com `run_at = due_at`. Por fim, grava
-   `drop_follow_up` com `call_back_scheduled`. O relógio é a fila, com `run_at`, como nas outras
-   rotinas.
-2. A rotina `call_back` (apps/routines), na hora marcada, confere se a linha ainda está `scheduled`
-   e se a ligação original não foi apagada. Depois muda o status para `due` e faz `pg_notify` no canal
-   **novo** `call_backs`. A rotina não disca, porque quem fala com o Asterisk é o processo de voz.
-3. O processo de voz escuta o canal `call_backs` (o mesmo padrão de `approvals.ts`, com `listen`) e,
-   ao acordar ou ao subir, reivindica as linhas `due` com `for update skip locked`. Para cada uma,
-   chama `startOutboundCall({ organizationId, agentId, toE164, callBackOf })`. A política é conferida
-   **ali**, na hora de discar, e não na hora de agendar: o horário, o teto do dia e a lista podem ter
-   mudado em 30 minutos.
-4. Recusa da política: `status = 'refused'`, `refusal_code` igual ao código. A recusa já fica gravada
-   como chamada `refused` com `call_refused`, como hoje. Linha `due` com mais de 1 hora (voz parada):
-   `expired`, sem discar.
-5. O fim da religação (qualquer fim, **inclusive `no_answer`**, que hoje é gravado em
-   `asterisk-transport.ts` sem passar por `finish`) enfileira `review_call` para a religação. Para uma
-   ligação de saída com `call_back_of`, a revisão **não aplica a seção 2**, porque religação nunca
-   gera religação. Ela só grava o resultado na ligação original (3.7) e decide:
-   - **atendida** (`call_answered`): fim. Mesmo que ela caia de novo, não há nova tentativa;
-   - **não atendida** e há tentativa sobrando: agenda a próxima, `due_at = agora + intervalo`;
-   - **não atendida** na última tentativa, **recusada** (menos `do_not_call`) ou **expirada**: abre
-     a pendência de reserva;
-   - **recusada por `do_not_call`**: só registra. Quem pediu para não ser ligado também não recebe
-     ligação de uma pessoa da equipe.
+Callback flow
 
-**O que a religação diz.** A sessão da religação usa o agente de sempre, com uma linha **fixa**
-somada às instruções quando `calls.call_back_of` não é nulo: "Esta é uma ligação de retorno: uma
-ligação deste número para cá caiu antes de terminar. Apresente-se, diga que está retornando e
-pergunte se a pessoa ainda precisa de ajuda." Nada da conversa anterior entra por aqui. A memória
-entre chamadas (R13), se estiver ligada, carrega o que já carrega para esse número, pelo caminho
-dela. O aviso de gravação é dado como em toda ligação.
+1. For case 1 or 5 in `call_back` mode, `review_call` checks the do-not-call list and the 24-hour
+   per-number cap. If both pass, insert `call_backs` for attempt 1
+   (`due_at` is the original call's end plus the delay) and queue the
+   **new** `call_back` task with `run_at = due_at`. Then emit `drop_follow_up` with
+   `call_back_scheduled`. The queue's `run_at` supplies the timing, as for other routines.
+2. At the scheduled time, the `call_back` routine in apps/routines checks that the row is still
+   `scheduled` and that the original call was not erased. It sets `due` and calls `pg_notify` on the
+   **new** `call_backs` channel. The voice process handles Asterisk and places the call.
+3. The voice process listens on `call_backs` following `approvals.ts` and `listen`. At startup or on
+   notification, it claims `due` rows with `for update skip locked`. For each, it invokes
+   `startOutboundCall({ organizationId, agentId, toE164, callBackOf })`. Apply the policy when
+   placing the call, because the calling window, daily cap, or list may have changed in 30 minutes.
+4. On a policy rejection, set `status = 'refused'` and store the reason in `refusal_code`. As
+   before, store the rejection as a `refused` call with `call_refused`. A `due` row older than 1
+   hour (for example if voice was offline) becomes `expired` without dialing.
+5. Any callback end queues `review_call` for the callback, including `no_answer`, which
+   `asterisk-transport.ts` currently records without going through `finish`. For an outbound call
+   with `call_back_of`, skip section 2 so a callback cannot generate another callback. Record the
+   outcome on the original call (3.7) and apply these rules.
+   - **Answered** (`call_answered`): finish. A second drop never schedules another callback.
+   - **Unanswered with attempts remaining:** schedule the next one using the current time plus
+     the interval as `due_at`.
+   - **Unanswered on the last attempt, refused with a reason other than `do_not_call`, or expired:**
+     open the fallback task.
+   - **Refused due to `do_not_call`:** record the result only. A number on the list also should not
+     get a call from a teammate.
 
-**Custo.** A religação é uma ligação comum: tem o teto de custo do agente (`cost_ceiling_cents`),
-grava o próprio `cost_cents` e entra na tela de custos pelo agente. O resultado gravado na original
-leva `costCents` da religação, e a linha do tempo da original mostra a soma.
+**Callback instructions.** Use the same agent and add a fixed line when `calls.call_back_of` is
+non-null. Tell the agent this is a callback for a call that dropped from this number, and instruct
+it to introduce itself, explain why it called, and ask whether the person still needs help. This
+line includes no previous conversation content. Cross-call memory (R13), if enabled, loads the usual
+information for this number through its existing path. Play the usual recording notice.
 
-**Contra o laço.** São quatro travas, e cada uma tem um teste:
+**Cost.** The callback uses the agent's normal cost ceiling (`cost_ceiling_cents`), records its own
+`cost_cents`, and appears in Costs under that agent. Record its `costCents` on the original call's
+result. The original timeline shows the total.
 
-- só ligação **recebida** gera religação, e a religação é de saída;
-- o índice único por (ligação original, tentativa);
-- o teto de tentativas é fixo no código, no máximo 3;
-- uma religação por número a cada 24 horas.
+**Loop prevention.** Test each of the four constraints.
 
-Além delas, continuam valendo as tentativas por pessoa e o teto diário por linha de
-`checkOutboundAllowed`, que contam a religação como qualquer ligação de saída.
+- Only an inbound call can generate a callback, which is an outbound call.
+- Enforce the unique index on the original call and attempt.
+- Fix the maximum in code at no more than 3 attempts.
+- Allow one callback per number every 24 hours.
 
-**Tentativas e intervalo.** Os valores são fixos no código, **1 tentativa, 30 minutos depois do fim**,
-por decisão de 18/11. O intervalo nunca fica abaixo de 30 minutos, e a religação nunca é
-empurrada para a próxima janela. Uma queda às 19h50, com janela até 20h, é recusada com
-`outside_window` e vira pendência. Ligar no dia seguinte para quem não pediu incomoda mais do que
-ajuda, e uma pessoa da equipe decide melhor.
+The person-level attempt cap and per-line daily cap in `checkOutboundAllowed` also apply, as they do
+to all outbound calls.
 
-**Por que isto não é discador.** A doutrina recusa "discador automático, preditivo ou progressivo"
-e "importação de lista". Aqui, cada religação nasce de uma ligação que a pessoa fez para a empresa.
-É no máximo uma por ligação e no máximo uma por número por dia, e não aceita lista nem número digitado.
-É o "retorno de contato" que a doutrina diz caber nos limites, com uma diferença: a pessoa não pediu
-o retorno com palavras. Por isso o modo nasce desligado e exige a política de saída já declarada.
-O pedido de decisão 2 (seção 7) pergunta se a doutrina deve dizer isso por escrito.
+**Attempts and timing.** The November 18 decision fixes one attempt 30 minutes after the call ends.
+Never shorten the delay below 30 minutes or move the attempt to the next calling window. If a call
+drops at 19:50 and the window ends at 20:00, the callback is rejected as `outside_window` and
+becomes a task. A teammate can decide whether a later call would help when the person did not
+request one.
 
-### 3.7 A linha do tempo (fatias 2 a 4)
+**Scope under the outbound doctrine.** The doctrine rules out automatic, predictive, or progressive
+dialers and list imports. A callback starts with a call the person made to the organization. Allow
+at most one callback per call and per number per day. There is no manual number entry or list input.
+It qualifies as returning contact within the doctrine's limits, but the caller did not specifically
+ask for a callback. Keep it off by default and require an existing outbound policy declaration.
+Decision request 2 (section 7) asks whether to state this in the doctrine.
 
-Na ligação original, além de `drop_follow_up` (3.3):
+<a name="37-a-linha-do-tempo-fatias-2-a-4"></a>
 
-- **`drop_follow_up_result`** (**novo** em `CALL_EVENT_KINDS`):
-  `{ action: "whatsapp_sent" | "whatsapp_failed" | "whatsapp_do_not_call" | "call_back_placed" | "call_back_refused" |
-  "call_back_expired" | "call_back_answered" | "call_back_not_answered", attempt?, callId?,
-  refusalCode?, costCents? }`.
+### 3.7 Timeline (parts 2 to 4)
 
-Cada tipo tem frase na tela da ligação, nas três línguas, com link para a religação quando houver
-`callId`. Na religação, o cabeçalho mostra "Retorno da ligação de <hora>".
+In addition to `drop_follow_up` on the original call (3.3), record the following event.
 
-### 3.8 Tela (fatias 1, 2 e 4, `apps/panel/src/app/(app)/agents/[id]/page.tsx`)
+- **`drop_follow_up_result`** (**new** in `CALL_EVENT_KINDS`):
+  `{ action: "whatsapp_sent" | "whatsapp_failed" | "whatsapp_do_not_call" | "call_back_placed" | "call_back_refused" | "call_back_expired" | "call_back_answered" | "call_back_not_answered", attempt?, callId?, refusalCode?, costCents? }`.
 
-Bloco **"Quando a ligação cai"** na tela do agente, perto de "Dono das pendências":
+Each result has call detail text in all three languages and links to the callback when `callId`
+exists. The callback heading labels the original call and its time.
 
-- Quatro opções, nesta ordem: "Não fazer nada" (padrão), "Abrir uma pendência para alguém
-  retornar", "Mandar uma mensagem no WhatsApp para quem ligou" e "Ligar de volta".
-- Abaixo das opções, a definição em uma frase: "Conta como queda quando o sistema falha, quando quem
-  ligou fica alguns segundos sem resposta e desliga, quando ouve o agente pedir para repetir e
-  desliga sem voltar a falar, ou quando a linha cai durante uma ação do agente. Quem desliga depois
-  de se despedir, ou enquanto o agente fala, não conta." (frase da fatia 2, que passa a citar o caso
-  2(c); pedido da DESA-86)
-- Opção indisponível aparece desabilitada, com o motivo e o caminho para resolver: sem conector de
-  WhatsApp; WhatsApp sem confiar no número de quem liga; ligações de saída desligadas.
-- A opção "Ligar de volta" diz quantas tentativas e quando ("1 tentativa, 30 minutos depois, dentro
-  do horário das ligações de saída"), e que a lista de não ligar sempre vale.
-- Na fatia 1 só as duas primeiras opções aparecem. A 2 acrescenta o WhatsApp, e a 4, o "Ligar de
-  volta". Nenhuma opção aparece antes do caminho dela existir.
-- Textos em dicionário (pt-BR, en, es), no tom do projeto.
+<a name="38-tela-fatias-1-2-e-4-appspanelsrcappappagentsidpagetsx"></a>
 
-## 4. Fatias
+### 3.8 Panel (parts 1, 2, and 4, `apps/panel/src/app/(app)/agents/[id]/page.tsx`)
 
-Cada fatia cabe numa revisão de uma sentada e tem o próprio fragmento em `.changes/`.
+Add a **When a call drops** section on the agent page near the follow-up owner setting.
 
-1. **A definição e a pendência.** `openTurn` no `call_ended` (3.1); migration com
-   `agents.drop_follow_up`; caso 5 e leitura do modo no `review_call`, com os modos `off` e `task`;
-   evento `drop_follow_up` com a simulada; bloco da tela com duas opções; dicionários; testes.
-2. **A mensagem no WhatsApp.** `agents.drop_follow_up_message`, `notifications.audience`, envio pela
-   fila de avisos, lista de não ligar, limite de 24 horas, `trust_caller_id`, apagamento do `target`,
-   reserva em pendência, `drop_follow_up_result` e a opção na tela.
-3. **A religação, sem tela.** Tabela `call_backs`, `calls.call_back_of`, rotina `call_back`, escuta
-   no processo de voz, `startOutboundCall` com `callBackOf`, `no_answer` enfileirando `review_call`,
-   resultado e reserva, linha fixa nas instruções e as quatro travas contra o laço, com teste. O
-   caminho só é alcançável pelo banco nesta fatia, e o PR diz isso.
-4. **A religação na tela.** A opção "Ligar de volta", com a indisponibilidade, as frases de
-   `drop_follow_up_result`, o cabeçalho "Retorno da ligação de…" e o custo da religação na original.
+- Options in order: Do nothing (default), Create a task for someone to call back, Send the caller a
+  WhatsApp message, and Call back.
+- Explain below the options that a call counts as dropped if the system fails, if the caller hangs
+  up after waiting several seconds without a reply, if they hang up after the agent asks them to
+  repeat without speaking again, or if the line drops during an agent action. A hang-up after a
+  goodbye or during agent speech does not count. Part 2 adds case 2(c) to the wording (DESA-86).
+- Disable unavailable options and tell the operator how to enable them. The possible reasons are no
+  WhatsApp connector, WhatsApp configured without trusting caller ID, or outbound calls disabled.
+- The Call back option explains that it makes one attempt 30 minutes later, within the outbound
+  calling window, and always checks the do-not-call list.
+- Part 1 shows the first two options only. Part 2 adds WhatsApp and part 4 adds Call back. Show each
+  option when its path is implemented.
+- Put the copy in the Brazilian Portuguese, English, and Spanish dictionaries.
 
-As fatias 3 e 4 tocam a origem de chamada, que é caminho sensível: passam pelo dono antes do merge.
+<a name="4-fatias"></a>
 
-## 5. Critério de aceite
+## 4. Implementation parts
 
-**O que uma pessoa consegue fazer quando terminar.** O operador abre o agente, escolhe "Quando a
-ligação cai" entre as quatro opções, faz uma ligação simulada e fecha a aba enquanto o agente executa uma ação (por exemplo, consulta a
-agenda).
-A linha do tempo da simulada diz o que teria acontecido no modo escolhido. Numa ligação de verdade
-que cai, acontece o que o modo diz, e cada passo aparece na linha do tempo da ligação original.
+Keep each part small enough to review in one sitting and give it a fragment in `.changes/`.
 
-Por fatia, com teste:
+1. **Definition and task.** Add `openTurn` to `call_ended` (3.1) and a migration with
+   `agents.drop_follow_up`. Add case 5 and the mode to `review_call` for `off` and `task`. Cover
+   simulation in `drop_follow_up`, the first two panel options, dictionaries, and tests.
+2. **WhatsApp message.** Add `agents.drop_follow_up_message`, `notifications.audience`, queued
+   delivery, do-not-call, the 24-hour cap, `trust_caller_id`, erasure of `target`, fallback task,
+   `drop_follow_up_result`, and the panel option.
+3. **Callback without the panel.** Add `call_backs`, `calls.call_back_of`, the `call_back` routine,
+   the voice listener, and `startOutboundCall` with `callBackOf`. Make `no_answer` queue
+   `review_call`. Cover the result, fallback, fixed instruction line, and four loop safeguards in
+   tests. Only the database can reach this path in this part. State that in the PR.
+4. **Callback in the panel.** Add the Call back option and unavailable states, text for
+   `drop_follow_up_result`, a callback heading linked to the original, and callback cost on the
+   original call.
 
-- **F1.** Os quatro valores de `openTurn` numa sessão real com motor manual. O `caller_hangup` com a
-  vez fechada **não** gera nada em nenhum modo (este é o teste do "follow-up para ligação que terminou
-  bem"). O `end_call`, o `transferred` e o `voicemail_left` também não geram. No modo `off`, o
-  comportamento do caso 1 fica idêntico ao de hoje (os testes atuais do `review_call` passam sem
-  mudança). No modo `task`, o caso 5 abre exatamente uma pendência, e repetir a tarefa não abre a
-  segunda. A simulada grava `drop_follow_up` com `simulated: true` e não abre pendência.
-  Depois da 1ª reprovação do #367: quem ligou fala e desliga **antes** do prazo da guarda sai com a
-  vez fechada (o "tchau"); depois do prazo, `caller_waiting` e o caso 5. O `agent_speaking` é
-  gravado e não abre nada em nenhum modo. O `internal_error` numa recebida e atendida abre o caso 5
-  em `task` e nada em `off`.
-  Depois da revisão de 17/11 do #367: quem ligou fala, espera o "pode repetir?" e desliga sem falar
-  de novo abre o caso 5 em `task` (sessão real com motor manual), também depois de uma espera longa
-  (por exemplo, 20 s). Se quem ligou fala depois do pedido, ou se o agente responde de fato depois
-  dele (dois `transcript_agent`), não abre nada.
-  Depois da 3ª reprovação do #367: quem ligou emite `callerActivity{words: true}` depois do pedido,
-  **sem** `transcript_user`, e desliga logo: não abre nada em nenhum modo (sessão real com motor
-  manual). O mesmo vale com a fala por cima do áudio do pedido. Só `callerActivity{words: false}`
-  depois do pedido continua abrindo o caso 5 em `task`. O `call_ended` sem pedido não tem o campo.
-- **F2.** Número em `do_not_call` não recebe mensagem. A segunda queda do mesmo número em menos de 24
-  horas cai em pendência. Sem `trust_caller_id`, a rota recusa o modo e a revisão grava
-  `mode_unavailable`. O corpo da mensagem é exatamente o texto configurado, sem nada da conversa: o
-  teste põe um nome na transcrição e confere que ele não está no aviso. O apagamento a pedido do
-  titular anula o `target`. A entrega que falha abre a pendência.
-- **F3.** A religação só sai por `startOutboundCall`. Com a política desligada, fora da janela, no teto
-  diário ou com as tentativas por pessoa esgotadas, a religação é recusada com o código próprio e
-  vira pendência. Número em `do_not_call` **nunca** recebe religação: o teste coloca o número na
-  lista entre o agendamento e a hora de discar. Religação atendida que cai de novo não gera nova
-  religação. O teto de tentativas é respeitado. Duas rotinas `call_back` ao mesmo tempo discam uma
-  vez só. A religação tem o teto de custo do agente.
-- **F4.** Com a política de saída desligada, a opção aparece desabilitada e diz por quê (e2e). A
-  linha do tempo da original mostra o agendamento, a tentativa, o resultado e o custo, com link.
-- **Todas.** `pnpm verify` e `pnpm test:db` verdes. A lista "O que o CI não vê" do `AGENTS.md` foi
-  respondida no PR.
+Parts 3 and 4 touch call origination. The owner reviews both before merge.
 
-**O que seria fracasso mesmo funcionando:**
+<a name="5-critério-de-aceite"></a>
 
-- religação que não passa por `checkOutboundAllowed`, ou que é conferida só na hora de agendar;
-- follow-up para ligação que terminou bem (o "obrigado, tchau" seguido do desligar);
-- laço de religações, ou mais de uma religação por número por dia;
-- mensagem para quem ligou com qualquer texto da conversa, ou que sobrevive ao apagamento;
-- quem já instalou ver comportamento diferente sem ter mudado o modo do agente;
-- uma opção na tela que não funciona, ou que funciona sem dizer por que está indisponível.
+## 5. Acceptance criteria
 
-## 6. Fora do escopo
+In the agent panel, choose one of the four drop rules. Make a simulated call and close the tab
+during an agent action, such as a calendar lookup. The simulated timeline shows what the selected
+rule would have done. On a real dropped call, the selected action occurs and the original timeline
+records each step.
 
-- Empurrar a religação para a próxima janela de horário, ou para o dia seguinte.
-- Tentativas e intervalo configuráveis pela tela (seção 7, pedido 1).
-- Texto da mensagem com variáveis (nome, horário, assunto).
-- Religação a partir de ligação feita pelo WhatsApp (`channel = 'whatsapp'`). Na v1, a religação é só
-  para `channel = 'phone'`. A mensagem vale para os dois canais.
-- Usar o desfecho ou a análise da ligação para decidir se ela caiu.
-- Religação para ligação de saída que caiu.
-- Revisão por modelo, que continua sendo pedido de decisão do desenho da equipe de agentes.
+Test the following in each part.
 
-## 7. Pedido de decisão
+- **F1.** Test all four `openTurn` values in a real session with a manually controlled engine. A
+  `caller_hangup` with a closed turn triggers nothing in any mode, as for a completed call.
+  `end_call`, `transferred`, and `voicemail_left` also trigger nothing. Under `off`, keep case 1
+  identical and pass existing `review_call` tests without changes. Under `task`, case 5 creates
+  exactly one task even on retry. Simulation records `drop_follow_up` with `simulated: true` without
+  opening a task. Following the first rejection of #367, a caller who speaks and hangs up before the
+  guard deadline has a closed turn. After the deadline, use `caller_waiting` and case 5. Record
+  `agent_speaking` without acting on it in any mode. An answered inbound `internal_error` opens case
+  5 under `task` and does nothing under `off`. Following the November 17 #367 review, a caller who
+  speaks, hears the repeat prompt, and hangs up without speaking again triggers case 5 under `task`
+  (real session, manual engine), even after a longer wait such as 20 s. If the caller speaks after
+  the prompt or the agent responds after it (two `transcript_agent` events), do nothing. Following
+  the third rejection of #367, a caller who produces `callerActivity{words: true}` after the prompt
+  but no `transcript_user` and hangs up immediately triggers no action in any mode (real session,
+  manual engine). The same holds for speech over the prompt. After the prompt,
+  `callerActivity{words: false}` alone still opens case 5 under `task`. If the guard never asked,
+  omit the field from `call_ended`.
+- **F2.** A number in `do_not_call` receives no message. A second drop for the same number within 24
+  hours creates a task instead. Without `trust_caller_id`, reject the mode in the route and record
+  `mode_unavailable` in the review. The body must match configured text exactly. In the test, add a
+  name to the transcript and verify that it is absent from the message. Data subject erasure nulls
+  `target`. Failed delivery creates the fallback task.
+- **F3.** Call back only through `startOutboundCall`. A disabled policy, closed calling window,
+  daily cap, or exhausted attempts for the person each produces its own refusal code and a fallback
+  task. A number in `do_not_call` never receives a callback. Insert the number between scheduling
+  and dialing in the test. An answered callback that drops never generates another callback. Respect
+  the attempt cap. Concurrent runs of two `call_back` routines place a single call. The callback
+  uses the agent's cost ceiling.
+- **F4.** In browser tests, the option is disabled with an explanation when outbound policy is off.
+  The original timeline shows scheduling, attempt, outcome, and cost, with a link.
+- **All parts.** Pass `pnpm verify` and `pnpm test:db`. Address all human review items from
+  `AGENTS.md` in the PR.
 
-Dono do pedido: **Arquiteto**. Vai ao lote do Líder, no formato do `GOVERNANCE.md`.
+Conditions that fail acceptance
 
-Decidido em 18/11 (DESA-121): pedido 1 = A; pedido 2 = A.
+- A callback skips `checkOutboundAllowed` or applies the check at scheduling time only.
+- A normal end after the caller says thank you and goodbye triggers follow-up.
+- Callbacks trigger each other, or a number receives multiple callbacks in one day.
+- The caller's message includes any conversation text or survives an erasure request.
+- Existing installations see behavior change without the operator changing the agent mode.
+- A panel option has no working path or is unavailable without an explanation.
 
-1. **Tentativas e intervalo da religação.** Opções: (A) fixos no código, 1 tentativa, 30 minutos
-   depois; (B) fixos, até 2 tentativas com 30 minutos entre elas; (C) configuráveis na tela, de 1 a
-   3, com intervalo mínimo de 30 minutos. **Padrão sem resposta: A**, que vale quando a fatia 3
-   começar.
-2. **A doutrina diz por escrito que a religação de ligação caída cabe nos limites?** Opções: (A) uma
-   linha nova em `ligacoes-de-saida.md`, em "O que não entra", distinguindo a religação de uma
-   ligação recebida, uma por ligação e por número por dia, do discador; (B) não mudar a doutrina, e a
-   seção 3.6 deste desenho registra a leitura. **Padrão sem resposta: B.** A doutrina é do dono, e
-   este desenho não a muda.
+<a name="6-fora-do-escopo"></a>
 
-## 8. Não medido
+## 6. Out of scope
 
-- **Se o `openTurn` distingue bem a queda do "tchau".** O critério é medível, mas não foi medido em
-  ligação real. Com a decisão de 16/11, quem desliga logo depois do próprio "tchau" (antes do prazo da guarda)
-  ou no meio da fala do agente não conta. O preço é o inverso: a linha que cai enquanto o agente
-  fala, ou nos primeiros segundos depois da pergunta de quem ligou, também não conta. Não foi
-  medido com que frequência cada um acontece. Uma linha que cai em silêncio, depois da resposta e antes de a pessoa falar, não conta.
-  Com a decisão de 17/11, quem desliga depois do "pode repetir?" sem falar de novo conta, por mais
-  que tenha esperado. O preço é o caso raro de quem disse "tchau", ficou calado na linha mais de
-  6,5 s sem resposta do agente, ouviu o pedido e desligou. Não foi medido se o "pode repetir?" gera
-  um `transcript_agent`: a regra aceita zero ou um.
-  Não foi medido em ligação real se cada motor entrega `callerActivity{words: true}` para a fala
-  curta antes de quem ligou desligar. Onde não entregar, o "tchau" depois do pedido ainda abre
-  pendência; a fatia 5 da R11 mede isso com os mesmos eventos.
-  A medida vem da fatia 1 em uso: quantos casos 5 por dia, e quantos a equipe fecha como "não era
-  queda".
-- Se o `silenceGuard` expõe hoje, sem mudança, o estado "vez de quem ligou aberta". O desenho supõe
-  que sim, pela R11 fatia 1, mas não leu a função linha a linha. Se não expuser, a fatia 1 acrescenta
-  o acessor.
-- O comportamento do Asterisk e da operadora numa religação para um número que acabou de desligar
-  (ocupado, caixa postal). Não foi conferido. A caixa postal atendida conta como `call_answered`, e
-  a religação termina ali.
-- Se o WAHA entrega mensagem para número que nunca falou com a conta, e se isso arrisca a conta do
-  dono. Não foi conferido nem com a documentação do WAHA nem com a do WhatsApp.
-- A regulamentação de telemarketing: vale o que a decisão 0004 já diz. O projeto não leu os textos
-  oficiais.
-- O tempo entre a queda e o `review_call` rodar. Supõe-se que seja de segundos, pela fila, e isso
-  não foi medido.
+- Moving a callback to the next calling window or day.
+- Configurable retry count and delay in the panel (section 7, request 1).
+- Template variables in the message (name, time, or subject).
+- Callback for an inbound WhatsApp call (`channel = 'whatsapp'`). V1 callbacks apply only to
+  `channel = 'phone'`. The message mode works for both channels.
+- Using the outcome or post-call analysis to decide whether a call dropped.
+- Calling back after a dropped outbound call.
+- Model-based review, which remains a decision in the agent-team design.
+
+<a name="7-pedido-de-decisão"></a>
+
+## 7. Decision requests
+
+The **architect** owns these requests. Send them to the lead for the next batch in `GOVERNANCE.md`
+format.
+
+Decision on November 18 (DESA-121): option A for both requests.
+
+1. **Callback attempts and delay.** Option A fixes one attempt after 30 minutes. Option B fixes up
+   to two attempts 30 minutes apart. Option C lets the operator choose between one and three
+   attempts with a minimum interval of 30 minutes. If nobody responds, default to A at the start of
+   part 3.
+2. **Should the outbound doctrine explicitly allow callbacks for dropped calls?** Option A adds a
+   line in the out-of-scope section of `ligacoes-de-saida.md`, distinguishing one callback per
+   inbound call and per number per day from dialers. Option B leaves the doctrine as it is and
+   records the interpretation in section 3.6. If nobody responds, use B. The owner controls the
+   doctrine.
+
+<a name="8-não-medido"></a>
+
+## 8. Unmeasured
+
+- **Whether `openTurn` distinguishes a drop from saying goodbye.** The rule can be measured but had
+  yet to be verified on a real call. The November 16 decision excludes callers who hang up
+  immediately after saying goodbye, before the guard deadline, or while the agent is speaking. It
+  also excludes actual drops while the agent speaks or in the first few seconds after a caller's
+  question. Their frequency is unknown. A silent drop after the agent reply and before the caller
+  speaks is also excluded. The November 17 decision includes callers who wait for the repeat prompt
+  and hang up without speaking again, even after a long wait. This can include the rare caller who
+  says goodbye, waits more than 6.5 s without a reply, hears the prompt, and hangs up. It is unknown
+  whether a repeat prompt produces `transcript_agent` (the rule accepts zero or one) or whether all
+  engines send `callerActivity{words: true}` for short remarks just before hang-up. When an engine
+  does not, saying goodbye after the prompt can still open a task. R11 part 5 measures this with the
+  same events. Part 1 usage will provide daily case 5 counts, including how many the team closes as
+  misclassified.
+- Whether `silenceGuard` already exposes an open caller turn without a change. The design assumes it
+  can, based on R11 part 1, without a line-by-line review. Add the accessor in part 1 if needed.
+- How Asterisk and the carrier respond to a callback to a number that just hung up (busy or
+  voicemail). This was unverified. Answered voicemail qualifies as `call_answered` and ends retries.
+- Whether WAHA can deliver to a number that has never contacted the account and whether that puts
+  the account at risk. Neither WAHA nor WhatsApp documentation was checked at design time.
+- Telemarketing regulation. Decision 0004 still applies. The project had not reviewed official
+  texts.
+- The time between a drop and `review_call` execution. The queue is expected to take seconds,
+  without a measurement.

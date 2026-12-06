@@ -4,20 +4,20 @@ import type { CallTransport } from "./transport";
 import { playUnavailable, unavailableNotice } from "./unavailable";
 import { voicemailNotice } from "./voicemail";
 
-describe("a fala gravada de indisponível", () => {
-  it.each(SPOKEN_LANGUAGES)("existe em %s, como PCM16 mono a 8 kHz, com a duração de uma frase, e não é o aviso da caixa postal", async (language) => {
+describe("recorded service-unavailable prompt", () => {
+  it.each(SPOKEN_LANGUAGES)("exists in %s as mono PCM16 at 8 kHz, is one phrase long, and is distinct from the voicemail prompt", async (language) => {
     const pcm = await unavailableNotice(language);
     const seconds = pcm.length / 2 / 8000;
     expect(seconds).toBeGreaterThan(2);
     expect(seconds).toBeLessThan(10);
-    // Não é silêncio: a frase está lá.
+    // Check that the spoken message contains audio rather than silence.
     let peak = 0;
     for (let i = 0; i < pcm.length; i += 2) peak = Math.max(peak, Math.abs(pcm.readInt16LE(i)));
     expect(peak).toBeGreaterThan(5000);
     expect(pcm.equals(await voicemailNotice(language))).toBe(false);
   });
 
-  it("toca e desliga; se a fala não puder ser lida, desliga do mesmo jeito, sem lançar", async () => {
+  it("plays the prompt and hangs up; if reading fails, still hangs up without throwing", async () => {
     const actions: string[] = [];
     const transport = {
       sendAudio: (pcm: Buffer) => void actions.push(`audio ${pcm.length}`),

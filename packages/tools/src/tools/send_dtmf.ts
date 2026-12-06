@@ -2,7 +2,7 @@ import { recordEvent } from "@deskvoice/core";
 import { z } from "zod";
 import { defineTool } from "../define-tool";
 
-/** Só o teclado de um telefone, e pouco: menu de URA é uma ou duas teclas, não uma sequência longa. */
+/** Accept only a short sequence of phone keypad digits. An IVR menu needs one or two keys. */
 const DIGITS = /^[0-9*#A-D]{1,8}$/;
 
 export default defineTool({

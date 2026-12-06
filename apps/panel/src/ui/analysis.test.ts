@@ -25,7 +25,7 @@ const purged = (statuses: CriterionStatus[]): StoredCallAnalysis =>
     purged: true,
   });
 
-/** Toda combinação de status nos cinco critérios: 3^5 = 243. */
+/** Every status combination across five criteria: 3^5 = 243. */
 function everyCombination(): CriterionStatus[][] {
   return RUBRIC.reduce<CriterionStatus[][]>((acc) => acc.flatMap((prefix) => CRITERION_STATUSES.map((status) => [...prefix, status])), [[]]);
 }

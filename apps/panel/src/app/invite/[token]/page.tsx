@@ -25,10 +25,10 @@ interface Invite {
 }
 
 /**
- * Pública: quem chega aqui ainda não tem sessão. Mesmo visual da tela de entrada. A página não muda
- * conforme o e-mail: um formulário só, para todo mundo. Quem já tem conta digita a senha dela, quem
- * não tem escolhe uma nova; o servidor decide no envio. Sem `minLength` no campo: a senha de uma
- * conta antiga pode ser curta, e a regra da senha nova é do servidor.
+ * The invitation page is public and shares the sign-in style. Everyone gets the same form regardless of
+ * email. Existing users enter their current password and new users choose one. The server decides on
+ * submission. Omit `minLength` from the input because older passwords may be short and the server applies
+ * the new-password rule itself.
  */
 export default function InvitePage({ params }: { params: Promise<{ token: string }> }) {
   const { token } = use(params);
@@ -61,9 +61,9 @@ export default function InvitePage({ params }: { params: Promise<{ token: string
       await api(`/invites/${encodeURIComponent(token)}/accept`, { body: { name, password: form.get("password") } });
       window.location.assign("/calls");
     } catch (failure) {
-      // O convite deixou de valer no meio do caminho: a tela vira a explicação única.
+      // If the invitation becomes invalid mid-flow, show the common invalid-invitation explanation.
       if (failure instanceof ApiFailure && failure.code === "invite_invalid") setProblem(failure);
-      // A senha recusada tem uma mensagem só, que serve para quem tem conta e para quem não tem.
+      // Use the same password rejection message for people with and without accounts.
       else if (failure instanceof ApiFailure && failure.code === "invite_password_refused") setError(t.passwordHint);
       else setError(errorText(failure));
       setBusy(false);

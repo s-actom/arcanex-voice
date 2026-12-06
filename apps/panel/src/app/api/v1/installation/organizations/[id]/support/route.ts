@@ -3,8 +3,8 @@ import { z } from "zod";
 import { ApiError, notFound } from "../../../../../../../server/context";
 import { handleInstallation } from "../../../handle";
 
-// O prazo (15, 30 ou 60) e o tamanho do motivo (10 a 500) são conferidos em `startSupportAccess`,
-// com resposta própria; aqui só a forma e o teto que nenhuma tela manda.
+// `startSupportAccess` validates the duration (15, 30, or 60) and reason length (10 to 500) with its own
+// response. Here, check only the input shape and a cap no panel request reaches.
 const body = z.object({ reason: z.string().max(5000), minutes: z.number() });
 
 const REFUSALS = {
@@ -17,10 +17,10 @@ const REFUSALS = {
 } as const;
 
 /**
- * Entra numa organização como suporte da instalação (seção 3.6 do desenho do R8), com motivo e
- * prazo: a sessão de quem pede passa para lá, por um vínculo `support` com papel `admin`, até o
- * prazo ou até `auth/support/end`. O rastro fica na auditoria da organização e na da instalação.
- * Uma sessão de suporte não abre outra.
+ * Enter an organization as installation support (section 3.6 of the R8 design), specifying a reason and
+ * duration. Move the requesting session through a `support` membership with role `admin` until the deadline
+ * or `auth/support/end`. Both the organization and installation audit logs record the action. An existing
+ * support session cannot open another.
  */
 export const POST = handleInstallation({ support: false, body }, async ({ body, params, accountId, session, deps }) => {
   const result = await startSupportAccess(

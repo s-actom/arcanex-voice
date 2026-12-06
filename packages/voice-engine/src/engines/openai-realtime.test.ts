@@ -27,8 +27,8 @@ async function openSession(overrides: Partial<VoiceSessionConfig> = {}) {
   return { session: await connecting, update };
 }
 
-describe("openai-realtime (contrato com servidor falso)", () => {
-  it("abre e configura a sessão: chave, modelo, μ-law, voz, idioma, instruções e ferramentas", async () => {
+describe("openai-realtime contract against a stub server", () => {
+  it("opens the session with the key, model, μ-law, voice, language, instructions, and tools", async () => {
     const { update } = await openSession({ voiceId: "cedar" });
     expect(fake.request.url).toBe("/?model=modelo-x");
     expect(fake.request.authorization).toBe("Bearer sk-teste");
@@ -46,19 +46,19 @@ describe("openai-realtime (contrato com servidor falso)", () => {
     });
   });
 
-  // A abertura de hoje, gravada como texto: agente sem termos não pode mandar ao provedor nada além disto.
+  // Capture current setup as text. An agent with no vocabulary must send exactly this setup.
   const SESSAO_SEM_VOCABULARIO =
     '{"type":"session.update","session":{"type":"realtime","instructions":"Você atende a clínica.\\n\\nSpeak only in pt-BR.","output_modalities":["audio"],' +
     '"audio":{"input":{"format":{"type":"audio/pcmu"},"transcription":{"model":"gpt-4o-mini-transcribe","language":"pt"},' +
     '"turn_detection":{"type":"server_vad","create_response":true,"interrupt_response":true}},"output":{"format":{"type":"audio/pcmu"},"voice":"marin"}},' +
     '"tools":[{"type":"function","name":"end_call","description":"Encerra a ligação","parameters":{"type":"object","properties":{}}}]}}';
 
-  it.each([["ausente", undefined], ["vazio", []]])("vocabulário %s: a abertura é byte a byte a de antes", async (_, vocabulary) => {
+  it.each([["ausente", undefined], ["vazio", []]])("vocabulary %s preserves the previous setup byte for byte", async (_, vocabulary) => {
     const { update } = await openSession({ vocabulary });
     expect(JSON.stringify(update)).toBe(SESSAO_SEM_VOCABULARIO);
   });
 
-  it("vocabulário: os termos vão ao prompt da transcrição e às instruções, antes do idioma", async () => {
+  it("adds vocabulary to the transcription prompt and instructions before the language prompt", async () => {
     const { update } = await openSession({ vocabulary: ["Melgaço", "DeskVoice"] });
     expect(update).toMatchObject({
       session: {
@@ -73,12 +73,12 @@ describe("openai-realtime (contrato com servidor falso)", () => {
     });
   });
 
-  it.each([["ausente", undefined], ["normal", "normal" as const]])("ambiente %s: a abertura é byte a byte a de antes", async (_, listeningEnvironment) => {
+  it.each([["ausente", undefined], ["normal", "normal" as const]])("environment %s preserves the previous setup byte for byte", async (_, listeningEnvironment) => {
     const { update } = await openSession({ listeningEnvironment });
     expect(JSON.stringify(update)).toBe(SESSAO_SEM_VOCABULARIO);
   });
 
-  it("ambiente barulhento: redução de ruído near_field e fim de turno pelo sentido, com a interrupção do provedor", async () => {
+  it("noisy mode uses near_field noise reduction and semantic turn detection with provider interruption", async () => {
     const { update } = await openSession({ listeningEnvironment: "noisy" });
     const session = update.session as { audio: { input: Record<string, unknown> } };
     expect(session.audio.input).toEqual({
@@ -87,14 +87,14 @@ describe("openai-realtime (contrato com servidor falso)", () => {
       noise_reduction: { type: "near_field" },
       turn_detection: { type: "semantic_vad", eagerness: "auto", create_response: true, interrupt_response: true },
     });
-    // Só a entrada de áudio muda: o resto da abertura é o de sempre.
+    // Only the audio input differs from the original setup.
     const { audio: _audio, ...rest } = update.session as Record<string, unknown>;
     const { audio: _today, ...todayRest } = (JSON.parse(SESSAO_SEM_VOCABULARIO) as { session: Record<string, unknown> }).session;
     expect(rest).toEqual(todayRest);
   });
 
-  it("custo separa áudio, texto e cache, como a OpenAI cobra", () => {
-    // Uma resposta no meio da conversa: o prompt e a conversa anterior voltam como entrada, quase tudo em cache.
+  it("prices audio, text, and cache separately as OpenAI bills them", () => {
+    // For a reply mid-conversation, the prompt and prior conversation return as input, mostly cached.
     const usage = usageOf({
       input_tokens: 9000,
       output_tokens: 300,
@@ -102,15 +102,15 @@ describe("openai-realtime (contrato com servidor falso)", () => {
       output_token_details: { text_tokens: 60, audio_tokens: 240 },
     });
     expect(usage).toEqual({ inputTokens: 800, textInputTokens: 200, cachedInputTokens: 8000, outputTokens: 240, textOutputTokens: 60 });
-    // 800×32 + 200×4 + 8000×0,40 + 240×64 + 60×24 por milhão = US$ 0,0472: 5 centavos, e não os 31
-    // de cobrar toda a entrada como áudio novo.
+    // 800×32 + 200×4 + 8000×0.40 + 240×64 + 60×24 per million totals US$ 0.0472, or 5 cents rather than the
+    // 31 cents for pricing all input as new audio.
     expect(estimateCostCents(engine.pricing, usage)).toBe(5);
     expect(estimateCostCents(engine.pricing, { inputTokens: 9000, outputTokens: 300 })).toBe(31);
-    // Sem o detalhe, tudo vai no preço cheio de áudio.
+    // Without token details, use the standard audio price for the full input.
     expect(usageOf({ input_tokens: 9000, output_tokens: 300 })).toEqual({ inputTokens: 9000, outputTokens: 300 });
   });
 
-  it("usa o modelo padrão e faz o agente falar primeiro", async () => {
+  it("uses the default model and has the agent speak first", async () => {
     const connecting = engine.connect(config, "sk", { baseUrl: fake.url });
     await fake.waitFor(ofType("session.update"));
     expect(fake.request.url).toBe("/?model=gpt-realtime-2.1");
@@ -120,7 +120,7 @@ describe("openai-realtime (contrato com servidor falso)", () => {
     expect(greeting).toMatchObject({ response: { instructions: expect.stringContaining("Clínica Bela, bom dia!") } });
   });
 
-  it("envia o áudio de quem ligou em μ-law 8 kHz, sem reamostrar", async () => {
+  it("sends caller audio as 8 kHz μ-law without resampling", async () => {
     const { session } = await openSession({ greeting: undefined });
     const pcm = Buffer.from(new Int16Array([0, 1000, -1000, 20000]).buffer);
     session.sendAudio(pcm);
@@ -128,7 +128,7 @@ describe("openai-realtime (contrato com servidor falso)", () => {
     expect(Buffer.from(append.audio as string, "base64").equals(pcm16ToUlaw(pcm))).toBe(true);
   });
 
-  it("fala recebida em μ-law vira audio PCM16 8 kHz; transcrições e uso são repassados", async () => {
+  it("converts incoming μ-law to 8 kHz PCM16 audio and forwards transcripts and usage", async () => {
     const { session } = await openSession({ greeting: undefined });
     const transcripts: string[] = [];
     session.on("transcript", (turn) => transcripts.push(`${turn.speaker}: ${turn.text}`));
@@ -143,7 +143,7 @@ describe("openai-realtime (contrato com servidor falso)", () => {
     expect(transcripts).toEqual(["user: quero remarcar", "agent: Claro, para quando?"]);
   });
 
-  it("chamada de ferramenta vira toolCall; o resultado é devolvido e a continuação é pedida", async () => {
+  it("emits toolCall, returns its result, and requests continuation", async () => {
     const { session } = await openSession({ greeting: undefined });
     const call = nextEvent(session, "toolCall");
     fake.send({ type: "response.function_call_arguments.done", call_id: "call_1", name: "end_call", arguments: '{"reason":"fim"}' });
@@ -156,7 +156,7 @@ describe("openai-realtime (contrato com servidor falso)", () => {
     expect(await fake.waitFor(ofType("response.create"))).toEqual({ type: "response.create", response: {} });
   });
 
-  it("speech_stopped vira callerTurnEnded com source vad, uma vez; speech_started não", async () => {
+  it("emits callerTurnEnded once for speech_stopped with source vad and never for speech_started", async () => {
     const { session } = await openSession({ greeting: undefined });
     const ended: Array<{ source: string }> = [];
     session.on("callerTurnEnded", (signal) => ended.push(signal));
@@ -170,22 +170,22 @@ describe("openai-realtime (contrato com servidor falso)", () => {
     expect(ended).toEqual([{ source: "vad" }]);
   });
 
-  it("say() durante uma resposta em curso espera o response.done", async () => {
+  it("say() waits for response.done if a response is in progress", async () => {
     const { session } = await openSession();
-    await fake.waitFor(ofType("response.create")); // saudação
+    await fake.waitFor(ofType("response.create")); // Greeting.
     session.say("Esta ligação é gravada");
     const interrupted = nextEvent(session, "interrupted");
     fake.send({ type: "input_audio_buffer.speech_started" });
-    await interrupted; // tudo o que o motor enviaria antes disto já chegou ao servidor falso
+    await interrupted; // The stub server received everything the engine sends before this point.
     fake.send({ type: "response.done", response: {} });
     const queued = await fake.waitFor(ofType("response.create"));
     expect(queued).toMatchObject({ response: { instructions: expect.stringContaining("Esta ligação é gravada") } });
   });
 
-  describe("orientação (guide)", () => {
+  describe("guidance (guide)", () => {
     const MARCADOR = Buffer.alloc(320, 7);
     const marcador = pcm16ToUlaw(MARCADOR).toString("base64");
-    /** Tudo o que o motor mandar ao servidor falso até o áudio-marcador, na ordem. */
+    /** Record every message the engine sends to the stub server up to the audio marker, in order. */
     function recordUntilMarker() {
       const seen: Array<Record<string, unknown>> = [];
       const reached = fake.waitFor((message) => {
@@ -200,7 +200,7 @@ describe("openai-realtime (contrato com servidor falso)", () => {
       item: { type: "message", role: "system", content: [{ type: "input_text", text }] },
     });
 
-    it("manda exatamente um item de sistema e nenhum response.create, sem passar por say", async () => {
+    it("sends exactly one system item without response.create or say", async () => {
       const { session } = await openSession({ greeting: undefined });
       const say = vi.spyOn(session, "say");
       const { seen, reached } = recordUntilMarker();
@@ -211,13 +211,13 @@ describe("openai-realtime (contrato com servidor falso)", () => {
       expect(say).not.toHaveBeenCalled();
     });
 
-    it("com resposta em curso, espera o response.done e solta as orientações na ordem, antes da próxima resposta", async () => {
+    it("waits for response.done and sends queued guidance in order before the next response", async () => {
       const { session } = await openSession();
-      await fake.waitFor(ofType("response.create")); // saudação: resposta em curso
+      await fake.waitFor(ofType("response.create")); // The greeting response is in progress.
       session.guide?.("primeira");
       session.guide?.("segunda");
       session.guide?.("terceira");
-      session.say("marcador de fala"); // fica na fila de respostas
+      session.say("marcador de fala"); // The reply remains queued.
       const before = recordUntilMarker();
       session.sendAudio(MARCADOR);
       await before.reached;
@@ -225,7 +225,7 @@ describe("openai-realtime (contrato com servidor falso)", () => {
 
       const after = recordUntilMarker();
       fake.send({ type: "response.done", response: {} });
-      // O motor processa o response.done antes do próximo evento: o marcador vem depois.
+      // The engine processes response.done before the next event, so the marker arrives afterward.
       const interrupted = nextEvent(session, "interrupted");
       fake.send({ type: "input_audio_buffer.speech_started" });
       await interrupted;
@@ -239,7 +239,7 @@ describe("openai-realtime (contrato com servidor falso)", () => {
       ]);
     });
 
-    it("erro do provedor solta a orientação que esperava, sem pedir resposta", async () => {
+    it("provider error releases queued guidance without requesting a response", async () => {
       const { session } = await openSession();
       await fake.waitFor(ofType("response.create"));
       session.guide?.("depois do erro");
@@ -252,7 +252,7 @@ describe("openai-realtime (contrato com servidor falso)", () => {
       expect(after.seen).toEqual([systemItem("depois do erro")]);
     });
 
-    it("depois de close, nada sai: nem a orientação na fila, nem uma nova", async () => {
+    it("after close, sends neither queued nor new guidance", async () => {
       const { session } = await openSession();
       await fake.waitFor(ofType("response.create"));
       const seen: Array<Record<string, unknown>> = [];
@@ -268,7 +268,7 @@ describe("openai-realtime (contrato com servidor falso)", () => {
     });
   });
 
-  it("interrupção do usuário vira interrupted", async () => {
+  it("emits interrupted when the user interrupts", async () => {
     const { session } = await openSession();
     const interrupted = nextEvent(session, "interrupted");
     fake.send({ type: "input_audio_buffer.speech_started", audio_start_ms: 10, item_id: "item_1" });
@@ -285,43 +285,44 @@ describe("openai-realtime (contrato com servidor falso)", () => {
       content_index: 0,
       delta: Buffer.alloc(ms * 8, 0xff).toString("base64"),
     });
-    // Recebe a fala e espera o último pedaço virar `audio`: o motor já contou tudo.
+    // Receive speech and wait for the last chunk to become an `audio` event so the engine has accounted for
+    // it all.
     const emit = async (session: VoiceSession, ...deltas: ReturnType<typeof speech>[]) => {
       let left = deltas.length;
       const heard = new Promise<void>((resolve) => session.on("audio", () => --left === 0 && resolve()));
       for (const delta of deltas) fake.send(delta);
       await heard;
     };
-    // A primeira mensagem de corte ou de marcador: sem corte, o marcador vem primeiro.
+    // Read the first truncate or marker message. The marker arrives first when there is no truncate.
     const nextCut = async (session: VoiceSession) => {
       session.say("marcador");
       return fake.waitFor((m) => m.type === "conversation.item.truncate" || m.type === "response.create");
     };
 
-    it("2 s emitidos e 700 ms tocados: corta o item em 700 ms", async () => {
+    it("with 2 s emitted and 700 ms played, truncates the item at 700 ms", async () => {
       const { session } = await openSession({ greeting: undefined });
       await emit(session, speech("msg_1", 500), speech("msg_1", 1000), speech("msg_1", 500));
       session.played?.(700);
       expect(await nextCut(session)).toEqual({ type: "conversation.item.truncate", item_id: "msg_1", content_index: 0, audio_end_ms: 700 });
     });
 
-    it("dois itens seguidos: o corte cai no segundo, contado do início dele", async () => {
+    it("with two consecutive items, truncates the second relative to its start", async () => {
       const { session } = await openSession({ greeting: undefined });
       await emit(session, speech("msg_1", 1200), speech("msg_2", 800), speech("msg_2", 400));
       session.played?.(1500);
       expect(await nextCut(session)).toEqual({ type: "conversation.item.truncate", item_id: "msg_2", content_index: 0, audio_end_ms: 300 });
     });
 
-    it("dois itens emitidos e a interrupção no meio do primeiro: o corte cai no primeiro", async () => {
+    it("with two emitted items and interruption during the first, truncates the first", async () => {
       const { session } = await openSession({ greeting: undefined });
       await emit(session, speech("msg_1", 1000), speech("msg_2", 1000));
       session.played?.(400);
       expect(await nextCut(session)).toEqual({ type: "conversation.item.truncate", item_id: "msg_1", content_index: 0, audio_end_ms: 400 });
     });
 
-    it("item que começa num ms fracionário: audio_end_ms sai inteiro, arredondado para baixo", async () => {
+    it("floors audio_end_ms when an item starts at a fractional millisecond", async () => {
       const { session } = await openSession({ greeting: undefined });
-      // 101 bytes são 12,625 ms: o segundo item começa no ms 12,625 do emitido.
+      // 101 bytes represent 12.625 ms, so the second item starts at 12.625 ms of emitted audio.
       const odd = { ...speech("msg_1", 0), delta: Buffer.alloc(101, 0xff).toString("base64") };
       await emit(session, odd, speech("msg_2", 1000));
       session.played?.(500);
@@ -330,7 +331,7 @@ describe("openai-realtime (contrato com servidor falso)", () => {
       expect(Number.isInteger((cut as { audio_end_ms: number }).audio_end_ms)).toBe(true);
     });
 
-    it("item que já tocou inteiro não é cortado", async () => {
+    it("does not truncate audio that played in full", async () => {
       const { session } = await openSession({ greeting: undefined });
       await emit(session, speech("msg_1", 1000));
       session.played?.(1000);
@@ -338,19 +339,19 @@ describe("openai-realtime (contrato com servidor falso)", () => {
       expect(await nextCut(session)).toMatchObject({ type: "response.create" });
     });
 
-    it("depois de um corte, o emitido volta a ser o tocado: o item seguinte conta dali", async () => {
+    it("after truncation, synchronizes emitted audio to playback and counts the next item from there", async () => {
       const { session } = await openSession({ greeting: undefined });
       await emit(session, speech("msg_1", 2000));
       session.played?.(700);
       expect(await fake.waitFor(ofType("conversation.item.truncate"))).toMatchObject({ item_id: "msg_1", audio_end_ms: 700 });
-      // A ponte descartou 1300 ms; a próxima fala começa no ms 700 do que tocou.
+      // The bridge discarded 1300 ms. The next utterance starts 700 ms into actual playback.
       await emit(session, speech("msg_2", 1000));
       session.played?.(1100);
       expect(await nextCut(session)).toEqual({ type: "conversation.item.truncate", item_id: "msg_2", content_index: 0, audio_end_ms: 400 });
     });
   });
 
-  it("sinal de fala de quem ligou: início de fala vira { words: false } e transcrição parcial com texto vira { words: true }", async () => {
+  it("emits { words: false } on speech onset and { words: true } on a nonempty partial transcript", async () => {
     const { session } = await openSession({ greeting: undefined });
     const signals: Array<{ words: boolean }> = [];
     session.on("callerActivity", (signal) => signals.push(signal));
@@ -361,17 +362,17 @@ describe("openai-realtime (contrato com servidor falso)", () => {
     const words = nextEvent(session, "callerActivity");
     fake.send({ type: "conversation.item.input_audio_transcription.delta", item_id: "i1", content_index: 0, delta: "quero marcar" });
     await words;
-    // O pedaço só de espaço não conta como palavra.
+    // A whitespace-only chunk does not count as a word.
     expect(signals).toEqual([{ words: false }, { words: true }]);
   });
 
-  it("transcrição atrasada de uma fala que já teve resposta não vira callerActivity; a de um item novo vira", async () => {
+  it("ignores callerActivity from late transcription of an already answered item but emits it for a new item", async () => {
     const { session } = await openSession({ greeting: undefined });
     const signals: Array<{ words: boolean }> = [];
     session.on("callerActivity", (signal) => signals.push(signal));
     fake.send({ type: "input_audio_buffer.committed", previous_item_id: null, item_id: "i1" });
     fake.send({ type: "response.created", response: {} });
-    // A referência: a transcrição corre em paralelo à resposta e pode chegar depois dela.
+    // Transcription runs in parallel with the response and can arrive after it.
     fake.send({ type: "conversation.item.input_audio_transcription.delta", item_id: "i1", content_index: 0, delta: "quero marcar" });
     const fresh = nextEvent(session, "callerActivity");
     fake.send({ type: "conversation.item.input_audio_transcription.delta", item_id: "i2", content_index: 0, delta: "e mais uma coisa" });
@@ -379,64 +380,64 @@ describe("openai-realtime (contrato com servidor falso)", () => {
     expect(signals).toEqual([{ words: true }]);
   });
 
-  it("closeCallerTurn fecha o áudio de quem ligou num item e pede a resposta", async () => {
+  it("closeCallerTurn commits caller audio into an item and requests a reply", async () => {
     const { session } = await openSession({ greeting: undefined });
-    // Agiu: a sessão tira o turno da latência por turno.
+    // When the guard acts, the session excludes the turn from per-turn latency.
     expect(session.closeCallerTurn()).toBe(true);
     const commit = await fake.waitFor((message) => message.type === "input_audio_buffer.commit" || message.type === "response.create");
     expect(commit).toEqual({ type: "input_audio_buffer.commit" });
     expect(await fake.waitFor(ofType("response.create"))).toEqual({ type: "response.create", response: {} });
   });
 
-  it("closeCallerTurn com uma resposta em curso não manda commit nem pede outra resposta", async () => {
+  it("closeCallerTurn during an active response neither commits audio nor requests another reply", async () => {
     const { session } = await openSession({ greeting: undefined });
     fake.send({ type: "input_audio_buffer.committed", previous_item_id: null, item_id: "i1" });
     fake.send({ type: "response.created", response: {} });
     const interrupted = nextEvent(session, "interrupted");
     fake.send({ type: "input_audio_buffer.speech_started" });
-    await interrupted; // o motor já processou o response.created
-    // Não agiu: a resposta em curso não foi forçada.
+    await interrupted; // The engine has processed response.created.
+    // The guard did not force the response already in progress.
     expect(session.closeCallerTurn()).toBe(false);
     fake.send({ type: "response.done", response: {} });
     const done = nextEvent(session, "interrupted");
     fake.send({ type: "input_audio_buffer.speech_started" });
-    await done; // o motor já processou o response.done (e soltaria a fila aqui)
+    await done; // The engine processed response.done and would release the queue here.
     session.say("marcador");
-    // A primeira mensagem de commit ou de resposta é a do say: closeCallerTurn não deixou nada.
+    // The first commit or response message belongs to say because closeCallerTurn emitted nothing.
     const first = await fake.waitFor((m) => m.type === "input_audio_buffer.commit" || m.type === "response.create");
     expect(first).toMatchObject({ type: "response.create", response: { instructions: expect.stringContaining("marcador") } });
   });
 
-  it("answering: do item fechado pelo servidor até o fim da resposta", async () => {
+  it("answering spans from the server-committed item through the end of its response", async () => {
     const { session } = await openSession({ greeting: undefined });
     expect(session.answering?.()).toBe(false);
     fake.send({ type: "input_audio_buffer.committed", previous_item_id: null, item_id: "i1" });
     const committed = nextEvent(session, "interrupted");
     fake.send({ type: "input_audio_buffer.speech_started" });
-    await committed; // o motor já processou o committed
+    await committed; // The engine has processed the commit event.
     expect(session.answering?.()).toBe(true);
     fake.send({ type: "response.created", response: {} });
     fake.send({ type: "response.done", response: {} });
     const done = nextEvent(session, "interrupted");
     fake.send({ type: "input_audio_buffer.speech_started" });
-    await done; // o motor já processou o response.done
+    await done; // The engine has processed response.done.
     expect(session.answering?.()).toBe(false);
   });
 
-  it("closeCallerTurn com o item já fechado pelo servidor, antes do response.created, não faz nada", async () => {
+  it("closeCallerTurn does nothing if the server already committed the item before response.created", async () => {
     const { session } = await openSession({ greeting: undefined });
     fake.send({ type: "input_audio_buffer.committed", previous_item_id: null, item_id: "i1" });
     const interrupted = nextEvent(session, "interrupted");
     fake.send({ type: "input_audio_buffer.speech_started" });
     await interrupted;
-    // Não agiu: o servidor só está lento, e a resposta que vier conta na latência por turno.
+    // The guard took no action. The server is slow and its eventual reply still counts for per-turn latency.
     expect(session.closeCallerTurn()).toBe(false);
     session.say("marcador");
     const first = await fake.waitFor((m) => m.type === "input_audio_buffer.commit" || m.type === "response.create");
     expect(first).toMatchObject({ type: "response.create", response: { instructions: expect.stringContaining("marcador") } });
   });
 
-  describe("o eco do vocabulário na transcrição de quem ligou (DESA-588)", () => {
+  describe("caller transcription echoing vocabulary (DESA-588)", () => {
     const vocabulary = ["Helena", "Clínica Aurélia", "botox", "Dra. Camila Duarte", "preenchimento labial"];
     async function listen() {
       const { session } = await openSession({ greeting: undefined, vocabulary });
@@ -453,7 +454,7 @@ describe("openai-realtime (contrato com servidor falso)", () => {
       expect(check()).toBe(true);
     };
 
-    it("o eco não sai como fala de quem ligou: sai `transcriptDiscarded`, sem o texto, e o custo da transcrição", async () => {
+    it("discards vocabulary echo with `transcriptDiscarded`, omits the text, and keeps transcription cost", async () => {
       const { transcripts, discarded, lines } = await listen();
       const usage = { type: "tokens", total_tokens: 40, input_tokens: 30, output_tokens: 10 };
       fake.send({ type: "conversation.item.input_audio_transcription.completed", item_id: "item_a", transcript: "Names and terms that may appear: Helena, Clínica Aurélia, botox.", usage });
@@ -463,7 +464,7 @@ describe("openai-realtime (contrato com servidor falso)", () => {
       expect(lines[0]).toMatchObject({ model: "gpt-4o-mini-transcribe", usage: { inputTokens: 30, outputTokens: 10 } });
     });
 
-    it("um ou dois termos ditos de verdade saem como fala, como sempre", async () => {
+    it("one or two genuinely spoken terms are still emitted as caller speech", async () => {
       const { transcripts, discarded, lines } = await listen();
       fake.send({ type: "conversation.item.input_audio_transcription.completed", item_id: "item_a", transcript: "Helena, botox?" });
       await until(() => lines.length === 1);
@@ -472,8 +473,8 @@ describe("openai-realtime (contrato com servidor falso)", () => {
     });
   });
 
-  describe("a transcrição de quem ligou é cobrada à parte e vai ao extrato (item 3.4 da revisão fria da 0.50.0)", () => {
-    // 1 s de quem ligou em PCM16 8 kHz.
+  describe("bills caller transcription separately in the usage ledger (cold review 0.50.0 item 3.4)", () => {
+    // 1 s of caller audio in 8 kHz PCM16.
     const oneSecond = Buffer.alloc(16_000);
     async function listen() {
       const { session } = await openSession({ greeting: undefined });
@@ -486,7 +487,7 @@ describe("openai-realtime (contrato com servidor falso)", () => {
       expect(check()).toBe(true);
     };
 
-    it("com o consumo em tokens: linha do modelo de transcrição, no preço dele, sem estimativa", async () => {
+    it("reported tokens use the transcription model’s pricing without an estimate", async () => {
       const { lines } = await listen();
       fake.send({
         type: "conversation.item.input_audio_transcription.completed",
@@ -497,28 +498,28 @@ describe("openai-realtime (contrato com servidor falso)", () => {
       });
       await until(() => lines.length === 1);
       expect(lines[0]).toEqual({ model: "gpt-4o-mini-transcribe", pricing: engine.transcription?.pricing, usage: { inputTokens: 13, outputTokens: 9 }, estimated: false });
-      // US$ 1,25 e US$ 5,00 por milhão: 13 e 9 tokens dão menos de um centavo, arredondado para cima.
+      // At US$ 1.25 and US$ 5.00 per million, 13 and 9 tokens cost less than one cent before rounding up.
       expect(estimateCostCents(lines[0]!.pricing, lines[0]!.usage)).toBe(1);
     });
 
-    it("com o consumo em segundos: a duração que o provedor declarou, sem estimativa", async () => {
+    it("reported seconds use provider duration without an estimate", async () => {
       const { lines } = await listen();
       fake.send({ type: "conversation.item.input_audio_transcription.completed", item_id: "item_a", transcript: "sim", usage: { type: "duration", seconds: 2.5 } });
       await until(() => lines.length === 1);
       expect(lines[0]).toMatchObject({ model: "gpt-4o-mini-transcribe", usage: { seconds: 2.5 }, estimated: false });
     });
 
-    it("sem o consumo: estimado pelo áudio que cada item levou, e marcado como estimado", async () => {
+    it("missing usage estimates cost from each item’s audio and marks it estimated", async () => {
       const { session, lines } = await listen();
       session.sendAudio(oneSecond);
       session.sendAudio(oneSecond);
       fake.send({ type: "input_audio_buffer.committed", item_id: "item_a" });
-      // O fechamento do primeiro item chega antes do áudio do segundo.
+      // The first item closes before audio for the second item arrives.
       await new Promise((resolve) => setTimeout(resolve, 20));
       session.sendAudio(oneSecond);
       fake.send({ type: "input_audio_buffer.committed", item_id: "item_b" });
       await new Promise((resolve) => setTimeout(resolve, 20));
-      // A transcrição corre em paralelo e pode chegar fora de ordem.
+      // Transcription runs concurrently and can arrive out of order.
       fake.send({ type: "conversation.item.input_audio_transcription.completed", item_id: "item_b", transcript: "amanhã" });
       fake.send({ type: "conversation.item.input_audio_transcription.completed", item_id: "item_a", transcript: "quero remarcar", usage: { type: "outro" } });
       await until(() => lines.length === 2);
@@ -526,11 +527,11 @@ describe("openai-realtime (contrato com servidor falso)", () => {
         [{ seconds: 1 }, true],
         [{ seconds: 2 }, true],
       ]);
-      // 3 s a US$ 0,003 por minuto: menos de um centavo, arredondado para cima. Nunca zero.
+      // 3 s at US$ 0.003 per minute is under one cent, so round up rather than reporting zero.
       expect(lines.reduce((sum, line) => sum + estimateCostCents(line.pricing, line.usage), 0)).toBeGreaterThan(0);
     });
 
-    it("sem o consumo e sem o item: conta todo o áudio ainda sem transcrição", async () => {
+    it("without item or usage, counts all audio not yet transcribed", async () => {
       const { session, lines } = await listen();
       session.sendAudio(oneSecond);
       session.sendAudio(oneSecond);
@@ -541,7 +542,7 @@ describe("openai-realtime (contrato com servidor falso)", () => {
       expect(lines[0]).toMatchObject({ usage: { seconds: 3 }, estimated: true });
     });
 
-    it("transcrição vazia também é cobrada: a linha sai, o texto não", async () => {
+    it("bills empty transcription without emitting its text", async () => {
       const { session, lines } = await listen();
       const transcripts: string[] = [];
       session.on("transcript", (turn) => transcripts.push(turn.text));
@@ -552,7 +553,7 @@ describe("openai-realtime (contrato com servidor falso)", () => {
     });
   });
 
-  it("evento error do provedor vira error sem fechar; mensagem fora do formato é ignorada", async () => {
+  it("emits provider error without closing and ignores malformed messages", async () => {
     const { session } = await openSession();
     const error = nextEvent(session, "error");
     let closed = false;
@@ -565,14 +566,14 @@ describe("openai-realtime (contrato com servidor falso)", () => {
     expect(closed).toBe(false);
   });
 
-  it("erro antes da sessão confirmada rejeita o connect", async () => {
+  it("error before session confirmation rejects connect", async () => {
     const connecting = engine.connect(config, "sk", { baseUrl: fake.url });
     await fake.waitFor(ofType("session.update"));
     fake.send({ type: "error", error: { message: "modelo inexistente" } });
     await expect(connecting).rejects.toThrow("OpenAI Realtime: modelo inexistente");
   });
 
-  it("fechamento antes da sessão confirmada leva o código e o motivo do provedor", async () => {
+  it("closure before confirmation includes the provider’s code and reason", async () => {
     const connecting = engine.connect(config, "sk", { baseUrl: fake.url });
     await fake.waitFor(ofType("session.update"));
     fake.refuse(1008, "quota exceeded");
@@ -592,7 +593,7 @@ describe("openai-realtime (contrato com servidor falso)", () => {
     expect(order[1]).toBe("closed socket_closed");
   });
 
-  it("close() é idempotente e não gera erro", async () => {
+  it("close() is idempotent and emits no error", async () => {
     const { session } = await openSession();
     const order: string[] = [];
     session.on("error", () => order.push("error"));
@@ -603,7 +604,7 @@ describe("openai-realtime (contrato com servidor falso)", () => {
   });
 });
 
-describe("openai-realtime: teste da chave (contrato com servidor HTTP falso)", () => {
+describe("openai-realtime key check against a stub HTTP server", () => {
   let http: Awaited<ReturnType<typeof startFakeHttp>>;
   beforeEach(async () => {
     http = await startFakeHttp();
@@ -611,7 +612,7 @@ describe("openai-realtime: teste da chave (contrato com servidor HTTP falso)", (
   afterEach(() => http.stop());
   const check = (options: KeyCheckOptions = {}) => engine.checkKey("sk-de-teste", { baseUrl: http.url, ...options });
 
-  it("lê o modelo da sessão de voz com a chave no cabeçalho Authorization", async () => {
+  it("reads the voice-session model with the key in the Authorization header", async () => {
     http.respond({ status: 200, body: { id: "gpt-realtime-2.1", object: "model", created: 1, owned_by: "system" } });
     expect(await check()).toEqual({ result: "accepted", model: "gpt-realtime-2.1" });
     expect(http.requests).toHaveLength(1);
@@ -635,7 +636,7 @@ describe("openai-realtime: teste da chave (contrato com servidor HTTP falso)", (
     expect(await check({ model: "modelo-x" })).toEqual({ result, model: "modelo-x" });
   });
 
-  it("sem resposta no prazo, ou sem servidor, é provedor fora do ar", async () => {
+  it("treats no server or no timely response as provider unavailable", async () => {
     http.respond({ status: 200, hang: true });
     expect((await check({ schedule: expireAtOnce })).result).toBe("unreachable");
     await http.stop();
@@ -645,10 +646,10 @@ describe("openai-realtime: teste da chave (contrato com servidor HTTP falso)", (
 
 
 /**
- * O destino da classificação: com `baseUrl` e `model` no pedido, o motor vai ao provedor compatível;
- * sem eles, vai à OpenAI com o modelo de sempre. O corpo é lido do próprio pedido, não do servidor.
+ * Use a compatible destination when `baseUrl` and `model` are supplied. Without them, use the usual OpenAI
+ * endpoint and model. Inspect the captured request body directly.
  */
-describe("openai-realtime: desfecho da ligação (o destino vem de quem chama)", () => {
+describe("openai-realtime call outcome uses the caller-supplied destination", () => {
   const palpite = { outcome: "booked", confidence: 0.9, evidence: "Pode marcar quinta." };
   const usar = (uso: object = { prompt_tokens: 1_000_000, completion_tokens: 0 }) => {
     const pedidos: Array<{ url: string; model: string }> = [];
@@ -665,25 +666,26 @@ describe("openai-realtime: desfecho da ligação (o destino vem de quem chama)",
     return run("chave-de-teste", { transcript: "Cliente: Pode marcar quinta.", tools: [] }, options);
   };
 
-  it("provedor compatível: o endpoint e o modelo configurados são os do pedido, e o preço não é inventado", async () => {
+  it("uses the configured compatible endpoint and model without inventing pricing", async () => {
     const { pedidos, fetch } = usar();
     const result = await classify({ fetch, baseUrl: "https://api.deepseek.com/v1", model: "deepseek-chat" });
 
     expect(pedidos).toEqual([{ url: "https://api.deepseek.com/v1/chat/completions", model: "deepseek-chat" }]);
-    // O preço do modelo configurado não é conhecido: o consumo entra, o custo fica zero.
+    // The configured model has no known price. Store usage with a zero cost field.
     expect(result).toEqual({ ok: true, guess: palpite, model: "deepseek-chat", usage: { inputTokens: 1_000_000, outputTokens: 0, cachedInputTokens: 0 }, costCents: 0, costMicrocents: 0 });
   });
 
-  it("sem configuração: o pedido é o de hoje, na OpenAI e no modelo de sempre", async () => {
+  it("without settings, sends the existing request to OpenAI using the default model", async () => {
     const { pedidos, fetch } = usar();
     const result = await classify({ fetch });
 
     expect(pedidos).toEqual([{ url: "https://api.openai.com/v1/chat/completions", model: "gpt-5-nano" }]);
-    // 1 milhão de entrada a US$ 0,05 por milhão: 5 centavos, como antes de o modelo ser configurável.
+    // One million input tokens at US$ 0.05 per million costs 5 cents, as before model selection was
+    // configurable.
     expect(result).toEqual({ ok: true, guess: palpite, model: "gpt-5-nano", usage: { inputTokens: 1_000_000, outputTokens: 0, cachedInputTokens: 0 }, costCents: 5, costMicrocents: 5_000_000 });
   });
 
-  it("sem endpoint, o modelo de tabela é o do pedido, e o preço é o dele", async () => {
+  it("without an endpoint override, uses the configured table model and its price", async () => {
     const { pedidos, fetch } = usar();
     const result = await classify({ fetch, model: "gpt-5-nano" });
 
@@ -691,31 +693,31 @@ describe("openai-realtime: desfecho da ligação (o destino vem de quem chama)",
     expect(result).toEqual({ ok: true, guess: palpite, model: "gpt-5-nano", usage: { inputTokens: 1_000_000, outputTokens: 0, cachedInputTokens: 0 }, costCents: 5, costMicrocents: 5_000_000 });
   });
 
-  it("sem endpoint, modelo fora da tabela de preço cai no modelo medido: o provedor não cobra sem medida", async () => {
+  it("without an endpoint override, falls back from an unpriced model to the measured model", async () => {
     const { pedidos, fetch } = usar();
-    // Configuração que já estava gravada antes da recusa no painel: `gpt-5-mini` não está na tabela.
+    // Simulate a configuration saved before panel validation. `gpt-5-mini` is absent from the table.
     const result = await classify({ fetch, model: "gpt-5-mini" });
 
     expect(pedidos).toEqual([{ url: "https://api.openai.com/v1/chat/completions", model: "gpt-5-nano" }]);
     expect(result).toMatchObject({ model: "gpt-5-nano", costCents: 5, costMicrocents: 5_000_000 });
   });
 
-  it("a tabela de preço do motor só tem o modelo conferido: é o que o painel consulta ao salvar", () => {
+  it("the engine pricing table exposes only the verified model checked by the panel on save", () => {
     expect(engine.classifyPricing?.("gpt-5-nano")).toMatchObject({ centsPerMillionInputTokens: 5 });
     expect(engine.classifyPricing?.("gpt-5-mini")).toBeUndefined();
     expect(engine.classifyPricing?.("deepseek-chat")).toBeUndefined();
   });
 });
 
-// O teste do agente (fatia 7b, seção 5.3 de docs/specs/2026-11-21-testes-do-agente.md): a mesma
-// sessão em texto. O servidor falso aceita qualquer coisa: se o modelo cadastrado aceita
-// `output_modalities: ["text"]`, só a rodada com a chave real diz.
-describe("openai-realtime em modo texto (teste do agente)", () => {
-  it("o motor diz que roda teste em texto", () => {
+// Agent test session in text mode (slice 7b, section 5.3 of docs/specs/2026-11-21-testes-do-agente.md). The
+// stub accepts any request. Only an authorized provider run can show whether the configured model accepts
+// `output_modalities: ["text"]`.
+describe("openai-realtime text mode for agent tests", () => {
+  it("advertises support for text-mode tests", () => {
     expect(engine.textMode).toBe(true);
   });
 
-  it("a sessão em texto: as mesmas instruções e ferramentas, saída só em texto, nada de áudio", async () => {
+  it("a text session keeps instructions and tools and emits only text", async () => {
     const { update } = await openSession({ mode: "text", voiceId: "cedar", vocabulary: ["Melgaço"], listeningEnvironment: "noisy" });
     const audio = await (async () => {
       const opened = engine.connect({ ...config, voiceId: "cedar", vocabulary: ["Melgaço"], listeningEnvironment: "noisy" }, "sk-teste", { baseUrl: fake.url, model: "modelo-x" });
@@ -727,7 +729,7 @@ describe("openai-realtime em modo texto (teste do agente)", () => {
     expect(update.session).toEqual({ type: "realtime", instructions: audio.instructions, output_modalities: ["text"], tools: audio.tools });
   });
 
-  it("sendUserText manda a fala como `input_text` e pede a resposta; o texto do agente vira `transcript`, e o fim vem em `turnDone`", async () => {
+  it("sendUserText emits `input_text` and requests a reply, whose text becomes `transcript` and whose end emits `turnDone`", async () => {
     const { session } = await openSession({ mode: "text", greeting: undefined });
     const transcripts: unknown[] = [];
     let turns = 0;
@@ -740,7 +742,7 @@ describe("openai-realtime em modo texto (teste do agente)", () => {
     });
     expect(await fake.waitFor(ofType("response.create"))).toEqual({ type: "response.create", response: {} });
 
-    // A resposta que pede ferramenta não acaba o turno.
+    // A response requesting a tool does not end the turn.
     fake.send({ type: "response.created" });
     fake.send({ type: "response.function_call_arguments.done", call_id: "c1", name: "end_call", arguments: "{}" });
     const usage = nextEvent(session, "usage");
@@ -759,7 +761,7 @@ describe("openai-realtime em modo texto (teste do agente)", () => {
     expect(transcripts).toEqual([{ speaker: "agent", text: "Até logo!" }]);
   });
 
-  it("duas ferramentas na mesma resposta: o turno acaba só depois da última resposta da fila", async () => {
+  it("with two tools in one response, the turn ends only after the last queued reply", async () => {
     const { session } = await openSession({ mode: "text", greeting: undefined });
     let turns = 0;
     session.on("turnDone", () => (turns += 1));
@@ -782,7 +784,7 @@ describe("openai-realtime em modo texto (teste do agente)", () => {
     expect(turns).toBe(1);
   });
 
-  it("na ligação (áudio), `response.done` nunca emite `turnDone`", async () => {
+  it("in an audio call, `response.done` never emits `turnDone`", async () => {
     const { session } = await openSession({ greeting: undefined });
     let turns = 0;
     session.on("turnDone", () => (turns += 1));

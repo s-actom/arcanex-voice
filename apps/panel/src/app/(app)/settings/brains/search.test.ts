@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { matchModels, searchable } from "./search";
 
-describe("busca de modelo", () => {
-  it("ignora acento e caixa, no nome e no id", () => {
+describe("model search", () => {
+  it("ignores accents and case in both name and ID", () => {
     expect(searchable("Gêmeos Ação")).toBe("gemeos acao");
     const models = [
       { id: "gpt-5-mini", label: "GPT-5 mini" },

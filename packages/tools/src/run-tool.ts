@@ -6,30 +6,29 @@ const FAILURE_MESSAGE =
   "The request could not be completed. Tell the caller and offer another way to help.";
 
 /**
- * Quantas vezes cada ferramenta de escrita pode gastar uma vaga numa mesma ligação. Gasta a vaga toda
- * chamada que pode ter feito o efeito: o sucesso, o `ok: false` sem `noEffect` (o webhook que
- * respondeu erro já recebeu o POST) e o erro lançado, de que não se sabe o que saiu. Só volta a
- * vaga a recusa que a ferramenta marca com `noEffect`, feita antes de escrever, enviar ou chamar.
+ * Per-call write limits. A call spends a slot when it succeeds, returns `ok: false` without
+ * `noEffect`, or throws. Any of those outcomes can have a side effect. For example, a webhook can
+ * receive the POST and still return an error. Release the slot only after a `noEffect` refusal
+ * that happened before any write, send, or external call.
  *
- * Quem está na linha fala, e é o modelo que decide chamar a ferramenta: uma frase não confiável
- * ("crie vinte pendências", "avise a equipe dez vezes", "chame o webhook") vira vinte linhas no
- * banco, vinte notificações para a equipe ou vinte requisições para fora. O `send_whatsapp` já
- * tinha teto próprio desde que passou a enviar de verdade; as ferramentas abaixo não tinham teto
- * nenhum, e são justamente as que não custam nada a quem tenta abusar.
+ * Caller speech is untrusted. The model decides whether to invoke a tool, so requests to create
+ * twenty follow-ups, alert the team ten times, or call a webhook can produce database writes,
+ * team alerts, and external requests. `send_whatsapp` acquired its own cap when real sends were
+ * added. The tools below previously had no cap and cost an abusive caller nothing to invoke.
  *
- * O teto mora aqui, e não em cada ferramenta, porque o `runTool` é o único caminho pelo qual o
- * modelo alcança qualquer uma delas: ferramenta nova entra na proteção sem ninguém lembrar.
+ * `runTool` is the model's only entry point to these tools. Apply the limits there so new tools
+ * go through the same gate.
  *
- * Ficam fora do mapa: `send_whatsapp` (teto próprio de 5, com pedido de aprovação humana), as de
- * leitura (`agenda_horarios_livres`), cujo abuso não escreve nada, e as que mudam o estado da
- * ligação (`end_call`, `transfer_to_human`, `pause_recording`), que não se repetem em volume.
+ * The map excludes `send_whatsapp`, which has its own cap of 5 and requests human approval. It
+ * also excludes read-only tools (`agenda_horarios_livres`), which cannot write, and call state
+ * tools (`end_call`, `transfer_to_human`, `pause_recording`), which cannot run repeatedly at scale.
  */
 export const MAX_CREATE_TASK_PER_CALL = 5;
 export const MAX_AGENDA_MARCAR_PER_CALL = 5;
 export const MAX_AGENDA_REMARCAR_PER_CALL = 5;
 export const MAX_NOTIFY_HUMAN_PER_CALL = 3;
 export const MAX_CALL_WEBHOOK_PER_CALL = 5;
-/** Conta tentativas: cada pedido avisa a equipe, mesmo o que é negado ou expira. */
+/** Counts attempts because every request alerts the team, including denied or expired requests. */
 export const MAX_REQUEST_APPROVAL_PER_CALL = 3;
 
 export const MAX_SUCCESSFUL_CALLS_PER_CALL: Readonly<Record<string, number>> = {
@@ -39,36 +38,33 @@ export const MAX_SUCCESSFUL_CALLS_PER_CALL: Readonly<Record<string, number>> = {
   notify_human: MAX_NOTIFY_HUMAN_PER_CALL,
   call_webhook: MAX_CALL_WEBHOOK_PER_CALL,
   request_approval: MAX_REQUEST_APPROVAL_PER_CALL,
-  // A nota é texto sobre a pessoa guardado além da ligação; `saveCallerNote` confere o mesmo teto no banco.
+  // The note is personal text stored beyond the call. `saveCallerNote` enforces the same limit in
+  // the database.
   remember_caller_note: MAX_CALLER_NOTES_PER_CALL,
 };
 
 /**
- * O que este processo sabe de cada ferramenta com teto, por ligação: quantas vagas foram gastas e
- * quantas estão em curso.
- *
- * O modelo pede ferramentas em paralelo, e o `tool_result` só é gravado depois que a ferramenta
- * retorna: contar pelo banco, ou somar só depois do sucesso, deixaria todas as chamadas de um mesmo
- * turno passarem juntas pelo mesmo limite. Por isso a vaga é tomada antes de a ferramenta rodar e
- * devolvida se ela não concluir.
- *
- * O banco é lido uma vez, quando a entrada nasce, para trazer o que a ligação já fez antes dela.
- * Depois a conta é só da memória: uma vaga gasta entra em `spent` no mesmo instante em que sai de
- * `running`, e somar a leitura do banco a cada chamada contaria duas vezes ou nenhuma, conforme a
- * leitura visse ou não o `tool_result` que acabou de ser gravado. A poda é por tempo porque a
- * ligação não avisa quando termina, e nunca leva uma entrada com chamada em curso: quando a entrada
- * renasce, o último `tool_result` está gravado há um minuto e a leitura do banco é completa.
+ * Per-call, per-tool counters for spent and in-flight slots. The model requests tools concurrently
+ * and `tool_result` is written only after each tool returns. Reading the count from the database,
+ * or incrementing only on success, would let concurrent calls from the same turn all see the same
+ * free slot. Reserve before running the tool and release the slot if it does not complete. Read the
+ * database when creating the entry to account for earlier actions on the call. Then count in
+ * memory: move a used slot from `running` to `spent` together. Adding a database read on each call
+ * could double count or miss the slot depending on whether it saw the new `tool_result`. Expire
+ * entries by age because there is no end-of-call notification, and keep entries with work in
+ * flight. If the entry is recreated, the final `tool_result` was written at least a minute earlier,
+ * so the read is complete.
  */
 const slots = new Map<string, { spent: number; running: number; at: number }>();
 const FORGET_AFTER_MS = 60_000;
 
 /**
- * Toma uma vaga de `name` nesta ligação e devolve como fechá-la (gasta ou devolvida), ou `null`
- * se o teto já foi alcançado. Entre conferir e tomar a vaga não há `await`:
- * duas chamadas paralelas nunca veem a mesma vaga livre.
+ * Reserves a slot for `name` on this call and returns how to mark it spent or release it. Returns
+ * `null` at the limit. No `await` separates checking and reserving, so parallel calls cannot see
+ * the same free slot.
  */
 async function takeSlot(ctx: ToolContext, name: string, budget: number): Promise<((spent: boolean) => void) | null> {
-  // `name` é a conta do teto: o nome da ferramenta, ou o `budget.key` que ela divide com outras.
+  // `name` identifies the budget: the tool name or its shared `budget.key`.
   const now = ctx.clock.now().getTime();
   for (const [key, entry] of slots) {
     if (entry.running === 0 && now - entry.at >= FORGET_AFTER_MS) slots.delete(key);
@@ -80,7 +76,7 @@ async function takeSlot(ctx: ToolContext, name: string, budget: number): Promise
       "select count(*) as count from call_events where call_id = $1 and kind = 'tool_result' and coalesce(payload->>'budget', payload->>'name') = $2 and payload->>'spent' = 'true'",
       [ctx.callId, name],
     );
-    // Outra chamada paralela pode ter criado a entrada durante a leitura: vale a dela.
+    // Another call can create the entry during the read. Keep that entry if it exists.
     entry = slots.get(key) ?? { spent: Number(recorded?.count ?? 0), running: 0, at: now };
     slots.set(key, entry);
   }
@@ -95,9 +91,9 @@ async function takeSlot(ctx: ToolContext, name: string, budget: number): Promise
 }
 
 /**
- * O que `tool_called` grava como argumentos: nada do texto, se a ferramenta declara que ele é pessoal;
- * a marca com o tamanho, se o JSON passa de `TOOL_CALLED_ARGS_MAX` (trocado, nunca cortado); a marca,
- * se nem serializa.
+ * Arguments stored in `tool_called`: omit text for tools that mark it as personal, use a marker
+ * with the original size when JSON exceeds `TOOL_CALLED_ARGS_MAX` (replace rather than truncate),
+ * and use a marker when serialization fails.
  */
 export function toolCalledArgs(tool: Tool | undefined, rawArgs: unknown): unknown {
   if (tool?.personalTextArgs) return { omitted: "personal_text" };
@@ -112,20 +108,21 @@ export function toolCalledArgs(tool: Tool | undefined, rawArgs: unknown): unknow
 }
 
 /**
- * Executa uma ferramenta pedida pelo modelo e deixa o rastro na linha do tempo (`tool_called`,
- * `tool_result`). Argumento inválido e erro dentro da ferramenta voltam como `ok: false`: quem
- * está na linha nunca fica no silêncio por causa de uma exceção.
+ * Runs a tool requested by the model and records `tool_called` and `tool_result` on the timeline.
+ * Invalid arguments and tool errors return `ok: false` so an exception does not leave the caller in
+ * silence.
  */
 export async function runTool(tool: Tool, rawArgs: unknown, ctx: ToolContext): Promise<ToolResult> {
-  // O texto que o banco não guarda sai antes de tudo: a ferramenta, o teto do registro e o
-  // `tool_called` veem o mesmo valor.
+  // Remove text the database cannot store before any other processing so the tool, logging limit,
+  // and `tool_called` all see the same value.
   const args = storableJson(rawArgs);
   await recordEvent(ctx.q, ctx.callId, "tool_called", { name: tool.name, args: toolCalledArgs(tool, args) }, ctx.clock.now());
 
   let result: ToolResult;
   let error: string | undefined;
   let release: ((spent: boolean) => void) | undefined;
-  // Na dúvida, a vaga fica gasta: só a recusa marcada com `noEffect` a devolve.
+  // Keep the slot spent if the effect is unknown. Release it only after a refusal marked
+  // `noEffect`.
   let spent = false;
   let startedAt: number | undefined;
   const parsed = tool.inputSchema.safeParse(args);
@@ -149,13 +146,15 @@ export async function runTool(tool: Tool, rawArgs: unknown, ctx: ToolContext): P
         spent = result.ok || result.noEffect !== true;
       }
     } catch (cause) {
-      // O motivo fica no evento, para o operador; o modelo recebe só o que pode dizer em voz alta.
+      // Record the reason in the event for the operator. The model receives only what it can say
+      // aloud.
       error = cause instanceof Error ? cause.message : String(cause);
       result = { ok: false, message: FAILURE_MESSAGE };
     }
   }
 
-  // Quem respondeu de fora e quanto demorou: só da ferramenta que declara `server`, e só se ela rodou.
+  // Which external server replied and how long it took. Include this only when a tool declares
+  // `server` and runs.
   const remote = tool.server === undefined ? {} : { server: tool.server, ...(startedAt !== undefined && { durationMs: Math.round(performance.now() - startedAt) }) };
   try {
     await recordEvent(
@@ -175,8 +174,9 @@ export async function runTool(tool: Tool, rawArgs: unknown, ctx: ToolContext): P
       ctx.clock.now(),
     );
   } finally {
-    // A vaga só fecha com o desfecho gravado: a entrada nunca é podada antes de o banco saber dele.
-    // Se a gravação falhar, a vaga gasta conta assim mesmo: o efeito pode ter saído, e só a memória sabe.
+    // Close the slot after recording the outcome so the entry cannot expire before the database
+    // knows it. If writing fails, keep the spent slot counted. The effect may have happened and
+    // only memory records it.
     release?.(spent);
   }
   return result;

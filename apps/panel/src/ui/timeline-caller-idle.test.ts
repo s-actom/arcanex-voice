@@ -8,7 +8,7 @@ import ptBR from "../i18n/pt-BR/timeline";
 import type { CallEvent } from "./types";
 import { Timeline } from "./timeline";
 
-/** A ligação calada como `call-session.ts` a grava: três `caller_idle` e o fim por `caller_silent`. */
+/** Silent call as recorded by `call-session.ts`: three `caller_idle` events and an end marked `caller_silent`. */
 const events = [
   { id: "1", kind: "caller_idle", at: "2026-11-21T12:00:10.000Z", payload: { action: "asked", silentMs: 10000 } },
   { id: "2", kind: "caller_idle", at: "2026-11-21T12:00:21.000Z", payload: { action: "asked_again", silentMs: 21500 } },
@@ -21,8 +21,8 @@ const visible = (locale: "pt-BR" | "en" | "es"): string =>
     .replace(/<[^>]+>/g, " ")
     .replace(/&#x27;/g, "'");
 
-describe("linha do tempo: quem ligou ficou calado (item 9 da segunda leva Vapi)", () => {
-  it("cada ação da guarda e o motivo caller_silent têm frase própria nos três idiomas", () => {
+describe("Timeline: the caller went quiet (item 9 from the second Vapi batch)", () => {
+  it("Each guard action and reason caller_silent has distinct text in all three languages", () => {
     for (const [locale, dict, secs] of [["pt-BR", ptBR, ["10", "21,5", "31"]], ["en", en, ["10", "21.5", "31"]], ["es", es, ["10", "21,5", "31"]]] as const) {
       const html = visible(locale);
       expect(html).toContain(dict.events.caller_idle.asked.replace("{seconds}", secs[0]));

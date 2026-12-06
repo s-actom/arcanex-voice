@@ -64,7 +64,7 @@ describe("findInviteByToken", () => {
     const accepted = await invite(orgA, { accepted_at: now });
     const revoked = await invite(orgA, { revoked_at: now });
     for (const token of ["made-up", "", expired.token, accepted.token, revoked.token]) expect(await findInviteByToken(app, token, now)).toBeNull();
-    // O banco guarda o resumo: o próprio resumo não serve de token.
+    // The database stores the digest, which cannot be used as the token itself.
     const pending = await invite(orgA);
     expect(await findInviteByToken(app, hashToken(pending.token), now)).toBeNull();
   });
@@ -124,8 +124,8 @@ describe("acceptInvite", () => {
 });
 
 describe("an invite is only as good as whoever created it", () => {
-  // O estado é montado direto no banco, SEM revogar o convite: é a prova de que a recusa vem do
-  // core, e não só da revogação que o painel faz ao desativar ou remover a pessoa.
+  // Set up the database directly without revoking the invite. This shows core refuses the invite even if the
+  // panel’s removal or deactivation did not revoke it.
   it("refuses the invite of a disabled creator, and of a creator who no longer exists", async () => {
     const disabledCreator = await member(orgA);
     const removedCreator = await member(orgA);
@@ -135,7 +135,7 @@ describe("an invite is only as good as whoever created it", () => {
     expect(await findInviteByToken(app, fromDisabled.token, now)).not.toBeNull();
 
     await withOrg(app, orgA, (q) => q.exec("update users set disabled_at = $2 where id = $1", [disabledCreator, now]));
-    // A chave estrangeira zera `created_by` em vez de apagar o convite ou barrar a remoção.
+    // The foreign key clears `created_by` instead of deleting the invite or preventing removal.
     await withOrg(app, orgA, (q) => q.exec("delete from users where id = $1", [removedCreator]));
     expect(await inviteRow(fromRemoved.id)).toEqual({ accepted_at: null, accepted_user_id: null, revoked_at: null });
 
@@ -145,13 +145,13 @@ describe("an invite is only as good as whoever created it", () => {
       expect(await usersWith(dead.email)).toEqual([]);
       expect(await inviteRow(dead.id)).toMatchObject({ accepted_at: null });
     }
-    // Convite de outra pessoa, na mesma organização, não é afetado.
+    // An invitation by someone else in the same organization is unaffected.
     expect(await findInviteByToken(app, untouched.token, now)).not.toBeNull();
     expect((await acceptInvite(app, untouched.token, { account: "new", name: "Entra", passwordHash: "h" }, now)).ok).toBe(true);
   });
 
-  // O pior caso: o vínculo que criou o convite está ativo, é dono e só não é da equipe. O mesmo
-  // convite de um vínculo da equipe igual vale: sem o par, o teste passaria sem convite nenhum.
+  // The original inviter is still active and an owner but belongs to support. The same invite from an
+  // equivalent team membership succeeds, so the test cannot pass merely by disabling all invitations.
   it("only a team link backs an invite: the same active owner outside the team leaves it invalid", async () => {
     for (const kind of ["member", "support"] as const) {
       const creator = await member(orgA, "owner", kind);
@@ -180,11 +180,12 @@ describe("an invite is only as good as the role of whoever created it", () => {
       const accepted = (await acceptInvite(app, created.token, { account: "new", name: "Par", passwordHash: "h" }, now)).ok;
       expect({ creatorRole, inviteRole, found, accepted }).toEqual({ creatorRole, inviteRole, found: expected, accepted: expected });
     }
-    // A regra em si: dono gere todos, administrador não gere dono, operador não gere ninguém.
+    // Owners can manage everyone. Administrators cannot manage owners. Operators cannot manage anyone.
     expect(TEAM_ROLES.map((actor) => TEAM_ROLES.filter((target) => canManageRole(actor, target)))).toEqual([["owner", "admin", "operator"], ["admin", "operator"], []]);
   });
 
-  // Estado montado direto no banco, SEM revogar: a recusa vem do core, não da revogação do painel.
+  // Prepare the state directly without revoking the invite to show that core enforces the rule independently
+  // of the panel.
   it("refuses an owner invite whose creator has since been demoted, and keeps the ones the creator still manages", async () => {
     const creator = await member(orgA, "owner");
     const forOwner = await invite(orgA, { created_by: creator, role: "owner" });
@@ -204,8 +205,8 @@ describe("an invite is only as good as the role of whoever created it", () => {
   });
 });
 
-// Fatia 3 do R8: a mesma pessoa em várias organizações. A senha "certa" de cada conta é o próprio
-// texto guardado: `verify` aqui compara texto, sem o custo do scrypt.
+// R8 slice 3: one person in several organizations. For test accounts, `verify` compares against the stored
+// text without invoking scrypt.
 const textVerify = async (password: string, stored: string): Promise<boolean> => password === stored;
 const existing = (password: string, verify = textVerify) => ({ account: "existing" as const, name: "Nome aqui", password, verify });
 
@@ -216,12 +217,12 @@ async function personIn(organizationId: string, passwordHash: string, role: "own
   return { ...created, email };
 }
 
-describe("an invite for an e-mail that already has an account (fatia 3)", () => {
+describe("an invite for an e-mail that already has an account (slice 3)", () => {
   it("says so only once the token is valid, and an account without any link counts as no account", async () => {
     const person = await personIn(orgB, "senha-b");
     const forPerson = await invite(orgA, { email: person.email });
     expect((await findInviteByToken(app, forPerson.token, now))?.existingAccount).toBe(true);
-    // Mesmo e-mail, token que não vale: a mesma resposta nula de qualquer token.
+    // An invalid token for the same email gets the same null response as any other invalid token.
     const revoked = await invite(orgA, { email: person.email, revoked_at: now });
     expect(await findInviteByToken(app, revoked.token, now)).toBeNull();
 
@@ -246,7 +247,7 @@ describe("an invite for an e-mail that already has an account (fatia 3)", () => 
     expect(await inviteRow(id)).toEqual({ accepted_at: now, accepted_user_id: result.ok ? result.userId : "", revoked_at: null });
     expect(await lastOrganization(person.email)).toBe(orgA);
     expect((await findLoginAccount(app, person.email))?.member).toMatchObject({ organizationId: orgA, role: "admin" });
-    // Ainda uma conta só.
+    // There is still just one account.
     expect((await owner.pool.query("select count(*)::int as n from accounts where email = $1", [person.email])).rows[0]?.n).toBe(1);
   });
 
@@ -275,7 +276,7 @@ describe("an invite for an e-mail that already has an account (fatia 3)", () => 
   });
 
   it("checks again inside the transaction: a password changed, the account gone or a link in this organization since the check", async () => {
-    // O `verify` muda o banco no meio, entre a conferência e a transação do aceite.
+    // `verify` changes the database after the password check and before the acceptance transaction.
     const changed = await personIn(orgB, "antes");
     const one = await invite(orgA, { email: changed.email });
     const changePassword = async (password: string, stored: string) => {
@@ -323,19 +324,20 @@ describe("an invite for an e-mail that already has an account (fatia 3)", () => 
   });
 });
 
-describe("the orphan account: removing a member whose account cleanup failed (fatia 3, nota da revisora)", () => {
+describe("the orphan account: removing a member whose account cleanup failed (slice 3, reviewer note)", () => {
   const installationEvents = async (accountId: string) =>
     (await owner.pool.query("select kind, payload->>'source' as source, organization_id from installation_events where payload->>'account_id' = $1 order by at, id", [accountId])).rows;
 
   it("treats the leftover account as no account: a new password, the old one gone, and the installation mark never comes back", async () => {
     const person = await personIn(orgB, "senha-velha");
     expect(await grantInstallationAdmin(app, person.email, now)).toMatchObject({ granted: true });
-    // A remoção apaga o vínculo; o passo seguinte, que apagaria a conta, "falhou" (não roda).
+    // Removing the user deletes its membership. Simulate failure by omitting the next step that deletes the
+    // orphan account.
     await withOrg(app, orgB, (q) => q.exec("delete from users where id = $1", [person.userId]));
 
     const { token, id } = await invite(orgA, { email: person.email, role: "admin" });
     expect((await findInviteByToken(app, token, now))?.existingAccount).toBe(false);
-    // Pedir a senha velha não serve: a conta órfã não conta.
+    // Do not ask for the old password because the orphan account is not eligible.
     expect(await acceptInvite(app, token, existing("senha-velha"), now)).toEqual({ ok: false, reason: "no_account" });
 
     const result = await acceptInvite(app, token, { account: "new", name: "Recomeço", passwordHash: "senha-nova" }, now);

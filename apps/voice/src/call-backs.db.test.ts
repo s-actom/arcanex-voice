@@ -1,6 +1,6 @@
-// A religação da ligação que caiu, do lado do processo de voz (desenho
-// 2026-11-16-follow-up-da-ligacao-que-caiu, seção 3.6, passos 3 a 5; fatia 3). A revisão agenda, a rotina
-// passa a `due`, e aqui a linha vira chamada, só por `startOutboundCall`.
+// Voice-side callback for a dropped call (design 2026-11-16-follow-up-da-ligacao-que-caiu, section 3.6,
+// steps 3 to 5, slice 3). Review schedules it, the routine sets it to `due`, and this process creates the
+// call only through `startOutboundCall`.
 import {
   CALL_BACK_ATTEMPTS,
   CALL_BACK_EXPIRE_AFTER_MINUTES,
@@ -60,8 +60,8 @@ const CALLER = "+5531988887777";
 const LINE = "+553133334444";
 const MINUTE = 60_000;
 
-describe("as constantes da religação (decisão de 18/11, DESA-121, pedido 1 = A)", () => {
-  it("1 tentativa, 30 minutos depois; o teto é 3 e o intervalo nunca fica abaixo de 30 minutos", () => {
+describe("callback constants (18/11 decision, DESA-121, request 1 = A)", () => {
+  it("1 attempt after 30 minutes by default, at most 3 attempts, and no interval under 30 minutes", () => {
     expect(CALL_BACK_ATTEMPTS).toBe(1);
     expect(CALL_BACK_INTERVAL_MINUTES).toBe(30);
     expect(CALL_BACK_MAX_ATTEMPTS).toBe(3);
@@ -70,7 +70,7 @@ describe("as constantes da religação (decisão de 18/11, DESA-121, pedido 1 = 
     expect(CALL_BACK_INTERVAL_MINUTES).toBeGreaterThanOrEqual(CALL_BACK_MIN_INTERVAL_MINUTES);
   });
 
-  it("o banco recusa a tentativa 4, mesmo que o código mude", async () => {
+  it("the database rejects attempt 4 even if application code changes", async () => {
     const s = await scene("cb attempt cap");
     await expect(
       withOrg(app, s.organizationId, (q) =>
@@ -79,7 +79,7 @@ describe("as constantes da religação (decisão de 18/11, DESA-121, pedido 1 = 
     ).rejects.toThrow(/call_backs_attempt_check/);
   });
 
-  it("o banco aceita todo código de CALL_BACK_REFUSAL_CODES, inclusive outbound_not_allowed e spend_cap_reached, e recusa um inventado", async () => {
+  it("the database accepts every CALL_BACK_REFUSAL_CODES value, including outbound_not_allowed and spend_cap_reached, and rejects an unknown code", async () => {
     const s = await scene("cb refusal codes");
     expect(CALL_BACK_REFUSAL_CODES).toContain("outbound_not_allowed");
     expect(CALL_BACK_REFUSAL_CODES).toContain("spend_cap_reached");
@@ -95,9 +95,8 @@ describe("as constantes da religação (decisão de 18/11, DESA-121, pedido 1 = 
 });
 
 /**
- * Uma organização com a política de saída ligada (janela do dia inteiro), um agente no modo
- * `call_back` com número e linha, e uma ligação recebida e atendida de `CALLER` que caiu com a vez
- * aberta, terminada agora.
+ * An organization with outbound calling enabled all day, a `call_back` agent with a number and trunk, and a
+ * just-ended incoming call from `CALLER` that the agent answered and that dropped with an open turn.
  */
 async function scene(label: string, agent: AgentOptions = {}) {
   const organizationId = await createOrganization(app, label);
@@ -131,7 +130,7 @@ async function scene(label: string, agent: AgentOptions = {}) {
         [organizationId],
       ),
     );
-  /** A revisão agenda e, 30 minutos depois, a rotina passa a linha a `due`. */
+  /** Review schedules the callback. 30 minutes later, the routine moves the row to `due`. */
   async function due(): Promise<string> {
     expect(await review(originId)).toBe("call_back_scheduled");
     clock.advance(CALL_BACK_INTERVAL_MINUTES * MINUTE);
@@ -154,8 +153,8 @@ async function scene(label: string, agent: AgentOptions = {}) {
   return { organizationId, agentId, trunkId, originId, ari, clock, calls, deps, policy, review, rows, due, place, results, followUps, outboundCalls };
 }
 
-describe("a discagem da religação", { timeout: 120_000 }, () => {
-  it("o caminho inteiro: agenda, fica due, disca por startOutboundCall com call_back_of, e a não atendida abre a pendência sem nova tentativa", async () => {
+describe("dialing a callback", { timeout: 120_000 }, () => {
+  it("schedules, transitions to due, calls startOutboundCall with call_back_of, and creates a follow-up for an unanswered attempt without retrying", async () => {
     const s = await scene("cb path");
     const id = await s.due();
     await s.place(id);
@@ -166,7 +165,8 @@ describe("a discagem da religação", { timeout: 120_000 }, () => {
     expect(await s.rows()).toEqual([expect.objectContaining({ status: "placed", result_call_id: placed?.id })]);
     expect(await s.results()).toEqual([{ action: "call_back_placed", attempt: 1, callId: placed?.id }]);
 
-    // Ninguém atendeu: o canal some sem áudio. O fim enfileira a revisão, que grava o resultado na original.
+    // Nobody answers and the channel disappears without audio. Hang-up queues the review to write the
+    // outcome on the original call.
     await s.calls.channelDestroyed(placed?.id ?? "", "NOANSWER");
     expect(await callOf(app, placed?.id ?? "")).toMatchObject({ status: "failed", end_reason: "no_answer" });
     expect(await kindsOf(app, placed?.id ?? "")).toEqual(["call_ended", "task_queued"]);
@@ -177,7 +177,7 @@ describe("a discagem da religação", { timeout: 120_000 }, () => {
     expect(s.ari.originated).toHaveLength(1);
   });
 
-  // A política é conferida na hora de discar: cada uma estava em ordem no agendamento.
+  // Check the policy at dialing time. Each case was allowed when scheduled.
   const refusals: Array<[string, string, (s: Awaited<ReturnType<typeof scene>>) => Promise<unknown>]> = [
     ["a política desligada", "outbound_disabled", (s) => s.policy("enabled = false")],
     ["fora da janela", "outside_window", (s) => s.policy("window_start = '00:00', window_end = '00:01', timezone = 'Pacific/Kiritimati'")],
@@ -215,7 +215,7 @@ describe("a discagem da religação", { timeout: 120_000 }, () => {
     ],
   ];
   for (const [what, code, change] of refusals) {
-    it(`${what} entre o agendamento e a hora de discar: recusada com ${code}, sem discar, e a pendência de reserva`, async () => {
+    it(`${what} between scheduling and dialing: refuses with ${code} without dialing and opens a fallback follow-up`, async () => {
       const s = await scene(`cb refused ${code}`);
       const id = await s.due();
       await change(s);
@@ -230,9 +230,9 @@ describe("a discagem da religação", { timeout: 120_000 }, () => {
     });
   }
 
-  // A trava da instalação (R8, fatia 7b, ajuste 1): a religação travada é recusada pela porta única com o
-  // próprio código, e nunca aparece como defeito da telefonia (`originate_failed`).
-  it("a instalação trava a saída entre o agendamento e a hora de discar: outbound_not_allowed, sem discar, com a pendência e sem log de código inesperado", async () => {
+  // Installation lock (R8, slice 7b, adjustment 1). A blocked callback goes through the outbound gate with
+  // its own code instead of a telephony failure (`originate_failed`).
+  it("an installation lock enabled between scheduling and dialing returns outbound_not_allowed, skips the dial, creates a follow-up, and emits no unexpected-code log", async () => {
     const s = await scene("cb installation lock");
     const id = await s.due();
     await withSystem(app, (q) => q.exec("insert into organization_limits (organization_id, outbound_allowed) values ($1, false)", [s.organizationId]));
@@ -249,9 +249,9 @@ describe("a discagem da religação", { timeout: 120_000 }, () => {
     expect(logs.filter((entry) => entry.level === "error")).toEqual([]);
   });
 
-  // O monthly spending limit (R8, fatia 7c): a religação travada pelo teto é recusada pela porta única com o
-  // próprio código, e nunca aparece como defeito da telefonia (`originate_failed`).
-  it("T7: o teto do mês é atingido entre o agendamento e a hora de discar: spend_cap_reached, sem discar, com a pendência e sem log de código inesperado", async () => {
+  // Monthly spending limit (R8, slice 7c). A callback blocked by the cap uses the outbound gate's own
+  // refusal code instead of a telephony failure (`originate_failed`).
+  it("T7: monthly cap reached between scheduling and dialing returns spend_cap_reached, creates a follow-up, and makes no dial or unexpected-code log", async () => {
     const s = await scene("cb spend cap");
     const id = await s.due();
     await withSystem(app, (q) => q.exec("insert into organization_limits (organization_id, monthly_spend_cap_cents) values ($1, 0)", [s.organizationId]));
@@ -268,7 +268,7 @@ describe("a discagem da religação", { timeout: 120_000 }, () => {
     expect(logs.filter((entry) => entry.level === "error")).toEqual([]);
   });
 
-  it("o número posto na lista de não ligar entre o agendamento e a hora de discar nunca é discado, e não abre pendência", async () => {
+  it("adding a number to the do-not-call list between scheduling and dialing suppresses the call and creates no follow-up", async () => {
     const s = await scene("cb do not call later");
     const id = await s.due();
     await withSystem(app, (q) => q.exec("insert into do_not_call (organization_id, e164) values ($1, $2)", [s.organizationId, CALLER]));
@@ -279,7 +279,7 @@ describe("a discagem da religação", { timeout: 120_000 }, () => {
     expect(await s.followUps()).toEqual([]);
   });
 
-  it("o agente desligado na hora de discar: recusada antes de criar a chamada, com o código e a pendência", async () => {
+  it("if the agent is disabled at dial time, refuses before creating the call and records the code and follow-up", async () => {
     const s = await scene("cb agent disabled");
     const id = await s.due();
     await withSystem(app, (q) => q.exec("update agents set enabled = false where id = $1", [s.agentId]));
@@ -291,7 +291,7 @@ describe("a discagem da religação", { timeout: 120_000 }, () => {
     expect(await s.followUps()).toEqual([{ call_id: s.originId, title: callBackFailedTitle(CALLER, "agent_disabled") }]);
   });
 
-  it("a central que não origina: originate_failed, uma pendência só, e a revisão do no_answer não grava de novo", async () => {
+  it("PBX originate_failed creates one follow-up and a later no_answer review creates no duplicate", async () => {
     const s = await scene("cb originate failed");
     const id = await s.due();
     s.ari.failing = true;
@@ -304,7 +304,7 @@ describe("a discagem da religação", { timeout: 120_000 }, () => {
     expect(await s.followUps()).toEqual([{ call_id: s.originId, title: callBackFailedTitle(CALLER, "originate_failed") }]);
   });
 
-  it("a linha due há mais de 1 hora (voz parada) vira expired, sem discar, com a pendência", async () => {
+  it("expires a row that was due for over 1 hour with the voice process down, creates a follow-up, and does not dial", async () => {
     const s = await scene("cb expired");
     const id = await s.due();
     s.clock.advance((CALL_BACK_EXPIRE_AFTER_MINUTES + 1) * MINUTE);
@@ -316,7 +316,7 @@ describe("a discagem da religação", { timeout: 120_000 }, () => {
     expect(await s.followUps()).toEqual([{ call_id: s.originId, title: callBackFailedTitle(CALLER, "expired") }]);
   });
 
-  it("três reivindicações ao mesmo tempo (dois processos de voz): uma discagem só", async () => {
+  it("three simultaneous claims from two voice processes produce one outbound dial", async () => {
     for (let round = 0; round < 5; round++) {
       const s = await scene(`cb race ${round}`);
       const id = await s.due();
@@ -327,7 +327,7 @@ describe("a discagem da religação", { timeout: 120_000 }, () => {
     }
   });
 
-  it("a linha travada por outro processo é pulada na hora (skip locked), sem esperar e sem discar", async () => {
+  it("immediately skips a row locked by another process (skip locked) without waiting or dialing", async () => {
     const s = await scene("cb skip locked");
     const id = await s.due();
     let release: () => void = () => undefined;
@@ -346,12 +346,12 @@ describe("a discagem da religação", { timeout: 120_000 }, () => {
     expect(outcome).toBe("returned");
     expect(s.ari.originated).toEqual([]);
     expect((await s.rows())[0]?.status).toBe("due");
-    // Solta a trava, a próxima reivindicação disca.
+    // Remove the lock so the next claim dials.
     await s.place(id);
     expect(s.ari.originated).toHaveLength(1);
   });
 
-  it("o processo que caiu depois de discar não disca de novo: a chamada da tentativa já existe", async () => {
+  it("avoids dialing twice after a process crashes because the attempted call already exists", async () => {
     const s = await scene("cb crash");
     const id = await s.due();
     await withSystem(app, (q) =>
@@ -371,7 +371,7 @@ describe("a discagem da religação", { timeout: 120_000 }, () => {
 });
 
 describe("a escuta do canal call_backs", { timeout: 120_000 }, () => {
-  it("o aviso da rotina acorda o processo de voz, que disca", async () => {
+  it("the routine notification wakes the voice process to dial", async () => {
     const s = await scene("cb listen");
     running = await startCallBacks(s.deps);
     await s.due();
@@ -380,7 +380,7 @@ describe("a escuta do canal call_backs", { timeout: 120_000 }, () => {
     expect((await s.outboundCalls())[0]).toMatchObject({ call_back_of: s.originId });
   });
 
-  it("ao subir, a varredura pega a linha que ficou due com o processo parado", async () => {
+  it("at startup, the sweep picks up the row that became due while the process was down", async () => {
     const s = await scene("cb sweep on start");
     await s.due();
     expect(s.ari.originated).toEqual([]);
@@ -389,7 +389,7 @@ describe("a escuta do canal call_backs", { timeout: 120_000 }, () => {
   });
 });
 
-describe("a sessão da religação", { timeout: 120_000 }, () => {
+describe("callback session", { timeout: 120_000 }, () => {
   async function session(label: string, agent: AgentOptions, callBack: boolean) {
     const s = await scene(label, { engine: "manual", ...agent });
     const manual = manualEngine({ keyless: true, centsPerMinute: 100 });
@@ -407,7 +407,7 @@ describe("a sessão da religação", { timeout: 120_000 }, () => {
     return { ...s, manual, callId, transport, started };
   }
 
-  it("soma a linha fixa às instruções, na língua do agente, e só na religação", async () => {
+  it("adds the fixed line to the instructions in the agent's language only during a callback", async () => {
     const pt = await session("cb line pt", { instructions: "Você é a recepção." }, true);
     expect(pt.manual.configs[0]?.instructions).toBe(`Você é a recepção.\n\n${CALL_BACK_INSTRUCTION["pt-BR"]}`);
     pt.transport.callerHangup();
@@ -426,7 +426,7 @@ describe("a sessão da religação", { timeout: 120_000 }, () => {
     await plain.started.done;
   });
 
-  it("a religação tem o teto de custo do agente e grava o próprio custo, que vai para o resultado na original", async () => {
+  it("the callback gets the agent's spending cap and records its own cost on the result for the original call", async () => {
     const s = await session("cb ceiling", { costCeilingCents: 150 }, true);
     await withSystem(app, (q) =>
       q.exec("insert into call_backs (organization_id, origin_call_id, agent_id, to_e164, attempt, due_at, status, result_call_id, created_at) values ($1, $2, $3, $4, 1, $5, 'placed', $6, $5)", [

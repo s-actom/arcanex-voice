@@ -25,7 +25,7 @@ export async function GET(request: Request): Promise<Response> {
       // A escuta do banco caiu: fecha o fluxo, e o navegador reconecta sozinho.
       onClose: () => void finish(true),
     });
-    // Proxy costuma cortar conexão parada; o batimento também faz o servidor notar o cliente que sumiu.
+    // Proxies often close idle connections. The heartbeat also lets the server detect a disconnected client.
     const heartbeat = setInterval(() => send(": beat\n\n"), HEARTBEAT_MS);
     const finish = async (closeStream: boolean): Promise<void> => {
       if (finished) return;

@@ -1,28 +1,28 @@
 import { lockCall, type Clock, type OrgQuery } from "@deskvoice/core";
 import { panelNotice } from "./panel-notice";
 
-/** `DIALSTATUS` de quem ligou desistindo no meio: não foi a equipe que deixou de atender. */
+/** `DIALSTATUS` for a caller who abandoned a transfer during ringing. */
 export const CALLER_HANGUP = "CALLER_HANGUP";
 
 /**
- * A transferência não completou e a ligação acaba ali: quem ligou ficou sem ninguém. Sem este aviso,
- * o painel mostraria mais uma chamada "transferida" — e o relatório mentiria para melhor, porque a
- * pessoa não falou com humano nenhum. O briefing vem do `transfer_started` que a ferramenta gravou.
+ * An unfinished transfer leaves the caller without a person. Send a notice so the dashboard and
+ * reporting capture the actual outcome. The callback briefing comes from the tool's
+ * `transfer_started` event.
  */
 export async function noticeUnansweredTransfer(
   q: OrgQuery,
   call: { callId: string; transferTo?: string },
   dialStatus: string,
   clock: Clock,
-  /** A ligação voltou para o agente, e o trecho de volta terminou sem ninguém ficar com o próximo passo. */
+  /** The call returned to the agent and ended without someone taking the next step. */
   returned = false,
 ): Promise<void> {
-  // A chamada já tem `ended_at`: o titular pode ter pedido o apagamento. Com a linha travada, o
-  // briefing abaixo já lê o que sobrou do apagamento (sem telefone, motivo nem resumo), ou o
-  // apagamento espera este aviso e o alcança.
+  // A call with `ended_at` may already have been erased. The locked row makes the briefing use only
+  // remaining data, without phone, reason, or summary, or makes erasure wait and include this
+  // notice.
   await lockCall(q, call.callId);
-  // Quem ligou desistiu por conta própria: o motivo do desligamento dele fica como está. Com a volta,
-  // a ligação não acabou na transferência, e o motivo é o do fim do trecho de volta.
+  // Preserve the end reason when the caller abandoned ringing. After a return, the return segment
+  // outcome supplies the end reason.
   if (dialStatus !== CALLER_HANGUP && !returned) await q.exec("update calls set end_reason = 'transfer_unanswered' where id = $1", [call.callId]);
 
   const briefing = await q.one<{ from_e164: string | null; reason: string | null; summary: string | null }>(

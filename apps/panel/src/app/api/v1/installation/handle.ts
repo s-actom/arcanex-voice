@@ -6,7 +6,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export interface InstallationArgs<B> {
   session: Session;
-  /** A conta de quem pede: é ela, e não o vínculo, que administra a instalação. */
+  /** Installation admin access belongs to the requesting account rather than its membership. */
   accountId: string;
   params: Record<string, string>;
   body: B;
@@ -15,16 +15,16 @@ export interface InstallationArgs<B> {
 }
 
 /**
- * Embrulho das rotas da área da instalação (seção 3.9 do desenho do R8). Confere o papel da
- * instalação (`isInstallationAdmin`) antes de qualquer outra coisa: quem não administra recebe 403
- * em toda rota, antes de a entrada ser lida. Vale mesmo com a organização da sessão suspensa
- * (seção 3.3): quem administra precisa alcançar a área para reativá-la. A sessão de suporte da
- * instalação recebe 403 `support_session_forbidden` antes disso, em toda rota, `GET` incluído
- * (seção 3.6): a área da instalação age pela conta, fora da sessão de suporte. A rota de escrita
- * diz `support: false` também, para a tabela `fences/support-session-routes.ts` conferir.
+ * Wrapper for installation-area routes (section 3.9 of the R8 design). Check the installation role
+ * (`isInstallationAdmin`) first. Anyone without installation admin access gets 403 on every route before the
+ * request input is read. This also applies when the session's organization is suspended (section 3.3) so an
+ * admin can reactivate it. Installation support sessions first get 403 `support_session_forbidden` on every
+ * route, including `GET` (section 3.6). The installation area acts through the account outside support. A
+ * write route also declares `support: false` for the `fences/support-session-routes.ts` table to check.
  *
- * Não abre transação nenhuma. As rotas chamam só funções de `packages/core`, que abrem o papel de
- * sistema elas mesmas, ou `withOrg` na organização-alvo. O painel não abre o papel de sistema aqui.
+ * The wrapper does not open a transaction. The routes only call functions in `packages/core`, which open the
+ * system role themselves, or `withOrg` in the target organization. The panel does not open the system role
+ * here.
  */
 export function handleInstallation<S extends ZodType = ZodType<undefined>>(
   options: { body?: S } & SupportOption,
@@ -34,8 +34,8 @@ export function handleInstallation<S extends ZodType = ZodType<undefined>>(
     try {
       const deps = serverDeps();
       const session = await requireSession(request, deps, { allowSuspended: true });
-      // A sessão de suporte fica dentro da organização do cliente: nenhuma rota da instalação a
-      // atende, nem a de leitura. Quem quer a área da instalação encerra o suporte antes.
+      // A support session stays within the customer's organization and cannot access any installation
+      // routes, including reads. End the support session before accessing the installation area.
       if (session.support) requireRole(session, ALL_ROLES, { support: false });
       const accountId = await accountOfMember(deps.db, session.userId);
       if (!accountId || !(await isInstallationAdmin(deps.db, accountId))) throw new ApiError(403, "forbidden", "Only who administers the installation can do this.");

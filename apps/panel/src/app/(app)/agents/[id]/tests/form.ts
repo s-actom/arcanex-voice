@@ -1,36 +1,34 @@
-// O formulário do teste do agente (fatia 7c, seção 5.6 de docs/specs/2026-11-21-testes-do-agente.md):
-// quem edita o agente escreve a conversa e o que espera dela em campos, e nunca em JSON. Este arquivo
-// é a ponte entre os campos e o formato que o banco guarda (`agentTestTurns`, de @deskvoice/core),
-// nos dois sentidos, sem perder o que a tela não sabe mostrar.
-//
-// Só tipos de @deskvoice/core: o arquivo dos testes lá usa `node:crypto` (o retrato), que não vai para
-// o navegador. Os tetos abaixo são os mesmos de lá, e `form.test.ts` confere. A rota confere o
-// formato de novo com `agentTestTurns`, e a recusa dela vem para a tela.
+// Agent test form (slice 7c, section 5.6 of docs/specs/2026-11-21-testes-do-agente.md). Editors write
+// conversation and expectations in fields. Convert both ways between the fields and stored JSON form
+// (`agentTestTurns`, from @deskvoice/core), preserving data the panel cannot represent.
+// Import only types from @deskvoice/core. Its test module uses `node:crypto` (the snapshot), which stays out
+// of the browser. The limits below match core and `form.test.ts` checks them. The route validates the shape
+// again with `agentTestTurns`, and the panel shows its refusal.
 import type { AgentTestTurn, AgentTestTurns, ArgMatcher } from "@deskvoice/core";
 
 /** Os tetos de `agentTestTurns` (`AGENT_TEST_MAX_TURNS` e `AGENT_TEST_MAX_USER_CHARACTERS` no core). */
 export const MAX_TURNS = 12;
 export const MAX_USER_CHARACTERS = 1000;
 
-/** Como um campo da ferramenta é conferido, nas palavras da tela. */
+/** How the panel describes the check for a tool field. */
 export const ARG_KINDS = ["equalsText", "equalsNumber", "isTrue", "isFalse", "isEmpty", "contains", "present"] as const;
 export type ArgKind = (typeof ARG_KINDS)[number];
 
 export interface ArgDraft {
   field: string;
   kind: ArgKind;
-  /** O valor, para `equalsText`, `equalsNumber` e `contains`. */
+  /** The value for `equalsText`, `equalsNumber`, and `contains`. */
   value: string;
 }
 
 export interface ToolDraft {
   tool: string;
   args: ArgDraft[];
-  /** O que a ferramenta "responde" ao agente no teste, em texto. Vira `{ ok: true, message }`. */
+  /** The tool's "responde" text to the agent during the test becomes `{ ok: true, message }`. */
   answer: string;
   /**
-   * A resposta gravada que não tem a forma `{ ok, message }` (um teste criado pelo `pnpm demo`, por
-   * exemplo). Fica como está enquanto ninguém escrever outra resposta.
+   * Keep a saved response that lacks `{ ok, message }` shape (for example a test created by `pnpm demo`)
+   * until the user enters another response.
    */
   keptResult?: unknown;
 }
@@ -38,7 +36,7 @@ export interface ToolDraft {
 export interface TurnDraft {
   user: string;
   tools: ToolDraft[];
-  /** Chamar ferramenta fora da lista reprova (o padrão). */
+  /** Fail on an unlisted tool call by default. */
   onlyThese: boolean;
   forbid: string[];
   /** Um trecho por linha. */
@@ -103,7 +101,7 @@ function answerOf(result: unknown): Pick<ToolDraft, "answer" | "keptResult"> {
   return { answer: "", keptResult: result };
 }
 
-/** O teste gravado, nos campos da tela. */
+/** Populate panel fields from a saved test. */
 export function toDraft(name: string, turns: AgentTestTurns): TestDraft {
   return {
     name,
@@ -118,7 +116,7 @@ export function toDraft(name: string, turns: AgentTestTurns): TestDraft {
   };
 }
 
-/** Os campos da tela, no formato que o banco guarda. Os campos vazios não entram. */
+/** Convert the panel fields to the stored shape and omit empty fields. */
 export function toTurns(draft: TestDraft): AgentTestTurns {
   return draft.turns.map((turn): AgentTestTurn => {
     const tools = turn.tools.map((tool) => {
@@ -139,14 +137,14 @@ export function toTurns(draft: TestDraft): AgentTestTurns {
   });
 }
 
-/** O que está errado no formulário, numa chave do dicionário e no lugar dela. */
+/** The form issue's dictionary key and location. */
 export type DraftProblem =
   | { problem: "nameMissing" | "nameTooLong" | "noTurns" | "tooManyTurns" }
   | { problem: "userMissing" | "userTooLong"; turn: number }
   | { problem: "toolMissing"; turn: number; tool: number }
   | { problem: "fieldMissing" | "valueMissing" | "numberInvalid"; turn: number; tool: number; arg: number };
 
-/** Os problemas do formulário, na ordem da tela. Vazio: pode salvar. */
+/** Form issues in screen order. An empty list means the form can be saved. */
 export function draftProblems(draft: TestDraft): DraftProblem[] {
   const problems: DraftProblem[] = [];
   const name = draft.name.trim();
@@ -171,7 +169,7 @@ export function draftProblems(draft: TestDraft): DraftProblem[] {
   return problems;
 }
 
-/** As ferramentas que o teste pode esperar: as do agente, mais as que o teste já cita. */
+/** A test can expect the agent's tools and any tools it already names. */
 export function toolChoices(agentTools: readonly string[], handoff: boolean, draft: TestDraft): string[] {
   const names = new Set(agentTools);
   if (handoff) names.add("transfer_to_agent");

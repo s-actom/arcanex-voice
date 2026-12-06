@@ -1,10 +1,12 @@
 /**
- * As métricas da bancada: erro de palavra (WER), acerto exato em nomes, latências e custo.
- * A regra de normalização mora em `normalizacao.ts`, e só lá.
+ * Benchmark metrics include word error rate (WER), exact name matches, latency, and cost. Keep
+ * normalization rules in `normalizacao.ts`.
  */
 import { normalizar, numeroPresente, termoExato } from "./normalizacao";
 
-/** Edições (troca, inserção, remoção) para levar `referencia` a `hipotese`, palavra a palavra. */
+/**
+ * Word substitutions, insertions, and deletions needed to transform `referencia` into `hipotese`.
+ */
 export function distanciaDePalavras(referencia: readonly string[], hipotese: readonly string[]): number {
   let anterior = Array.from({ length: hipotese.length + 1 }, (_, j) => j);
   for (let i = 1; i <= referencia.length; i++) {
@@ -19,10 +21,13 @@ export function distanciaDePalavras(referencia: readonly string[], hipotese: rea
 }
 
 export interface MedidaDaFrase {
-  /** Palavras da referência e edições, depois da normalização. WER do grupo = soma das edições / soma das palavras. */
+  /**
+   * Reference word and edit counts after normalization. Group WER is total edits divided by total
+   * reference words.
+   */
   palavras: number;
   edicoes: number;
-  /** Nulo quando a frase não tem termo marcado (nem nome, nem número). */
+  /** Return null if the phrase has no marked name or number. */
   termosCertos: boolean | null;
 }
 
@@ -36,7 +41,7 @@ export function medirFrase(referencia: string, transcricao: string, termos: read
   };
 }
 
-/** Percentil pelo método do vizinho mais próximo (sem interpolar). Nulo para lista vazia. */
+/** Nearest-rank percentile without interpolation. Return null for an empty list. */
 export function percentil(valores: readonly number[], p: number): number | null {
   if (valores.length === 0) return null;
   const ordenados = [...valores].sort((a, b) => a - b);
@@ -44,7 +49,10 @@ export function percentil(valores: readonly number[], p: number): number | null 
   return ordenados[indice] ?? null;
 }
 
-/** Uma medida de uma frase num serviço, numa linha. Fica na pasta temporária, nunca no repositório. */
+/**
+ * A measurement for one phrase, service, and line. Keep it in the temporary directory outside the
+ * repository.
+ */
 export interface ResultadoBruto {
   servico: string;
   linha: "estreita" | "larga";
@@ -54,20 +62,25 @@ export interface ResultadoBruto {
   voz: string;
   ruido: { tipo: string; snrDb: number } | null;
   medida: MedidaDaFrase;
-  /** Do início da fala ao primeiro parcial; nulo se não houve parcial. */
+  /** Time from speech onset to the first partial transcript. Return null if absent. */
   latenciaParcialMs: number | null;
-  /** Do fim da fala ao texto final; nulo se o final não chegou no prazo. */
+  /** Time from speech end to the final transcript. Return null if the deadline expires first. */
   latenciaFinalMs: number | null;
   custoUsd: number;
   /**
-   * Como o áudio saiu. `atrasoMs` é o tempo real do envio menos a duração do áudio entregue;
-   * `atrasoMaxPedacoMs`, o pior pedaço contra o seu horário; `atrasoMaxEsperaMs`, o pior atraso do
-   * relógio da bancada na espera do final. Acima de `LIMITE_FORA_DO_RITMO_MS`, `foraDoRitmo`.
+   * Audio delivery timings. `atrasoMs` is actual send time minus audio duration.
+   * `atrasoMaxPedacoMs` measures the latest chunk against its schedule. `atrasoMaxEsperaMs` is the
+   * maximum clock delay while waiting for the final transcript. Above `LIMITE_FORA_DO_RITMO_MS`,
+   * mark `foraDoRitmo`.
    */
   envio: { bytes: number; duracaoMs: number; atrasoMs: number; atrasoMaxPedacoMs: number; atrasoMaxEsperaMs: number };
-  /** O item não foi medido em tempo real: o WER conta, as latências e o "sem final" não. */
+  /**
+   * The item fell off realtime pace. Include its WER and omit its latency and missing-final status.
+   */
   foraDoRitmo: boolean;
-  /** Só no arquivo bruto da pasta temporária: o texto transcrito e o erro do serviço. Nunca na tabela. */
+  /**
+   * Keep transcripts and service errors in the raw temporary file. The report table excludes them.
+   */
   transcricao?: string;
   erro?: string | null;
 }
@@ -94,7 +107,7 @@ function agregar(resultados: readonly ResultadoBruto[], base: Omit<LinhaDaTabela
   const palavras = resultados.reduce((s, r) => s + r.medida.palavras, 0);
   const edicoes = resultados.reduce((s, r) => s + r.medida.edicoes, 0);
   const comTermo = resultados.filter((r) => r.medida.termosCertos !== null);
-  // A latência só vale do que foi enviado no ritmo do relógio; o resto é contado à parte.
+  // Only use on-pace measurements for latency. Count the others separately.
   const noRitmo = resultados.filter((r) => !r.foraDoRitmo);
   const parciais = noRitmo.flatMap((r) => (r.latenciaParcialMs === null ? [] : [r.latenciaParcialMs]));
   const finais = noRitmo.flatMap((r) => (r.latenciaFinalMs === null ? [] : [r.latenciaFinalMs]));
@@ -114,7 +127,7 @@ function agregar(resultados: readonly ResultadoBruto[], base: Omit<LinhaDaTabela
   };
 }
 
-/** Rótulo do caso na tabela. O ruído vira um caso por tipo e nível, e a voz um caso por voz. */
+/** The case label in the table. Group noise by type and level and speech by voice. */
 function casosDoResultado(r: ResultadoBruto): string[] {
   const casos = r.casos.filter((c) => c !== "ruido" && c !== "sotaque");
   if (r.ruido) return [`ruído ${r.ruido.tipo} ${r.ruido.snrDb} dB`];
@@ -122,7 +135,10 @@ function casosDoResultado(r: ResultadoBruto): string[] {
   return casos;
 }
 
-/** A tabela da medida: por serviço, linha, vocabulário e caso, mais a linha "todos" de cada grupo. */
+/**
+ * Break down results by service, line, vocabulary setting, and case. Include an “all” row for each
+ * group.
+ */
 export function tabelar(resultados: readonly ResultadoBruto[]): LinhaDaTabela[] {
   const grupos = new Map<string, ResultadoBruto[]>();
   for (const r of resultados) {
@@ -145,7 +161,10 @@ export function tabelar(resultados: readonly ResultadoBruto[]): LinhaDaTabela[] 
 const pct = (v: number | null): string => (v === null ? "—" : `${(v * 100).toFixed(1)} %`);
 const ms = (v: number | null): string => (v === null ? "—" : `${Math.round(v)}`);
 
-/** A tabela em Markdown, pronta para a seção "Medida". Só números agregados: nenhum texto de voz. */
+/**
+ * Markdown results table for the measurement section. Include aggregate counts and exclude speech
+ * text.
+ */
 export function tabelaEmMarkdown(linhas: readonly LinhaDaTabela[]): string {
   const cabecalho = "| Service | Line | Vocabulary | Case | Utterances | WER | Name accuracy (utterances) | Partial p50/p95 (ms) | Final p50/p95 (ms) | No final result | Off schedule | Cost (US$) |";
   const separador = "|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|";

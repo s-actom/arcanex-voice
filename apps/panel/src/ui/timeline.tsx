@@ -24,7 +24,7 @@ interface Row {
 
 const text = (value: unknown): string => (typeof value === "string" ? value : "");
 
-/** Junta cada `tool_called` com o `tool_result` que o responde: na tela são uma coisa só. */
+/** Pair each `tool_called` with the `tool_result` that answers it and show them together. */
 function pairTools(events: CallEvent[]): Array<{ event: CallEvent; result?: CallEvent }> {
   const used = new Set<string>();
   const out: Array<{ event: CallEvent; result?: CallEvent }> = [];
@@ -49,19 +49,19 @@ function Card({ title, tone, children }: { title: ReactNode; tone?: "accent" | "
 }
 
 type TimelineDictionary = typeof ptBR;
-/** O que a linha do tempo diz de um `drop_follow_up`: a ação, ou o motivo de não ter agido. */
+/** Timeline text for a `drop_follow_up`, showing the action taken or why it was skipped. */
 type DropFollowUpShown = keyof TimelineDictionary["events"]["drop_follow_up"]["simulated"];
-/** O motivo de recusa da religação (`refusalCode`), em frase fixa; o código fora da lista vira `unknown`, nunca texto cru. */
+/** Fixed copy for a callback refusal (`refusalCode`). Map unknown codes to `unknown` without displaying raw text. */
 type CallBackRefusalShown = keyof TimelineDictionary["events"]["drop_follow_up_result"]["refusals"];
-/** As ações da religação em `drop_follow_up_result` (seção 3.7 do desenho). */
+/** Callback actions in `drop_follow_up_result` (design section 3.7). */
 const CALL_BACK_RESULTS = ["call_back_placed", "call_back_refused", "call_back_expired", "call_back_answered", "call_back_not_answered"] as const;
 type CallBackResultShown = (typeof CALL_BACK_RESULTS)[number];
 const isCallBackResult = (action: unknown): action is CallBackResultShown => (CALL_BACK_RESULTS as readonly unknown[]).includes(action);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
- * "Ligação não analisada: <motivo>", do payload de `analysis_not_done`. A mesma frase serve à linha
- * do tempo e ao detalhe da chamada: o teto (ou a falha) não aparece só num dos dois lugares.
+ * "Ligação não analisada: <motivo>" from the `analysis_not_done` payload. Share its message between timeline
+ * and call detail so both surfaces show the cap or failure.
  */
 export function analysisNotDoneText(e: TimelineDictionary["events"], payload: Record<string, unknown>): string {
   const code = classifyReasonCode(payload);
@@ -70,8 +70,8 @@ export function analysisNotDoneText(e: TimelineDictionary["events"], payload: Re
 }
 
 /**
- * As marcas do filtro da fala presas à fala de quem ligou (`read` no payload): "pode ser fundo" e a
- * leitura provável. São sugestão: o texto ouvido fica acima, como foi gravado.
+ * Speech filter marks attached to caller utterances (`read` in the payload): "pode ser fundo" and the likely
+ * reading. Show these as suggestions and keep the original transcription above.
  */
 function SpeechMarks({ read, e, confidence }: { read: unknown; e: TimelineDictionary["events"]; confidence(value: number | null): string }) {
   if (typeof read !== "object" || read === null) return null;
@@ -88,21 +88,21 @@ function SpeechMarks({ read, e, confidence }: { read: unknown; e: TimelineDictio
   );
 }
 
-/** "(escolha do agente)" quando o cérebro que leu (ou não leu) a ligação foi o escolhido no agente. */
+/** "(escolha do agente)" when the brain that analyzed or failed to analyze the call was the agent's selection. */
 const byAgent = (e: TimelineDictionary["events"], payload: Record<string, unknown>): string => (payload.choiceFrom === "agent" ? ` ${e.choice_agent}` : "");
 
 const Quiet = ({ children }: { children: ReactNode }) => <p className="pt-1 text-muted">{children}</p>;
-/** O lugar do texto que saiu a pedido de quem ligou (`erased` no payload). */
+/** Placeholder for text removed at the caller's request (`erased` in the payload). */
 const Erased = ({ children }: { children: ReactNode }) => <p className="text-[0.87rem] text-muted italic">{children}</p>;
-/** O que a chamada simulada segurou (`withheld` no payload): o canal que teria recebido o aviso e não recebeu. */
+/** What the simulated call withheld (`withheld` in the payload), including the channel that would have received the notice. */
 const Withheld = ({ channels, label }: { channels: unknown; label: string }) =>
   Array.isArray(channels) && channels.length > 0 ? (
     <p className="text-[0.87rem] text-muted">{fill(label, { channels: channels.map((channel) => (channel === "whatsapp" ? "WhatsApp" : String(channel))).join(", ") })}</p>
   ) : null;
 
 /**
- * A linha do tempo de uma chamada: cada evento de `call_events` vira um item legível preso ao fio.
- * Falas são conversa (quem ligou de um lado, agente do outro); o resto são marcos com ícone.
+ * Build the call timeline from `call_events` events. Utterances read as conversation, with the caller on one
+ * side and agent on the other. Other events are milestones with icons.
  */
 export function Timeline({
   events,
@@ -115,14 +115,14 @@ export function Timeline({
   events: CallEvent[];
   live: boolean;
   agentName: string;
-  /** As pendências da ligação: o evento leva só o id, e o título e a nota vêm daqui. */
+  /** Call follow-ups. The event stores only the ID. Read the title and note here. */
   followUps?: FollowUp[];
-  /** Nomes de quem aparece nos eventos de pendência (dono, quem fechou). */
+  /** Names of people referenced in follow-up events, including the owner and the person who closed it. */
   people?: Person[];
   /**
-   * Os analistas de hoje: os eventos do analista guardam só a `key` da objeção, e o rótulo e a
-   * orientação vêm do cadastro atual (desenho R6, seção 3.5). Sem a lista (não carregou), a tela diz
-   * "uma objeção" e nunca mostra a `key` crua.
+   * Current analysts. Their events store only the objection's `key`, and the panel looks up the current
+   * label and guidance (design R6, section 3.5). If that list failed to load, show "uma objeção" without
+   * exposing raw `key`.
    */
   analysts?: Analyst[];
 }) {
@@ -135,12 +135,12 @@ export function Timeline({
     return Object.hasOwn(t.reasons, key) ? t.reasons[key as keyof typeof t.reasons] : key;
   };
   /**
-   * A peça do motor pipeline que falhou (`engine_failed`, `call_refused` e `pipeline_turn_failed`): a
-   * frase sai do código, e nunca do texto do fornecedor, que não chega à linha do tempo. A peça sem
-   * preço (`pipeline_piece_unpriced`, 3b-2) diz o modelo; a sem confirmação (`pipeline_piece_unconfirmed`,
-   * seção 9.1) diz onde confirmar; a simulada fora dos testes (`pipeline_piece_test_only`, fatia 5c) diz
-   * que ela só serve aos testes. Sem `detail`, a peça não está instalada. Sem
-   * `piece`, o evento não é do pipeline.
+   * Failed pipeline component (`engine_failed`, `call_refused`, and `pipeline_turn_failed`). Build the
+   * message from the code. Raw provider text stays out of the timeline. For an unpriced component
+   * (`pipeline_piece_unpriced`, 3b-2), name the model. For missing consent (`pipeline_piece_unconfirmed`,
+   * section 9.1), show where to confirm. For a simulated component outside tests
+   * (`pipeline_piece_test_only`, slice 5c), explain it is test-only. Without `detail`, the component is not
+   * installed. Without `piece`, the event is not from the pipeline.
    */
   const pipelineLine = (p: Record<string, unknown>): string | null => {
     const kind = text(p.piece);
@@ -159,11 +159,11 @@ export function Timeline({
     return fill(e.pipeline.line, { piece: (Object.hasOwn(e.pipeline.pieces, kind) ? e.pipeline.pieces[kind] : undefined) ?? kind, id: text(p.pieceId), reason: why });
   };
 
-  /** Milissegundos do pipeline em segundos, com até duas casas: 300 ms é "0,3 s". */
+  /** Format pipeline milliseconds as seconds with up to two decimals. 300 ms becomes "0,3 s". */
   const pipelineSeconds = (ms: unknown): string => (Number(ms) / 1000).toLocaleString(locale, { minimumFractionDigits: 1, maximumFractionDigits: 2 });
 
-  // Depois de uma passagem, a fala do agente leva o id de quem falou (`agentId`); o nome vem da
-  // própria passagem, que guarda de quem e para quem ela foi.
+  // After a handoff, the agent's speech includes the speaker ID (`agentId`). Look up the name in the
+  // handoff, which records both agents.
   const handoffNames = new Map<string, string>();
   for (const event of events) {
     if (event.kind !== "agent_handoff") continue;
@@ -176,11 +176,11 @@ export function Timeline({
 
   const objectionOf = (analystId: unknown, key: unknown) => analysts?.find((analyst) => analyst.id === analystId)?.objections.find((objection) => objection.key === key);
   const objectionName = (analystId: unknown, key: unknown): string => objectionOf(analystId, key)?.label ?? (analysts ? e.analyst_objection_removed : e.analyst_objection_unread);
-  // "Este motor ainda não recebe orientação" aparece uma vez por chamada, na primeira objeção não entregue.
+  // Show "Este motor ainda não recebe orientação" once per call, at the first undelivered objection.
   const firstUnsupported = events.find((event) => event.kind === "analyst_guidance" && event.payload.outcome === "engine_unsupported")?.id;
 
   const confidence = (value: number | null): string => (value ?? 0).toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  // A leitura do filtro que chegou a tempo e não deixou observação já está presa à fala, como marca.
+  // A filter read that arrived on time without a note is already marked on the utterance.
   const shown = events.filter((event) => !(event.kind === "caller_speech_read" && event.payload.onTime === true && (event.payload.finished === null || event.payload.finished === undefined)));
 
   const rows: Row[] = pairTools(shown).map(({ event, result }, index, all): Row => {
@@ -209,8 +209,8 @@ export function Timeline({
         };
       }
       case "transcription_failed": {
-        // O provedor não devolveu o texto da gravação: o motivo fica na linha do tempo, para a falha
-        // não existir só no extrato. O código e o HTTP ficam como detalhe para quem opera.
+        // The provider returned no transcript for the recording. Keep the reason in the timeline as well as
+        // the ledger. The code and HTTP remain available to the operator.
         const code = classifyReasonCode(p);
         const said = e.transcription_failed_body[code];
         return {
@@ -231,7 +231,8 @@ export function Timeline({
         return { ...base, tone: "neutral", icon: outbound ? PhoneOutgoing : PhoneIncoming, body: <Quiet>{said}</Quiet> };
       }
       case "call_answered": {
-        // Com o pipeline, a nota da abertura (fatia 3c-1): quanto cada etapa levou, e se a chave da voz foi conferida à parte.
+        // Pipeline startup note (slice 3c-1): elapsed time for each stage and whether the voice key was
+        // checked separately.
         const opening = typeof p.opening === "object" && p.opening !== null ? (p.opening as Record<string, unknown>) : undefined;
         const note = opening
           ? [
@@ -253,7 +254,7 @@ export function Timeline({
       case "tool_result": {
         const outcome = event.kind === "tool_result" ? event : result;
         const failed = outcome?.payload.ok === false;
-        // Ferramenta cujos argumentos são texto sobre quem ligou: a linha do tempo não os guarda.
+        // The timeline omits arguments for tools that handle text about the caller.
         const omitted = event.kind === "tool_called" && typeof p.args === "object" && p.args !== null && "omitted" in p.args;
         const hasArgs = event.kind === "tool_called" && !omitted && p.args !== null && p.args !== undefined && Object.keys(p.args).length > 0;
         return {
@@ -277,7 +278,8 @@ export function Timeline({
         };
       }
       case "tool_cancelled":
-        // O provedor cancelou a chamada (o Gemini, quando quem ligou interrompe): o `tool_result` dela, quando vem, diz o que saiu.
+        // The provider canceled the request, such as when a caller interrupts Gemini. Its `tool_result`, if
+        // available, shows what ran.
         return { ...base, tone: "neutral", icon: Wrench, body: <Quiet>{fill(e.tool_cancelled, { tool: t.names[text(p.name)] ?? text(p.name) })}</Quiet> };
       case "approval_requested":
         return {
@@ -328,16 +330,15 @@ export function Timeline({
           body: (
             <Card title={e.transfer_started}>
               {text(p.to) ? <p className="data">{fill(e.transfer_to, { to: formatPhone(text(p.to)) })}</p> : null}
-              {/* A transferência pelo menu por teclas grava o código `ivr`, que vira frase; o motivo
-                  escrito pelo agente segue como ele escreveu. */}
+              {/* Keypad menu transfers record `ivr` and translate it into a message. If the agent wrote a reason, show it verbatim. */}
               {text(p.reason) ? <p className="text-muted">{p.reason === "ivr" ? e.transfer_reason_ivr : text(p.reason)}</p> : null}
               {text(p.summary) ? <p className="text-[0.87rem] text-muted">{text(p.summary)}</p> : null}
               {p.erased === true ? <Erased>{e.erased}</Erased> : null}
             </Card>
           ),
         };
-      // O menu por teclas (#223). Só a tecla de uma opção que existe chega aqui (`ivr_option_chosen`);
-      // a tecla que não é opção nunca é gravada, e a tela não tem o que mostrar dela.
+      // Keypad menu (#223). Only a key that has an option reaches the timeline (`ivr_option_chosen`).
+      // Unmapped keys are never recorded and have nothing to display.
       case "ivr_started":
         return { ...base, tone: "neutral", icon: DotsNine, body: <Quiet>{e.ivr_started}</Quiet> };
       case "ivr_option_chosen": {
@@ -359,7 +360,7 @@ export function Timeline({
       case "ivr_failed": {
         const code = text(p.reason);
         const said = Object.hasOwn(e.ivr_failed_reasons, code) ? e.ivr_failed_reasons[code as keyof typeof e.ivr_failed_reasons] : e.ivr_failed_unknown;
-        // As duas falhas que pedem mexer no menu também deixam um aviso no painel (o sino).
+        // The two failures requiring a menu change also create a panel notification in the bell.
         const noticed = code === "prompt_unreadable" || code === "no_person_exit";
         return {
           ...base,
@@ -385,8 +386,8 @@ export function Timeline({
         return { ...base, tone: "neutral", icon: PhoneX, body: <Quiet>{said ?? e.call_ended}</Quiet> };
       }
       case "agent_handoff":
-        // O motivo e o resumo saem com o prazo de guarda e com o apagamento a pedido do titular: o
-        // cartão fica só com de quem e para quem.
+        // Retention or data subject erasure removes the reason and summary, leaving only the transferring
+        // and receiving agents on the card.
         return {
           ...base,
           tone: "accent",
@@ -415,7 +416,8 @@ export function Timeline({
         }
         return { ...base, tone: "ok", icon: ArrowsLeftRight, body: <Quiet>{e.transfer_completed}</Quiet> };
       case "transfer_returned":
-        // O fim da transferência não atendida vem logo antes, com o estado; aqui é a volta para o agente.
+        // The preceding event already gives the unanswered transfer's ending state. This one records the
+        // return to the agent.
         return { ...base, tone: "accent", icon: ArrowsLeftRight, body: <Quiet>{fill(e.transfer_returned, { status: text(p.status) || "?" })}</Quiet> };
       case "engine_failed":
         return {
@@ -434,13 +436,14 @@ export function Timeline({
           ),
         };
       case "engine_resumed":
-        // O motor trocou a conexão com o provedor (o Gemini fecha a dele em cerca de 10 min) e a ligação seguiu.
+        // The engine switched its provider connection and the call continued. Gemini closes connections
+        // after about 10 minutes.
         return { ...base, tone: "neutral", icon: ArrowsClockwise, body: <Quiet>{e.engine_resumed}</Quiet> };
       case "turn_latency": {
-        // Um evento por ligação (item 6 da segunda leva Vapi): do fim da fala de quem ligou ao primeiro
-        // áudio do agente na linha, sem os turnos com ferramenta. `transcript` é a medida aproximada do Gemini.
-        // Com `guardTurns`, o mais lento é o mais lento medido, e a linha diz quantos turnos ficaram sem
-        // medida; com `turns: 0`, só isso.
+        // One event per call (item 6 in the second Vapi set). Measure from the end of caller speech to the
+        // first agent audio, excluding tool-call turns. `transcript` is Gemini's approximation. With
+        // `guardTurns`, show the slowest measured turn and the number of unmeasured turns. With `turns: 0`,
+        // show only the unmeasured count.
         const seconds = (ms: unknown): string => (Number(ms) / 1000).toLocaleString(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
         const turns = Number(p.turns);
         const guardTurns = Number(p.guardTurns ?? 0);
@@ -470,7 +473,7 @@ export function Timeline({
           ),
         };
       case "pipeline_turn_latency": {
-        // Um por turno respondido do pipeline (3.5, fatia 3c-1): onde o tempo foi gasto, só números.
+        // One event per answered pipeline turn (3.5, slice 3c-1) showing stage durations as numbers only.
         const line = [
           fill(e.pipeline.latency, { total: pipelineSeconds(p.totalMs), endpoint: pipelineSeconds(p.endpointMs), brain: pipelineSeconds(p.brainFirstTextMs), voice: pipelineSeconds(p.voiceFirstAudioMs) }),
           p.tool === true ? e.pipeline.latencyTool : "",
@@ -481,7 +484,8 @@ export function Timeline({
         return { ...base, tone: "neutral", icon: ClockCountdown, body: <Quiet>{line}</Quiet> };
       }
       case "pipeline_turn_failed":
-        // A peça falhou e a conversa seguiu (o cérebro num pedido, o aviso da transcrição): só os códigos chegam aqui.
+        // The component failed and the call continued, such as a brain request failure or transcription
+        // notice. Only the codes reach the timeline.
         return {
           ...base,
           tone: "fail",
@@ -496,7 +500,8 @@ export function Timeline({
       case "voicemail_left": {
         const seconds = typeof p.recordedSeconds === "number" ? Math.max(0, Math.round(p.recordedSeconds)) : 0;
         const left = p.left === true;
-        // Decisão 0018, escolha 2A: o recado é transcrito com a chave do agente do número; sem agente, não há chave.
+        // Decision 0018, option 2A: transcribe voicemail using the number's agent key. Without an agent
+        // there is no key.
         const noKey = left && p.reason === "no_agent";
         return {
           ...base,
@@ -567,10 +572,12 @@ export function Timeline({
           ),
         };
       case "recording_saved": {
-        // Na linha, o começo da impressão digital; a inteira fica à mão para copiar e conferir uma cópia.
+        // Show the fingerprint prefix on the row. The full value remains available to copy and verify
+        // recordings.
         const sha256 = text(p.sha256);
         const size = (Number(p.bytes) / 1e6).toLocaleString(locale, { maximumFractionDigits: 1 });
-        // A leitura para calcular a impressão falhou: a gravação está salva, só a impressão falta (issue 278).
+        // Could not read the file to compute its fingerprint. The recording is saved without a fingerprint
+        // (issue 278).
         if (sha256 === "") return { ...base, tone: "neutral", icon: RecordIcon, body: <p className="max-w-[52ch] pt-1 text-muted">{fill(e.recording_saved_no_hash, { size })}</p> };
         return {
           ...base,
@@ -662,7 +669,7 @@ export function Timeline({
       case "webhook_delivered":
         return { ...base, tone: "ok", icon: CheckCircle, body: <Quiet>{fill(e.webhook_delivered, { name: text(p.name), status: String(p.status) })}</Quiet> };
       case "webhook_failed": {
-        // O relatório da ligação (fatia 4 da pesquisa Vapi): o motivo no vocabulário fechado, e se a fila tenta de novo.
+        // Call report (slice 4 of Vapi research), with the reason code and whether the queue will retry.
         const code = text(p.reason);
         const known = Object.hasOwn(e.webhook_failed_reasons, code) ? e.webhook_failed_reasons[code] : undefined;
         const attempt = { attempt: String(p.attempt) };
@@ -682,7 +689,7 @@ export function Timeline({
       case "crm_note_sent":
         return { ...base, tone: "ok", icon: CheckCircle, body: <Quiet>{fill(e.crm_note_sent, { status: String(p.status) })}</Quiet> };
       case "crm_note_failed": {
-        // O resumo como nota no CRM (#330, fatia 3): o motivo no vocabulário fechado, e se a fila tenta de novo.
+        // Summary as a note in CRM (#330, slice 3), with the reason code and whether the queue will retry.
         const code = text(p.reason);
         const known = Object.hasOwn(e.crm_note_failed_reasons, code) ? e.crm_note_failed_reasons[code] : undefined;
         const attempt = { attempt: String(p.attempt) };
@@ -701,34 +708,37 @@ export function Timeline({
         };
       }
       case "crm_note_skipped":
-        // O conector deixou de ser o do CRM: a opção vale como desligada. Não é falha.
+        // The connector no longer points to CRM, so the option is effectively disabled. Treat this as a
+        // disabled feature rather than a failure.
         return { ...base, tone: "neutral", icon: MinusCircle, body: <Quiet>{e.crm_note_skipped}</Quiet> };
       case "caller_unanswered": {
-        // A guarda contra o silêncio agiu: o ruído escondeu do provedor o fim da fala de quem ligou.
+        // The silence guard acted because noise kept the provider from detecting when the caller stopped
+        // speaking.
         const said = p.action === "asked_to_repeat" ? e.caller_unanswered.asked_to_repeat : e.caller_unanswered.turn_closed;
         const seconds = (Number(p.waitedMs) / 1000).toLocaleString(locale, { maximumFractionDigits: 1 });
         return { ...base, tone: "neutral", icon: ClockCountdown, body: <Quiet>{fill(said, { seconds })}</Quiet> };
       }
       case "caller_idle": {
-        // O agente terminou de falar e quem ligou ficou calado: a guarda perguntou, lembrou ou encerrou.
+        // The agent finished speaking and the caller stayed silent. The guard prompted, reminded, or ended
+        // the call.
         const said = p.action === "ended" ? e.caller_idle.ended : p.action === "asked_again" ? e.caller_idle.asked_again : e.caller_idle.asked;
         const seconds = (Number(p.silentMs) / 1000).toLocaleString(locale, { maximumFractionDigits: 1 });
         return { ...base, tone: "neutral", icon: ClockCountdown, body: <Quiet>{fill(said, { seconds })}</Quiet> };
       }
       case "transcript_discarded": {
-        // A transcrição só repetia o vocabulário do agente (o eco do prompt), e não virou fala de quem
-        // ligou. O payload não traz o texto do eco, só quantas palavras ele tinha.
+        // The transcript only echoed the agent's vocabulary prompt, so it was discarded as caller speech.
+        // The payload records only the word count, without the echoed text.
         const words = typeof p.words === "number" ? p.words : 0;
         return { ...base, tone: "neutral", icon: MinusCircle, body: <Quiet>{fill(e.transcript_discarded, { words })}</Quiet> };
       }
       case "caller_audio_missing": {
-        // A ligação pelo WhatsApp ficou conectada sem nenhum som de quem ligou. É aviso, e não falha:
-        // quem ligou e ficou calado também chega aqui, porque o WhatsApp manda silêncio exato.
+        // The WhatsApp call remained connected without caller sound. Warn without marking it as a failure
+        // because a silent caller can trigger it too when WhatsApp sends exact silence.
         const seconds = Number(p.connectedSeconds).toLocaleString(locale, { maximumFractionDigits: 1 });
         return { ...base, tone: "neutral", icon: ClockCountdown, body: <Quiet>{fill(e.caller_audio_missing, { seconds })}</Quiet> };
       }
       case "memory_loaded":
-        // Só os ids e o tamanho: o texto das notas fica na tabela delas, onde o prazo o alcança.
+        // Store the IDs and size. Note text remains in its table so retention can remove it.
         return {
           ...base,
           tone: "neutral",
@@ -736,8 +746,8 @@ export function Timeline({
           body: <Quiet>{fill(e.memory_loaded, { notes: Array.isArray(p.noteIds) ? p.noteIds.length : 0, followUps: Array.isArray(p.followUpIds) ? p.followUpIds.length : 0, chars: typeof p.chars === "number" ? p.chars : 0 })}</Quiet>,
         };
       case "analyst_read": {
-        // Só números e a chave da objeção: o evento nunca leva texto de quem ligou. A tela troca a chave
-        // pelo rótulo do cadastro.
+        // Events keep only counts and the objection key without caller text. The panel replaces the key with
+        // the current label.
         if (p.onTime !== true) {
           const code = text(p.failure);
           const known = Object.hasOwn(e.analyst_read.failures, code) ? e.analyst_read.failures[code] : undefined;
@@ -758,7 +768,7 @@ export function Timeline({
       case "analyst_guidance": {
         const outcome = p.outcome === "delivered" || p.outcome === "stale" ? p.outcome : "engine_unsupported";
         const said = fill(e.analyst_guidance[outcome], { objection: objectionName(p.analystId, p.objection) });
-        // A orientação entregue mostra o texto do cadastro de hoje, com o limite escrito ao lado.
+        // Show the delivered guidance from the current record with its limit beside it.
         const current = outcome === "delivered" ? objectionOf(p.analystId, p.objection) : undefined;
         return {
           ...base,
@@ -781,10 +791,10 @@ export function Timeline({
       case "analyst_guidance_leaked":
         return { ...base, tone: "fail", icon: WarningOctagon, body: <Quiet>{fill(e.analyst_guidance_leaked, { objection: objectionName(p.analystId, p.objection) })}</Quiet> };
       case "drop_follow_up": {
-        // Só campos fixos: o caso e o que foi feito, ou o que teria sido feito na simulada.
+        // Use structured fields for the case and what happened or would have happened in a simulation.
         const what = p.case === "engine_failed" ? e.drop_follow_up.engine_failed : e.drop_follow_up.call_dropped;
-        // No modo `call_back`, o agendamento e os motivos de não agendar têm frase própria: a do
-        // WhatsApp falaria de uma mensagem que nunca existiu.
+        // Use separate copy for scheduling and refusal reasons in `call_back` mode. The WhatsApp message
+        // would refer to a message that was never sent.
         const callBack = p.mode === "call_back";
         const skipped = p.action === "skipped" && (p.reason === "do_not_call" || p.reason === "mode_unavailable" || p.reason === "recent_follow_up" || p.reason === "org_limit") ? p.reason : null;
         const action: DropFollowUpShown =
@@ -800,8 +810,8 @@ export function Timeline({
       }
       case "drop_follow_up_result": {
         if (isCallBackResult(p.action)) {
-          // A religação (seção 3.7): cada ação com frase própria, só de campos fixos (tentativa, código,
-          // custo), com o link para a religação quando ela chegou a existir. Nada da conversa.
+          // Callback (section 3.7). Each action has its own message using only fixed fields such as attempt,
+          // code, and cost. Link to the callback when it exists. Exclude conversation content.
           const r = e.drop_follow_up_result;
           const attempt = typeof p.attempt === "number" ? p.attempt : 1;
           const code = text(p.refusalCode);
@@ -830,7 +840,8 @@ export function Timeline({
             ),
           };
         }
-        // A mensagem para quem ligou saiu, não saiu, ou foi barrada na hora do envio pela lista de não ligar.
+        // The caller message was sent, failed to send, or was blocked by the do-not-call list at delivery
+        // time.
         const sent = p.action === "whatsapp_sent";
         const doNotCall = p.action === "whatsapp_do_not_call";
         const r = e.drop_follow_up_result;
@@ -842,8 +853,8 @@ export function Timeline({
         };
       }
       case "caller_speech_read": {
-        // Só o que não virou marca na fala: a decisão tardia (o "terminou", que chega depois do turno),
-        // o pedido que venceu o prazo e o filtro que não abriu. Nada disso mudou a ligação.
+        // Show only filter results that did not become utterance marks: a late decision ("terminou" after
+        // the turn), a timed-out request, and a filter that failed to start. They had no effect on the call.
         const finished = typeof p.finished === "object" && p.finished !== null && "confidence" in p.finished ? Number(p.finished.confidence) : null;
         const code = text(p.failure);
         const known = Object.hasOwn(e.caller_speech_read.reasons, code) ? e.caller_speech_read.reasons[code as keyof typeof e.caller_speech_read.reasons] : code;
@@ -851,8 +862,8 @@ export function Timeline({
         return { ...base, tone: "neutral", icon: SealQuestion, body: <Quiet>{said}</Quiet> };
       }
       case "transcriber_failed": {
-        // A peça de transcrição ficou de fora e a chamada seguiu com o motor. Só o código do motivo
-        // chega aqui: o texto do provedor fica no log do processo de voz.
+        // The call continued with the engine after skipping the transcription component. The timeline gets
+        // only the reason code. Provider text stays in the voice process log.
         const said = e.transcriber_failed.reason[text(p.reason)] ?? e.transcriber_failed.unknown;
         return {
           ...base,

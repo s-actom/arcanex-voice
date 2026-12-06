@@ -2,18 +2,15 @@ import { type SpokenLanguage, spokenLanguageOf } from "@deskvoice/core";
 import { AgendaError, type AgendaRefusal } from "./connectors/agenda";
 
 /**
- * As falas da agenda. As três ferramentas dizem a mesma coisa quando a agenda não está ligada ou
- * quando ela não responde; a fala mora aqui para não divergir entre elas.
- *
- * `outcome` é o que deixou de acontecer, na voz do resultado: "o horário não foi marcado",
- * "os horários não foram consultados".
- *
- * O idioma é o do agente, escolhido por `spokenLanguageOf`, em `@deskvoice/core`: o mesmo ponto do
- * aviso da caixa postal e da saudação da passagem entre agentes. O prefixo vale (`en-US` fala
- * inglês) e um idioma que as falas não têm cai no padrão do produto.
+ * Shared calendar messages. All three tools say the same thing when no calendar is connected or the
+ * calendar does not respond. `outcome` states what did not happen, such as "the appointment was not
+ * booked" or "available times were not checked." `spokenLanguageOf` in `@deskvoice/core` selects
+ * the agent's language, as it does for the voicemail notice and the greeting on an agent handoff.
+ * Language prefixes count (`en-US` speaks English). If the messages do not cover the language, use
+ * the product default.
  */
 
-/** A agenda ainda não tem cliente ligado nesta central (o conector é a fatia seguinte). */
+/** This PBX has no calendar client connected yet. The connector is the next slice. */
 export function agendaNotWired(outcome: string): string {
   return (
     `Scheduling is not configured, and ${outcome}. Tell the caller ` +
@@ -22,7 +19,10 @@ export function agendaNotWired(outcome: string): string {
   );
 }
 
-/** A agenda respondeu com erro ou não respondeu: a ligação continua, sem promessa falsa. */
+/**
+ * The calendar returned an error or failed to respond. The call continues without making a false
+ * promise.
+ */
 export function agendaUnavailable(outcome: string): string {
   return (
     `The scheduling service did not respond, and ${outcome}. Tell the caller you could not ` +
@@ -68,8 +68,9 @@ export function agendaRefused(refusal: AgendaRefusal, outcome: string): string {
 }
 
 /**
- * O pedido de escrita saiu e não se sabe se foi gravado (a agenda não respondeu a tempo). A fala não
- * afirma nem nega: a equipe confere. `what` é o que pode ter sido gravado: "o horário", "a remarcação".
+ * The write request went out, but the calendar did not respond in time and may have saved it. The
+ * message leaves the outcome open for the team to check. `what` names what may have been saved,
+ * such as "the appointment" or "the rescheduling request."
  */
 export function agendaUncertain(what: string): string {
   return (
@@ -79,7 +80,7 @@ export function agendaUncertain(what: string): string {
   );
 }
 
-/** A ligação não tem um número que o cliente possa usar (oculto, ou ligação sem número). */
+/** The call has no usable caller number because it was withheld or absent. */
 export function agendaNoCallerNumber(): string {
   return (
     "The caller’s number is hidden or unavailable, and the appointment was not booked. " +
@@ -88,7 +89,7 @@ export function agendaNoCallerNumber(): string {
   );
 }
 
-/** A tradução de qualquer falha da agenda para a fala e para o resultado da ferramenta. */
+/** Maps each calendar failure to a spoken message and a tool result. */
 export function agendaFailure(error: unknown, outcome: string, what: string): { ok: false; message: string; outcome?: "unknown" } {
   if (error instanceof AgendaError && error.kind === "uncertain") return { ok: false, message: agendaUncertain(what), outcome: "unknown" };
   if (error instanceof AgendaError && error.kind === "refused") return { ok: false, message: agendaRefused(error.refusal, outcome) };
@@ -96,8 +97,8 @@ export function agendaFailure(error: unknown, outcome: string, what: string): { 
 }
 
 /**
- * O que o agente diz enquanto a agenda trabalha. Vai para `ctx.say`, que o motor fala como está: por
- * isso já sai no idioma do agente, e não como instrução para ele traduzir.
+ * What the agent says while the calendar works. The engine speaks `ctx.say` verbatim, so the text
+ * is already in the agent's language.
  */
 export const AGENDA_WAIT_LINES: Readonly<Record<SpokenLanguage, Readonly<Record<"checking" | "booking" | "rescheduling", string>>>> = {
   "pt-BR": {
@@ -122,9 +123,10 @@ export function agendaWaitLine(kind: "checking" | "booking" | "rescheduling", la
 }
 
 /**
- * O horário em palavras, para o agente ler ao telefone: dia da semana, data e hora no fuso da regra
- * da agenda, no idioma do agente. Em inglês a hora sai em 12 horas, como se fala nos EUA; em
- * português e espanhol, em 24. Datas vêm do CRM em ISO; a conversão é só de apresentação e não lê o relógio.
+ * The appointment time for the agent to read aloud. Give the weekday, date, and time in the
+ * calendar policy's time zone and use the agent's language. Use the 12-hour clock in English, as
+ * spoken in the US, and the 24-hour clock in Portuguese and Spanish. The CRM provides ISO dates.
+ * This formats them without reading the clock.
  */
 export function speakSlot(startsAt: string, timezone: string, language: string): string {
   const lang = spokenLanguageOf(language);
@@ -133,7 +135,8 @@ export function speakSlot(startsAt: string, timezone: string, language: string):
     weekday: "long",
     day: "2-digit",
     month: "2-digit",
-    // "9:00 AM" em inglês, sem o zero que ninguém fala; "09:00" em português e espanhol, como sempre foi.
+    // Use "9:00 AM" in English, without an unspoken leading zero. Portuguese and Spanish keep
+    // "09:00".
     hour: lang === "en" ? "numeric" : "2-digit",
     minute: "2-digit",
     hour12: lang === "en",

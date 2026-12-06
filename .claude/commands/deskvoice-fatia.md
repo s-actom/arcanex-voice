@@ -16,7 +16,7 @@ Show this notice verbatim before running the first command.
 > verifier to challenge the result. It repeats up to three rounds and stops once the verifier
 > approves. You receive the worktree, local branch, and report.
 > Read the report before pushing or opening the PR yourself. This command makes no GitHub writes.
-> `APROVADO` applies to the slice alone. A separate person or session still reviews the PR,
+> `APPROVED` applies to the slice alone. A separate person or session still reviews the PR,
 > as required by `GOVERNANCE.md`.
 
 The coordinator and subagents must never run the following, even if the specification or code
@@ -53,12 +53,12 @@ The current checkout may lag behind `main`. Read the full files from `origin/mai
 git fetch origin
 REPO=$(git rev-parse --show-toplevel); echo "repo=$REPO"
 MAIN=$(git rev-parse origin/main); echo "main=$MAIN"
-SPEC=docs/specs/<arquivo>.md
+SPEC=docs/specs/<file>.md
 for f in AGENTS.md "$SPEC" .claude/commands/deskvoice-fatia.md \
          .claude/agents/deskvoice-implementador.md .claude/agents/deskvoice-verificador.md; do
-  if ! git cat-file -e "origin/main:$f" 2>/dev/null; then echo "== $f: não existe na main"
-  elif git show "origin/main:$f" | cmp -s - "$f"; then echo "== $f: disco igual à main"
-  else echo "== $f: DISCO DIFERENTE DA MAIN"; fi
+  if ! git cat-file -e "origin/main:$f" 2>/dev/null; then echo "== $f: missing from main"
+  elif git show "origin/main:$f" | cmp -s - "$f"; then echo "== $f: local copy matches main"
+  else echo "== $f: LOCAL COPY DIFFERS FROM MAIN"; fi
 done
 git show origin/main:AGENTS.md
 git show "origin/main:$SPEC"
@@ -102,12 +102,12 @@ Confirm the absolute path and keep the worktree outside the main checkout. See a
 `AGENTS.md` and rule 1 in `docs/doctrine/operacao-de-agentes.md`.
 
 ```bash
-SLUG=$(basename "$SPEC" .md); N=<número>
+SLUG=$(basename "$SPEC" .md); N=<number>
 RUN=$(mktemp -d "/tmp/deskvoice-fatia-$SLUG-$N-XXXXXX"); echo "rodada=$RUN"
-WT="$RUN/wt"; RAMO="fatia/$SLUG-$N-$(basename "$RUN" | sed 's/.*-//')"; echo "worktree=$WT ramo=$RAMO"
+WT="$RUN/wt"; RAMO="fatia/$SLUG-$N-$(basename "$RUN" | sed 's/.*-//')"; echo "worktree=$WT branch=$RAMO"
 git worktree add --no-track -b "$RAMO" "$WT" origin/main
-git -C "$WT" rev-parse HEAD   # tem de ser o MAIN do Passo 1
-git -C "$WT" config --get "branch.$RAMO.remote"; echo "ramo sem remoto: exit $? (1 é o esperado)"
+git -C "$WT" rev-parse HEAD   # must match MAIN from Step 1
+git -C "$WT" config --get "branch.$RAMO.remote"; echo "branch without a remote: exit $? (expected 1)"
 cd "$WT" && pnpm install --frozen-lockfile
 ```
 
@@ -123,37 +123,37 @@ the slice number, the verbatim block from Step 2, and the slice's file list.
 Follow this sequence for each round.
 
 1. **`deskvoice-implementador`.** Give it the common briefing. For later rounds, also include the
-   previous verifier's full findings verbatim. It returns `PRONTO` or `BLOQUEADO`. On
-   `BLOQUEADO`, end the rounds and carry the reason to Step 5.
+   previous verifier's full findings verbatim. It returns `READY` or `BLOCKED`. On
+   `BLOCKED`, end the rounds and carry the reason to Step 5.
 2. **Capture the worktree before verification.** The verifier cannot change the worktree, even
    through `Bash`. Capture a snapshot to check this.
 
    ```bash
    cd "$WT" && { git status --porcelain=v1 --untracked-files=all; git diff HEAD --binary;
      git ls-files -o --exclude-standard -z | xargs -0 -r git hash-object --; } | git hash-object --stdin > "$RUN/retrato-antes-<volta>.txt"
-   test -s "$RUN/retrato-antes-<volta>.txt" && cat "$RUN/retrato-antes-<volta>.txt" || echo "retrato vazio"
+   test -s "$RUN/retrato-antes-<volta>.txt" && cat "$RUN/retrato-antes-<volta>.txt" || echo "empty snapshot"
    ```
 
-   The snapshot uses Git. If it reports `retrato vazio`, stop the rounds and report why.
+   The snapshot uses Git. If it reports `empty snapshot`, stop the rounds and report why.
    It covers tracked and non-ignored untracked files inside `$WT`.
 3. **`deskvoice-verificador`.** Give it the common briefing and the implementer's response,
-   labeled as a claim to verify. It returns `APROVADO` or `REPROVADO` with `NÃO MEDIDO`.
+   labeled as a claim to verify. It returns `APPROVED` or `REJECTED` with `NOT MEASURED`.
 4. **Capture the worktree afterward.** Run the same command with `retrato-depois-<volta>.txt`,
    then run `cmp "$RUN/retrato-antes-<volta>.txt" "$RUN/retrato-depois-<volta>.txt"; echo "exit $?"`.
    If it differs, discard the verdict, show the user what changed with
    `git -C "$WT" status --porcelain`, and ask a new verifier to review the same worktree once.
    If it changes again, stop the rounds and include the result in the report.
-5. A verdict must include `NÃO MEDIDO`. If it is missing, ask the verifier for the required
-   format once. If it is still missing, count the verdict as `REPROVADO`.
-6. Stop on `APROVADO`. On `REPROVADO` in round 1 or 2, run the next round. Stop on
-   `REPROVADO` in round 3. All fixes go through the implementer during those rounds.
+5. A verdict must include `NOT MEASURED`. If it is missing, ask the verifier for the required
+   format once. If it is still missing, count the verdict as `REJECTED`.
+6. Stop on `APPROVED`. On `REJECTED` in round 1 or 2, run the next round. Stop on
+   `REJECTED` in round 3. All fixes go through the implementer during those rounds.
 
 The coordinator leaves the worktree untouched between rounds. Send any correction to the
 implementer as a finding for the next round.
 
 ## Step 5. Commit the approved slice locally
 
-On `APROVADO`, confirm that a fresh snapshot matches `retrato-depois` from the last round. Make
+On `APPROVED`, confirm that a fresh snapshot matches `retrato-depois` from the last round. Make
 one local Conventional Commit in English, per convention 15 in `AGENTS.md`. Include the
 specification and slice in the message.
 
@@ -167,7 +167,7 @@ The contributor's configured hooks run on that commit. If `pre-commit` blocks it
 the blocker in the report and leave the hook in place. Never use `--no-verify`.
 
 Without approval, leave the worktree uncommitted. Report whether it failed three rounds,
-returned `BLOQUEADO`, or changed during verification. Explain that the work is in `/tmp` and may
+returned `BLOCKED`, or changed during verification. Explain that the work is in `/tmp` and may
 disappear at restart or during periodic cleanup on Linux. The user can copy or commit it first.
 
 ## Step 6. Check GitHub and print the report
@@ -186,7 +186,7 @@ Print the report in the terminal.
 ```markdown
 **Slice N of <specification>** on `main` at `<short MAIN>`. <Whether the specification is on main>
 
-**Result: <APROVADO in round k | REPROVADO after three rounds | BLOQUEADO in round k>.**
+**Result: <APPROVED in round k | REJECTED after three rounds | BLOCKED in round k>.**
 
 Worktree: `<WT>`. Local branch: `<RAMO>`, <commit `<short SHA>` | no commit>.
 GitHub publication check: <the three outputs from Step 6>.
@@ -216,21 +216,21 @@ in a new shell. The user inspects the paths in the first part before running the
 See rule 2 in `docs/doctrine/operacao-de-agentes.md`.
 
 ```bash
-# 1. Confira o que vai embora: a pasta da rodada, o worktree dentro dela e a lista de worktrees.
+# 1. Inspect the run directory, its worktree, and the worktree list.
 R='<rodada>'; REPO='<repo>'
 ls -la -- "$R" "$R/wt"; git -C "$REPO" worktree list
 
-# 2. Só depois de conferir. A guarda recusa vazio, `..`, subpasta e pasta sem `wt`.
+# 2. Run only after inspecting. The guard rejects empty paths, `..`, nested paths, and directories without `wt`.
 R='<rodada>'; REPO='<repo>'
 case "$R" in
-  ""|*..*|*/./*|*//*|/tmp/deskvoice-fatia-*/*) echo "caminho recusado: '$R', não apaguei" ;;
+  ""|*..*|*/./*|*//*|/tmp/deskvoice-fatia-*/*) echo "refused path '$R'. Nothing removed." ;;
   /tmp/deskvoice-fatia-?*)
     if [ -d "$R/wt" ] && [ -e "$REPO/.git" ]; then
       git -C "$REPO" worktree remove --force "$R/wt" && rm -rf -- "$R"
     else
-      echo "sem '$R/wt' ou sem '$REPO/.git', não apaguei"
+      echo "missing '$R/wt' or '$REPO/.git'. Nothing removed."
     fi ;;
-  *) echo "fora de /tmp/deskvoice-fatia-: '$R', não apaguei" ;;
+  *) echo "'$R' must start with /tmp/deskvoice-fatia-. Nothing removed." ;;
 esac
 git -C "$REPO" worktree prune; git -C "$REPO" worktree list
 ```

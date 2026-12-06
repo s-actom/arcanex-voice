@@ -10,46 +10,49 @@ import {
 } from "./types";
 
 /**
- * Os caracteres de um texto como o provedor de voz conta: um por ponto de código, e não por
- * unidade UTF-16 (`"ção".length` é 3, mas um emoji contaria 2). **Não conferido** contra o
- * consumo da conta: é o que a bancada da fatia 1a compara.
+ * Counts speech characters as a provider would, one per code point rather than one per UTF-16 unit.
+ * `"ção".length` is 3, while one emoji can use 2 units. This count has not been checked against
+ * usage on the provider account. The slice 1a bench compares them.
  */
 export const countCharacters = (text: string): number => [...text].length;
 
 /**
- * O custo da voz: caracteres enviados × preço por mil, em micro-centavos inteiros. Sem preço
- * conhecido, `undefined`, e nunca zero (regra da R4: zero só se o provedor publica zero).
+ * Synthesis cost: characters sent at the price per thousand, in whole microcents. If the price is
+ * unknown, return `undefined`. Use zero only if the provider publishes zero (R4 rule).
  */
 export function speechCostMicrocents(pricing: SynthesizerPricing | undefined, characters: number): number | undefined {
   if (pricing === undefined) return undefined;
   return Math.max(0, Math.round((characters * pricing.centsPerThousandCharacters * MICROCENTS_PER_CENT) / 1000));
 }
 
-/** O incremento de consumo de um envio, já com o custo. */
+/** Usage increment for one send, including cost. */
 export function speechUsageOf(pricing: SynthesizerPricing | undefined, characters: number): SpeechUsage {
   const costMicrocents = speechCostMicrocents(pricing, characters);
   return costMicrocents === undefined ? { characters, estimated: true } : { characters, costMicrocents, estimated: true };
 }
 
-/** O áudio de uma fala fixa e o que custou prepará-la nesta chamada (zero caractere se veio do cache). */
+/**
+ * Fixed speech audio and the cost of preparing it during this call. Cache hits count as zero
+ * characters.
+ */
 export interface FixedSpeech {
-  /** O áudio de cada texto pedido, PCM16 mono 8 kHz, pela ordem de `texts`. */
+  /** Audio for each requested text in 8 kHz mono PCM16, ordered by `texts`. */
   audio: Map<string, Buffer>;
-  /** O que esta chamada enviou ao provedor (o que veio do cache não conta). */
+  /** What this call sent to the provider, excluding cache hits. */
   usage: SpeechUsage;
-  /** Quantos dos textos (sem repetição) vieram do cache, sem síntese nesta chamada. */
+  /** Count of distinct texts served from cache without synthesis during this call. */
   cached: number;
   /**
-   * Quanto levou a conferência da chave (`checkKey`), em ms, pelo relógio de `options.now`. Ausente
-   * quando ela não rodou (nada veio do cache: a própria síntese provou a chave) ou sem `now`.
+   * Key check time (`checkKey`) in milliseconds from `options.now`. Omit when all texts were
+   * synthesized and synthesis already proved the key, or when there is no `now`.
    */
   keyCheckMs?: number;
 }
 
 /**
- * Cache por processo, em memória: nunca em disco nem no banco (seção 8 de
- * `docs/specs/2026-11-17-motor-de-voz-em-pipeline.md`). Não atravessa organizações: a chave começa
- * pela organização (seção 3.3 do mesmo desenho).
+ * Per-process, in-memory cache with no disk or database writes (section 8 of
+ * `docs/specs/2026-11-17-motor-de-voz-em-pipeline.md`). It never spans organizations because the
+ * key starts with the organization (section 3.3 of the same design).
  */
 export class FixedSpeechCache {
   private readonly entries = new Map<string, Promise<{ audio: Buffer; usage: SpeechUsage }>>();
@@ -57,8 +60,9 @@ export class FixedSpeechCache {
   constructor(private readonly maxEntries = 256) {}
 
   /**
-   * A chave da seção 3.3 de `docs/specs/2026-11-17-motor-de-voz-em-pipeline.md`: organização,
-   * sintetizador, voz, modelo e texto. Duas organizações com o mesmo `voiceId` nunca dividem uma entrada.
+   * Key from section 3.3 of `docs/specs/2026-11-17-motor-de-voz-em-pipeline.md`: organization,
+   * synthesizer, voice, model, and text. Organizations using the same `voiceId` do not share
+   * entries.
    */
   static keyOf(organizationId: string, synthesizerId: string, voiceId: string, model: string, text: string): string {
     return JSON.stringify([organizationId, synthesizerId, voiceId, model, text]);
@@ -68,17 +72,17 @@ export class FixedSpeechCache {
     return this.entries.size;
   }
 
-  /** O pedido em voo ou pronto; dois pedidos iguais ao mesmo tempo pagam uma vez só. */
+  /** In-flight or complete request. Concurrent identical requests pay for synthesis once. */
   getOrCreate(key: string, create: () => Promise<{ audio: Buffer; usage: SpeechUsage }>): { promise: Promise<{ audio: Buffer; usage: SpeechUsage }>; fresh: boolean } {
     const cached = this.entries.get(key);
     if (cached !== undefined) return { promise: cached, fresh: false };
     const promise = create();
     this.entries.set(key, promise);
-    // Falha não fica guardada: a próxima ligação tenta de novo.
+    // Do not cache failures so the next call can try again.
     promise.catch(() => {
       if (this.entries.get(key) === promise) this.entries.delete(key);
     });
-    // O mais antigo sai primeiro: são poucas falas por voz, e o limite só protege a memória.
+    // Evict the oldest first. There are few fixed phrases per voice, and the limit protects memory.
     while (this.entries.size > this.maxEntries) {
       const oldest = this.entries.keys().next().value;
       if (oldest === undefined) break;
@@ -90,18 +94,18 @@ export class FixedSpeechCache {
 
 const defaultCache = new FixedSpeechCache();
 
-/** Prazo para uma fala fixa ficar pronta. Passado ele, a abertura é recusada. */
+/** Deadline for preparing fixed speech. Exceeding it refuses startup. */
 export const FIXED_SPEECH_TIMEOUT_MS = 10_000;
 
 export interface FixedSpeechOptions extends ConnectOptions {
-  /** Prazo de cada fala, da abertura até `done`. Padrão: `FIXED_SPEECH_TIMEOUT_MS`. */
+  /** Per-phrase deadline from opening to `done`. Defaults to `FIXED_SPEECH_TIMEOUT_MS`. */
   timeoutMs?: number;
   cache?: FixedSpeechCache;
-  /** Opções da conferência da chave feita quando alguma fala vem do cache (a URL é a HTTP do provedor). */
+  /** Key check options when any phrase comes from cache. Use the provider's HTTP URL. */
   keyCheck?: KeyCheckOptions;
   /**
-   * O relógio de quem abre a ligação, em ms (a nota da abertura do pipeline, fatia 3c-1). Só mede a
-   * conferência da chave; sem ele, `keyCheckMs` fica ausente. Nunca o relógio de parede por conta própria.
+   * Call opener's clock in milliseconds (pipeline startup note, slice 3c-1). Measures the key check
+   * only. Without it, omit `keyCheckMs`. Never read the wall clock here.
    */
   now?: () => number;
 }
@@ -112,7 +116,10 @@ const timer = (options: Pick<ConnectOptions, "schedule">, fn: () => void, delayM
   return () => clearTimeout(handle);
 };
 
-/** Sintetiza um texto inteiro e devolve o áudio junto. Falha (inclusive prazo) é `SynthesizerOpenError`. */
+/**
+ * Synthesizes a complete text and returns its audio. Failures, including timeouts, produce
+ * `SynthesizerOpenError`.
+ */
 async function synthesizeWhole(
   synthesizer: SpeechSynthesizer,
   voice: SpeakConfig,
@@ -154,7 +161,7 @@ async function synthesizeWhole(
       settled = true;
       cancelTimer();
       const audio = Buffer.concat(chunks);
-      // Uma fala de falha muda não serve: é o mesmo que não ter fala nenhuma.
+      // Silent failure speech is equivalent to having no failure message.
       if (audio.length === 0) reject(new SynthesizerOpenError("unexpected_response", `${synthesizer.id}: fixed speech returned no audio`));
       else resolve({ audio, usage: costMicrocents === undefined ? { characters, estimated: true } : { characters, costMicrocents, estimated: true } });
     });
@@ -164,15 +171,15 @@ async function synthesizeWhole(
 }
 
 /**
- * Confere a chave da organização sem sintetizar. Aceita (ou dispensada) passa; qualquer outro
- * resultado é `SynthesizerOpenError` com o mesmo motivo, ou seja, recusa de abertura.
+ * Checks the organization's key without synthesizing. Continue when accepted or unnecessary. Any
+ * other result refuses startup as `SynthesizerOpenError` with the same reason.
  */
 async function confirmKey(synthesizer: SpeechSynthesizer, apiKey: string, model: string, options: FixedSpeechOptions): Promise<void> {
   let result: string;
   try {
     ({ result } = await synthesizer.checkKey(apiKey, { ...options.keyCheck, model }));
   } catch {
-    // O contrato diz que `checkKey` nunca lança; se lançar, a abertura é recusada do mesmo jeito.
+    // `checkKey` is specified to never throw. If it does, still refuse startup.
     result = "unreachable";
   }
   if (result === "accepted" || result === "not_needed") return;
@@ -181,17 +188,15 @@ async function confirmKey(synthesizer: SpeechSynthesizer, apiKey: string, model:
 }
 
 /**
- * Sintetiza na abertura da ligação as falas fixas (a fala de falha e as despedidas do teto), para
- * que estejam prontas quando a voz morrer ou o teto chegar, sem gasto novo nessa hora. A regra está
- * na seção 3.3 e no aceite 6 da fatia 1a de `docs/specs/2026-11-17-motor-de-voz-em-pipeline.md`.
- *
- * Usa um cache por processo com a chave (organização, sintetizador, voz, modelo, texto): a ligação
- * seguinte da mesma organização com a mesma voz não paga de novo, e outra organização nunca usa o
- * que esta sintetizou. Quando alguma fala vem do cache, a chave é conferida com `checkKey` antes de
- * devolver: a abertura confere a chave a cada ligação, com ou sem cache.
- *
- * Qualquer falha ao preparar, inclusive a chave recusada, lança `SynthesizerOpenError`, que quem
- * abre a ligação trata como **recusa de abertura**: uma ligação sem fala de falha não começa.
+ * At call startup, synthesize fixed speech for failure and cost-limit farewells so it is ready
+ * without further charges when the voice fails or the cap is reached. See section 3.3 and
+ * acceptance criterion 6 of slice 1a in `docs/specs/2026-11-17-motor-de-voz-em-pipeline.md`. Use a
+ * per-process cache keyed by organization, synthesizer, voice, model, and text. A later call with
+ * the same organization and voice does not pay again. Other organizations cannot use its
+ * synthesized audio. If any phrase comes from cache, run `checkKey` before returning, so each call
+ * verifies its key through that check or through synthesis. Any preparation failure, including a
+ * rejected key, raises `SynthesizerOpenError`. The caller refuses startup because a call needs
+ * failure speech before it can begin.
  */
 export async function prepareFixedSpeech(
   synthesizer: SpeechSynthesizer,
@@ -210,7 +215,7 @@ export async function prepareFixedSpeech(
     const entry = cache.getOrCreate(key, () => synthesizeWhole(synthesizer, { ...voice, model }, text, apiKey, options));
     return { text, ...entry };
   });
-  // O que veio do cache não passou pela chave desta abertura: ela é conferida agora, junto.
+  // Cache hits did not use this call's key. Check it once for all hits now.
   const cached = pending.filter((entry) => !entry.fresh).length;
   const checkStartedAt = options.now?.();
   let keyCheckMs: number | undefined;
@@ -220,7 +225,7 @@ export async function prepareFixedSpeech(
           if (checkStartedAt !== undefined && options.now) keyCheckMs = options.now() - checkStartedAt;
         })
       : Promise.resolve();
-  // Espera todas, mesmo quando uma falha: nenhum pedido fica solto, sem dono, depois da recusa.
+  // Wait for every request even if one fails so none is left running after refusing startup.
   const keyRefusal = keyConfirmed.then(
     () => undefined,
     (error: unknown) => error,
@@ -240,7 +245,7 @@ export async function prepareFixedSpeech(
     const result = settled[index];
     if (result?.status !== "fulfilled") return;
     audio.set(entry.text, result.value.audio);
-    // Só quem pediu paga: o que veio pronto do cache já foi cobrado na ligação que o fez.
+    // Charge only the initiating call. Cached audio was billed on the call that synthesized it.
     if (!entry.fresh) return;
     characters += result.value.usage.characters;
     costMicrocents = costMicrocents === undefined || result.value.usage.costMicrocents === undefined ? undefined : costMicrocents + result.value.usage.costMicrocents;

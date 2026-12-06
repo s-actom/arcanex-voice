@@ -5,21 +5,18 @@ import { connectorBody, connectorHeaders } from "./http-request";
 import type { HttpConnector, WhatsAppMessage } from "./whatsapp";
 
 /**
- * Envio pelo DeskcommCRM.
- *
- * Duas formas, decididas pelo que está gravado (issue #330, fatia 2):
- *
- * - **Sem `crmUrl`** (quem instalou antes): exatamente como sempre, o formato do conector `webhook`
- *   (`{ to, text, callId }`, POST JSON com Bearer) na URL que o operador digitou, que pode ser um
- *   intermediário próprio. Nada muda para essa instalação.
- * - **Com `crmUrl`**: o contrato do CRM. `POST /api/v1/messages` com `phone_number` e `body`
- *   (melgarafael/DeskcommCRM#4522), e o CRM escolhe o canal pela regra dele. Com um canal escolhido
- *   (`channelSessionId`), a conversa abre antes por `POST /api/v1/conversations/open-with-contact`, e
- *   a mensagem vai com o `conversation_id` que voltou: é assim que ela sai por um número de SMS.
- *
- * As duas rotas pedem o token `dsk_` com `mcp:write`. Um token só-MCP (`aud:mcp`) é recusado fora do
- * `/api/mcp`, e a recusa chega aqui como HTTP de erro. A `Idempotency-Key` cobre o envio; abrir a
- * conversa acha ou cria, e repetir não duplica.
+ * Sending through DeskcommCRM. Stored configuration selects the path (#330, slice 2).
+ * - **Without `crmUrl`**, older installations keep the `webhook` format (`{ to, text, callId }`,
+ *   POST JSON with Bearer authentication) to the operator's URL, which may be an intermediary they
+ *   run.
+ * - **With `crmUrl`**, use the CRM contract. `POST /api/v1/messages` takes `phone_number` and
+ *   `body` (melgarafael/DeskcommCRM#4522), and the CRM chooses the channel. If `channelSessionId`
+ *   is set, first open the conversation with `POST /api/v1/conversations/open-with-contact` and
+ *   send the returned `conversation_id`. This lets the message leave from an SMS number. Both
+ *   routes require a `dsk_` token with `mcp:write`. An MCP-only token (`aud:mcp`) is refused
+ *   outside `/api/mcp`, and the refusal reaches this connector as an HTTP error. `Idempotency-Key`
+ *   protects message sending. Opening a conversation finds or creates it, so repeating it cannot
+ *   duplicate the conversation.
  */
 export async function sendViaDeskcomm(connector: HttpConnector, message: WhatsAppMessage, net: SafeFetchOptions): Promise<SafeResponse> {
   if (connector.crmUrl === undefined) {
@@ -38,7 +35,7 @@ export async function sendViaDeskcomm(connector: HttpConnector, message: WhatsAp
     );
     if (!opened.ok) return opened;
     const conversationId = conversationOf(opened.body);
-    // 2xx fora da forma: devolvido como recusa, para quem chama não ler "enviado".
+    // Treat a malformed 2xx as a refusal so the caller does not report it as sent.
     if (conversationId === null) return { ...opened, ok: false, status: 502 };
     target = { conversation_id: conversationId };
   }
@@ -58,15 +55,17 @@ function conversationOf(body: string): string | null {
 }
 
 /**
- * Como uma porta do CRM respondeu à conferência:
- * - `ok`: respondeu, com a forma esperada;
- * - `refused`: HTTP 401 ou 403, o token não serve para esta porta (o token só-MCP na REST, por exemplo);
- * - `unreachable`: o pedido não chegou ou não voltou (endereço não público, rede, prazo);
- * - `unexpected`: respondeu, mas com outro HTTP de erro ou fora da forma.
+ * Result of checking a CRM endpoint.
+ * - `ok`: responded in the expected shape.
+ * - `refused`: HTTP 401 or 403, so the token does not work on this endpoint, for example an
+ *   MCP-only token on REST.
+ * - `unreachable`: the request did not reach the endpoint or received no response, such as a
+ *   private address, network failure, or timeout.
+ * - `unexpected`: returned another HTTP error or a malformed response.
  */
 export type DeskcommPortResult = "ok" | "refused" | "unreachable" | "unexpected";
 
-/** Um canal de mensagem do CRM, como a tela o mostra. */
+/** CRM messaging channel as displayed in the panel. */
 export interface DeskcommChannel {
   id: string;
   provider: string;
@@ -75,17 +74,20 @@ export interface DeskcommChannel {
 }
 
 export interface DeskcommCheck {
-  /** `POST {crmUrl}/api/mcp`, a porta da agenda: `crm_list_event_types`, que só lê. */
+  /**
+   * `POST {crmUrl}/api/mcp`, the calendar endpoint. Calls the read-only `crm_list_event_types`
+   * tool.
+   */
   mcp: DeskcommPortResult;
   /** `GET {crmUrl}/api/v1/channel-sessions`, a porta REST, a mesma do envio. */
   rest: DeskcommPortResult;
-  /** Os canais de mensagem que o CRM listou. Vazia quando a REST não respondeu `ok`. */
+  /** Messaging channels returned by the CRM. Empty unless the REST endpoint returned `ok`. */
   channels: DeskcommChannel[];
 }
 
-/** O prazo de cada porta na conferência. */
+/** Timeout for each endpoint in the check. */
 export const DESKCOMM_CHECK_TIMEOUT_SECONDS = 10;
-/** Até quantos canais a conferência devolve. */
+/** Maximum number of channels returned by the check. */
 export const DESKCOMM_CHECK_MAX_CHANNELS = 50;
 
 const channelList = z.looseObject({
@@ -93,10 +95,10 @@ const channelList = z.looseObject({
 });
 
 /**
- * Confere as duas portas do CRM com o mesmo token, as duas só lendo (issue #330, fatia 2b). O envio
- * de mensagem e a criação de contato vão pela REST, e a agenda pelo MCP: um token só-MCP (`aud:mcp`)
- * passa na primeira e é recusado na segunda, e é isso que a tela avisa. Nada é gravado no CRM.
- * Nunca lança: cada porta volta com o próprio resultado.
+ * Checks both CRM endpoints with the same token using read-only requests (#330, slice 2b). Sending
+ * messages and creating contacts use REST, and the calendar uses MCP. An MCP-only token (`aud:mcp`)
+ * works with MCP and is refused by REST. The panel reports that difference. No writes reach the
+ * CRM. Each endpoint returns its own result without throwing.
  */
 export async function checkDeskcomm(crm: { crmUrl: string; token: string }, net: SafeFetchOptions): Promise<DeskcommCheck> {
   const at = (path: string) => new URL(path, crm.crmUrl).toString();

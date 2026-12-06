@@ -4,47 +4,45 @@ import { ApiError, type ServerDeps } from "./context";
 import { loginLimiter } from "./rate-limit";
 
 /**
- * O limite de quem confere a senha de uma conta pelo e-mail: o login e o aceite de convite com a
- * conta que já existe. Um lugar só, para o convite não virar uma porta lateral com outro teto.
+ * Password verification limit by email, shared between sign-in and invitation acceptance by an existing
+ * account. A shared limit prevents invitations from opening a second allowance.
  */
 
 type RateLimit = { max: number; windowMs: number };
-// Par e-mail + endereço: 5 falhas em 15 minutos, como era o limite por e-mail.
+// Email and address pair: 5 failures in 15 minutes, matching the old per-email limit.
 const PAIR_LIMIT: RateLimit = { max: 5, windowMs: 15 * 60 * 1000 };
-// Endereço, qualquer e-mail: 20 em 15 minutos, para quem tenta muitas contas de um lugar só. Mais
-// alto que o do par para que uma pessoa errando a própria senha não tranque o escritório (ou o
-// túnel) inteiro; cada conta continua com 5 por endereço.
+// Address across all emails: 20 in 15 minutes to limit attempts on many accounts from one place. This cap is
+// above the pair limit so one person's failed sign-in does not block the entire office or tunnel. Each
+// account still gets 5 per address.
 const ADDRESS_LIMIT: RateLimit = { max: 20, windowMs: 15 * 60 * 1000 };
-// E-mail, de qualquer endereço: 50 em uma hora, contra quem distribui a tentativa por muitos
-// endereços. Como cada endereço dá no máximo 20 por hora a um e-mail, chegar a 50 pede pelo menos
-// 3 endereços a hora inteira (10 de uma vez; em IPv6, blocos /64); enquanto o teto está cheio, o
-// dono também espera.
+// Email across all addresses: 50 per hour for distributed attempts. Each address can make at most 20
+// attempts per email per hour. Reaching 50 requires at least 3 addresses over the hour (10 concurrently, or
+// /64 blocks in IPv6). The owner must wait while the cap is full.
 const ACCOUNT_LIMIT: RateLimit = { max: 50, windowMs: 60 * 60 * 1000 };
 
 export interface PasswordAttempt {
-  /** A senha conferiu: o par e o e-mail voltam a zero, e o endereço recebe de volta esta tentativa. */
+  /** When the password matches, reset the email and pair counters and refund this attempt to the address counter. */
   succeeded(): void;
-  /** A senha nem chegou a ser conferida (o pedido parou antes): a tentativa não conta. */
+  /** When the request ends before checking the password, release the attempt. */
   release(): void;
 }
 
 /**
- * Reserva uma tentativa de senha do e-mail, antes de qualquer `await`: de N pedidos simultâneos,
- * só os que cabem no limite seguem. Recusa com 429 quando alguma chave está cheia. A reserva que
- * ninguém devolve é a falha contada.
+ * Reserve an attempt for the email before any `await`. Of concurrent requests, only those that fit the limit
+ * proceed. Return 429 when any key is full. An unreleased reservation counts as a failure.
  */
 export function reservePasswordAttempt(email: string, request: Request, deps: ServerDeps): PasswordAttempt {
   const now = deps.clock.now();
-  // A chave segue a limpeza do `queryOf` (`packages/core/src/storable.ts`), para a variante que o
-  // banco junta numa conta não ganhar chave nova.
+  // Normalize the key using `queryOf` (`packages/core/src/storable.ts`) so email variants that refer to the
+  // same database account cannot get distinct keys.
   const address = cleanText(email).trim().toLowerCase();
-  // O endereço como o limite o conta: IPv6 pelo /64, para quem tem um bloco inteiro não ganhar um
-  // "endereço" novo a cada tentativa.
+  // Normalize the address as the limiter does, using the IPv6 /64 prefix so someone with a whole block
+  // cannot use a new "endereço" every time.
   const ip = addressBucket(clientIp(request.headers.get("x-forwarded-for"), deps.trustedProxyHops));
-  // O bloqueio conta pelo par e-mail + endereço: errar a senha de alguém tranca só o endereço de
-  // quem errou, para aquele e-mail, e o dono entra de outro lugar. Sem IP confiável o par vira
-  // "e-mail + unknown", ou seja, o limite por e-mail de antes. Não há chave "ip:unknown": dividida
-  // por todo mundo, deixaria cinco erros de um estranho trancarem a entrada da instalação inteira.
+  // Count lockouts by email and address. A person guessing someone's password locks only their own address
+  // for that email, leaving the owner able to sign in from elsewhere. Without a trusted IP, the pair becomes
+  // "e-mail + unknown", which restores the old per-email limit. No "ip:unknown" key is shared across
+  // everyone because five errors from a stranger could lock the whole installation.
   const limits: Array<[string, RateLimit]> = [
     [`pair:${address}|${ip}`, PAIR_LIMIT],
     [`email:${address}`, ACCOUNT_LIMIT],
@@ -70,12 +68,11 @@ export function reservePasswordAttempt(email: string, request: Request, deps: Se
   };
 }
 
-// Quando não há conta para conferir, a senha é conferida contra este hash: a resposta custa o mesmo
-// resumo de senha que a de um e-mail cadastrado, e o tempo não entrega quem tem conta. Usado pelo
-// login e pelo aceite de convite.
+// When no account exists, check the password against this hash. The same hashing cost as a registered email
+// keeps timing from identifying accounts. Sign-in and invitation acceptance both use it.
 let decoy: Promise<string> | undefined;
 
-/** O hash de isca, calculado uma vez por processo. */
+/** Dummy hash, computed once per process. */
 export function decoyHash(): Promise<string> {
   decoy ??= hashPassword("decoy");
   return decoy;

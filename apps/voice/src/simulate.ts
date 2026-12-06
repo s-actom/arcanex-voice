@@ -8,9 +8,9 @@ import type { Schedule } from "./transport";
 export type SimulatedCall = { callId: string; session: CallSession; transport: SimulatedTransport } | { code: string; message: string };
 
 /**
- * Cria uma chamada e roda a conversa inteira sem telefonia: transporte simulado e motor `simulated`
- * seguindo o roteiro de demonstração (ou o roteiro dado). Devolve assim que a chamada existe; a
- * conversa segue em segundo plano (`session.done`).
+ * Creates a call without telephony using a simulated transport and `simulated` engine with the
+ * supplied or default demo script. Returns once the call is created and continues asynchronously
+ * through `session.done`.
  */
 export async function startSimulatedCall(
   deps: CallSessionDeps,
@@ -22,8 +22,8 @@ export async function startSimulatedCall(
     const agent = await q.one<{ greeting: string | null; transfer_to_e164: string | null; tools: string[] }>("select greeting, transfer_to_e164, tools from agents where id = $1", [agentId]);
     if (!agent) return null;
     const call = await q.one<{ id: string }>(
-      // O número de quem liga é opcional: com ele, a simulada aparece no bloco "Este número" marcada
-      // como simulada (`channel`), e os avisos de transferência e de recado não a contam como ligação.
+      // An optional caller number makes the simulation appear in number history, marked simulated
+      // by `channel`, without counting toward transfer or voicemail notification rules.
       "insert into calls (organization_id, agent_id, direction, channel, status, engine, from_e164, started_at) values ($1, $2, 'inbound', 'simulated', 'ringing', 'simulated', $3, $4) returning id",
       [organizationId, agentId, input.fromE164 ?? null, deps.clock.now()],
     );
@@ -32,7 +32,7 @@ export async function startSimulatedCall(
   });
   if (!created) return { code: "agent_not_found", message: "This agent does not exist in this organization." };
 
-  // A nota só entra no roteiro, e a ferramenta só é habilitada, se o agente a tem marcada.
+  // Offer and execute the note tool only when the agent has enabled it.
   const note = created.agent.tools.includes(DEMO_NOTE_TOOL);
   const script = options.script ?? demoScript({ greet: !created.agent.greeting, canTransfer: created.agent.transfer_to_e164 !== null, note });
   const transport = createSimulatedTransport({ schedule: options.transportSchedule });

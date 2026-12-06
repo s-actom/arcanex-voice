@@ -14,7 +14,7 @@ afterEach(async () => {
 
 const CONFIG = { language: "pt-BR", vocabulary: ["Dra. Lívia", "Clínica Sorriso"] };
 
-/** Abre a transcrição no servidor falso e confirma a sessão, como o servidor faz. */
+/** Open transcription on the stub server and confirm its session as the real server does. */
 async function open(config = CONFIG) {
   fake = await startFakeProvider();
   const opening = transcriber.connect(config, "chave-inventada", { baseUrl: fake.url });
@@ -44,7 +44,7 @@ async function until(condition: () => boolean, what: string): Promise<void> {
   throw new Error(`não aconteceu: ${what}`);
 }
 
-/** A sequência do servidor para uma vez de quem ligou: início, fim, item fechado. */
+/** Server events for one caller turn: start, stop, and committed item. */
 function turn(id: string, startMs: number, endMs: number): void {
   fake?.send({ type: "input_audio_buffer.speech_started", audio_start_ms: startMs, item_id: id });
   fake?.send({ type: "input_audio_buffer.speech_stopped", audio_end_ms: endMs, item_id: id });
@@ -54,8 +54,8 @@ const delta = (id: string, text: string) => fake?.send({ type: "conversation.ite
 const completed = (id: string, transcript: string, usage?: unknown) =>
   fake?.send({ type: "conversation.item.input_audio_transcription.completed", item_id: id, content_index: 0, transcript, ...(usage === undefined ? {} : { usage }) });
 
-describe("transcrição da OpenAI em streaming (fatia 6, peça provisória)", () => {
-  it("a peça: fora do servidor, com preço por minuto e a chave do motor OpenAI Realtime", () => {
+describe("OpenAI streaming transcription (slice 6, interim component)", () => {
+  it("runs off-server with a per-minute rate and the OpenAI Realtime engine key", () => {
     expect(transcriber.id).toBe("openai");
     expect(transcriber.processingLocation).toEqual({ kind: "undeclared" });
     expect(transcriber.keyless).toBeUndefined();
@@ -64,7 +64,7 @@ describe("transcrição da OpenAI em streaming (fatia 6, peça provisória)", ()
     expect(transcriber.pricing.source).toMatch(/^https:\/\/developers\.openai\.com\//);
   });
 
-  it("abre a sessão de transcrição: chave no cabeçalho, μ-law a 8 kHz, o modelo, o idioma e o vocabulário", async () => {
+  it("opens transcription with the key header, 8 kHz μ-law, model, language, and vocabulary", async () => {
     const { session, update } = await open();
     expect(fake?.request.authorization).toBe("Bearer chave-inventada");
     expect(update).toEqual({
@@ -83,13 +83,13 @@ describe("transcrição da OpenAI em streaming (fatia 6, peça provisória)", ()
     await session.close();
   });
 
-  it("sem vocabulário, a sessão vai sem `prompt`", async () => {
+  it("sends no `prompt` with an empty vocabulary", async () => {
     const { session, update } = await open({ language: "es-MX", vocabulary: [] });
     expect((update.session as { audio: { input: { transcription: unknown } } }).audio.input.transcription).toEqual({ model: "gpt-4o-mini-transcribe", language: "es" });
     await session.close();
   });
 
-  it("o áudio de quem ligou vai inteiro, em μ-law e base64", async () => {
+  it("sends the entire caller audio as base64 μ-law", async () => {
     const { session } = await open();
     const pcm = Buffer.alloc(320);
     for (let i = 0; i < 160; i++) pcm.writeInt16LE((i * 97) % 2000 - 1000, i * 2);
@@ -99,7 +99,7 @@ describe("transcrição da OpenAI em streaming (fatia 6, peça provisória)", ()
     await session.close();
   });
 
-  it("o parcial acumula os `delta`, e o final traz o texto, o início e o fim da fala sem o silêncio que o servidor esperou", async () => {
+  it("accumulates `delta` in partials and returns final text with speech start and end excluding provider wait silence", async () => {
     const { session, log } = await open();
     turn("i1", 300, 2100);
     delta("i1", "Quero");
@@ -115,7 +115,7 @@ describe("transcrição da OpenAI em streaming (fatia 6, peça provisória)", ()
     await session.close();
   });
 
-  it("o custo: em tokens quando o servidor diz; em segundos quando diz duração; sem `usage`, os segundos de fala do item", async () => {
+  it("prices reported tokens or duration, and without `usage` estimates from the item’s speech seconds", async () => {
     const { session, log } = await open();
     turn("i1", 0, 1500);
     completed("i1", "Um.", { type: "duration", seconds: 1.5 });
@@ -126,14 +126,14 @@ describe("transcrição da OpenAI em streaming (fatia 6, peça provisória)", ()
     await session.close();
   });
 
-  it("os itens saem na ordem: o parcial do segundo espera o final do primeiro", async () => {
+  it("keeps item order by holding the second item’s partial until the first is final", async () => {
     const { session, log } = await open();
     turn("i1", 0, 1000);
     turn("i2", 1200, 2400);
     delta("i2", "Terça");
     delta("i1", "Oi");
     completed("i2", "Terça.");
-    // O segundo terminou antes, e nada dele saiu: o primeiro ainda não tem final.
+    // The second item finished first but cannot emit until the first is final.
     await until(() => log.pieces.length === 1, "o parcial do primeiro");
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(log.pieces.map((piece) => `${piece.final ? "final" : "parcial"} ${piece.text}`)).toEqual(["parcial Oi"]);
@@ -143,7 +143,7 @@ describe("transcrição da OpenAI em streaming (fatia 6, peça provisória)", ()
     await session.close();
   });
 
-  it("o item que falha é `error` não fatal, e sai como final vazio", async () => {
+  it("a failed item emits a nonfatal `error` and an empty final", async () => {
     const { session, log } = await open();
     turn("i1", 0, 1000);
     delta("i1", "Ah");
@@ -155,10 +155,10 @@ describe("transcrição da OpenAI em streaming (fatia 6, peça provisória)", ()
     await session.close();
   });
 
-  describe("o eco do vocabulário (DESA-588)", () => {
+  describe("vocabulary echo (DESA-588)", () => {
     const ECHO_CONFIG = { language: "pt-BR", vocabulary: ["Helena", "Clínica Aurélia", "botox", "Dra. Camila Duarte", "preenchimento labial"] };
 
-    /** Uns 2 s de ruído, PCM16 a 8 kHz, de um gerador com semente: o áudio ambíguo que faz o modelo ecoar. */
+    /** About 2 s of seeded noise at 8 kHz PCM16, simulating ambiguous audio that can produce an echo. */
     function noise(seed: number): Buffer[] {
       let state = seed;
       const chunks: Buffer[] = [];
@@ -173,14 +173,14 @@ describe("transcrição da OpenAI em streaming (fatia 6, peça provisória)", ()
       return chunks;
     }
 
-    it("o eco sai como final vazio e marcado, sem o texto; os parciais param no delta que fecha a regra; o custo sai", async () => {
+    it("marks an echo as an empty final without its text, stops partials when the first matching delta arrives, and emits cost", async () => {
       const { session, log } = await open(ECHO_CONFIG);
       for (const chunk of noise(588)) session.sendAudio(chunk);
       await fake!.waitFor((message) => message.type === "input_audio_buffer.append");
       turn("i1", 0, 2000);
       delta("i1", "Helena, ");
       delta("i1", "Clínica Aurélia, ");
-      // O terceiro termo, na ordem da lista: daqui em diante é eco, e nada mais sai.
+      // At the third term in list order, classify it as echo and suppress later output.
       delta("i1", "botox, ");
       delta("i1", "Dra. Camila Duarte.");
       completed("i1", "Helena, Clínica Aurélia, botox, Dra. Camila Duarte.", { type: "tokens", input_tokens: 120, output_tokens: 14, total_tokens: 134 });
@@ -196,7 +196,7 @@ describe("transcrição da OpenAI em streaming (fatia 6, peça provisória)", ()
       await session.close();
     });
 
-    it("o eco com o começo do prompt, num item atrás de outro: o parcial do eco não sai nem quando chega a vez dele", async () => {
+    it("an echoed prompt prefix queued behind another item emits no partial even when its turn arrives", async () => {
       const { session, log } = await open(ECHO_CONFIG);
       turn("i1", 0, 1000);
       turn("i2", 1200, 3400);
@@ -215,7 +215,7 @@ describe("transcrição da OpenAI em streaming (fatia 6, peça provisória)", ()
       await session.close();
     });
 
-    it("fala real com termos do vocabulário sai como sempre", async () => {
+    it("passes genuine speech containing vocabulary terms through normally", async () => {
       const { session, log } = await open(ECHO_CONFIG);
       turn("i1", 0, 2000);
       delta("i1", "Quero marcar botox");
@@ -229,7 +229,7 @@ describe("transcrição da OpenAI em streaming (fatia 6, peça provisória)", ()
     });
   });
 
-  it("o erro do servidor com a sessão aberta não fecha nada; a queda é `error` e `closed`", async () => {
+  it("server error leaves the session open, while a connection drop emits `error` and `closed`", async () => {
     const { log } = await open();
     fake?.send({ type: "error", error: { type: "invalid_request_error", code: "x", message: "y" } });
     await until(() => log.errors.length === 1, "o erro");
@@ -240,7 +240,7 @@ describe("transcrição da OpenAI em streaming (fatia 6, peça provisória)", ()
     expect(log.errors).toHaveLength(2);
   });
 
-  it("fechar pelo cliente é `closed(\"client\")`, sem erro, uma vez só", async () => {
+  it("client close emits `closed(\"client\")` once without an error", async () => {
     const { session, log } = await open();
     await session.close();
     await session.close();
@@ -254,7 +254,7 @@ describe("transcrição da OpenAI em streaming (fatia 6, peça provisória)", ()
     [403, "rejected"],
     [429, "rate_limited"],
     [500, "provider_error"],
-  ] as const)("o aperto de mão recusado com %i é recusa de abertura tipada (%s)", async (status, result) => {
+  ] as const)("handshake refusal with %i yields a typed open error (%s)", async (status, result) => {
     fake = await startFakeProvider({ rejectUpgrade: status });
     const error = await transcriber.connect(CONFIG, "chave", { baseUrl: fake.url }).catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(TranscriberOpenError);
@@ -265,7 +265,7 @@ describe("transcrição da OpenAI em streaming (fatia 6, peça provisória)", ()
     ["invalid_api_key", "invalid_request_error", "rejected"],
     ["insufficient_quota", "insufficient_quota", "no_credit"],
     ["unsupported_country_region_territory", "invalid_request_error", "region_unavailable"],
-  ] as const)("o erro antes da sessão confirmada é recusa (%s → %s)", async (code, type, result) => {
+  ] as const)("error before session confirmation rejects opening (%s to %s)", async (code, type, result) => {
     fake = await startFakeProvider();
     const opening = transcriber.connect(CONFIG, "chave", { baseUrl: fake.url });
     await fake.waitFor((message) => message.type === "session.update");
@@ -274,13 +274,13 @@ describe("transcrição da OpenAI em streaming (fatia 6, peça provisória)", ()
     expect((error as TranscriberOpenError).result).toBe(result);
   });
 
-  it("o servidor que aceita a conexão e não confirma a sessão cai pelo prazo, sem relógio de verdade", async () => {
+  it("an accepted connection without session confirmation times out without using the real clock", async () => {
     fake = await startFakeProvider();
     const error = await transcriber.connect(CONFIG, "chave", { baseUrl: fake.url, schedule: expireAtOnce }).catch((caught: unknown) => caught);
     expect((error as TranscriberOpenError).result).toBe("unreachable");
   });
 
-  it("o servidor fora do ar é `unreachable`", async () => {
+  it("a stopped provider is `unreachable`", async () => {
     fake = await startFakeProvider();
     const url = fake.url;
     await fake.stop();
@@ -289,7 +289,7 @@ describe("transcrição da OpenAI em streaming (fatia 6, peça provisória)", ()
     expect((error as TranscriberOpenError).result).toBe("unreachable");
   });
 
-  it("o teste da chave lê o modelo, sem gerar nada", async () => {
+  it("the key check reads the model without generating output", async () => {
     const http = await startFakeHttp();
     try {
       http.respond({ status: 200, body: { id: "gpt-4o-mini-transcribe", object: "model", created: 1, owned_by: "system" } });

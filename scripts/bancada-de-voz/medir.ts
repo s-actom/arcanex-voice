@@ -1,16 +1,15 @@
 /**
- * Bancada de voz: mede transcritores com voz sintética, em tempo real, nas duas linhas.
- * Fora do CI e fora do produto. Como rodar, o que instalar e onde: README.md desta pasta.
+ * Voice benchmark for realtime transcription of synthetic speech on both line types.
+ * It runs outside CI and the product. See this directory’s README for setup and usage.
  *
  *   pnpm exec tsx scripts/bancada-de-voz/medir.ts --teto-usd 0 [--servicos whisper-local] \
  *     [--linhas estreita,larga] [--vocabulario com,sem] [--limite 5] [--decisor laya,jev]
  *
- * O áudio é gerado numa pasta temporária fora do repositório, e o resultado bruto (com o texto
- * transcrito) fica lá. A saída na tela é só a tabela agregada e o gasto.
+ * Generate audio in a temporary directory outside the repository. Keep raw results, including the
+ * transcripts, there. Print only summary tables and spend.
  *
- * Este arquivo só liga as peças de verdade (serviços, áudio, envio em tempo real) à rodada, que
- * está em `rodada.ts` e tem teste: o teto, o gasto por serviço, o serviço sem chave e a saída sem
- * chave.
+ * This file wires actual services, audio, and realtime delivery into `rodada.ts`. Tests there cover
+ * the spending cap, per-service costs, missing keys, and redacted output.
  */
 import { readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -28,11 +27,14 @@ import { LIMITE_FORA_DO_RITMO_MS, enviarEmTempoReal, relogioDoSistema, type Relo
 import { TAXA_LARGA, VOZES, VOZ_PADRAO, conversaDeFundo, pastaTemporaria, sintetizar, vozPorId } from "./voz";
 
 const ANTES_S = 0.5;
-/** Silêncio (ou ruído) depois da fala, enviado em tempo real: é o que deixa o serviço fechar o turno. */
+/** Send realtime silence or noise after the speech so the service can close the turn. */
 const DEPOIS_S = 3;
-/** Depois do último áudio, quanto esperar um final que ainda não veio. */
+/** How long to wait for a final transcript after sending the last audio. */
 const ESPERA_FINAL_MS = 8000;
-/** Sem final novo por este tempo, depois do fim da fala, a frase está fechada. */
+/**
+ * Treat the phrase as complete after this long without a new final transcript following the end of
+ * speech.
+ */
 const QUIETO_MS = 1000;
 
 async function descobrirServicos(): Promise<ServicoMedido[]> {
@@ -47,7 +49,7 @@ async function descobrirServicos(): Promise<ServicoMedido[]> {
   return servicos;
 }
 
-/** Gera o áudio de cada caso: a frase na voz, com silêncio ou ruído antes e depois. */
+/** Generate each test clip from the spoken phrase with silence or noise before and after it. */
 async function montarItens(frases: readonly Frase[], pasta: string): Promise<Item[]> {
   const itens: Item[] = [];
   const antes = Math.round(ANTES_S * TAXA_LARGA);
@@ -112,7 +114,7 @@ async function medirItem(servico: ServicoMedido, linha: Linha, comVocabulario: b
     await relogio.esperarAte(alvo);
     atrasoMaxEsperaMs = Math.max(atrasoMaxEsperaMs, relogio.agora() - alvo);
   }
-  // Duração do áudio entregue, na taxa da entrega (PCM16 mono: 2 bytes por amostra).
+  // Duration of the delivered audio at its sample rate. Mono PCM16 uses 2 bytes per sample.
   const duracaoMs = (envio.bytes / 2 / entrega.taxaHz) * 1000;
   const atrasoMs = envio.fimMs - inicioMs - duracaoMs;
   const foraDoRitmo = Math.max(atrasoMs, envio.atrasoMaxMs, atrasoMaxEsperaMs) > LIMITE_FORA_DO_RITMO_MS;

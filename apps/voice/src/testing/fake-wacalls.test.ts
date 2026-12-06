@@ -1,4 +1,4 @@
-// O WaCalls falso, quando o cliente desiste no meio da espera (`hangMs`): DESA-534.
+// Fake WaCalls when the client abandons a pending request (`hangMs`), DESA-534.
 import { afterEach, expect, it } from "vitest";
 import { wacallsLogoutSession } from "../wacalls-client";
 import { startFakeWacalls } from "./fake-wacalls";
@@ -18,10 +18,10 @@ it("F1: a client that gives up while the fake hangs leaves no rejection behind, 
   const session = wacalls.paired("F1");
   wacalls.state.hangMs = 300;
   await expect(wacallsLogoutSession({ ...wacalls.options, timeoutMs: 50 }, session.id)).rejects.toMatchObject({ code: "timeout" });
-  // Passa da espera inteira: é aí que o falso antigo lia o corpo da requisição abortada.
+  // Wait past the entire interval, when the old fake would have read the body of the aborted request.
   await new Promise((resolve) => setTimeout(resolve, 450));
   expect(unhandled).toEqual([]);
-  // O pedido chegou, mas o falso não o atendeu: a sessão segue pareada.
+  // The request arrived but the fake did not complete it, so the session stays paired.
   expect(wacalls.requests.map((request) => `${request.method} ${request.path}`)).toEqual([`POST /api/sessions/${session.id}/logout`]);
   expect(session.paired).toBe(true);
   await wacalls.stop();

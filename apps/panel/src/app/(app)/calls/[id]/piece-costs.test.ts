@@ -1,5 +1,5 @@
-// O custo por peça no detalhe da chamada (fatia 5c): a peça sem linha no extrato e a linha sem custo medido
-// aparecem como "não medido", nos três idiomas, e nunca como um valor zero.
+// Component costs in call detail (slice 5c). A component with no ledger row or a row with an unmeasured cost
+// shows "não medido" in all three languages instead of a zero value.
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
@@ -30,8 +30,8 @@ const row = (piece: string, extra: Partial<CallDetail["costByPiece"][number]>): 
   ...extra,
 });
 
-describe("o custo por peça no detalhe da chamada", () => {
-  it("cada peça com o nome, o modelo e o valor; a sem linha e a não medida dizem 'não medido', nunca zero", () => {
+describe("Component costs in call details", () => {
+  it("Shows the name, model, and cost for each component. Components with no lines or measurements show 'não medido' instead of zero", () => {
     const rows = [
       row("transcriber", { id: "simulated", label: "Transcritor simulado (sem chave)", costCents: 2, lines: 1 }),
       row("brain", { id: "openai", label: "OpenAI", model: "gpt-5-nano", costCents: 6, lines: 2, estimatedCount: 1 }),
@@ -46,12 +46,12 @@ describe("o custo por peça no detalhe da chamada", () => {
       expect(html).toContain(`${names.brain} · OpenAI (gpt-5-nano)`);
       expect(html).toContain(`${names.synthesizer} · ElevenLabs`);
       expect(html).toContain(costs.includesEstimate);
-      // A voz não medida: só a marca, e nenhum valor zero na lista.
+      // For unmeasured voice, show only the marker and no zero value in the list.
       expect(html).toContain(costs.unmeasured);
       expect(html).not.toMatch(/\$\s?0[.,]00|0[.,]00\s?US\$/);
 
       const none = visible(locale, missing);
-      // As duas peças sem linha: "não medido" duas vezes, sem id e sem zero.
+      // With two components missing ledger entries, show "não medido" twice without IDs or zero costs.
       expect(none.split(costs.unmeasured)).toHaveLength(3);
       expect(none).not.toMatch(/\$\s?0[.,]00|0[.,]00\s?US\$/);
     }

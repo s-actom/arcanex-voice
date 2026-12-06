@@ -1,10 +1,8 @@
 // dono: @s-actom
-// motivo: a regra 8 do AGENTS.md diz que o que acontece numa chamada vira `call_events` com um tipo
-//   do vocabulário. O tipo só é validado dentro de `recordEvent`; um insert direto na tabela grava
-//   qualquer texto e a linha do tempo da chamada passa a ter evento que nenhuma tela conhece.
-// teto: só `insert into call_events` com o nome sem esquema, em código de `apps/` e `packages/`.
-//   `update`/`delete`, `public.call_events` e SQL em `db/queries/` ou `install/` passam; isso fica
-//   com a revisão.
+// motivo: Rule 8 in AGENTS.md requires call events to use a known type in `call_events`. Only
+//   `recordEvent` validates that type. A direct insert can create events the timeline cannot display.
+//   Limit: detects unqualified `insert into call_events` under `apps/` and `packages/`. Review
+//   `update`, `delete`, `public.call_events`, and SQL under `db/queries/` or `install/` separately.
 // revisar em: 2027-05-12
 import { describe, it, expect } from "vitest";
 import { REPO_ROOT, exists, expectClean, fixture, isSource, isTest, listFiles, read } from "./_lib";
@@ -13,7 +11,10 @@ const WRITER = "packages/core/src/events.ts";
 const INSERTS = /insert\s+into\s+call_events/i;
 const VALIDATES = /CALL_EVENT_KINDS\.includes/;
 
-/** Sem comentários: arquivo que só FALA do escritor não é o escritor. Guarda `[^:"']` protege `https://`. */
+/**
+ * Ignore comments so mentioning the writer does not count as implementing it. The `[^:"']` guard
+ * preserves `https://`.
+ */
 const code = (source: string): string =>
   source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'])\/\/.*$/gm, "$1");
 
@@ -22,30 +23,31 @@ function check(root: string): string[] {
   const files = [...listFiles(root, "apps", isSource), ...listFiles(root, "packages", isSource)].filter((file) => !isTest(file));
   for (const file of files) {
     if (file === WRITER) continue;
-    if (INSERTS.test(code(read(root, file)))) violations.push(`${file}: grava em \`call_events\` fora de \`recordEvent\``);
+    if (INSERTS.test(code(read(root, file)))) violations.push(`${file}: writes to \`call_events\` outside \`recordEvent\``);
   }
-  // O vocabulário é conferido em `recordEvent`; sem essa linha, o tipo vira texto livre. A fixture
-  // traz só o arquivo infrator, então o escritor só é conferido quando existe.
+  // `recordEvent` validates the event vocabulary. Without that check the type accepts arbitrary
+  // text. The fixture contains only the violating file, so check for the writer only when it is
+  // present.
   if (exists(root, WRITER)) {
     const writer = code(read(root, WRITER));
     if (INSERTS.test(writer) && !VALIDATES.test(writer)) {
-      violations.push(`${WRITER}: grava em \`call_events\` sem conferir \`CALL_EVENT_KINDS\``);
+      violations.push(`${WRITER}: writes to \`call_events\` without checking \`CALL_EVENT_KINDS\``);
     }
   }
   return violations;
 }
 
 describe("call-events-have-one-writer", () => {
-  it("só recordEvent grava em call_events, e confere o vocabulário", () => {
+  it("uses recordEvent as the single writer for call_events and validates event types", () => {
     expectClean(
       check(REPO_ROOT),
-      "Grave evento com `recordEvent(q, callId, kind, payload, at)` de @deskvoice/core: é ele que confere o tipo contra `CALL_EVENT_KINDS` e copia a organização da própria chamada.",
+      "Use `recordEvent(q, callId, kind, payload, at)` from @deskvoice/core. It validates the kind against `CALL_EVENT_KINDS` and takes the organization from the call.",
     );
   });
 
-  it("reprova insert direto em call_events e aceita o escritor único", () => {
+  it("rejects direct insertion into call_events and accepts the designated writer", () => {
     expect(check(fixture("call-events-have-one-writer"))).toEqual([
-      "apps/voice/src/grava.ts: grava em `call_events` fora de `recordEvent`",
+      "apps/voice/src/grava.ts: writes to `call_events` outside `recordEvent`",
     ]);
   });
 });

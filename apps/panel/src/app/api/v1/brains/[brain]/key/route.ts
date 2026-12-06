@@ -5,7 +5,7 @@ import { findBrain, removeBrainKey, saveBrainKey, testBrainKey } from "../../../
 
 interface Saved {
   brain: Brain;
-  /** A chave recém-gravada, cifrada: é testada depois da gravação e nunca vai na resposta. */
+  /** Test the encrypted key after saving it. The response never includes the key. */
   stored: string;
 }
 
@@ -16,8 +16,8 @@ async function brainOf(params: Record<string, string>): Promise<Brain> {
 }
 
 /**
- * Grava a chave de um cérebro e a testa em seguida, lendo a lista de modelos fora da transação. O teste
- * nunca impede a gravação; `check: null` diz que o limite de leituras adiou o teste.
+ * Save the brain's key and test it by fetching the model list outside the transaction. Test failures do not
+ * block saving. `check: null` means the read limit deferred the test.
  */
 export const PUT = handle(
   {
@@ -26,7 +26,7 @@ export const PUT = handle(
     configure: true,
     after: async ({ brain, stored }: Saved, { deps, session, org }) => {
       const test = await testBrainKey(deps, org, session.organizationId, brain, stored);
-      // Trocada de novo durante o teste: o resultado não fala da chave em vigor.
+      // The key changed again during the test, so this result does not apply to the current key.
       const current = test?.saved ? test : null;
       return { configured: true, check: current?.check ?? null, modelCount: current?.models?.models.length ?? null };
     },

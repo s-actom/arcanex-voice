@@ -8,7 +8,7 @@ import ptBR from "../i18n/pt-BR/timeline";
 import type { CallEvent } from "./types";
 import { Timeline } from "./timeline";
 
-/** A ligação pelo WhatsApp sem nenhum som de quem ligou, como `whatsapp-calls.ts` a grava (DESA-591). */
+/** WhatsApp call with no caller sound, as recorded by `whatsapp-calls.ts` (DESA-591). */
 const events = [
   { id: "1", kind: "caller_audio_missing", at: "2026-12-01T12:00:14.000Z", payload: { channel: "whatsapp", messages: 0, samples: 0, connectedSeconds: 14 } },
   { id: "2", kind: "call_ended", at: "2026-12-01T12:00:14.500Z", payload: { status: "completed", reason: "caller_hangup", costCents: 1, seconds: 15 } },
@@ -19,8 +19,8 @@ const visible = (locale: "pt-BR" | "en" | "es"): string =>
     .replace(/<[^>]+>/g, " ")
     .replace(/&#x27;/g, "'");
 
-describe("linha do tempo: a ligação pelo WhatsApp sem nenhum som de quem ligou", () => {
-  it("o evento tem frase própria nos três idiomas, com o tempo conectada, e nunca o nome cru", () => {
+describe("Timeline: a call through WhatsApp with no caller audio", () => {
+  it("Shows event text with connected duration in all three languages and hides the raw event name", () => {
     for (const [locale, dict] of [["pt-BR", ptBR], ["en", en], ["es", es]] as const) {
       const html = visible(locale);
       expect(html).toContain(dict.events.caller_audio_missing.replace("{seconds}", "14"));

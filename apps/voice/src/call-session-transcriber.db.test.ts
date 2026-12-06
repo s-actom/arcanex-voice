@@ -1,6 +1,6 @@
-// A peça de transcrição em streaming ligada à conversa (R12, fatia 2, docs/specs/2026-11-14-transcricao-pura.md):
-// desligada, a chamada é a de sempre; ligada, o áudio vai aos dois, os trechos alimentam a guarda
-// contra o silêncio, o consumo entra no custo e a falha da peça não derruba a chamada.
+// Streaming transcription in the conversation (R12, slice 2, docs/specs/2026-11-14-transcricao-pura.md). Off
+// keeps the normal call path. On sends audio to both components, gives transcripts to the silence guard, and
+// adds usage to call cost. A transcription failure leaves the call active.
 import { encryptSecret } from "@deskvoice/core";
 import { transcriberConsentSetting, type SimulatedScript, type StreamingTranscriber, type StreamingTranscription } from "@deskvoice/voice-engine";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
@@ -65,7 +65,7 @@ async function scene(label: string, agent: AgentOptions, options: { manual?: Man
   return { organizationId, agentId, callId, transport, harness: made, start };
 }
 
-/** O transcritor simulado, com o que o teste precisa ver: as sessões abertas e, por pedaço, quanto o motor já tinha recebido. */
+/** The fake transcriber records opened sessions and the amount of audio the engine already received for each chunk. */
 function watchedTranscriber(options: SimulatedTranscriberOptions & { centsPerMinute?: number; id?: string; keyless?: boolean } = {}) {
   const sessions: SimulatedTranscription[] = [];
   const base = createSimulatedTranscriber({ ...options, onSession: (session) => sessions.push(session) });
@@ -83,7 +83,7 @@ function watchedTranscriber(options: SimulatedTranscriberOptions & { centsPerMin
   return { transcriber, sessions, connects };
 }
 
-/** Peça de transcrição nas mãos do teste: ele emite os eventos dela. */
+/** The test controls the transcription component and emits its events. */
 function manualTranscriber(centsPerMinute: number) {
   const handlers = new Map<string, Array<(...args: never[]) => void>>();
   const emit = (event: string, ...args: unknown[]): void => {
@@ -107,7 +107,7 @@ function manualTranscriber(centsPerMinute: number) {
 
 const tick = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
 const answered = async (callId: string): Promise<void> => void (await waitFor(async () => (await kindsOf(app, callId)).includes("call_answered"), "the call to be answered"));
-/** A peça abre depois do motor, sem que ele espere: o teste espera ela abrir antes de mandar áudio. */
+/** The component opens after the engine without blocking it. Wait for it before sending audio. */
 async function opened(sessions: SimulatedTranscription[]): Promise<SimulatedTranscription> {
   await waitFor(() => sessions.length === 1, "the transcriber to open");
   await tick();
@@ -116,8 +116,8 @@ async function opened(sessions: SimulatedTranscription[]): Promise<SimulatedTran
   return session;
 }
 
-describe("sem transcritor escolhido, a chamada é a de sempre", { timeout: 120_000 }, () => {
-  // Saudação, fala de quem ligou com texto, resposta, e o fim do roteiro: o caminho inteiro de uma chamada.
+describe("uses the usual call path without a selected transcriber", { timeout: 120_000 }, () => {
+  // The complete call script: greeting, transcribed caller speech, reply, and hang-up.
   const script: SimulatedScript = [{ expectUserAudio: 200, text: "Quero marcar uma consulta." }, { say: "Claro, para quando?" }, { end: true }];
 
   async function run(label: string, transcribers?: StreamingTranscriber[]) {
@@ -127,13 +127,13 @@ describe("sem transcritor escolhido, a chamada é a de sempre", { timeout: 120_0
     made.transport.callerAudio(200);
     const outcome = await session.done;
     const events = (await eventsOf(app, made.callId)).map(({ kind, payload }) => ({ kind, payload: kind === "call_started" ? { ...payload, agentId: "<agent>" } : kind === "task_queued" ? { ...payload, taskId: "<task>" } : payload }));
-    // O que muda de uma cena para outra são só os ids: a chamada, o agente, a tarefa.
+    // Only the call, agent, and task IDs differ between scenarios.
     const call = { ...(await callOf(app, made.callId)), agent_id: "<agent>" };
     const logs = made.harness.logs.map(({ fields, ...entry }) => ({ ...entry, fields: { ...fields, callId: "<call>" } }));
     return { outcome, events, ledger: (await ledgerOf(app, made.callId)).map((row) => ({ ...row, agent_id: "<agent>" })), call, sentBytes: made.transport.sentBytes, logs };
   }
 
-  it("com peças instaladas e nenhuma pedida: mesmos eventos, mesma ordem, mesmo custo, mesmo áudio e nenhuma peça aberta", async () => {
+  it("with components installed but none requested, keeps event order, cost, and audio and opens no component", async () => {
     const before = await run("transcriber-off-none");
     const { transcriber, connects } = watchedTranscriber({ centsPerMinute: 100 });
     const after = await run("transcriber-off-installed", [transcriber]);
@@ -151,8 +151,8 @@ describe("sem transcritor escolhido, a chamada é a de sempre", { timeout: 120_0
   });
 });
 
-describe("com o transcritor simulado", { timeout: 120_000 }, () => {
-  it("cada pedaço de áudio de quem ligou chega aos dois, primeiro ao motor e depois à peça, com o idioma e o vocabulário do agente", async () => {
+describe("with the simulated transcriber", { timeout: 120_000 }, () => {
+  it("sends each caller audio chunk to the engine first and then to the component configured with the agent's language and vocabulary", async () => {
     const manual = manualEngine({ keyless: true });
     const { transcriber, sessions, connects } = watchedTranscriber({ script: [], keyless: true });
     const { callId, transport, start } = await scene("transcriber-both", { engine: "manual", vocabulary: ["Ana Ribeiro", "DeskVoice"] }, { manual, transcribers: [transcriber] });
@@ -161,7 +161,7 @@ describe("com o transcritor simulado", { timeout: 120_000 }, () => {
     const stream = await opened(sessions);
     expect(connects).toEqual([{ config: { language: "pt-BR", vocabulary: ["Ana Ribeiro", "DeskVoice"] }, apiKey: "" }]);
 
-    // A cada pedaço que a peça recebe, o motor já recebeu o mesmo pedaço: ele nunca espera a peça.
+    // The engine gets each chunk before the transcription component and never waits for it.
     const engineBytesAtPiece: number[] = [];
     const send = stream.sendAudio.bind(stream);
     stream.sendAudio = (pcm) => {
@@ -175,19 +175,19 @@ describe("com o transcritor simulado", { timeout: 120_000 }, () => {
 
     transport.callerHangup();
     expect(await session.done).toMatchObject({ status: "completed", endReason: "caller_hangup" });
-    // A peça fecha junto com a chamada, e ninguém fica com o fluxo aberto.
+    // The component closes with the call so neither stream remains open.
     transport.callerAudio(20);
     expect(stream.audioBytes).toBe(5 * 320);
   });
 
-  it("o motor não espera a peça abrir: com a peça muda, a chamada atende e o áudio vai ao motor do mesmo jeito", async () => {
+  it("answers and sends audio to the engine without waiting for a silent transcription component to open", async () => {
     const manual = manualEngine({ keyless: true });
     const hanging: StreamingTranscriber = { ...createSimulatedTranscriber(), connect: () => new Promise<StreamingTranscription>(() => undefined) };
     const { callId, transport, start } = await scene("transcriber-hangs", { engine: "manual" }, { manual, transcribers: [hanging] });
     const session = start("simulated");
     await answered(callId);
-    // O aviso de gravação é gravado logo depois do atendimento, sem ordem garantida com a leitura:
-    // espera-se por ele, e só então a lista inteira é conferida.
+    // The recording notice is recorded immediately after answer, with no guaranteed order relative to
+    // reading. Wait for it before comparing the full list.
     await waitFor(async () => (await kindsOf(app, callId)).includes("recording_notice"), "the recording notice");
     expect(await kindsOf(app, callId)).toEqual(["call_started", "call_answered", "recording_notice"]);
     transport.callerAudio(100);
@@ -197,12 +197,12 @@ describe("com o transcritor simulado", { timeout: 120_000 }, () => {
     expect(await session.done).toMatchObject({ status: "completed", endReason: "caller_hangup" });
   });
 
-  it("cada trecho parcial com texto novo é sinal de fala para a guarda contra o silêncio, mesmo com o motor calado", async () => {
+  it("counts each partial transcript with new text as speech for the silence guard even when the engine is quiet", async () => {
     const manual = manualEngine({ keyless: true });
     const script: SimulatedTranscriptScript = [
       { afterAudioMs: 20, text: "quero" },
       { afterAudioMs: 40, text: "quero marcar" },
-      // Mesmo texto: não é fala nova, e o prazo não recomeça.
+      // Duplicate text does not count as new speech or restart the timer.
       { afterAudioMs: 60, text: "quero marcar" },
     ];
     const { transcriber, sessions } = watchedTranscriber({ script });
@@ -211,7 +211,7 @@ describe("com o transcritor simulado", { timeout: 120_000 }, () => {
     await answered(callId);
     await opened(sessions);
 
-    // O motor de teste nunca emite `callerActivity`: o sinal só pode vir da peça.
+    // The test engine never emits `callerActivity`. Only the transcription component can send that signal.
     transport.callerAudio(20);
     await waitFor(() => harness.timers.held().includes(AFTER_WORDS_MS), "the guard to arm on the first piece");
     harness.clock.advance(1000);
@@ -227,7 +227,8 @@ describe("com o transcritor simulado", { timeout: 120_000 }, () => {
     expect(harness.timers.fire(AFTER_WORDS_MS)).toBe(1);
     expect(manual.callerTurnsClosed).toBe(1);
 
-    // O prazo contou do segundo trecho (texto novo), e não do primeiro nem do terceiro (repetido).
+    // Measure the timeout from the second segment containing new text, excluding the first segment and
+    // duplicate third one.
     await waitFor(async () => (await kindsOf(app, callId)).includes("caller_unanswered"), "the guard to act");
     const acted = (await eventsOf(app, callId)).filter((event) => event.kind === "caller_unanswered");
     expect(acted.map((event) => event.payload)).toEqual([{ action: "turn_closed", waitedMs: 700 + AFTER_WORDS_MS, words: true }]);
@@ -236,7 +237,7 @@ describe("com o transcritor simulado", { timeout: 120_000 }, () => {
     await session.done;
   });
 
-  it("o consumo da peça entra no custo da chamada, com linha própria no extrato, e conta para o teto", async () => {
+  it("records component usage in call cost and a separate ledger entry and counts it toward the cap", async () => {
     const manual = manualEngine({ keyless: true, centsPerMinute: 100 });
     const piece = manualTranscriber(60);
     const { agentId, callId, start, harness } = await scene("transcriber-cost", { engine: "manual", costCeilingCents: 150 }, { manual, transcribers: [piece.transcriber] });
@@ -249,7 +250,7 @@ describe("com o transcritor simulado", { timeout: 120_000 }, () => {
     manual.emit("usage", { seconds: 60 });
     await waitFor(async () => (await callOf(app, callId)).cost_cents === 100, "the engine cost");
     expect(manual.said).toEqual([]);
-    // 60 s na peça, a 60 centavos por minuto: somam ao motor e passam o teto.
+    // 60 seconds from the component at 60 cents per minute combines with engine cost to exceed the cap.
     piece.emit("usage", { seconds: 60 });
     await waitFor(async () => (await kindsOf(app, callId)).includes("cost_ceiling_reached"), "the ceiling event");
     expect(manual.said).toEqual([expect.stringContaining("encerrar esta ligação")]);
@@ -262,13 +263,14 @@ describe("com o transcritor simulado", { timeout: 120_000 }, () => {
       { engine: "manual", agent_id: agentId, seconds: 60, input_tokens: 0, output_tokens: 0, cost_cents: 100 },
     ]);
     expect((await callOf(app, callId)).cost_cents).toBe(160);
-    // A duração da chamada é a do motor: o áudio da peça é o mesmo, e não soma tempo.
+    // Use the engine's duration as the call duration. The transcription component processed the same audio
+    // without adding time.
     expect((await eventsOf(app, callId)).find((event) => event.kind === "call_ended")?.payload).toMatchObject({ costCents: 160, seconds: 60 });
   });
 });
 
-describe("falha da peça de transcrição", { timeout: 120_000 }, () => {
-  it("a peça recusa abrir: transcriber_failed com o código, sem o texto do provedor, e a chamada segue sem ela", async () => {
+describe("transcription component failure", { timeout: 120_000 }, () => {
+  it("when transcription refuses to open, records transcriber_failed with the code and no provider message and continues without the component", async () => {
     const manual = manualEngine({ keyless: true });
     const { transcriber } = watchedTranscriber({ refuse: "rejected" });
     const { callId, transport, start, harness } = await scene("transcriber-refused", { engine: "manual" }, { manual, transcribers: [transcriber] });
@@ -277,7 +279,7 @@ describe("falha da peça de transcrição", { timeout: 120_000 }, () => {
 
     const failed = (await eventsOf(app, callId)).filter((event) => event.kind === "transcriber_failed");
     expect(failed.map((event) => event.payload)).toEqual([{ transcriber: "simulated", reason: "rejected" }]);
-    // O texto do provedor fica só no log de quem opera.
+    // Provider text stays in operator logs only.
     expect(harness.logs).toContainEqual(expect.objectContaining({ level: "error", fields: expect.objectContaining({ transcriber: "simulated", reason: "rejected", error: expect.stringContaining("refused to open") }) }));
 
     expect((await callOf(app, callId)).status).toBe("in_progress");
@@ -289,7 +291,7 @@ describe("falha da peça de transcrição", { timeout: 120_000 }, () => {
     expect(await kindsOf(app, callId)).toEqual(["call_started", "call_answered", "recording_notice", "transcriber_failed", "transcript_agent", "call_ended", "task_queued", "task_queued"]);
   });
 
-  it("a peça não responde no prazo: transcriber_failed com `unreachable`, e a chamada segue", async () => {
+  it("records transcriber_failed with `unreachable` on a component timeout and continues the call", async () => {
     const manual = manualEngine({ keyless: true });
     const hanging: StreamingTranscriber = { ...createSimulatedTranscriber(), connect: () => new Promise<StreamingTranscription>(() => undefined) };
     const { callId, transport, start, harness } = await scene("transcriber-timeout", { engine: "manual" }, { manual, transcribers: [hanging] });
@@ -304,7 +306,7 @@ describe("falha da peça de transcrição", { timeout: 120_000 }, () => {
     expect(await session.done).toMatchObject({ status: "completed", endReason: "caller_hangup" });
   });
 
-  it("peça com chave e sem chave cadastrada: não abre, grava `rejected`; com a chave cifrada, a peça recebe a chave aberta", async () => {
+  it("a component requiring a missing key records `rejected` and stays closed; with an encrypted key it receives the plaintext when opened", async () => {
     const manual = manualEngine({ keyless: true });
     const { transcriber, connects } = watchedTranscriber({ script: [], keyless: false, id: "keyed" });
     const first = await scene("transcriber-no-key", { engine: "manual" }, { manual, transcribers: [transcriber] });
@@ -325,7 +327,7 @@ describe("falha da peça de transcrição", { timeout: 120_000 }, () => {
     expect(await kindsOf(app, second.callId)).not.toContain("transcriber_failed");
   });
 
-  it("peça de fora do servidor sem a confirmação da 9.1: não abre, grava `unconfirmed`, nada vai ao fornecedor e a chamada segue; confirmada, abre", async () => {
+  it("an external component without confirmation under 9.1 records `unconfirmed`, sends nothing to the provider, and keeps the call active; with confirmation it opens", async () => {
     const { transcriber: base, connects } = watchedTranscriber({ script: [], id: "outside" });
     const transcriber: StreamingTranscriber = { ...base, processingLocation: { kind: "undeclared" } };
     const first = await scene("transcriber-unconfirmed", { engine: "manual" }, { manual: manualEngine({ keyless: true }), transcribers: [transcriber] });
@@ -347,7 +349,7 @@ describe("falha da peça de transcrição", { timeout: 120_000 }, () => {
     expect(await kindsOf(app, second.callId)).not.toContain("transcriber_failed");
   });
 
-  it("a peça cai no meio: transcriber_failed com `closed`, o áudio deixa de ir a ela, e a chamada segue com o motor", async () => {
+  it("mid-call component close records transcriber_failed with `closed`, stops its audio, and continues the engine call", async () => {
     const manual = manualEngine({ keyless: true });
     const { transcriber, sessions } = watchedTranscriber({ script: [{ afterAudioMs: 40, fail: "o serviço caiu (código 1006)" }] });
     const { callId, transport, start } = await scene("transcriber-drops", { engine: "manual" }, { manual, transcribers: [transcriber] });
@@ -369,7 +371,7 @@ describe("falha da peça de transcrição", { timeout: 120_000 }, () => {
     transport.callerAudio(100);
     expect(manual.audioBytes).toBe(7 * 320);
     expect(stream.audioBytes).toBe(2 * 320);
-    // Depois da queda, a conversa nem tenta mais mandar áudio à peça.
+    // After the component fails, the call stops sending audio to it.
     expect(sends).toBe(2);
     expect((await callOf(app, callId)).status).toBe("in_progress");
     transport.callerHangup();
@@ -378,9 +380,9 @@ describe("falha da peça de transcrição", { timeout: 120_000 }, () => {
 });
 
 /**
- * Peça de transcrição nas mãos do teste, com uma sessão por conexão: o teste vê quantas abriram, o
- * que cada uma recebeu e quando fechou. `gates[n]` segura a abertura da conexão `n` até ser solto, e
- * `usageOnClose` é a última medição que a conexão entrega ao fechar, como um serviço de verdade.
+ * Test-controlled transcription with one session per connection. Count opens, observed audio, and closes.
+ * `gates[n]` blocks opening connection `n` until released. `usageOnClose` is the closing usage report a real
+ * service would deliver.
  */
 function handTranscriber(options: { gates?: Array<Promise<unknown> | undefined>; usageOnClose?: number } = {}) {
   const sessions: Array<{ config: { language: string; vocabulary: readonly string[] }; audioBytes: number; closed: number; emit(event: string, ...args: unknown[]): void }> = [];
@@ -417,7 +419,7 @@ function handTranscriber(options: { gates?: Array<Promise<unknown> | undefined>;
 
 const handoff = { id: "t1", name: "transfer_to_agent", args: { agent: "Agendamento", reason: "agenda", summary: "Quer marcar." } };
 
-/** Dois agentes em motores de teste, o primeiro passa ao segundo, e a chamada pede a peça (que vale para os dois trechos). */
+/** Two agents with test engines. The first hands off to the second, and the call requests transcription for both segments. */
 async function pair(label: string, agents: { first?: AgentOptions; second?: AgentOptions }, transcribers: Map<string, StreamingTranscriber>) {
   const first = manualEngine({ id: "first", keyless: true });
   const second = manualEngine({ id: "second", keyless: true });
@@ -443,8 +445,8 @@ async function pair(label: string, agents: { first?: AgentOptions; second?: Agen
 
 const ledgerRows = async (callId: string, engine: string) => (await ledgerOf(app, callId)).filter((row) => row.engine === engine);
 
-describe("a peça é do trecho (passagem entre agentes, desenho do #198)", { timeout: 120_000 }, () => {
-  it("mesma peça e mesma abertura nos dois agentes: a passagem não abre segunda conexão, e o consumo depois dela vai com o agent_id do agente novo", async () => {
+describe("each segment owns its transcription component across agent handoffs (design #198)", { timeout: 120_000 }, () => {
+  it("with the same component and settings, handoff keeps the connection and attributes subsequent usage to the new agent_id", async () => {
     const piece = handTranscriber();
     const { callId, transport, session, ids, handOff } = await pair("piece-same", {}, new Map([["simulated", piece.transcriber]]));
     await waitFor(() => piece.sessions.length === 1, "the piece to open");
@@ -463,7 +465,7 @@ describe("a peça é do trecho (passagem entre agentes, desenho do #198)", { tim
     expect(only.audioBytes).toBeGreaterThan(before);
     only.emit("usage", { seconds: 30 });
     await waitFor(async () => (await ledgerRows(callId, "transcriber:simulated")).length === 2, "the piece usage after the handoff");
-    // O relógio do teste é o mesmo nas duas medições: a ordem é a do segundo, do maior para o menor.
+    // The test clock gives both measurements the same time. Order by seconds, greatest first.
     expect((await ledgerRows(callId, "transcriber:simulated")).map((row) => ({ agent: row.agent_id, seconds: row.seconds, cents: row.cost_cents })).sort((x, y) => y.seconds - x.seconds)).toEqual([
       { agent: ids.recepcao, seconds: 60, cents: 60 },
       { agent: ids.agenda, seconds: 30, cents: 30 },
@@ -471,15 +473,15 @@ describe("a peça é do trecho (passagem entre agentes, desenho do #198)", { tim
     transport.callerHangup();
     await session.done;
     expect(only.closed).toBe(1);
-    // O custo da ligação é a soma dos trechos, motor e peça.
+    // Call cost sums engine and transcription charges across segments.
     expect((await callOf(app, callId)).cost_cents).toBe(90);
   });
 
-  it("de uma peça para nenhuma: a peça fecha na troca, a última medição fica no trecho antigo, e nenhum pedaço de áudio chega a ela depois", async () => {
+  it("handoff to an agent with no component closes the old one, attributes its last usage to the old segment, and stops sending audio to it", async () => {
     const piece = handTranscriber({ usageOnClose: 12 });
-    // Até a fatia 4, a única entrada é `transcriberId`, que vale para todos os trechos. Para o agente
-    // novo não ter peça, a instalação deixa de achá-la depois do primeiro trecho: é o mesmo caminho
-    // de um agente sem peça (nenhuma escolha para o trecho).
+    // Through slice 4, `transcriberId` is the only input and applies to all segments. Simulate a new agent
+    // without a component by hiding it after segment one. This follows the path without a transcription
+    // choice for the second segment.
     let lookups = 0;
     const installed = new Map([["simulated", piece.transcriber]]);
     const onlyFirst = new Map(installed);
@@ -499,7 +501,7 @@ describe("a peça é do trecho (passagem entre agentes, desenho do #198)", { tim
     expect(piece.sessions).toHaveLength(1);
     transport.callerAudio(100);
     expect(old.audioBytes).toBe(heard);
-    // O que a peça antiga ainda disser não vale mais.
+    // Ignore anything emitted by the old transcription component.
     old.emit("closed", "server_gone");
     await tick();
     await waitFor(async () => (await ledgerRows(callId, "transcriber:simulated")).length === 1, "the last piece usage");
@@ -510,11 +512,11 @@ describe("a peça é do trecho (passagem entre agentes, desenho do #198)", { tim
     expect(old.closed).toBe(1);
   });
 
-  it("peça diferente que demora a abrir: a passagem conclui sem esperar, a nova recebe áudio quando abre, e a que abre depois do fim fecha na hora", async () => {
+  it("handoff completes before a different component is ready, sends it audio once open, and immediately closes it if opening finishes after hang-up", async () => {
     let release: () => void = () => undefined;
     const gate = new Promise<void>((resolve) => (release = resolve));
     const piece = handTranscriber({ gates: [undefined, gate] });
-    // O vocabulário do agente novo é outro: a abertura muda, e a peça é outra conexão.
+    // The new agent's vocabulary changes, so opening differs and transcription uses a new connection.
     const { callId, transport, session, ids, handOff } = await pair("piece-other", { second: { vocabulary: ["Dra. Lima"] } }, new Map([["simulated", piece.transcriber]]));
     await waitFor(() => piece.sessions.length === 1, "the first piece to open");
     await tick();
@@ -538,7 +540,7 @@ describe("a peça é do trecho (passagem entre agentes, desenho do #198)", { tim
     await session.done;
     expect(next.closed).toBe(1);
 
-    // A peça nova só abre depois de a ligação terminar: ela fecha na hora, e nada vai à linha do tempo.
+    // The new component opens after hang-up and closes immediately without writing timeline events.
     let late: () => void = () => undefined;
     const lateGate = new Promise<void>((resolve) => (late = resolve));
     const slow = handTranscriber({ gates: [undefined, lateGate] });
@@ -557,7 +559,7 @@ describe("a peça é do trecho (passagem entre agentes, desenho do #198)", { tim
     expect(await kindsOf(app, after.callId)).not.toContain("transcriber_failed");
   });
 
-  it("depois da passagem, o texto novo da peça arma a guarda do agente novo", async () => {
+  it("after handoff, new text from the component arms the new agent's guard", async () => {
     const piece = handTranscriber();
     const { callId, transport, session, first, second, ids, harness: h, handOff } = await pair("piece-guard", {}, new Map([["simulated", piece.transcriber]]));
     await waitFor(() => piece.sessions.length === 1, "the piece to open");
@@ -574,7 +576,8 @@ describe("a peça é do trecho (passagem entre agentes, desenho do #198)", { tim
     expect(second.callerTurnsClosed).toBe(1);
     expect(first.callerTurnsClosed).toBe(0);
     await waitFor(async () => (await kindsOf(app, callId)).includes("caller_unanswered"), "the guard to act");
-    // A peça cai depois da passagem: `transcriber_failed` leva o agente do trecho, como `transcript_agent`.
+    // The component fails after handoff. `transcriber_failed` identifies the current segment's agent, as
+    // `transcript_agent` does.
     only.emit("closed", "server_gone");
     await waitFor(async () => (await kindsOf(app, callId)).includes("transcriber_failed"), "the failure to be recorded");
     expect((await eventsOf(app, callId)).find((event) => event.kind === "transcriber_failed")?.payload).toEqual({ transcriber: "simulated", reason: "closed", agentId: ids.agenda });
@@ -586,7 +589,7 @@ describe("a peça é do trecho (passagem entre agentes, desenho do #198)", { tim
   });
 });
 
-/** O transporte num canal que volta: a transferência fica pendente até o teste dizer como terminou (como em `transfer-return.db.test.ts`). */
+/** Transport for a channel that returns. Keep transfer pending until the test reports how it ended (as in `transfer-return.db.test.ts`). */
 function returningTransport() {
   const base = manualTransport();
   let pending: ((outcome: TransferOutcome) => void) | undefined;
@@ -607,8 +610,8 @@ function returningTransport() {
   return { transport, transfers };
 }
 
-describe("a peça na transferência com volta (Vapi · fatia 5a)", { timeout: 120_000 }, () => {
-  it("a peça fecha com o motor na discagem, não ouve a linha chamar, e o trecho de volta abre a dele", async () => {
+describe("transcription component during transfer with return (Vapi · slice 5a)", { timeout: 120_000 }, () => {
+  it("closes the component with the engine at dial time, keeps ringing audio out, and opens a new component in the return segment", async () => {
     const piece = handTranscriber({ usageOnClose: 9 });
     const manual = manualEngine({ keyless: true });
     const organizationId = await createOrganization(app, "piece-transfer-return");
@@ -634,7 +637,7 @@ describe("a peça na transferência com volta (Vapi · fatia 5a)", { timeout: 12
     expect(manual.closed).toBe(1);
     expect(first.closed).toBe(1);
     await waitFor(async () => (await ledgerRows(callId, "transcriber:simulated")).length === 1, "the last piece usage");
-    // A linha chamando: nem o motor nem a peça ouvem.
+    // While the destination rings, neither the engine nor transcription receives audio.
     transport.callerAudio(100);
     expect(first.audioBytes).toBe(heard);
 

@@ -2,27 +2,23 @@ import type WebSocket from "ws";
 import { createPacer } from "./pacer";
 import { FRAME_BYTES, type CallTransport, type Schedule } from "./transport";
 
-// Teto do áudio guardado à espera de quem ouça (a sessão ainda está abrindo o motor): 5 s.
+// Buffer up to 5 s of caller audio while the engine is opening.
 const MAX_HELD_BYTES = 5 * 16_000;
 
 export interface WebTransport extends CallTransport {
-  /** Áudio que chegou do navegador. */
+  /** Audio received from the browser. */
   receiveAudio(pcm: Buffer): void;
-  /** O navegador desligou (mensagem `hangup`) ou o socket fechou sem aviso. */
+  /** The browser sent `hangup` or closed its socket unexpectedly. */
   callerLeft(): void;
-  /** Diz ao navegador como a chamada terminou e fecha o socket. Só a primeira chamada vale. */
+  /** Tells the browser how the call ended and closes the socket. Only the first call takes effect. */
   end(status: string, reason: string): void;
 }
 
 /**
- * `CallTransport` sobre o WebSocket da chamada pelo navegador. O áudio é o mesmo PCM16 mono
- * 8 kHz da telefonia; só muda por onde ele passa.
- *
- * A fala do agente sai na cadência real, em pedaços de até 20 ms (`pacer.ts`).
- *
- * No navegador não há para onde transferir o áudio. A transferência fica registrada como em
- * qualquer chamada (o evento e o resumo ao humano são o que importa) e a conversa termina pelo
- * caminho de transferência: quem está na tela recebe `ended` com `status: "transferred"`.
+ * `CallTransport` over the browser call WebSocket. Uses the same 8 kHz mono PCM16 as the phone
+ * transport. Plays agent speech in realtime chunks no larger than 20 ms (`pacer.ts`). The browser
+ * cannot connect transferred audio. Record the normal event and briefing and end as a transfer. The
+ * browser receives `ended` with `status: "transferred"`.
  */
 export function createWebTransport(socket: WebSocket, options: { schedule: Schedule; now: () => number }): WebTransport {
   let audioHandler: ((pcm: Buffer) => void) | undefined;
@@ -69,8 +65,8 @@ export function createWebTransport(socket: WebSocket, options: { schedule: Sched
       pacer.stop();
       hangupHandler?.();
     },
-    // Os três só esperam a fala sair: quem diz `ended` e fecha o socket é `end`, chamado quando
-    // a conversa terminou de gravar tudo e o desfecho é conhecido.
+    // All three operations wait for pending playback. Only `end` sends `ended` and closes the
+    // socket, after the conversation has stored all data and knows the outcome.
     hangup: pacer.drained,
     transfer: () => pacer.drained(),
     async close() {

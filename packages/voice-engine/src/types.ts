@@ -5,7 +5,7 @@ import type { AnalysisGuess } from "./analysis";
 import type { Brain, BrainFailure, BrainPrice } from "./brain";
 import type { OutcomeGuess } from "./outcome";
 
-/** Definição de ferramenta no formato que os motores entendem (JSON Schema em `parameters`). */
+/** Tool definition in the engine's format, with JSON Schema in `parameters`. */
 export interface ToolSpec {
   name: string;
   description: string;
@@ -14,156 +14,181 @@ export interface ToolSpec {
 
 export interface VoiceSessionConfig {
   instructions: string;
-  /** Fala de abertura. O agente fala primeiro quando presente. */
+  /** Opening phrase. When present, the agent speaks first. */
   greeting?: string;
   voiceId?: string;
   /** BCP 47, ex.: "pt-BR". */
   language: string;
   tools: ToolSpec[];
   /**
-   * Nomes e termos que podem aparecer na ligação, já conferidos pela regra de `@deskvoice/core`
-   * (`checkVocabulary`). É dica de reconhecimento, que o provedor pode ignorar, e não garantia de
-   * que o agente vá entender. Vazia ou ausente, o motor envia ao provedor o mesmo de antes. O motor
-   * em pipeline (R5) reaproveita este campo no serviço de transcrição dele.
+   * Names and terms that may come up in the call, validated by `checkVocabulary` in
+   * `@deskvoice/core`. This is a recognition hint the provider may ignore. It does not guarantee
+   * understanding. If empty or omitted, the request stays the same as before. The pipeline engine
+   * (R5) reuses the field in its transcription service.
    */
   vocabulary?: readonly string[];
   /**
-   * Ambiente de quem liga. `noisy` ajusta a detecção de fala do provedor para ruído de fundo (obra,
-   * música, pessoas falando): o fim de turno não espera o ruído acabar, e o ruído interrompe menos.
-   * `normal` ou ausente, o motor envia ao provedor o mesmo de antes. Os valores de `noisy` são ponto
-   * de partida (docs/specs/2026-11-14-ambiente-barulhento.md); o efeito real não foi medido.
+   * Caller environment. `noisy` tunes provider speech detection for background noise from
+   * construction, music, or people talking. It avoids waiting for the noise to stop at the end of a
+   * turn and reduces interruptions by noise. With `normal` or no value, the provider request stays
+   * the same as before. These are starting settings (docs/specs/2026-11-14-ambiente-barulhento.md).
+   * Their real effect is unmeasured.
    */
   listeningEnvironment?: ListeningEnvironment;
   /**
-   * `text`: sessão de teste do agente (docs/specs/2026-11-21-testes-do-agente.md, 5.3). Quem liga
-   * fala por `sendUserText`, o agente responde em `transcript` e avisa o fim da resposta em
-   * `turnDone`; não há áudio. Só para motor com `textMode`. Ausente, vale `audio`, a ligação de sempre.
+   * `text` uses the agent-test session (docs/specs/2026-11-21-testes-do-agente.md, 5.3). The caller
+   * uses `sendUserText`, and the agent responds through `transcript` followed by `turnDone`, with
+   * no audio. Requires `textMode` support. If unset, defaults to the regular `audio` call mode.
    */
   mode?: "audio" | "text";
 }
 
-/** Como o agente ajusta a detecção de fala do provedor. `normal` é o de sempre. */
+/** Agent configuration for provider speech detection. `normal` preserves the usual behavior. */
 export type ListeningEnvironment = "normal" | "noisy";
 
 export interface Usage {
   seconds?: number;
-  /** Tokens de entrada no preço cheio (áudio, quando o motor separa; todos, quando não separa). */
+  /**
+   * Full-price input tokens. Includes audio tokens when the engine reports them separately,
+   * otherwise all input.
+   */
   inputTokens?: number;
   outputTokens?: number;
-  /** Quando o motor separa: entrada de texto (instruções, resultados de ferramenta), entrada em cache e saída de texto. */
+  /**
+   * When reported separately: text input (instructions and tool results), cached input, and text
+   * output.
+   */
   textInputTokens?: number;
   cachedInputTokens?: number;
   textOutputTokens?: number;
 }
 
-/** De onde veio o marco de fim da vez de quem ligou (`callerTurnEnded`). */
+/** Source of the caller end-of-turn measurement (`callerTurnEnded`). */
 export type CallerTurnSource = "vad" | "transcript";
 
 export interface VoiceSessionEvents {
-  /** Fala do agente. Sempre PCM16 mono 8 kHz, em pedaços de qualquer tamanho. */
+  /** Agent speech, always 8 kHz mono PCM16, in chunks of any size. */
   audio(pcm16_8k: Buffer): void;
   transcript(turn: { speaker: "user" | "agent"; text: string }): void;
   toolCall(call: { id: string; name: string; args: unknown }): void;
   /**
-   * O provedor desistiu destas chamadas de ferramenta (o Gemini avisa com `toolCallCancellation`,
-   * em geral porque quem ligou falou por cima): o resultado delas não deve ir em `sendToolResult`.
+   * The provider canceled these tool calls. Gemini sends `toolCallCancellation`, generally after
+   * the caller interrupts. Do not send those results using `sendToolResult`.
    */
   toolCallCancelled(ids: string[]): void;
-  /** O usuário falou por cima: quem toca o áudio deve descartar o que ainda não saiu. */
+  /** The caller interrupted. Playback must drop audio that has not gone out yet. */
   interrupted(): void;
   /**
-   * Há sinal de que quem ligou está falando: início de fala detectado pelo provedor, ou um pedaço
-   * novo de transcrição. Vem muitas vezes por turno. Não diz quando a fala acabou: é o que a guarda
-   * contra o silêncio precisa saber, e é o que o provedor erra com ruído.
-   *
-   * `words` é verdadeiro quando o sinal é texto novo da transcrição de quem ligou, e falso quando é
-   * só detecção de início de fala.
+   * Signal that the caller is speaking, from provider speech-start detection or a new transcript
+   * fragment. May occur multiple times per turn. It does not indicate the end of speech. The
+   * silence guard needs this signal, and noise may cause a false signal. `words` is true for new
+   * caller transcript text and false for speech-start detection only.
    */
   callerActivity(signal: { words: boolean }): void;
   /**
-   * A vez de quem ligou acabou, pelo que o motor sabe agora. É o marco da latência por turno: quem
-   * mede (a sessão, com o relógio dela) conta daqui até o primeiro áudio do agente que sai para a
-   * linha. Pode vir mais de uma vez antes da resposta: vale o último. Opcional para o motor: sem
-   * ele, não há medida, e nada quebra.
-   *
-   * `source` diz de onde veio o marco. `vad`: o provedor detectou o fim da fala (OpenAI,
-   * `input_audio_buffer.speech_stopped`). `transcript`: o provedor não avisa o fim da fala, e o
-   * marco é o pedaço mais recente da transcrição de quem ligou (Gemini); a transcrição chega depois
-   * do fim real da fala, então a medida sai menor que a espera de verdade.
+   * The caller's turn has ended as far as the engine knows. This is the baseline for turn latency.
+   * The session uses its clock to measure from here to the first agent audio sent to the line. If
+   * several signals arrive before a response, use the latest. Engines may omit this event, in which
+   * case there is no measurement. `source` gives the origin. `vad`: the provider detected end of
+   * speech (OpenAI, `input_audio_buffer.speech_stopped`). `transcript`: the provider gives no end
+   * signal, so use the latest caller transcript fragment (Gemini). Transcription arrives after
+   * speech actually ends, so this underestimates the caller's wait.
    */
   callerTurnEnded(signal: { source: CallerTurnSource }): void;
-  /** Incremento desde o último `usage` (não é acumulado): quem mede custo soma os eventos. */
+  /** Increment since the prior `usage` event. Cost tracking sums the events. */
   usage(usage: Usage): void;
-  /** Seguido de `closed` quando é fatal; sozinho, a sessão continua. */
+  /** A fatal error is followed by `closed`. The session continues when only the error arrives. */
   error(error: Error): void;
   /**
-   * O motor trocou a conexão com o provedor por uma nova, retomando a mesma conversa, sem fechar a
-   * sessão (o provedor avisou que ia fechar a de antes, ou ela caiu). Só informa: nada muda para quem
-   * chama, e o consumo da conexão nova continua chegando em `usage`.
+   * The engine replaced the provider connection and resumed the conversation without ending the
+   * session, after a warning or a disconnect. Informational only. Callers need take no action and
+   * usage for the new connection continues through `usage`.
    */
   resumed(): void;
   /**
-   * Sessão em `mode: "text"`: a resposta do agente acabou, sem ferramenta pendente. É o fim do turno
-   * de um teste do agente. Opcional: motor sem `textMode` não emite.
+   * With `mode: "text"`, the agent response is complete and no tools are pending. This ends an
+   * agent-test turn. Engines without `textMode` do not emit it.
    */
   turnDone(): void;
   /**
-   * Só motores com peças separadas (o pipeline, R5). Incremento de consumo de uma peça, já com o
-   * custo pelo preço dela. Opcional: motor que não emite continua no caminho de `usage`, sem mudança.
+   * For engines with separate components, such as the pipeline (R5), reports a component usage
+   * increment with its cost at that component's rate. An engine that omits it uses `usage` as
+   * before.
    */
   pieceUsage(line: PieceUsageLine): void;
   /**
-   * O consumo de um modelo que o motor pede ao provedor à parte, dentro da mesma sessão, e que o
-   * provedor cobra pelo preço desse modelo, e não pelo do motor (o OpenAI Realtime e a transcrição
-   * de quem ligou, item 3.4 da revisão fria da 0.50.0). Incremento, como `usage`. Opcional: motor que
-   * não pede modelo à parte não emite.
+   * Usage for a separate model request made within the same engine session. The provider bills it
+   * at that model's price, as with caller transcription in OpenAI Realtime (0.50.0 cold review,
+   * item 3.4). Reports increments like `usage`. Engines with no separate model request do not emit
+   * it.
    */
   sideUsage(line: SideUsageLine): void;
   /**
-   * Só o pipeline (R5, fatia 3c-1): o tempo de um turno respondido, um evento por turno, no primeiro
-   * áudio da resposta entregue. Turno que não chega a tocar áudio não emite. Opcional: motor que não
-   * emite não muda nada.
+   * Pipeline only (R5, slice 3c-1): total time for an answered turn, emitted once when the first
+   * response audio is delivered. A turn that never delivers audio does not emit it. Other engines
+   * can omit it.
    */
   pipelineTurnLatency(latency: PipelineTurnLatency): void;
   /**
-   * A transcrição de quem ligou devolveu um trecho que o motor descartou: não sai em `transcript` nem
-   * vira turno. Hoje, só o eco do vocabulário do agente (o `gpt-4o-mini-transcribe` devolve o próprio
-   * `prompt` com áudio ambíguo). Sem o texto. O custo do trecho sai como sempre. Opcional: motor que não
-   * descarta não emite.
+   * The engine discarded a caller transcript segment. It does not go in `transcript` or start a
+   * turn. Currently applies only to vocabulary echo (with ambiguous audio, `gpt-4o-mini-transcribe`
+   * can return its own `prompt`). Excludes the text and keeps reporting usage. Engines that do not
+   * discard segments omit it.
    */
   transcriptDiscarded(discarded: TranscriptDiscarded): void;
   closed(reason: string): void;
 }
 
 /**
- * O tempo de um turno do pipeline (seção 3.5 de `docs/specs/2026-11-17-motor-de-voz-em-pipeline.md`),
- * em ms, pelo `Clock` de quem abriu a ligação. Só números: nada do provedor vai aqui.
+ * Pipeline turn latency in milliseconds on the call opener's `Clock` (section 3.5 of
+ * `docs/specs/2026-11-17-motor-de-voz-em-pipeline.md`). Numeric values only, with no provider data.
  */
 export interface PipelineTurnLatency {
-  /** Do fim da fala de quem ligou (o `endMs` do trecho final, no relógio do pipeline) à chegada do trecho final. `0` com `endFromArrival`. */
+  /**
+   * Time from end of caller speech (`endMs` of the final segment on the pipeline clock) to arrival
+   * of the final segment. `0` with `endFromArrival`.
+   */
   endpointMs: number;
-  /** Do pedido ao cérebro que deu o primeiro texto da resposta até esse texto. */
+  /** From the brain request that produced the response's first text until that text arrived. */
   brainFirstTextMs: number;
-  /** Do primeiro `push` da resposta à voz até o primeiro áudio dela entregue a quem abriu. */
+  /**
+   * From the first response `push` to the synthesizer until its first audio reaches the session
+   * opener.
+   */
   voiceFirstAudioMs: number;
-  /** Do fim da fala ao primeiro áudio da resposta entregue a quem abriu. Inclui a ferramenta, quando houve. */
+  /**
+   * From end of speech until the session opener receives the first audio of the response, including
+   * tool time if any.
+   */
   totalMs: number;
-  /** A peça não deu `endMs` (ou ele caía depois da chegada): o fim da fala é a chegada do trecho final. */
+  /**
+   * When the component omitted `endMs` or supplied a value after arrival, use final-segment arrival
+   * as the end of speech.
+   */
   endFromArrival: boolean;
-  /** Uma ferramenta rodou entre o fim da fala e o primeiro áudio: fica fora do orçamento "sem ferramenta" da 3.5. */
+  /**
+   * A tool ran between end of speech and first audio, so the turn is outside the no-tool latency
+   * budget in 3.5.
+   */
   tool: boolean;
 }
 
 /**
- * Quanto pesou a abertura do pipeline (a nota da chave, fatia 3c-1), em ms, pelo `Clock` de quem
- * abriu. As duas etapas correm juntas, e `totalMs` é o tempo até as duas acabarem.
+ * Pipeline startup timing in milliseconds, using the call opener's `Clock` (credential note, slice
+ * 3c-1). The two stages run concurrently and `totalMs` measures through completion of both.
  */
 export interface PipelineOpening {
-  /** A transcrição abrindo: é o que prova a chave dela. */
+  /** Transcription startup, which also verifies its key. */
   transcriberMs: number;
-  /** As falas prontas: a síntese das que faltavam no cache e, com cache, a conferência da chave da voz. */
+  /**
+   * Preparation of fixed phrases: synthesize cache misses and check the voice key when a phrase
+   * comes from cache.
+   */
   fixedSpeechMs: number;
-  /** A conferência da chave da voz (`checkKey`). `null` quando não rodou: nada veio do cache, e a síntese provou a chave. */
+  /**
+   * Voice key check (`checkKey`). `null` when it did not run, because all phrases were synthesized
+   * and synthesis already verified the key.
+   */
   keyCheckMs: number | null;
   /** Quantas falas prontas a abertura pediu, e quantas delas vieram do cache. */
   fixedSpeech: number;
@@ -171,30 +196,30 @@ export interface PipelineOpening {
   totalMs: number;
 }
 
-/** As peças do pipeline, no rótulo do extrato (`<peça>:<id>`, como o `transcriber:<id>` do #245). */
+/** Pipeline components as ledger labels (`<component>:<id>`, such as `transcriber:<id>` in #245). */
 export type PipelinePieceKind = "transcriber" | "brain" | "synthesizer";
 
 /**
- * Uma linha de custo de uma peça (`VoiceSessionEvents.pieceUsage`, seção 3.3 de
- * `docs/specs/2026-11-17-motor-de-voz-em-pipeline.md`). `costMicrocents` ausente é **custo não
- * medido** (peça sem preço conhecido, ou consumo não declarado), nunca zero: é a regra da R4 e do
- * `SpeechUsage`. `estimated` diz se o consumo foi contado aqui em vez de declarado pelo provedor.
+ * Component cost row (`VoiceSessionEvents.pieceUsage`, section 3.3 of
+ * `docs/specs/2026-11-17-motor-de-voz-em-pipeline.md`). Missing `costMicrocents` means unmeasured,
+ * for example when price or reported usage is missing. It never means zero, as specified in R4 and
+ * `SpeechUsage`. `estimated` identifies usage calculated here instead of reported by the provider.
  */
 export interface PieceUsageLine {
   piece: PipelinePieceKind;
   id: string;
   model?: string;
   usage: Usage;
-  /** Só na voz: caracteres enviados ao provedor. */
+  /** Speech synthesis only: characters sent to the provider. */
   characters?: number;
   costMicrocents?: number;
   estimated: boolean;
 }
 
 /**
- * Uma linha de consumo de um modelo à parte do motor (`VoiceSessionEvents.sideUsage`), com o preço
- * desse modelo. `estimated` diz que o provedor não informou o consumo, e o motor o contou do áudio
- * que mandou: a conta pende para mais, nunca para menos.
+ * Usage row for a model the engine calls separately (`VoiceSessionEvents.sideUsage`), billed at
+ * that model's price. `estimated` means the provider reported no usage and the engine estimated
+ * from the audio it sent. This estimate can be high but not low.
  */
 export interface SideUsageLine {
   model: string;
@@ -205,141 +230,151 @@ export interface SideUsageLine {
 
 export interface VoiceSession {
   on<K extends keyof VoiceSessionEvents>(event: K, handler: VoiceSessionEvents[K]): void;
-  /** Áudio de quem ligou. Sempre PCM16 mono 8 kHz. */
+  /** Caller audio, always 8 kHz mono PCM16. */
   sendAudio(pcm16_8k: Buffer): void;
   sendToolResult(id: string, result: unknown): void;
-  /** Pede ao motor uma fala com este conteúdo (aviso de gravação, desculpa, espera). */
+  /**
+   * Asks the engine to speak the given text, such as a recording notice, apology, or waiting
+   * message.
+   */
   say(text: string): void;
   /**
-   * Pede ao provedor que dê por encerrada a fala de quem ligou e responda ao que ouviu. A guarda
-   * contra o silêncio chama isto quando o provedor não viu o fim do turno.
-   *
-   * Diz se agiu: `false` quando o motor não mandou nada, porque o provedor já tinha fechado a vez
-   * de quem ligou e só está lento (a resposta que vier não foi forçada). `true`, ou sem retorno,
-   * quando mandou fechar. A sessão só tira o turno da latência por turno quando o motor agiu.
+   * Asks the provider to close the caller's turn and answer what it heard. The silence guard calls
+   * this when the provider misses end of turn. Returns `false` if no message was sent because the
+   * provider had already closed the turn and was still responding. That response is unforced.
+   * Returns `true` or no value if the engine requested closure. Exclude the turn from latency
+   * measurements only when the engine acted.
    */
   closeCallerTurn(): boolean | void;
   /**
-   * O provedor já fechou a vez de quem ligou e prepara a resposta, que ainda não chegou em áudio. A
-   * guarda contra o silêncio lê isto antes de pedir para repetir: com a resposta a caminho, o pedido
-   * entraria na fila atrás dela e soaria logo depois (ligação real pelo WhatsApp, 26/11/2026). A guarda
-   * espera um prazo a mais, uma vez, e pede mesmo assim se o áudio não vier. Sem o método, pede como antes.
+   * The provider already closed the turn and is preparing a response without sending audio yet. The
+   * silence guard checks before asking the caller to repeat. If a response is coming, the prompt
+   * would queue behind it and play immediately after, as observed on a real WhatsApp call on
+   * 26/11/2026. Wait one additional timeout once, then prompt if audio still has not arrived. If
+   * this method is missing, prompt as before.
    */
   answering?(): boolean;
   /**
-   * Contexto para o agente, que não vira fala por si. Entra pelo mecanismo que o provedor documenta,
-   * nunca por `say`. Sem o método, o motor não aceita orientação, e quem chama registra isso.
-   * Depois de `close`, não manda nada.
+   * Agent context that does not cause speech on its own. Use the provider's documented mechanism
+   * without calling `say`. Without this method, the engine does not accept guidance and the caller
+   * records it. After `close`, send nothing.
    */
   guide?(text: string): void;
   /**
-   * Quanto da fala desta sessão já tocou para quem ligou, em ms, acumulado desde o início da sessão.
-   * Quem toca o áudio chama na interrupção, antes de descartar o resto, para o motor cortar no
-   * histórico o que não chegou a tocar. Sem o método, o motor não corta e nada muda.
+   * Milliseconds of speech already played to the caller, accumulated from session start. Playback
+   * reports this on interruption before discarding the remainder, so the engine can remove unplayed
+   * speech from history. Without this method, the engine keeps the history unchanged.
    */
   played?(ms: number): void;
   /**
-   * Sessão em `mode: "text"`: o que quem liga diz, em texto. Só nos motores com `textMode`; o fim da
-   * resposta vem em `turnDone`.
+   * Caller input as text in `mode: "text"`. Only for engines with `textMode`. The response ends
+   * with `turnDone`.
    */
   sendUserText?(text: string): void;
   close(): Promise<void>;
 }
 
 export interface EnginePricing {
-  /** Centavos de dólar por minuto de conversa, quando o provedor cobra por tempo. */
+  /** US cents per conversation minute for providers that bill by time. */
   centsPerMinute?: number;
-  /** Centavos de dólar por milhão de tokens de áudio. */
+  /** US cents per million audio tokens. */
   centsPerMillionInputTokens?: number;
   centsPerMillionOutputTokens?: number;
-  /** Preços menores que o provedor cobra por texto e por entrada em cache. Sem eles, vale o preço cheio. */
+  /** Lower rates for text and cached input. If omitted, use the full rate. */
   centsPerMillionTextInputTokens?: number;
   centsPerMillionCachedInputTokens?: number;
   centsPerMillionTextOutputTokens?: number;
-  /** Data em que o preço foi conferido na página do provedor (AAAA-MM-DD). */
+  /** Date the price was checked on the provider's page (YYYY-MM-DD). */
   checkedOn: string;
   source: string;
 }
 
 export interface ConnectOptions {
-  /** Sobrepõe o modelo padrão do motor. */
+  /** Overrides the engine's default model. */
   model?: string;
-  /** Sobrepõe a URL do WebSocket do provedor (testes apontam para um servidor falso). */
+  /** Overrides the provider WebSocket URL so tests can point at a fake server. */
   baseUrl?: string;
-  /** Prazo para a conexão abrir e, depois, para o provedor confirmar a sessão. Padrão: 10 s cada. */
+  /**
+   * Timeout to open the connection, then to confirm the session with the provider. Defaults to 10 s
+   * for each stage.
+   */
   readyTimeoutMs?: number;
-  /** Agendador do prazo (`setTimeout` por padrão). Devolve como cancelar. */
+  /** Timeout scheduler (`setTimeout` by default). Returns a cancellation function. */
   schedule?: (fn: () => void, delayMs: number) => () => void;
 }
 
 /**
- * O provedor não respondeu no prazo ao abrir a sessão. Quem ligou já foi atendido: a chamada
- * precisa sair do silêncio, então quem chama `connect` trata isto como recusa, e não espera.
+ * The provider did not respond before the startup deadline. The caller is already connected and
+ * needs an audible response, so `connect` callers treat this as a refusal without further waiting.
  */
 export class EngineTimeoutError extends Error {}
 
 /**
- * O resultado do teste de uma chave, num vocabulário fechado: a tela e a saúde traduzem o código,
- * e nunca repassam o texto do provedor.
+ * Key-check result from a closed vocabulary. The panel and health check translate the code and
+ * never forward provider text.
  */
 export const KEY_CHECK_RESULTS = [
-  /** A chave foi aceita e dá acesso ao modelo que o motor usa. */
+  /** The key was accepted and can access the engine's model. */
   "accepted",
-  /** O provedor recusou a chave (inválida, revogada ou sem permissão). */
+  /** The provider rejected the key because it is invalid, revoked, or lacks permission. */
   "rejected",
-  /** A chave foi aceita, mas o modelo que o motor usa não existe para ela. */
+  /** The key was accepted but cannot access the engine's model. */
   "model_unavailable",
-  /** O provedor disse que falta crédito ou que o limite de gasto da conta foi atingido. */
+  /** The provider reported insufficient credit or an account spend cap. */
   "no_credit",
-  /** O provedor não atende o país, a região ou o território de onde o servidor fala com ele. */
+  /** The provider does not serve the country, region, or territory from which this server connects. */
   "region_unavailable",
-  /** O provedor pediu para esperar (limite de pedidos). */
+  /** The provider asked to wait due to rate limiting. */
   "rate_limited",
-  /** Sem resposta: prazo esgotado, DNS, conexão recusada ou derrubada. */
+  /** No response: timeout, DNS failure, connection refused, or dropped connection. */
   "unreachable",
-  /** O provedor respondeu, com erro do lado dele (5xx). */
+  /** The provider responded with a server error (5xx). */
   "provider_error",
-  /** O provedor respondeu algo que não é o que a documentação descreve. */
+  /** The provider's response differs from the documented response. */
   "unexpected_response",
-  /** O motor não usa chave. */
+  /** The engine needs no key. */
   "not_needed",
 ] as const;
 export type KeyCheckResult = (typeof KEY_CHECK_RESULTS)[number];
 
 export interface KeyCheck {
   result: KeyCheckResult;
-  /** O modelo conferido (o mesmo que `connect` abre). Ausente no motor sem chave. */
+  /** Model verified, matching the one `connect` opens. Omitted on engines that use no key. */
   model?: string;
 }
 
 export interface KeyCheckOptions {
-  /** Sobrepõe o modelo padrão do motor. */
+  /** Overrides the engine's default model. */
   model?: string;
-  /** Sobrepõe a URL da API HTTP do provedor (testes apontam para um servidor falso). */
+  /** Overrides the provider HTTP API URL so tests can point at a fake server. */
   baseUrl?: string;
   fetch?: typeof fetch;
-  /** Prazo da resposta. Padrão: 10 s; 30 s no pedido completo (`analyze`). */
+  /** Response timeout. Defaults to 10 s or 30 s for the full request (`analyze`). */
   timeoutMs?: number;
-  /** Agendador do prazo (`setTimeout` por padrão). Devolve como cancelar. */
+  /** Timeout scheduler (`setTimeout` by default). Returns a cancellation function. */
   schedule?: (fn: () => void, delayMs: number) => () => void;
 }
 
-/** Uma voz do provedor. `style` é o descritor que a documentação dele usa ("Warm", "Bright"). */
+/**
+ * Provider voice. `style` preserves the descriptor from its documentation, such as "Warm" or
+ * "Bright".
+ */
 export interface EngineVoice {
   id: string;
   style?: string;
-  /** O provedor recomenda esta voz. A tela escreve o rótulo no idioma dela. */
+  /** The provider recommends this voice. The panel localizes the label. */
   recommended?: boolean;
   /**
-   * A amostra que o botão "Ouvir" da tela do agente toca, por idioma falado: o caminho do arquivo
-   * relativo a `apps/panel/public/` (`voice-samples/<motor>/<voz>.<idioma>.mp3`). Sem a do idioma do
-   * agente, a tela toca a de pt-BR e diz que é em português; sem nenhuma, o botão fica desligado e a
-   * tela diz por quê. A cerca `voice-samples-exist` reprova caminho sem arquivo (DESA-397, fatia 1a).
+   * Sample for the Listen button in the agent screen, keyed by spoken language. The path is
+   * relative to `apps/panel/public/` (`voice-samples/<engine>/<voice>.<language>.mp3`). If the
+   * agent's language has no sample, play pt-BR and label the sample as Portuguese. If neither
+   * exists, disable the button and show why. The `voice-samples-exist` check rejects paths with no
+   * corresponding file (DESA-397, slice 1a).
    */
   sample?: { "pt-BR"?: string; en?: string; es?: string };
 }
 
-/** De onde veio uma declaração do provedor, como `pricing.checkedOn`: endereço e dia conferido. */
+/** Source of a provider statement, like `pricing.checkedOn`: address and date checked. */
 export interface LocationSource {
   url: string;
   /** `AAAA-MM-DD`. */
@@ -347,93 +382,98 @@ export interface LocationSource {
 }
 
 /**
- * Onde o áudio é processado. País só existe com fonte: o tipo não deixa declarar um sem a outra.
- * `undeclared` é o provedor que não publica o lugar, e isso precisa aparecer na tela, porque
- * silêncio ali se confunde com garantia.
+ * Where the provider processes audio. The type requires a source for any country claim.
+ * `undeclared` means the provider does not publish a location. The panel must say so because
+ * leaving it blank could look like a location guarantee.
  */
 export type ProcessingLocation =
   | { kind: "this-server" }
   | { kind: "undeclared" }
   | { kind: "country"; country: string; source: LocationSource };
 
-/** O que a classificação precisa saber: o que foi dito e o que o agente fez. */
+/** Classification input: what was said and what the agent did. */
 export interface ClassifyInput {
-  /** Falas da ligação, uma por linha, com quem falou. */
+  /** Call transcript, with one speech turn per line and its speaker. */
   transcript: string;
-  /** Ferramentas chamadas na ligação, pelo nome. */
+  /** Names of tools called during the call. */
   tools: readonly string[];
   /**
-   * Pede o formato completo: o desfecho e a análise da ligação na mesma resposta. Só vale para motor
-   * com `analyzes`. Sem ele, o pedido é exatamente o só de desfecho.
+   * Requests the full format: outcome and analysis in one response. Requires an engine with
+   * `analyzes`. Otherwise the request is identical to the outcome-only request.
    */
   analyze?: boolean;
 }
 
 export interface ClassifyOptions {
   fetch?: typeof fetch;
-  /** Prazo da resposta. Padrão: 10 s; 30 s no pedido completo (`analyze`). */
+  /** Response timeout. Defaults to 10 s or 30 s for the full request (`analyze`). */
   timeoutMs?: number;
-  /** Agendador do prazo (`setTimeout` por padrão). Devolve como cancelar. */
+  /** Timeout scheduler (`setTimeout` by default). Returns a cancellation function. */
   schedule?: (fn: () => void, delayMs: number) => () => void;
-  /** Sobrepõe a URL da API HTTP do provedor (testes apontam para um servidor falso). */
+  /** Overrides the provider HTTP API URL so tests can point at a fake server. */
   baseUrl?: string;
   /**
-   * Sobrepõe o modelo do pedido de classificação. Sem ele, o modelo do motor — o mesmo de antes
-   * desta opção existir. Só a classificação lê: a voz em tempo real tem o modelo dela.
+   * Overrides the classification model. If absent, use the engine's default as before. Only
+   * classification reads this option. Live voice has its own model.
    */
   model?: string;
 }
 
-/** Por que a classificação não leu um desfecho: o vocabulário do teste da chave, menos o que não é falha. */
+/**
+ * Why classification returned no outcome, using the key-check vocabulary without nonfailure
+ * results.
+ */
 export type ClassifyFailure = Exclude<KeyCheckResult, "accepted" | "not_needed">;
 
 /**
- * O que a classificação devolve: o palpite, ou o motivo de não haver. Nos dois casos, o consumo
- * que o provedor declarou e o custo dele pelo preço do modelo de texto, para entrar no custo da
- * chamada (um 200 fora da forma também foi cobrado).
- *
- * O custo vem em duas vistas do mesmo número: `costMicrocents`, a exata, e `costCents`, ela
- * arredondada para cima. Quem lê uma ligação custa cerca de 0,03 centavo, então quem grava o
- * extrato usa o micro-centavo e arredonda uma vez só, no total da chamada.
+ * Predicted outcome or the reason no result was available. Both variants include provider-reported
+ * usage and cost at the text model's rates for the call ledger, since a malformed 200 can still be
+ * billed. `costMicrocents` is exact and `costCents` rounds the same value up to whole cents.
+ * Classifying a call costs about 0.03 cents, so persist microcents and round once at the total.
  */
 export type ClassifyResult = { model: string; usage: Usage; costCents: number; costMicrocents: number } & (
-  // `analysis` só no pedido completo, já na forma e antes da checagem contra a transcrição.
+  // `analysis` is included only for the full request, parsed but not yet checked against the
+  // transcript.
   | { ok: true; guess: OutcomeGuess; analysis?: AnalysisGuess }
-  // `status` é o HTTP da resposta; `null` quando ela não veio (prazo, rede).
+  // `status` is the response's HTTP status. It is `null` when no response arrives, such as a
+  // timeout or network failure.
   | { ok: false; failure: ClassifyFailure; status: number | null }
 );
 
-/** A transcrição de um lado da gravação: o texto, ou o motivo de não haver um, e sempre o custo. */
+/**
+ * Transcription for one channel of a recording: text or reason no text was available, always with
+ * cost.
+ */
 export type TranscribeResult = { model: string; usage: Usage; costCents: number } & (
-  // `text` vazio é "o provedor ouviu e não achou fala", não falha.
+  // Empty `text` means the provider heard no speech and transcription succeeded.
   | { ok: true; text: string }
   | { ok: false; failure: ClassifyFailure; status: number | null }
 );
 
 export interface TranscribeInput {
-  /** Um lado da chamada, WAV PCM16 mono. */
+  /** One side of the call, in mono PCM16 WAV. */
   audio: Uint8Array;
-  /** Duração do áudio, para o preço por minuto quando o provedor não declara o consumo. */
+  /** Audio duration for per-minute pricing when the provider omits usage. */
   seconds: number;
   /** O idioma do agente (`pt-BR`). */
   language: string;
 }
 
-/** Transcreve áudio já gravado, depois da chamada. */
+/** Transcribes previously recorded audio after the call. */
 export interface RecordingTranscriber {
-  /** O modelo que transcreve: o preço abaixo é o dele. */
+  /** Transcription model. The prices below apply to this model. */
   model: string;
   pricing: EnginePricing;
   /** O maior WAV mono que o provedor aceita num pedido, em bytes. Acima disto o pedido nem sai. */
   maxAudioBytes: number;
-  /** Nunca lança: falha volta como `ok: false`, com o consumo que o provedor cobrou. */
+  /** Does not throw. A failure returns `ok: false` with usage billed by the provider. */
   transcribe(apiKey: string, input: TranscribeInput, options?: ClassifyOptions): Promise<TranscribeResult>;
 }
 
 /**
- * Uma pergunta fixa ao modelo de decisão (R12, Parte 3). O texto de quem ligou nunca entra aqui:
- * ele vai no `state`, que é dado. `noul` é sim ou não (a resposta é a probabilidade do sim),
- * `choice` é uma entre as opções, `score` é um nível de uma escala.
+ * Fixed question for a decision model (R12, Part 3). Caller speech goes only in `state` as data.
+ * `noul` is yes/no and returns probability of yes. `choice` is one supplied option. `score` is a
+ * level on a scale.
  */
 export type DecisionQuestion =
   | { kind: "noul"; instruction: string; criteria?: { true: string; false: string } }
@@ -451,14 +491,14 @@ export interface DecideInput {
 }
 
 /**
- * O que o modelo de decisão devolve: as respostas, ou o motivo de não haver, e sempre o consumo e
- * o custo. `late` é o pedido que passou do prazo e foi cancelado. O custo vem nas duas vistas da
- * classificação (`ClassifyResult`): um pedido custa milésimos de centavo, e o extrato guarda o
- * micro-centavo.
+ * Decision model result: answers or the reason they are missing, with usage and cost in either
+ * case. `late` means the request timed out and was canceled. Cost comes in the same two views as
+ * classification (`ClassifyResult`). A request costs thousandths of a cent, so persist microcents
+ * in the ledger.
  */
 /**
- * `costEstimated`: o custo é uma estimativa (o pedido saiu e o consumo não foi lido). Ausente ou
- * `false`, o custo é o medido pelo consumo que o provedor declarou.
+ * `costEstimated` marks an estimate for a sent request without reported usage. Omission or `false`
+ * means cost based on usage returned by the provider.
  */
 export type DecideResult = { model: string; usage: Usage; costCents: number; costMicrocents: number; costEstimated?: boolean; latencyMs: number } & (
   | { ok: true; answers: Record<string, DecisionAnswer> }
@@ -466,8 +506,8 @@ export type DecideResult = { model: string; usage: Usage; costCents: number; cos
 );
 
 /**
- * Um modelo que decide sobre texto (o filtro da fala de quem ligou; depois, os analistas ao vivo).
- * Um arquivo por modelo em `deciders/`, descoberto por `loadDecisionModels`.
+ * Model that makes decisions about text, used by caller speech filtering and later by live
+ * analysts. Each model lives in one file under `deciders/`, discovered by `loadDecisionModels`.
  */
 export interface DecisionModel {
   id: string;
@@ -476,34 +516,35 @@ export interface DecisionModel {
   processingLocation: ProcessingLocation;
   pricing: EnginePricing;
   keyless?: boolean;
-  /** Nunca lança. Todas as perguntas numa passada só. Passado `timeoutMs`, cancela e devolve `late`. */
+  /** Does not throw. Sends all questions in one pass. On `timeoutMs`, cancels and returns `late`. */
   decide(apiKey: string, input: DecideInput, options?: ClassifyOptions): Promise<DecideResult>;
   checkKey?(apiKey: string, options?: KeyCheckOptions): Promise<KeyCheck>;
 }
 
-/** Um trecho de texto da fala de quem ligou, enquanto ela acontece. */
+/** Fragment of the caller's speech as it happens. */
 export interface TranscriptPiece {
-  /** O texto do trecho. No parcial, pode mudar no próximo evento. */
+  /** Text of the segment. A partial can change in the next event. */
   text: string;
-  /** Verdadeiro quando o serviço não vai mais mudar este trecho. */
+  /** True when the service will no longer change this segment. */
   final: boolean;
   /**
-   * Outras leituras do mesmo trecho, quando o serviço as devolve, da mais para a menos provável.
-   * É o que o filtro de leitura (R12, Parte 3) escolhe. Vazio quando o serviço não devolve.
+   * Alternative transcriptions of this segment, ordered from most to least likely if provided. The
+   * reading filter chooses from them (R12, Part 3). Empty when the service supplies none.
    */
   alternatives: readonly string[];
-  /** Milissegundos desde o início do fluxo, segundo o serviço. Ausente se ele não diz. */
+  /** Milliseconds since stream start as reported by the service, omitted if not reported. */
   startMs?: number;
   endMs?: number;
   /**
-   * Só no final: o serviço devolveu um texto que não é fala de quem ligou, e o trecho sai vazio. Hoje,
-   * só `echoed_vocabulary`: a transcrição repetia o `prompt` com o vocabulário do agente. `words` é o
-   * número de palavras do texto descartado, que não vai junto. Os transcritores sem `prompt` não emitem.
+   * Final events only. The service returned text that was not caller speech, so emit an empty
+   * segment. Currently only `echoed_vocabulary`, when the transcript repeats the `prompt`
+   * containing the agent's vocabulary. `words` counts discarded words without returning the text.
+   * Transcribers without `prompt` do not emit this flag.
    */
   discarded?: TranscriptDiscarded;
 }
 
-/** Um trecho de quem ligou que a transcrição devolveu e o motor descartou. Sem o texto: só o motivo e o tamanho. */
+/** Caller transcript segment discarded by the engine. Includes only reason and size, without text. */
 export interface TranscriptDiscarded {
   reason: "echoed_vocabulary";
   words: number;
@@ -513,22 +554,23 @@ export interface StreamingTranscriptionEvents {
   piece(piece: TranscriptPiece): void;
   /** Incremento de consumo, como em `VoiceSessionEvents.usage`. */
   usage(usage: Usage): void;
-  /** Seguido de `closed` quando é fatal. */
+  /** A fatal error is followed by `closed`. */
   error(error: Error): void;
   closed(reason: string): void;
 }
 
 export interface StreamingTranscription {
   on<K extends keyof StreamingTranscriptionEvents>(event: K, handler: StreamingTranscriptionEvents[K]): void;
-  /** Áudio de quem ligou, PCM16 mono 8 kHz, o mesmo que o motor recebe. */
+  /** Caller audio in 8 kHz mono PCM16, the same signal as the engine input. */
   sendAudio(pcm16_8k: Buffer): void;
   close(): Promise<void>;
 }
 
 /**
- * Transcrição da fala de quem ligou em streaming, ao lado do motor (docs/specs/2026-11-14-transcricao-pura.md).
- * Uma peça por arquivo em `transcribers/`, descoberta pela pasta (`loadTranscribers`). Nasce
- * desligada: sem um agente que peça a peça, a chamada é a de sempre.
+ * Streaming transcription of the caller next to the voice engine
+ * (docs/specs/2026-11-14-transcricao-pura.md). One component per file under `transcribers/`,
+ * discovered by `loadTranscribers`. Disabled by default. Calls continue as before unless an agent
+ * selects a transcriber.
  */
 export interface StreamingTranscriber {
   id: string;
@@ -536,23 +578,23 @@ export interface StreamingTranscriber {
   provider: string;
   processingLocation: ProcessingLocation;
   pricing: EnginePricing;
-  /** Verdadeiro quando não usa chave (o simulado, ou um local). */
+  /** True when this component needs no key, such as a simulator or local implementation. */
   keyless?: boolean;
   /**
-   * A chave da organização que a peça usa, quando ela é a de outra peça já gravada (a transcrição da
-   * OpenAI usa a do motor OpenAI Realtime, `engine.openai-realtime.api_key`): não há chave nova. Ausente,
-   * a chave é `transcriber.<id>.api_key`.
+   * Organization key used by this component if it shares another component's stored key. OpenAI
+   * transcription shares the OpenAI Realtime engine key (`engine.openai-realtime.api_key`) without
+   * adding another. Otherwise use `transcriber.<id>.api_key`.
    */
   keySetting?: string;
-  /** Quantos termos de vocabulário o serviço aceita. Acima disso, os primeiros N. */
+  /** Maximum vocabulary terms the service accepts. For a longer list, use the first N. */
   maxVocabulary: number;
   connect(config: { language: string; vocabulary: readonly string[] }, apiKey: string, options?: ConnectOptions): Promise<StreamingTranscription>;
   checkKey?(apiKey: string, options?: KeyCheckOptions): Promise<KeyCheck>;
 }
 
 /**
- * A peça de transcrição recusou abrir, com o motivo no vocabulário fechado do teste da chave. Quem
- * chama `connect` grava o motivo na linha do tempo; o texto do provedor fica só no log.
+ * Transcriber startup was refused with a reason from the key-check vocabulary. The `connect` caller
+ * records the reason on the timeline and keeps provider text in the logs only.
  */
 export class TranscriberOpenError extends Error {
   constructor(
@@ -566,74 +608,74 @@ export class TranscriberOpenError extends Error {
 export interface VoiceEngine {
   id: string;
   label: string;
-  /** Quem processa o áudio: `google`, `openai`, ou `none` (o motor simulado roda aqui mesmo). */
+  /** Audio processor: `google`, `openai`, or `none` for the simulated engine, which runs locally. */
   provider: string;
   processingLocation: ProcessingLocation;
-  /** As vozes que a tela oferece. */
+  /** Voices offered by the panel. */
   voices?: readonly EngineVoice[];
-  /** A voz usada quando o agente não escolheu nenhuma. */
+  /** Voice used when the agent has no selection. */
   defaultVoice?: string;
-  /** Verdadeiro para motores que não precisam de chave (o simulado). */
+  /** True when the engine does not require a key, as with the simulated engine. */
   keyless?: boolean;
   /**
-   * Verdadeiro para o motor que monta as peças escolhidas em `agents.pipeline` (o pipeline, R5). Ele
-   * nunca é o `engine` de um agente: a sessão o abre pela coluna, com as peças e as chaves de cada uma
-   * em `PipelineConnectOptions`. O painel o mostra na lista de motores, desligado enquanto a pasta não
-   * tiver transcrição real (fatia 5b-1), e nenhuma tela nem rota o grava como motor.
+   * True for the pipeline engine (R5), which assembles components from `agents.pipeline`. It is
+   * never the agent's `engine`. The session reads that column and provides each component and key
+   * in `PipelineConnectOptions`. The panel lists the pipeline but disables it until the directory
+   * contains real transcription (slice 5b-1). Neither the panel nor its routes write it as the
+   * agent engine.
    */
   assembled?: boolean;
   pricing: EnginePricing;
   /**
-   * O marco de fim da vez de quem ligou que este motor emite (`callerTurnEnded`): sempre o mesmo por
-   * motor. A sessão usa isto quando a guarda contra o silêncio fecha uma vez que não teve marco (o
-   * provedor não viu o fim da fala): o turno conta em `guardTurns` com este motor e este `source`.
-   * Motor sem a declaração: a vez que a guarda fecha sem marco não conta em lugar nenhum.
+   * Source of this engine's caller end-of-turn event (`callerTurnEnded`), fixed per engine. If the
+   * silence guard ends a turn with no event, the session records `guardTurns` for this engine and
+   * `source`. When the engine omits the declaration, guard-closed turns without this event are not
+   * counted.
    */
   callerTurnSource?: CallerTurnSource;
   /**
-   * O motor aceita sessão de teste em texto (`mode: "text"`, `sendUserText`, `turnDone`). Motor sem
-   * a declaração não roda teste do agente.
+   * Engine supports text-mode agent tests (`mode: "text"`, `sendUserText`, and `turnDone`). Engines
+   * without this declaration cannot run them.
    */
   textMode?: true;
   connect(config: VoiceSessionConfig, apiKey: string, options?: ConnectOptions): Promise<VoiceSession>;
   /**
-   * Lê a conversa e diz o desfecho comercial dela, com a confiança e a fala que o sustenta.
-   *
-   * Opcional de propósito: motor que não classifica apenas não declara o método, e a rotina não
-   * grava nada. Nunca lança: provedor fora do ar, resposta estranha ou chave sem crédito voltam como
-   * `ok: false` com o motivo, que a rotina registra na linha do tempo da chamada.
+   * Reads conversation text and returns a commercial outcome with confidence and supporting speech.
+   * Engines that do not classify leave the method out, and the routine records no classification.
+   * Does not throw. An unreachable provider, unexpected reply, or exhausted credit returns
+   * `ok: false` with the reason, which the routine records in the call timeline.
    */
   classifyOutcome?(apiKey: string, input: ClassifyInput, options?: ClassifyOptions): Promise<ClassifyResult>;
   /**
-   * Verdadeiro para motor cujo `classifyOutcome` aceita destino próprio na classificação: `baseUrl`
-   * e `model` de `ClassifyOptions`. Só esses motores ganham, no painel, os campos de endpoint e
-   * modelo; motor sem a declaração classifica no endereço oficial dele.
+   * True when `classifyOutcome` accepts a custom classification target through `baseUrl` and
+   * `model` in `ClassifyOptions`. Only these engines get endpoint and model fields in the panel.
+   * Other engines classify at their official address.
    */
   classifyTarget?: boolean;
   /**
-   * O preço, por milhão de tokens, que este motor cobra por um modelo de classificação — quando o
-   * projeto o conhece. É o que autoriza gravar um modelo **sem** endpoint: sem endpoint o pedido vai
-   * ao próprio provedor do motor, que cobra, e o custo só é medido se o preço do modelo estiver
-   * aqui. O painel recusa ao salvar o modelo fora daqui, e o motor, na hora do pedido, troca o
-   * modelo gravado por fora pelo modelo de tabela (o medido). Modelo com endpoint não precisa disto:
-   * quem cobra é o provedor do endpoint.
+   * Known price per million tokens for classification models used by this engine. A model can be
+   * saved without a custom endpoint only when it has a price here, because the engine's own
+   * provider bills it and usage needs a rate to become a cost. The panel rejects an unlisted model
+   * on save. At request time, a manually saved unlisted model falls back to the listed model with a
+   * measured rate. A custom endpoint's provider bills its own models, so this table is not required
+   * for them.
    */
   classifyPricing?(model: string): EnginePricing | undefined;
   /**
-   * Verdadeiro para motor cujo `classifyOutcome` atende `analyze` e devolve a análise da ligação.
-   * Motor sem a declaração não analisa, e a rotina registra o motivo na linha do tempo.
+   * True when `classifyOutcome` supports `analyze` and returns call analysis. An engine without
+   * this declaration skips analysis, and the routine logs the reason on the timeline.
    */
   analyzes?: boolean;
 
   /**
-   * Transcreve a gravação de uma chamada que ficou sem texto, um lado por vez. Opcional como
-   * `classifyOutcome`: motor que não declara não transcreve, e o painel diz isso.
+   * Transcribes a recording for a call without a transcript, one side at a time. Optional like
+   * `classifyOutcome`. The panel explains when the engine has no transcription method.
    */
   transcription?: RecordingTranscriber;
 
   /**
-   * Confere a chave sem abrir sessão de voz e sem gastar: a chamada mais barata do provedor que
-   * prova que a chave vale e alcança o modelo de `connect`. Nunca lança, nunca registra a chave.
+   * Verifies the key without opening a voice session or incurring cost. Uses the least expensive
+   * call that proves the key works for the model `connect` opens. Does not throw or log the key.
    */
   checkKey(apiKey: string, options?: KeyCheckOptions): Promise<KeyCheck>;
 }
@@ -644,15 +686,18 @@ export interface VoiceEngine {
 export interface SynthesizerVoice {
   id: string;
   name: string;
-  /** Idiomas que o provedor declara verificados para a voz (`pt-BR`, ...). Vazio quando não declara. */
+  /**
+   * Languages the provider marks verified for the voice (`pt-BR`, and others). Empty if the
+   * provider lists none.
+   */
   languages: readonly string[];
-  /** Amostra que o provedor hospeda: tocar não gasta crédito. */
+  /** Provider-hosted sample. Playback does not spend credits. */
   previewUrl?: string;
 }
 
 export type SynthesizerVoicesResult = { ok: true; voices: SynthesizerVoice[] } | { ok: false; failure: BrainFailure; status: number | null };
 
-/** O preço por caractere, que é como a ElevenLabs cobra. De um modelo, com a fonte e o dia conferido. */
+/** Model price per character, as charged by ElevenLabs, with the source and date checked. */
 export interface SynthesizerPricing {
   centsPerThousandCharacters: number;
   source: string;
@@ -661,11 +706,10 @@ export interface SynthesizerPricing {
 }
 
 /**
- * O consumo de uma fala, em incrementos (como `VoiceSessionEvents.usage`): quem mede soma os eventos.
- * Sai quando o texto **é enviado** ao provedor, e não quando vira áudio: é o que o provedor cobra,
- * inclusive do que a interrupção descartou. `costMicrocents` ausente é "sem preço conhecido" (o
- * modelo não está na tabela), nunca zero. `estimated` é sempre verdadeiro enquanto ninguém comparar a
- * contagem com o consumo da conta.
+ * Speech usage increments, as in `VoiceSessionEvents.usage`. Cost tracking sums the events. Emitted
+ * when text is sent to the provider because sending is billable, even if an interruption discards
+ * its audio. Missing `costMicrocents` means unknown price because the table lacks the model. It
+ * never means zero. `estimated` remains true until the count is checked against account usage.
  */
 export interface SpeechUsage {
   characters: number;
@@ -676,29 +720,32 @@ export interface SpeechUsage {
 export interface SpeechEvents {
   /** PCM16 mono 8 kHz, como `VoiceSessionEvents.audio`. */
   audio(pcm16_8k: Buffer): void;
-  /** O que já virou áudio, em caracteres, acumulado, para cortar a fala do agente na interrupção (fatia 4). */
+  /** Cumulative characters converted to audio. Used to cut agent speech on interruption (slice 4). */
   spoken(chars: number): void;
-  /** Incremento do que foi enviado ao provedor, com o custo. */
+  /** Provider usage increment for sent content, with cost. */
   usage(usage: SpeechUsage): void;
-  /** Esta fala terminou de gerar. Não vem depois de `cancel`. */
+  /** Generation of this speech has finished. Does not follow `cancel`. */
   done(): void;
   error(error: Error): void;
 }
 
 export interface Speech {
   on<K extends keyof SpeechEvents>(event: K, handler: SpeechEvents[K]): void;
-  /** Texto em pedaços, como o cérebro entrega. `flush` força a geração do que já chegou. */
+  /** Text chunks from the brain. `flush` forces generation from the text already received. */
   push(text: string, options?: { flush?: boolean }): void;
-  /** Não vem mais texto: o provedor gera o resto e a fala termina com `done`. */
+  /** No more text will arrive. The provider generates the rest and ends with `done`. */
   end(): void;
-  /** Interrupção: para de gerar e descarta o que não saiu. O que já foi enviado ao provedor é cobrado. */
+  /** Cancels generation and discards undelivered audio. The provider charges for text already sent. */
   cancel(): void;
 }
 
-/** Por que a fala não abriu, no vocabulário fechado do teste da chave. */
+/** Startup failure reason from the key-check vocabulary. */
 export type SynthesizerOpenFailure = Exclude<KeyCheckResult, "accepted" | "not_needed">;
 
-/** A fala não abriu. Quem abre trata como recusa de abertura; o texto do provedor fica só em `message`, para o log. */
+/**
+ * Speech did not open. The caller treats this as startup refusal. Provider text only goes in
+ * `message` for the log.
+ */
 export class SynthesizerOpenError extends Error {
   readonly reason: SynthesizerOpenFailure;
   constructor(reason: SynthesizerOpenFailure, message: string) {
@@ -711,87 +758,91 @@ export interface SpeakConfig {
   voiceId: string;
   /** BCP 47, ex.: "pt-BR". */
   language: string;
-  /** Sobrepõe o modelo padrão do sintetizador. */
+  /** Overrides the synthesizer's default model. */
   model?: string;
 }
 
 /**
- * Uma voz do pipeline (R5): recebe texto em pedaços e devolve PCM16 mono 8 kHz. Um arquivo por
- * provedor em `synthesizers/`, descoberto por `loadSynthesizers`.
+ * Pipeline voice (R5). Takes streamed text and returns 8 kHz mono PCM16. Each provider has one file
+ * under `synthesizers/`, discovered by `loadSynthesizers`.
  */
 export interface SpeechSynthesizer {
   id: string;
   label: string;
   provider: string;
   processingLocation: ProcessingLocation;
-  /** O modelo usado quando a escolha não diz outro. */
+  /** Default model when the caller provides no override. */
   defaultModel: string;
-  /** O preço do modelo padrão. */
+  /** Price of the default model. */
   pricing: SynthesizerPricing;
-  /** O preço de um modelo; `undefined` é "sem preço conhecido", nunca zero. */
+  /** Model price. `undefined` means unknown price. */
   pricingOf(model: string): SynthesizerPricing | undefined;
   keyless?: boolean;
-  /** Onde a pessoa pega a chave (o link da tela). */
+  /** Link to obtain the key, as shown in the panel. */
   keyUrl?: string;
-  /** Nunca lança. */
+  /** Does not throw. */
   listVoices(apiKey: string, options?: KeyCheckOptions): Promise<SynthesizerVoicesResult>;
-  /** Nunca lança, nunca sintetiza, nunca registra a chave. */
+  /** Does not throw, synthesize speech, or log the key. */
   checkKey(apiKey: string, options?: KeyCheckOptions): Promise<KeyCheck>;
-  /** Abre uma fala. Lança `SynthesizerOpenError` com o motivo no vocabulário fechado. */
+  /** Opens a speech stream. Throws `SynthesizerOpenError` with a reason from the closed vocabulary. */
   speak(config: SpeakConfig, apiKey: string, options?: ConnectOptions): Promise<Speech>;
 }
 
 /**
- * O que só o motor pipeline lê no `connect` (seção 3.3 de `docs/specs/2026-11-17-motor-de-voz-em-pipeline.md`):
- * as três peças já escolhidas e as chaves delas, cada uma decifrada por quem abre a ligação. O
- * `connect` dos outros motores não muda: este tipo estende `ConnectOptions` só no pipeline.
+ * Only the pipeline engine reads these `connect` options (section 3.3 of
+ * `docs/specs/2026-11-17-motor-de-voz-em-pipeline.md`). The caller chooses all three components and
+ * decrypts their individual keys. This extends `ConnectOptions` for the pipeline only.
  */
 export interface PipelinePieces {
   transcriber: { piece: StreamingTranscriber; apiKey: string };
-  /** Só cérebro com `chat`. `price` ausente é "preço não conhecido": a linha sai sem custo, nunca zero. */
+  /**
+   * Requires a brain with `chat`. Missing `price` means an unknown rate and the ledger row has no
+   * cost, rather than zero.
+   */
   brain: { piece: Brain; apiKey: string; model: string; price?: BrainPrice };
   synthesizer: { piece: SpeechSynthesizer; apiKey: string; voiceId: string; model?: string };
 }
 
 export interface PipelineConnectOptions extends ConnectOptions {
   pieces: PipelinePieces;
-  /** A organização da ligação: o cache das falas fixas nunca atravessa organizações. */
+  /** Organization for the call. The fixed speech cache does not cross organizations. */
   organizationId: string;
   /**
-   * Falas fixas que quem abre a ligação precisa ter prontas sem gasto novo na hora (as despedidas do
-   * teto). São sintetizadas no `connect`, junto com a fala de falha do motor, e tocam por `say(text)`
-   * com o mesmo texto.
+   * Fixed speech that the caller needs available without further charges, such as cost-limit
+   * farewells. Synthesize at `connect` with the engine's failure message and play it through
+   * `say(text)` with exactly the same text.
    */
   fixedSpeech?: readonly string[];
   /**
-   * Quem abriu vai transferir a ligação quando uma peça cair (o agente com `transfer_to_e164`, fatia
-   * 3c-2). Com `true`, a fala de transferência (`PIPELINE_TRANSFER_SPEECH`) fica pronta no `connect`
-   * no lugar da fala de falha, e é ela que toca na queda. Ausente, nada muda.
+   * The call opener will transfer the call on component failure when the agent has
+   * `transfer_to_e164` (slice 3c-2). When `true`, prepare `PIPELINE_TRANSFER_SPEECH` at `connect`
+   * instead of failure speech and play it on failure. If omitted, use the normal path.
    */
   transferOnFailure?: boolean;
   /**
-   * O teto de custo da ligação, conferido antes de cada pedido ao cérebro (desenho do pipeline, seção
-   * 3.3). `remainingMicrocents` é o que sobra do teto agora, em micro-centavos, ou `undefined` sem
-   * teto. Quando o pior caso do pedido (entrada estimada + `maxTokens` × preço) passa disso, o pedido
-   * não sai, e o motor chama `reached(worstCaseMicrocents)`: quem abriu a ligação toca a despedida do
-   * teto por `say`, com o áudio já pronto em `fixedSpeech`. Com teto e sem preço do modelo, o pior caso
-   * não tem conta, o pedido também não sai, e `reached` recebe `undefined`. Ausente, o motor não confere.
+   * Call cost cap, checked before each brain request (pipeline design, section 3.3).
+   * `remainingMicrocents` is the current budget in microcents or `undefined` when unlimited. If the
+   * estimated worst case (estimated input + `maxTokens` × price) exceeds the remainder, skip the
+   * request and call `reached(worstCaseMicrocents)`. The caller plays the cost-limit farewell
+   * through `say` with audio already prepared in `fixedSpeech`. With a cap and no known model
+   * price, skip the request and call `reached` with `undefined`. If the cap option is omitted, the
+   * engine does not check.
    */
   ceiling?: {
     remainingMicrocents(): number | undefined;
     reached(worstCaseMicrocents: number | undefined): void;
   };
   /**
-   * O relógio da sessão (convenção 10), para a latência por turno e a nota da abertura (fatia 3c-1).
-   * Ausente, o motor não mede nada: sem relógio, nenhum número sai.
+   * Session clock (convention 10) for turn latency and startup timing (slice 3c-1). Without it, the
+   * engine produces no measurement.
    */
   clock?: Clock;
 }
 
 /**
- * Uma peça do pipeline caiu (seção 3.4). O `reason` está no vocabulário fechado do teste da chave;
- * o texto do provedor fica só em `message`, para o log. `fatal` diz se a sessão fecha em seguida
- * (com `closed`): o cérebro que falha uma vez não é fatal, a conversa segue.
+ * Pipeline component failure (section 3.4). `reason` comes from the key-check vocabulary. Keep
+ * provider text in `message` for logging only. `fatal` indicates whether the session emits `closed`
+ * afterward. A single brain failure lets the conversation continue.
  */
 export class PipelinePieceError extends Error {
   constructor(
@@ -806,9 +857,10 @@ export class PipelinePieceError extends Error {
 }
 
 /**
- * O pipeline não abriu porque uma peça recusou (seção 3.4). `reason` no vocabulário fechado; o texto
- * do provedor só em `message`, para o log. `spent` é o que a abertura já gastou antes da recusa (as
- * falas fixas sintetizadas): quem abre põe no extrato da tentativa, e o custo não se perde.
+ * Pipeline startup failed because a component refused (section 3.4). `reason` is from the closed
+ * vocabulary and provider text stays in `message` for the log. `spent` is usage already incurred
+ * before refusal, for example synthesized fixed speech. The caller records it in the attempt ledger
+ * so the cost is accounted for.
  */
 export class PipelineOpenError extends Error {
   constructor(
@@ -822,84 +874,87 @@ export class PipelineOpenError extends Error {
   }
 }
 
-// Mora aqui, e não em outcome.ts, porque o painel importa valor só por `@deskvoice/voice-engine/types`:
-// o índice puxa load.ts, cujo `new URL("./engines", import.meta.url)` o Turbopack não resolve.
+// Defined here because the panel imports values only via `@deskvoice/voice-engine/types`. The
+// barrel imports load.ts, whose `new URL("./engines", import.meta.url)` Turbopack does not resolve.
 /**
- * Classificação do desfecho ligada, por organização (chave `calls.outcome_enabled` em `settings`).
- * Ausente é desligada, de fábrica: cada ligação classificada é uma chamada paga ao provedor, com a
- * transcrição em texto, e quem atualiza não passa a gastar nem a enviar sem decidir. Só `true` liga.
+ * Per-organization outcome classification (`calls.outcome_enabled` in `settings`). Defaults to
+ * disabled. Each classified call sends the transcript as text in a paid request, so upgrading does
+ * not start spend or data transfer without an operator decision. Only `true` enables it.
  */
 export const OUTCOME_SETTING = "calls.outcome_enabled";
 export const outcomeEnabledOf = (stored: unknown): boolean => stored === true;
 
 /**
- * Análise da ligação no fim ligada, por organização (chave `calls.analysis_enabled` em `settings`).
- * Ausente é desligada, de fábrica, pelo mesmo motivo do desfecho. Com ela ligada, o pedido ao
- * provedor é o completo, e o desfecho é gravado junto. Só `true` liga.
+ * Per-organization post-call analysis (`calls.analysis_enabled` in `settings`). Defaults to
+ * disabled for the same reason as classification. When enabled, send the full provider request and
+ * save the outcome with the analysis. Only `true` enables it.
  */
 export const ANALYSIS_SETTING = "calls.analysis_enabled";
 export const analysisEnabledOf = (stored: unknown): boolean => stored === true;
 
 /**
- * Transcrever a gravação de uma chamada sem texto, por organização (chave `calls.transcription_enabled`).
- * Ausente é desligada, de fábrica: o áudio gravado vai ao provedor do motor e cada transcrição é paga.
- * Só `true` liga.
+ * Per-organization transcription of recorded calls without text (`calls.transcription_enabled`).
+ * Defaults to disabled because each transcription sends recorded audio to the engine provider and
+ * incurs a charge. Only `true` enables it.
  */
 export const TRANSCRIPTION_SETTING = "calls.transcription_enabled";
 export const transcriptionEnabledOf = (stored: unknown): boolean => stored === true;
 
 /**
- * Transcrever sozinho, ao fim da chamada, a gravação que terminou sem fala nenhuma (chave
- * `calls.auto_transcription_enabled`). Ausente é desligada, de fábrica: cada chamada sem texto vira
- * um pedido pago ao provedor, sem ninguém pedir. Só vale com `calls.transcription_enabled` também
- * ligada, que é a licença para o áudio sair para o provedor. Só `true` liga.
+ * Automatically transcribes recordings at call end when the call produced no speech text
+ * (`calls.auto_transcription_enabled`). Defaults to disabled because it makes a paid request for
+ * every call without text without a person requesting it. Requires `calls.transcription_enabled` as
+ * permission to send audio to the provider. Only `true` enables it.
  */
 export const AUTO_TRANSCRIPTION_SETTING = "calls.auto_transcription_enabled";
 export const autoTranscriptionEnabledOf = (stored: unknown): boolean => stored === true;
 
 /**
- * O modelo de decisão que lê a fala de quem ligou durante a chamada, por organização (chave
- * `calls.decision_model` em `settings`, com o id do modelo). Ausente é desligado, de fábrica: cada
- * fala vira um pedido pago, com o texto de quem ligou, ao fornecedor do modelo. Só um id de texto liga;
- * quem confere se o modelo existe nesta instalação é quem o usa.
+ * Per-organization live caller speech decision model (`calls.decision_model` in `settings`, using a
+ * model ID). Defaults to disabled. Each speech segment becomes a paid request sending caller text
+ * to the provider. Only a text ID enables it, and the caller checks that the model exists in this
+ * installation.
  */
 export const DECISION_MODEL_SETTING = "calls.decision_model";
 export const decisionModelOf = (stored: unknown): string | undefined => (typeof stored === "string" && stored.trim() !== "" ? stored.trim() : undefined);
-/** A chave do modelo de decisão, cifrada como a dos motores. É do operador, e nunca a do motor de voz. */
+/**
+ * Decision model key, encrypted like engine keys. The operator supplies it independently of the
+ * voice engine key.
+ */
 export const decisionModelKeySetting = (modelId: string): string => `decision_model.${modelId}.api_key`;
 
 /**
- * Endpoint, modelo e chave da **classificação**, por motor, juntos numa configuração só
- * (`engine.<id>.classify_target` em `settings`).
- *
- * Existem porque a classificação é a tarefa em que o provedor compatível com OpenAI (DeepSeek,
- * Qwen, OpenRouter, Groq) resolve: uma chamada curta, saída em JSON, uma vez por ligação. Sem
- * eles, quem não tem chave OpenAI ou Google não classifica nada. A voz em tempo real continua nos
- * endpoints oficiais: provedor compatível não oferece áudio bidirecional.
- *
- * Ausentes valem o padrão do motor, que é o de hoje: OpenAI em `https://api.openai.com/v1`, com
- * `gpt-5-nano` e a chave do motor. Com endpoint, a chave é a dele (`apiKey`, cifrada), dada a esse
- * endereço: a chave do motor nunca vai a um endpoint configurado, e trocar o endpoint pede a chave
- * de novo. Só o modelo, sem endpoint, continua na OpenAI com a chave do motor — e só se o motor
- * souber o preço dele (`classifyPricing`): o painel recusa gravar outro, e o motor usa o modelo de
- * tabela quando um já gravado cai fora dela, para não cobrar sem medir.
+ * Endpoint, model, and key for classification, in one setting per engine
+ * (`engine.<id>.classify_target` in `settings`). OpenAI-compatible providers such as DeepSeek,
+ * Qwen, OpenRouter, and Groq can classify with one short JSON-output request per call. This
+ * supports operators without an OpenAI or Google key. Real-time voice continues to use official
+ * endpoints because compatible providers do not offer two-way audio. Without overrides, the OpenAI
+ * engine uses `https://api.openai.com/v1`, `gpt-5-nano`, and its own key. A custom endpoint takes
+ * its own encrypted `apiKey`, supplied for that address. Never send the engine key to a custom
+ * endpoint. Changing the endpoint requires entering a key again. A model override without an
+ * endpoint still uses OpenAI with the engine key. It requires a price in `classifyPricing`. The
+ * panel refuses unpriced models, and the engine falls back to the priced default if a previously
+ * saved model is no longer listed.
  */
 export const engineClassifyTargetSetting = (engineId: string): string => `engine.${engineId}.classify_target`;
 
-/** O destino da classificação, quando o dono configurou um; vazio é o padrão do motor. */
+/** Operator's classification target. Empty means the engine default. */
 export interface ClassifyTarget {
   baseUrl?: string;
   model?: string;
 }
 
-/** Como a configuração fica gravada: só os campos de texto, sem validar o conteúdo. `apiKey` vem cifrada. */
+/**
+ * Stored configuration allows only text fields and does not validate their contents here. `apiKey`
+ * is encrypted.
+ */
 export interface StoredClassifyTarget {
   baseUrl?: string;
   model?: string;
   apiKey?: string;
 }
 
-// Campo que não é texto, ou vazio, é como se não estivesse gravado.
+// Treat empty or non-text fields as missing.
 const storedText = z.string().min(1).optional().catch(undefined);
 const storedClassifyTarget = z.object({ baseUrl: storedText, model: storedText, apiKey: storedText }).catch({});
 
@@ -908,10 +963,10 @@ export const storedClassifyTargetOf = (stored: unknown): StoredClassifyTarget =>
 const MODEL_NAME = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}$/;
 
 /**
- * O endereço serve como destino da classificação? Só `https`, porque a chave do provedor vai no
- * cabeçalho e um `http` a entregaria em claro; sem usuário e senha na URL; e, quando o host é um
- * IP, só IP público, pela mesma lista da guarda de rede dos conectores. Nome de host é conferido
- * de novo na hora do pedido, com o DNS resolvido, pela própria guarda.
+ * Whether the address is valid for classification. Require `https` to protect the provider key in
+ * the header, since `http` would send it in plaintext. Reject credentials in the URL. A literal
+ * host IP must be public under the connectors' network guard rules. The network guard checks
+ * hostnames again after DNS resolution when sending the request.
  */
 export const isClassifyBaseUrl = (value: string): boolean => {
   if (!URL.canParse(value)) return false;
@@ -922,7 +977,7 @@ export const isClassifyBaseUrl = (value: string): boolean => {
   return isIP(host) === 0 || isPublicAddress(host);
 };
 
-/** O endereço gravado, sem a barra final (o caminho é colado depois), ou `undefined` se não serve. */
+/** Stored address without the trailing slash, so a path can be appended. `undefined` if invalid. */
 export const classifyBaseUrlOf = (stored: unknown): string | undefined => {
   if (typeof stored !== "string") return undefined;
   const value = stored.trim().replace(/\/+$/, "");
@@ -936,18 +991,24 @@ export const classifyModelOf = (stored: unknown): string | undefined => {
   return MODEL_NAME.test(value) ? value : undefined;
 };
 
-/** Por que a classificação não sai para o endpoint configurado. */
+/** Why classification did not send a request to the configured endpoint. */
 export type ClassifyDestinationRefusal =
-  /** O endpoint gravado não é `https` público (foi gravado por fora do painel), ou a guarda de rede o recusou na hora. */
+  /**
+   * Stored endpoint is not public `https`, for example after an out-of-panel edit, or the network
+   * guard refused it when sending.
+   */
   | "endpoint_refused"
-  /** Há endpoint, mas não a chave dele: a do motor não serve, porque foi dada a outro endereço. */
+  /**
+   * The endpoint has no key of its own. The engine key was issued for a different address and
+   * cannot be used.
+   */
   | "endpoint_key_missing";
 
 /**
- * Para onde a rotina manda a classificação, lido do que está gravado. Sem endpoint, o padrão do
- * motor (e o modelo, se válido), com a chave do motor. Com endpoint, só se ele for válido e tiver
- * a chave dele, que volta em `endpointKey`, ainda cifrada; senão, o motivo de não sair nada.
- * Modelo inválido cai no padrão do motor.
+ * Classification target as resolved from the stored settings. Without an endpoint, use the engine
+ * default, a valid model override if present, and the engine key. Use a configured endpoint only
+ * when the address is valid and its own key is present. `endpointKey` remains encrypted. Otherwise
+ * return the reason no request can be sent. An invalid model falls back to the engine default.
  */
 export const classifyDestinationOf = (
   stored: unknown,
@@ -962,20 +1023,21 @@ export const classifyDestinationOf = (
   return { ok: true, target: { baseUrl, ...withModel }, endpointKey: apiKey };
 };
 
-/** A sessão do pipeline: com `clock`, traz a nota da abertura. */
+/** Pipeline session includes startup timing when supplied with `clock`. */
 export interface PipelineVoiceSession extends VoiceSession {
   readonly opening?: PipelineOpening;
 }
 
 /**
- * O motor que monta as peças de `agents.pipeline` (`engines/pipeline.ts`, `assembled`). O contrato mora
- * aqui, e não no motor: quem abre a ligação o acha na pasta (`loadEngines()`) sem importar o arquivo.
+ * Engine that assembles components from `agents.pipeline` (`engines/pipeline.ts`, `assembled`). The
+ * contract lives here so the call opener can find it through `loadEngines()` without importing the
+ * engine file.
  */
 export interface PipelineEngine extends VoiceEngine {
   readonly assembled: true;
-  /** Sem `options.pieces`, recusa abrir: o pipeline não tem peça padrão. */
+  /** Refuses startup without `options.pieces` because the pipeline has no default components. */
   connect(config: VoiceSessionConfig, apiKey: string, options?: PipelineConnectOptions): Promise<PipelineVoiceSession>;
 }
 
-/** O motor da pasta que monta as peças de `agents.pipeline`. */
+/** Engine discovered by directory that assembles components from `agents.pipeline`. */
 export const isPipelineEngine = (engine: VoiceEngine | undefined): engine is PipelineEngine => engine?.assembled === true;

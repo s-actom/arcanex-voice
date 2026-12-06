@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# firewall-cmd de mentira: o firewalld está ativo só com $FAKE_DIR/firewalld_active. Registra cada chamada.
+# firewall-cmd stub: report firewalld active only with $FAKE_DIR/firewalld_active. Record every
+# call.
 echo "firewall-cmd $*" >> "$FAKE_DIR/calls.log"
 case "${1:-}" in
   --state) if [ -f "$FAKE_DIR/firewalld_active" ]; then echo running; else echo "not running"; exit 252; fi ;;

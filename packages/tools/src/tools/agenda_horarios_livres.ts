@@ -3,9 +3,9 @@ import { agendaFailure, agendaNotWired, agendaWaitLine, speakSlot } from "../age
 import { defineTool } from "../define-tool";
 import type { ToolDeps } from "../deps";
 
-/** Janela padrão quando a pessoa não diz o período: uma semana à frente. */
+/** Default window when the caller gives no date range: the next week. */
 const DEFAULT_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
-/** Opções que vão na fala: três já é o bastante ao telefone, e a lista completa fica em `data.slots`. */
+/** Three options are enough to read aloud. The full list remains in `data.slots`. */
 const SPOKEN_SLOTS = 3;
 
 export function createAgendaHorariosLivres(deps: ToolDeps = {}) {
@@ -60,14 +60,14 @@ export function createAgendaHorariosLivres(deps: ToolDeps = {}) {
           callId: ctx.callId,
         });
 
-        // Horário provisório: a agenda não pôde ser conferida por inteiro, e a equipe confirma.
+        // Tentative time. The calendar could not be fully checked, so the team confirms it.
         const provisional = agenda.provisional
           ? " These times could not be fully verified. Ask the caller to confirm their choice and explain that the team will verify the time after booking."
           : "";
         const data = { slots: agenda.slots, timezone: agenda.timezone, hasMore: agenda.hasMore, provisional: agenda.provisional };
 
         if (agenda.slots.length === 0) {
-          // Lista cortada não é agenda cheia: o que sobrou pode estar no período pedido.
+          // A truncated list can omit available times in the requested period.
           const message = agenda.hasMore
             ? `No times were returned for ${input.service_type} in this window. The schedule has more results. ` +
               "Do not say it is fully booked. Ask for a specific day and search a narrower window, or take a message (create_task)."

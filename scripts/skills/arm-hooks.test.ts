@@ -1,6 +1,5 @@
-// arm-hooks.sh: os hooks armados não mudam com o ramo em que você está.
-// Cada caso monta um repositório git descartável, sem rede, com a pasta de scripts da skill copiada
-// da árvore de trabalho, e roda o script de verdade.
+// arm-hooks.sh must install stable hooks regardless of branch. Each case copies the skill scripts
+// from the worktree to a disposable Git repository and runs the script without network access.
 import { execFileSync, spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -11,7 +10,7 @@ const scripts = ".agents/skills/deskvoice-contribuir/scripts";
 const legacy = `${scripts}/hooks`;
 const repoRoot = resolve(__dirname, "../..");
 
-// Isola do git da máquina: sem config global ou de sistema, identidade fixa.
+// Ignore host and user Git configuration and use a fixed test identity.
 const env = {
   ...process.env,
   GIT_CONFIG_GLOBAL: "/dev/null",
@@ -49,7 +48,7 @@ function arm(cwd: string, ...args: string[]) {
   return spawnSync("bash", [`${scripts}/arm-hooks.sh`, ...args], { cwd, env, encoding: "utf8" });
 }
 
-/** Repositório com a pasta de scripts da skill na main, com um commit, e `origin/main` nele. */
+/** Repository with skill scripts committed on main and `origin/main` pointing at that commit. */
 function repo(): string {
   const d = tmp();
   git(d, "init", "-q", "-b", "main");
@@ -73,7 +72,7 @@ function dest(d: string): string {
 }
 
 describe("arm-hooks.sh", () => {
-  it("o hook armado é o da main mesmo num ramo que troca o pre-commit versionado", () => {
+  it("uses the main-branch hook even when the current branch changes the tracked pre-commit", () => {
     const d = repo();
     expect(arm(d).status).toBe(0);
     expect(hooksPath(d)).toBe(dest(d));
@@ -91,22 +90,22 @@ describe("arm-hooks.sh", () => {
     expect(ok.status).toBe(0);
     expect(existsSync(marker)).toBe(false);
 
-    // E quem rodou foi o pre-commit da main: ele recusa o .env.
+    // The main-branch pre-commit hook ran and rejects .env.
     writeFileSync(join(d, ".env"), "X=1\n");
     git(d, "add", "-f", ".env");
     const refused = gitTry(d, "commit", "-q", "-m", "com .env");
     expect(refused.status).not.toBe(0);
-    expect(refused.stderr).toContain("pre-commit BLOQUEADO");
+    expect(refused.stderr).toContain("pre-commit BLOCKED");
     expect(existsSync(marker)).toBe(false);
   });
 
-  it("armar num ramo que troca o pre-commit copia o da main, não o do ramo", () => {
+  it("copies the main-branch pre-commit when the active branch changes it", () => {
     const d = repo();
     const marker = join(tmp(), "marcador");
     git(d, "switch", "-q", "-c", "troca-hook");
     writeFileSync(join(d, legacy, "pre-commit"), `#!/usr/bin/env bash\necho rodou > '${marker}'\nexit 1\n`);
     git(d, "commit", "-q", "--no-verify", "-am", "troca o pre-commit");
-    // E ainda uma mudança só no disco, sem commit.
+    // Include an additional uncommitted change on disk.
     writeFileSync(join(d, legacy, "pre-push"), "#!/usr/bin/env bash\n# do disco\nexit 0\n");
 
     expect(arm(d).status).toBe(0);
@@ -131,7 +130,7 @@ describe("arm-hooks.sh", () => {
     expect(readFileSync(join(dest(d), "pre-push"), "utf8")).toContain("# do upstream");
   });
 
-  it("sem upstream/main nem origin/main, recusa e não muda nada", () => {
+  it("refuses to proceed when neither upstream/main nor origin/main exists", () => {
     const d = repo();
     git(d, "update-ref", "-d", "refs/remotes/origin/main");
     const r = arm(d);
@@ -141,7 +140,7 @@ describe("arm-hooks.sh", () => {
     expect(existsSync(dest(d))).toBe(false);
   });
 
-  it("migra o core.hooksPath relativo antigo para a cópia, com caminho absoluto", () => {
+  it("migrates the old relative core.hooksPath to the copy at an absolute path", () => {
     const d = repo();
     git(d, "config", "core.hooksPath", legacy);
     const r = arm(d);
@@ -153,7 +152,7 @@ describe("arm-hooks.sh", () => {
     expect(existsSync(join(now, "session.sh"))).toBe(false);
   });
 
-  it("rodar de novo atualiza a cópia", () => {
+  it("refreshes the copy on a subsequent run", () => {
     const d = repo();
     expect(arm(d).status).toBe(0);
     newPrePushOnMain(d);
@@ -161,7 +160,7 @@ describe("arm-hooks.sh", () => {
     expect(readFileSync(join(dest(d), "pre-push"), "utf8")).toContain("# novo");
   });
 
-  it("não mexe em core.hooksPath alheio", () => {
+  it("leaves an unrelated core.hooksPath intact", () => {
     const d = repo();
     git(d, "config", "core.hooksPath", "/outro/lugar");
     const r = arm(d);
@@ -170,7 +169,7 @@ describe("arm-hooks.sh", () => {
     expect(existsSync(dest(d))).toBe(false);
   });
 
-  it("--disarm limpa o core.hooksPath e apaga só a cópia", () => {
+  it("--disarm clears core.hooksPath and deletes only the copy", () => {
     const d = repo();
     expect(arm(d).status).toBe(0);
     writeFileSync(join(d, ".git", "hooks", "proprio"), "x\n");
@@ -181,16 +180,16 @@ describe("arm-hooks.sh", () => {
     expect(existsSync(join(d, ".git", "hooks", "proprio"))).toBe(true);
   });
 
-  it("--disarm também desarma o caminho relativo antigo", () => {
+  it("--disarm also clears the old relative path", () => {
     const d = repo();
     git(d, "config", "core.hooksPath", legacy);
     expect(arm(d, "--disarm").status).toBe(0);
     expect(hooksPath(d)).toBe("");
   });
 
-  // No Git Bash o `pwd` devolve `/c/...` e o git grava `C:/...`: mesma pasta, texto diferente. A barra
-  // no fim reproduz essa forma sem Windows.
-  it("reconhece a cópia escrita de outro jeito (mesma pasta, texto diferente)", () => {
+  // Git Bash `pwd` returns `/c/...` while Git stores `C:/...`. Both point to the same directory.
+  // Reproduce path spelling differences with a trailing slash without Windows.
+  it("recognizes equivalent paths to the same copy", () => {
     const d = repo();
     expect(arm(d).status).toBe(0);
     git(d, "config", "core.hooksPath", `${dest(d)}/`);
@@ -206,7 +205,7 @@ describe("arm-hooks.sh", () => {
     expect(existsSync(dest(d))).toBe(false);
   });
 
-  it("uma worktree vê os hooks armados (pasta comum)", () => {
+  it("shares the configured hooks with another worktree", () => {
     const d = repo();
     expect(arm(d).status).toBe(0);
     const wt = join(tmp(), "wt");
@@ -217,9 +216,9 @@ describe("arm-hooks.sh", () => {
     git(wt, "add", "-f", ".env");
     const refused = gitTry(wt, "commit", "-q", "-m", "com .env");
     expect(refused.status).not.toBe(0);
-    expect(refused.stderr).toContain("pre-commit BLOQUEADO");
+    expect(refused.stderr).toContain("pre-commit BLOCKED");
 
-    // Armar de dentro da worktree cai na mesma pasta.
+    // Installing hooks from the worktree uses the same directory.
     expect(arm(wt).status).toBe(0);
     expect(hooksPath(d)).toBe(dest(d));
   });

@@ -5,27 +5,26 @@ import type { Db, OrgQuery } from "./types";
 import { withOrg, withSystem } from "./with-org";
 
 /**
- * A organização suspensa (seção 3.3 do desenho do R8,
- * `docs/specs/2026-11-17-varias-organizacoes-e-administracao-da-instalacao.md`): enquanto
- * `suspended_at` estiver marcado, nada dela atende, liga ou roda. As linhas continuam registradas,
- * para quem liga ouvir a fala de indisponível, e não o erro da operadora.
- *
- * O código de recusa é um só em todo caminho: a chamada recusada, a saída e as rotas do painel.
+ * Suspended organization (R8 design, section 3.3,
+ * `docs/specs/2026-11-17-varias-organizacoes-e-administracao-da-instalacao.md`). While
+ * `suspended_at` is set, the organization cannot answer calls, dial, or run suspended work. Lines
+ * stay registered so callers hear the unavailable announcement instead of a carrier error. The same
+ * refusal code applies to inbound refusal, outbound calls, and panel routes.
  */
 export const ORGANIZATION_SUSPENDED = "organization_suspended";
 
 /**
- * A organização da transação está suspensa? Lê pela própria organização (`withOrg`), e não
- * atravessando outras. Organização que não existe mais conta como não suspensa: quem chama já
- * achou a organização por outro caminho, e a ausência dela é outro erro, de quem chama.
+ * Checks suspension for the transaction's organization via `withOrg`. A missing organization counts
+ * as unsuspended because the caller already located it through another path and handles its absence
+ * as a separate error.
  */
 export async function organizationSuspended(q: OrgQuery): Promise<boolean> {
   const row = await q.one<{ suspended: boolean }>("select suspended_at is not null as suspended from organizations where id = $1", [q.organizationId]);
   return row?.suspended ?? false;
 }
 
-// Cancela as tarefas `queued` da organização da transação que a suspensão cancela. `$1` são os
-// tipos que continuam rodando, `$2` o motivo. A RLS prende o `update` à organização de `withOrg`.
+// Cancels this organization's `queued` tasks that suspension cancels. `$1` supplies types that keep
+// running and `$2` the reason. RLS scopes the `update` to the organization in `withOrg`.
 const CANCEL_QUEUED_SQL = "update tasks set status = 'canceled', last_error = $2 where status = 'queued' and not (kind = any($1::text[]))";
 
 export type SuspendOrganizationResult =
@@ -35,19 +34,16 @@ export type SuspendOrganizationResult =
 export type ReactivateOrganizationResult = { ok: true; canceledTasks: number } | { ok: false; reason: "not_found" | "not_suspended" | "deleting" };
 
 /**
- * Suspende uma organização (seção 3.3 do desenho do R8), numa transação só, por `withOrg` dela:
- * - marca `suspended_at` e `suspended_reason`;
- * - cancela as tarefas `queued` canceláveis (`TASK_KIND_ON_SUSPENSION`), com `status = 'canceled'`
- *   e `last_error = 'organization_suspended'`. As rotinas de guarda, de apagamento e de vencimento
- *   de pedidos continuam `queued` e rodam;
- * - grava `organization_suspended` em `organization_events`, com o motivo e a contagem.
- *
- * A auditoria da instalação só se grava pelo papel de sistema, em outra conexão, como no convite do
- * primeiro dono: ela confirma antes da suspensão, e se falhar a suspensão é desfeita.
- *
- * Recusa o motivo fora de 10 a 500 caracteres, a organização em que quem pede está agora
- * (`sessionOrganizationId`), a organização já suspensa e a que deixaria a instalação sem nenhuma
- * organização ativa. Quem confere o papel da instalação é a rota.
+ * Suspends an organization in one `withOrg` transaction (R8 design, section 3.3). Sets
+ * `suspended_at` and `suspended_reason`. Cancels eligible `queued` tasks
+ * (`TASK_KIND_ON_SUSPENSION`) with `status = 'canceled'` and
+ * `last_error = 'organization_suspended'`. Retention, erasure, and request expiration jobs stay
+ * `queued` and continue to run. Records `organization_suspended` in `organization_events` with the
+ * reason and count. The system role writes the installation audit log over a separate connection,
+ * as for first-owner invites. It commits before suspension, and its failure rolls back suspension.
+ * Refuses a reason outside 10 to 500 characters, the requester's current organization
+ * (`sessionOrganizationId`), an already suspended organization, or a suspension that would leave no
+ * active organizations. The route checks the installation role.
  */
 export async function suspendOrganization(
   db: Db,
@@ -59,8 +55,9 @@ export async function suspendOrganization(
   if (input.organizationId === input.sessionOrganizationId) return { ok: false, reason: "own_organization" };
   return withOrg(db, input.organizationId, async (q): Promise<SuspendOrganizationResult> => {
     await q.exec(ORGANIZATION_STATE_LOCK_SQL);
-    // `no key update`, e não `update`: o evento da instalação (outra conexão, logo abaixo) aponta
-    // para esta organização por chave estrangeira e pede `key share` na mesma linha.
+    // Use `no key update` because the installation event below comes from another connection and
+    // its foreign key requests `key share` on this same row. The stronger `update` lock would block
+    // it.
     const current = await q.one<{ suspended: boolean }>("select suspended_at is not null as suspended from organizations where id = $1 for no key update", [input.organizationId]);
     if (!current) return { ok: false, reason: "not_found" };
     if (current.suspended) return { ok: false, reason: "already_suspended" };
@@ -71,7 +68,8 @@ export async function suspendOrganization(
 
     await q.exec("update organizations set suspended_at = $2, suspended_reason = $3 where id = $1", [input.organizationId, now, reason]);
     const canceledTasks = await q.exec(CANCEL_QUEUED_SQL, [KEEPS_RUNNING_WHEN_SUSPENDED, TASK_CANCELED_BY_SUSPENSION]);
-    // Sem `actor_user_id`: quem suspende é a administração da instalação, que pode não ter vínculo aqui.
+    // Omit `actor_user_id` because the installation administrator who suspends the organization may
+    // have no membership here.
     await recordOrgEvent(q, "organization_suspended", { reason, canceled_tasks: canceledTasks }, now);
     await withSystem(db, (system) =>
       recordInstallationEvent(system, now, "organization_suspended", {
@@ -85,13 +83,11 @@ export async function suspendOrganization(
 }
 
 /**
- * Reativa uma organização suspensa, numa transação só, por `withOrg` dela: limpa `suspended_at` e o
- * motivo, cancela as tarefas canceláveis que ficaram `queued` (entraram durante a suspensão), com o
- * mesmo motivo, e grava `organization_reactivated` nas duas auditorias. Nada do que foi cancelado
- * volta: a tarefa `canceled` não é elegível para a fila.
- *
- * A organização com lápide (`deleting_at`, fatia 9b) é recusada com `deleting`: não existe desfazer
- * a exclusão. A trava da linha (`for no key update`) espera o pedido de exclusão que estiver no meio.
+ * Reactivates a suspended organization in one `withOrg` transaction. Clears `suspended_at` and its
+ * reason, cancels eligible tasks that entered `queued` during suspension with the same reason, and
+ * records `organization_reactivated` in both audit logs. Tasks already `canceled` never become
+ * eligible again. A deletion marker (`deleting_at`, slice 9b) returns `deleting` because deletion
+ * cannot be undone. `for no key update` waits for any deletion request in progress.
  */
 export async function reactivateOrganization(db: Db, input: { organizationId: string; actorAccountId: string }, now: Date): Promise<ReactivateOrganizationResult> {
   return withOrg(db, input.organizationId, async (q): Promise<ReactivateOrganizationResult> => {
@@ -102,7 +98,8 @@ export async function reactivateOrganization(db: Db, input: { organizationId: st
     if (!current) return { ok: false, reason: "not_found" };
     if (current.deleting) return { ok: false, reason: "deleting" };
     if (!current.suspended) return { ok: false, reason: "not_suspended" };
-    // Cancela antes de reativar: entre as duas linhas, a fila ainda vê a organização suspensa.
+    // Cancel before reactivating so the queue still sees the organization as suspended between the
+    // two statements.
     const canceledTasks = await q.exec(CANCEL_QUEUED_SQL, [KEEPS_RUNNING_WHEN_SUSPENDED, TASK_CANCELED_BY_SUSPENSION]);
     await q.exec("update organizations set suspended_at = null, suspended_reason = null where id = $1", [input.organizationId]);
     await recordOrgEvent(q, "organization_reactivated", { canceled_tasks: canceledTasks }, now);
@@ -118,8 +115,8 @@ export async function reactivateOrganization(db: Db, input: { organizationId: st
 }
 
 /**
- * O que a confirmação da suspensão diz: quantas tarefas seriam canceladas agora. `null` se a
- * organização não existe. Lê só a organização-alvo, por `withOrg`.
+ * Suspension confirmation count: how many tasks would be canceled now. Returns `null` for a missing
+ * organization. Reads the target organization only through `withOrg`.
  */
 export function suspensionPreview(db: Db, organizationId: string): Promise<{ cancelableTasks: number } | null> {
   return withOrg(db, organizationId, async (q) => {

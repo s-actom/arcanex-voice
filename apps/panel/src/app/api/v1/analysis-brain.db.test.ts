@@ -15,7 +15,7 @@ async function setup(label: string) {
   return { org, cookie: owner.cookie };
 }
 
-/** A chave do cérebro e a lista guardada dela, como a tela de Cérebros grava. */
+/** Brain key and its cached list as saved by the Brains page. */
 const withBrain = (org: string, brain: string, options: { key?: boolean } = {}) =>
   withOrg(panel.app, org, async (q) => {
     if (options.key !== false)
@@ -31,13 +31,13 @@ const put = (cookie: string, value: unknown) => call(writeSetting, { method: "PU
 const read = async (cookie: string) => (await call(readSetting, { cookie, params: { key: KEY } })).data as { value: unknown };
 const refusal = (result: { status: number; code: string | undefined }) => [result.status, result.code];
 
-describe("calls.analysis_brain: quem lê a ligação", () => {
-  it("ausente vale o motor do agente", async () => {
+describe("calls.analysis_brain: organization call analysis choice", () => {
+  it("uses the agent engine when the setting is absent", async () => {
     const { cookie } = await setup("cerebro escolha ausente");
     expect((await read(cookie)).value).toBeNull();
   });
 
-  it("modelo com preço da lista guardada: grava cérebro e modelo, e remover volta ao motor", async () => {
+  it("A priced model from the cached list saves the brain and model. Removing it restores analysis by the engine", async () => {
     const { org, cookie } = await setup("cerebro escolha com preco");
     await withBrain(org, "openai");
 
@@ -48,7 +48,7 @@ describe("calls.analysis_brain: quem lê a ligação", () => {
     expect((await read(cookie)).value).toBeNull();
   });
 
-  it("modelo sem preço só com acceptUnmeasured, que não é gravado", async () => {
+  it("An unpriced model requires acceptUnmeasured, which is not stored", async () => {
     const { org, cookie } = await setup("cerebro escolha sem preco");
     await withBrain(org, "openai");
 
@@ -60,7 +60,7 @@ describe("calls.analysis_brain: quem lê a ligação", () => {
     expect(stored?.value).toEqual({ brain: "openai", model: "sem-preco" });
   });
 
-  it("recusa modelo fora da lista guardada, cérebro sem chave e cérebro desconhecido", async () => {
+  it("Rejects a model outside the cached list, a brain without a key, and an unknown brain", async () => {
     const { org, cookie } = await setup("cerebro escolha recusas");
     await withBrain(org, "openai");
     await withBrain(org, "anthropic", { key: false });
@@ -72,7 +72,7 @@ describe("calls.analysis_brain: quem lê a ligação", () => {
     expect((await read(cookie)).value).toBeNull();
   });
 
-  it("a lista de outra organização não vale aqui", async () => {
+  it("Ignores lists from other organizations", async () => {
     const a = await setup("cerebro escolha org a");
     const b = await setup("cerebro escolha org b");
     await withBrain(a.org, "openai");

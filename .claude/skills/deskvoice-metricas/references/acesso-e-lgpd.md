@@ -29,7 +29,7 @@ and its owner are both named `deskvoice`. Run the following in the project direc
 docker compose -f deploy/docker-compose.yml exec -T \
   -e PGOPTIONS='-c default_transaction_read_only=on' postgres \
   psql -U deskvoice -d deskvoice -v ON_ERROR_STOP=1 \
-  -v org=<id da organização> -v de=2026-10-01 -v ate=2026-10-31 < consulta.sql
+  -v org=<organization ID> -v de=2026-10-01 -v ate=2026-10-31 < consulta.sql
 ```
 
 - `PGOPTIONS` makes every transaction in the session read-only. The

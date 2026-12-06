@@ -16,12 +16,13 @@ interface Entrada {
 }
 
 describe("medirLaya", () => {
-  it("manda ao ajudante os mesmos pedidos que o Jev recebe, e conta o acerto pela mesma regra", async () => {
+  it("sends the worker the same requests as Jev and uses the same scoring rule", async () => {
     let recebida: Entrada | null = null;
     const tabela = await medirLaya(itens, vocabulario, async (texto) => {
       const entrada = JSON.parse(texto) as Entrada;
       recebida = entrada;
-      // Responde como o Laya (com campos a mais): certo em tudo, menos o "fundo" de fundo-13.
+      // Return a Laya-shaped reply with its extra fields. Mark everything correct except the
+      // background label in fundo-13.
       const resultados = entrada.pedidos.map((p, i) => {
         const respostas: Record<string, unknown> = {};
         for (const [nome, q] of Object.entries(p.perguntas)) {
@@ -36,10 +37,11 @@ describe("medirLaya", () => {
     const entrada = recebida as unknown as Entrada;
     expect(entrada.aquecimento).toBe(3);
     expect(entrada.concorrencias).toEqual([1, 3]);
-    // Mesmo estado e mesmas perguntas, byte a byte, que o corpo do Jev.
+    // State and questions match the Jev body byte for byte.
     expect(entrada.pedidos.map((p) => corpoDoPedido(p))).toEqual(pedidos.map((p) => corpoDoPedido(p)));
     expect(tabela).toContain("| 1 | leitura | 1 | 1/1 (100%) | 1/1 (100%) | 40 / 40 | 40 / 40 | 0 |");
-    // fundo-13 é rádio; 0,9 de "é de quem liga" é erro, e o terminou-13 é pausa: 0,9 de "terminou" é erro.
+    // fundo-13 is radio, so 0.9 for caller speech is wrong. terminou-13 is a pause, so 0.9 for
+    // completion is wrong.
     expect(tabela).toContain("| 1 | fundo | 1 | 0/1 (0%) | 0/1 (0%) |");
     expect(tabela).toContain("| 1 | terminou | 1 | 0/1 (0%) | 0/1 (0%) |");
     expect(tabela).toContain("CPU cores used: 1 concurrent call(s): 1.00");
@@ -59,7 +61,7 @@ describe("medirLaya", () => {
     expect(tabela).toContain("1× missing answer of the requested type for leitura");
   });
 
-  it("sem BANCADA_LAYA_URL nem BANCADA_PYTHON não mede", async () => {
+  it("reports no measurement without BANCADA_LAYA_URL or BANCADA_PYTHON", async () => {
     const anterior = { python: process.env.BANCADA_PYTHON, url: process.env.BANCADA_LAYA_URL };
     delete process.env.BANCADA_PYTHON;
     delete process.env.BANCADA_LAYA_URL;
@@ -72,8 +74,11 @@ describe("medirLaya", () => {
   });
 });
 
-describe("medirLaya contra o serviço (fatia 8a)", () => {
-  /** O serviço de deploy/laya/ falso: `/health` com o tempo de CPU que cresce a cada pedido, e `/v1/decide`. */
+describe("medirLaya through the service (slice 8a)", () => {
+  /**
+   * Stub deploy/laya/ with `/health` CPU time increasing after each request and a `/v1/decide`
+   * route.
+   */
   function servicoFalso(responder: (corpo: { state: string; questions: Record<string, { type: string }> }) => Response) {
     const chamadas: Array<{ url: string; corpo?: unknown }> = [];
     let cpu = 10;
@@ -89,12 +94,12 @@ describe("medirLaya contra o serviço (fatia 8a)", () => {
   const certo = (corpo: { questions: Record<string, { type: string }> }) =>
     Response.json({ model: "m", answers: Object.fromEntries(Object.entries(corpo.questions).map(([nome, q]) => [nome, q.type === "choice" ? { type: "choice", choice: "Melgaço", confidence: 0.9 } : { type: "noul", noul: 0.9 }])) });
 
-  it("manda ao /v1/decide os mesmos pedidos que o Jev recebe, e a tabela é a mesma do ajudante", async () => {
+  it("sends the same requests as Jev to /v1/decide and returns the worker’s report format", async () => {
     const { buscar, chamadas } = servicoFalso(certo);
     const tabela = await medirLaya(itens, vocabulario, executarPorHttp("http://laya.teste:8000/", buscar));
     const pedidos = pedidosDoFiltro(itens, vocabulario);
     const decididos = chamadas.filter((c) => c.url === "http://laya.teste:8000/v1/decide").map((c) => c.corpo as { state: string; questions: unknown });
-    // 3 de aquecimento, depois 1 linha e 3 linhas, cada uma com todos os pedidos.
+    // Run 3 warmups, then all requests on 1 thread and again on 3 threads.
     expect(decididos).toHaveLength(3 + pedidos.length * (1 + 3));
     expect(decididos.slice(3, 3 + pedidos.length).map((c) => corpoDoPedido({ estado: c.state, perguntas: c.questions } as never))).toEqual(pedidos.map((p) => corpoDoPedido(p)));
     expect(tabela).toContain("Model: convaiinnovations/laya/multilingual@e333cb7 (service at http://laya.teste:8000), laya package 0.4.31");
@@ -104,13 +109,13 @@ describe("medirLaya contra o serviço (fatia 8a)", () => {
     expect(tabela).toMatch(/CPU cores used: 1 concurrent call\(s\): \d+\.\d\d; 3 concurrent call\(s\): \d+\.\d\d/);
   });
 
-  it("o serviço ocupado ou fora da forma conta como falha do pedido, com o status", async () => {
+  it("counts busy or malformed service responses as failures with status", async () => {
     const { buscar } = servicoFalso(() => Response.json({ error: "busy" }, { status: 503 }));
     const tabela = await medirLaya(itens.slice(0, 1), vocabulario, executarPorHttp("http://laya.teste:8000", buscar));
     expect(tabela).toContain("Laya error (HTTP 503 busy)");
   });
 
-  it("serviço que não responde ao /health para a medida, em vez de medir nada", async () => {
+  it("stops the run if the service does not respond on /health", async () => {
     const buscar = (async () => Response.json({ ok: false, error: "loading" }, { status: 503 })) as unknown as typeof fetch;
     await expect(medirLaya(itens, vocabulario, executarPorHttp("http://laya.teste:8000", buscar))).rejects.toThrow();
   });

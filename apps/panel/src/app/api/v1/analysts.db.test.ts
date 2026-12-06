@@ -1,6 +1,6 @@
-// Os analistas ao vivo pela API (desenho 2026-11-17-analistas-ao-vivo, seções 2.1 e 3.1, fatia 2): o
-// CRUD dentro da organização, o analista do agente, e a confirmação do fornecedor quando o modelo de
-// decisão manda o texto da ligação para fora do servidor, com o recibo só de acréscimo.
+// Live analysts through API (design 2026-11-17-analistas-ao-vivo, sections 2.1 and 3.1, slice 2). Cover
+// organization-scoped CRUD, the agent's analyst, and provider confirmation when a decision model sends
+// transcript off-server, with an append-only receipt.
 import { withOrg } from "@deskvoice/core";
 import type { DecisionModel } from "@deskvoice/voice-engine";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -12,8 +12,8 @@ import { DELETE as deleteAnalyst, GET as getAnalyst, PATCH as patchAnalyst } fro
 import { GET as listAnalysts, POST as createAnalyst } from "./analysts/route";
 import { DELETE as removeMember } from "./team/users/[id]/route";
 
-// Um segundo modelo que processa fora, só neste teste: com ele se prova que trocar o Jev por outro
-// modelo de fora pede a confirmação de novo. Os modelos de verdade (`jev`, `simulated`) continuam.
+// Use a second externally hosted model only in this test to prove that switching from Jev to another
+// external model requires new confirmation. Keep the real models (`jev`, `simulated`).
 vi.mock("../../../server/pieces", async (importOriginal) => {
   const original = await importOriginal<typeof Pieces>();
   const other: DecisionModel = {
@@ -78,8 +78,8 @@ const analystRow = (organizationId: string, id: string) =>
 const analystOfAgent = (organizationId: string, id: string) =>
   withOrg(panel.app, organizationId, async (q) => (await q.one<{ analyst_id: string | null }>("select analyst_id from agents where id = $1", [id]))?.analyst_id);
 
-describe("o cadastro do analista", () => {
-  it("dono e administradora criam, leem, editam e apagam; o operador só lê", async () => {
+describe("analyst records", () => {
+  it("Owners and administrators can create, read, edit, and delete. Operators can only read", async () => {
     const created = await newAnalyst(owner, { name: "Jev", decisionModel: "simulated", objections: [price] });
     expect(created).toMatchObject({ name: "Jev", decisionModel: "simulated", temperature: true, objections: [price], providerConfirmedBy: null, providerConfirmedAt: null });
     expect((await call(getAnalyst, { cookie: operator, params: { id: created.id } })).data).toMatchObject({ id: created.id, name: "Jev" });
@@ -100,7 +100,7 @@ describe("o cadastro do analista", () => {
     expect((await call(getAnalyst, { cookie: owner, params: { id: created.id } })).status).toBe(404);
   });
 
-  it("os limites da seção 3.1 são cobrados, e nada é gravado", async () => {
+  it("Enforces the limits in section 3.1 without saving", async () => {
     const before = await withOrg(panel.app, org, (q) => q.many("select id from analysts"));
     const eight = Array.from({ length: 8 }, (_, i) => ({ ...price, key: `o${i}` }));
     const cases: Record<string, unknown>[] = [
@@ -121,14 +121,14 @@ describe("o cadastro do analista", () => {
     expect((await withOrg(panel.app, org, (q) => q.many("select id from analysts"))).length).toBe(before.length + 1);
   });
 
-  it("o nome é único na organização, e outra organização pode usar o mesmo", async () => {
+  it("Names are unique within each organization. Another organization can reuse the same name", async () => {
     await newAnalyst(owner, { name: "Único", decisionModel: "simulated" });
     const repeated = await call(createAnalyst, { method: "POST", cookie: owner, body: { name: "Único", decisionModel: "simulated" } });
     expect([repeated.status, repeated.code]).toEqual([409, "already_exists"]);
     await newAnalyst(otherOwner, { name: "Único", decisionModel: "simulated" });
   });
 
-  it("o nome é único sem diferença de maiúsculas, no POST e no PATCH; outra organização pode usar a mesma grafia", async () => {
+  it("POST and PATCH enforce case-insensitive name uniqueness within each organization. Another organization can reuse the same spelling", async () => {
     await newAnalyst(owner, { name: "Jev", decisionModel: "simulated" });
     const created = await call(createAnalyst, { method: "POST", cookie: owner, body: { name: "jev", decisionModel: "simulated" } });
     expect([created.status, created.code]).toEqual([409, "already_exists"]);
@@ -139,8 +139,8 @@ describe("o cadastro do analista", () => {
     await newAnalyst(otherOwner, { name: "jev", decisionModel: "simulated" });
   });
 
-  it("o modelo de decisão precisa estar instalado", async () => {
-    // `nao_instalado` não existe em deciders/. O Laya serviu de exemplo até a fatia 8a, que o instalou.
+  it("The decision model must be installed", async () => {
+    // `nao_instalado` does not exist in deciders/. Laya was the example until slice 8a installed it.
     for (const decisionModel of ["nao_instalado", "", "JEV"]) {
       const result = await call(createAnalyst, { method: "POST", cookie: owner, body: { name: `M ${decisionModel}`, decisionModel } });
       expect([result.status, result.code]).toEqual([400, "validation_error"]);
@@ -151,7 +151,7 @@ describe("o cadastro do analista", () => {
     expect(await analystRow(org, analyst.id)).toMatchObject({ decision_model: "simulated" });
   });
 
-  it("um analista de uma organização não aparece nem muda na outra", async () => {
+  it("One organization's analyst is hidden from and cannot be changed by another", async () => {
     const theirs = await newAnalyst(otherOwner, { name: "Deles", decisionModel: "simulated", objections: [price] });
     expect((await call(getAnalyst, { cookie: owner, params: { id: theirs.id } })).status).toBe(404);
     expect((await call(listAnalysts, { cookie: owner })).data).not.toContainEqual(expect.objectContaining({ id: theirs.id }));
@@ -162,7 +162,7 @@ describe("o cadastro do analista", () => {
 });
 
 describe("o analista do agente", () => {
-  it("nasce nulo, aceita um analista desta organização e recusa o de outra", async () => {
+  it("Defaults to null, accepts an analyst from the current organization, and rejects one from another", async () => {
     const mine = await newAnalyst(owner, { name: "Do agente", decisionModel: "simulated" });
     const theirs = await newAnalyst(otherOwner, { name: "De fora", decisionModel: "simulated" });
     const agent = await newAgent(owner, "Recepção analista");
@@ -177,13 +177,13 @@ describe("o analista do agente", () => {
       expect([onCreate.status, onCreate.code]).toEqual([400, "analyst_invalid"]);
     }
     expect(await analystOfAgent(org, agent)).toBe(mine.id);
-    // Mudar outro campo não mexe no analista; nulo tira.
+    // Editing another field keeps the analyst. Null removes it.
     expect((await call(patchAgent, { method: "PATCH", cookie: owner, params: { id: agent }, body: { name: "Recepção!" } })).data).toMatchObject({ analystId: mine.id });
     expect((await call(patchAgent, { method: "PATCH", cookie: owner, params: { id: agent }, body: { analystId: null } })).data).toMatchObject({ analystId: null });
     expect(await newAgent(owner, "Com analista", { analystId: mine.id })).toBeTruthy();
   });
 
-  it("apagar o analista deixa os agentes com nulo e diz quantos perderam o analista", async () => {
+  it("Deleting an analyst clears its agents' selections and reports how many lost the analyst", async () => {
     const analyst = await newAnalyst(owner, { name: "Apagável", decisionModel: "simulated" });
     const keeper = await newAnalyst(owner, { name: "Fica", decisionModel: "simulated" });
     const a = await newAgent(owner, "A", { analystId: analyst.id });
@@ -195,8 +195,8 @@ describe("o analista do agente", () => {
   });
 });
 
-describe("modelo que processa fora do servidor (o Jev)", () => {
-  it("sem a confirmação nomeando o fornecedor, a rota recusa e nada é gravado", async () => {
+describe("externally hosted model (Jev)", () => {
+  it("The route rejects the provider without a confirmation naming it and saves nothing", async () => {
     for (const extra of [{}, { confirmedProvider: "openai" }]) {
       const result = await call(createAnalyst, { method: "POST", cookie: owner, body: { name: "Jev sem", decisionModel: "jev", ...extra } });
       expect(result.status).toBe(400);
@@ -207,10 +207,11 @@ describe("modelo que processa fora do servidor (o Jev)", () => {
     expect(await withOrg(panel.app, org, (q) => q.one("select 1 from organization_events where kind = 'analyst_provider_confirmed' and payload->>'analystName' = 'Jev sem'"))).toBeNull();
   });
 
-  it("com a confirmação, grava quem confirmou e quando, e o recibo na mesma transação", async () => {
+  it("Saves who confirmed, when they confirmed, and the receipt in one transaction", async () => {
     panel.clock.at = new Date(NOW.getTime() + 60_000);
     const analyst = await newAnalyst(admin.cookie, { name: "Jev confirmado", decisionModel: "jev", confirmedProvider: "typesafe", objections: [price] });
-    // A tela mostra quem confirmou pelo nome de hoje (fatia 4); o recibo guarda o do momento.
+    // The panel shows the person's current name (slice 4), while the receipt keeps their name at
+    // confirmation time.
     expect(analyst).toMatchObject({ providerConfirmedBy: admin.id, providerConfirmedByName: "Test admin", providerConfirmedAt: panel.clock.at.toISOString() });
     expect((await call(getAnalyst, { cookie: owner, params: { id: analyst.id } })).data).toMatchObject({ providerConfirmedByName: "Test admin" });
     const [receipt, ...more] = await receipts(org, analyst.id);
@@ -221,17 +222,17 @@ describe("modelo que processa fora do servidor (o Jev)", () => {
       at: panel.clock.at,
       payload: { analystId: analyst.id, analystName: "Jev confirmado", decisionModel: "jev", provider: "typesafe", confirmedByName: "Test admin" },
     });
-    // Nem e-mail nem texto da ligação no recibo; as objeções e a orientação também não.
+    // The receipt omits email, call transcript, objections, and guidance.
     expect(JSON.stringify(receipt?.payload)).not.toMatch(/@|Reforce|price/);
 
-    // Editar o nome ou as objeções com o mesmo modelo não pede de novo, nem grava outro recibo.
+    // Editing the name or objections without changing the model does not ask again or write another receipt.
     const renamed = await call(patchAnalyst, { method: "PATCH", cookie: owner, params: { id: analyst.id }, body: { name: "Jev 2", objections: [] } });
     expect([renamed.status, renamed.data]).toMatchObject([200, { name: "Jev 2", providerConfirmedBy: admin.id }]);
     expect(await receipts(org, analyst.id)).toHaveLength(1);
     panel.clock.at = NOW;
   });
 
-  it("trocar por outro modelo que também processa fora pede a confirmação de novo, nomeando o novo fornecedor", async () => {
+  it("Switching to another externally processed model asks for confirmation again and names the new provider", async () => {
     const analyst = await newAnalyst(owner, { name: "Troca", decisionModel: "jev", confirmedProvider: "typesafe" });
     for (const extra of [{}, { confirmedProvider: "typesafe" }]) {
       const result = await call(patchAnalyst, { method: "PATCH", cookie: owner, params: { id: analyst.id }, body: { decisionModel: "other_remote", ...extra } });
@@ -244,7 +245,7 @@ describe("modelo que processa fora do servidor (o Jev)", () => {
     expect((await receipts(org, analyst.id)).map((r) => r.payload.provider)).toEqual(["typesafe", "acme"]);
   });
 
-  it("com o simulado, não pede confirmação nem grava recibo; voltar ao Jev pede de novo", async () => {
+  it("The simulated engine needs no confirmation or receipt, and switching back to Jev asks again", async () => {
     const analyst = await newAnalyst(owner, { name: "Vai e volta", decisionModel: "jev", confirmedProvider: "typesafe" });
     const local = await call(patchAnalyst, { method: "PATCH", cookie: owner, params: { id: analyst.id }, body: { decisionModel: "simulated", confirmedProvider: "typesafe" } });
     expect([local.status, local.data]).toMatchObject([200, { decisionModel: "simulated", providerConfirmedBy: null, providerConfirmedByName: null, providerConfirmedAt: null }]);
@@ -256,17 +257,18 @@ describe("modelo que processa fora do servidor (o Jev)", () => {
     expect([back.status, back.code]).toEqual([400, "provider_confirmation_required"]);
   });
 
-  it("apagar quem confirmou zera provider_confirmed_by, e o recibo continua com o nome", async () => {
+  it("Deleting the person who confirmed clears provider_confirmed_by and keeps the name in the receipt", async () => {
     const leaving = await createUser(panel.app, org, "admin");
     const analyst = await newAnalyst(leaving.cookie, { name: "Quem saiu", decisionModel: "jev", confirmedProvider: "typesafe" });
     expect((await call(removeMember, { method: "DELETE", cookie: owner, params: { id: leaving.id } })).status).toBe(200);
 
     expect(await analystRow(org, analyst.id)).toMatchObject({ provider_confirmed_by: null, provider_confirmed_at: NOW });
-    // A tela diz "uma pessoa que não está mais na equipe": o nome some com a pessoa, e a hora fica.
+    // The panel shows "uma pessoa que não está mais na equipe". The name is gone after the person leaves,
+    // but the timestamp stays.
     expect((await call(getAnalyst, { cookie: owner, params: { id: analyst.id } })).data).toMatchObject({ providerConfirmedBy: null, providerConfirmedByName: null, providerConfirmedAt: NOW.toISOString() });
     const [receipt] = await receipts(org, analyst.id);
     expect(receipt).toMatchObject({ actor_user_id: null, payload: { confirmedByName: "Test admin", provider: "typesafe", analystName: "Quem saiu" } });
-    // A confirmação continua valendo para o mesmo modelo: a hora fica, e editar não pede de novo.
+    // Confirmation remains valid for the same model. Keep its timestamp when editing and do not ask again.
     expect((await call(patchAnalyst, { method: "PATCH", cookie: owner, params: { id: analyst.id }, body: { name: "Quem saiu 2" } })).status).toBe(200);
   });
 });

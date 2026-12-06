@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { inKeyOrder, personExitOf } from "./ivr";
 import { parseRecordedSpeech, recordedSpeechWav } from "./recorded-speech";
 
-/** Um WAV mínimo, com o formato pedido, e um bloco extra antes do áudio (como o `LIST` de muitos editores). */
+/** A minimal WAV with the requested format and an extra chunk, such as `LIST`, before the audio. */
 function wav(options: { format?: number; channels?: number; rate?: number; bits?: number; data?: Buffer; extra?: boolean } = {}): Buffer {
   const data = options.data ?? Buffer.from([1, 0, 2, 0, 3, 0, 4, 0]);
   const fmt = Buffer.alloc(24);
@@ -25,34 +25,34 @@ function wav(options: { format?: number; channels?: number; rate?: number; bits?
   return Buffer.concat([riff, body]);
 }
 
-describe("parseRecordedSpeech: o parser único de fala gravada", () => {
-  it("devolve o PCM16 mono a 8 kHz de dentro do WAV, pulando os blocos que não são áudio", () => {
+describe("parseRecordedSpeech: the shared parser for recorded speech", () => {
+  it("extracts 8 kHz mono PCM16 from a WAV and skips non-audio chunks", () => {
     expect(parseRecordedSpeech(wav(), "anúncio")).toEqual(Buffer.from([1, 0, 2, 0, 3, 0, 4, 0]));
     expect(parseRecordedSpeech(wav({ extra: true }), "anúncio")).toEqual(Buffer.from([1, 0, 2, 0, 3, 0, 4, 0]));
   });
 
-  it("recusa, com o formato esperado na mensagem, o que não é PCM16 mono a 8 kHz", () => {
+  it("rejects formats other than 8 kHz mono PCM16 and names the expected format in the message", () => {
     for (const other of [{ rate: 44_100 }, { channels: 2 }, { bits: 8 }, { format: 3 }]) {
       expect(() => parseRecordedSpeech(wav(other), "anúncio"), JSON.stringify(other)).toThrow("anúncio is not PCM16 mono at 8000 Hz");
     }
   });
 
-  it("lê de volta o WAV que `recordedSpeechWav` escreve, com o mesmo PCM", () => {
+  it("reads the WAV produced by `recordedSpeechWav` and returns the same PCM", () => {
     const pcm = Buffer.from([9, 0, 8, 0, 7, 0]);
     const written = recordedSpeechWav(pcm);
     expect(written.length).toBe(44 + pcm.length);
     expect(parseRecordedSpeech(written, "anúncio")).toEqual(pcm);
   });
 
-  it("recusa o que não é WAV e o WAV sem áudio", () => {
+  it("rejects inputs other than WAV and rejects WAV files without audio", () => {
     expect(() => parseRecordedSpeech(Buffer.from("ID3\x04 isto é um MP3"), "anúncio")).toThrow("anúncio is not a WAV file");
     expect(() => parseRecordedSpeech(Buffer.alloc(4), "anúncio")).toThrow("anúncio is not a WAV file");
     expect(() => parseRecordedSpeech(wav().subarray(0, 36), "anúncio")).toThrow("anúncio has no audio");
   });
 });
 
-describe("a saída para uma pessoa", () => {
-  it("é a primeira opção `transfer` na ordem do teclado, em que o 0 vem depois do 9", () => {
+describe("routing to a person", () => {
+  it("chooses the first `transfer` option in keypad order, with 0 after 9", () => {
     const options = [
       { digit: "#", action: "transfer" },
       { digit: "0", action: "transfer" },

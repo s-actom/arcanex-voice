@@ -10,7 +10,7 @@ type Listener = (signal: LiveSignal) => void;
 
 const LiveContext = createContext<Set<Listener> | null>(null);
 
-/** Uma conexão de SSE por aba, repartida entre os blocos da tela que querem saber de eventos. */
+/** Share one SSE connection per tab across interface sections that use events. */
 export function LiveProvider({ children }: { children: ReactNode }) {
   const [listeners] = useState(() => new Set<Listener>());
   useEffect(() => {
@@ -24,7 +24,7 @@ export function LiveProvider({ children }: { children: ReactNode }) {
   return <LiveContext.Provider value={listeners}>{children}</LiveContext.Provider>;
 }
 
-/** Chama `onSignal` a cada evento de chamada da organização. */
+/** Call `onSignal` for each organization call event. */
 export function useLive(onSignal: Listener): void {
   const listeners = useContext(LiveContext);
   const latest = useRef(onSignal);
@@ -39,7 +39,7 @@ export function useLive(onSignal: Listener): void {
   }, [listeners]);
 }
 
-/** Relógio da tela, para contagem regressiva e duração de chamada em curso. */
+/** Panel clock for countdowns and the duration of a call in progress. */
 export function useNow(intervalMs = 1000): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {

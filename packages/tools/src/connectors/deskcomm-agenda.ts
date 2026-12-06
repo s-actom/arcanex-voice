@@ -15,32 +15,29 @@ import {
 } from "./agenda";
 
 /**
- * O cliente da agenda do DeskcommCRM, pelo MCP do CRM (decisão
- * [`0022`](../../../../docs/decisions/0022-conector-com-o-deskcomm-pelo-mcp.md)).
- *
- * Fala com cinco ferramentas do `/api/mcp` (`crm_list_event_types`, `crm_find_free_slots`,
- * `crm_search_contacts`, `crm_book_appointment`, `crm_reschedule_appointment`) e com uma rota REST,
- * `POST /api/v1/conversations/open-with-contact`, só para criar o contato de um número novo. Toda
- * resposta passa por Zod e é traduzida: o campo `mensagem` do CRM, escrito para o modelo de lá, não
- * sai daqui.
- *
- * O formato das respostas foi lido no código do CRM (`lib/mcp/tools/agendamento.ts` e
- * `lib/mcp/tools/contacts.ts`, `main` em `ee3b3290`) e medido num CRM de verdade em 24/11/2026 para
- * `crm_list_event_types`, `crm_find_free_slots` (agenda sem horário publicado e tipo desconhecido) e
- * `crm_search_contacts`. A forma de uma lista com horários, da marcação e da remarcação vem só da
- * leitura do código.
+ * DeskcommCRM calendar client, using the CRM's MCP interface (decision
+ * [`0022`](../../../../docs/decisions/0022-conector-com-o-deskcomm-pelo-mcp.md)). It calls five
+ * `/api/mcp` tools (`crm_list_event_types`, `crm_find_free_slots`, `crm_search_contacts`,
+ * `crm_book_appointment`, and `crm_reschedule_appointment`) and uses the REST route
+ * `POST /api/v1/conversations/open-with-contact` only to create a contact for a new number. Zod
+ * validates each response before conversion. The CRM's `mensagem` field, written for its own model,
+ * stays here. Response shapes come from the CRM source (`lib/mcp/tools/agendamento.ts` and
+ * `lib/mcp/tools/contacts.ts`, `main` at `ee3b3290`). Observations on a live CRM on 24/11/2026
+ * covered `crm_list_event_types`, `crm_find_free_slots` (no published availability and unknown
+ * appointment type), and `crm_search_contacts`. The available-times list, booking, and rescheduling
+ * shapes come from source inspection only.
  */
 
-/** Onde fica o CRM e com que token. O token é `dsk_…`, com `mcp:read` e `mcp:write`. */
+/** CRM location and access token. The token is `dsk_…` with `mcp:read` and `mcp:write`. */
 export interface DeskcommAgendaConfig {
-  /** O endereço do CRM, sem caminho: `https://crm.exemplo.com`. */
+  /** CRM address without a path, for example `https://crm.exemplo.com`. */
   baseUrl: string;
   token: string;
   /** O canal por onde o CRM cria a conversa de um contato novo. Ausente: a regra do CRM escolhe. */
   channelSessionId?: string;
   /**
-   * O prazo de cada operação (`freeSlots`, `book`, `reschedule`), somados todos os pedidos dela ao CRM.
-   * Ausente: `DESKCOMM_AGENDA_OPERATION_TIMEOUT_SECONDS`.
+   * Time budget for each operation (`freeSlots`, `book`, `reschedule`), across all its CRM
+   * requests. When omitted, use `DESKCOMM_AGENDA_OPERATION_TIMEOUT_SECONDS`.
    */
   timeoutSeconds?: number;
 }
@@ -48,28 +45,28 @@ export interface DeskcommAgendaConfig {
 export interface DeskcommAgendaDeps {
   clock: Clock;
   net?: McpNet;
-  /** A chave de idempotência de cada marcação. Em teste, fixa. */
+  /** Idempotency key for each booking. Tests use a fixed value. */
   newIdempotencyKey?: () => string;
 }
 
 /**
- * O prazo de uma operação inteira, e não de cada pedido. Uma marcação faz de três a seis pedidos em
- * série (tipos, até três páginas de busca, às vezes a criação do contato, e a marcação), e quem ligou
- * está esperando na linha depois da fala de espera. Um relógio só por operação: cada pedido herda o
- * que sobra dele. Proposta a confirmar com a latência medida do `/api/mcp`.
+ * Time budget for the whole operation. A booking takes three to six sequential requests:
+ * appointment types, up to three search pages, sometimes contact creation, and booking. The caller
+ * waits on the line after hearing the waiting message. Each request uses the remaining time from
+ * the shared deadline. Confirm the proposed budget against measured `/api/mcp` latency.
  */
 export const DESKCOMM_AGENDA_OPERATION_TIMEOUT_SECONDS = 10;
 
-/** Quantos dias o CRM olha, no máximo, numa consulta (`MAXIMO_DE_DIAS` do CRM). */
+/** Maximum days the CRM considers for a lookup (`MAXIMO_DE_DIAS` in the CRM). */
 const MAX_DAYS_AHEAD = 62;
-/** Quantos horários o CRM devolve, no máximo, numa consulta (`HORARIOS_MAX` do CRM). */
+/** Maximum appointment times the CRM returns for a lookup (`HORARIOS_MAX` in the CRM). */
 const MAX_SLOTS = 50;
-/** Quantas páginas da busca de contato são lidas antes de desistir de escolher. */
+/** Number of contact search pages to read before giving up on choosing a match. */
 const MAX_CONTACT_PAGES = 3;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-// As formas que o CRM devolve. `looseObject`: campo novo do lado de lá não quebra o cliente; campo
-// que falta, sim.
+// Response shapes from the CRM. With `looseObject`, new fields are safe, but missing required
+// fields fail validation.
 const refusalShape = z.looseObject({ motivo: z.string(), resultado_incerto: z.boolean().optional() });
 
 const eventTypesShape = z.looseObject({
@@ -101,13 +98,13 @@ const bookedShape = z.looseObject({
 
 const rescheduledShape = z.looseObject({
   remarcado: z.literal(true),
-  // Remarcar para o mesmo horário devolve só `{ id, inalterado: true }`.
+  // Rescheduling to the same time returns only `{ id, inalterado: true }`.
   compromisso: z.union([appointmentShape, z.looseObject({ id: z.uuid(), inalterado: z.literal(true) })]),
 });
 
 const openedShape = z.looseObject({ data: z.looseObject({ contact_id: z.uuid() }) });
 
-/** O código de recusa do CRM, traduzido. O que não está aqui vira `other`. */
+/** Maps CRM rejection codes. Codes absent from this map become `other`. */
 const REFUSALS: Readonly<Record<string, AgendaRefusal>> = {
   tipo_desconhecido: "unknown_service",
   agenda_tipo_desativado: "unknown_service",
@@ -120,10 +117,16 @@ const REFUSALS: Readonly<Record<string, AgendaRefusal>> = {
   agenda_autoridade_externa: "appointment_not_found",
 };
 
-/** Recusas em que a escrita pode ter acontecido: a mesma chave ainda corre, ou outro sistema não confirmou. */
+/**
+ * Refusals where the write may have happened: the same key is still in flight, or another system
+ * did not confirm the write.
+ */
 const UNCERTAIN = new Set(["idempotency_in_progress", "agenda_amigo_unconfirmed"]);
 
-/** Tira acento e caixa: "Visita de Orçamento" e "visita de orcamento" são o mesmo atendimento. */
+/**
+ * Ignore accents and case. "Visita de Orçamento" and "visita de orcamento" refer to the same
+ * appointment type.
+ */
 const fold = (text: string): string =>
   text
     .normalize("NFD")
@@ -143,15 +146,16 @@ export function createDeskcommAgendaClient(config: DeskcommAgendaConfig, deps: D
   const net = deps.net ?? {};
   const newKey = deps.newIdempotencyKey ?? randomUUID;
   /**
-   * A última consulta de cada ligação foi provisória? A marcação que vem dela é dita como
-   * "a equipe confirma". Guardado pela ligação, com teto, porque o cliente é da organização.
+   * Tracks whether each call's latest lookup was tentative. The resulting booking message says the
+   * team will confirm it. Key the bounded cache by call because the client is shared by the
+   * organization.
    */
   const provisionalByCall = new Map<string, boolean>();
-  /** O relógio de uma operação: o instante em que ela acaba, pelo `Clock`. */
+  /** An operation's deadline, according to `Clock`. */
   const startOperation = (): number => deps.clock.now().getTime() + operationMs;
   /**
-   * O que sobra do prazo da operação, em milissegundos: é o prazo do pedido seguinte. Acabou: o pedido
-   * não sai, e a operação é `unavailable` (nada foi enviado por ele).
+   * Milliseconds remaining for the next request. If the time is up, skip the request and return
+   * `unavailable` because this request sent nothing.
    */
   const remainingMs = (deadline: number, name: string): number => {
     const remaining = deadline - deps.clock.now().getTime();
@@ -166,8 +170,9 @@ export function createDeskcommAgendaClient(config: DeskcommAgendaConfig, deps: D
   };
 
   /**
-   * Chama uma ferramenta e devolve o JSON da resposta. `isError` do MCP e resposta que não é JSON são
-   * `unavailable` numa leitura e `uncertain` numa escrita: o CRM pode ter gravado antes de falhar.
+   * Calls a tool and returns the response JSON. MCP `isError` and non-JSON responses are
+   * `unavailable` on reads and `uncertain` on writes because the CRM may have saved the write
+   * before failing.
    */
   async function call(deadline: number, name: string, args: Record<string, unknown>, writing = false, headers: Record<string, string> = {}): Promise<unknown> {
     const timeoutSeconds = remainingMs(deadline, name) / 1000;
@@ -181,7 +186,7 @@ export function createDeskcommAgendaClient(config: DeskcommAgendaConfig, deps: D
     }
   }
 
-  /** A resposta que não é a forma boa: recusa conhecida, ou fora da forma. */
+  /** An invalid success response may be a recognized refusal or may be malformed. */
   function refusalOf(name: string, payload: unknown, writing: boolean): AgendaError {
     const refusal = refusalShape.safeParse(payload);
     if (!refusal.success) return new AgendaError(writing ? "uncertain" : "unavailable", `${name} answered out of shape`);
@@ -192,7 +197,7 @@ export function createDeskcommAgendaClient(config: DeskcommAgendaConfig, deps: D
     return new AgendaError("refused", `${name} refused with ${motivo}`, REFUSALS[motivo] ?? "other");
   }
 
-  /** O tipo de atendimento pelo nome que o operador escreveu, ou pelo slug. */
+  /** Finds the appointment type by its operator-defined name or slug. */
   async function serviceOf(deadline: number, serviceType: string): Promise<{ slug: string; needsConfirmation: boolean }> {
     const payload = await call(deadline, "crm_list_event_types", {});
     const parsed = eventTypesShape.safeParse(payload);
@@ -204,8 +209,9 @@ export function createDeskcommAgendaClient(config: DeskcommAgendaConfig, deps: D
   }
 
   /**
-   * O contato de quem ligou. A busca do CRM casa por trecho, então só vale o telefone igual depois de
-   * normalizado. Um contato: esse. Nenhum: cria pelo `open-with-contact`. Mais de um: recusa.
+   * Finds the caller's contact. The CRM uses substring search, so compare exact phone numbers after
+   * normalization. Use a single match, create a contact with `open-with-contact` if none match, and
+   * refuse multiple matches.
    */
   async function contactOf(deadline: number, callerE164: string): Promise<string> {
     const matches = new Set<string>();
@@ -220,7 +226,8 @@ export function createDeskcommAgendaClient(config: DeskcommAgendaConfig, deps: D
       if (matches.size > 1) throw new AgendaError("refused", "more than one contact with the caller number", "ambiguous_contact");
       const next = parsed.data.has_more === true ? parsed.data.cursor : null;
       if (next === null || next === undefined) break;
-      // Páginas demais: um contato igual pode estar além delas, e criar outro seria duplicar.
+      // Too many pages. A matching contact may appear on a later page, and creating one could
+      // duplicate it.
       if (page === MAX_CONTACT_PAGES) throw new AgendaError("refused", "too many partial matches for the caller number", "ambiguous_contact");
       cursor = next;
     }
@@ -259,8 +266,8 @@ export function createDeskcommAgendaClient(config: DeskcommAgendaConfig, deps: D
         const { slug } = await serviceOf(deadline, request.serviceType);
         const from = new Date(request.from).getTime();
         const to = new Date(request.to).getTime();
-        // O CRM conta os dias a partir de agora, no fuso da agenda. O cliente nunca monta `dia` a
-        // partir de um instante em UTC: pede os dias que cobrem a janela e filtra pelo instante.
+        // The CRM counts days from now in the calendar's time zone. The client never derives `dia`
+        // from a UTC instant. It asks for enough days to cover the window and filters by instant.
         const days = Math.min(MAX_DAYS_AHEAD, Math.max(1, Math.ceil((to - deps.clock.now().getTime()) / DAY_MS)));
         const payload = await call(deadline, "crm_find_free_slots", {
           event_type_slug: slug,
@@ -285,11 +292,12 @@ export function createDeskcommAgendaClient(config: DeskcommAgendaConfig, deps: D
     },
 
     async book(request: BookRequest): Promise<AgendaAppointment> {
-      // Um relógio só para a marcação inteira: cada pedido herda o que sobra dele.
+      // One deadline for the entire booking. Each request uses the remaining time.
       const deadline = startOperation();
       const service = await guard(false, () => serviceOf(deadline, request.serviceType));
       const contactId = await guard(false, () => contactOf(deadline, request.callerE164));
-      // Daqui em diante o pedido de escrita sai: falha que não é recusa é resultado incerto.
+      // The write request goes out from here. A failure other than an explicit refusal leaves the
+      // outcome uncertain.
       return guard(true, async () => {
         const payload = await call(
           deadline,
@@ -310,7 +318,7 @@ export function createDeskcommAgendaClient(config: DeskcommAgendaConfig, deps: D
     },
 
     async reschedule(request: RescheduleRequest): Promise<AgendaAppointment> {
-      // O CRM não repassa a chave de idempotência na remarcação: ela não é repetida em caso nenhum.
+      // The CRM does not forward the idempotency key for rescheduling, so never retry rescheduling.
       const deadline = startOperation();
       return guard(true, async () => {
         const payload = await call(deadline, "crm_reschedule_appointment", { appointment_id: request.appointmentId, new_starts_at: request.startsAt }, true);
@@ -325,8 +333,9 @@ export function createDeskcommAgendaClient(config: DeskcommAgendaConfig, deps: D
 }
 
 /**
- * Todo erro sai como `AgendaError`. Antes da escrita, é `unavailable`. Depois que o pedido de escrita
- * saiu, só a recusa HTTP 4xx (o CRM não chegou a executar) continua `unavailable`; o resto é `uncertain`.
+ * Errors return as `AgendaError`. Before writing, use `unavailable`. Once the write request goes
+ * out, only an HTTP 4xx refusal remains `unavailable` because the CRM never executed the write.
+ * Other failures are `uncertain`.
  */
 async function guard<T>(writing: boolean, run: () => Promise<T>): Promise<T> {
   try {

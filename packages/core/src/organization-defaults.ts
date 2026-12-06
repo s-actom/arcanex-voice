@@ -4,70 +4,69 @@ import type { Db, OrgQuery } from "./types";
 import { withSystem } from "./with-org";
 
 /**
- * O fuso com que uma organização nova nasce (seção 3.5 do desenho do R8, fatia 8a). Como os limites
- * padrão (`defaultLimits` em `limits.ts`), é COPIADO na criação: `addOrganization` grava o fuso em
- * `outbound_policy.timezone` da nova, que é o fuso da janela de ligações e o do mês de custo
- * (`costTotal`). Mudar o padrão depois não mexe em nenhuma organização que já existe: nenhuma leitura
- * de organização olha para `defaults.timezone`.
+ * Default time zone for new organizations (R8 design, section 3.5, slice 8a). Like `defaultLimits`
+ * in `limits.ts`, it is copied when the organization is created. `addOrganization` writes it to
+ * `outbound_policy.timezone`, which controls the outbound calling window and the billing month
+ * used by `costTotal`. Existing organizations do not read `defaults.timezone`.
  *
- * O idioma (`defaults.language`) segue a mesma regra: `addOrganization` grava uma cópia em
- * `organizations.language` da nova, e é ESSA coluna que os formulários de agente novo e de menu novo
- * propõem (`proposedLanguage`, no painel). Nenhuma leitura da organização olha para `defaults.language`.
+ * Language follows the same rule. `addOrganization` copies `defaults.language` to
+ * `organizations.language`. The dashboard uses that column as `proposedLanguage` for new agent
+ * and menu forms. Existing organizations do not read `defaults.language`.
  */
 
 /**
- * Um nome de fuso IANA que o Node conhece. É o validador do fuso da política de saída
- * (`PUT /outbound-policy`) e do padrão das organizações novas: o mesmo nos dois lugares.
+ * An IANA time zone that Node recognizes. Both `PUT /outbound-policy` and the default for new
+ * organizations use this validator.
  */
 export function isKnownTimeZone(zone: unknown): zone is string {
   return typeof zone === "string" && Intl.supportedValuesOf("timeZone").includes(zone);
 }
 
-/** O que a área da instalação mostra e grava como padrão das organizações novas, além dos limites. */
+/** Defaults other than limits that installation administrators can view and edit. */
 export interface OrganizationDefaults {
-  /** `null`: sem padrão, a nova nasce com o fuso de sempre (o padrão da coluna, `America/Sao_Paulo`). */
+  /** `null` uses the column default, `America/Sao_Paulo`, for new organizations. */
   timezone: string | null;
   /** `null` means no override is stored. New organizations use English. */
   language: SpokenLanguage | null;
 }
 
-/** Um dos idiomas que o painel tem (`SPOKEN_LANGUAGES`): o mesmo `check` da coluna `organizations.language`. */
+/** One of `SPOKEN_LANGUAGES`, as enforced by the `organizations.language` check constraint. */
 export function isOrganizationLanguage(language: unknown): language is SpokenLanguage {
   return typeof language === "string" && (SPOKEN_LANGUAGES as readonly string[]).includes(language);
 }
 
 /**
- * O fuso com que uma organização nova nasce, ou `null` sem padrão gravado. Uma chave gravada à mão com
- * um valor que não é fuso conhecido vale como sem padrão. `q` tem de ser de `withSystem`.
+ * The default time zone for new organizations, or `null` if missing or unrecognized.
+ * Pass a query from `withSystem`.
  */
 export async function defaultTimezone(q: OrgQuery): Promise<string | null> {
   const row = await q.one<{ value: unknown }>("select value from installation_settings where key = $1", [DEFAULT_TIMEZONE_KEY]);
   return row && isKnownTimeZone(row.value) ? row.value : null;
 }
 
-/** O padrão das organizações novas pelo papel de sistema, para a rota da área da instalação. */
+/** Read the new-organization defaults as the system role for the installation settings route. */
 export function readOrganizationDefaults(db: Db): Promise<OrganizationDefaults> {
   return withSystem(db, async (q) => ({ timezone: await defaultTimezone(q), language: await defaultLanguage(q) }));
 }
 
 /**
- * O idioma com que uma organização nova nasce, ou `null` sem padrão gravado. Uma chave gravada à mão
- * com um valor fora da lista vale como sem padrão. `q` tem de ser de `withSystem`.
+ * The default language for new organizations, or `null` if missing or unsupported.
+ * Pass a query from `withSystem`.
  */
 export async function defaultLanguage(q: OrgQuery): Promise<SpokenLanguage | null> {
   const row = await q.one<{ value: unknown }>("select value from installation_settings where key = $1", [DEFAULT_LANGUAGE_KEY]);
   return row && isOrganizationLanguage(row.value) ? row.value : null;
 }
 
-/** Uma mudança do padrão por vez: duas juntas não gravam um "antes" que já passou. */
+/** Serialize default changes so concurrent writes record the correct previous value. */
 const ORGANIZATION_DEFAULTS_LOCK_SQL = "select pg_advisory_xact_lock(hashtextextended('deskvoice:defaults.organization', 0))";
 
 /**
- * Grava o padrão das organizações novas, pelo papel de sistema, numa transação só: cada campo presente
- * em `change` é gravado (ou, com `null`, tirado), e o ausente fica como está. Cada campo que mudou grava
- * o seu `installation_setting_changed` na auditoria da instalação, com a chave, o antes, o depois e quem
- * mudou. Fuso desconhecido ou idioma fora da lista é recusado com erro, antes de gravar qualquer coisa.
- * Nada mudou, nada se grava.
+ * Save defaults for new organizations in a single transaction as the system role. Update each
+ * field present in `change`, clear fields set to `null`, and leave omitted fields unchanged.
+ * Each change records an `installation_setting_changed` audit event with the key, old and new
+ * values, and actor. Reject unrecognized time zones and unsupported languages before writing.
+ * If nothing changes, write nothing.
  */
 export async function setOrganizationDefaults(db: Db, change: Partial<OrganizationDefaults>, actorAccountId: string, now: Date): Promise<OrganizationDefaults> {
   if (change.timezone != null && !isKnownTimeZone(change.timezone)) throw new Error("setOrganizationDefaults: timezone must be a known IANA time zone or null");
@@ -82,9 +81,9 @@ export async function setOrganizationDefaults(db: Db, change: Partial<Organizati
 }
 
 /**
- * Grava um padrão de texto e o evento, com o antes e o depois, quando ele muda. Tirar o padrão grava
- * o `null` do JSON, e não apaga a linha: o papel de sistema não apaga nada em `installation_settings`.
- * As leituras (`defaultTimezone`, `defaultLanguage`) leem o `null` como sem padrão.
+ * Save the text default and audit its previous and new values when it changes. Clearing a default
+ * writes JSON `null` because the system role does not delete rows in `installation_settings`.
+ * Both `defaultTimezone` and `defaultLanguage` interpret `null` as no default.
  */
 async function writeDefault(q: OrgQuery, key: string, before: string | null, after: string | null, actorAccountId: string, now: Date): Promise<void> {
   if (before === after) return;

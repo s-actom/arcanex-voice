@@ -10,10 +10,11 @@ export * from "./webhook-timeout";
 
 export const ALLOWED_WEBHOOKS_KEY = "webhooks.allowed";
 
-// Como fica em `settings`: `token`, quando existe, cifrado com `encryptSecret`. `timeoutSeconds`
-// ausente (toda lista gravada antes dele) vale o prazo padrão. `events` ausente é nenhum: o webhook
-// não recebe nada fora da ligação, que é o de fábrica. Evento que esta versão não conhece (gravado por
-// uma mais nova) é ignorado, em vez de deixar a lista inteira ilegível para o `call_webhook`.
+// Stored in `settings`. When present, `token` is encrypted with `encryptSecret`. If
+// `timeoutSeconds` is missing, as on any list stored before it was added, use the default. Missing
+// `events` means the default behavior of no deliveries outside the call. Ignore event types this
+// version does not know, such as ones stored by a newer version, so `call_webhook` can still read
+// the list.
 const stored = z.array(
   z.object({
     name: z.string().min(1),
@@ -27,15 +28,15 @@ const stored = z.array(
 export interface RegisteredWebhook {
   name: string;
   url: string;
-  /** Já decifrado. */
+  /** Decrypted value. */
   token?: string;
   /** Quanto esperar a resposta, em segundos. Ausente vale `WEBHOOK_DEFAULT_TIMEOUT_SECONDS`. */
   timeoutSeconds?: number;
-  /** Os acontecimentos que ele pediu para receber (`WEBHOOK_EVENTS`). Ausente é nenhum. */
+  /** Events the webhook subscribes to (`WEBHOOK_EVENTS`). Missing means none. */
   events?: string[];
 }
 
-/** Os webhooks que o operador cadastrou. São os únicos destinos que o produto chama. */
+/** Webhooks registered by the operator. These are the only destinations the product calls. */
 export async function loadAllowedWebhooks(q: OrgQuery, secretKey: Buffer): Promise<RegisteredWebhook[]> {
   const value = await readSetting(q, ALLOWED_WEBHOOKS_KEY);
   if (value === null) return [];
@@ -45,9 +46,9 @@ export async function loadAllowedWebhooks(q: OrgQuery, secretKey: Buffer): Promi
 }
 
 /**
- * Os nomes dos webhooks que pediram o acontecimento, na ordem da lista. Não decifra token nenhum:
- * serve a quem só enfileira a entrega, dentro da transação de outra rotina. Por isso não lança: a
- * lista gravada fora da forma não recebe nada, e não desfaz o resumo nem a leitura da ligação.
+ * Names of webhooks subscribed to the event, in list order. It does not decrypt tokens, so callers
+ * can enqueue deliveries inside another routine's transaction. Malformed stored lists yield no
+ * subscriptions without throwing or rolling back the call summary or analysis.
  */
 export async function webhooksWanting(q: OrgQuery, event: WebhookEvent): Promise<string[]> {
   const parsed = stored.safeParse(await readSetting(q, ALLOWED_WEBHOOKS_KEY));
@@ -56,7 +57,8 @@ export async function webhooksWanting(q: OrgQuery, event: WebhookEvent): Promise
 }
 
 /**
- * Quanto `postToWebhook` espera: o prazo gravado no webhook; sem ele, o de `net` (teste) ou o padrão.
+ * `postToWebhook` uses the webhook's stored timeout, then the timeout from `net` in tests, then the
+ * default.
  */
 export function webhookTimeoutMs(hook: Pick<RegisteredWebhook, "timeoutSeconds">, net: Pick<SafeFetchOptions, "timeoutMs"> = {}): number {
   if (hook.timeoutSeconds !== undefined) return hook.timeoutSeconds * 1000;
@@ -64,8 +66,8 @@ export function webhookTimeoutMs(hook: Pick<RegisteredWebhook, "timeoutSeconds">
 }
 
 /**
- * `idempotencyKey`: vai no cabeçalho `Idempotency-Key`. Só evita duplicar se o sistema do outro
- * lado respeitar o cabeçalho; quem não conhece o ignora.
+ * `idempotencyKey` goes in the `Idempotency-Key` header. It prevents duplicates only if the
+ * receiving system honors the header. Other receivers ignore it.
  */
 export function postToWebhook(hook: RegisteredWebhook, payload: unknown, net: SafeFetchOptions = {}, idempotencyKey?: string): Promise<SafeResponse> {
   return safeFetch(

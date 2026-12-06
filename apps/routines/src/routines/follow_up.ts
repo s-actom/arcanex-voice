@@ -3,18 +3,19 @@ import { hasWhatsAppConnector } from "@deskvoice/tools";
 import { z } from "zod";
 import type { Routine } from "../types";
 
-// Corpo fixo: o título da pendência é texto sobre quem ligou, e o corpo de um aviso não sai por
-// prazo nenhum. O sino mostra o título lendo a pendência pelo `follow_up_id`.
+// The notification body uses fixed text. The follow-up title can describe the caller, while the
+// notification body is not automatically purged. The bell loads the title from the follow-up using
+// `follow_up_id` .
 export const PANEL_BODY: Record<FollowUpStage, string> = { due: "Follow-up due now", overdue: "Overdue follow-up" };
-// O WhatsApp é um canal fora da instalação: só a contagem, nunca o título.
+// WhatsApp is outside the installation and receives only the count.
 export const WHATSAPP_BODY: Record<FollowUpStage, string> = {
   due: "You have one follow-up due now in Arcanex Voice.",
   overdue: "You have one overdue follow-up in Arcanex Voice.",
 };
 
 const reminderSchema = z.object({ followUpId: z.uuid(), stage: z.enum(["due", "overdue"]) });
-// A tarefa enfileirada antes da atualização (payload só com título e detalhes) continua criando o
-// aviso de antes: quem atualiza não perde pendência.
+// A task queued before the upgrade with only title and details still creates its legacy
+// notification so the upgrade does not lose the follow-up.
 const legacySchema = z.object({ title: z.string().min(1), details: z.string().default("") });
 
 async function notify(q: OrgQuery, row: { id: string; call_id: string | null; whatsapp: string | null }, stage: FollowUpStage, now: Date): Promise<void> {
@@ -35,10 +36,10 @@ async function notify(q: OrgQuery, row: { id: string; call_id: string | null; wh
 }
 
 /**
- * O lembrete da pendência: na hora marcada avisa o dono (pelo painel e, se ele cadastrou WhatsApp e
- * há conector, por WhatsApp) e marca o aviso de vencida para um dia depois do prazo. Pendência já
- * fechada, ou apagada pelo prazo, não avisa nada. O aviso e a próxima tarefa entram na mesma
- * transação: repetir a tarefa depois de uma falha não avisa duas vezes.
+ * Notifies the follow-up owner in the dashboard at the due time, and via WhatsApp when a number and
+ * connector are present. It schedules an overdue notice for one day after the deadline. Closed or
+ * purged follow-ups send nothing. The notification and next task share a transaction so rerunning
+ * after failure does not notify twice.
  */
 const routine: Routine = {
   kind: FOLLOW_UP_TASK,
@@ -48,7 +49,7 @@ const routine: Routine = {
     if (!reminder.success) {
       const { title, details } = legacySchema.parse(task.payload);
       await withOrg(deps.db, task.organizationId, async (q) => {
-        // O payload lido ao reivindicar a tarefa pode ser de antes do apagamento a pedido do titular.
+        // The task payload loaded when claiming may predate the erasure request.
         const erased = task.callId !== null && (await lockCall(q, task.callId)).erased;
         const body = erased ? `Follow-up: ${ERASED_TEXT}` : details ? `Follow-up: ${title}\n\n${details}` : `Follow-up: ${title}`;
         await q.exec("insert into notifications (organization_id, call_id, channel, body, status, created_at) values ($1, $2, 'panel', $3, 'sent', $4)", [

@@ -10,11 +10,10 @@ import { ORG_EVENT_KINDS, type Db, type OrgEventKind, type OrgQuery } from "./ty
 import { withOrg, withSystem } from "./with-org";
 
 /**
- * As organizações vistas de cima (seção 3.3 do desenho do R8): listar, criar e renomear. Só a
- * administração da instalação chama isto; quem confere o papel é a rota, por `isInstallationAdmin`.
- *
- * A lista é a única leitura que atravessa organizações (seção 3.7). O convite do primeiro dono não
- * atravessa: é o convite de hoje, aberto em `withOrg` da organização nova.
+ * Installation-wide organization listing, creation, and renaming (R8 design, section 3.3). Only
+ * installation administrators use this. The route checks `isInstallationAdmin`. Listing is the only
+ * cross-organization read (section 3.7). The first owner's invitation uses the existing invitation
+ * flow inside the new organization's `withOrg`.
  */
 
 export interface OrganizationView {
@@ -22,13 +21,16 @@ export interface OrganizationView {
   name: string;
   createdAt: Date;
   suspendedAt: Date | null;
-  /** O motivo da suspensão, enquanto ela estiver suspensa. */
+  /** Suspension reason while the organization remains suspended. */
   suspendedReason: string | null;
-  /** A organização de quem instalou (seção 3.2). */
+  /** The installer's organization (section 3.2). */
   founding: boolean;
 }
 
-/** Todas as organizações da instalação: só `id`, nome, criação, estado (com o motivo da suspensão) e se é a fundadora. */
+/**
+ * All organizations in the installation. Include only `id`, name, creation time, state with
+ * suspension reason, and whether it is the founding organization.
+ */
 export function listOrganizations(db: Db): Promise<OrganizationView[]> {
   return withSystem(db, (q) =>
     q.many<OrganizationView>(
@@ -41,15 +43,19 @@ export function listOrganizations(db: Db): Promise<OrganizationView[]> {
   );
 }
 
-/** O que criar uma organização agora faria com a lista de quem administra (seção 3.2, item 3). */
+/**
+ * How creating an organization now would affect the installation administrator list (section 3.2,
+ * item 3).
+ */
 export function previewNewOrganization(db: Db): Promise<{ explicit: boolean; granted: InstallationPerson[]; losing: InstallationPerson[] }> {
   return withSystem(db, (q) => explicitAdminsTransition(q));
 }
 
-/** Grava um evento na auditoria de uma organização, de dentro de `withSystem` (que não tem organização). */
+/** Records an organization audit event from `withSystem`, which has no organization. */
 async function recordOrgEventFor(q: OrgQuery, organizationId: string, kind: OrgEventKind, payload: object, at: Date): Promise<void> {
   if (!ORG_EVENT_KINDS.includes(kind)) throw new Error(`Unknown organization event kind: ${JSON.stringify(kind)}`);
-  // Sem `actor_user_id`: quem fez é a administração da instalação, que não tem vínculo nesta organização.
+  // Omit `actor_user_id` because the installation administrator has no membership in the
+  // organization.
   await q.exec("insert into organization_events (organization_id, at, kind, actor_user_id, payload) values ($1, $2, $3, null, $4)", [organizationId, at, kind, storableJsonText(payload)]);
 }
 
@@ -75,12 +81,15 @@ export interface AddOrganizationInput {
   name: string;
   actorAccountId: string;
   /**
-   * O que a tela mostrou antes de confirmar: quem recebe a marca e quem deixa de administrar. Se o
-   * banco calcular outra lista, nada é criado (`admins_changed`): ninguém perde o papel sem ter
-   * aparecido pelo nome. Ignorado quando a lista já é explícita.
+   * What the confirmation screen showed: who gains the flag and who loses the role. If the database
+   * finds a different list, return `admins_changed` and create nothing so nobody loses the role
+   * without being listed by name. Ignore the preview when the list is already explicit.
    */
   shown: { granted: string[]; losing: string[] };
-  /** Os administradores da fundadora que quem cria põe na lista na mesma tela. Só contas de `losing`. */
+  /**
+   * Founding organization admins that the creator adds from the same screen. Only accounts in
+   * `losing` qualify.
+   */
   keep: string[];
 }
 
@@ -89,15 +98,13 @@ export type AddOrganizationResult =
   | { ok: false; reason: "admins_changed" | "invalid_keep" };
 
 /**
- * Cria uma organização, numa transação só:
- * - a organização, a política de saída desligada e a linha de limites, por `insertNewOrganization`,
- *   o mesmo caminho de `create-owner` (seção 3.5: os padrões COPIADOS, e sem padrão a saída travada);
- * - `organization_created` na auditoria da instalação e na da organização;
- * - se a lista de quem administra ainda não é explícita (é a segunda organização): a marca para todo
- *   dono ativo da fundadora que não a tem, para os administradores escolhidos em `keep`, e
- *   `installation.admins_explicit_at`, que nunca volta a ser apagado.
- *
- * Uma organização inserida por SQL direto não passa por aqui e não muda quem administra.
+ * Creates an organization in one transaction. `insertNewOrganization` creates the organization,
+ * disabled outbound policy, and limits row through the same path as `create-owner` (section 3.5).
+ * It copies defaults, and outbound stays locked without a configured default. Writes
+ * `organization_created` to both audit logs. If this is the second organization and the
+ * installation administrator list is still implicit, grants the flag to active founding owners who
+ * lack it and the admins selected in `keep`, then records `installation.admins_explicit_at`
+ * permanently. A direct SQL insert bypasses this path and grants no administrative role.
  */
 export function addOrganization(db: Db, input: AddOrganizationInput, now: Date): Promise<AddOrganizationResult> {
   const name = input.name.trim();
@@ -121,15 +128,16 @@ export function addOrganization(db: Db, input: AddOrganizationInput, now: Date):
     for (const person of transition.granted) await markInstallationAdmin(q, person.accountId, now, { actorAccountId: input.actorAccountId, source: "second_organization" });
     const kept = transition.losing.filter((person) => input.keep.includes(person.accountId));
     for (const person of kept) await markInstallationAdmin(q, person.accountId, now, { actorAccountId: input.actorAccountId, source: "second_organization_kept" });
-    // Por último: se algo acima falhar, a lista continua implícita e nada ficou gravado.
+    // Do this last. If any earlier step fails, the list stays implicit and the transaction saves
+    // nothing.
     await q.exec("insert into installation_settings (key, value, updated_at) values ($1, to_jsonb($2::timestamptz), $2)", [ADMINS_EXPLICIT_KEY, now]);
     return { ok: true, organizationId, granted: transition.granted, kept, lost: transition.losing.filter((person) => !input.keep.includes(person.accountId)) };
   });
 }
 
 /**
- * Renomeia uma organização e grava `organization_renamed` nas duas auditorias. Devolve `false` se a
- * organização não existe. O mesmo nome não grava nada.
+ * Renames the organization and records `organization_renamed` in both audit logs. Returns `false`
+ * if the organization does not exist. Reusing the same name makes no writes.
  */
 export function renameOrganization(db: Db, actorAccountId: string, organizationId: string, name: string, now: Date): Promise<boolean> {
   const to = name.trim();
@@ -146,34 +154,33 @@ export function renameOrganization(db: Db, actorAccountId: string, organizationI
   });
 }
 
-/** O mesmo prazo do convite da tela Equipe. */
+/** Same invitation expiration as the Team screen. */
 export const FIRST_OWNER_INVITE_DAYS = 7;
 
 export type FirstOwnerInviteResult = { ok: true; token: string } | { ok: false; reason: "not_found" | "has_members" };
 
 /**
- * O convite do primeiro dono de uma organização criada pela administração. É o convite de hoje, na
- * tabela `invites` e aceito pela mesma página, aberto em `withOrg` da organização: nada aqui
- * atravessa organizações, além de gravar a auditoria.
- *
- * Só para organização sem nenhum vínculo `member`: depois do primeiro dono, quem convida é ele, pela
- * tela Equipe. O e-mail pode já ter conta, inclusive o de quem convida: a pessoa aceita com a senha
- * que já tem (`acceptInvite`). Convidar de novo invalida o link anterior. O convite é marcado
- * `installation_invite` e guarda a conta de quem o gerou (`created_by_account`): ele só vale
- * enquanto a organização não tem ninguém e essa conta administra a instalação
- * (`CREATOR_STILL_MANAGES`, em `invites.ts`). Grava `first_owner_invited` na auditoria da
- * instalação, sem o token. Devolve o token em claro; o banco só recebe o hash.
+ * Invites the first owner of an organization created by installation administration. Use the
+ * existing `invites` table and acceptance page in the organization's `withOrg`. Only the audit
+ * write spans organizations. The organization must have no `member` link. After the first owner
+ * joins, they invite people in Team. The email may already have an account, including the
+ * inviter's. The person accepts with their existing password (`acceptInvite`). Sending a new invite
+ * invalidates the previous link. Mark it `installation_invite` and record the issuer's account
+ * (`created_by_account`). The invite stays valid only while the organization has nobody and the
+ * account administers the installation (`CREATOR_STILL_MANAGES` in `invites.ts`). Record
+ * `first_owner_invited` in the installation audit history without the token. Return the cleartext
+ * token and store only its hash.
  */
 export async function createFirstOwnerInvite(db: Db, actorAccountId: string, organizationId: string, invite: { email: string; name: string }, now: Date): Promise<FirstOwnerInviteResult> {
   return withOrg(db, organizationId, async (q) => {
-    // A trava da organização vem antes de tudo: duas chamadas ao mesmo tempo passariam juntas pela
-    // revogação abaixo e deixariam dois links vivos. `no key update`, e não `update`, porque o evento
-    // de auditoria (outra conexão, logo abaixo) aponta para esta organização por chave estrangeira,
-    // que pede `key share` na mesma linha: com `for update` a transação esperaria por si mesma.
+    // Lock the organization first. Otherwise two concurrent requests could both revoke old invites
+    // and leave two valid links. Use `no key update` because the audit event below comes from
+    // another connection and its foreign key takes `key share` on the same row. With the `update`
+    // lock (`for update`), the transaction would wait on itself.
     if (!(await q.one("select 1 from organizations where id = $1 for no key update", [organizationId]))) return { ok: false, reason: "not_found" };
     if (await q.one("select 1 from users where kind = 'member' limit 1")) return { ok: false, reason: "has_members" };
-    // Um convite do primeiro dono por vez: o novo derruba o anterior, de qualquer e-mail. Dois
-    // links vivos para a organização vazia deixariam duas pessoas entrarem como "primeiro" dono.
+    // Only one first-owner invitation at a time. A new one invalidates the previous link for any
+    // email. Two live links for an empty organization could admit two "first" owners.
     await q.exec("update invites set revoked_at = $2 where (email = $1 or installation_invite) and accepted_at is null and revoked_at is null", [invite.email, now]);
     const token = randomBytes(32).toString("base64url");
     const created = await q.one<{ id: string }>(
@@ -182,9 +189,9 @@ export async function createFirstOwnerInvite(db: Db, actorAccountId: string, org
       [organizationId, invite.email, invite.name, hashToken(token), new Date(now.getTime() + FIRST_OWNER_INVITE_DAYS * 86_400_000), actorAccountId],
     );
     if (!created) throw new Error("createFirstOwnerInvite: the invite was not created");
-    // A auditoria da instalação só se grava pelo papel de sistema, em outra conexão. Ela confirma
-    // antes deste convite: se ela falhar, o convite é desfeito; o contrário (auditoria sem convite)
-    // só acontece se a confirmação final falhar, e o registro a mais não dá acesso a ninguém.
+    // Only the system role writes the installation audit log, on a separate connection. It commits
+    // before the invite. If the audit write fails, roll back the invite. An audit entry without an
+    // invite can happen if the final commit fails, and that entry grants no access.
     await withSystem(db, (system) =>
       recordInstallationEvent(system, now, "first_owner_invited", { actorAccountId, organizationId, payload: { invite_id: created.id, email: invite.email } }),
     );

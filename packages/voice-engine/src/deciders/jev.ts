@@ -1,36 +1,33 @@
 /**
- * Jev (TypeSafe AI) como modelo de decisão: um POST, sem SDK do fornecedor.
+ * Jev (TypeSafe AI) as a decision model: one POST with no provider SDK.
  *
- * Fontes, conferidas em 16/11/2026 (as mesmas que a bancada conferiu em 15/11):
- * - pedido: docs.typesafe.ai/api/system-one.md e docs.typesafe.ai/primitives.md.
- *   `POST https://api.typesafe.ai/v1/systemone`, `Authorization: Bearer`, corpo `{ model, state,
- *   questions }`; cada pergunta tem `type` (`noul`, `choice`, `score`), `instructions` e, conforme o
- *   tipo, `criteria` (as opções do `choice`, o sim e o não do `noul`, os níveis do `score`). A
- *   resposta é `{ model, answers, usage }`, com `usage.input_tokens` e `usage.output_tokens`;
- * - erros: docs.typesafe.ai/api/errors.md. 401 chave ausente ou inválida, 429 limite, 529
- *   sobrecarga; 400 e 422 pedido fora da regra;
- * - teste da chave: docs.typesafe.ai/api/list-models.md. `GET /v1/models` lista os modelos da conta,
- *   sem custo de token;
- * - preço: docs.typesafe.ai/models.md. US$0.042 per million input tokens, free output. A
- *   página não diz como o texto vira token nem se um pedido que falha é cobrado; diz só que o
- *   `state` e todas as perguntas entram no limite do pedido.
+ * Sources verified on 16/11/2026, following the bench check on 15/11:
+ * - docs.typesafe.ai/api/system-one.md and docs.typesafe.ai/primitives.md: send
+ *   `POST https://api.typesafe.ai/v1/systemone` with `Authorization: Bearer` and body
+ *   `{ model, state, questions }`. Each question has `type` (`noul`, `choice`, or `score`),
+ *   `instructions`, and `criteria` for the options, the yes/no values, or the rubric levels.
+ *   Response is `{ model, answers, usage }` with `usage.input_tokens` and `usage.output_tokens`.
+ * - docs.typesafe.ai/api/errors.md: 401 missing or invalid key, 429 rate limit, 529 overload,
+ *   and 400 or 422 for invalid requests.
+ * - docs.typesafe.ai/api/list-models.md: `GET /v1/models` lists the account's models without a token charge.
+ * - docs.typesafe.ai/models.md: US$0.042 per million input tokens, free output. The page says the
+ *   `state` and all questions count toward the request cap. It does not specify tokenization or
+ *   billing on rejected requests.
  *
- * Custo desconhecido nunca é zero (desenho R12, fatia 7a): quando o pedido saiu e o consumo não
- * foi lido (o prazo venceu, a rede caiu, ou um 2xx veio fora da forma), o resultado leva uma
- * estimativa marcada (`costEstimated`). A entrada estimada é o que o pedido leva, o `state` e as
- * perguntas no formato do Jev, contado como **um token por byte** (a regra de pior caso da bancada,
- * `scripts/bancada-de-voz/filtro-na-chamada.ts`; na rodada de 16/11 o consumo real foi cerca de
- * 0,6 token por byte, então a estimativa fica acima). A saída estimada é zero, porque a saída é grátis.
- * Uma resposta de erro HTTP (fora de 2xx: 401, 429, 529, 400, 422) é recusa do pedido e fica sem
- * custo, como antes; essa escolha não está medida na página do fornecedor.
+ * Unknown cost never means zero (R12 design, slice 7a). When a sent request has no reported usage
+ * because of timeout, connection loss, or a malformed 2xx, return an estimate with `costEstimated`.
+ * Count one token per byte of sent `state` and questions in the Jev format. This is the bench's
+ * worst-case rule (`scripts/bancada-de-voz/filtro-na-chamada.ts`). On 16/11, actual usage was about
+ * 0.6 tokens per byte, so this estimate errs high. Estimated output is zero because output is free.
+ * Treat HTTP refusals outside 2xx (401, 429, 529, 400, 422) as unbilled as before. Provider billing
+ * for this case was not measured.
  *
- * Onde o texto é processado: a política de privacidade, https://typesafe.ai/legal/privacy-policy
- * ("Last updated Nov 19, 2025", lida em 16/11/2026 e de novo em 17/11/2026), diz em *International
- * Visitors* que o serviço é hospedado nos Estados Unidos ("The Services are hosted in the United
- * States"). Por isso `US`, com a página e a data como fonte (desenho R12, fatia 7b). Antes dessa
- * leitura era `undeclared`: nenhuma página de documentação diz o país.
+ * The privacy policy, https://typesafe.ai/legal/privacy-policy ("Last updated Nov 19, 2025", read on
+ * 16/11/2026 and 17/11/2026), says under "International Visitors" that "The Services are hosted in
+ * the United States". Record `US` with that page and date as the source (R12 design, slice 7b).
+ * Before the policy check the value was `undeclared` because product documentation names no country.
  *
- * A chave nunca sai em erro, resultado ou log: o resultado é só o vocabulário fechado e o status.
+ * Never return the key in an error or result or write it to logs. Report only the result code and status.
  */
 import { z } from "zod";
 import { byStatus, checkKeyOverHttp } from "../key-check";
@@ -42,7 +39,7 @@ const MODEL = "jev-latest";
 const DEFAULT_TIMEOUT_MS = 10_000;
 
 export const JEV_PRICING: EnginePricing = {
-  // US$ 0,042 por milhão de tokens de entrada = 4,2 centavos.
+  // US$0.042 per million input tokens, or 4.2 cents.
   centsPerMillionInputTokens: 4.2,
   centsPerMillionOutputTokens: 0,
   checkedOn: "2026-11-16",
@@ -65,10 +62,10 @@ const responseSchema = z.object({
   answers: z.record(z.string(), answerSchema),
   usage: z.object({ input_tokens: z.number().int().nonnegative(), output_tokens: z.number().int().nonnegative() }),
 });
-/** Quantos bytes UTF-8 o texto tem: a contagem da estimativa, um token por byte. */
+/** UTF-8 byte length for the estimate, at one token per byte. */
 const utf8Bytes = (text: string): number => new TextEncoder().encode(text).length;
 
-/** A entrada estimada de um pedido: o `state` e as perguntas, como vão no corpo, um token por byte. */
+/** Estimate request input from the serialized `state` and questions at one token per byte. */
 export function estimatedInputTokens(state: DecideInput["state"], questions: Record<string, unknown>): number {
   return utf8Bytes(JSON.stringify({ state, questions }));
 }
@@ -82,7 +79,7 @@ function wireQuestion(question: DecisionQuestion): Record<string, unknown> {
   return { type: "score", instructions: question.instruction, criteria: question.levels };
 }
 
-/** A confiança da escolha: `confidence`, ou a probabilidade da opção escolhida, ou zero. */
+/** Confidence for the choice: `confidence`, then the selected choice's probability, then zero. */
 function ourAnswer(answer: z.infer<typeof answerSchema>): DecisionAnswer {
   if (answer.type === "noul") return { kind: "noul", value: answer.noul };
   const probabilities = answer.probabilities ?? {};
@@ -91,7 +88,7 @@ function ourAnswer(answer: z.infer<typeof answerSchema>): DecisionAnswer {
 }
 
 function failureOf(status: number): ClassifyFailure {
-  // 529 é a sobrecarga do Jev: o provedor respondeu, com erro do lado dele.
+  // Jev overload returns 529. The provider replied and reported an error on its side.
   if (status === 529) return "provider_error";
   const result = byStatus(status);
   return result === "accepted" || result === "not_needed" ? "unexpected_response" : result;
@@ -101,7 +98,8 @@ const jev: DecisionModel = {
   id: "jev",
   label: "Jev (TypeSafe)",
   provider: "typesafe",
-  // Fonte: a seção "International Visitors" da política, lida em 16/11/2026 (ver o cabeçalho).
+  // Source: the policy's "International Visitors" section, read on 16/11/2026 (see the file
+  // header).
   processingLocation: { kind: "country", country: "US", source: { url: "https://typesafe.ai/legal/privacy-policy", checkedOn: "2026-11-16" } },
   pricing: JEV_PRICING,
 
@@ -124,7 +122,8 @@ const jev: DecisionModel = {
       latencyMs: Math.round(performance.now() - started),
       ...rest,
     });
-    // O pedido saiu e o consumo não foi lido: a estimativa pela entrada enviada, saída zero.
+    // A request went out without reported usage. Estimate input from what was sent and use zero
+    // output.
     const estimated = (rest: { ok: false; failure: ClassifyFailure | "late"; status: number | null }): DecideResult =>
       done({ inputTokens: estimatedInputTokens(input.state, questions), outputTokens: 0 }, rest, model, true);
     try {
@@ -139,7 +138,8 @@ const jev: DecisionModel = {
         });
         text = await response.text();
       } catch {
-        // Sem resposta: o prazo (tarde) ou a rede. Nada foi lido; o pedido pode ter sido cobrado.
+        // No response because of timeout or network failure. Nothing was read, but the request may
+        // have incurred a charge.
         return estimated({ ok: false, failure: late ? "late" : "unreachable", status: null });
       }
       if (late) return estimated({ ok: false, failure: "late", status: response.status });
@@ -152,7 +152,7 @@ const jev: DecisionModel = {
       }
       const parsed = responseSchema.safeParse(body);
       if (!parsed.success) return estimated({ ok: false, failure: "unexpected_response", status: response.status });
-      // Um 200 foi cobrado mesmo se faltar uma resposta: o consumo entra nos dois casos.
+      // A 200 costs usage even if an answer is missing. Count usage in both cases.
       const usage: Usage = { inputTokens: parsed.data.usage.input_tokens, outputTokens: parsed.data.usage.output_tokens };
       const answers: Record<string, DecisionAnswer> = {};
       for (const [id, question] of Object.entries(input.questions)) {
@@ -172,7 +172,8 @@ const jev: DecisionModel = {
         url: `${options.baseUrl ?? BASE_URL}/v1/models`,
         headers: { authorization: `Bearer ${apiKey}` },
         model: options.model ?? MODEL,
-        // Aceita só quando o modelo usado está na lista da conta; uma lista sem ele é resposta fora do esperado.
+        // Accept only if the requested model appears in the account's list. A list without it is
+        // unexpected.
         accepted: modelsSchema.refine((body) => body.models.some((each) => each.name === (options.model ?? MODEL))),
         classify: (status): KeyCheckResult | undefined => (status === 529 ? "provider_error" : undefined),
       },

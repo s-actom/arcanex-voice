@@ -24,7 +24,7 @@ async function insert(db: Db, sql: string, params: unknown[]): Promise<string> {
   return id;
 }
 
-/** Organização, pessoa, agente (com ela como dono das pendências, ou sem dono) e ligação recebida. */
+/** An organization, user, agent (with or without the user as follow-up owner), and inbound call. */
 async function scene(label: string, options: { ownedBy?: "person" | "team"; direction?: "inbound" | "outbound" } = {}) {
   const org = await createOrganization(app, label);
   const email = `${randomUUID()}@example.com`;
@@ -44,7 +44,7 @@ async function scene(label: string, options: { ownedBy?: "person" | "team"; dire
   return { org, person, agent, call, create };
 }
 
-/** Espera alguma consulta com `text` ficar parada numa trava. Devolve se ficou; o prazo só existe para não travar. */
+/** Wait for a query containing `text` to block on a lock. Return whether it blocked. The deadline prevents a hang. */
 async function someoneWaitsOn(text: string, timeoutMs = 3000): Promise<boolean> {
   const deadline = performance.now() + timeoutMs;
   while (performance.now() < deadline) {
@@ -63,7 +63,7 @@ const eventsOf = (call: string) =>
 const followUpOf = (id: string) => withSystem(app, (q) => q.one("select caller_e164, owner_user_id, status, closed_by, closed_at, closing_note from follow_ups where id = $1", [id]));
 
 describe("createFollowUp", () => {
-  it("nasce com o dono do agente, o telefone de quem ligou, o evento sem texto e o lembrete marcado para o prazo", async () => {
+  it("uses the agent's owner and caller's phone, emits an event without text, and schedules the reminder for the due date", async () => {
     const { person, call, create } = await scene("follow-up create");
     const created = await create();
 
@@ -74,28 +74,29 @@ describe("createFollowUp", () => {
     expect(tasks).toEqual([{ id: created.taskId, kind: "follow_up", payload: { followUpId: created.id, stage: "due" }, run_at: later(30), call_id: call }]);
   });
 
-  it("sem dono no agente, é da equipe; na ligação que o sistema fez, o telefone é o de destino", async () => {
+  it("assigns the follow-up to the team when the agent has no owner and uses the destination number on a call placed by the system", async () => {
     const { call, create } = await scene("follow-up team", { ownedBy: "team", direction: "outbound" });
     const created = await create();
     expect(await followUpOf(created.id)).toMatchObject({ caller_e164: "+5531999990002", owner_user_id: null });
     expect((await eventsOf(call))[0]?.payload).toMatchObject({ ownerUserId: null });
   });
 
-  it("com o dono do agente desativado, a pendência nova vai para a equipe", async () => {
+  it("assigns a new follow-up to the team when the agent's owner is deactivated", async () => {
     const { person, create } = await scene("follow-up disabled owner");
     await withSystem(app, (q) => q.exec("update users set disabled_at = $2 where id = $1", [person, at]));
     expect((await create()).ownerUserId).toBeNull();
   });
 });
 
-describe("a corrida com a desativação", () => {
-  it("a pendência nova espera a desativação em curso do dono e então vai para a equipe", async () => {
+describe("race with deactivation", () => {
+  it("a new follow-up waits for the owner's in-progress deactivation before going to the team", async () => {
     const { org, person, create } = await scene("follow-up disable race");
     let release: () => void = () => undefined;
     let updated: () => void = () => undefined;
     const held = new Promise<void>((resolve) => (release = resolve));
     const didUpdate = new Promise<void>((resolve) => (updated = resolve));
-    // A desativação já gravou e devolveu à equipe o que havia; a transação ainda não confirmou.
+    // Deactivation has updated the database and returned work to the team, but the transaction has not
+    // committed.
     const disabling = withOrg(app, org, async (q) => {
       await q.exec("update users set disabled_at = $2 where id = $1", [person, at]);
       await returnFollowUpsToTeam(q, person, at);
@@ -105,7 +106,8 @@ describe("a corrida com a desativação", () => {
     await didUpdate;
     const creating = create();
     try {
-      // Com a trava, a leitura da pessoa espera a desativação. Sem ela, leria a pessoa ainda ativa.
+      // With a lock, reading the user waits for deactivation. Without it, the reader would still see an
+      // active user.
       expect(await someoneWaitsOn("for share")).toBe(true);
     } finally {
       release();
@@ -116,7 +118,7 @@ describe("a corrida com a desativação", () => {
 });
 
 describe("closeFollowUp", () => {
-  it("grava follow_up_closed na linha do tempo da ligação de origem, sem título nem nota, e não fecha duas vezes", async () => {
+  it("records follow_up_closed on the originating call timeline without the title or note and prevents repeat closure", async () => {
     const { org, person, call, create } = await scene("follow-up close");
     const { id } = await create();
 
@@ -135,7 +137,7 @@ describe("closeFollowUp", () => {
 });
 
 describe("assignFollowUp e returnFollowUpsToTeam", () => {
-  it("troca o dono só para pessoa ativa; pessoa desativada devolve as abertas à equipe, com o motivo na linha do tempo", async () => {
+  it("reassigns only to an active person and returns open follow-ups to the team on deactivation, with the reason on the timeline", async () => {
     const { org, person, call, create } = await scene("follow-up assign", { ownedBy: "team" });
     const { id } = await create();
     const closed = await create();
@@ -148,7 +150,7 @@ describe("assignFollowUp e returnFollowUpsToTeam", () => {
 
     expect(await withOrg(app, org, (q) => returnFollowUpsToTeam(q, person, later(4)))).toBe(1);
     expect(await followUpOf(id)).toMatchObject({ owner_user_id: null, status: "open" });
-    // A fechada fica como estava: é histórico, com o dono de quando foi fechada.
+    // The closed follow-up stays as recorded history, with the owner at the time it closed.
     expect(await followUpOf(closed.id)).toMatchObject({ owner_user_id: person, status: "done" });
     const assigned = (await eventsOf(call)).filter((event) => event.kind === "follow_up_assigned").map((event) => event.payload);
     expect(assigned.at(-1)).toEqual({ followUpId: id, ownerUserId: null, dueAt: later(30).toISOString(), status: "open", reason: "owner_disabled" });
@@ -156,7 +158,7 @@ describe("assignFollowUp e returnFollowUpsToTeam", () => {
 });
 
 describe("purgeFollowUps", () => {
-  it("apaga só as fechadas antes do limite, contando do fecho; a aberta, por mais velha que seja, fica", async () => {
+  it("deletes only follow-ups closed before the cutoff based on their closure time and keeps open follow-ups regardless of age", async () => {
     const { org, person, create } = await scene("follow-up purge");
     const old = await create();
     const recent = await create();
@@ -170,7 +172,7 @@ describe("purgeFollowUps", () => {
     expect(await followUpOf(open.id)).not.toBeNull();
   });
 
-  it("recusa rodar fora de withOrg", async () => {
+  it("refuses to run outside withOrg", async () => {
     await expect(withSystem(app, (q) => purgeFollowUps(q, at))).rejects.toThrow(/inside withOrg/);
   });
 });

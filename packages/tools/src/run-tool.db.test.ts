@@ -21,7 +21,7 @@ afterAll(async () => {
 const lastTwo = async (): Promise<{ kind: string; payload: Record<string, unknown>; at: Date }[]> => (await eventsOf(app, ctx.callId)).slice(-2);
 
 describe("runTool", () => {
-  it("executa a ferramenta e grava tool_called com os argumentos e tool_result com o desfecho", async () => {
+  it("executes the tool, records arguments in tool_called, and records the outcome in tool_result", async () => {
     const result = await runTool(endCall, { reason: "a pessoa se despediu" }, ctx);
     expect(result).toEqual({ ok: true, message: expect.stringContaining("The call has ended") });
     expect(ctx.hangups).toBe(1);
@@ -31,7 +31,7 @@ describe("runTool", () => {
     ]);
   });
 
-  it("devolve ok: false explicando o que corrigir quando a entrada é inválida, sem executar nem lançar", async () => {
+  it("invalid input returns ok: false and a fix without executing or throwing", async () => {
     const before = ctx.hangups;
     for (const bad of [{}, { reason: 42 }, undefined, "texto solto"]) {
       const result = await runTool(endCall, bad, ctx);
@@ -46,7 +46,7 @@ describe("runTool", () => {
     expect(finished).toMatchObject({ kind: "tool_result", payload: { name: "end_call", ok: false } });
   });
 
-  it("transforma exceção da ferramenta em resposta que o agente pode dizer, sem vazar o erro para o modelo", async () => {
+  it("turns the tool exception into a spoken response without exposing the error to the model", async () => {
     const exploding = defineTool({
       name: "exploding",
       description: "Ferramenta de teste",
@@ -59,11 +59,11 @@ describe("runTool", () => {
     expect(result).toEqual({ ok: false, message: expect.stringMatching(/^The request could not be completed/) });
     expect(JSON.stringify(result)).not.toMatch(/ECONNREFUSED|Socket|10\.0\.0\.7/);
     const [, finished] = await lastTwo();
-    // O motivo fica na linha do tempo, para o operador.
+    // Put the reason in the operator’s timeline.
     expect(finished).toEqual({ kind: "tool_result", at: t0, payload: { name: "exploding", ok: false, message: result.message, error: "connect ECONNREFUSED 10.0.0.7:5432 at Socket.internal" } });
   });
 
-  it("entrega à ferramenta a entrada já validada, com os padrões aplicados", async () => {
+  it("passes validated arguments and applied defaults to the tool", async () => {
     let received: unknown;
     const echo = defineTool({
       name: "echo",
@@ -77,7 +77,7 @@ describe("runTool", () => {
     await runTool(echo, {}, ctx);
     expect(received).toEqual({ times: 3 });
   });
-  it("recusa a chamada que passa do teto de sucesso por ligação, sem executar a ferramenta", async () => {
+  it("rejects calls over the per-call success cap without executing the tool", async () => {
     let runs = 0;
     const fake = defineTool({
       name: "notify_human",
@@ -95,19 +95,19 @@ describe("runTool", () => {
     const refusedResult = await runTool(fake, {}, ctx);
     expect(refusedResult.ok).toBe(false);
     expect(refusedResult.message).toContain(`limit of ${allowed} uses of notify_human`);
-    // A recusa não faz o agente afirmar que um pedido novo foi tratado.
+    // A refusal cannot imply that the new request was handled.
     expect(refusedResult.message).toContain("this request was not recorded");
     expect(refusedResult.message).toContain("Do not say this request was handled");
-    // A ferramenta não roda de novo: o teto é antes da escrita, não depois dela.
+    // The tool does not run again because enforcement happens before the write.
     expect(runs).toBe(allowed);
-    // E a recusa deixa rastro na linha do tempo, como qualquer outro desfecho.
+    // The timeline records the refusal like any other outcome.
     const [, finished] = await lastTwo();
     expect(finished).toMatchObject({ kind: "tool_result", payload: { name: "notify_human", ok: false } });
   });
 
-  // Ressalva K4 do Verificador no #295: o teto de notas vale no `runTool` sozinho. A ferramenta falsa
-  // tem o nome de produção e não chama `saveCallerNote`, então o teto do banco fica fora do caminho.
-  it(`recusa a ${MAX_CALLER_NOTES_PER_CALL + 1}ª nota da ligação no runTool, sem o teto do banco`, async () => {
+  // Verifier note K4 on #295: `runTool` itself enforces the note cap. The test tool uses the production name
+  // but never calls `saveCallerNote`, so the database cap is irrelevant here.
+  it(`runTool rejects note ${MAX_CALLER_NOTES_PER_CALL + 1} for the call without relying on the database cap`, async () => {
     const own = await createFixture(app, "run-tool notes");
     let runs = 0;
     const fake = defineTool({
@@ -127,7 +127,7 @@ describe("runTool", () => {
     expect(runs).toBe(MAX_CALLER_NOTES_PER_CALL);
   });
 
-  it("não gasta a cota quando a chamada é recusada por argumento inválido", async () => {
+  it("invalid arguments do not consume the quota", async () => {
     let runs = 0;
     const fake = defineTool({
       name: "create_task",
@@ -146,13 +146,13 @@ describe("runTool", () => {
     expect(runs).toBe(allowed);
   });
 
-  it("vale para chamadas em paralelo no mesmo turno: só o teto executa, as outras são recusadas", async () => {
+  it("executes only up to the cap when calls run in parallel in one turn", async () => {
     const parallel = await createFixture(app, "run-tool-paralelo");
     const allowed = MAX_AGENDA_MARCAR_PER_CALL;
     const total = allowed + 3;
     let runs = 0;
     const refused: Array<{ ok: boolean; message: string }> = [];
-    // Resolve quando toda chamada já decidiu: entrou na ferramenta ou voltou recusada.
+    // Resolve when every call has either entered the tool or returned a refusal.
     let allDecided: () => void = () => undefined;
     const decided = new Promise<void>((resolve) => (allDecided = resolve));
     const checkDecided = (): void => {
@@ -191,7 +191,7 @@ describe("runTool", () => {
     expect(all.filter((result) => result.ok)).toHaveLength(allowed);
   });
 
-  it("devolve a vaga quando a ferramenta recusa antes de fazer o efeito (noEffect)", async () => {
+  it("returns the slot when a tool refuses before making a change (noEffect)", async () => {
     const own = await createFixture(app, "run-tool-vaga");
     const allowed = MAX_CALL_WEBHOOK_PER_CALL;
     let refusals = 3;
@@ -214,7 +214,7 @@ describe("runTool", () => {
     expect((await runTool(fake, {}, own)).message).toContain(`limit of ${allowed} uses of call_webhook`);
   });
 
-  it("na dúvida a vaga fica gasta: ok: false sem noEffect e erro lançado contam como efeito", async () => {
+  it("charges the slot on ambiguous outcomes, including ok: false without noEffect or a thrown error", async () => {
     const own = await createFixture(app, "run-tool-efeito");
     const allowed = MAX_CREATE_TASK_PER_CALL;
     let runs = 0;
@@ -236,7 +236,7 @@ describe("runTool", () => {
     expect(refusedResult.message).toContain(`limit of ${allowed} uses of create_task`);
   });
 
-  it("soma os sucessos que o banco já tem às chamadas em paralelo, mesmo depois de a memória esquecer a ligação", async () => {
+  it("includes stored successes in the parallel call budget even after clearing the call from memory", async () => {
     const own = await createFixture(app, "run-tool-gravados");
     const allowed = MAX_AGENDA_REMARCAR_PER_CALL;
     const total = 3;
@@ -265,7 +265,7 @@ describe("runTool", () => {
     });
 
     for (let i = 0; i < allowed - 1; i += 1) expect((await runTool(fake, {}, own)).ok).toBe(true);
-    // Um minuto parado: a memória poda a entrada, e o que veio antes só o banco sabe.
+    // After one minute of inactivity memory prunes the call, leaving only the database count.
     own.advance(60_000);
 
     let openGate: () => void = () => undefined;

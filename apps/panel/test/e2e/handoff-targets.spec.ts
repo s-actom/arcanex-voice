@@ -4,7 +4,7 @@ import common from "../../src/i18n/en/common";
 import { fill } from "../../src/i18n/locales";
 import { signIn, unique } from "./session";
 
-// "Pode passar a ligação para" na tela do agente (fatia 4b do desenho de 13/11, seção 4.2).
+// "Pode passar a ligação para" on the agent page (slice 4b of the 13/11 design, section 4.2).
 
 const createAgent = async (page: Page, data: Record<string, unknown>): Promise<string> => {
   const created = await page.request.post("/api/v1/agents", { data: { engine: "simulated", ...data } });
@@ -31,17 +31,17 @@ test("saves an agent handoff target and keeps the originating agent editable aft
   const vendasId = await createAgent(page, { name: vendas, roleLabel: `Comercial ${suffix}` });
 
   await page.goto(`/agents/${recepcaoId}`);
-  // "Pode passar a ligação para" fica na aba Ferramentas (desenho 2026-11-26, fatia 1).
+  // "Pode passar a ligação para" is on the Tools tab (design 2026-11-26, slice 1).
   await page.getByRole("tab", { name: agents.tabs.ferramentas }).click();
   const list = page.getByRole("list", { name: agents.handoff });
   const target = list.getByRole("checkbox", { name: new RegExp(vendas) });
-  // Vazia de fábrica, com nome e papel; o próprio agente não aparece.
+  // The list starts empty, with name and role labels, and excludes the current agent.
   await expect(target).not.toBeChecked();
   await expect(list.getByText(`Comercial ${suffix}`)).toBeVisible();
   await expect(list.getByRole("checkbox", { name: new RegExp(recepcao) })).toHaveCount(0);
   for (const line of [agents.handoffWhen, agents.handoffLimits, agents.handoffMax]) await expect(page.getByText(line)).toBeVisible();
 
-  // Salvar sem marcar não muda nada.
+  // Saving without selecting anything changes nothing.
   expect((await save(page)).agentHandoffTargets).toEqual([]);
   await target.check();
   expect((await save(page)).agentHandoffTargets).toEqual([vendasId]);
@@ -49,18 +49,18 @@ test("saves an agent handoff target and keeps the originating agent editable aft
   await expect(page.getByRole("list", { name: agents.handoff }).getByRole("checkbox", { name: new RegExp(vendas) })).toBeChecked();
   expect(await targetsOf(page, recepcaoId)).toEqual([vendasId]);
 
-  // Apaga Vendas pela tela dela.
+  // Delete Vendas from its own page.
   await page.goto(`/agents/${vendasId}`);
   await page.getByRole("button", { name: agents.delete }).click();
-  // A confirmação diz o que vai junto: Vendas sai da lista da Recepção.
+  // Confirmation explains the resulting change: Vendas is removed from Recepção's list.
   await expect(page.getByText(fill(agents.deleteHandoffTargets, { name: vendas, agents: recepcao }))).toBeVisible();
   await page.getByRole("button", { name: fill(agents.deleteYes, { name: vendas }) }).click();
   await expect(page).toHaveURL(/\/agents$/);
 
-  // A Recepção fica sem destino, e editar o nome continua funcionando.
+  // Recepção has no handoff target afterward and its name can still be edited.
   await page.goto(`/agents/${recepcaoId}?aba=ferramentas`);
   await expect(page.getByRole("list", { name: agents.handoff }).getByRole("checkbox", { name: new RegExp(vendas) })).toHaveCount(0);
-  // O nome é da aba Agente: trocar de aba não perde nada, e o salvar leva o que mudou nas duas.
+  // Edit the name on the Agent tab. Switching tabs keeps the edits, and one save applies both tabs' changes.
   await page.getByRole("tab", { name: agents.tabs.agente }).click();
   await page.getByRole("textbox", { name: agents.name, exact: true }).fill(`${recepcao} editada`);
   expect((await save(page)).agentHandoffTargets).toEqual([]);

@@ -1,6 +1,5 @@
-// A pendência nascida numa ligação de verdade (sessão, motor nas mãos do teste, banco real): o dono
-// vem do agente, e o texto que o modelo mandou não fica na linha do tempo, nem quando a ferramenta
-// não está habilitada para o agente.
+// A follow-up created in a real session and database with a test-controlled engine. The agent determines the
+// owner, and supplied text stays out of the timeline even when the tool is disabled for that agent.
 import { withSystem } from "@deskvoice/core";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 import { openTestDbs } from "../../../packages/core/test/helpers";
@@ -46,8 +45,8 @@ async function scene(label: string, tools: string[]) {
 const followUpsOf = (organizationId: string) =>
   withSystem(app, (q) => q.many("select call_id, caller_e164, title, details, owner_user_id, status from follow_ups where organization_id = $1", [organizationId]));
 
-describe("create_task numa ligação", { timeout: 120_000 }, () => {
-  it("abre a pendência com o dono configurado no agente e o telefone de quem ligou, e o tool_called não leva o texto", async () => {
+describe("create_task during a call", { timeout: 120_000 }, () => {
+  it("creates the follow-up with the agent's configured owner and caller number while excluding its text from tool_called", async () => {
     const { organizationId, callId, person, result, events } = await scene("follow-up-call", ["create_task"]);
 
     expect(result).toMatchObject({ ok: true });
@@ -60,7 +59,7 @@ describe("create_task numa ligação", { timeout: 120_000 }, () => {
     expect(timeline).not.toContain("orçamento");
   });
 
-  it("com a ferramenta fora da lista do agente: recusa, não abre pendência, e o tool_called também não leva o texto", async () => {
+  it("refuses the tool when it is off for the agent, creates no follow-up, and keeps text out of tool_called", async () => {
     const { organizationId, result, events } = await scene("follow-up-call-disabled", []);
 
     expect(result).toMatchObject({ ok: false });

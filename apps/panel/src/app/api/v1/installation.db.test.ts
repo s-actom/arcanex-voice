@@ -17,8 +17,8 @@ import { GET as listOrganizations, POST as createOrganizationRoute } from "./ins
 const panel = startPanel();
 const { owner } = openTestDbs();
 
-// Quem administra a instalação é estado GLOBAL, e os arquivos de banco rodam em série: cada teste
-// começa sem fundadora, sem lista explícita e sem marca, e o arquivo devolve o banco assim.
+// Installation admin state is GLOBAL and database files run serially. Each test starts without a founding
+// organization, explicit list, or flag. The file restores that state afterward.
 const clearInstallationState = (): Promise<void> => clear(owner);
 beforeEach(async () => {
   panel.clock.at = NOW;
@@ -31,13 +31,13 @@ afterAll(async () => {
 });
 
 type Person = Awaited<ReturnType<typeof createUser>>;
-/** Uma instalação de um cliente só: a fundadora, com dono, administrador e operador. */
+/** Single-customer installation: the founding organization with an owner, an admin, and an operator. */
 async function singleClient(): Promise<{ founding: string; ownerOne: Person; adminOne: Person; operator: Person }> {
   const founding = await createOrganization(panel.app, "Fundadora");
   await withSystem(panel.app, (q) => q.exec("insert into installation_settings (key, value) values ($1, to_jsonb($2::text))", [FOUNDING_ORGANIZATION_KEY, founding]));
   return { founding, ownerOne: await createUser(panel.app, founding, "owner"), adminOne: await createUser(panel.app, founding, "admin"), operator: await createUser(panel.app, founding, "operator") };
 }
-// O dono do schema lê `accounts`, que nenhum papel do produto lê por fora de `packages/core`.
+// The schema owner reads `accounts`. Product roles can read it only through `packages/core`.
 const accountOf = async (email: string): Promise<string> =>
   (await withOrg(owner, "00000000-0000-4000-8000-000000000000", (q) => q.one<{ id: string }>("select id from accounts where email = $1", [email])))?.id ?? "";
 const refusal = (result: { status: number; code: string | undefined }) => [result.status, result.code];
@@ -52,7 +52,8 @@ const shown = (creation: Overview["creation"]) => ({ granted: creation.granted.m
 describe("who does not administer the installation", () => {
   it("gets 403 on every route of the area, before the body is read", async () => {
     const { ownerOne, operator } = await singleClient();
-    // O dono de uma organização que não é a fundadora não administra, nem antes da lista explícita.
+    // An owner of another organization has no installation admin access, even before the list becomes
+    // explicit.
     const other = await createOrganization(panel.app, "Outra");
     const otherOwner = await createUser(panel.app, other, "owner");
     const id = other;
@@ -69,7 +70,7 @@ describe("who does not administer the installation", () => {
         await call(suspensionPreview, { cookie, params: { id } }),
         await call(suspend, { method: "POST", cookie, params: { id }, body: { reason: "Um motivo comprido o bastante" } }),
         await call(reactivate, { method: "DELETE", cookie, params: { id } }),
-        // Sem corpo válido: a recusa vem antes da leitura da entrada.
+        // Send no valid body because access is rejected before the route reads input.
         await call(createOrganizationRoute, { method: "POST", cookie, body: {} }),
       ];
       expect(results.map(refusal)).toEqual(results.map(() => [403, "forbidden"]));
@@ -81,7 +82,8 @@ describe("who does not administer the installation", () => {
 describe("the installation area", () => {
   it("creates the second organization, telling who is marked and who stops administering, and the founding admin loses the area", async () => {
     const { ownerOne, adminOne } = await singleClient();
-    // Antes da segunda, o administrador da fundadora administra a instalação, como antes.
+    // Before creating a second organization, the founding organization's admin administers the installation
+    // as before.
     expect((await call(listOrganizations, { cookie: adminOne.cookie })).status).toBe(200);
     const before = await overview(ownerOne.cookie);
     expect(before.creation.explicit).toBe(false);
@@ -93,24 +95,24 @@ describe("the installation area", () => {
     expect(refusal(await call(listOrganizations, { cookie: adminOne.cookie }))).toEqual([403, "forbidden"]);
     expect((await overview(ownerOne.cookie)).creation).toEqual({ explicit: true, granted: [], losing: [] });
 
-    // Renomear e o convite do primeiro dono.
+    // Renaming and the first owner's invitation.
     expect((await call(renameOrganization, { method: "PATCH", cookie: ownerOne.cookie, params: { id: organizationId }, body: { name: "Cliente Novo" } })).data).toEqual({ id: organizationId, name: "Cliente Novo" });
     expect(refusal(await call(renameOrganization, { method: "PATCH", cookie: ownerOne.cookie, params: { id: "00000000-0000-4000-8000-000000000000" }, body: { name: "X" } }))).toEqual([404, "not_found"]);
-    // O e-mail com `U+0000` é recusado na validação, com a razão dele, e não gera convite (os eventos
-    // abaixo não ganham um a mais).
+    // Validation rejects an email with `U+0000` and returns the specific reason. It creates no invitation or
+    // extra event below.
     const withNul = await call(inviteOwner, { method: "POST", cookie: ownerOne.cookie, params: { id: organizationId }, body: { email: "Dona.Nova@Exa\u0000mple.test", name: "Dona" } });
     expect([withNul.status, withNul.code, withNul.message]).toEqual([400, "validation_error", "email: The e-mail has a character that is not allowed."]);
     const invite = await call(inviteOwner, { method: "POST", cookie: ownerOne.cookie, params: { id: organizationId }, body: { email: "Dona.Nova@Example.test", name: "Dona" } });
     expect(invite.status).toBe(200);
     expect((invite.data as { link: string }).link).toMatch(/^https:\/\/panel\.test\/invite\/[A-Za-z0-9_-]{43}$/);
-    // Um e-mail que já tem conta também pode ser convidado (fatia 3): a pessoa aceita com a senha dela.
-    // O convite novo derruba o anterior.
+    // An existing account can receive an invitation (slice 3) and accept with its current password. A new
+    // invitation invalidates the previous one.
     expect((await call(inviteOwner, { method: "POST", cookie: ownerOne.cookie, params: { id: organizationId }, body: { email: adminOne.email, name: "X" } })).status).toBe(200);
 
     const events = (await call(listEvents, { cookie: ownerOne.cookie })).data as Array<{ kind: string; organizationId: string | null; actorEmail: string | null }>;
     const ofOrganization = events.filter((event) => event.organizationId === organizationId);
     expect(ofOrganization.map((event) => event.kind)).toEqual(["first_owner_invited", "first_owner_invited", "organization_renamed", "organization_created"]);
-    // O convite guarda quem o gerou: a conta da sessão, e não alguém que a rota escolha.
+    // The invitation records its creator from the session's account.
     expect(ofOrganization[0]?.actorEmail).toBe(ownerOne.email);
   });
 
@@ -137,11 +139,11 @@ describe("the installation area", () => {
   });
 });
 
-describe("suspending and reactivating (fatia 4b)", () => {
+describe("Suspending and reactivating (slice 4b)", () => {
   const REASON = "Contrato encerrado em novembro";
   const tasksOf = async (organizationId: string) =>
     withSystem(panel.app, (q) => q.many<{ kind: string; status: string; last_error: string | null }>("select kind, status, last_error from tasks where organization_id = $1 order by created_at, kind", [organizationId]));
-  // A fila é uma só para o banco inteiro: a tarefa daqui não pode sobrar para a rotina de outro arquivo.
+  // One queue serves the whole database. Do not leave this task for a routine in another test file.
   const queued: string[] = [];
   const enqueue = async (organizationId: string, kind: string) => {
     queued.push(organizationId);
@@ -152,7 +154,7 @@ describe("suspending and reactivating (fatia 4b)", () => {
     await withSystem(panel.app, (q) => q.exec("delete from tasks where organization_id = any($1::uuid[])", [organizations]));
   });
 
-  /** A fundadora e o cliente A, criado pela tela; quem administra é o dono da fundadora, que entra também em A. */
+  /** Founding organization and customer A created through the panel. The founding owner administers the installation and also enters A. */
   async function twoClients() {
     const { founding, ownerOne, operator } = await singleClient();
     const before = await overview(ownerOne.cookie);
@@ -169,18 +171,19 @@ describe("suspending and reactivating (fatia 4b)", () => {
     await enqueue(a, "purge_transcripts");
     await enqueue(founding, "deliver_notification");
 
-    // Quem não administra a instalação: 403, sem nada mudar.
+    // A non-admin gets 403 and causes no changes.
     expect(refusal(await call(suspend, { method: "POST", cookie: operator.cookie, params: { id: a }, body: { reason: REASON } }))).toEqual([403, "forbidden"]);
     expect(refusal(await call(suspend, { method: "POST", cookie: onlyA.cookie, params: { id: a }, body: { reason: REASON } }))).toEqual([403, "forbidden"]);
 
-    // As recusas de quem administra.
+    // Refusals for the installation admin.
     expect(refusal(await call(suspend, { method: "POST", cookie: ownerOne.cookie, params: { id: a }, body: { reason: "curto" } }))).toEqual([400, "invalid_suspension_reason"]);
     expect(refusal(await call(suspend, { method: "POST", cookie: ownerOne.cookie, params: { id: a }, body: { reason: "x".repeat(501) } }))).toEqual([400, "invalid_suspension_reason"]);
     expect(refusal(await call(suspend, { method: "POST", cookie: ownerOne.cookie, params: { id: founding }, body: { reason: REASON } }))).toEqual([409, "suspend_own_organization"]);
     expect(refusal(await call(suspend, { method: "POST", cookie: ownerOne.cookie, params: { id: "00000000-0000-4000-8000-000000000000" }, body: { reason: REASON } }))).toEqual([404, "not_found"]);
     expect(refusal(await call(reactivate, { method: "DELETE", cookie: ownerOne.cookie, params: { id: a } }))).toEqual([409, "organization_not_suspended"]);
 
-    // A confirmação diz quantas serão canceladas; a lista diz qual é a da sessão.
+    // The confirmation shows how much work will be canceled, and the list identifies the session's
+    // organization.
     expect((await call(suspensionPreview, { cookie: ownerOne.cookie, params: { id: a } })).data).toEqual({ cancelableTasks: 1 });
     const listed = (await overview(ownerOne.cookie)).organizations as unknown as Array<{ id: string; current: boolean; suspendedAt: string | null }>;
     expect(listed.find((organization) => organization.id === founding)?.current).toBe(true);
@@ -195,11 +198,11 @@ describe("suspending and reactivating (fatia 4b)", () => {
     ]);
     expect((await tasksOf(founding)).map((task) => task.status)).toEqual(["queued"]);
 
-    // Quem é só de A: as rotas da organização respondem 409; as da conta continuam.
+    // For a person who belongs only to A, organization routes return 409 and account routes still work.
     expect(refusal(await call(team, { cookie: onlyA.cookie }))).toEqual([409, "organization_suspended"]);
     expect(refusal(await call(me, { cookie: onlyA.cookie }))).toEqual([409, "organization_suspended"]);
     expect((await call(myOrganizations, { cookie: onlyA.cookie })).data).toEqual([{ organizationId: a, organizationName: "Cliente A", current: true }]);
-    // Quem tem outra organização troca para ela.
+    // Someone with another organization can switch to it.
     expect((await call(switchOrganization, { method: "POST", cookie: adminInA, body: { organizationId: founding } })).status).toBe(200);
     expect((await call(team, { cookie: adminInA })).status).toBe(200);
 
@@ -218,7 +221,7 @@ describe("suspending and reactivating (fatia 4b)", () => {
     const { a, ownerOne, onlyA, adminInA } = await twoClients();
     await enqueue(a, "follow_up");
     expect((await call(suspend, { method: "POST", cookie: ownerOne.cookie, params: { id: a }, body: { reason: REASON } })).data).toEqual({ ok: true, canceledTasks: 1 });
-    // Entrou durante a suspensão: a reativação a cancela.
+    // A task arrived during suspension and is canceled on reactivation.
     await enqueue(a, "deliver_webhook");
 
     expect(refusal(await call(team, { cookie: adminInA }))).toEqual([409, "organization_suspended"]);
@@ -241,7 +244,7 @@ describe("suspending and reactivating (fatia 4b)", () => {
   it("refuses suspending the last active organization of the installation", async () => {
     const { founding, a, ownerOne, adminInA } = await twoClients();
     await call(suspend, { method: "POST", cookie: ownerOne.cookie, params: { id: a }, body: { reason: REASON } });
-    // O banco de teste é compartilhado: as outras organizações ativas ficam suspensas só aqui dentro.
+    // The test database is shared. Suspend other active organizations only within this test.
     const rows = await withSystem(panel.app, (q) => q.many<{ id: string }>("update organizations set suspended_at = $2 where suspended_at is null and id <> $1 returning id", [founding, NOW]));
     try {
       expect(refusal(await call(suspend, { method: "POST", cookie: adminInA, params: { id: founding }, body: { reason: REASON } }))).toEqual([409, "last_active_organization"]);

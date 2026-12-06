@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { hashPassword, hashToken, verifyPassword } from "./password";
 
-// O custo do scrypt é alto de propósito (64 MiB por hash); com a máquina ocupada por outras
-// suítes, quatro derivações passam dos 5 s padrão.
+// scrypt is deliberately expensive at 64 MiB per hash. When other suites keep the host busy, four
+// derivations can exceed the 5 s default.
 describe("password", { timeout: 60_000 }, () => {
   it("verifies the right password and refuses the wrong one", async () => {
     const hash = await hashPassword("correta-cavalo-bateria");
@@ -25,7 +25,7 @@ describe("password", { timeout: 60_000 }, () => {
   });
 
   it("verifies hashes made with older cost parameters", async () => {
-    // scrypt de "legacy" com N=1024, r=8, p=1 e sal "c2FsdA==" ("salt").
+    // scrypt for "legacy" with N=1024, r=8, p=1, and salt "c2FsdA==" ("salt").
     const { scryptSync } = await import("node:crypto");
     const legacy = `scrypt:1024:8:1:c2FsdA==:${scryptSync("legacy", Buffer.from("salt"), 64, { N: 1024, r: 8, p: 1 }).toString("base64")}`;
     expect(await verifyPassword("legacy", legacy)).toBe(true);

@@ -7,7 +7,7 @@ import { SynthesizerOpenError, type Speech, type SpeechEvents, type SpeechSynthe
 const PRICE: SynthesizerPricing = { centsPerThousandCharacters: 4, source: "https://exemplo.test/preco", checkedOn: "2026-11-17" };
 const FAREWELL = ["Estou com um problema técnico.", "O limite de custo chegou. Até logo."];
 
-/** Um sintetizador de teste que conta os `speak` e pode falhar ou nunca terminar. */
+/** A stub synthesizer counts `speak` calls and can fail or remain open indefinitely. */
 function counting(behavior: "ok" | "fail-open" | "fail-mid" | "silent" | "hang" = "ok", id = "contador") {
   const calls: Array<{ voiceId: string; model?: string }> = [];
   /** As chaves conferidas por `checkKey`; `refuse` diz quais o provedor recusa. */
@@ -51,7 +51,7 @@ function counting(behavior: "ok" | "fail-open" | "fail-mid" | "silent" | "hang" 
 }
 
 describe("custo da voz", () => {
-  it("caracteres × preço por mil, em micro-centavos; sem preço, undefined e nunca zero", () => {
+  it("prices characters per thousand in microcents and returns undefined rather than zero without a price", () => {
     expect(speechCostMicrocents(PRICE, 1000)).toBe(4_000_000);
     expect(speechCostMicrocents(PRICE, 1)).toBe(4_000);
     expect(speechCostMicrocents({ ...PRICE, centsPerThousandCharacters: 8 }, 3)).toBe(24_000);
@@ -61,7 +61,7 @@ describe("custo da voz", () => {
 });
 
 describe("prepareFixedSpeech", () => {
-  it("sintetiza as falas fixas na abertura e devolve o áudio de cada uma, com o custo estimado", async () => {
+  it("synthesizes each fixed utterance during setup and returns its audio and estimated cost", async () => {
     const { synth, calls } = counting();
     const cache = new FixedSpeechCache();
     const result = await prepareFixedSpeech(synth, "org-a", { voiceId: "v1", language: "pt-BR" }, FAREWELL, "k", { cache });
@@ -75,7 +75,7 @@ describe("prepareFixedSpeech", () => {
     ]);
   });
 
-  it("a segunda ligação com a mesma voz não pede de novo e não paga de novo", async () => {
+  it("reuses the same voice on a second call without another request or charge", async () => {
     const { synth, calls } = counting();
     const cache = new FixedSpeechCache();
     const first = await prepareFixedSpeech(synth, "org-a", { voiceId: "v1", language: "pt-BR" }, FAREWELL, "k", { cache });
@@ -85,7 +85,7 @@ describe("prepareFixedSpeech", () => {
     expect(second.usage).toEqual({ characters: 0, costMicrocents: 0, estimated: true });
   });
 
-  it("duas organizações com o mesmo voiceId sintetizam duas vezes, e cada uma paga a sua", async () => {
+  it("two organizations sharing the same voiceId synthesize and pay separately", async () => {
     const { synth, calls } = counting();
     const cache = new FixedSpeechCache();
     const characters = FAREWELL.reduce((sum, t) => sum + countCharacters(t), 0);
@@ -95,23 +95,23 @@ describe("prepareFixedSpeech", () => {
     expect(a.usage).toEqual({ characters, costMicrocents: characters * 4_000, estimated: true });
     expect(b.usage).toEqual({ characters, costMicrocents: characters * 4_000, estimated: true });
     expect(cache.size).toBe(4);
-    // E cada uma continua sem pagar de novo dentro dela.
+    // Subsequent calls within each organization do not pay again.
     const again = await prepareFixedSpeech(synth, "org-b", { voiceId: "v1", language: "pt-BR" }, FAREWELL, "chave-b", { cache });
     expect(calls).toHaveLength(4);
     expect(again.usage).toEqual({ characters: 0, costMicrocents: 0, estimated: true });
   });
 
-  it("a chave é conferida quando a fala vem do cache, e só então", async () => {
+  it("checks the key only when reusing cached speech", async () => {
     const { synth, keyChecks } = counting();
     const cache = new FixedSpeechCache();
     await prepareFixedSpeech(synth, "org-a", { voiceId: "v1", language: "pt-BR" }, FAREWELL, "k1", { cache });
-    // Tudo novo: a própria síntese prova a chave, sem conferência a mais.
+    // On a cold cache, synthesis verifies the key without a separate check.
     expect(keyChecks).toEqual([]);
     await prepareFixedSpeech(synth, "org-a", { voiceId: "v1", language: "pt-BR" }, FAREWELL, "k2", { cache });
     expect(keyChecks).toEqual(["k2"]);
   });
 
-  it("chave recusada com o cache cheio é recusa de abertura, com o motivo do teste da chave", async () => {
+  it("a rejected key fails setup even with a warm cache and includes the key-check reason", async () => {
     const { synth, calls, refuse } = counting();
     const cache = new FixedSpeechCache();
     await prepareFixedSpeech(synth, "org-a", { voiceId: "v1", language: "pt-BR" }, FAREWELL, "boa", { cache });
@@ -122,7 +122,7 @@ describe("prepareFixedSpeech", () => {
     expect(calls).toHaveLength(2);
   });
 
-  it("checkKey que lança também é recusa de abertura", async () => {
+  it("a throwing checkKey also refuses setup", async () => {
     const { synth } = counting();
     const cache = new FixedSpeechCache();
     await prepareFixedSpeech(synth, "org-a", { voiceId: "v1", language: "pt-BR" }, FAREWELL, "k", { cache });
@@ -138,7 +138,7 @@ describe("prepareFixedSpeech", () => {
     expect(calls).toHaveLength(0);
   });
 
-  it("duas aberturas ao mesmo tempo pagam uma vez só", async () => {
+  it("two concurrent setup calls pay only once", async () => {
     const { synth, calls } = counting();
     const cache = new FixedSpeechCache();
     const [a, b] = await Promise.all([
@@ -149,7 +149,7 @@ describe("prepareFixedSpeech", () => {
     expect((a.usage.characters ?? 0) + (b.usage.characters ?? 0)).toBe(FAREWELL.reduce((sum, t) => sum + countCharacters(t), 0));
   });
 
-  it("voz diferente, modelo diferente ou sintetizador diferente pedem de novo", async () => {
+  it("a different voice, model, or synthesizer requests new audio", async () => {
     const { synth, calls } = counting();
     const cache = new FixedSpeechCache();
     await prepareFixedSpeech(synth, "org-a", { voiceId: "v1", language: "pt-BR" }, FAREWELL, "k", { cache });
@@ -162,9 +162,9 @@ describe("prepareFixedSpeech", () => {
     expect(cache.size).toBe(8);
   });
 
-  it("modelo sem preço: custo ausente, nunca zero", async () => {
+  it("omits cost for an unpriced model rather than returning zero", async () => {
     const { synth } = counting();
-    // O sintetizador de teste cobra pelo PRICE, mas um envio sem custo derruba o total para "sem preço".
+    // The stub charges the configured PRICE, but one usage event without cost makes the total unpriced.
     const unpriced: SpeechSynthesizer = {
       ...synth,
       async speak(config, key, options) {
@@ -182,7 +182,7 @@ describe("prepareFixedSpeech", () => {
     expect(result.usage).toEqual({ characters: 2, estimated: true });
   });
 
-  it.each(["fail-open", "fail-mid", "silent"] as const)("falha ao preparar (%s) é recusa de abertura, e não fica no cache", async (behavior) => {
+  it.each(["fail-open", "fail-mid", "silent"] as const)("preparation failure (%s) refuses setup and leaves the cache empty", async (behavior) => {
     const { synth, calls } = counting(behavior);
     const cache = new FixedSpeechCache();
     const opening = prepareFixedSpeech(synth, "org-a", { voiceId: "v1", language: "pt-BR" }, FAREWELL, "k", { cache });
@@ -192,14 +192,14 @@ describe("prepareFixedSpeech", () => {
     expect(calls.length).toBe(4);
   });
 
-  it("fala que não termina no prazo é recusa de abertura (unreachable)", async () => {
+  it("utterance that does not finish before deadline refuses setup with unreachable", async () => {
     const { synth } = counting("hang");
     await expect(
       prepareFixedSpeech(synth, "org-a", { voiceId: "v1", language: "pt-BR" }, ["Oi"], "k", { cache: new FixedSpeechCache(), schedule: expireAtOnce }),
     ).rejects.toMatchObject({ reason: "unreachable" });
   });
 
-  it("funciona de ponta a ponta com a voz simulada", async () => {
+  it("works end to end with the simulated voice", async () => {
     const result = await prepareFixedSpeech(createSimulatedSynthesizer(), "org-a", { voiceId: "simulated", language: "pt-BR" }, ["Até logo."], "", { cache: new FixedSpeechCache() });
     expect(result.audio.get("Até logo.")).toHaveLength(9 * 160);
     expect(result.usage).toEqual({ characters: 9, costMicrocents: 0, estimated: true });

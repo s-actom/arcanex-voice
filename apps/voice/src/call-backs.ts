@@ -15,18 +15,17 @@ import { startOutboundCall, type OutboundDeps } from "./outbound";
 import { realSchedule, type Schedule } from "./transport";
 
 /**
- * A religação, do lado do processo de voz (desenho 2026-11-16-follow-up-da-ligacao-que-caiu, seção
- * 3.6, passos 3 e 4). A rotina `call_back` passa a linha a `due` e avisa no canal `call_backs`; aqui a
- * linha é reivindicada (`for update skip locked`: dois processos de voz nunca pegam a mesma) e vira
- * chamada **só por `startOutboundCall`**, que confere a política de saída (`checkOutboundAllowed`) na
- * mesma transação que cria a chamada. A política é conferida na hora de discar, e não na de agendar.
- *
- * Ao subir, e a cada vez que a escuta reabre, uma varredura pega o que ficou `due` com o processo
- * parado. A linha `due` há mais de 1 hora (`CALL_BACK_EXPIRE_AFTER_MINUTES`) vira `expired`, sem discar.
+ * Voice-side callback (design 2026-11-16-follow-up-da-ligacao-que-caiu, section 3.6, steps 3 and
+ * 4). The `call_back` routine moves the row to `due` and notifies `call_backs`. Claim it with
+ * `for update skip locked` so two voice processes cannot dial it. Use only `startOutboundCall`,
+ * which calls `checkOutboundAllowed` in the same transaction as the call creation. Policy is
+ * checked at dial time. On startup and listener reconnect, scan for `due` rows missed while the
+ * process was down. A row more than 1 hour overdue (`CALL_BACK_EXPIRE_AFTER_MINUTES`) becomes
+ * `expired` without dialing.
  */
 
 export interface CallBacks {
-  /** Varre as linhas `due` agora. Resolve quando a varredura (e a que ela pediu) termina. */
+  /** Scans current `due` rows. Resolves after this scan and any scan it requested. */
   sweep(): Promise<void>;
   close(): Promise<void>;
 }
@@ -35,11 +34,14 @@ const RELISTEN_MS = 1000;
 const MINUTE_MS = 60 * 1000;
 const SWEEP_BATCH = 50;
 
-/** Reivindica e resolve UMA linha `due`, na organização dela. Sem a linha (outro processo a tem, ou já saiu), nada. */
+/**
+ * Claims and settles ONE `due` row under its organization. If already claimed or no longer due, do
+ * nothing.
+ */
 export async function placeCallBack(deps: OutboundDeps, organizationId: string, callBackId: string): Promise<void> {
   const { db, clock, log } = deps;
   await withOrg(db, organizationId, async (q) => {
-    // A linha fica travada até o fim: outro processo de voz pula, e a revisão da religação espera.
+    // Hold the row lock until completion. Other voice processes skip it and callback review waits.
     const row = await q.one<CallBackRow>(`select ${CALL_BACK_COLUMNS} from call_backs where id = $1 and status = 'due' for update skip locked`, [callBackId]);
     if (!row) return;
     const now = clock.now();
@@ -50,7 +52,8 @@ export async function placeCallBack(deps: OutboundDeps, organizationId: string, 
       return;
     }
     if (row.to_e164 === null || row.agent_id === null) {
-      // O número foi apagado a pedido do titular (o apagamento já cancela), ou o agente foi apagado.
+      // Handles a number erased at the data subject's request (which cancels the callback) or a
+      // deleted agent.
       if (row.to_e164 === null) await q.exec("update call_backs set status = 'cancelled' where id = $1", [row.id]);
       else {
         await q.exec("update call_backs set status = 'refused', refusal_code = 'agent_not_found' where id = $1", [row.id]);
@@ -59,9 +62,9 @@ export async function placeCallBack(deps: OutboundDeps, organizationId: string, 
       return;
     }
 
-    // Cada tentativa cria no máximo uma chamada com `call_back_of`. Se já existem tantas quantas a
-    // tentativa, o processo caiu depois de discar e antes de gravar: não disca de novo, e a revisão
-    // daquela chamada resolve o resultado.
+    // Each attempt creates at most one call with `call_back_of`. If enough calls already exist for
+    // this attempt, the previous process died after dialing. Do not retry the dial. The call's
+    // review settles the result.
     const before = await q.many<{ id: string }>("select id from calls where call_back_of = $1 order by started_at, id", [row.origin_call_id]);
     if (before.length >= row.attempt) {
       const last = before[before.length - 1]?.id ?? null;
@@ -79,8 +82,8 @@ export async function placeCallBack(deps: OutboundDeps, organizationId: string, 
       await settleCallBack(q, row, { action: "call_back_placed", callId: result.callId }, clock.now());
       return;
     }
-    // A recusa da política já fica gravada na chamada `refused`, com `call_refused`; a recusa antes da
-    // chamada (número inválido, agente, linha) e a falha de originar ficam aqui, com o código.
+    // Outbound policy refusal already writes a `refused` call and `call_refused`. A pre-call
+    // rejection or an originate failure is recorded here with its code.
     const refusalCode = isCallBackRefusalCode(result.code) ? result.code : "originate_failed";
     if (!isCallBackRefusalCode(result.code)) log("error", "unexpected refusal code from the outbound call", { callBackId: row.id, code: result.code });
     await q.exec("update call_backs set status = 'refused', refusal_code = $2, result_call_id = $3 where id = $1", [row.id, refusalCode, created ?? null]);
@@ -89,8 +92,9 @@ export async function placeCallBack(deps: OutboundDeps, organizationId: string, 
 }
 
 /**
- * Escuta o canal `call_backs` e varre as linhas `due`: ao subir, a cada aviso e a cada vez que a
- * escuta reabre (um aviso pode ter passado com ela fechada). Uma varredura de cada vez por processo.
+ * Listen on `call_backs` and scan `due` rows at startup, on notifications, and on reconnect. A
+ * notification may have been missed while the listener was down. Allow one scan at a time per
+ * process.
  */
 export async function startCallBacks(deps: OutboundDeps & { schedule?: Schedule }): Promise<CallBacks> {
   const schedule = deps.schedule ?? realSchedule;
@@ -107,7 +111,7 @@ export async function startCallBacks(deps: OutboundDeps & { schedule?: Schedule 
       try {
         await placeCallBack(deps, row.organizationId, row.id);
       } catch (error) {
-        // A linha volta a `due` (a transação desfez): a próxima varredura tenta de novo, até expirar.
+        // Rollback leaves the row `due`; the next scan retries until expiry.
         log("error", "could not place the call-back", { callBackId: row.id, error: messageOf(error) });
       }
     }

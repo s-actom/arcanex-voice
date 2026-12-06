@@ -1,49 +1,49 @@
 /**
- * Transcrição em streaming da OpenAI (`gpt-4o-mini-transcribe`), por WebSocket: a peça provisória do
- * pipeline (fatia 6, parte 1; DESA-398, decisão 2, opção B). É o mesmo modelo que transcreve a fala de
- * quem ligou no OpenAI Realtime, numa sessão só de transcrição, até a medida da R12 escolher o vencedor.
+ * OpenAI streaming transcription (`gpt-4o-mini-transcribe`) over WebSocket. The provisional
+ * pipeline transcriber (slice 6, part 1, DESA-398 decision 2 option B). Uses the same model as OpenAI
+ * Realtime in a transcription-only session until the R12 measurements select a model.
  *
- * **A chave é a do motor OpenAI Realtime** que a organização já tem (`engine.openai-realtime.api_key`,
- * em `keySetting`): não há chave nova para gravar. O áudio de quem ligou vai para a OpenAI, e por isso
- * a peça só abre com a confirmação da seção 9.1 (`transcriber.openai.consent`), como a voz da 1b.
+ * Shares the organization's OpenAI Realtime engine key (`engine.openai-realtime.api_key` in
+ * `keySetting`). There is no new key to save. Opening requires the section 9.1 confirmation
+ * (`transcriber.openai.consent`) because caller audio goes to OpenAI, as with the voice in slice 1b.
  *
- * Documentação oficial consultada em 2026-11-26:
- *   - https://developers.openai.com/api/docs/guides/realtime-transcription  (a URL
- *     `wss://api.openai.com/v1/realtime?intent=transcription`, sem `model` na URL; `session.update` com
- *     `session.type: "transcription"`; os eventos `conversation.item.input_audio_transcription.delta` e
- *     `.completed`)
- *   - https://developers.openai.com/api/reference/resources/realtime/client-events  (`audio.input.format`
- *     aceita `audio/pcmu`, G.711 μ-law; `transcription.model` aceita `gpt-4o-mini-transcribe`;
- *     `transcription.language` em ISO-639-1; `transcription.prompt` em texto livre para a família
- *     `gpt-4o-transcribe`; `turn_detection` `server_vad`, com `silence_duration_ms` padrão 500)
- *   - https://developers.openai.com/api/reference/resources/realtime/server-events  (`session.updated`;
- *     `input_audio_buffer.speech_started.audio_start_ms`, `.speech_stopped.audio_end_ms`, `.committed.item_id`;
- *     `.completed` com `transcript` e `usage` em tokens, `{ input_tokens, output_tokens }`, ou em duração,
- *     `{ seconds }`; `.failed` com `error`; `error` com `code`, `type` e `message`)
- *   - https://developers.openai.com/api/docs/pricing  (o preço de `TRANSCRIBE_PRICING`, o mesmo do motor)
+ * Official documentation consulted on 2026-11-26:
+ * - https://developers.openai.com/api/docs/guides/realtime-transcription:
+ *   `wss://api.openai.com/v1/realtime?intent=transcription` without `model` in the URL,
+ *   `session.update` with `session.type: "transcription"`, and events
+ *   `conversation.item.input_audio_transcription.delta` and `.completed`.
+ * - https://developers.openai.com/api/reference/resources/realtime/client-events:
+ *   `audio.input.format` accepts `audio/pcmu` (G.711 μ-law), `transcription.model` accepts
+ *   `gpt-4o-mini-transcribe`, `transcription.language` is ISO-639-1, and `transcription.prompt`
+ *   is free text for the `gpt-4o-transcribe` family. `turn_detection` uses `server_vad` with
+ *   `silence_duration_ms` defaulting to 500.
+ * - https://developers.openai.com/api/reference/resources/realtime/server-events: `session.updated`,
+ *   `input_audio_buffer.speech_started.audio_start_ms`, `.speech_stopped.audio_end_ms`,
+ *   `.committed.item_id`, and `.completed` with `transcript` and `usage` in tokens
+ *   (`{ input_tokens, output_tokens }`) or duration (`{ seconds }`). `.failed` carries `error`.
+ *   `error` has `code`, `type`, and `message`.
+ * - https://developers.openai.com/api/docs/pricing: `TRANSCRIBE_PRICING`, the same rate as the engine uses.
  *
- * **Como os trechos saem.** A detecção de fala do servidor (`server_vad`) fecha cada vez de quem ligou
- * num item. O texto do item chega por `delta` (o parcial, acumulado) e por `completed` (o final). Os
- * itens saem na ordem em que foram fechados: o parcial do segundo espera o final do primeiro, porque o
- * pipeline conta um trecho de cada vez. `startMs` é o `audio_start_ms` do item. `endMs` é o
- * `audio_end_ms` menos o silêncio que o servidor esperou (`SILENCE_MS`), porque a referência diz que o
- * `audio_end_ms` inclui esse silêncio. `failed` é `error` não fatal, e o item sai como final vazio.
+ * Server speech detection (`server_vad`) closes each caller turn as an item. Receive its text via
+ * accumulated `delta` partials and a `completed` final. Deliver items in closing order. A later
+ * item's partial waits for the preceding final because the pipeline handles one segment at a time.
+ * `startMs` comes from `audio_start_ms`. `endMs` is `audio_end_ms` minus the `SILENCE_MS` detection
+ * delay because `audio_end_ms` includes the silence in the reference. On `failed`, emit a nonfatal
+ * `error` and an empty final for the item.
  *
- * **O eco do vocabulário.** Com áudio ambíguo (ruído, respiração), o modelo devolve o próprio `prompt`
- * como transcrição. Esse texto não é fala de quem ligou: o final sai vazio, com `discarded`, e sem o
- * texto, e os parciais do item param no delta que fecha a regra (`echoesTranscriptionPrompt`). Os
- * parciais que já saíram ficam saídos (DESA-588).
+ * Ambiguous audio such as noise or breathing can make the model echo its vocabulary `prompt` rather
+ * than transcribe the caller. Emit an empty final with `discarded`, omitting its text. Stop the item's
+ * partials at the delta that completes `echoesTranscriptionPrompt`. Previously emitted partials
+ * remain (DESA-588).
  *
- * **O custo.** Cada `completed` emite o consumo dele: em tokens, quando o servidor os declara; em
- * segundos, quando declara duração; e, sem `usage`, os segundos de fala do item, pelo preço por minuto.
+ * Each `completed` emits its own usage: tokens if reported, seconds if duration is reported, or the
+ * item's measured speech seconds at the per-minute rate when `usage` is absent.
  *
- * Não confirmado contra o servidor real (nenhuma chamada com chave foi feita):
- *   - que o servidor mande `delta` antes do `completed` neste modelo, e quanto o final chega depois do
- *     fim da fala (é o p95 da régua da R12, 700 ms; **não medido**);
- *   - que `session.updated` seja a confirmação da sessão de transcrição (a página de guia não a nomeia);
- *   - que a sessão de transcrição aceite `audio/pcmu` a 8 kHz: o guia só mostra `audio/pcm` a 24 kHz, e a
- *     referência aceita os três formatos;
- *   - o efeito do `prompt` (o vocabulário) no `gpt-4o-mini-transcribe`, e o limite de tamanho dele.
+ * The initial review made no authenticated live requests. It left open whether the model sends
+ * `delta` before `completed`, and delay from end of speech to final delivery (R12 p95 target 700 ms,
+ * unmeasured). It also did not confirm `session.updated` as transcription session confirmation,
+ * `audio/pcmu` at 8 kHz in that session (guide shows `audio/pcm` at 24 kHz, reference lists all
+ * three formats), or vocabulary `prompt` effect and length limit on `gpt-4o-mini-transcribe`.
  */
 import WebSocket from "ws";
 import { z } from "zod";
@@ -66,14 +66,14 @@ const DEFAULT_BASE_URL = "wss://api.openai.com/v1/realtime?intent=transcription"
 const DEFAULT_API_URL = "https://api.openai.com/v1";
 const MODEL = "gpt-4o-mini-transcribe";
 const READY_TIMEOUT_MS = 10_000;
-/** O silêncio que o servidor espera para fechar a vez (o padrão da referência, dito aqui por extenso). */
+/** Silence the server waits before closing a turn, set explicitly to the documented default. */
 const SILENCE_MS = 500;
-/** A chave da organização que esta peça usa: a do motor OpenAI Realtime. */
+/** Organization key for this component, shared with the OpenAI Realtime engine. */
 const KEY_SETTING = "engine.openai-realtime.api_key";
 
-// gpt-4o-mini-transcribe, na seção "Transcription" da página de preços (conferida em 2026-11-13 para o
-// motor OpenAI Realtime, a mesma linha): entrada US$ 1,25 e saída US$ 5,00 por milhão de tokens, e a
-// estimativa de US$ 0,003 por minuto. A linha não separa áudio de texto na entrada.
+// gpt-4o-mini-transcribe, in the pricing page's "Transcription" section (same row checked on
+// 2026-11-13 for OpenAI Realtime): US$1.25 input and US$5.00 output per million tokens, with an
+// estimate of US$0.003 per minute. The row does not separate audio and text input.
 const PRICING: EnginePricing = {
   centsPerMillionInputTokens: 125,
   centsPerMillionOutputTokens: 500,
@@ -98,7 +98,7 @@ const serverEvent = z.discriminatedUnion("type", [
   z.object({ type: z.literal("error"), error: z.object({ code: z.string().nullish(), type: z.string().nullish(), message: z.string() }) }),
 ]);
 
-/** O que a OpenAI diz de próprio no erro: falta de crédito e país não atendido não são defeito da chave. */
+/** OpenAI-specific errors. Low credit and unsupported country do not indicate a bad key. */
 const BILLING = new Set(["insufficient_quota", "credit_balance_exhausted", "organization_spend_limit_exceeded", "project_spend_limit_exceeded", "organization_usage_limit_exceeded"]);
 const failureOf = (error: { code?: string | null; type?: string | null }): Exclude<KeyCheckResult, "accepted" | "not_needed"> => {
   if (error.code === "invalid_api_key") return "rejected";
@@ -116,13 +116,16 @@ const classifyHttp = (status: number, body: unknown): KeyCheckResult | undefined
   return undefined;
 };
 
-/** `echoed`: o texto acumulado do item já é o eco do `prompt`, e os parciais dele param. */
+/**
+ * `echoed`: this item's accumulated text already echoes the `prompt`, so stop emitting its
+ * partials.
+ */
 type Item = { id: string; startMs?: number; endMs?: number; text: string; echoed?: boolean; final?: TranscriptPiece; usage?: Usage };
 type AnyHandler = (...args: unknown[]) => void;
 
 class OpenAITranscription implements StreamingTranscription {
   private readonly handlers = new Map<keyof StreamingTranscriptionEvents, AnyHandler[]>();
-  /** Os itens fechados e ainda não entregues como final, na ordem do servidor. */
+  /** Server-ordered closed items that have not yet been emitted as final. */
   private readonly items: Item[] = [];
   private speechStartMs: number | undefined;
   private speechEndMs: number | undefined;
@@ -132,7 +135,7 @@ class OpenAITranscription implements StreamingTranscription {
 
   constructor(
     private readonly ws: WebSocket,
-    /** O vocabulário que foi no `prompt`: o eco dele não é fala de quem ligou. */
+    /** Vocabulary passed in `prompt`. Its echo is not caller speech. */
     private readonly vocabulary: readonly string[],
   ) {}
 
@@ -141,7 +144,8 @@ class OpenAITranscription implements StreamingTranscription {
   }
 
   sendAudio(pcm16_8k: Buffer): void {
-    // Áudio que ainda chega da ponte depois do fechamento é esperado: não há a quem entregar.
+    // The bridge can still send audio after the socket closes. Drop it because there is no
+    // receiver.
     if (this.finished || this.ws.readyState !== WebSocket.OPEN) return;
     this.ws.send(JSON.stringify({ type: "input_audio_buffer.append", audio: pcm16ToUlaw(pcm16_8k).toString("base64") }));
   }
@@ -154,7 +158,7 @@ class OpenAITranscription implements StreamingTranscription {
     return closed;
   }
 
-  /** Uma mensagem do servidor, já decodificada. Fora do formato, ignorada. */
+  /** A decoded server message. Ignore it if the shape is invalid. */
   receive(raw: unknown): void {
     const parsed = serverEvent.safeParse(raw);
     if (!parsed.success || this.finished) return;
@@ -172,14 +176,16 @@ class OpenAITranscription implements StreamingTranscription {
       case "conversation.item.input_audio_transcription.delta": {
         const item = this.item(event.item_id);
         item.text += event.delta ?? "";
-        // O eco não sai nem como parcial, a partir do delta que o fecha. O que já saiu fica saído.
+        // Suppress vocabulary echo starting at the delta that completes it, even for partials.
+        // Earlier emissions remain.
         if (!item.echoed && echoesTranscriptionPrompt(item.text, this.vocabulary)) item.echoed = true;
         if (item === this.items[0] && !item.echoed && item.text.trim() !== "") this.emit("piece", this.piece(item, false));
         return;
       }
       case "conversation.item.input_audio_transcription.completed": {
         const item = this.item(event.item_id);
-        // O eco do `prompt` sai como final vazio, marcado e sem o texto. O consumo sai do mesmo jeito.
+        // Emit a `prompt` echo as an empty flagged final event without the text. Report usage as
+        // usual.
         if (echoesTranscriptionPrompt(event.transcript, this.vocabulary)) {
           item.text = "";
           item.final = { ...this.piece(item, true), discarded: { reason: "echoed_vocabulary", words: transcriptWords(event.transcript).length } };
@@ -198,7 +204,8 @@ class OpenAITranscription implements StreamingTranscription {
         return this.deliver();
       }
       case "error":
-        // Erro do servidor com a sessão aberta: não fatal, como o contrato pede; só o fechamento derruba.
+        // A server error on an open session is nonfatal under the contract. Only closing ends the
+        // flow.
         this.lastError = new TranscriberOpenError(failureOf(event.error), `OpenAI transcription: ${event.error.message}`);
         this.emit("error", this.lastError);
         return;
@@ -207,7 +214,7 @@ class OpenAITranscription implements StreamingTranscription {
     }
   }
 
-  /** O socket fechou. Fechamento que ninguém pediu é `error` e `closed`. */
+  /** A socket close the client did not request emits `error` and `closed`. */
   ended(detail: string): void {
     if (this.finished) return;
     this.finished = true;
@@ -216,7 +223,7 @@ class OpenAITranscription implements StreamingTranscription {
     this.emit("closed", "socket_closed");
   }
 
-  /** O item pelo id, criado na primeira vez, com o início e o fim da fala que o servidor deu. */
+  /** Item by ID, created on the first event, with speech boundaries supplied by the server. */
   private item(id: string): Item {
     const known = this.items.find((item) => item.id === id);
     if (known) return known;
@@ -231,7 +238,10 @@ class OpenAITranscription implements StreamingTranscription {
     return { text: item.text, final, alternatives: [], ...(item.startMs !== undefined && { startMs: item.startMs }), ...(item.endMs !== undefined && { endMs: item.endMs }) };
   }
 
-  /** Sem `usage`, os segundos de fala do item, pelo preço por minuto; sem início e fim, nada (não medido). */
+  /**
+   * Without `usage`, use the item's speech duration at the per-minute rate. If start or end is
+   * missing, cost is unmeasured.
+   */
   private usageOf(item: Item, usage: z.infer<typeof usageSchema> | undefined): Usage | undefined {
     if (usage?.type === "tokens") return { inputTokens: usage.input_tokens, outputTokens: usage.output_tokens };
     if (usage?.type === "duration") return { seconds: usage.seconds };
@@ -239,7 +249,7 @@ class OpenAITranscription implements StreamingTranscription {
     return undefined;
   }
 
-  /** Entrega, na ordem, os itens da frente que já têm final, e o parcial do que ficar na frente. */
+  /** Emit completed items from the front in order, then any partial from the next item. */
   private deliver(): void {
     for (let head = this.items[0]; head?.final; head = this.items[0]) {
       this.items.shift();
@@ -256,14 +266,15 @@ class OpenAITranscription implements StreamingTranscription {
       try {
         handler(...args);
       } catch (cause) {
-        // Exceção de quem escuta não derruba o fluxo; no próprio handler de erro, não há para onde avisar.
+        // A listener exception must not break the stream. If the error handler itself fails, there
+        // is no other handler to notify.
         if (event !== "error") this.emit("error", cause instanceof Error ? cause : new Error(String(cause)));
       }
     }
   }
 }
 
-/** O motivo da recusa ao abrir: o status HTTP do aperto de mão, quando houve, e o prazo. */
+/** Startup refusal reason: HTTP handshake status if available, or timeout. */
 const openFailure = (error: unknown): Exclude<KeyCheckResult, "accepted" | "not_needed"> => {
   if (error instanceof TranscriberOpenError) return error.result;
   if (error instanceof EngineTimeoutError) return "unreachable";
@@ -277,13 +288,14 @@ const transcriber: StreamingTranscriber = {
   id: "openai",
   label: "OpenAI (gpt-4o-mini-transcribe)",
   provider: "openai",
-  // O mesmo do motor OpenAI Realtime: a OpenAI documenta residência de dados por projeto, e a instalação
-  // usa a API padrão, sem projeto regional escolhido (developers.openai.com/api/docs/guides/your-data,
-  // consultado em 12/11/2026).
+  // Same as OpenAI Realtime. OpenAI documents data residency by project. The installation uses the
+  // standard API without choosing a regional project
+  // (developers.openai.com/api/docs/guides/your-data, consulted 12/11/2026).
   processingLocation: { kind: "undeclared" },
   pricing: PRICING,
   keySetting: KEY_SETTING,
-  // O `prompt` é texto livre e a referência não publica limite: o mesmo teto do simulado.
+  // The `prompt` is free text and the reference publishes no cap. Use the same cap as the
+  // simulator.
   maxVocabulary: 100,
 
   async connect(config, apiKey, options = {}) {
@@ -326,7 +338,7 @@ const transcriber: StreamingTranscriber = {
           try {
             message = JSON.parse(data.toString());
           } catch {
-            return; // quadro que não é JSON não faz parte do protocolo
+            return; // A non-JSON frame is outside the protocol.
           }
           if (!ready) {
             const event = serverEvent.safeParse(message).data;

@@ -180,7 +180,7 @@ const timeline: TimelineDictionary = {
       turnsOne: "1 turno",
       turnsMany: "{count} turnos",
       approximate: "Medida aproximada: este motor no avisa el fin del habla, y la espera real es un poco mayor.",
-      /** O nome do motor como a tela de agentes mostra; o motor fora da lista aparece pelo id. */
+      /** Use the engine name from the agents screen. Show the ID if the engine is absent from the list. */
       engines: { "openai-realtime": "OpenAI Realtime", "gemini-live": "Gemini Live", simulated: "el motor simulado" } as Record<string, string>,
     },
     call_refused: "Llamada rechazada",

@@ -14,8 +14,8 @@ afterAll(async () => {
 const setStatus = (callId: string, status: string, endReason: string | null = null) =>
   withSystem(app, (q) => q.exec("update calls set status = $2, end_reason = $3, ended_at = case when $3::text is null then null else started_at end where id = $1", [callId, status, endReason]));
 
-describe("chamadas órfãs na partida do processo", { timeout: 120_000 }, () => {
-  it("fecha o que o processo anterior deixou aberto, uma vez só, e não toca no que já tinha terminado", async () => {
+describe("orphaned calls at process startup", { timeout: 120_000 }, () => {
+  it("closes each call left open by the previous process once and leaves finished calls untouched", async () => {
     const clock = fakeClock();
     const first = await createOrganization(app, "orphans-a");
     const second = await createOrganization(app, "orphans-b");
@@ -28,7 +28,7 @@ describe("chamadas órfãs na partida do processo", { timeout: 120_000 }, () => 
     await setStatus(finished, "completed", "caller_hangup");
     const transferred = await createCall(app, second, agentB, clock.now());
     await setStatus(transferred, "transferred", "transferred");
-    // A chamada ao vivo tinha alguém esperando uma aprovação.
+    // The live call had someone waiting for an approval.
     await withSystem(app, (q) =>
       q.exec("insert into approvals (organization_id, call_id, question, default_on_timeout, expires_at) values ($1, $2, 'Pode?', 'denied', $3)", [second, live, new Date(clock.now().getTime() + 60_000)]),
     );
@@ -51,12 +51,12 @@ describe("chamadas órfãs na partida do processo", { timeout: 120_000 }, () => 
     expect(await approvalsOf(app, live)).toMatchObject([{ status: "expired" }]);
     expect(logs).toContain("calls left open by the previous process were closed");
 
-    // O que já tinha terminado fica exatamente como estava, sem evento novo.
+    // Previously completed work stays unchanged without a new event.
     expect([await callOf(app, finished), await callOf(app, transferred)]).toEqual(untouched);
     expect(await eventsOf(app, finished)).toEqual([]);
     expect(await eventsOf(app, transferred)).toEqual([]);
 
-    // A partida roda de novo (o processo reiniciou outra vez): nada em dobro.
+    // Run startup again as on another process restart. Nothing is duplicated.
     clock.advance(5000);
     expect(await closeOrphanCalls(app, clock, () => undefined)).toBe(0);
     for (const [callId, organizationId] of [[ringing, first], [live, second]] as const) {

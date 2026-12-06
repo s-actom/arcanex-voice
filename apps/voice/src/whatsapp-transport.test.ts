@@ -5,8 +5,8 @@ import { answerLikeWacalls, LOOPBACK_PEER, type FakeLeg } from "./testing/fake-w
 import { manualTime, waitFor } from "./testing/helpers";
 import { openWhatsAppTransport, type CallerAudio, type WhatsAppTransport } from "./whatsapp-transport";
 
-// Contrato com o par WebRTC do WaCalls, representado por um par werift que faz o que o pion dele faz
-// (`answerLikeWacalls`): responde à oferta e recebe o canal `pcm`, PCM16 mono a 16 kHz.
+// Test the WebRTC peer contract for WaCalls using a Werift peer that behaves like its Pion peer
+// (`answerLikeWacalls`). It answers the offer and receives a `pcm` channel carrying mono PCM16 at 16 kHz.
 const FRAME_16K = 640;
 
 function tone(samples: number, rate: number, hz = 400): Buffer {
@@ -53,21 +53,21 @@ async function connect(report?: (heard: CallerAudio, ends: string[]) => void) {
   return { time, transport, fake, ends, heard, released, hungUp: () => hungUp };
 }
 
-/** O WaCalls diz `connected`, e o primeiro pedaço (silêncio) atravessa: a contagem parte dele. */
+/** WaCalls reports `connected` and the first silent chunk crosses. Begin counting there. */
 async function started(context: Awaited<ReturnType<typeof connect>>): Promise<void> {
   context.transport.mediaConnected();
   await waitFor(() => context.fake.received.length === 1, "the first frame");
 }
 
-/** Anda o relógio de 20 em 20 ms e espera cada pedaço atravessar o loopback. */
+/** Advance the clock by 20 every 20 ms and wait for each chunk to cross loopback. */
 async function play(context: Awaited<ReturnType<typeof connect>>, ms: number): Promise<void> {
   const target = context.fake.received.length + ms / 20;
   for (let elapsed = 0; elapsed < ms; elapsed += 20) context.time.advance(20);
   await waitFor(() => context.fake.received.length >= target, `${ms / 20} more frames`);
 }
 
-describe("ligação pelo WhatsApp: o transporte contra o par do WaCalls", { timeout: 30_000 }, () => {
-  it("o áudio de quem ligou chega a 16 kHz e é entregue à conversa a 8 kHz", async () => {
+describe("WhatsApp transport with a WaCalls peer", { timeout: 30_000 }, () => {
+  it("converts incoming caller audio from 16 kHz to 8 kHz for conversation", async () => {
     const context = await connect();
     const caller = tone(960, 16_000);
     context.fake.channel?.send(caller);
@@ -76,29 +76,29 @@ describe("ligação pelo WhatsApp: o transporte contra o par do WaCalls", { time
     expect(context.heard[0]).toHaveLength(960);
   });
 
-  it("quem ligou se calou e o celular parou de mandar áudio: a conversa recebe silêncio no lugar, e o detector de turno vê o fim da fala", async () => {
+  it("when the phone stops sending audio after the caller becomes quiet, feeds silence to the conversation and lets the turn detector see speech end", async () => {
     const context = await connect();
     await started(context);
     const caller = tone(960, 16_000);
     context.fake.channel?.send(caller);
     await waitFor(() => context.heard.length === 1, "the caller audio");
-    // Nada chega do celular por 600 ms: depois de 100 ms sem áudio, um pedaço de silêncio a cada 20 ms.
+    // No audio from the phone for 600 ms. After 100 ms, generate one silent chunk every 20 ms.
     for (let elapsed = 0; elapsed < 600; elapsed += 20) context.time.advance(20);
     const filled = context.heard.slice(1);
     expect(filled).toHaveLength(26);
     for (const frame of filled) expect(frame.equals(Buffer.alloc(320))).toBe(true);
-    // O áudio volta: o silêncio para de ser inventado.
+    // When audio returns, stop generating silence.
     context.fake.channel?.send(caller);
     await waitFor(() => context.heard.length === 28, "the caller audio again");
     context.time.advance(80);
     expect(context.heard).toHaveLength(28);
   });
 
-  it("nada sai antes de o WaCalls dizer connected: a saudação não se perde no buffer de 240 ms dele", async () => {
+  it("sends nothing before WaCalls reports connected, so the greeting survives its 240 ms buffer", async () => {
     const context = await connect();
     context.transport.sendAudio(tone(1600, 8000));
     context.time.advance(2000);
-    // Sem compasso agendado, nada foi nem vai ser escrito no canal.
+    // Without a scheduled cadence tick, no write reaches the channel.
     expect(context.time.pending()).toBe(0);
     expect(context.fake.received).toEqual([]);
     context.transport.mediaConnected();
@@ -106,11 +106,11 @@ describe("ligação pelo WhatsApp: o transporte contra o par do WaCalls", { time
     expect(context.fake.received[0]).toEqual(resample(tone(1600, 8000), 8000, 16_000).subarray(0, FRAME_16K));
   });
 
-  it("a fala sai convertida para 16 kHz, um pedaço de 20 ms por tick do relógio, e nunca adiantada", async () => {
+  it("converts speech to 16 kHz and sends one 20 ms chunk per clock tick, without advancing ahead of the clock", async () => {
     const context = await connect();
     await started(context);
-    // Um segundo de fala entregue de uma vez: se algo saísse adiantado, chegaria antes do último
-    // pedaço (o canal é ordenado), e a conta abaixo passaria de 51.
+    // Send one second of speech at once. The channel is ordered, so any early write would appear before the
+    // final chunk and make the count exceed 51.
     const speech = tone(8000, 8000);
     context.transport.sendAudio(speech);
     await play(context, 1000);
@@ -119,7 +119,7 @@ describe("ligação pelo WhatsApp: o transporte contra o par do WaCalls", { time
     expect(Buffer.concat(context.fake.received.slice(1))).toEqual(resample(speech, 8000, 16_000));
   });
 
-  it("enquanto o agente escuta, sai silêncio a cada 20 ms, por mais de 5 s", async () => {
+  it("sends silence every 20 ms for over 5 s while the agent listens", async () => {
     const context = await connect();
     await started(context);
     await play(context, 6000);
@@ -127,10 +127,10 @@ describe("ligação pelo WhatsApp: o transporte contra o par do WaCalls", { time
     expect(context.fake.received.every(isSilence)).toBe(true);
   });
 
-  it("o fim de cada fala sai completo, com silêncio atrás, e não fica preso esperando a fala seguinte", async () => {
+  it("finishes each utterance with silence and does not wait for the next utterance to play the end", async () => {
     const context = await connect();
     await started(context);
-    // 25 ms a 8 kHz: um pedaço cheio e um quarto de pedaço.
+    // 25 ms at 8 kHz gives one full chunk plus a quarter chunk.
     context.transport.sendAudio(tone(200, 8000));
     await play(context, 60);
     const [, first, tail, after] = context.fake.received;
@@ -140,7 +140,7 @@ describe("ligação pelo WhatsApp: o transporte contra o par do WaCalls", { time
     expect(after && isSilence(after)).toBe(true);
   });
 
-  it("clear corta a fala na hora, e o que vem depois é silêncio", async () => {
+  it("clear cuts the audio at once and sends silence afterward", async () => {
     const context = await connect();
     await started(context);
     context.transport.sendAudio(tone(8000, 8000));
@@ -152,7 +152,7 @@ describe("ligação pelo WhatsApp: o transporte contra o par do WaCalls", { time
     expect(frames.slice(4).every(isSilence)).toBe(true);
   });
 
-  it("quem ligou desligou: a conversa fica sabendo, e fechar não manda desligar de novo no WaCalls", async () => {
+  it("tells the conversation when the caller hung up and closes without sending a duplicate WaCalls hang-up", async () => {
     const context = await connect();
     context.transport.remoteEnded();
     expect(context.hungUp()).toBe(1);
@@ -160,7 +160,7 @@ describe("ligação pelo WhatsApp: o transporte contra o par do WaCalls", { time
     expect(context.ends).toEqual([]);
   });
 
-  it("o agente desliga: a fala pendente termina de sair, e só então a ligação é desligada no WaCalls", async () => {
+  it("on agent hang-up, drains pending speech before hanging up in WaCalls", async () => {
     const context = await connect();
     await started(context);
     context.transport.sendAudio(tone(800, 8000));
@@ -176,7 +176,7 @@ describe("ligação pelo WhatsApp: o transporte contra o par do WaCalls", { time
     await waitFor(() => context.fake.connection.connectionState === "closed" || context.fake.channel?.readyState === "closed", "the WebRTC leg to close");
   });
 
-  it("o agente desliga antes de o WaCalls dizer connected, e ele nunca diz: solta a ligação no teto", async () => {
+  it("releases the call at the cap if the agent hangs up before WaCalls sends connected and it never arrives", async () => {
     const context = await connect();
     context.transport.sendAudio(tone(800, 8000));
     let done = false;
@@ -189,7 +189,7 @@ describe("ligação pelo WhatsApp: o transporte contra o par do WaCalls", { time
     expect(context.ends).toEqual(["DELETE"]);
   });
 
-  it("o agente desliga antes do connected, e ele chega: a fala pendente sai antes de soltar a ligação", async () => {
+  it("if connected arrives after agent hang-up, plays pending speech before releasing the call", async () => {
     const context = await connect();
     await waitFor(() => context.fake.channel?.readyState === "open", "the data channel to open");
     context.transport.sendAudio(tone(800, 2000));
@@ -198,7 +198,7 @@ describe("ligação pelo WhatsApp: o transporte contra o par do WaCalls", { time
     expect(done).toBe(false);
     context.transport.mediaConnected();
     await waitFor(() => context.fake.received.length >= 1, "the first frame");
-    // A fala tem 125 ms: o relógio anda até o desligar soltar, com teto bem abaixo do de 5 s.
+    // Speech lasts 125 ms. Advance the clock until hang-up completes, with a bound well below 5 seconds.
     for (let elapsed = 0; elapsed < 1_000 && !done; elapsed += 20) {
       context.time.advance(20);
       await new Promise((resolve) => setTimeout(resolve, 0));
@@ -208,7 +208,7 @@ describe("ligação pelo WhatsApp: o transporte contra o par do WaCalls", { time
     expect(context.fake.received.some((frame) => !isSilence(frame))).toBe(true);
   });
 
-  it("fechar daqui solta a ligação no WaCalls e não avisa a conversa de que quem ligou desligou", async () => {
+  it("closing locally releases the WaCalls call without telling the conversation the caller hung up", async () => {
     const context = await connect();
     await started(context);
     await context.transport.close();
@@ -216,7 +216,7 @@ describe("ligação pelo WhatsApp: o transporte contra o par do WaCalls", { time
     expect(context.hungUp()).toBe(0);
   });
 
-  it("a perna WebRTC cai: a conversa fica sabendo, e fechar desliga a ligação no WaCalls, que senão seguraria 30 s", async () => {
+  it("on WebRTC drop, notifies the conversation and closes the WaCalls call so it does not hold for 30 s", async () => {
     const context = await connect();
     await context.fake.connection.close();
     await waitFor(() => context.hungUp() === 1, "the hangup");
@@ -226,20 +226,20 @@ describe("ligação pelo WhatsApp: o transporte contra o par do WaCalls", { time
   });
 });
 
-// DESA-591: o que chegou de quem ligou é contado na mensagem crua do canal, e não no que a conversa
-// recebe, porque nas pausas a conversa recebe silêncio inventado (`fillCallerGaps`).
-describe("ligação pelo WhatsApp: o que chegou de quem ligou, contado na mensagem crua", { timeout: 30_000 }, () => {
-  it("nada chegou em 12 s conectada: a conversa recebeu silêncio inventado, e a contagem diz zero", async () => {
+// DESA-591: count real caller input from raw channel messages rather than audio delivered to the
+// conversation, which also gets generated silence during pauses (`fillCallerGaps`).
+describe("WhatsApp caller audio from raw received messages", { timeout: 30_000 }, () => {
+  it("after 12 s connected without input, the conversation gets generated silence and the raw counts remain zero", async () => {
     const context = await connect();
     context.transport.mediaConnected();
     context.time.advance(12_000);
-    // O preenchimento entregou centenas de pedaços de silêncio; nenhum deles conta como recebido.
+    // Padding generated hundreds of silent chunks and none count as received input.
     expect(context.heard.length).toBeGreaterThan(500);
     await context.transport.close();
     expect(context.released).toEqual([{ messages: 0, samples: 0, nonZero: 0, connectedMs: 12_000 }]);
   });
 
-  it("só zeros chegaram: conta as mensagens e as amostras, e nenhuma diferente de zero", async () => {
+  it("with only zeros, counts messages and samples without any nonzero samples", async () => {
     const context = await connect();
     context.transport.mediaConnected();
     for (let i = 0; i < 3; i++) context.fake.channel?.send(Buffer.alloc(FRAME_16K));
@@ -249,7 +249,7 @@ describe("ligação pelo WhatsApp: o que chegou de quem ligou, contado na mensag
     expect(context.released).toEqual([{ messages: 3, samples: 960, nonZero: 0, connectedMs: 11_000 }]);
   });
 
-  it("uma amostra diferente de zero conta; o que chegou antes do connected, não", async () => {
+  it("counts a nonzero sample after connected and ignores samples before it", async () => {
     const context = await connect();
     context.fake.channel?.send(tone(320, 16_000));
     await waitFor(() => context.heard.length === 1, "the audio before connected");
@@ -263,7 +263,7 @@ describe("ligação pelo WhatsApp: o que chegou de quem ligou, contado na mensag
     expect(context.released).toEqual([{ messages: 1, samples: 320, nonZero: 1, connectedMs: 15_000 }]);
   });
 
-  it("o tempo conectada para quando quem ligou sai, e não quando a conversa solta a perna depois", async () => {
+  it("stops connected time when the caller leaves rather than when the conversation later releases the leg", async () => {
     const context = await connect();
     context.transport.mediaConnected();
     context.time.advance(4_000);
@@ -273,7 +273,7 @@ describe("ligação pelo WhatsApp: o que chegou de quem ligou, contado na mensag
     expect(context.released).toEqual([{ messages: 0, samples: 0, nonZero: 0, connectedMs: 4_000 }]);
   });
 
-  it("o connected nunca veio: o tempo conectada é null, e soltar duas vezes avisa uma vez", async () => {
+  it("without connected, records null duration and notifies once even if released twice", async () => {
     const context = await connect();
     context.time.advance(20_000);
     await context.transport.close();
@@ -281,7 +281,7 @@ describe("ligação pelo WhatsApp: o que chegou de quem ligou, contado na mensag
     expect(context.released).toEqual([{ messages: 0, samples: 0, nonZero: 0, connectedMs: null }]);
   });
 
-  it("a contagem sai depois de a perna ser solta no WaCalls, e uma falha de quem a recebe não prende a perna", async () => {
+  it("emits counts after releasing the leg in WaCalls, and a receiver error cannot keep the leg open", async () => {
     const reported = await connect((_heard, ends) => void ends.push("reported"));
     await started(reported);
     await reported.transport.close();

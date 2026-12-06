@@ -1,23 +1,23 @@
 import type { SpeechFilterDictionary } from "../en/speech-filter";
 
 const speechFilter: SpeechFilterDictionary = {
-  /** O item no menu de Configurações. */
+  /** Settings menu entry. */
   menu: "Filtro de fala",
   title: "Filtro de fala",
   lead: "Um modelo de decisão lê o texto do que a pessoa fala na ligação e marca o que pode ser fala de fundo, ou sugere a leitura provável de um termo do vocabulário do agente. Ele só marca e sugere: nunca apaga nem troca o que a pessoa disse. Vem desligado.",
   guide: "Como funciona, o que sai do servidor e como pedir a exclusão: docs/guides/filtro-de-fala.md",
   model: "Modelo de decisão",
   none: "Nenhum (desligado)",
-  /** `{who}` é o nome de quem confirmou; `{when}`, a data e a hora no idioma da tela. */
+  /** `{who}` is the name of the person who confirmed and `{when}` is the date and time in the panel's locale. */
   confirmedBy: "Envio confirmado por {who} em {when}.",
-  /** A confirmação nomeando o fornecedor (desenho R12, "Custo e consentimento"). `{provider}` é o nome dele. */
+  /** Confirmation names the provider (design R12, "Custo e consentimento"). `{provider}` is the provider name. */
   confirm: "O texto da ligação vai para a {provider}.",
   confirmRequired: "Marque a confirmação para ligar este modelo.",
   save: "Salvar",
   saved: "Salvo.",
   keyNeeded: "Salve e teste a chave deste modelo antes de ligá-lo.",
   keysTitle: "Chaves dos modelos",
-  /** `{model}` é o nome do modelo. */
+  /** `{model}` is the model name. */
   keyOf: "Chave de {model}",
   keySaved: "Chave salva",
   keyMissing: "Sem chave",
@@ -27,7 +27,7 @@ const speechFilter: SpeechFilterDictionary = {
   removeInUse: "Desligue o filtro antes de remover a chave do modelo em uso.",
   neverTested: "A chave ainda não foi testada.",
   savedNotTested: "Chave salva. O teste ficou para daqui a alguns minutos: o limite de testes foi atingido.",
-  /** `{when}` é a data do teste; `{result}`, uma frase de `results`. */
+  /** `{when}` is the test date and `{result}` is a message from `results`. */
   tested: "Testada em {when}: {result}",
   results: {
     accepted: "aceita.",
@@ -41,21 +41,21 @@ const speechFilter: SpeechFilterDictionary = {
     unexpected_response: "o fornecedor respondeu fora do esperado. Tente de novo mais tarde.",
     not_needed: "este modelo não pede chave.",
   },
-  /** O aviso de onde o texto vai. Só diz o que a fonte do fornecedor diz. */
+  /** Notice of where the text goes. Keep claims within what the provider's source supports. */
   noticeTitle: "Para onde vai o texto",
   location: {
     "this-server": "Este modelo roda neste servidor: o texto não sai daqui.",
     undeclared: "A {provider} não declara onde processa o texto.",
-    /** `{country}` vem de `countries`. */
+    /** `{country}` comes from `countries`. */
     country: "O serviço da {provider} é hospedado {country}.",
   },
   countries: { US: "nos Estados Unidos" } as Record<string, string>,
-  /** O nome do fornecedor como a tela o escreve, pelo `provider` do modelo. */
+  /** Provider display name based on the model's `provider`. */
   providers: { typesafe: "TypeSafe", elevenlabs: "ElevenLabs", openai: "OpenAI" } as Record<string, string>,
   /**
-   * A retenção, pelo `provider` do modelo, com a página e a data da leitura. Só o que a página diz:
-   * https://typesafe.ai/legal/privacy-policy, seção *Retention* ("Last updated Nov 19, 2025", lida em
-   * 16/11/2026). Mudar uma frase aqui pede ler a página de novo.
+   * Retention by model `provider`, with the source page and date read. Use only what the page states:
+   * https://typesafe.ai/legal/privacy-policy, *Retention* section ("Last updated Nov 19, 2025", read on
+   * 16/11/2026). Check the page again before changing any wording here.
    */
   retention: {
     typesafe: [
@@ -64,9 +64,9 @@ const speechFilter: SpeechFilterDictionary = {
     ],
   } as Record<string, string[]>,
   retentionUnread: "A política de retenção deste fornecedor não foi lida pelo projeto.",
-  /** `{updated}` é a data que a página traz; `{read}`, o dia em que o projeto a leu. */
+  /** `{updated}` is the date shown by the page. `{read}` is when the project read it. */
   source: "Fonte: política de privacidade do fornecedor (atualizada em {updated}), lida em {read}.",
-  /** A fonte do lugar, quando ela não é a mesma página da retenção. */
+  /** Source for processing location if it differs from the retention page. */
   locationSource: "Fonte do lugar: página do fornecedor, lida em {read}.",
 };
 

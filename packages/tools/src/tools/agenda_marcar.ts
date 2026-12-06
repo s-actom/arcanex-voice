@@ -6,9 +6,9 @@ import type { ToolDeps } from "../deps";
 import type { ToolContext } from "../types";
 
 /**
- * Quem será atendido: o número do registro da ligação (quem ligou, na recebida; quem foi chamado, na
- * feita), em E.164. Nunca um argumento do modelo. O que não se normaliza (número oculto, o `@lid` da
- * ligação pelo WhatsApp) volta `null`.
+ * The appointment is for the number in the call record in E.164: the caller for inbound calls, the
+ * destination for outbound. Do not use a model argument. A withheld or unnormalizable number (such
+ * as a WhatsApp call's `@lid`) returns `null`.
  */
 async function callerOf(ctx: ToolContext): Promise<string | null> {
   const call = await ctx.q.one<{ direction: "inbound" | "outbound"; from_e164: string | null; to_e164: string | null }>(

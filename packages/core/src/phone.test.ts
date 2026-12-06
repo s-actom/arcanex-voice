@@ -40,8 +40,8 @@ describe("toE164", () => {
     expect(toE164(input, "BR")).toBeNull();
   });
 
-  // Números de serviço não têm DDD. Sem eles não dá para cadastrar um 0800 como linha nem
-  // transferir uma ligação para a central de um fornecedor.
+  // Service numbers have no area code. They must be accepted to register an 0800 line and transfer calls to
+  // a provider’s call center.
   it.each([
     ["0800 123 4567", "+558001234567"],
     ["0800-123-4567", "+558001234567"],
@@ -69,18 +69,18 @@ describe("toE164", () => {
 });
 
 describe("phoneOfWhatsAppId", () => {
-  it("lê o telefone do JID e do id do WAHA, com ou sem aparelho", () => {
+  it("reads the phone number from the JID and WAHA ID with or without a device suffix", () => {
     expect(phoneOfWhatsAppId("5531999998888:12@s.whatsapp.net")).toBe("+5531999998888");
     expect(phoneOfWhatsAppId("5531999998888@c.us")).toBe("+5531999998888");
     expect(phoneOfWhatsAppId("14155550123@s.whatsapp.net")).toBe("+14155550123");
   });
 
-  it("devolve o nono dígito do celular brasileiro que o WhatsApp manda sem ele", () => {
+  it("restores the ninth digit that WhatsApp omits from Brazilian mobile numbers", () => {
     expect(phoneOfWhatsAppId("553198887777@s.whatsapp.net")).toBe("+5531998887777");
     expect(phoneOfWhatsAppId("551176543210:3@s.whatsapp.net")).toBe("+5511976543210");
   });
 
-  it("fixo brasileiro fica como está, e o @lid não é telefone", () => {
+  it("preserves Brazilian landline numbers and rejects @lid as a phone number", () => {
     expect(phoneOfWhatsAppId("553132221111@s.whatsapp.net")).toBe("+553132221111");
     expect(phoneOfWhatsAppId("123456789012:28@lid")).toBeNull();
     expect(phoneOfWhatsAppId(undefined)).toBeNull();

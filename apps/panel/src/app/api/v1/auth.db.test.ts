@@ -20,10 +20,10 @@ import { POST as createInvite } from "./team/invites/route";
 import { GET as listTeam } from "./team/route";
 import { DELETE as removeMember, PATCH as changeMember } from "./team/users/[id]/route";
 
-// A limpeza da conta órfã roda depois da remoção, fora da transação, e pode falhar. O teste da conta
-// órfã liga a falha; nos outros, a função de verdade roda. O teste da corrida do convite liga
-// `staleInvite`: a leitura do convite diz o contrário do que a conta é, como se ela tivesse ganhado
-// ou perdido a conta entre a leitura e o aceite.
+// Orphan account cleanup runs after membership removal outside the transaction and can fail. The orphan
+// account test injects a failure, and the others use the real function. The invitation race test enables
+// `staleInvite`: the invitation lookup reports the opposite account state, simulating account creation or
+// removal between lookup and acceptance.
 const orphanCleanup = vi.hoisted(() => ({ fail: false, staleInvite: false }));
 vi.mock("@deskvoice/core", async (importOriginal) => {
   const real = await importOriginal<typeof Core>();
@@ -76,7 +76,7 @@ describe("login", () => {
   });
 });
 
-// Verificador falso: conta quantas tentativas chegaram a conferir a senha, sem o custo do scrypt.
+// Fake verifier counts attempts that reached password checking without paying the scrypt cost.
 const countingVerifier = () => {
   const real = panel.deps.verifyPassword;
   const state = { calls: 0, restore: () => void (panel.deps.verifyPassword = real) };
@@ -87,7 +87,7 @@ const countingVerifier = () => {
   return state;
 };
 
-/** Falhas reais pela rota, com o verificador falso: cada uma passa pelo limitador como um erro de senha. */
+/** Send real failing requests through the route with a fake verifier. Each still goes through the limiter as a password failure. */
 const fail = async (email: string, ips: string[]): Promise<number[]> => {
   const verifier = countingVerifier();
   const statuses: number[] = [];
@@ -107,7 +107,7 @@ describe("login limit", () => {
     const sameAddress = await signIn(user.email, PASSWORD, "198.51.100.1");
     expect([sameAddress.status, sameAddress.code]).toEqual([429, "too_many_attempts"]);
     expect((await signIn(user.email, PASSWORD, "203.0.113.20")).status).toBe(200);
-    // Entrar de outro lugar não solta o endereço de quem errou.
+    // Signing in from elsewhere does not reset the address that failed.
     expect((await signIn(user.email, PASSWORD, "198.51.100.1")).status).toBe(429);
 
     minutesLater(16);
@@ -151,7 +151,7 @@ describe("login limit", () => {
   });
 
   it("behind a tunnel everyone arrives from one address, and the pair works as the e-mail limit", async () => {
-    // Por túnel o Caddy só vê a própria máquina: o mesmo endereço para todo visitante.
+    // Through a tunnel, Caddy sees only its own machine, the same address for every visitor.
     await fail(user.email, fiveTimes("127.0.0.1"));
     expect((await signIn(user.email, PASSWORD, "127.0.0.1")).status).toBe(429);
   });
@@ -206,7 +206,7 @@ describe("session", () => {
   });
 });
 
-// Fatia 3 do R8: a mesma pessoa em várias organizações.
+// Slice 3 of R8: one person in several organizations.
 const inviteBy = async (cookie: string, email: string, role = "operator"): Promise<string> => {
   const created = await call(createInvite, { method: "POST", cookie, body: { email, name: "Convidada", role } });
   expect(created.status).toBe(200);
@@ -221,7 +221,7 @@ const linkTo = async (organizationId: string, email: string, role: "owner" | "ad
     return addMembership(q, { organizationId, accountId: account?.id ?? "", name: `Vínculo ${role}`, role });
   });
 
-// A resposta do convite é a mesma para todo e-mail: só estes campos.
+// Invitation responses have the same fields for every email.
 const INVITE_KEYS = ["organizationName", "email", "name", "role"];
 const headersOf = (result: { headers: Headers }): [string, string][] => [...result.headers.entries()];
 
@@ -236,7 +236,7 @@ describe("the invite page does not change with the e-mail", () => {
     expect(before.status).toBe(200);
     expect(Object.keys(before.data as object)).toEqual(INVITE_KEYS);
 
-    // O e-mail ganha conta pela outra organização, com uma senha nova.
+    // Create an account for the email in the other organization with a new password.
     const password = "a senha da conta em B";
     expect((await accept(await inviteBy(ownerB.cookie, email), password)).status).toBe(200);
 
@@ -249,7 +249,8 @@ describe("the invite page does not change with the e-mail", () => {
       expect(shown).not.toContain("existing");
     }
 
-    // A diferença só aparece no envio da senha: a da conta entra na organização do convite.
+    // The difference appears only when submitting the password. The existing account's password grants entry
+    // to the inviting organization.
     const accepted = await accept(token, password);
     expect(accepted.status).toBe(200);
     expect((await call(me, { cookie: cookieOf(accepted) })).data).toMatchObject({ email, role: "admin", organizationName: "auth convite igual A" });
@@ -267,12 +268,13 @@ describe("an invite for an e-mail that already has an account", () => {
     const shown = await call(openInvite, { params: { token } });
     expect(shown.data).toMatchObject({ email: person.email });
     expect(Object.keys(shown.data as object)).toEqual(INVITE_KEYS);
-    // Token inválido: a mesma resposta de antes, sem nada sobre o e-mail.
+    // Invalid token: same response as before with no email information.
     const invalid = await call(openInvite, { params: { token: `${token}x` } });
     expect([invalid.status, invalid.code, invalid.data]).toEqual([404, "invite_invalid", undefined]);
     expect(invalid.text).not.toContain("existingAccount");
 
-    // A senha que a conta já tem pode ser de antes da regra de senha nova: não passa por ela.
+    // An existing password can predate the current rule. Do not validate it using the new-password
+    // requirement.
     const oldShort = "curta";
     const shortHash = await hashPassword(oldShort);
     await withSystem(panel.app, (q) => q.exec("update accounts set password_hash = $2 where email = $1", [person.email, shortHash]));
@@ -280,10 +282,10 @@ describe("an invite for an e-mail that already has an account", () => {
     expect(accepted.status).toBe(200);
     const session = cookieOf(accepted);
     expect((await call(me, { cookie: session })).data).toMatchObject({ email: person.email, role: "admin", name: "Nome no vínculo", organizationName: "auth convite A" });
-    // O convite foi gasto, e a pessoa continua na organização de antes com a mesma senha.
+    // The invitation is consumed and the person stays in their original organization with the same password.
     expect((await call(openInvite, { params: { token } })).status).toBe(404);
     expect((await call(me, { cookie: person.cookie })).data).toMatchObject({ organizationName: "auth convite B" });
-    // O próximo login volta para a organização do convite.
+    // The next sign-in opens the inviting organization.
     const again = await signIn(person.email, oldShort);
     expect((await call(me, { cookie: cookieOf(again) })).data).toMatchObject({ organizationName: "auth convite A" });
   });
@@ -298,7 +300,7 @@ describe("an invite for an e-mail that already has an account", () => {
     expect((await call(openInvite, { params: { token } })).status).toBe(200);
 
     const member = await createUser(panel.app, a, "operator");
-    // Desativada também conta: o caminho dela é a reativação na tela Equipe.
+    // A deactivated membership still counts. Reactivate it from the Team page.
     await call(changeMember, { method: "PATCH", cookie: ownerA.cookie, params: { id: member.id }, body: { disabled: true } });
     const dup = await withSystem(panel.app, async (q) => {
       const tokenText = `dup-${member.id}`;
@@ -327,8 +329,8 @@ describe("an invite for an e-mail that already has an account", () => {
 });
 
 describe("while the invite is not accepted, the password refusal is the same for every e-mail", () => {
-  // O limite das rotas de convite por IP (`server/invite-guard.ts`) também para no sexto erro: ele
-  // é desfeito a cada envio para que o 429 medido aqui seja o do limite do login.
+  // Invitation routes also limit by IP (`server/invite-guard.ts`) and stop on the sixth error. Reset that
+  // counter after each request to ensure the measured 429 comes from the sign-in limiter.
   const acceptPastTheGuard = async (token: string, password: string, ip: string) => {
     const sent = await accept(token, password, ip);
     loginLimiter.clear(`invite:${ip}`);
@@ -342,7 +344,8 @@ describe("while the invite is not accepted, the password refusal is the same for
     const withoutAccount = `sem-conta-${randomUUID()}@example.test`;
     const tokens = { with: await inviteBy(ownerA.cookie, withAccount.email), without: await inviteBy(ownerA.cookie, withoutAccount) };
     const ip = "198.51.100.90";
-    // Só senhas fora da regra de senha nova: no e-mail sem conta, uma de 10+ cria a conta e gasta o convite.
+    // Use only passwords that fail the new-password rule. For an email without an account, a 10+ password
+    // creates the account and consumes the invitation.
     const passwords = ["x", "123456789", "curta", "a", "nove-ch9", "123456789"];
     const real = panel.deps.verifyPassword;
     const answers = { with: [] as unknown[], without: [] as unknown[] };
@@ -363,12 +366,13 @@ describe("while the invite is not accepted, the password refusal is the same for
     expect(answers.with.map((answer) => (answer as [number])[0])).toEqual([401, 401, 401, 401, 401, 429]);
     expect(hashes.without).toBe(hashes.with);
     expect(hashes.with).toBe(5);
-    // Os dois convites seguem pendentes, e o e-mail sem conta continua sem conta.
+    // Both invitations are still pending and the email without an account still has none.
     expect((await call(openInvite, { params: { token: tokens.with } })).status).toBe(200);
     expect((await call(openInvite, { params: { token: tokens.without } })).status).toBe(200);
     expect(await withSystem(panel.app, (q) => q.one("select id from accounts where email = $1", [withoutAccount]))).toBeNull();
 
-    // E segue valendo: a senha da conta entra; a senha nova de 10+ cria a conta.
+    // Valid credentials still work: the existing password signs in and a new 10+ password creates an
+    // account.
     loginLimiter.clear();
     expect((await accept(tokens.with, PASSWORD, ip)).status).toBe(200);
     expect((await accept(tokens.without, "uma senha nova e longa", ip)).status).toBe(200);
@@ -387,7 +391,8 @@ describe("while the invite is not accepted, the password refusal is the same for
     orphanCleanup.staleInvite = true;
     let raced: Awaited<ReturnType<typeof accept>>[];
     try {
-      // Lido sem conta, aceito com a conta já criada (`existing_account`); lido com conta, aceito sem ela (`no_account`).
+      // Read the invitation with no account and accept after creation (`existing_account`). Also test the
+      // reverse (`no_account`).
       raced = [await acceptPastTheGuard(gained, "uma senha nova e longa", "198.51.100.91"), await acceptPastTheGuard(lost, "qualquer senha", "198.51.100.92")];
     } finally {
       orphanCleanup.staleInvite = false;
@@ -395,7 +400,7 @@ describe("while the invite is not accepted, the password refusal is the same for
     for (const refused of raced) expect([refused.status, refused.text]).toEqual([plain.status, plain.text]);
     expect((await call(openInvite, { params: { token: gained } })).status).toBe(200);
     expect((await call(openInvite, { params: { token: lost } })).status).toBe(200);
-    // A recusa da corrida ficou contada no limite do e-mail, como as outras.
+    // Count the race refusal toward the email limit, as with other refusals.
     const verifier = countingVerifier();
     const statuses: number[] = [];
     for (let attempt = 0; attempt < 5; attempt += 1) statuses.push((await acceptPastTheGuard(gained, "wrong", "198.51.100.91")).status);
@@ -420,7 +425,7 @@ describe("the invite password and the login limit are one limit", () => {
 
     const login = await signIn(person.email, PASSWORD, ip);
     expect([login.status, login.code]).toEqual([429, "too_many_attempts"]);
-    // O convite não foi gasto por nenhuma das tentativas.
+    // Neither attempt consumed the invitation.
     expect((await call(openInvite, { params: { token } })).status).toBe(200);
   });
 
@@ -437,13 +442,14 @@ describe("the invite password and the login limit are one limit", () => {
   });
 });
 
-// Duas camadas contra a variante de e-mail que o banco junta numa conta só. O `queryOf` tira o
-// `U+0000` e troca o surrogate sozinho por `U+FFFD` antes da busca. (1) O login recusa o e-mail com
-// `U+0000` (400), sem chegar ao limite nem ao banco. (2) A chave do limite é o e-mail que o banco
-// compara, para o surrogate sozinho (que passa da validação) não ganhar um par novo.
+// Two layers for email variants that collapse to the same database account. `queryOf` removes `U+0000` and
+// replaces a lone surrogate with `U+FFFD` before lookup. (1) Sign-in rejects emails containing `U+0000`
+// (400) before counting or querying. (2) The limiter uses the email form the database compares so a lone
+// surrogate that passes validation cannot get a new pair key.
 describe("the e-mail variant the database folds into one account (U+0000 and the lone surrogate)", () => {
   const withNul = (email: string, at: number): string => `${email.slice(0, at)}\u0000${email.slice(at)}`;
-  // A conta com `U+FFFD` no e-mail, que o mesmo e-mail com qualquer surrogate sozinho acha no banco.
+  // The database finds this account with `U+FFFD` in its email if the same email uses any lone surrogate
+  // instead.
   const createReplacementUser = async (): Promise<{ email: string; typed: (unit: number) => string }> => {
     const organizationId = await createOrganization(panel.app, "auth surrogate");
     const tag = randomUUID();
@@ -465,7 +471,7 @@ describe("the e-mail variant the database folds into one account (U+0000 and the
     }
     free.restore();
     expect(free.calls).toBe(0);
-    // Recusado antes do limite: os quatro pedidos não contaram, e a senha certa ainda entra.
+    // The four requests were refused before the limiter and did not count. The correct password still works.
     expect((await signIn(user.email, PASSWORD, ip)).status).toBe(200);
 
     expect(await fail(user.email, fiveTimes(ip))).toEqual(Array<number>(5).fill(401));
@@ -480,7 +486,8 @@ describe("the e-mail variant the database folds into one account (U+0000 and the
   it("with the pair locked, the right password with a lone surrogate in the e-mail is refused", async () => {
     const person = await createReplacementUser();
     const ip = "198.51.100.151";
-    // A variante passa da validação e acha a conta: entra com a senha certa enquanto nada está trancado.
+    // The variant passes validation and resolves to the account, so the correct password works before any
+    // lockout.
     expect((await signIn(person.typed(0xd800), PASSWORD, "203.0.113.151")).status).toBe(200);
     expect(await fail(person.email, fiveTimes(ip))).toEqual(Array<number>(5).fill(401));
     for (const unit of [0xd800, 0xdbff, 0xdc00, 0xdfff]) {
@@ -492,7 +499,7 @@ describe("the e-mail variant the database folds into one account (U+0000 and the
 
   it("120 wrong passwords with variants of one e-mail reach the password check five times, with a trusted address and without one", async () => {
     const person = await createReplacementUser();
-    // Cada tentativa com outro surrogate sozinho, alternando caixa e espaços: 120 textos diferentes.
+    // Use a different lone surrogate per attempt, varying case and spaces for 120 distinct strings.
     const variant = (index: number): string => {
       const typed = person.typed(0xd800 + index * 7);
       return index % 3 === 0 ? typed.toUpperCase() : index % 3 === 1 ? `  ${typed} ` : typed;
@@ -515,8 +522,8 @@ describe("the e-mail variant the database folds into one account (U+0000 and the
 
   it("200 wrong passwords from 40 addresses with variants of one e-mail reach the password check 50 times, the e-mail ceiling", async () => {
     const person = await createReplacementUser();
-    // Cada endereço manda 5 (o teto do par), cada tentativa com outro surrogate sozinho: 200 textos
-    // diferentes. Só a chave do e-mail, limpa, junta as variantes e para em 50.
+    // Each address sends 5 attempts, the pair limit. A different lone surrogate each time creates 200
+    // distinct strings. Only the normalized email key groups the variants and stops at 50.
     const variant = (index: number): string => {
       const typed = person.typed(0xd800 + index * 5);
       return index % 2 === 0 ? typed.toUpperCase() : ` ${typed}  `;
@@ -573,7 +580,7 @@ describe("the orphan account left by a failed cleanup (nota da revisora)", () =>
     const removed = await call(removeMember, { method: "DELETE", cookie: ownerA.cookie, params: { id: person.id } });
     orphanCleanup.fail = false;
     expect(removed.status).toBe(500);
-    // A remoção do vínculo valeu; a conta ficou, sem vínculo, com o hash antigo e a marca.
+    // Membership removal succeeded. The account remains without a membership, keeping its old hash and flag.
     const left = await withSystem(panel.app, (q) => q.one<{ admin: boolean }>("select installation_admin_at is not null as admin from accounts where email = $1", [person.email]));
     expect(left).toEqual({ admin: true });
 
@@ -624,8 +631,8 @@ describe("switching organization", () => {
     expect((await call(listOrganizations, { cookie: alone.cookie })).data).toEqual([expect.objectContaining({ current: true })]);
   });
 
-  // Isolamento depois da troca: uma rota de leitura de cada tabela principal da equipe e das
-  // chamadas. `team` lê `users` e `invites`; `calls` lê `calls`; `calls/[id]` é o detalhe.
+  // Isolation after switching organizations. Read each main team and call table: `team` reads `users` and
+  // `invites`, `calls` reads `calls`, and `calls/[id]` reads call detail.
   it("after switching to B, the team and the calls of A are not visible on any of these reads", async () => {
     const a = await createOrganization(panel.app, "auth isolamento A");
     const b = await createOrganization(panel.app, "auth isolamento B");

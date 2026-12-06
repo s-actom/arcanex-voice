@@ -7,7 +7,7 @@ export class ApiFailure extends Error {
     readonly code: string,
     message: string,
     readonly status: number,
-    /** Os números da recusa, quando a API os manda (o limite da organização e a contagem). */
+    /** Refusal values sent by API, when present: the organization limit and current count. */
     readonly detail?: Record<string, string | number>,
   ) {
     super(message);
@@ -16,7 +16,7 @@ export class ApiFailure extends Error {
 
 type Envelope<T> = { ok: true; data: T } | { ok: false; error: { code: string; message: string; detail?: Record<string, string | number> } };
 
-/** Chama a API do painel e devolve `data`; qualquer falha vira `ApiFailure` com o código da API. */
+/** Call the panel API and return `data`. Any failure becomes `ApiFailure` with the API code. */
 export async function api<T>(path: string, options: { method?: string; body?: unknown } = {}): Promise<T> {
   let response: Response;
   let envelope: Envelope<T>;
@@ -31,7 +31,7 @@ export async function api<T>(path: string, options: { method?: string; body?: un
     throw new ApiFailure("network", error instanceof Error ? error.message : String(error), 0);
   }
   if (envelope.ok) return envelope.data;
-  // Sessão vencida no meio do uso: volta para a entrada em vez de mostrar erro em cada bloco.
+  // If the session expires mid-use, go back to sign-in instead of showing an error in every section.
   if (response.status === 401 && !path.startsWith("/auth/")) window.location.assign("/login");
   throw new ApiFailure(envelope.error.code, envelope.error.message, response.status, envelope.error.detail);
 }
@@ -42,7 +42,7 @@ export interface Loaded<T> {
   reload(): void;
 }
 
-/** Carrega um recurso e o mantém na tela enquanto recarrega: atualização ao vivo não pisca. */
+/** Keep the current resource on screen while refreshing to prevent flicker on live updates. */
 export function useApi<T>(path: string | null): Loaded<T> {
   const [state, setState] = useState<{ path: string | null; data?: T; error?: ApiFailure }>({ path });
   const [version, setVersion] = useState(0);

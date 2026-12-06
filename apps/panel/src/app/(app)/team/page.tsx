@@ -44,11 +44,11 @@ interface Team {
 const ROLES: Role[] = ["owner", "admin", "operator"];
 const ICON_BUTTON = "grid size-9 cursor-pointer place-items-center rounded-xs text-muted hover:bg-sunken hover:text-fail";
 
-/** Uma pessoa da equipe. O que a tela oferece segue as mesmas regras da API, que confere de novo. */
+/** A team member. The panel follows the same rules as API, which checks them again. */
 function PersonRow({ person, t, cancel, mayManageOwners, onChanged }: { person: Person; t: TeamDictionary; cancel: string; mayManageOwners: boolean; onChanged(): void }) {
   const action = useAction();
   const [confirming, setConfirming] = useState(false);
-  // Administrador não mexe em dono; ninguém troca o próprio papel.
+  // Admins cannot modify owners. Nobody can change their own role.
   const manageable = mayManageOwners || person.role !== "owner";
   const run = (task: () => Promise<unknown>): void =>
     void action.run(task).then((ok) => {
@@ -158,7 +158,7 @@ export default function TeamPage() {
   const create = useAction();
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<{ email: string; name: string; role: Role }>({ email: "", name: "", role: "operator" });
-  // O link só existe aqui, na memória desta tela: a API não o devolve de novo.
+  // The link exists only in this page's memory. The API never returns it again.
   const [created, setCreated] = useState<{ name: string; link: string } | null>(null);
   const [copied, setCopied] = useState(false);
   const mayManageOwners = me?.role === "owner";

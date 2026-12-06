@@ -56,7 +56,7 @@ const CHECK_TONE: Record<CheckResult, "ok" | "warn" | "fail"> = {
   not_needed: "ok",
 };
 
-/** O estado de um botão, com as falhas desta tela traduzidas pelo dicionário dela. */
+/** Button state with messages from this screen's dictionary for its own failures. */
 function useVoiceAction(t: VoiceDictionary) {
   const errorText = useErrorText();
   const [state, setState] = useState({ busy: false, error: "" });
@@ -76,8 +76,8 @@ function useVoiceAction(t: VoiceDictionary) {
 }
 
 /**
- * O aviso de para onde vai o texto: só o que as páginas do fornecedor dizem, cada frase com a página e
- * a data quando ela tem fonte. Fica à vista com ou sem chave salva.
+ * Explain where text goes using only the provider's pages. Each sourced statement carries its page and date.
+ * Keep the notice visible with or without a saved key.
  */
 function WhereTheTextGoes({ voice, t }: { voice: SynthesizerView; t: VoiceDictionary }) {
   const locale = useLocale();
@@ -107,7 +107,7 @@ function CheckStatus({ check, t }: { check: KeyCheck | null; t: VoiceDictionary 
   return <Notice tone={CHECK_TONE[check.result]}>{fill(t.tested, { when: formatDateTime(check.checkedAt, locale), result: t.results[check.result] })}</Notice>;
 }
 
-/** As vozes da conta, pt-BR primeiro (a rota ordena), com o idioma e a amostra hospedada pelo fornecedor. */
+/** Account voices in the order returned by the route, with pt-BR first, plus their language and provider-hosted sample. */
 function Voices({ voice, t, version }: { voice: SynthesizerView; t: VoiceDictionary; version: string }) {
   const errorText = useErrorText();
   const list = useApi<VoiceList>(`/synthesizers/${voice.id}/voices?v=${encodeURIComponent(version)}`);
@@ -133,7 +133,7 @@ function Voices({ voice, t, version }: { voice: SynthesizerView; t: VoiceDiction
                 <span className="font-bold">{each.name}</span>
                 {each.languages.length === 0 ? <span className="text-sm text-muted">{t.voicesLanguagesNone}</span> : each.languages.map((language) => <Badge key={language}>{language}</Badge>)}
               </div>
-              {/* `preload="none"`: nada é pedido ao fornecedor até a pessoa tocar. A amostra é dele e não gasta crédito. */}
+              {/* `preload="none"` keeps the browser from contacting the provider until playback. The provider hosts the sample and it incurs no credits. */}
               {each.previewUrl ? <audio controls preload="none" src={each.previewUrl} aria-label={fill(t.sampleOf, { voice: each.name })} className="h-8 max-w-xs" /> : <span className="text-sm text-muted">{t.noSample}</span>}
             </li>
           ))}
@@ -143,7 +143,7 @@ function Voices({ voice, t, version }: { voice: SynthesizerView; t: VoiceDiction
   );
 }
 
-/** Uma voz: o aviso, a chave (só se existe; nunca o valor), a confirmação, o último teste e as vozes. */
+/** A voice row shows the notice, key availability without its value, confirmation, last test, and voice options. */
 export function SynthesizerCard({ voice, t, onChanged }: { voice: SynthesizerView; t: VoiceDictionary; onChanged(): void }) {
   const locale = useLocale();
   const canConfigure = useCanConfigure();
@@ -171,7 +171,7 @@ export function SynthesizerCard({ voice, t, onChanged }: { voice: SynthesizerVie
         setPostponed(answer.check === null);
       })
       .then((ok) => {
-        // O campo nunca é preenchido de volta: depois de salvar, ele fica vazio, e a confirmação também.
+        // Clear the key input and confirmation after saving instead of refilling either.
         if (ok) {
           setKey("");
           setConfirmed(false);

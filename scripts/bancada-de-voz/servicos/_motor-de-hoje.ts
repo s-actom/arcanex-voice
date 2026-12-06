@@ -1,24 +1,26 @@
 /**
- * Base dos serviços "de hoje": mede o reconhecedor lateral do motor direto **pelo próprio motor**
- * de `packages/voice-engine`, com a mesma mensagem de abertura e o mesmo caminho de áudio da ligação
- * (8 kHz; no OpenAI, o motor passa por μ-law sozinho). É a medida mais fiel do que roda hoje.
+ * Measure the realtime engine’s side-channel recognizer using the engine from `packages/voice-engine`.
+ * Reuse the call’s session setup and 8 kHz audio path. The OpenAI engine handles its own μ-law conversion.
  *
- * - final: o `transcript` de quem ligou (o motor só o entrega quando o turno fecha);
- * - parcial: o primeiro `callerActivity({ words: true })` (o motor avisa que há texto, sem o texto).
+ * - Final: the caller `transcript`, emitted when the turn closes.
+ * - Partial: the first `callerActivity({ words: true })`, which signals text without carrying it.
  *
- * A linha larga não é medida aqui: o contrato do motor é `pcm16_8k`. Medi-la pede uma conexão
- * direta ao serviço de transcrição, fora do motor, e fica para quando a chave chegar.
+ * The engine contract only accepts `pcm16_8k`. A wideband measurement needs a direct transcription
+ * connection outside the engine and waits for its own credentials.
  *
- * A chave vem de uma variável **própria da bancada** (`BANCADA_*_API_KEY`), entregue por canal
- * privado (decisão 2 da DESA-19). Nunca a de outro programa da máquina, e nunca em arquivo do repositório.
+ * Use a dedicated `BANCADA_*_API_KEY` provided privately (DESA-19 decision 2). Keep repository files
+ * free of credentials and avoid reusing other applications’ keys.
  *
- * O arquivo começa com "_": não é um serviço, e a descoberta da pasta o pula.
+ * The leading underscore keeps this helper out of service discovery.
  */
 import type { EnginePricing, Usage, VoiceEngine } from "../../../packages/voice-engine/src/types";
 import type { Linha } from "../linhas";
 import type { ServicoMedido } from "./tipos";
 
-/** Custo sem arredondar (o `estimateCostCents` do produto arredonda cada chamada para cima, em centavos). */
+/**
+ * Return the unrounded cost. The product’s `estimateCostCents` rounds each request up to a whole
+ * cent.
+ */
 export function custoEmDolares(preco: EnginePricing, uso: Usage): number {
   const centavos =
     ((uso.seconds ?? 0) / 60) * (preco.centsPerMinute ?? 0) +
@@ -32,14 +34,20 @@ export function custoEmDolares(preco: EnginePricing, uso: Usage): number {
 
 const INSTRUCOES = "Você está numa medida de reconhecimento de fala. Não responda nada e não fale: apenas ouça.";
 
-/** Um motor de hoje, como a bancada o abre. A medida contra o provedor (`barulho-no-provedor.ts`) usa o mesmo. */
+/**
+ * A current engine opened as the benchmark opens it. `barulho-no-provedor.ts` uses the same
+ * connection setup.
+ */
 export interface MotorDeHoje {
   id: string;
   rotulo: string;
   carregar: () => Promise<VoiceEngine>;
   modelo: string;
   variavelDaChave: string;
-  /** Estimativa do pior caso por minuto de áudio enviado (entrada + uma resposta do modelo), só para o teto. */
+  /**
+   * Estimate worst-case cost per minute of input audio, including one model response. Use it only
+   * for the spend cap.
+   */
   piorCasoUsdPorMinuto: number;
   fontePreco: string;
   conferidoEm: string;

@@ -4,20 +4,20 @@ import { ApiError, notFound } from "../../../../../../../server/context";
 import { handleInstallation } from "../../../handle";
 
 /**
- * Suspender e reativar uma organização (seção 3.3 do desenho do R8, fatia 4b). Só quem administra
- * a instalação (`handleInstallation`), e vale mesmo com a organização da sessão suspensa: senão,
- * ninguém reativa.
+ * Suspend or reactivate an organization (section 3.3 of the R8 design, slice 4b). Only installation admins
+ * (`handleInstallation`) can do this. It still works when the session's organization is suspended so an
+ * admin can reactivate it.
  */
 
-/** O que a confirmação diz antes de suspender: quantas tarefas seriam canceladas agora. */
+/** Before suspension, the confirmation shows how many tasks would be canceled now. */
 export const GET = handleInstallation({}, async ({ params, deps }) => {
   const preview = await suspensionPreview(deps.db, params.id ?? "");
   if (!preview) throw notFound();
   return preview;
 });
 
-// O tamanho do motivo (10 a 500) é conferido em `suspendOrganization`, com resposta própria; aqui só
-// o teto que nenhuma tela manda.
+// `suspendOrganization` validates reason length (10 to 500) with its own response. Here, apply only a cap no
+// panel request reaches.
 const body = z.object({ reason: z.string().max(5000) });
 
 const SUSPEND_REFUSALS = {
@@ -27,7 +27,7 @@ const SUSPEND_REFUSALS = {
   last_active_organization: [409, "last_active_organization", "This is the last active organization of the installation."],
 } as const;
 
-/** Suspende: marca, cancela as tarefas canceláveis e grava nas duas auditorias, numa transação só. */
+/** Suspend by marking the organization, canceling eligible tasks, and writing both audit logs in one transaction. */
 export const POST = handleInstallation({ support: false, body }, async ({ body, params, accountId, session, deps }) => {
   const result = await suspendOrganization(deps.db, { organizationId: params.id ?? "", actorAccountId: accountId, sessionOrganizationId: session.organizationId, reason: body.reason }, deps.clock.now());
   if (result.ok) return result;
@@ -36,7 +36,7 @@ export const POST = handleInstallation({ support: false, body }, async ({ body, 
   throw new ApiError(status, code, message);
 });
 
-/** Reativa. Nada do que a suspensão cancelou volta; o que entrou durante ela é cancelado agora. */
+/** Reactivate the organization. Tasks canceled during suspension stay canceled, and tasks queued while it was suspended are canceled now. */
 export const DELETE = handleInstallation({ support: false }, async ({ params, accountId, deps }) => {
   const result = await reactivateOrganization(deps.db, { organizationId: params.id ?? "", actorAccountId: accountId }, deps.clock.now());
   if (result.ok) return result;

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { Orcamento } from "./orcamento";
 import { PEDACO_MS, bytesPorPedaco, enviarEmTempoReal, type Relogio } from "./tempo-real";
 
-/** Relógio falso: `esperarAte` avança o tempo na hora, e cada espera fica registrada. */
+/** The stub clock advances immediately in `esperarAte` and logs each wait. */
 function relogioFalso(inicio = 1000): Relogio & { esperas: number[] } {
   let agora = inicio;
   const esperas: number[] = [];
@@ -17,10 +17,10 @@ function relogioFalso(inicio = 1000): Relogio & { esperas: number[] } {
 }
 
 describe("enviarEmTempoReal", () => {
-  it("manda pedaços de 20 ms, cada um quando seus 20 ms já passaram, sem acumular atraso", async () => {
+  it("sends 20 ms chunks only after their time has elapsed without accumulating delay", async () => {
     const relogio = relogioFalso();
     const enviados: { tamanho: number; em: number }[] = [];
-    // 1 s de áudio a 8 kHz = 50 pedaços de 320 bytes.
+    // 1 s of 8 kHz audio contains 50 chunks of 320 bytes.
     const pcm = Buffer.alloc(8000 * 2);
     const { inicioMs, fimMs, pedacos, bytes, atrasoMaxMs } = await enviarEmTempoReal(pcm, 8000, (p) => enviados.push({ tamanho: p.length, em: relogio.agora() }), relogio);
 
@@ -32,11 +32,12 @@ describe("enviarEmTempoReal", () => {
     expect(atrasoMaxMs).toBe(0);
   });
 
-  it("diz quando saiu do ritmo: devolve o pior atraso de um pedaço contra o horário", async () => {
+  it("reports worst chunk delay against schedule when delivery falls off pace", async () => {
     let agora = 0;
     const relogio: Relogio = {
       agora: () => agora,
-      // A máquina trava 12 s antes do terceiro pedaço; os seguintes saem atrasados até alcançar.
+      // Simulate a 12 s stall before the third chunk. Later chunks are late until delivery catches
+      // up.
       esperarAte: async (instante) => {
         agora = Math.max(agora, instante === 60 ? 12060 : instante);
       },
@@ -47,21 +48,21 @@ describe("enviarEmTempoReal", () => {
     expect(fimMs - inicioMs - 100).toBe(11960);
   });
 
-  it("não manda o arquivo de uma vez: nenhum pedaço sai antes do seu horário", async () => {
+  it("does not send a whole file or emit chunks before their schedule", async () => {
     const relogio = relogioFalso(0);
     const momentos: number[] = [];
     await enviarEmTempoReal(Buffer.alloc(16000 * 2 * 0.1), 16000, () => momentos.push(relogio.agora()), relogio);
-    // 100 ms a 16 kHz: 5 pedaços de 640 bytes, em 20, 40, 60, 80 e 100 ms.
+    // 100 ms at 16 kHz gives 5 chunks of 640 bytes, due at 20, 40, 60, 80, and 100 ms.
     expect(bytesPorPedaco(16000)).toBe(640);
     expect(momentos).toEqual([20, 40, 60, 80, 100]);
     expect(relogio.esperas).toEqual([20, 40, 60, 80, 100]);
   });
 
-  it("um pedaço atrasado não empurra os seguintes: a espera é contra o horário absoluto", async () => {
+  it("uses absolute deadlines so a delayed chunk does not delay later chunks", async () => {
     let agora = 0;
     const relogio: Relogio = {
       agora: () => agora,
-      // O primeiro envio atrasa 15 ms (máquina ocupada); os outros chegam na hora.
+      // The first send runs 15 ms late on a busy host. Subsequent chunks stay on schedule.
       esperarAte: async (instante) => {
         agora = Math.max(agora, instante === 20 ? 35 : instante);
       },
@@ -71,13 +72,13 @@ describe("enviarEmTempoReal", () => {
     expect(momentos).toEqual([35, 40, 60]);
   });
 
-  it("o último pedaço incompleto sai do tamanho que tem", async () => {
+  it("sends the final partial chunk at its actual size", async () => {
     const tamanhos: number[] = [];
     await enviarEmTempoReal(Buffer.alloc(320 + 100), 8000, (p) => tamanhos.push(p.length), relogioFalso());
     expect(tamanhos).toEqual([320, 100]);
   });
 
-  it("para quando pedem", async () => {
+  it("stops when requested", async () => {
     let enviados = 0;
     await enviarEmTempoReal(Buffer.alloc(320 * 10), 8000, () => enviados++, relogioFalso(), () => enviados >= 3);
     expect(enviados).toBe(3);
@@ -85,7 +86,7 @@ describe("enviarEmTempoReal", () => {
 });
 
 describe("Orcamento", () => {
-  it("para antes de passar do teto", () => {
+  it("stops before exceeding the cap", () => {
     const orcamento = new Orcamento(0.05);
     expect(orcamento.cabe(0.03)).toBe(true);
     orcamento.somar(0.03);
@@ -95,7 +96,7 @@ describe("Orcamento", () => {
     expect(new Orcamento(0).cabe(0)).toBe(true);
   });
 
-  it("separa o gasto por serviço, e o total soma todos", () => {
+  it("reports per-service spend and the combined total", () => {
     const orcamento = new Orcamento(1);
     orcamento.somar(0.01, "deepgram");
     orcamento.somar(0.002, "jev");

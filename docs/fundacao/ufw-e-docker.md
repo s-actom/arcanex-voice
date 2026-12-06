@@ -1,34 +1,42 @@
-# O ufw não filtra as portas que o Docker publica
+<a name="o-ufw-não-filtra-as-portas-que-o-docker-publica"></a>
 
-> Medido em 2026-11-13 por @webtecnica numa VPS de produção de terceiro (Ubuntu com
-> Docker 29.1.3 e `ufw` ativo). Responde à issue #52: as regras de `ufw` que o kit aplica para
-> `5060/udp` e para a faixa de RTP não mudam nada, porque quem publica essas portas é o Docker.
+# UFW and Docker-published ports
+
+> On November 13, 2026, @webtecnica measured this on a third-party production VPS running Ubuntu,
+> Docker 29.1.3, and `ufw`. The results answer issue #52. The kit's `ufw` rules for `5060/udp`
+> and the RTP range do not affect those ports because Docker publishes them.
 >
-> O IP da máquina aparece como `<IP-DA-VPS>`, e os links dos relatórios do check-host saíram,
-> porque mostram o endereço de uma máquina de produção de terceiro.
+> The host address is shown as `<IP-DA-VPS>`. The check-host report links were removed because they
+> reveal the address of a third-party production machine.
 
-## A pergunta
+<a name="a-pergunta"></a>
 
-`deploy/docker-compose.yml` publica `5060:5060/udp` e a faixa de RTP com `ports:`, e o instalador
-oferece `ufw allow` para elas (`install/install.sh`, bloco do `DESKVOICE_APPLY_UFW`), dizendo que
-"sem elas a ligação pode ficar muda". A documentação do Docker (`packet-filtering-firewalls.md`)
-diz que a porta publicada é entregue pelo próprio Docker, por fora do `ufw`. Uma das duas estava
-errada.
+## Question
 
-## O experimento
+`deploy/docker-compose.yml` publishes `5060:5060/udp` and the RTP range through `ports:`. The
+installer offers `ufw allow` for both in the `DESKVOICE_APPLY_UFW` block in `install/install.sh`.
+It warned that "sem elas a ligação pode ficar muda". Docker's documentation
+(`packet-filtering-firewalls.md`) says Docker handles published ports outside `ufw`. The
+experiment tests those two accounts.
 
-Numa máquina com `ufw` em `Default: deny (incoming)`, `deny (routed)`:
+<a name="o-experimento"></a>
 
-| O que escuta | Porta | Publicada por |
+## Experiment
+
+The machine had `ufw` enabled with `Default: deny (incoming)` and `deny (routed)`.
+
+| Listener | Port | Publication |
 |---|---|---|
-| contêiner (`node:22-alpine`, HTTP e eco UDP) | `48080/tcp` e `48506/udp` | `docker run -p 48080:80 -p 48506:9999/udp` |
-| o próprio host (`python3 -m http.server`, eco UDP) | `48081/tcp` e `48085/udp` | nada — escuta direto no host |
+| Container (`node:22-alpine`, HTTP and UDP echo) | `48080/tcp` and `48506/udp` | `docker run -p 48080:80 -p 48506:9999/udp` |
+| Host (`python3 -m http.server`, UDP echo) | `48081/tcp` and `48085/udp` | Listens directly on the host |
 
-A sonda externa é o [check-host.net](https://check-host.net), que abre uma conexão TCP de três
-máquinas fora da VPS (Alemanha, EUA, Japão, entre outras) e devolve o tempo de conexão. Todo
-tráfego de UDP foi medido de um namespace com `veth` (ver "O que não foi medido").
+[check-host.net](https://check-host.net) opens TCP connections from three machines outside the VPS
+and returns connection times. Available locations include Germany, the United States, and Japan.
+The UDP measurements used a namespace with `veth`. See "Unverified items".
 
-### Como repetir
+<a name="como-repetir"></a>
+
+### Test procedure
 
 ```bash
 # 1. o contêiner publicado (porta alta, nada a ver com a telefonia de produção)
@@ -63,13 +71,15 @@ iptables -D DOCKER-USER -p tcp -m conntrack --ctorigdstport 48080 --ctdir ORIGIN
 iptables -D DOCKER-USER -p udp -m conntrack --ctorigdstport 48506 --ctdir ORIGINAL -j DROP
 ```
 
-O `/app.js` é um servidor de 15 linhas: `http.createServer(...).listen(80)` e um
-`dgram.createSocket("udp4")` que devolve o que recebe na 9999. A `sonda.py` é um cliente de 20
-linhas, TCP e UDP, com `timeout` de 3 s, que imprime `ABERTO` ou `FECHADO`. No fim: `docker rm -f
-dk-probe`, `ip netns del fora`, `kill` no `http.server`, `ufw delete` em cada regra criada e
-`iptables -D` em cada regra do `DOCKER-USER`.
+`/app.js` is a 15-line server that uses `http.createServer(...).listen(80)` and
+`dgram.createSocket("udp4")` to echo datagrams on port 9999. The 20-line `sonda.py` TCP and UDP
+client uses a `timeout` of 3 seconds and prints `ABERTO` or `FECHADO`. Cleanup uses
+`docker rm -f dk-probe`, `ip netns del fora`, `kill` for the `http.server` process,
+`ufw delete` for each rule added, and `iptables -D` for each rule in `DOCKER-USER`.
 
-### 1. Sem regra nenhuma, o contêiner já está aberto
+<a name="1-sem-regra-nenhuma-o-contêiner-já-está-aberto"></a>
+
+### 1. The published container is reachable with no rule
 
 ```
 $ ufw status | head -3
@@ -82,10 +92,12 @@ si1.node.check-host.net: ABERTO 0.111s
 us5.node.check-host.net: ABERTO 0.009s
 ```
 
-A porta não tem regra nenhuma e o `ufw` nega toda entrada por padrão — e ela está aberta na
-internet.
+The port has no rule and `ufw` denies incoming traffic by default. The port is still reachable
+from the internet.
 
-### 2. Uma regra negando explícita não fecha
+<a name="2-uma-regra-negando-explícita-não-fecha"></a>
+
+### 2. An explicit deny leaves the published port reachable
 
 ```
 $ ufw deny 48080/tcp
@@ -104,8 +116,8 @@ rs1.node.check-host.net: ABERTO 0.127s
 us1.node.check-host.net: ABERTO 0.061s
 ```
 
-A regra existe (está na cadeia `ufw-user-input`, com `DROP`) e não muda nada.
-O mesmo vale para UDP:
+The `DROP` rule appears in `ufw-user-input` and leaves reachability unchanged. UDP behaves the
+same way.
 
 ```
 $ ufw deny 48506/udp
@@ -113,12 +125,14 @@ $ ip netns exec fora python3 udp.py <IP-DA-VPS>:48506
 RESPOSTA de <IP-DA-VPS>:48506 -> ok-udp
 ```
 
-O eco chega com o endereço **público** na resposta: o pacote foi traduzido (DNAT) para o
-contêiner, ou seja, atravessou o caminho normal de uma porta publicada.
+The UDP response carries the public address. Docker translated the destination through DNAT, so
+the packet followed the normal published-port path to the container.
 
-### 3. O controle: quando quem escuta é o host, a regra funciona
+<a name="3-o-controle-quando-quem-escuta-é-o-host-a-regra-funciona"></a>
 
-Mesmo host, mesmo processo, mesma porta — só a regra muda.
+### 3. The host listener follows the UFW rule
+
+The host, process, and port stay the same between measurements. Only the rule changes.
 
 ```
 $ ufw deny 48081/tcp      → python3 check-tcp.py ...:48081
@@ -132,10 +146,11 @@ it2.node.check-host.net: ABERTO 0.094s
 us4.node.check-host.net: ABERTO 0.028s
 ```
 
-O `ufw` funciona; ele só não vê a
-porta publicada pelo Docker.
+`ufw` filters the host listener. The Docker-published port bypasses that path.
 
-### 4. `ufw route deny` também não fecha
+<a name="4-ufw-route-deny-também-não-fecha"></a>
+
+### 4. The published port remains reachable with `ufw route deny`
 
 ```
 $ ufw route deny proto udp to any port 48506
@@ -145,10 +160,12 @@ $ ip netns exec fora python3 udp.py <IP-DA-VPS>:48506
 RESPOSTA de <IP-DA-VPS>:48506 -> ok-udp
 ```
 
-O `FORWARD` do Docker (`DOCKER-USER`, `DOCKER-FORWARD`) vem antes das cadeias `ufw-*-forward`,
-então a regra de rota do `ufw` nunca é consultada.
+Docker's `FORWARD` chain rules (`DOCKER-USER`, `DOCKER-FORWARD`) run before `ufw-*-forward`
+and take the published traffic before it reaches the `ufw` route rule.
 
-### 5. O que fecha a porta
+<a name="5-o-que-fecha-a-porta"></a>
+
+### 5. Filtering the original destination port
 
 ```
 $ iptables -I DOCKER-USER 1 -p tcp -m tcp --dport 48080 -j DROP
@@ -161,10 +178,9 @@ id1.node.check-host.net: ABERTO 0.244s
 ro1.node.check-host.net: ABERTO 0.124s
 ```
 
-A regra óbvia não serve: no `FORWARD` o pacote **já foi traduzido** para a porta do contêiner
-(`80`), então `--dport 48080` nunca casa — o contador de pacotes fica em zero e a porta continua
-aberta. A regra que casa usa a
-porta **original** da conexão:
+By the time the packet reaches `FORWARD`, Docker has translated its destination to the container
+port (`80`). A rule matching `--dport 48080` leaves the packet counter at zero and the port
+reachable. The working rule checks the connection's original destination port.
 
 ```
 $ iptables -D DOCKER-USER -p tcp -m tcp --dport 48080 -j DROP
@@ -175,11 +191,12 @@ pl1.node.check-host.net: FECHADO (Connection timed out)
 rs1.node.check-host.net: FECHADO (Connection timed out)
 ```
 
-### 6. O UDP, que é o protocolo da telefonia
+<a name="6-o-udp-que-é-o-protocolo-da-telefonia"></a>
 
-O kit publica `5060/udp` e a faixa de RTP, então a regra que fecha precisava ser medida no mesmo
-protocolo. Mesma máquina, portas altas, `ufw` em `deny (incoming)` e `deny (routed)`, sonda do
-namespace com `veth`:
+### 6. UDP, the telephony transport
+
+The kit publishes `5060/udp` and the RTP range. The UDP checks used the same machine, high-numbered
+ports, `ufw` with `deny (incoming)` and `deny (routed)`, and probes from a namespace with `veth`.
 
 ```
 $ ufw deny 48506/udp
@@ -195,8 +212,8 @@ $ [netns] sonda.py udp <IP-DA-VPS> 48506
 UDP <IP-DA-VPS>:48506 ABERTO -> ok-udp de <IP-DA-VPS>:48506
 ```
 
-Nem a regra de entrada nem a de rota do `ufw` fecham o UDP publicado. A regra óbvia no
-`DOCKER-USER` também não:
+The `ufw` input and route rules leave the published UDP port reachable. Matching the translated
+port incorrectly in `DOCKER-USER` also leaves it reachable.
 
 ```
 $ iptables -I DOCKER-USER 1 -p udp -m udp --dport 48506 -j DROP
@@ -209,7 +226,7 @@ $ iptables -L DOCKER-USER -v -n | head -4     # o contador continua em zero
     0     0 DROP       udp  --  *      *       0.0.0.0/0            0.0.0.0/0            udp dpt:48506
 ```
 
-Com a porta **original**, o UDP fecha — e o contador prova que foi a regra, não o acaso:
+Matching the original destination closes the UDP port. The rule's packet counter confirms the match.
 
 ```
 $ iptables -D DOCKER-USER -p udp -m udp --dport 48506 -j DROP
@@ -224,15 +241,15 @@ $ [netns] sonda.py tcp <IP-DA-VPS> 48080      # a porta vizinha, mesma máquina:
 TCP <IP-DA-VPS>:48080 ABERTO
 ```
 
-O motivo é o mesmo do TCP: a regra de `DNAT` do Docker já trocou a porta antes do `FORWARD`.
+As with TCP, Docker's `DNAT` rule has already changed the destination port before `FORWARD`.
 
 ```
 $ iptables -t nat -S DOCKER | grep 48506
 -A DOCKER ! -i docker0 -p udp -m udp --dport 48506 -j DNAT --to-destination 172.17.0.16:9999
 ```
 
-O controle, que separa "o `ufw` não funciona" de "o `ufw` não vê a porta do Docker" — eco UDP no
-**próprio host** (`48085/udp`), mesma sonda, mesma máquina:
+The control uses a UDP echo listener on the host itself (`48085/udp`), with the same probe and
+machine. It checks the behavior of `ufw` on a host listener.
 
 ```
 $ ufw deny 48085/udp  →  [netns] sonda.py udp <IP-DA-VPS> 48085
@@ -242,208 +259,210 @@ $ ufw allow 48085/udp →  [netns] sonda.py udp <IP-DA-VPS> 48085
 UDP <IP-DA-VPS>:48085 ABERTO -> ok-udp-host de 10.99.99.1:48085
 ```
 
-### 7. Nem o próprio host é protegido
+<a name="7-nem-o-próprio-host-é-protegido"></a>
+
+### 7. A local connection also reaches the published port
 
 ```
 $ curl -s -m 5 http://<IP-DA-VPS>:48080      # com ufw deny 48080/tcp no lugar
 ok-tcp
 ```
 
-## Conclusão
+<a name="conclusão"></a>
 
-| Porta | Regra do kit ou `ufw deny` | Resultado |
+## Conclusion
+
+| Port | Kit rule or `ufw deny` | Result |
 |---|---|---|
-| publicada pelo Docker | sim | **não protege**: a porta continua aberta na internet |
-| escutada pelo host | sim | protege |
-| publicada pelo Docker, do próprio host | sim | também alcança: o `deny` não barra nem o tráfego local |
+| Published by Docker | Yes | Reachable from the internet |
+| Host listener | Yes | Filtered |
+| Published by Docker, connection from the host | Yes | Reachable from the host |
 
-Ou seja: **as regras de `ufw` do kit são teatro**. Elas não abrem nada que o Docker já não tenha
-aberto, e não fecham nada — inclusive porque quem as lê acredita ter fechado. O `firewall` que
-decide o que entra numa porta publicada é o do provedor da VPS, ou uma regra em `DOCKER-USER` com
-`--ctorigdstport`, medida aqui nos dois protocolos que o kit usa (TCP na seção 5, UDP na 6).
+The kit's `ufw` rules leave Docker-published ports unchanged. Operators may think a port is closed
+when it remains reachable. Use the VPS provider's firewall or a `DOCKER-USER` rule matching
+`--ctorigdstport`. The measurements cover TCP in section 5 and UDP in section 6.
 
-## E o `firewalld`
+<a name="e-o-firewalld"></a>
 
-Medido em 13/11/2026 numa VPS AlmaLinux 9.8, só do DeskVoice: Docker 29.9.3, `iptables` 1.8.10
-(nf_tables), `firewalld` 1.3.4 com a zona padrão `public` (issue #52). A sonda UDP saiu de uma
-máquina fora da VPS, por outra rede, contra dois ecos: um contêiner publicado com `-p 48506:9999/udp`
-e um processo do host em 48507/udp.
+## Behavior with `firewalld`
 
-| Situação | Contêiner (48506/udp) | Host (48507/udp) |
+The November 13, 2026 measurement used a VPS dedicated to DeskVoice with AlmaLinux 9.8, Docker
+29.9.3, `iptables` 1.8.10 (nf_tables), and `firewalld` 1.3.4 with the default `public` zone
+(issue #52). The UDP probe came from a different machine on another network. It tested a container
+published with `-p 48506:9999/udp` and a host process on 48507/udp.
+
+| Condition | Container (48506/udp) | Host (48507/udp) |
 |---|---|---|
-| `firewalld` parado | responde | responde |
-| `firewalld` ativo, `public` sem as portas | **responde** | sem resposta |
-| `firewalld` ativo, rich rule `reject` na `public` | **responde** | sem resposta |
-| `firewalld` parado de novo | responde | responde |
+| `firewalld` stopped | Responds | Responds |
+| `firewalld` active, ports absent from `public` | **Responds** | No response |
+| `firewalld` active, `reject` rich rule in `public` | **Responds** | No response |
+| `firewalld` stopped again | Responds | Responds |
 
-Com o `firewalld` no ar, as pontes do Docker vão para a zona `docker`, e a interface de rede fica na
-`public`. As portas de telefonia que o kit publica se comportaram como o eco do contêiner nas três
-situações. É o mesmo resultado do `ufw`: a zona do host filtra o que escuta no host, e não o que o
-Docker publica, nem com `reject` explícito. O instalador avisa disso e não roda `firewall-cmd`.
+With `firewalld` active, the Docker bridges belong to the `docker` zone and the network interface
+belongs to `public`. The published telephony ports match the container echo in all three
+conditions. The host zone filters host listeners and leaves Docker-published ports reachable, even
+with an explicit `reject`. The installer reports this behavior and does not run `firewall-cmd`.
 
-### A regra no `DOCKER-USER` com o `firewalld` ativo, o reload e o reinício
+<a name="a-regra-no-docker-user-com-o-firewalld-ativo-o-reload-e-o-reinício"></a>
 
-Medido em 15/11/2026 na mesma VPS (AlmaLinux 9.8, Docker 29.9.3, `iptables` 1.8.10 nf_tables,
-`firewalld` 1.3.4, zona `public`, ligado à mão com o Docker já rodando e sem ligar no boot). Um
-contêiner de prova publicado com `-p 48080:80/tcp` foi sondado de fora, de outra rede (um computador
-em outro provedor), com `curl -m 6`. A regra é a mesma da seção 5:
+### `DOCKER-USER` with `firewalld` active, after reload, and after reboot
+
+The November 15, 2026 measurement used the same VPS (AlmaLinux 9.8, Docker 29.9.3, `iptables`
+1.8.10 nf_tables, `firewalld` 1.3.4, and zone `public`). The reviewer started `firewalld` manually
+after Docker and left it disabled at boot. An external machine on another provider's network ran
+`curl -m 6` against a test container published with `-p 48080:80/tcp`. The section 5 rule was
 `iptables -I DOCKER-USER 1 -p tcp -m conntrack --ctorigdstport 48080 --ctdir ORIGINAL -j DROP`.
 
-| Situação | 48080/tcp de fora |
+| Condition | 48080/tcp from outside |
 |---|---|
-| `firewalld` ativo, sem a regra | responde |
-| `firewalld` ativo, com a regra | **fechada** (o contador da regra sobe a cada sonda) |
-| logo depois de `firewall-cmd --reload` | **responde por cerca de 4 s**, e depois fecha de novo |
-| depois de reiniciar a máquina | responde: a cadeia `DOCKER-USER` volta vazia |
+| `firewalld` active, rule absent | Responds |
+| `firewalld` active, rule installed | **Closed** (the rule counter increases with each probe) |
+| Immediately after `firewall-cmd --reload` | **Responds for about 4 seconds**, then closes |
+| After a machine reboot | Responds because `DOCKER-USER` comes back empty |
 
-- **Com o `firewalld` ativo, a regra fecha a porta**, como com o `ufw`. O `firewalld` cria a tabela
-  `inet firewalld` dele e não reescreve a `DOCKER-USER`: a regra continua listada e contando.
-- **A cada `firewall-cmd --reload` sobra uma janela.** Sondando uma vez por segundo, a porta
-  respondeu de 01:23:42 a 01:23:45 UTC e fechou em 01:23:46, com a regra listada o tempo todo. Ao
-  que tudo indica, é o tempo que o Docker leva para refazer as cadeias dele depois do reload do
-  `firewalld`. Isso não foi medido por dentro.
-- **A regra criada à mão não sobrevive ao reinício.** `iptables -I` só vale até a máquina desligar;
-  depois do boot, a `DOCKER-USER` voltou vazia e a porta voltou a responder. Quem quiser a regra
-  depois de reiniciar precisa recriá-la no boot — é o que o kit passou a fazer, na seção seguinte.
-- Os serviços do DeskVoice voltaram sozinhos depois do reinício, com a checagem de saúde verde e o
-  WhatsApp de ligação reconectado em segundos.
+- **The rule closes the port with `firewalld` active.** `firewalld` creates its own
+  `inet firewalld` table. The `DOCKER-USER` rule stays listed and its counter increases.
+- **Each `firewall-cmd --reload` briefly reopens the port.** With probes once a second, the port
+  responded from 01:23:42 to 01:23:45 UTC and closed at 01:23:46. The rule remained listed.
+  Docker may have been rebuilding its chains after the reload. Internal timing was unmeasured.
+- **A manually inserted rule is lost on reboot.** An `iptables -I` rule lasts until shutdown.
+  `DOCKER-USER` came back empty and the port responded. The next section covers how the kit now
+  recreates the rule at boot.
+- DeskVoice services recovered on reboot. Health checks passed and WhatsApp calling reconnected
+  within seconds.
 
-### A regra que sobrevive ao reinício, do jeito que o kit faz
+<a name="a-regra-que-sobrevive-ao-reinício-do-jeito-que-o-kit-faz"></a>
 
-O boot da máquina esvazia a `DOCKER-USER`: a cadeia é do kernel e nasce vazia. Se o reinício do
-serviço do Docker também a esvazia depende do Docker: no 29.9.3, medido em 18/11/2026, **não**
-esvaziou (tabela abaixo). Por isso a regra que o kit escreve (`install/docker-user.sh`) não é só um
-`iptables -I`: ela deixa um serviço do systemd, `deskvoice-docker-user.service`, com
-`After=docker.service` e `PartOf=docker.service`. O systemd chama o mesmo script depois de o Docker
-subir, no boot e a cada reinício do serviço dele, e o script confere antes de inserir: nos dois casos,
-ele só repõe o que falta ("já estava fechada"), rodar duas vezes não duplica regra, e a porta que saiu
-da lista é reaberta.
+### How the kit reapplies its rule after reboot
 
-O `apply` liga o serviço e o deixa ativo na hora (`systemctl enable --now --no-block`): o `PartOf` só
-chama de novo uma unidade ativa, e sem isso um reinício do Docker entre o `apply` e o próximo boot
-não o chamaria. O `--no-block` é porque o próprio serviço roda o `apply`, e um *start* da unidade de
-dentro dela esperaria por ele mesmo. O `apply` sem portas desliga e para o serviço
-(`systemctl disable --now`) antes de apagar o arquivo dele, e a unidade não fica na memória do
-systemd.
+The kernel starts `DOCKER-USER` empty at boot. Docker 29.9.3 kept the chain intact across its own
+service restart in the November 18, 2026 measurement below. `install/docker-user.sh` uses
+`iptables -I` and installs the systemd unit `deskvoice-docker-user.service` with
+`After=docker.service` and `PartOf=docker.service`. Systemd runs the script after Docker at boot and
+on Docker service restarts. The script checks rules before inserting them. It restores only missing
+rules, reports "já estava fechada" for an existing rule, leaves no duplicates when rerun, and
+reopens ports removed from the list.
 
-A escolha foi a persistência do próprio instalador, e não uma *direct rule* do `firewalld`
-(`firewall-cmd --permanent --direct --add-rule ...`), por dois motivos: a regra que fecha a porta é
-a da cadeia do **Docker**, e o `firewalld` não é o dono dela; e o kit já usa o systemd para o que
-precisa acontecer sozinho (o timer do agente de atualização). A *direct rule* também não foi medida
-aqui, e o que não se mede não entra.
+`apply` enables and activates the service immediately with
+`systemctl enable --now --no-block`. `PartOf` restarts only an active unit. This covers a Docker
+restart between `apply` and the next boot. `--no-block` keeps the service from waiting on itself
+when it runs `apply`. With no ports, `apply` runs `systemctl disable --now` before deleting the
+unit file, so the unit does not remain in systemd memory.
 
-O que **é** medido é o que a regra faz (as duas tabelas acima) e, desde 18/11/2026, o serviço numa
-máquina reiniciada (a segunda tabela abaixo). O `bash install/test/run.sh` cobre o script com um
-`iptables` e um `systemctl` de mentira: aplicar duas vezes, a cadeia esvaziada, o serviço repondo a
-regra, o serviço ligado e ativo pelo `apply`, desligado e parado antes de apagado, e o `--dry-run` não
-tocando em nada. O `firewall-cmd --reload` continua
-com a janela de alguns segundos descrita acima: ela é do Docker refazendo as cadeias dele, e a regra
-está listada o tempo todo.
+The installer manages persistence. The rules belong to Docker's chain, and the kit already uses
+systemd for its update-agent timer. The `firewalld` direct rule
+(`firewall-cmd --permanent --direct --add-rule ...`) was unmeasured and left out of the kit.
 
-A regra que o kit escreve não é, letra por letra, a medida acima. Cada porta ganha duas, uma por
-família de ponte do Docker (`docker0` e as `br-*` das redes do Compose, como a do DeskVoice):
+The upper tables cover the rule, and the second table below records a machine reboot on November
+18, 2026. `bash install/test/run.sh` uses simulated `iptables` and `systemctl` to cover repeated
+application, an empty chain, rule restoration by the service, activation by `apply`, deactivation
+before deletion, and `--dry-run` with no changes. The several-second window after
+`firewall-cmd --reload` remains. The rule stays listed throughout while Docker rebuilds its chains.
+
+The kit installs two versions of the rule per port, one for each Docker bridge family. These are
+`docker0` and Compose's `br-*` networks, which include DeskVoice's network.
 
 ```
 -o docker+ -p tcp -m physdev ! --physdev-is-bridged -m conntrack --ctorigdstport 5061 --ctdir ORIGINAL -j DROP
 -o br-+ -p tcp -m physdev ! --physdev-is-bridged -m conntrack --ctorigdstport 5061 --ctdir ORIGINAL -j DROP
 ```
 
-O motivo é a direção. A `DOCKER-USER` vê os dois sentidos do tráfego dos contêineres, e
-`--ctorigdstport N --ctdir ORIGINAL` sozinho também casa com a conexão que o **contêiner** abre para
-fora com destino à porta `N`: fechar `5061/tcp` cortaria o SIP-TLS que o Asterisk abre para a
-operadora, e fechar `5060/udp` cortaria o registro dele num provedor que escuta na 5060.
+`DOCKER-USER` sees both container traffic directions. By itself,
+`--ctorigdstport N --ctdir ORIGINAL` also matches a connection that a container opens to an
+external host on port `N`. Blocking `5061/tcp` that way would break Asterisk's SIP-TLS connection
+to the carrier. Blocking `5060/udp` that way would prevent registration with a provider on port 5060.
 
-O que separa os dois sentidos é a interface de **saída**. O que chega de fora a um contêiner, pelo
-`DNAT` da porta publicada (seção 6) ou roteado direto ao IP dele, é roteado para dentro da ponte do
-contêiner (`-o`), qualquer que seja a interface por onde entrou. A conexão que o contêiner abre sai
-pela interface de fora, e a resposta dela volta na direção `REPLY`: nenhuma das duas casa. O tráfego
-entre contêineres da mesma rede não é roteado, é passado de uma porta da ponte para outra, e o
-`! --physdev-is-bridged` o deixa de fora.
+The rules use the outgoing interface to distinguish the directions. Incoming traffic reaches the
+container bridge (`-o`) through published-port `DNAT` or directly by routing to the container IP.
+Container-initiated connections leave over the external interface and replies come back in the
+`REPLY` direction, so the incoming rule matches neither. Intra-network traffic between containers
+is bridged, and `! --physdev-is-bridged` excludes it.
 
-As alternativas ficaram de fora, e cada uma por uma brecha:
+The design also considered other matches.
 
-- `--ctstate DNAT` caberia numa regra só, mas deixaria passar o que chega roteado direto ao IP do
-  contêiner, sem passar pelo `DNAT`.
-- Isentar o que **entra** pelas pontes (`! -i br-+ -o br-+`, ou um `RETURN` para `-i br-+`) faz o
-  nome da interface de entrada abrir caminho: numa máquina com uma ponte do host chamada `br-algo`
-  (libvirt, LXD, rede montada à mão), o que chega de fora por ela passaria. O `RETURN` ainda isentaria
-  tudo o que sai dos contêineres de qualquer regra abaixo dele, inclusive das escritas por outra pessoa.
-- Ler o nome exato das pontes no Docker na hora de aplicar envelhece: uma rede recriada muda de nome,
-  e o serviço só reaplica no boot e a cada reinício do Docker.
-- Casar a interface de fora (`-i eth0`) não serve, porque o nome dela muda de máquina para máquina.
+- A single `--ctstate DNAT` rule leaves packets directly routed to a container IP outside its scope.
+- Excluding traffic that enters Docker bridges with `! -i br-+ -o br-+` or `RETURN` for
+  `-i br-+` would also exempt traffic arriving over a similarly named host bridge, such as
+  `br-algo` (libvirt, LXD, or a manually configured network). The `RETURN` would skip later
+  rules for container egress, including rules written by other administrators.
+- Recording individual Docker bridge names at apply time becomes stale when the network is recreated.
+  The service reapplies rules at boot and Docker restarts.
+- External interface names vary across machines, so `-i eth0` is not portable.
 
-Os limites da forma nova, os conhecidos:
+Known limits of these rules follow.
 
-- **Falha fechada:** se a saída da máquina para fora é ela mesma uma ponte chamada `docker*` ou
-  `br-*`, a conexão do contêiner para a porta fechada também é barrada. Não abre entrada; corta essa
-  saída, como a forma antiga cortava em qualquer máquina.
-- **Fica aberta:** uma ponte do Docker com nome escolhido à mão (`com.docker.network.bridge.name`),
-  fora de `docker*` e `br-*`. A rede do Compose do DeskVoice não escolhe nome.
-- **Hairpin, falha fechada:** com o `userland-proxy` do Docker desligado, a conexão de um contêiner
-  ao IP público da própria máquina, na porta fechada, também é roteada para dentro da ponte e é
-  barrada. Não abre entrada. Não medido: na bancada abaixo o `userland-proxy` estava ligado.
-- **O módulo `br_netfilter`:** aplicar a regra o carrega, se ele ainda não estiver carregado: o
-  `-m physdev` o pede ao kernel (`xt_physdev`, também pelo `iptables-nft`). Medido em 18/11/2026: a
-  primeira regra com `physdev` carregou o módulo, com `bridge-nf-call-iptables=1`, e o `apply` sem
-  portas não o descarregou. Com ele, o tráfego de ponte de todos os contêineres passa a atravessar a
-  `FORWARD` e o `conntrack` até o reboot, e o serviço o carrega de novo no boot (medido na segunda
-  rodada, abaixo). Numa VPS só do DeskVoice, a checagem de saúde ficou igual com o módulo no ar: as pontes
-  do Docker têm os `ACCEPT` dele. O que mais pesa, e não foi medido: numa máquina com outra ponte que
-  não é do Docker (libvirt, LXD), o tráfego entre as máquinas dela passa a cair na política da
-  `FORWARD`, que o Docker deixa em `DROP`, e pode parar. O `physdev` fica porque, sem ele, com o
-  módulo carregado (por esta regra ou pelo próprio Docker), a regra barraria o tráfego entre
-  contêineres da mesma rede na porta fechada; com ele, esse tráfego passou (medido em TCP).
-- **Para descarregar o `br_netfilter` à mão:** `rmmod br_netfilter`, ou reinicie a máquina. Nunca
-  `modprobe -r br_netfilter`: ele também descarrega o módulo `bridge` e derruba todas as redes do
-  Docker até um `systemctl restart docker`. Medido: desfazer assim deixou a VPS de teste cerca de
-  2 minutos sem as redes do Docker.
+- **Fail closed.** When the host's external interface is itself a bridge named `docker*` or `br-*`,
+  container egress to a blocked port is also blocked. Ingress stays blocked. The old rule blocked
+  such egress on every host.
+- **Remains open.** A custom Docker bridge name (`com.docker.network.bridge.name`) outside
+  `docker*` and `br-*` is outside these rules. DeskVoice's Compose network uses the default name.
+- **Hairpin traffic fails closed.** With Docker's `userland-proxy` disabled, a container connection
+  to the host's public IP on a blocked port routes back into the bridge and is blocked. Ingress
+  stays blocked. This case was unmeasured because the test used `userland-proxy`.
+- **`br_netfilter`.** The rule can load this module because `-m physdev` requests `xt_physdev`
+  from the kernel, including through `iptables-nft`. On November 18, 2026, the initial
+  `physdev` rule loaded the module with `bridge-nf-call-iptables=1`. Applying an empty port list
+  left it loaded. Bridged container traffic then travels through `FORWARD` and `conntrack`
+  until reboot. The service loaded the module again at boot in the second test below. Health checks
+  were unchanged on the dedicated DeskVoice VPS because Docker bridges had their `ACCEPT`
+  rules. On a host with a non-Docker bridge such as libvirt or LXD, its guest traffic could hit
+  Docker's `DROP` forward policy. That case was unmeasured. `physdev` prevents the block from
+  affecting traffic between containers on the same network while the module is loaded. The
+  reviewer measured that behavior with TCP.
+- **Manual unloading of `br_netfilter`.** Run `rmmod br_netfilter` or reboot.
+  `modprobe -r br_netfilter` also unloads the `bridge` module, which stops Docker networks until
+  `systemctl restart docker`. Removing it that way interrupted Docker networking for about
+  two minutes on the test VPS.
 
-Quem já tinha a regra antiga (escrita à mão, como esta página ensinava, ou por uma versão de teste
-deste script) é avisado: ao aplicar, e a cada boot pelo serviço, o script escreve as novas, tira
-todas as cópias da antiga, nessa ordem, e diz que trocou.
+If an older rule is present from a manual procedure or a test version of the script, the script
+installs the new rules before it removes all copies of the old one. It reports the change during
+manual application and at boot.
 
-As tabelas das seções 5 e 6 e a do `firewalld` mediram a forma antiga, **sem** as interfaces. A
-forma nova foi medida em 18/11/2026, entre 02:47 e 02:52 UTC, numa VPS de teste, sobre o `5a6bb00`
-do PR #426: `iptables` 1.8.10 (nf_tables), kernel 5.14.0 (el9_8), Docker 29.9.3 sem `daemon.json`,
-`userland-proxy` ligado, `firewalld` inativo e `br_netfilter` não carregado antes. Uma rede de prova
-`br-*`, com um servidor publicando `48080/tcp` e `48506/udp` e um cliente na mesma rede.
+The tables in sections 5 and 6 and the `firewalld` table tested the earlier rule without interface
+matches. The November 18, 2026 test from 02:47 to 02:52 UTC measured the new rule on a test VPS
+at `5a6bb00` from PR #426. It used `iptables` 1.8.10 (nf_tables), kernel 5.14.0 (el9_8), Docker
+29.9.3 without `daemon.json`, active `userland-proxy`, inactive `firewalld`, and initially
+unloaded `br_netfilter`. A server on a test `br-*` network published `48080/tcp` and
+`48506/udp`. A client ran on the same network.
 
-| Situação | Resultado |
+| Condition | Result |
 |---|---|
-| de fora, `48080/tcp` e `48506/udp`, sem a regra | respondem |
-| de fora, as mesmas portas, com a regra | **sem resposta**; o contador da regra `br-+` subiu (13 pacotes em TCP, 1 em UDP) |
-| o contêiner abre conexão para um host externo na `48080/tcp`, com a regra | passa |
-| contêiner para contêiner da mesma rede na `48080/tcp`, com o `br_netfilter` carregado | passa |
-| `apply` das duas portas | 4 regras (porta × ponte), serviço gravado e ligado |
-| `apply` de novo | não duplica |
-| `apply` sem portas | reabre, esvazia a cadeia e apaga o serviço; o `br_netfilter` continua carregado |
-| checagem de saúde da 0.35.0 com o `br_netfilter` carregado | igual à de antes |
+| External `48080/tcp` and `48506/udp`, rule absent | Respond |
+| Same ports from outside with rule | **No response**. The `br-+` rule counter increased (13 TCP packets, 1 UDP packet). |
+| Container to an external host on `48080/tcp`, rule installed | Passes |
+| Containers on the same network on `48080/tcp`, `br_netfilter` loaded | Passes |
+| `apply` for both ports | 4 rules (port × bridge). Service written and enabled. |
+| Second `apply` | No duplicates |
+| `apply` with no ports | Reopens ports, empties the chain, removes the service. `br_netfilter` stays loaded. |
+| 0.35.0 health check with `br_netfilter` loaded | Unchanged |
 
-O reinício da máquina e o do Docker, com o serviço, foram medidos na mesma VPS em 18/11/2026, das
-19:18 às 19:24 UTC ([2ª rodada no PR #426](https://github.com/DeskLabs-OpenSource/DeskVoice/pull/426#issuecomment-6989139786)),
-com a 0.37.1: Docker 29.9.3, kernel 5.14 (el9), `firewalld` inativo, `br_netfilter` não carregado
-antes, um contêiner numa rede `br-*` publicando `48080/tcp` e `48506/udp`, sondado de fora e de dentro.
+The reviewer tested machine and Docker restarts with the service on the same VPS on November 18,
+2026, from 19:18 to 19:24 UTC
+([second run on PR #426](https://github.com/DeskLabs-OpenSource/DeskVoice/pull/426#issuecomment-6989139786)).
+The run used 0.37.1, Docker 29.9.3, kernel 5.14 (el9), inactive `firewalld`, and initially unloaded
+`br_netfilter`. The reviewer probed a container on `br-*` publishing `48080/tcp` and
+`48506/udp` from inside and outside.
 
-| Passo | De fora | `DOCKER-USER` |
+| Step | From outside | `DOCKER-USER` |
 |---|---|---|
-| `apply 48080/tcp 48506/udp` | **sem resposta** nas duas | 4 regras |
-| `systemctl restart docker`, serviço ligado mas ainda inativo | sem resposta | as mesmas 4: o Docker **não** esvaziou a cadeia |
-| reinício da máquina | **sem resposta** | as mesmas 4, repostas pelo serviço na subida |
-| `systemctl restart docker`, serviço ativo | sem resposta | as mesmas 4; o serviço foi chamado (`PartOf`) e disse "já estava fechada" |
-| `apply` sem portas | n/a | vazia; o arquivo da unidade sumiu, mas ela ficou "active (exited)" na memória do systemd (corrigido depois: o `apply` agora para a unidade antes de apagar) |
+| `apply 48080/tcp 48506/udp` | **No response** on either port | 4 rules |
+| `systemctl restart docker`, service enabled but inactive | No response | Same 4 rules. Docker kept the chain. |
+| Machine reboot | **No response** | Same 4 rules, restored by the service on startup. |
+| `systemctl restart docker`, service active | No response | Same 4 rules. `PartOf` started the service, which reported "já estava fechada". |
+| `apply` with no ports | n/a | Empty. The unit file disappeared but systemd retained "active (exited)". The script now stops the unit before deleting it. |
 
-A checagem de saúde ficou igual em todos os passos, e o contêiner respondeu de dentro o tempo todo.
-Nessa rodada, o `apply` não carregou o `br_netfilter`; depois do reinício, com o serviço, ele estava
-carregado. Por que a primeira rodada o carregou no `apply` e esta não, não foi investigado.
+The health check was unchanged and the container answered from inside throughout. In this round,
+`apply` left `br_netfilter` unloaded. The module was loaded after reboot with the service. The
+review did not establish why `apply` loaded it only in the first round.
 
-Continua sem medição: um Docker que esvazie a cadeia ao reiniciar; o serviço ativo pelo próprio
-`apply` (`enable --now`), que veio depois da rodada; a família `docker+` com tráfego (os contadores
-dela ficaram em 0); o hairpin, porque o `userland-proxy` estava ligado; o tráfego roteado direto ao
-IP do contêiner; UDP de saída e UDP entre contêineres; IPv6; o `firewalld` ativo; uma máquina com
-outra ponte que não é do Docker, ou com a saída para fora numa ponte `br-*`. Para esses casos, o que existe é o raciocínio acima e o `bash install/test/run.sh`, que
-lê as regras escritas e decide, pacote a pacote, o que elas barram.
+Unmeasured cases include Docker versions that clear the chain on restart, immediate unit
+activation by `apply` through `enable --now` (added after this round), traffic on `docker+`
+(counter stayed at 0), hairpin traffic (`userland-proxy` was enabled), traffic routed directly to
+a container IP, outbound UDP, UDP between containers, IPv6, active `firewalld`, and hosts with a
+non-Docker bridge or external traffic on a `br-*` bridge. For these cases the evidence is the
+analysis above and `bash install/test/run.sh`, which checks which packets match the written rules.
 
-Uma porta é `porta` ou `min:max`, seguida de `/tcp` ou `/udp`, a mesma forma do `ufw`:
+A port uses `porta` or `min:max` followed by `/tcp` or `/udp`, the same syntax as `ufw`.
 
 ```
 # numa VPS com o Docker publicando 5061/tcp, por exemplo
@@ -462,37 +481,39 @@ $ bash install/docker-user.sh show
 $ bash install/docker-user.sh apply              # sem portas: reabre e apaga o serviço
 ```
 
-O instalador chama esse script quando recebe `DESKVOICE_DOCKER_USER_DROP`, e não fecha nada sem
-ele: fechar `5060/udp` deixa a telefonia muda, porque é por ela que as ligações entram.
+The installer runs the script when `DESKVOICE_DOCKER_USER_DROP` is set. It leaves ports open
+without that option. Blocking `5060/udp` stops incoming calls that use this port.
 
-Em qualquer VPS com o SSH fora da porta 22, ligar o `firewalld` corta o acesso: a zona `public` de
-fábrica libera o serviço `ssh`, que é a porta 22. Antes de ligar (ou antes de um `--reload`),
-libere a porta do SSH na configuração permanente com `firewall-cmd --permanent --add-port=<porta>/tcp`
-(com o `firewalld` parado, `firewall-offline-cmd --add-port=<porta>/tcp`). Foi o que a medida acima
-precisou.
+On a VPS where SSH uses a port other than 22, the default `public` zone of `firewalld` permits
+the `ssh` service on port 22. Before enabling the firewall or running `--reload`, allow the
+actual SSH port in the permanent configuration with
+`firewall-cmd --permanent --add-port=<porta>/tcp`. Use
+`firewall-offline-cmd --add-port=<porta>/tcp` while `firewalld` is stopped. The reviewer did so
+in the measurement above.
 
-## O que mudou no kit
+<a name="o-que-mudou-no-kit"></a>
 
-A regra continua sendo oferecida, e a mensagem passa a dizer a verdade: ela é opcional, vale para
-quem escuta no host, e não é por falta dela que uma ligação fica muda. A alternativa — remover a
-regra e a opção `DESKVOICE_APPLY_UFW` — foi descartada porque numa instalação sem Docker (ou com o
-daemon em `"iptables": false`) a regra ainda é o que abre a porta; o risco de remover é a ligação
-ficar muda em silêncio nesse caso, e o risco de manter é alguém achar que fechou o que não fechou.
-A mensagem nova ataca o segundo sem criar o primeiro.
+## Installer change
 
-## O que não foi medido
+The installer still offers the optional rule, with wording that states its scope. It applies to
+host listeners and does not explain silent calls on Docker-published ports. The option
+`DESKVOICE_APPLY_UFW` remains useful in an installation without Docker or when the daemon has
+`"iptables": false`. In those cases, removing the rule could leave calls failing without an
+explanation. The revised wording makes clear when the rule provides protection.
 
-- **`firewalld`, além do que está na seção dele**: o `firewalld` foi ligado com o Docker já rodando,
-  e não com os dois subindo juntos no boot. A regra no `DOCKER-USER` com ele ativo foi medida só em
-  TCP, e não em UDP. Também não foram medidos uma ligação de verdade com ele ligado, nem uma regra
-  recriada no boot.
-- **UDP de fora, de verdade**: o check-host não sonda UDP. O UDP foi medido de um namespace com
-  `veth` no mesmo host, que percorre as mesmas cadeias (`PREROUTING` → DNAT → `FORWARD`), mas não
-  passa por um roteador de verdade. O TCP, esse sim, foi medido de três países. Vale para o UDP
-  tudo o que está medido acima, inclusive a regra que fecha (seção 6). A medição do `firewalld`
-  é a exceção: nela o UDP saiu de uma máquina fora da VPS, por outra rede.
-- **IPv6**: o `ufw` cria as regras também em `(v6)` e o Docker publica em `[::]`, mas nenhuma sonda
-  externa usou IPv6. A VPS da medição do `firewalld` não tem endereço IPv6 público, então lá não há o
-  que sondar.
-- **Docker com o iptables desligado**: nesse modo o Docker não escreve as regras dele e o `ufw`
-  volta a valer. Não foi medido; é a razão de a regra continuar sendo oferecida.
+<a name="o-que-não-foi-medido"></a>
+
+## Unverified items
+
+- **Additional `firewalld` cases.** The test started `firewalld` after Docker. It did not measure
+  both services starting together at boot. The reviewer tested the `DOCKER-USER` rule with
+  `firewalld` active over TCP only. An actual call and automatic rule restoration at boot
+  also remain unmeasured in that configuration.
+- **External UDP.** check-host does not probe UDP. A local namespace with `veth` sent UDP
+  through the same chain path (`PREROUTING` → DNAT → `FORWARD`) without traversing an external
+  router. The TCP probes came from three countries. Section 6 covers the local UDP measurement,
+  including the filtering rule. The `firewalld` UDP probes came from a different machine and network.
+- **IPv6.** `ufw` also creates `(v6)` rules and Docker publishes on `[::]`. No external probe
+  used IPv6. The `firewalld` test host had no public IPv6 address.
+- **Docker with iptables disabled.** In this mode Docker does not write its rules and `ufw`
+  applies again. This combination was unmeasured. The installer continues to offer the rule for it.

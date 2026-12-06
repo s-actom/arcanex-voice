@@ -13,8 +13,8 @@ import { POST as stopRoute } from "./calls/[id]/recording/pause/route";
 import { GET as callRoute } from "./calls/[id]/route";
 
 /**
- * O botão do painel contra a chamada de verdade: a rota fala com a API interna do processo de voz,
- * que acha a sessão viva e para o gravador. Nada aqui é dublê, além do motor e da telefonia.
+ * Test the panel button against a real call. The route calls the voice process's internal API, which finds
+ * the live session and stops its recorder. Only the engine and telephony are mocked.
  */
 const panel = startPanel();
 const INTERNAL_TOKEN = "internal-test-token";
@@ -34,7 +34,7 @@ const voice = await startInternalApi({
     web: unused,
     runAgentTest: unused,
     whatsappCalls: { state: unused, connect: unused, disconnect: unused },
-    // A mesma ligação do `server.ts`.
+    // Use the same wiring as `server.ts`.
     stopRecording: (input) => stopRecordingOfLiveCall(sessions, input),
     agentTestState: unused,
   },
@@ -54,7 +54,7 @@ afterAll(async () => {
   await panel.close();
 });
 
-/** Uma chamada no ar, numa sessão de verdade, com a gravação ligada ou não na organização. */
+/** An active call in a real session, with organization recording on or off. */
 async function liveCall(label: string, recording: boolean) {
   const app = panel.app;
   const organizationId = await createOrganization(app, label);
@@ -84,11 +84,11 @@ const pauseOf = (callId: string) =>
     ),
   );
 
-describe("o pedido do painel para parar a gravação", { timeout: 120_000 }, () => {
-  it("chega à chamada viva, para o gravador e registra quem pediu; o que se diz depois não entra no arquivo", async () => {
+describe("Panel request to stop recording", { timeout: 120_000 }, () => {
+  it("Reaches the live call, stops the recorder, and records the requester. Later speech stays out of the file", async () => {
     const live = await liveCall("panel stop recording", true);
     live.transport.callerAudio(200); // a fala em que a pessoa pediu
-    await new Promise((resolve) => setTimeout(resolve, 120)); // deixa o quadro chegar ao gravador
+    await new Promise((resolve) => setTimeout(resolve, 120)); // Let the frame reach the recorder.
 
     const answer = await stop(live.operator.cookie, live.callId, "  A pessoa pediu para não gravar  ");
 
@@ -108,11 +108,11 @@ describe("o pedido do painel para parar a gravação", { timeout: 120_000 }, () 
     const audio = (await readFile(live.file)).length - 44;
     expect(audio).toBeGreaterThan(200 * 32 * 0.8);
     expect(audio).toBeLessThan(300 * 32 * 0.9);
-    // Encerrada, a chamada não aceita mais pedido.
+    // Once ended, the call accepts no further stop request.
     expect([(await stop(live.operator.cookie, live.callId)).status]).toEqual([404]);
   });
 
-  it("sem gravação, responde que a chamada não está sendo gravada e não grava nada como parada", async () => {
+  it("Without a recording, says the call is not being recorded and writes no stop marker", async () => {
     const live = await liveCall("panel stop not recorded", false);
 
     expect((await stop(live.operator.cookie, live.callId, null)).data).toEqual({ recording: "not_recording" });
@@ -123,7 +123,7 @@ describe("o pedido do painel para parar a gravação", { timeout: 120_000 }, () 
     expect(await pauseOf(live.callId)).toEqual({ recording_paused_by: null, recording_pause_reason: null, recording_paused_at: null });
   });
 
-  it("a chamada de outra empresa não existe para quem pede, e nada para", async () => {
+  it("A call from another company appears absent to the requester and recording continues", async () => {
     const live = await liveCall("panel stop owner org", true);
     const otherOrg = await createOrganization(panel.app, "panel stop other org");
     const stranger = await createUser(panel.app, otherOrg, "owner");
@@ -136,7 +136,7 @@ describe("o pedido do painel para parar a gravação", { timeout: 120_000 }, () 
     expect(await kindsOf(panel.app, live.callId)).not.toContain("recording_paused");
   });
 
-  it("chamada aberta no banco que o processo de voz não conduz: a tela recebe o motivo, sem prometer parada", async () => {
+  it("An open database call that the voice process is not handling returns the reason without claiming that recording stopped", async () => {
     const organizationId = await createOrganization(panel.app, "panel stop orphan");
     const operator = await createUser(panel.app, organizationId, "operator");
     const agentId = await createAgent(panel.app, organizationId, { engine: "manual" });
@@ -148,7 +148,7 @@ describe("o pedido do painel para parar a gravação", { timeout: 120_000 }, () 
     expect(await pauseOf(callId)).toEqual({ recording_paused_by: null, recording_pause_reason: null, recording_paused_at: null });
   });
 
-  it("o recado da caixa postal: a API diz que é recado, e o pedido é recusado com o motivo, sem dizer que a chamada terminou", async () => {
+  it("API identifies voicemail. The stop request returns the reason without claiming the call has ended", async () => {
     const organizationId = await createOrganization(panel.app, "panel stop voicemail");
     const operator = await createUser(panel.app, organizationId, "operator");
     const agentId = await createAgent(panel.app, organizationId, { engine: "manual" });
@@ -156,7 +156,7 @@ describe("o pedido do painel para parar a gravação", { timeout: 120_000 }, () 
     await withSystem(panel.app, (q) => q.exec("update calls set agent_id = null, voicemail = true, status = 'in_progress' where id = $1", [callId]));
     const conversation = await createCall(panel.app, organizationId, agentId, new Date("2026-03-01T15:00:00.000Z"));
 
-    // A tela esconde o botão pelo `voicemail` da chamada.
+    // The panel hides the button based on the call's `voicemail`.
     expect((await call(callRoute, { cookie: operator.cookie, params: { id: callId } })).data).toMatchObject({ voicemail: true, status: "in_progress" });
     expect((await call(callRoute, { cookie: operator.cookie, params: { id: conversation } })).data).toMatchObject({ voicemail: false });
 

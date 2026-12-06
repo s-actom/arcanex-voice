@@ -3,7 +3,7 @@ import { TranscriberOpenError, type TranscriptPiece, type Usage } from "../types
 import { createSimulatedTranscriber, setSimulatedTranscriptScript, type SimulatedTranscription } from "./simulated";
 import simulated from "./simulated";
 
-/** 20 ms de áudio de quem ligou, PCM16 mono 8 kHz. */
+/** 20 ms of caller audio in 8 kHz mono PCM16. */
 const frame = (): Buffer => Buffer.alloc(320);
 const tick = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
 
@@ -43,7 +43,7 @@ describe("simulated transcriber", () => {
     await stream.close();
   });
 
-  it("devolve o roteiro pelo relógio do áudio: cada trecho sai quando chega o áudio dele, depois de quem mandou", async () => {
+  it("replays scripted segments against the audio clock as their audio arrives, after the send call returns", async () => {
     const { stream, session, pieces } = await open({
       script: [
         { afterAudioMs: 40, text: "quero" },
@@ -54,7 +54,7 @@ describe("simulated transcriber", () => {
     });
     stream.sendAudio(frame());
     stream.sendAudio(frame());
-    // O trecho não sai dentro de quem mandou o áudio: um serviço de verdade responde depois.
+    // The segment does not emit within the audio send call, matching a service that replies asynchronously.
     expect(pieces).toEqual([]);
     await tick();
     expect(pieces).toEqual([{ text: "quero", final: false, alternatives: [], startMs: 0, endMs: 40 }]);
@@ -63,13 +63,13 @@ describe("simulated transcriber", () => {
     expect(pieces.slice(1)).toEqual([
       { text: "quero marcar", final: false, alternatives: ["quero mar car"], startMs: 0, endMs: 80 },
       { text: "quero marcar consulta", final: true, alternatives: [], startMs: 0, endMs: 100 },
-      // O trecho seguinte começa onde o final terminou.
+      // The next segment starts where the previous final ended.
       { text: "amanhã", final: false, alternatives: [], startMs: 100, endMs: 140 },
     ]);
     expect(session?.audioBytes).toBe(7 * 320);
   });
 
-  it("ao fechar, entrega o consumo uma vez, com os segundos de áudio recebidos", async () => {
+  it("emits usage once on close with seconds of audio received", async () => {
     const { stream, usage, closed } = await open({ script: [] });
     for (let i = 0; i < 50; i++) stream.sendAudio(frame());
     await stream.close();
@@ -78,7 +78,7 @@ describe("simulated transcriber", () => {
     expect(closed).toEqual(["client"]);
   });
 
-  it("`fail` derruba o fluxo no meio: erro, consumo e `closed`, e nada mais sai depois", async () => {
+  it("`fail` ends the stream with error, usage, and `closed`, and no subsequent events", async () => {
     const { stream, pieces, usage, errors, closed } = await open({ script: [{ afterAudioMs: 20, text: "alô" }, { afterAudioMs: 40, fail: "serviço caiu" }, { afterAudioMs: 60, text: "nunca" }] });
     for (let i = 0; i < 3; i++) stream.sendAudio(frame());
     await tick();
@@ -90,14 +90,14 @@ describe("simulated transcriber", () => {
     expect(usage).toEqual([{ seconds: 0.06 }]);
   });
 
-  it("`refuse` recusa abrir com o motivo no vocabulário fechado", async () => {
+  it("`refuse` rejects opening with a known reason", async () => {
     const transcriber = createSimulatedTranscriber({ refuse: "rejected" });
     const opening = transcriber.connect({ language: "pt-BR", vocabulary: [] }, "");
     await expect(opening).rejects.toBeInstanceOf(TranscriberOpenError);
     await expect(opening).rejects.toMatchObject({ result: "rejected" });
   });
 
-  it("roteiro fora da forma é recusado pelo zod, e o global vale para as próximas sessões", async () => {
+  it("zod rejects malformed scripts and the global script applies to future sessions", async () => {
     expect(() => createSimulatedTranscriber({ script: [{ afterAudioMs: -1, text: "x" }] })).toThrow();
     expect(() => createSimulatedTranscriber({ refuse: "accepted" as never })).toThrow();
     expect(() => setSimulatedTranscriptScript([{ afterAudioMs: 0, text: "x", extra: true } as never])).toThrow();

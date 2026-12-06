@@ -34,7 +34,8 @@ and an entry point in the code.
 - All work arrives through a PR, from a fork or from a `feat/<topic>` or `fix/<topic>` branch.
 - **Never open a PR from your fork's `main`.** Create a named branch from this repository's
   `main`, with only your change in it.
-- There is a single merge path: the merge queue. Details in [`GOVERNANCE.md`](GOVERNANCE.md).
+- Merge through an approved pull request with `ready` passing and its branch up to date.
+  See [`GOVERNANCE.md`](GOVERNANCE.md).
 
 ## Commits
 

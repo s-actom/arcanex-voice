@@ -5,10 +5,9 @@ import { handle } from "../../../../../server/context";
 const body = z.object({ enabled: z.boolean() });
 
 /**
- * Liga ou desliga a gravação do áudio das chamadas da organização (registro 0016) e registra quem
- * mudou. Desligada é a ausência da chave, como vem de fábrica. Nenhum dos dois lados apaga
- * arquivo: o que já foi gravado segue o prazo de guarda das conversas. Vale a partir da próxima
- * chamada; a que está em curso continua como começou.
+ * Enable or disable recording for the organization's calls (record 0016) and record who changed it. Absent
+ * means off, the factory default. Existing recordings keep their normal retention. The change starts with
+ * the next call and leaves active calls as they began.
  */
 export const PUT = handle({ body, configure: true }, async ({ q, body, session, deps }) => {
   const now = deps.clock.now();

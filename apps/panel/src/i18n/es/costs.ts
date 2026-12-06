@@ -14,7 +14,7 @@ const costs: CostsDictionary = {
   calls: "Llamadas: {n}",
   analystLine: "Analista · {model}",
   analystNote: "Pedidos del analista en vivo, en cada intervención de quien llamó",
-  /** A linha de uma peça separada do motor, como as do pipeline (fatia 5c). `{piece}` é qual peça; `{label}`, o nome dela. */
+  /** A component's row appears separately from the engine's, as with pipeline components (slice 5c). `{piece}` identifies the component and `{label}` names it. */
   pieceLine: "{piece} · {label}",
   pieces: { transcriber: "Transcripción", brain: "Cerebro", synthesizer: "Voz" },
   pieceNote: "Pieza aparte del motor (como las del pipeline): el costo viene de su propio consumo (minutos escuchados, tokens o caracteres).",

@@ -1,26 +1,24 @@
 /**
- * Bancada da voz do pipeline (R5, fatia 1a): o tempo do primeiro `push` ao primeiro áudio e a
- * contagem de caracteres contra o consumo da conta. Fora do CI; só roda com a chave do pedido de
- * decisão da DESA-13 e com teto próprio.
+ * Pipeline voice benchmark (R5, slice 1a). Measure time from first `push` to first audio and compare
+ * character counts with account usage. Run outside CI with the privately supplied DESA-13 key and
+ * its own spend cap.
  *
- *   # Só com a chave entregue por canal privado, nunca a de outro programa:
+ *   # Use only the key supplied privately for this benchmark.
  *   # export BANCADA_ELEVENLABS_API_KEY=...
  *   pnpm exec tsx scripts/bancada-de-voz/sintetizador.ts --voz <voice_id> --teto-usd 0.05 [--modelo eleven_flash_v2_5]
  *
- * O que ela mede, e como:
- * - **Tempo até o primeiro áudio:** 30 falas curtas em pt-BR, uma de cada vez. O relógio começa no
- *   primeiro `push` (a fala já aberta, como o pipeline faz) e para no primeiro `audio`. Sai p50 e
- *   p95 pelo vizinho mais próximo (`percentil` de `metricas.ts`). A abertura do WebSocket fica de
- *   fora e sai à parte, porque o pipeline pode abrir a fala antes do texto chegar.
- * - **Caracteres contra a conta:** lê `character_count` de `GET /v1/user/subscription` antes e
- *   depois (fonte: https://elevenlabs.io/docs/api-reference/user/subscription/get, 17/11/2026) e
- *   compares the difference with the reported `usage`. The report says "unavailable" if the
- *   key cannot read the subscription.
- * - **Forma do áudio:** confere que `pcm_8000` chegou em número par de bytes e com duração
- *   plausível (bytes ÷ 16 000 = segundos). Não ouve o áudio: isso é de quem roda.
+ * - Time to first audio: send 30 short pt-BR phrases one at a time. Start the clock at the first
+ *   `push` with the utterance already open, as in the pipeline. Stop at the first `audio`. Report
+ *   nearest-rank p50 and p95 (`percentil` in `metricas.ts`). Report WebSocket setup separately
+ *   because the pipeline can open the utterance before text arrives.
+ * - Compare account usage: read `character_count` from `GET /v1/user/subscription` before and after
+ *   (https://elevenlabs.io/docs/api-reference/user/subscription/get, November 17, 2026). Compare
+ *   with reported `usage`. Report "unavailable" if the key cannot read the subscription.
+ * - Validate audio shape: require an even byte count for `pcm_8000` and a plausible duration
+ *   (16 000 bytes per second). The operator listens to the audio separately.
  *
- * O teto (`orcamento.ts`) reserva o pior caso de cada fala (caracteres × preço do modelo) antes de
- * abrir. Modelo sem preço não roda: o custo não seria medido.
+ * Before opening each utterance, `orcamento.ts` reserves worst-case spend: characters times model
+ * price. Skip a model without pricing because its cost cannot be measured.
  */
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
@@ -30,7 +28,7 @@ import { MICROCENTS_PER_CENT } from "../../packages/voice-engine/src/pricing";
 import { percentil } from "./metricas";
 import { Orcamento } from "./orcamento";
 
-/** Falas curtas, como as de um agente ao telefone. Sem nome de pessoa real nem dado pessoal. */
+/** Short synthetic agent lines for a phone call. Include no real names or personal information. */
 export const FRASES: readonly string[] = [
   "Bom dia, em que posso ajudar?",
   "Claro, vou verificar para você.",
@@ -69,7 +67,7 @@ export interface MedidaDeFala {
   caracteres: number;
   /** Do `connect` ao `speak` resolvido. */
   aberturaMs: number;
-  /** Do primeiro `push` ao primeiro `audio`. Nulo se não veio áudio. */
+  /** Time from the first `push` to the first `audio`. Use null if no audio arrives. */
   primeiroAudioMs: number | null;
   bytes: number;
   erro?: string;
@@ -82,9 +80,9 @@ export interface ResumoDaVoz {
   primeiroAudioP95Ms: number | null;
   aberturaP50Ms: number | null;
   caracteresContados: number;
-  /** Bytes ímpares numa fala: o PCM16 não veio inteiro. */
+  /** An odd byte count means an utterance ended with a partial PCM16 sample. */
   falasComBytesImpares: number;
-  /** Segundos de áudio pela conta do PCM16 8 kHz. */
+  /** Audio duration in seconds from the 8 kHz PCM16 sample count. */
   segundosDeAudio: number;
 }
 
@@ -105,7 +103,7 @@ export function resumir(medidas: readonly MedidaDeFala[]): ResumoDaVoz {
   };
 }
 
-/** A comparação com a conta: `null` quando a conta não expôs o contador. */
+/** Compare with the account’s usage counter. Use `null` if it is unavailable. */
 export function compararComAConta(contados: number, antes: number | null, depois: number | null): { cobrados: number; diferenca: number } | null {
   if (antes === null || depois === null) return null;
   const cobrados = depois - antes;
@@ -183,11 +181,11 @@ async function principal(): Promise<void> {
       bytes: 0,
       erro: erro instanceof Error ? erro.message : String(erro),
     }));
-    // A abertura recusada não enviou texto; a que abriu cobrou a frase inteira.
+    // A refused connection sends no text. A connection that opens charges for the whole phrase.
     reserva.fechar(medida.aberturaMs > 0 ? usdDe(medida.caracteres) : 0);
     medidas.push(medida);
   }
-  // O contador da conta pode demorar a andar: espera antes de ler de novo.
+  // Wait before reading account usage again because updates can lag.
   await new Promise((resolve) => setTimeout(resolve, 15_000));
   const depois = await contadorDaConta(apiKey);
   const resumo = resumir(medidas);
@@ -196,7 +194,7 @@ async function principal(): Promise<void> {
     antes,
     depois,
   );
-  // A chave nunca sai na saída, nem dentro de uma mensagem de erro.
+  // Redact the key from all output, including error messages.
   const saida = JSON.stringify({ modelo: model, resumo, conta: conta ?? "unavailable", gastoUsd: orcamento.gasto, erros: medidas.filter((m) => m.erro) }, null, 2);
   process.stdout.write(`${saida.split(apiKey).join("***")}\n`);
 }

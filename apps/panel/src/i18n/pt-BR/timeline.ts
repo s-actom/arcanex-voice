@@ -4,7 +4,7 @@ const timeline: TimelineDictionary = {
   back: "Chamadas",
   live: "Ao vivo",
   liveHint: "A linha do tempo atualiza sozinha enquanto a chamada acontece.",
-  /** O selo do detalhe da chamada: a última temperatura lida a tempo pelo analista. */
+  /** Badge on the call details for the last lead temperature the analyst read in time. */
   temperatureBadge: "Temperatura {score} de 5",
   temperatureBadgeHint: "A última temperatura que o analista leu nesta ligação, de 1 (fria: quer encerrar ou não tem interesse) a 5 (quente: quer seguir adiante).",
   facts: { agent: "Agente", engine: "Motor de voz", duration: "Duração", cost: "Custo estimado", ceiling: "teto de {value}", byAgent: "Por agente:", deletedAgent: "Agente apagado", byPiece: "Por peça:", started: "Início", direction: "Sentido" },
@@ -22,7 +22,7 @@ const timeline: TimelineDictionary = {
     unknown: "Sem desfecho claro",
   },
   outcomeConfidence: "Confiança: {value}%",
-  // A análise da ligação no fim. Os pares "soma" e "tira" são a régua v1 (`RUBRIC` em `@deskvoice/core`).
+  // End-of-call analysis. Pairs "soma" and "tira" make up the v1 scale (`RUBRIC` in `@deskvoice/core`).
   analysis: {
     title: "Análise da ligação",
     score: "Nota {score} de 10",
@@ -72,7 +72,8 @@ const timeline: TimelineDictionary = {
   stopRecordingNotRecording: "Esta chamada não está sendo gravada. Nada foi parado nem registrado.",
   stopRecordingHint: "Não há como retomar a gravação nesta chamada.",
   summaryPending: "O resumo é escrito depois que a chamada termina.",
-  // O bloco "Este número": o que a organização já sabe do telefone do outro lado (só a equipe vê).
+  // The "Este número" section summarizes what the organization already knows about the other party's number.
+  // Only the team sees it.
   callerHistory: {
     title: "Este número",
     hint: "As ligações anteriores deste telefone, o que ficou aberto e as notas que o agente guardou. Só a equipe vê; o agente não recebe nada disto.",
@@ -95,8 +96,8 @@ const timeline: TimelineDictionary = {
   notFound: "Esta chamada não existe ou foi apagada.",
   speakers: { user: "Quem ligou", agent: "Agente" },
   removedPerson: "Uma pessoa que saiu da equipe",
-  // Nome legível das ferramentas e tarefas da fundação. Peça nova sem nome aqui aparece com o nome
-  // técnico: ninguém precisa editar este arquivo para registrar uma peça.
+  // Display names for the foundation tools and tasks. A new component without a display name uses its
+  // technical name. Registering a component does not require editing this file.
   names: {
     end_call: "Encerrar a chamada",
     transfer_to_agent: "Passar para outro agente",
@@ -184,7 +185,7 @@ const timeline: TimelineDictionary = {
       turnsOne: "1 turno",
       turnsMany: "{count} turnos",
       approximate: "Medida aproximada: este motor não avisa o fim da fala, e a espera real é um pouco maior.",
-      /** O nome do motor como a tela de agentes mostra; o motor fora da lista aparece pelo id. */
+      /** Use the engine name from the agents screen. Show the ID if the engine is absent from the list. */
       engines: { "openai-realtime": "OpenAI Realtime", "gemini-live": "Gemini Live", simulated: "o motor simulado" } as Record<string, string>,
     },
     call_refused: "Chamada recusada",
@@ -347,16 +348,16 @@ const timeline: TimelineDictionary = {
     analyst_guidance: {
       delivered: "O agente recebeu a orientação do analista para a objeção {objection}.",
       stale: "A orientação para a objeção {objection} foi descartada: quem ligou já tinha falado de novo.",
-      /** Uma linha por objeção; a explicação do motor (`engineUnsupportedWhy`) aparece uma vez por chamada. */
+      /** Show one row per objection. Show the engine's explanation (`engineUnsupportedWhy`) once per call. */
       engine_unsupported: "Objeção reconhecida: {objection}, não entregue.",
       engineUnsupportedWhy: "Este motor de voz ainda não recebe orientação: o analista mede, mas não orienta.",
-      /** `{guidance}` é o texto do cadastro de hoje, não o da hora da ligação (desenho R6, seção 3.5). */
+      /** `{guidance}` is the current wording from the record, which may have changed since the call (design R6, section 3.5). */
       current: "Orientação no cadastro atual: “{guidance}”",
       currentNote: "A linha do tempo mostra a orientação do cadastro atual. Se ela foi editada depois desta ligação, aparece aqui o texto novo.",
     },
-    /** No lugar do rótulo, quando a objeção (ou o analista) saiu do cadastro depois da ligação. */
+    /** Replacement label when the objection or analyst was removed after the call. */
     analyst_objection_removed: "uma objeção que não está mais no cadastro",
-    /** Sem o cadastro (não carregou): a tela não mostra a chave crua. */
+    /** If the record did not load, keep the raw key out of the panel. */
     analyst_objection_unread: "uma objeção (o cadastro dos analistas não pôde ser lido)",
     analyst_guidance_leaked: "A fala do agente repetiu trechos da orientação para a objeção {objection}. A orientação não deveria ser dita a quem ligou.",
     caller_unanswered: {
@@ -425,7 +426,8 @@ const timeline: TimelineDictionary = {
         unknown: "um motivo que esta versão do painel não conhece",
       },
     },
-    // O filtro da fala (R12): ele só marca e sugere. O texto ouvido fica intacto ao lado.
+    // The speech filter (R12) flags text and suggests changes. The original transcript remains visible
+    // alongside it.
     speech_marks: {
       background: "Pode ser fala de fundo (confiança {confidence})",
       suggestion: "Leitura provável: {term} (confiança {confidence})",
@@ -449,7 +451,7 @@ const timeline: TimelineDictionary = {
         unexpected_response: "o fornecedor respondeu fora do esperado",
       },
     },
-    /** O motor pipeline (R5): a peça que falhou, só pelos códigos. O texto do fornecedor fica no log do processo de voz. */
+    /** The pipeline engine (R5) identifies the failed component using codes. Provider text stays in the voice process log. */
     pipeline: {
       line: "{piece} ({id}): {reason}",
       pieces: { transcriber: "Transcrição", brain: "Cérebro", synthesizer: "Voz" } as Record<string, string>,

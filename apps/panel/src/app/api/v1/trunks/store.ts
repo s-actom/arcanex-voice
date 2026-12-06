@@ -8,10 +8,10 @@ import { anything, voiceRequest } from "../../../../server/voice";
 const applyAnswer = z.object({ applied: z.boolean(), detail: z.string() });
 
 /**
- * O destino de saída só existe na linha reconhecida por IP; no modo registro a ligação sai pelo
- * servidor do registro. Recusar na hora de salvar é melhor do que salvar e deixar a linha de fora
- * da configuração. Os endereços extras de entrada valem nos dois modos: na linha por registro eles
- * liberam a entrada da operadora que registra por um servidor e entrega por outro (R14).
+ * An outbound destination is supported only on a trunk identified by IP. A registration trunk calls out
+ * through the registration server. Reject invalid combinations at save time so a saved line is not silently
+ * left out of the config. Extra inbound addresses work in both modes and allow carriers with separate
+ * registration and delivery servers to deliver to a registration trunk (R14).
  */
 export function requireIpModeForAddresses(authMode: string, outboundHost: string | null): void {
   if (authMode !== "ip" && outboundHost !== null) {
@@ -20,14 +20,14 @@ export function requireIpModeForAddresses(authMode: string, outboundHost: string
 }
 
 /**
- * Os outros endereços de entrada são só numéricos (decisão 0007), nos dois modos: nome fica para o
- * endereço de saída. Na linha reconhecida por IP o endereço do servidor também. E bloco largo
- * demais é recusado. A mensagem diz qual campo, sem repetir o valor.
+ * Extra inbound addresses must be numeric in either mode (decision 0007), while the outbound address accepts
+ * hostnames. A IP trunk also requires a numeric server address. Reject overly broad blocks. Name the field
+ * in the error without echoing its value.
  */
 export function requireNumericInbound(authMode: string, host: string, matchExtra: readonly string[]): void {
   const where = authMode === "ip" ? "In a line recognized by IP" : "In a line that registers";
   for (const [index, value] of [host, ...matchExtra].entries()) {
-    // Na linha por registro o servidor pode ser nome: só os extras passam pela regra.
+    // Registration trunks accept a server hostname. Apply the numeric rule only to extra addresses.
     if (index === 0 && authMode !== "ip") continue;
     const problem = inboundAddressProblem(value);
     if (problem === null) continue;
@@ -38,29 +38,30 @@ export function requireNumericInbound(authMode: string, host: string, matchExtra
 }
 
 /**
- * Quantas conferências de faixa cada organização faz por minuto. Cada conferência gasta uma
- * tentativa, com resposta sim ou não. Em memória, como o limite do login (`rate-limit.ts`).
+ * Number of range checks allowed per organization each minute. Every check uses an attempt whether it
+ * returns yes or no. Store the count in memory like the sign-in limit (`rate-limit.ts`).
  */
 export const TRUNK_OVERLAP_CHECKS_PER_MINUTE = 10;
 export const trunkOverlapLimiter = createRateLimiter(TRUNK_OVERLAP_CHECKS_PER_MINUTE, 60 * 1000);
 
 /**
- * Acima de quantas conferências de faixa no dia a organização aparece na auditoria da instalação
- * (`trunk_overlap_many_checks`). Quem monta linhas de verdade confere poucas vezes por dia. O
- * número está também na frase da auditoria, nos três idiomas.
+ * Daily range check threshold above which an organization appears in the installation audit log
+ * (`trunk_overlap_many_checks`). Normal line setup needs only a few checks per day. The audit copy includes
+ * the number in all three languages.
  */
 export const TRUNK_OVERLAP_CHECKS_BEFORE_AUDIT = 20;
 
 /**
- * Quantas conferências de faixa cada organização faz no dia (UTC), além do limite por minuto.
- * Cada gravação que confere gasta uma, com resposta sim ou não; acima disso, 429 até o dia mudar.
+ * Daily range checks allowed per organization (UTC), in addition to the per-minute limit. Each save that
+ * checks the range uses one attempt regardless of the answer. After the limit, return 429 until the next
+ * day.
  */
 export const TRUNK_OVERLAP_CHECKS_PER_DAY = 60;
 
 /**
- * Quantas conferências cada organização fez no dia (UTC), contando sim e não, com ou sem
- * confirmação. Em memória, como o limite por minuto: reiniciar o painel zera a conta. Uma chave por
- * organização, trocada quando o dia muda.
+ * How many checks each organization has made today (UTC), including yes and no answers with or without
+ * confirmation. Store them in memory like the per-minute limit, so restarting the panel resets them. Use one
+ * key per organization and replace it when the day changes.
  */
 export function createDailyCounter() {
   const counts = new Map<string, { day: string; count: number }>();
@@ -69,13 +70,13 @@ export function createDailyCounter() {
     return current?.day === now.toISOString().slice(0, 10) ? current.count : 0;
   };
   return {
-    /** Soma 1 à conta do dia de `key` e devolve a conta nova. */
+    /** Add 1 to today's count for `key` and return the new count. */
     add(key: string, now: Date): number {
       const count = today(key, now) + 1;
       counts.set(key, { day: now.toISOString().slice(0, 10), count });
       return count;
     },
-    /** A conta do dia de `key`, sem somar. */
+    /** Read the `key` daily count without incrementing it. */
     count(key: string, now: Date): number {
       return today(key, now);
     },
@@ -87,22 +88,20 @@ export function createDailyCounter() {
 export const trunkOverlapDailyChecks = createDailyCounter();
 
 /**
- * Antes de gravar, o aviso de faixa sobreposta (R8, fatia 10): se a linha tiraria do ar uma linha
- * por IP (desta ou de outra organização) que hoje está no ar, a gravação para e a tela pergunta.
- * A resposta não diz qual linha, de quem nem em que endereço: só que existe uma. Com a confirmação,
- * salva, mas confere do mesmo jeito: a confirmação é só um campo do pedido, e a rota não confia que
- * ela veio depois do aviso. A criação sempre confere; a edição, quando a linha passa a entrar no
- * agrupamento ou, já dentro dele, muda o endereço, os extras ou o modo (`trunkEntersGroups`).
+ * Check for a range overlap before saving (R8, slice 10). If the line would take an active IP trunk offline
+ * in any organization, stop and ask for confirmation. The response reveals only that a line exists, with no
+ * identity, organization, or address. A confirmation permits the save but still runs the check. The route
+ * cannot assume this request field was supplied after seeing the warning. Check every creation. Check edits
+ * when a line joins the group or its address, extra addresses, or mode change while it is in the group
+ * (`trunkEntersGroups`).
  *
- * Cada conferência, com ou sem confirmação, gasta uma tentativa do limite por minuto e uma do
- * teto do dia da organização (`TRUNK_OVERLAP_CHECKS_PER_DAY`); acima de qualquer um dos dois, 429
- * sem conferir e sem salvar. Na auditoria da instalação, fora da transação da linha:
- *   - a conferência que passa de `TRUNK_OVERLAP_CHECKS_BEFORE_AUDIT` no dia grava
- *     `trunk_overlap_many_checks`, só ela, uma vez por dia, com qualquer resposta (a resposta
- *     "não" não grava outro evento);
- *   - a recusa grava `trunk_overlap_refused`, e o evento fica mesmo com a resposta 409;
- *   - a confirmação que tira linha do ar grava `trunk_overlap_confirmed`, antes de salvar. Por isso
- *     quem chama confere por último, depois de toda outra recusa: o evento diz que a gravação seguiu.
+ * Every check, with or without confirmation, uses one attempt from the organization's per-minute and daily
+ * limits (`TRUNK_OVERLAP_CHECKS_PER_DAY`). If either limit is reached, return 429 without checking or
+ * saving. Write the installation audit entries outside the line transaction. The first check that exceeds
+ * `TRUNK_OVERLAP_CHECKS_BEFORE_AUDIT` that day writes `trunk_overlap_many_checks` once, regardless of the
+ * result. A "não" response does not write another entry. A refusal writes `trunk_overlap_refused`, which
+ * persists even with response 409. A confirmation that takes a line offline writes `trunk_overlap_confirmed`
+ * before saving. Run this check after any other refusal because the event states that saving proceeded.
  */
 export async function requireOverlapConfirmed(
   deps: ServerDeps,
@@ -115,7 +114,7 @@ export async function requireOverlapConfirmed(
   if (!trunkOverlapLimiter.take(organizationId, now)) {
     throw new ApiError(429, "too_many_attempts", "Too many attempts. Wait a minute and try again.");
   }
-  // A conta do dia fica em memória: reiniciar o painel a zera, e isso é conhecido e aceito.
+  // The daily count lives in memory. Restarting the panel resets it by design.
   if (trunkOverlapDailyChecks.count(organizationId, now) >= TRUNK_OVERLAP_CHECKS_PER_DAY) {
     throw new ApiError(429, "trunk_overlap_daily_limit", `This organization reached the limit of ${TRUNK_OVERLAP_CHECKS_PER_DAY} line range checks in the day (UTC). Try again the next day.`);
   }
@@ -136,11 +135,11 @@ export async function requireOverlapConfirmed(
 }
 
 /**
- * Pede ao processo de voz que regenere a configuração do Asterisk a partir do banco. Se ele não
- * responder, a linha fica salva mesmo assim e a tela avisa que falta aplicar.
+ * Ask the voice process to regenerate the Asterisk configuration from the database. If it does not respond,
+ * still save the line and tell the panel it needs to be applied.
  *
- * O processo de voz responde 200 também quando o Asterisk não carregou as linhas: quem diz se
- * carregou é o corpo. Resposta que não dá para ler conta como "não aplicado", nunca como sucesso.
+ * Voice also returns 200 when Asterisk did not load the lines. Read the body to check. An unreadable
+ * response is "não aplicado" and cannot indicate success.
  */
 export async function applyTrunks(deps: ServerDeps, organizationId: string): Promise<{ applied: boolean; detail: string }> {
   try {

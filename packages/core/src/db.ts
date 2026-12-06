@@ -2,8 +2,8 @@ import { Pool } from "pg";
 import type { Db } from "./types";
 
 /**
- * `url` é a conexão do papel de aplicação, sujeita a RLS. `systemUrl` é a do papel de sistema;
- * sem ela o `Db` serve para tudo menos `withSystem` e a fila.
+ * `url` connects as the application role under RLS. `systemUrl` connects as the system role.
+ * Without it, `Db` cannot use `withSystem` or the queue.
  */
 export function createDb(url: string, systemUrl?: string): Db {
   const pool = openPool(url);
@@ -19,20 +19,18 @@ export function createDb(url: string, systemUrl?: string): Db {
 
 function openPool(url: string): Pool {
   const pool = new Pool({ connectionString: url });
-  // Conexão ociosa que cai (banco reiniciou) emite `error` no pool, e evento `error` sem ouvinte
-  // derruba o processo. O pool já descarta essa conexão; a falha real, se houver, aparece na
-  // próxima consulta, para quem pode tratá-la.
+  // A dropped idle connection, such as after a database restart, emits `error` on the pool. Without
+  // a listener it takes down the process. The pool already discards the connection. Any real
+  // failure surfaces on the next query, where the caller can handle it.
   pool.on("error", () => undefined);
   return pool;
 }
 
 /**
- * Escuta um canal de NOTIFY (`tasks`, `approvals`, `call_events`). Devolve a função que encerra
- * a escuta. Cada escuta segura uma conexão do pool enquanto durar.
- *
- * Se a conexão cair, a escuta acabou: `onError` é chamado para quem quiser reabrir. Sem
- * `onError` o erro derruba o processo de propósito, porque escuta morta em silêncio é fila
- * parada sem ninguém saber.
+ * Listens for NOTIFY on a channel (`tasks`, `approvals`, `call_events`) and returns a function that
+ * ends the subscription. Each subscription holds a pool connection. If that connection drops, the
+ * subscription ends and `onError` lets the caller reopen it. Without `onError` the failure
+ * deliberately takes down the process because a dead subscription silently stops the queue.
  */
 export async function listen(
   db: Db,
@@ -40,7 +38,7 @@ export async function listen(
   onPayload: (payload: string) => void,
   onError?: (error: Error) => void,
 ): Promise<() => Promise<void>> {
-  // O nome do canal entra no texto do comando: LISTEN não aceita parâmetro.
+  // The channel name goes into the command text because LISTEN takes no parameter.
   if (!/^[a-z_][a-z0-9_]*$/.test(channel)) throw new Error(`Invalid channel name: ${JSON.stringify(channel)}`);
 
   const client = await db.pool.connect();
@@ -67,16 +65,16 @@ export async function listen(
     if (!open) return;
     open = false;
     client.removeAllListeners("notification");
-    // Destrói a conexão em vez de devolvê-la ao pool: é o que garante que nenhum LISTEN sobra nela.
+    // Destroy the connection so a lingering LISTEN cannot go back to the pool.
     client.release(true);
   };
 }
 
 /**
- * Quantas conexões escutam `channel` agora, neste banco. Cada escuta de `listen` segura uma
- * conexão cuja última consulta é o próprio `listen <canal>`, e o Postgres mostra esse texto em
- * `pg_stat_activity` para quem conecta com o mesmo papel: por isso a consulta vai pelo pool de
- * aplicação, o mesmo de `listen`. Com outro papel o texto vem oculto e a contagem daria zero.
+ * Number of connections listening on `channel` in this database. Every `listen` subscription holds
+ * a connection whose last query is `listen <channel>`. Postgres exposes that text in
+ * `pg_stat_activity` to sessions with the same role, so use the application pool, as `listen` does.
+ * Another role would see hidden query text and return zero.
  */
 export async function countListeners(db: Db, channel: string): Promise<number> {
   const { rows } = await db.pool.query<{ n: number }>(

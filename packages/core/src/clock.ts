@@ -1,4 +1,4 @@
 import type { Clock } from "./types";
 
-/** Único lugar do produto que lê o relógio da máquina. O resto recebe um `Clock` ou um `Date`. */
+/** Reads the system clock. All other product code receives a `Clock` or `Date`. */
 export const systemClock: Clock = { now: () => new Date() };

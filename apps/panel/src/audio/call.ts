@@ -8,9 +8,9 @@ export class MicError extends Error {
   }
 }
 
-/** Pede o microfone. Cada motivo de falha tem nome próprio, para a tela dizer o que fazer. */
+/** Request the microphone. Each failure has its own code so the panel can explain what to do. */
 export async function openMicrophone(): Promise<MediaStream> {
-  // Fora de HTTPS (ou de localhost) o navegador nem expõe o microfone.
+  // The browser exposes the microphone only over HTTPS or on localhost.
   if (!window.isSecureContext) throw new MicError("insecure");
   if (!navigator.mediaDevices?.getUserMedia) throw new MicError("unavailable");
   try {
@@ -26,7 +26,7 @@ export async function openMicrophone(): Promise<MediaStream> {
 export type CallEnd = { status: string; reason: string } | { problem: "connection_lost" | "session_expired" };
 
 export interface VoiceCallHandlers {
-  /** O agente atendeu: a conversa começou. */
+  /** The agent answered and the conversation is underway. */
   onReady(): void;
   onEnded(end: CallEnd): void;
   /** Cerca de dez vezes por segundo: nível do microfone (0 a 1) e se há fala do agente tocando. */
@@ -36,19 +36,18 @@ export interface VoiceCallHandlers {
 export interface VoiceCall {
   setMuted(muted: boolean): void;
   hangup(): void;
-  /** Solta microfone, áudio e conexão. Seguro chamar mais de uma vez. */
+  /** Release the microphone, audio, and connection. Safe to call more than once. */
   dispose(): void;
 }
 
-// Folga antes de tocar o primeiro pedaço depois de um silêncio: cobre a variação da rede sem
-// virar atraso perceptível.
+// Buffer briefly before playing the first chunk after silence. This absorbs network jitter without
+// noticeable delay.
 const LEAD_SECONDS = 0.06;
-// Teto do que fica agendado para tocar. O agente pode entregar uma frase inteira mais rápido do
-// que ela leva para ser dita, então a fila precisa caber uma fala longa; acima disso alguma coisa
-// travou, e o que chega é descartado em vez de virar atraso que só cresce.
+// Upper limit for scheduled playback. The agent can deliver speech faster than it plays, so allow a long
+// utterance. When the queue exceeds this limit, drop new chunks to keep latency from growing indefinitely.
 const MAX_QUEUE_SECONDS = 20;
 const METER_MS = 100;
-// Se o servidor não confirmar o desligamento, a chamada encerra do lado de cá mesmo assim.
+// End the call locally even if the server does not acknowledge the hang-up.
 const HANGUP_GRACE_MS = 2500;
 
 function parseMessage(text: string): { type?: unknown; status?: unknown; reason?: unknown } {
@@ -61,11 +60,11 @@ function parseMessage(text: string): { type?: unknown; status?: unknown; reason?
 }
 
 /**
- * Liga o microfone ao processo de voz e a fala do agente ao alto-falante.
+ * Connect the microphone to the voice process and the agent's speech to the speaker.
  *
- * Captura: microfone → bloco a bloco → 8000 Hz → quadros de 20 ms → conexão.
- * Reprodução: cada pedaço que chega é agendado no relógio do áudio logo depois do anterior,
- * então não há estalo nas emendas nem atraso acumulando.
+ * Capture microphone blocks, resample to 8000 Hz, and send 20 ms frames over the connection. Schedule each
+ * received chunk on the audio clock immediately after the previous chunk to prevent clicks and accumulating
+ * delay.
  */
 export async function startVoiceCall(stream: MediaStream, url: string, handlers: VoiceCallHandlers): Promise<VoiceCall> {
   const context = new AudioContext();
@@ -75,13 +74,13 @@ export async function startVoiceCall(stream: MediaStream, url: string, handlers:
   } finally {
     URL.revokeObjectURL(moduleUrl);
   }
-  // Sem esperar: o contexto só sai da pausa depois de um gesto da pessoa, e travar aqui deixaria
-  // a tela presa em "conectando" se o navegador demorar a liberar.
+  // Do not wait. A suspended audio context resumes only after a user gesture. Waiting here could leave the
+  // panel stuck in "conectando" if the browser takes time to resume it.
   void context.resume();
 
   const capture = new AudioWorkletNode(context, CAPTURE_PROCESSOR, { numberOfInputs: 1, numberOfOutputs: 1, channelCount: 1 });
-  // O nó de captura só é processado se estiver ligado à saída; o ganho zero garante que a própria
-  // voz não volte no alto-falante.
+  // The capture node only runs when connected to the output. Zero gain keeps the microphone audio from
+  // playing through the speakers.
   const silence = context.createGain();
   silence.gain.value = 0;
   context.createMediaStreamSource(stream).connect(capture).connect(silence).connect(context.destination);
@@ -103,7 +102,8 @@ export async function startVoiceCall(stream: MediaStream, url: string, handlers:
   capture.port.onmessage = (event: MessageEvent<Float32Array>) => {
     const block = event.data;
     level = muted ? 0 : Math.max(rms(block), level * 0.85);
-    // Mudo manda silêncio no mesmo ritmo: a conexão continua viva e o agente não "ouve" um corte.
+    // When muted, send silence at the same cadence to keep the connection alive. This way, the agent never
+    // "hears" a gap.
     const voice = downsample(muted ? new Float32Array(block.length) : block);
     if (socket.readyState !== WebSocket.OPEN) return;
     for (const bytes of frame(floatToPcm16(voice))) socket.send(bytes);
@@ -126,7 +126,7 @@ export async function startVoiceCall(stream: MediaStream, url: string, handlers:
     playUntil += buffer.duration;
   };
 
-  // A pessoa falou por cima: o que o agente ainda ia dizer é descartado na hora.
+  // When the caller interrupts, immediately discard the agent's pending audio.
   const clear = (): void => {
     for (const node of playing) {
       node.onended = null;
@@ -152,7 +152,7 @@ export async function startVoiceCall(stream: MediaStream, url: string, handlers:
   const finish = (end: CallEnd): void => {
     if (finished) return;
     finished = true;
-    // O microfone para já; o que o agente ainda tem para dizer (a despedida) termina de tocar.
+    // Stop the microphone immediately and finish playing the agent's pending audio, including its goodbye.
     for (const track of stream.getTracks()) track.stop();
     const remaining = context.state === "closed" ? 0 : Math.max(0, playUntil - context.currentTime);
     setTimeout(dispose, Math.min(remaining, MAX_QUEUE_SECONDS) * 1000);
@@ -166,7 +166,7 @@ export async function startVoiceCall(stream: MediaStream, url: string, handlers:
     setTimeout(() => finish({ status: "completed", reason: "caller_hangup" }), HANGUP_GRACE_MS);
   };
 
-  // Fechar a aba ou sair da página desliga a chamada: ninguém fica falando com um agente sem ouvinte.
+  // Closing the tab or leaving the page hangs up the call so the agent cannot continue without a listener.
   function leave(): void {
     if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: "hangup" }));
     dispose();
@@ -180,7 +180,7 @@ export async function startVoiceCall(stream: MediaStream, url: string, handlers:
     else if (message.type === "clear") clear();
     else if (message.type === "ended") finish({ status: String(message.status ?? "completed"), reason: String(message.reason ?? "") });
   };
-  // Fechou sem dizer por quê: ou o convite venceu (4401), ou a conexão caiu.
+  // A close with no reason means the invitation expired (4401) or the connection dropped.
   socket.onclose = (event) => finish({ problem: event.code === 4401 ? "session_expired" : "connection_lost" });
 
   return {

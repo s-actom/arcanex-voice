@@ -13,7 +13,7 @@ export interface OverviewRowView {
   suspendedAt: string | null;
   calls: { count: number };
   cost: { cents: number; unmeasuredCount: number; estimatedCount: number };
-  /** O teto de gasto do mês (fatia 7c), em centavos de dólar; `null` é sem teto. */
+  /** Monthly spending cap in US cents (slice 7c). `null` means uncapped. */
   spendCapCents: number | null;
   trunk: { connected: number; attention: number; down: number; check: { status: Status } } | null;
   engine: { state: "own_key" | "no_key" | "key_failed"; check: { status: Status } };
@@ -30,9 +30,8 @@ function Cell({ label, children }: { label: string; children: ReactNode }) {
 }
 
 /**
- * A linha de uma organização na visão geral, sem buscar nada: recebe a linha da rota e o dicionário.
- * As cores da Linha e do Motor são as da Saúde da organização (`check.status`); o texto do Motor vem
- * do estado da chave.
+ * Render an organization overview row from the route data and dictionary without fetching. Phone Line and
+ * Engine use the organization's Health colors (`check.status`), with the Engine text based on key status.
  */
 export function OverviewRow({ row, t }: { row: OverviewRowView; t: InstallationDictionary["overview"] }) {
   const locale = useLocale();

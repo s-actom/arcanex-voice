@@ -2,16 +2,16 @@ import { handle } from "../../../../../../server/context";
 import { confirmTranscriber, offeredTranscriber, removeTranscriberConsent, transcriberConsentInput } from "../../../../../../server/transcribers";
 
 /**
- * Confirma que o áudio de quem ligou vai para o fornecedor da transcrição (seção 9.1, fatia 6), com
- * `confirmedProvider`. Sem ele, 422 e nada é gravado. A peça não tem chave própria para gravar (a da
- * OpenAI usa a do motor), e por isso a confirmação tem esta rota.
+ * Record consent that caller audio goes to the transcription provider (section 9.1, slice 6) using
+ * `confirmedProvider`. Without it, return 422 and save nothing. The component has no key of its own to save,
+ * since OpenAI uses the engine's key, so confirmation has its own route.
  */
 export const PUT = handle({ support: false, body: transcriberConsentInput, configure: true }, async ({ q, params, body, deps, session }) => {
   await confirmTranscriber(q, deps, session, await offeredTranscriber(params.transcriber ?? ""), body);
   return { confirmed: true };
 });
 
-/** Apaga a confirmação: o pipeline com esta transcrição deixa de abrir. O recibo fica no Registro. */
+/** Remove confirmation so the pipeline can no longer start with this transcription component. The receipt stays in the Log. */
 export const DELETE = handle({ configure: true }, async ({ q, params }) => {
   await removeTranscriberConsent(q, await offeredTranscriber(params.transcriber ?? ""));
   return { confirmed: false };

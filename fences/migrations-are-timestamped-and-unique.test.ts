@@ -1,6 +1,6 @@
 // dono: @s-actom
-// motivo: no Deskcomm a migration era numerada em sequência e PRs paralelos disputavam o mesmo número
-//   (renumeradas 11 vezes em dois meses). Carimbo de tempo não colide, desde que seja único e bem formado.
+// motivo: Deskcomm numbered migrations sequentially. PRs repeatedly picked the same number,
+//   requiring 11 renumberings over two months. Use a valid, unique timestamp.
 // revisar em: 2027-05-10
 import { describe, it, expect } from "vitest";
 import { REPO_ROOT, expectClean, fixture, listFiles } from "./_lib";
@@ -14,29 +14,29 @@ function check(root: string): string[] {
     const name = file.slice("db/migrations/".length);
     const stamp = NAME.exec(name)?.[1];
     if (!stamp) {
-      violations.push(`${file}: nome fora do padrão AAAAMMDDTHHMMSS_slug.sql`);
+      violations.push(`${file}: filename must match YYYYMMDDTHHMMSS_slug.sql`);
       continue;
     }
     const other = seen.get(stamp);
-    if (other) violations.push(`${file}: carimbo ${stamp} repetido (também em ${other})`);
+    if (other) violations.push(`${file}: timestamp ${stamp} also appears in ${other}`);
     else seen.set(stamp, file);
   }
   return violations;
 }
 
 describe("migrations-are-timestamped-and-unique", () => {
-  it("toda migration tem carimbo de tempo único", () => {
+  it("requires a unique timestamp for every migration", () => {
     expectClean(
       check(REPO_ROOT),
-      'Renomeie para `db/migrations/$(date -u +%Y%m%dT%H%M%S)_o_que_muda.sql` (slug em minúsculas com `_`). Carimbo repetido: gere um novo para a migration mais recente.',
+      'Rename to `db/migrations/$(date -u +%Y%m%dT%H%M%S)_describe_the_change.sql` (lowercase slug with underscores). If a timestamp is duplicated, assign a new one to the newer migration.',
     );
   });
 
-  it("reprova número sequencial, pasta e carimbo repetido", () => {
+  it("rejects sequence numbers, directories, and duplicate timestamps", () => {
     expect(check(fixture("migrations-are-timestamped-and-unique"))).toEqual([
-      "db/migrations/0002_sequential.sql: nome fora do padrão AAAAMMDDTHHMMSS_slug.sql",
-      "db/migrations/20260101T000000_second.sql: carimbo 20260101T000000 repetido (também em db/migrations/20260101T000000_first.sql)",
-      "db/migrations/20261340T000000_impossible_date.sql: nome fora do padrão AAAAMMDDTHHMMSS_slug.sql",
+      "db/migrations/0002_sequential.sql: filename must match YYYYMMDDTHHMMSS_slug.sql",
+      "db/migrations/20260101T000000_second.sql: timestamp 20260101T000000 also appears in db/migrations/20260101T000000_first.sql",
+      "db/migrations/20261340T000000_impossible_date.sql: filename must match YYYYMMDDTHHMMSS_slug.sql",
     ]);
   });
 });

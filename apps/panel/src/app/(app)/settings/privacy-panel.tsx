@@ -82,13 +82,13 @@ const countsLine = ({ calls, events, followUps, notifications, approvals, notes,
   fill(t.erasureCounts, { calls, events, followUps, notifications, approvals, notes, recordings });
 
 /**
- * O nome do fornecedor como a tela o escreve (o mesmo do aviso do filtro e do analista), e nunca o id
- * gravado no recibo: "TypeSafe", e não "typesafe". Fornecedor sem nome conhecido sai como foi gravado.
+ * Use the provider's display name, shared with the filter and analyst notices, instead of the receipt's
+ * stored ID: "TypeSafe" in place of "typesafe". Show unknown providers as recorded.
  */
 const PROVIDER_NAMES: Record<Locale, Record<string, string>> = { "pt-BR": speechFilterPtBR.providers, en: speechFilterEn.providers, es: speechFilterEs.providers };
 export const providerLabel = (provider: string, locale: Locale): string => PROVIDER_NAMES[locale][provider] ?? provider;
 
-/** Uma linha do registro, na voz da tela. */
+/** A log entry in the panel's wording. */
 export function describe(entry: Entry, t: PrivacyDictionary, locale: Locale): string {
   const p = entry.payload;
   const span = (value: unknown): string => (typeof value === "number" ? fill(t.days, { n: value }) : t.forever);
@@ -124,43 +124,46 @@ export function describe(entry: Entry, t: PrivacyDictionary, locale: Locale): st
     case "caller_notes_purged":
       return fill(t.history.caller_notes_purged, { days: numberOf(p.retentionDays), count: numberOf(p.count) });
     case "caller_notes_deleted":
-      // Sem final de telefone: uma nota apagada pelo botão do bloco "Este número". Com ele: "Esquecer este número".
+      // No phone suffix means a note was deleted in the "Este número" block. A suffix indicates
+      // "Esquecer este número".
       return typeof p.phoneSuffix === "string"
         ? fill(t.history.caller_notes_deleted, { who, suffix: p.phoneSuffix, notes: numberOf(p.notes), followUps: numberOf(p.followUps) })
         : fill(t.noteDeleted, { who });
     case "caller_notes_retention_changed": {
-      // `from` nulo: a organização nunca tinha escolhido, e valia o prazo de fábrica.
+      // A null `from` means the organization never chose a retention period and the default applied.
       const notesSpan = (value: unknown, fallback: string): string => (typeof value === "number" ? fill(t.days, { n: value }) : fallback);
       return fill(t.history.caller_notes_retention_changed, { who, from: notesSpan(p.from, t.factoryDefault), to: notesSpan(p.to, t.factoryDefault) });
     }
     case "caller_memory_changed":
       return fill(t.history.caller_memory_changed, { who, state: p.to === true ? t.memoryStates.on : t.memoryStates.off });
     case "analyst_provider_confirmed":
-      // O nome de quem confirmou vem do recibo, gravado no momento: a pessoa pode ter saído da equipe.
+      // Read the confirmer's name from the receipt, which was saved at confirmation. That person may have
+      // left the team.
       return fill(t.history.analyst_provider_confirmed, {
         who: typeof p.confirmedByName === "string" ? p.confirmedByName : who,
         analyst: typeof p.analystName === "string" ? p.analystName : "",
         provider: typeof p.provider === "string" ? providerLabel(p.provider, locale) : "",
       });
     case "decision_model_provider_confirmed":
-      // O recibo do filtro de fala: fica mesmo depois de desligar ou trocar de modelo.
+      // The speech filter receipt survives disabling the filter or switching models.
       return fill(t.history.decision_model_provider_confirmed, {
         who: typeof p.confirmedByName === "string" ? p.confirmedByName : who,
         provider: typeof p.provider === "string" ? providerLabel(p.provider, locale) : "",
       });
     case "synthesizer_provider_confirmed":
-      // O recibo da voz do pipeline: fica depois de a chave ser apagada ou de a pessoa sair da equipe.
+      // The Pipeline voice receipt survives deleting the key or the confirmer leaving the team.
       return fill(t.history.synthesizer_provider_confirmed, {
         who: typeof p.confirmedByName === "string" ? p.confirmedByName : who,
         provider: typeof p.provider === "string" ? providerLabel(p.provider, locale) : "",
       });
     case "transcriber_provider_confirmed":
-      // O recibo da transcrição do pipeline (fatia 6): fica depois de a confirmação ser apagada.
+      // The Pipeline transcription receipt (slice 6) survives clearing confirmation.
       return fill(t.history.transcriber_provider_confirmed, {
         who: typeof p.confirmedByName === "string" ? p.confirmedByName : who,
         provider: typeof p.provider === "string" ? providerLabel(p.provider, locale) : "",
       });
-    // Feitos pela administração da instalação, que não tem vínculo aqui: a frase não tem "quem".
+    // Installation administrators who are not members here can perform these actions. Their messages omit
+    // "quem".
     case "organization_created":
       return fill(t.history.organization_created, { name: typeof p.name === "string" ? p.name : "" });
     case "organization_renamed":
@@ -172,7 +175,7 @@ export function describe(entry: Entry, t: PrivacyDictionary, locale: Locale): st
   }
 }
 
-/** O arquivo sai do navegador: o telefone nunca vai num endereço, que acabaria no log do servidor. */
+/** The browser produces the file so the phone number never appears in a URL that would reach server logs. */
 function download(result: Exported, t: PrivacyDictionary): void {
   const url = URL.createObjectURL(new Blob([result.content], { type: "application/x-ndjson" }));
   const link = document.createElement("a");
@@ -183,9 +186,9 @@ function download(result: Exported, t: PrivacyDictionary): void {
 }
 
 /**
- * Os direitos de quem ligou, pela tela (registros 0014, 0016 e 0020): a gravação do áudio, o prazo de
- * guarda da transcrição, o prazo da memória entre chamadas (as notas do agente), a exportação e o apagamento a pedido do titular do que a organização
- * guarda sobre um telefone, com o registro de cada um. Só dono ou administrador; para o operador a seção não aparece.
+ * Caller rights in the panel (records 0014, 0016, and 0020). Covers audio recording, transcript retention,
+ * caller memory retention for agent notes, export, and erasure of data the organization holds for a number
+ * at the data subject's request, with a record of each. Only owners and administrators see the section.
  */
 export function PrivacyPanel() {
   const t = useDict(ptBR, en, es);
@@ -198,19 +201,20 @@ export function PrivacyPanel() {
   const recorder = useAction();
   const exporter = useAction();
   const [days, setDays] = useState("");
-  // O prazo que espera confirmação: gravar um prazo que apaga só abre o pedido.
+  // The pending retention period. Saving a period that erases data first opens confirmation.
   const [confirming, setConfirming] = useState<number | null>(null);
   const [phone, setPhone] = useState("");
   const [exported, setExported] = useState<Exported | null>(null);
   const previewer = useAction();
   const eraser = useAction();
   const [erasePhone, setErasePhone] = useState("");
-  // A prévia é o pedido de confirmação: o botão que apaga só existe com ela na tela, e nomeia o telefone dela.
+  // The preview is the confirmation. The erase button appears only with a preview and names the preview's
+  // number.
   const [preview, setPreview] = useState<ErasurePreview | null>(null);
   const [erased, setErased] = useState<{ phone: string; counts: ErasureCounts } | null>(null);
   const forgetter = useAction();
   const [forgetPhone, setForgetPhone] = useState("");
-  // O telefone que espera confirmação: o botão que apaga só existe com ele na tela, e o nomeia.
+  // The number awaiting confirmation. The erase button appears only while that number is shown and names it.
   const [forgetConfirming, setForgetConfirming] = useState<string | null>(null);
   const [forgotten, setForgotten] = useState<Forgotten | null>(null);
   const [forgetInvalid, setForgetInvalid] = useState<string | null>(null);
@@ -218,7 +222,7 @@ export function PrivacyPanel() {
   const memorySaver = useAction();
   const [notesDays, setNotesDays] = useState("");
   const [notesProblem, setNotesProblem] = useState<string | null>(null);
-  // O prazo da memória que espera confirmação: encurtar apaga as notas mais velhas.
+  // The caller memory retention period awaiting confirmation. Shortening it deletes older notes.
   const [notesConfirming, setNotesConfirming] = useState<number | null>(null);
 
   useEffect(() => {
@@ -243,11 +247,13 @@ export function PrivacyPanel() {
       state.reload();
     });
 
-  // Ligar e desligar não apagam nada (o que já foi gravado segue o prazo): sem confirmação.
+  // Turning this on or off preserves stored data until its retention deadline, so neither action needs
+  // confirmation.
   const setRecording = (enabled: boolean): void =>
     void recorder.run(() => api("/privacy/recording", { method: "PUT", body: { enabled } })).then(state.reload);
 
-  // Ligar e desligar não apagam nota: sem confirmação. O aviso do número forjado fica sempre à vista.
+  // Turning this on or off preserves notes and needs no confirmation. Keep the spoofed-number warning
+  // visible.
   const setCallerMemory = (enabled: boolean): void =>
     void memorySaver.run(() => api("/privacy/caller-memory", { method: "PUT", body: { enabled } })).then(state.reload);
 
@@ -271,7 +277,8 @@ export function PrivacyPanel() {
           onSubmit={(event) => {
             event.preventDefault();
             const next = days.trim() === "" ? null : Number(days);
-            // Apaga quando passa a ter prazo ou quando o prazo encurta. Alongar ou voltar a "para sempre" não apaga nada.
+            // Adding a limit or shortening it causes deletion. Extending retention or returning to
+            // "para sempre" does not.
             if (next !== null && (current === null || next < current)) setConfirming(next);
             else store(next);
           }}
@@ -315,7 +322,8 @@ export function PrivacyPanel() {
             setNotesProblem(problem);
             if (problem) return;
             const next = Number(notesDays);
-            // Encurtar apaga as notas mais velhas: pede confirmação. Alongar não apaga nada.
+            // Shortening retention deletes older notes and requires confirmation. Extending it preserves
+            // them.
             if (notesRetentionNeedsConfirm(next, notesRetention.days)) setNotesConfirming(next);
             else storeNotes(next);
           }}
@@ -375,7 +383,7 @@ export function PrivacyPanel() {
         </div>
       </Panel>
 
-      {/* Exportar, esquecer e apagar a pedido do titular: no Avançado, fechado ao abrir a tela. */}
+      {/* Export, forget, and erasure at the data subject's request live under Advanced, closed by default. */}
       <Advanced>
         <Panel title={t.exportTitle} description={t.exportLead}>
           <form
@@ -420,7 +428,8 @@ export function PrivacyPanel() {
             onSubmit={(event) => {
               event.preventDefault();
               setForgotten(null);
-              // A confirmação nomeia o número como o servidor o vai usar; o inválido não chega a abrir.
+              // Confirmation names the normalized number the server will use. An invalid number cannot open
+              // it.
               const target = forgetTarget(forgetPhone);
               setForgetInvalid(target === null ? fill(t.forgetInvalid, { phone: forgetPhone.trim() }) : null);
               setForgetConfirming(target);

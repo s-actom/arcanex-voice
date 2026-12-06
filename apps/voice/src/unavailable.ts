@@ -4,21 +4,17 @@ import { readRecordedSpeech } from "./recorded-speech";
 import type { CallTransport } from "./transport";
 
 /**
- * A fala de indisponível da organização suspensa (seção 3.3 do desenho do R8,
- * `docs/specs/2026-11-17-varias-organizacoes-e-administracao-da-instalacao.md`).
- *
- * Quem liga para um número de organização suspensa é atendido, ouve "Este número está
- * temporariamente indisponível. Por favor, tente mais tarde." no idioma do agente do número, e a
- * ligação desliga. Nenhum motor de voz é aberto: a fala é áudio já gravado
- * (`scripts/fala-de-indisponivel/gerar.sh`), e a organização suspensa não gasta. A fala não diz o
- * motivo, porque o motivo é da agência com o cliente, e não de quem liga.
- *
- * A chamada já nasce `refused`, com `end_reason = organization_suspended`, antes de a fala tocar:
- * tocar não muda nada no banco, e quem liga desligar no meio também não.
+ * Suspended-organization prompt (R8 design section 3.3,
+ * `docs/specs/2026-11-17-varias-organizacoes-e-administracao-da-instalacao.md`). Answer, play the
+ * localized message that the number is temporarily unavailable, then hang up. Use prerecorded audio
+ * from `scripts/fala-de-indisponivel/gerar.sh` without opening a voice engine or incurring provider
+ * charges. The message does not disclose the reason for suspension. The call is already `refused`
+ * with `end_reason = organization_suspended` before playback. Neither playback nor caller hang-up
+ * changes that state.
  */
 const NOTICE_DIR = new URL("../assets/unavailable-notice/", import.meta.url);
 
-/** O que a chamada recusada carrega até o áudio conectar: só o idioma da fala. */
+/** The refused call carries only its prompt language until audio connects. */
 export interface UnavailableJob {
   language: SpokenLanguage;
 }
@@ -29,8 +25,8 @@ export function unavailableNotice(language: SpokenLanguage): Promise<Buffer> {
 }
 
 /**
- * Toca a fala e desliga. Nunca rejeita: se a fala não puder ser lida, a ligação desliga do mesmo
- * jeito, e a chamada continua recusada como já estava.
+ * Plays the prompt and hangs up without rejecting. If the prompt cannot be read, still disconnect
+ * and retain the refusal.
  */
 export async function playUnavailable(transport: CallTransport, job: UnavailableJob & { callId: string }, log: Logger): Promise<void> {
   try {

@@ -39,7 +39,7 @@ export default function CallPage({ params }: { params: Promise<{ id: string }> }
   const call = useApi<CallDetail>(`/calls/${id}`);
   const events = useApi<CallEvent[]>(`/calls/${id}/events`);
   const engines = useApi<Engine[]>("/engines");
-  // O rótulo e a orientação das objeções na linha do tempo vêm do cadastro atual dos analistas.
+  // The timeline reads objection labels and guidance from the current analyst configuration.
   const analysts = useApi<Analyst[]>("/analysts");
   const followUps = useApi<FollowUpList>(`/follow-ups?callId=${id}`);
   const callerHistory = useApi<CallerHistory>(`/calls/${id}/caller-history`);
@@ -72,11 +72,12 @@ export default function CallPage({ params }: { params: Promise<{ id: string }> }
 
   const data = call.data;
   const live = data.status === "ringing" || data.status === "in_progress";
-  // A transcrição da gravação só se oferece para a chamada encerrada que ficou sem fala nenhuma, com a opção ligada.
+  // Offer recording transcription only for a finished call with no speech text and with the option enabled.
   const silent = events.data !== undefined && !events.data.some((event) => event.kind === "transcript_user" || event.kind === "transcript_agent");
   const offerTranscription = !live && silent && canConfigure && transcription.data?.value === true;
-  // Transcrever reenfileira o resumo, e o resumo, com o desfecho ou a análise ligados, enfileira a
-  // classificação paga: a tela avisa ao lado do botão antes do clique, não só no extrato depois.
+  // Transcription requeues the summary. If outcome or analysis is enabled, the summary queues paid
+  // classification, so warn next to the button before the click as well as recording it in the ledger
+  // afterward.
   const classificationWarning = transcribeAlsoClassifies({ outcome: outcomeEnabled.data?.value === true, analysis: analysisEnabled.data?.value === true });
   const temperature = events.data ? lastTemperature(events.data) : null;
   const seconds = secondsBetween(data.answeredAt ?? data.startedAt, data.endedAt ?? now);
@@ -84,8 +85,8 @@ export default function CallPage({ params }: { params: Promise<{ id: string }> }
     [t.facts.agent, data.agentName ?? common.noAgent, false],
     [t.facts.engine, engines.data?.find((engine) => engine.id === data.engine)?.label ?? data.engine ?? "", false],
     [t.facts.duration, formatDuration(seconds), true],
-    // O mesmo valor da tela de Custos: com linha de custo não medido, o zero não é grátis, e a
-    // estimativa vem marcada.
+    // Use the same amount as Costs. Zero with unmeasured entries may still have cost, and mark estimated
+    // amounts.
     [t.facts.cost, <Amount key="cost" cents={data.costCents} unmeasuredCount={data.unmeasuredCount} estimatedCount={data.estimatedCount} />, true],
     [t.facts.started, formatDateTime(data.startedAt, locale), true],
   ];
@@ -109,7 +110,7 @@ export default function CallPage({ params }: { params: Promise<{ id: string }> }
           <span className="text-muted">{t.direction[data.direction]}{data.channel === "phone" ? "" : ` · ${common.channel[data.channel]}`}</span>
         </div>
         {data.callBackOf ? (
-          // A religação da ligação que caiu: de qual ligação ela é o retorno, com o caminho de volta.
+          // For a callback after a dropped call, identify the original call and link back to it.
           <p className="text-muted">
             {data.callBackOfStartedAt ? fill(t.callBackOf, { time: formatDateTime(data.callBackOfStartedAt, locale) }) : t.callBackOfUnknown}{" "}
             <Link href={`/calls/${data.callBackOf}`} className="font-bold text-ink underline-offset-4 hover:underline">
@@ -117,7 +118,7 @@ export default function CallPage({ params }: { params: Promise<{ id: string }> }
             </Link>
           </p>
         ) : null}
-        {/* Métricas em linha, separadas por fio: sem grade de cartões. */}
+        {/* Show metrics inline with dividers instead of using a card grid. */}
         <dl className="grid grid-cols-2 gap-4 border-y border-line py-4 sm:flex sm:flex-wrap">
           {facts.map(([label, value, mono]) => (
             <div key={label} className="grid min-w-[9rem] gap-0.5 border-line sm:pr-6 sm:not-last:mr-6 sm:not-last:border-r">
@@ -125,7 +126,7 @@ export default function CallPage({ params }: { params: Promise<{ id: string }> }
               <dd className={`${mono ? "data" : ""} ${live && label === t.facts.duration ? "text-accent-strong" : ""}`}>
                 {value}
                 {label === t.facts.cost && data.costCeilingCents ? <span className="ml-2 font-sans text-[0.8rem] text-muted">{fill(t.facts.ceiling, { value: formatMoney(data.costCeilingCents, locale) })}</span> : null}
-                {/* Com passagem entre agentes, quanto cada um gastou; com um agente só, nada muda. */}
+                {/* Show each agent's cost when a call had a handoff. Single-agent calls keep the standard view. */}
                 {label === t.facts.cost && data.costByAgent.length > 1 ? (
                   <ul className="mt-1 grid gap-0.5 font-sans text-[0.8rem] text-muted">
                     <li>{t.facts.byAgent}</li>
@@ -138,7 +139,7 @@ export default function CallPage({ params }: { params: Promise<{ id: string }> }
                     ))}
                   </ul>
                 ) : null}
-                {/* Na ligação do pipeline, quanto cada peça gastou; a do motor direto não muda. */}
+                {/* Show component costs for Pipeline calls. Direct-engine calls keep their existing view. */}
                 {label === t.facts.cost && data.costByPiece.length > 0 ? <PieceCosts rows={data.costByPiece} /> : null}
               </dd>
             </div>
@@ -172,7 +173,7 @@ export default function CallPage({ params }: { params: Promise<{ id: string }> }
         </section>
       ) : null}
 
-      {/* No recado não há pessoa do time na linha para receber o pedido de não gravar: quem liga ouviu o aviso e pode desligar. */}
+      {/* Voicemail has no team member on the line to receive a request to stop recording. The caller heard the notice and can hang up. */}
       {live && data.voicemail ? null : live ? (
         <StopRecording
           id={id}
@@ -202,7 +203,7 @@ export default function CallPage({ params }: { params: Promise<{ id: string }> }
       )}
 
       {events.error && !events.data ? <Notice tone="fail">{errorText(events.error)}</Notice> : null}
-      {/* Espera o cadastro dos analistas (ou a falha dele): sem isso, o rótulo da objeção piscaria como "fora do cadastro". */}
+      {/* Wait for analyst configuration or its error so the objection label does not flash as "fora do cadastro". */}
       {events.data && (analysts.data || analysts.error) ? (
         <Timeline events={events.data} live={live} agentName={data.agentName ?? ""} followUps={followUps.data?.items} people={followUps.data?.people} analysts={analysts.data} />
       ) : (
@@ -213,8 +214,8 @@ export default function CallPage({ params }: { params: Promise<{ id: string }> }
 }
 
 /**
- * A gravação da chamada, quando existe. Sem arquivo (chamada antiga, ou gravação desligada), diz isso.
- * `children` (o pedido de transcrição) só aparece com o arquivo de pé.
+ * Show the recording when it exists and say when no file is available, such as for an old call or when
+ * recording was disabled. Offer `children` (transcription) only when the file is available.
  */
 function Recording({ id, title, missing, children }: { id: string; title: string; missing: string; children?: ReactNode }) {
   const [absent, setAbsent] = useState(false);
@@ -228,8 +229,8 @@ function Recording({ id, title, missing, children }: { id: string; title: string
 }
 
 /**
- * Pede a transcrição da gravação de uma chamada sem texto. O texto chega à linha do tempo; a falha
- * diz o motivo na frase da tela (sem chave, fora do prazo, teto atingido, sem fala).
+ * Request transcription for a recording without text. The transcript appears in the timeline. On failure
+ * report the reason, such as a missing key, expired retention, reaching the cap, or no speech.
  */
 function Transcribe({ id, title, hint, warning, send, onDone }: { id: string; title: string; hint: string; warning: string | null; send: string; onDone(): void }) {
   const errorText = useErrorText();
@@ -263,9 +264,9 @@ function Transcribe({ id, title, hint, warning, send, onDone }: { id: string; ti
 type RecordingStop = "stopped" | "already_stopped" | "not_recording";
 
 /**
- * Durante a chamada, quem atende pode pedir para parar a gravação, porque a pessoa na linha pediu.
- * O processo de voz responde o que de fato aconteceu, e a tela diz isso: parou, já tinha parado, ou
- * a chamada não estava sendo gravada. O trecho do pedido fica gravado, como prova.
+ * During a call, the operator can ask to stop recording on behalf of the caller. The panel reports whether
+ * the voice process stopped, had already stopped, or was not recording. The request itself remains on the
+ * recording as evidence.
  */
 function StopRecording({ id, title, why, send, results, hint }: { id: string; title: string; why: string; send: string; results: Record<RecordingStop, string>; hint: string }) {
   const errorText = useErrorText();

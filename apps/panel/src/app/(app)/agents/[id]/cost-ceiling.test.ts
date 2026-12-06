@@ -1,6 +1,5 @@
-// Teto de custo zero é "sem teto" na sessão de voz, e a tela precisa dizer isso (#610, 3.5): a dica
-// do campo sempre, nos três idiomas, e o aviso em destaque quando o valor digitado vai sem teto,
-// inclusive o que só vira zero no arredondamento.
+// A zero cost cap is "sem teto" in the voice session (#610, 3.5). Always show the field hint in all three
+// languages. Highlight values that would save without a cap, including values that round down to zero.
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
@@ -11,33 +10,33 @@ import { costCeilingCents, costCeilingIsNone, CostCeilingHint } from "./cost-cei
 
 const render = (value: string, t: typeof ptBR = ptBR): string => renderToStaticMarkup(createElement(CostCeilingHint, { t, value }));
 
-describe("teto de custo por ligação", () => {
-  it("manda os centavos com vírgula ou ponto, e o que arredonda para zero vai como zero", () => {
+describe("Per-call cost ceiling", () => {
+  it("Sends the amount in cents with a comma or period, and sends zero when rounding yields zero", () => {
     expect(costCeilingCents("5.00")).toBe(500);
     expect(costCeilingCents("0,25")).toBe(25);
     expect(costCeilingCents("0,004")).toBe(0);
     expect(costCeilingCents("0.006")).toBe(1);
   });
 
-  it("zero, 0,00 e 0,004 deixam o agente sem teto; 0,01 e 5 não", () => {
+  it("Zero, 0,00, and 0,004 leave the agent uncapped. 0,01 and 5 set a ceiling", () => {
     for (const value of ["0", "0,00", "0.004", "0,004"]) expect(costCeilingIsNone(value), value).toBe(true);
     for (const value of ["0,01", "0.006", "5.00"]) expect(costCeilingIsNone(value), value).toBe(false);
   });
 
-  it("a dica diz que zero é sem teto, mesmo com um teto de verdade", () => {
+  it("The hint explains that zero means no ceiling, even when a ceiling is set", () => {
     const html = render("5.00");
     expect(html).toContain("Zero é &quot;sem teto&quot;");
     expect(html).not.toContain(ptBR.costCeilingNone);
   });
 
-  it("com zero ou com um valor que arredonda para zero, o aviso aparece em destaque", () => {
+  it("Highlights the warning for zero and values rounded to zero", () => {
     for (const value of ["0", "0,004"]) {
       const html = render(value);
       expect(html, value).toContain(`<strong class="block font-bold text-ink">${ptBR.costCeilingNone}</strong>`);
     }
   });
 
-  it("a dica e o aviso existem em inglês e em espanhol", () => {
+  it("The hint and warning are available in English and Spanish", () => {
     for (const t of [en, es] as (typeof ptBR)[]) {
       expect(t.costCeilingHint).toMatch(/0[.,]004/);
       expect(render("0", t)).toContain(t.costCeilingNone);

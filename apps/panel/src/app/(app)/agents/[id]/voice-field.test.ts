@@ -1,7 +1,7 @@
-// O campo "Voz" desenhado no servidor (DESA-397, fatia 1a; a linha da ElevenLabs, fatia 5b-1): o grupo com o provedor vem de
-// `provider`, a voz sem amostra desliga o "Ouvir" e diz por quê nos três idiomas, a amostra que
-// falta no idioma cai na de pt-BR com aviso, nada é baixado antes do clique e a voz salva fora da
-// lista continua aparecendo.
+// Server-render the "Voz" field (DESA-397, slice 1a, and the ElevenLabs row in slice 5b-1). Provider groups
+// come from `provider`. A missing sample disables "Ouvir" and gives a reason in all three languages. A
+// missing locale sample falls back to pt-BR with a notice. Nothing downloads before clicking, and a saved
+// voice absent from the list remains visible.
 import type { EngineVoice } from "@deskvoice/voice-engine";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -37,7 +37,7 @@ const engineWith = (over: Partial<Engine>): Engine => ({
 const render = (t: AgentsDictionary, engine: Engine | undefined, voiceId = "", language = "pt-BR"): string =>
   renderToStaticMarkup(createElement(VoiceField, { t, engine, voiceId, language, onChange: () => undefined }));
 
-/** O botão "Ouvir" e se está desligado. */
+/** The "Ouvir" button and its disabled state. */
 const listenButton = (html: string, t: AgentsDictionary): string | undefined => new RegExp(`<button[^>]*>(?:(?!</button>).)*${t.voiceListen}</button>`).exec(html)?.[0];
 
 const escaped = (text: string): string => text.replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("'", "&#x27;");
@@ -55,14 +55,14 @@ describe("VoiceField", () => {
   });
 
   it("labels the voice group with its provider and engine", () => {
-    // O provedor não se repete: "Google · Gemini Live", e não "Google · Gemini Live (Google)".
+    // Show the provider once: "Google · Gemini Live", without appending "Google · Gemini Live (Google)".
     expect(render(ptBR, engineWith({}))).toContain('<optgroup label="Google · Gemini Live">');
     expect(render(ptBR, engineWith({}))).not.toContain("(Google)");
     expect(render(ptBR, engineWith({ id: "openai-realtime", label: "OpenAI Realtime", provider: "openai" }))).toContain('<optgroup label="OpenAI · OpenAI Realtime">');
-    // Provedor que o dicionário não conhece sai como veio: nunca some.
+    // Show the original provider name if it is absent from the dictionary.
     expect(render(en, engineWith({ provider: "acme", label: "Acme Voice" }))).toContain('<optgroup label="acme · Acme Voice">');
     expect(render(es, engineWith({}))).toContain(escaped("Las voces del proveedor Google, por el motor Gemini Live."));
-    // Só o provedor repetido no fim sai: o parêntese que não é o provedor fica.
+    // Remove only a provider repeated at the end. Preserve parentheses that contain other information.
     expect(engineNameBeside("Gemini Live (Google)", "Google")).toBe("Gemini Live");
     expect(engineNameBeside("Gemini Live (beta)", "Google")).toBe("Gemini Live (beta)");
     expect(engineNameBeside("OpenAI Realtime", "OpenAI")).toBe("OpenAI Realtime");

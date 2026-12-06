@@ -20,8 +20,8 @@ function isTool(value: unknown): value is Tool {
 }
 
 /**
- * Descobre as ferramentas pela pasta: cada arquivo exporta um `Tool` como `default`.
- * Não existe lista central; ferramenta nova é só um arquivo novo.
+ * Discovers tools in the directory. Each file exports a `Tool` as `default`, so adding a tool only
+ * requires adding a file.
  */
 export async function loadTools(dir: string = DEFAULT_DIR): Promise<Map<string, Tool>> {
   const files = (await readdir(dir)).filter((name) => /\.(ts|js)$/.test(name) && !/\.(test|d)\.ts$/.test(name)).sort();
@@ -29,7 +29,7 @@ export async function loadTools(dir: string = DEFAULT_DIR): Promise<Map<string, 
   for (const file of files) {
     const module: { default?: unknown } = await import(pathToFileURL(join(dir, file)).href);
     const tool = module.default;
-    // Falha alta: ferramenta que some em silêncio só seria notada com o agente sem saber agir numa ligação.
+    // Fail loudly so a missing tool is found before an agent needs it on a call.
     if (!isTool(tool)) throw new Error(`${file}: the default export is not a Tool`);
     if (tools.has(tool.name)) throw new Error(`${file}: duplicate tool name: ${tool.name}`);
     tools.set(tool.name, tool);

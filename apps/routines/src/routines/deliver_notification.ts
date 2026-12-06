@@ -16,23 +16,24 @@ interface NotificationRow {
   audience: NotificationAudience;
 }
 
-/** Fica em `notifications.error` de um aviso ENVIADO: a ressalva de como ele saiu. */
+/** `notifications.error` carries a delivery caveat on a notification that was SENT. */
 const UNVERIFIED_ADDRESS = "sent without the WhatsApp service confirming the address of the number (check-exists unavailable)";
 
 /**
- * Fica em `notifications.error` da mensagem para quem ligou que não saiu porque o número entrou na
- * lista de não ligar entre a revisão e o envio. Sem o número: o erro vai também para a fila e o log.
+ * `notifications.error` for a caller message suppressed because its number was added to the
+ * do-not-call list between review and delivery. Keep the number out because the queue and logs also
+ * receive this error.
  */
 export const ON_DO_NOT_CALL = "not sent: the number is on the do-not-call list";
 
-/** O que entra no lugar do número de quem ligou no texto de erro da mensagem para ele. */
+/** Replacement for the caller's phone number in a delivery error for their message. */
 export const CALLER_NUMBER_MARK = "[number]";
 
 /**
- * O texto de erro da mensagem para quem ligou sem o número dele, nas duas formas em que um conector o
- * repete (`+5531...` e só os dígitos, como no `chatId` do WAHA). O erro vai para `notifications.error`,
- * `tasks.last_error`, o evento `task_finished` e o log; o apagamento a pedido do titular também limpa
- * os três primeiros, e isto é a defesa a mais. O aviso à equipe guarda o erro como sempre.
+ * Removes the caller's number from the message delivery error in both forms a connector can return,
+ * `+5531...` and digits only as in WAHA's `chatId` . The error goes to `notifications.error` ,
+ * `tasks.last_error` , `task_finished` , and the log. Erasure at the data subject's request also
+ * clears the first three. Team notifications retain their original error.
  */
 export function withoutCallerNumber(message: string, target: string | null): string {
   if (!target) return message;
@@ -41,12 +42,13 @@ export function withoutCallerNumber(message: string, target: string | null): str
 }
 
 /**
- * Lê do banco o que a entrega precisa e devolve o envio pronto, que responde uma ressalva ou
- * `null`. A chamada de rede fica fora da transação: destino lento não segura conexão do banco.
+ * Reads the delivery inputs from the database and returns the send operation, which reports a
+ * caveat or `null` . The network call runs outside the transaction so a slow destination cannot
+ * hold a database connection.
  */
 async function prepare(q: OrgQuery, notification: NotificationRow, deps: RoutineDeps): Promise<() => Promise<string | null>> {
   const { channel, target } = notification;
-  // O aviso de painel já está onde a tela lê; entregar é só marcar.
+  // A dashboard notification is already where the dashboard reads it. Delivery only marks it sent.
   if (channel === "panel") return async () => null;
   if (!target) throw new Error(`Notification ${notification.id} (${channel}) has no target`);
 
@@ -63,7 +65,8 @@ async function prepare(q: OrgQuery, notification: NotificationRow, deps: Routine
     };
   }
 
-  // Canal `webhook`: `target` é o nome de um webhook cadastrado, nunca uma URL solta.
+  // For the `webhook` channel, `target` is the name of a registered webhook. Arbitrary URLs are not
+  // accepted.
   const hook = (await loadAllowedWebhooks(q, deps.secretKey)).find((candidate) => candidate.name === target);
   if (!hook) throw new Error(`Webhook ${JSON.stringify(target)} is not registered (setting webhooks.allowed)`);
   return async () => {
@@ -81,9 +84,9 @@ const routine: Routine = {
       q.one<NotificationRow>("select id, channel, target, body, call_id, status, audience from notifications where id = $1", [notificationId]),
     );
     if (!notification) throw new Error(`Notification ${notificationId} not found`);
-    // A mensagem para quem ligou, quando a ligação caiu (desenho 2026-11-16-follow-up-da-ligacao-que-caiu,
-    // seção 3.5): o resultado vai para a linha do tempo da ligação original, e a que não saiu abre a
-    // pendência de reserva. "Não saiu" é a última tentativa da fila falhar: antes dela, a fila tenta de novo.
+    // Sends a message to the caller after a dropped call (2026-11-16-follow-up-da-ligacao-que-caiu,
+    // section 3.5). The original call timeline gets the result. If the last queue attempt fails,
+    // create the fallback follow-up. Earlier failures are retried.
     const callerCall = notification.audience === "caller" ? notification.call_id : null;
     const mark = (status: "sent" | "failed", error: string | null): Promise<void> =>
       withOrg(deps.db, task.organizationId, async (q) => {
@@ -92,13 +95,14 @@ const routine: Routine = {
         if (status === "sent") await recordCallerMessageResult(q, callerCall, "whatsapp_sent", deps.clock.now());
         else if (task.attempts >= MAX_TASK_ATTEMPTS) await recordCallerMessageResult(q, callerCall, "whatsapp_failed", deps.clock.now());
       });
-    // Nova tentativa de uma tarefa cujo envio já tinha saído: não manda duas vezes.
+    // Retrying a task after its message was sent must not send it again.
     if (notification.status === "sent") return;
 
-    // A lista de não ligar é conferida de novo na hora do envio (revisão fria da 0.50.0): a revisão
-    // confere ao enfileirar, mas o número pode entrar na lista antes da entrega, ou entre uma tentativa
-    // e outra. Número na lista não recebe: a mensagem fica `failed`, sem nova tentativa e sem pendência
-    // (a pessoa pediu para não ser procurada), e a ligação original ganha o resultado com a frase.
+    // Check the do-not-call list again at delivery (independent review of 0.50.0). Review checks at
+    // enqueue time, but the caller can join the list before delivery or between attempts. For a
+    // listed number, mark the message `failed` without retrying or creating a follow-up because the
+    // person asked not to be contacted. Include the outcome and message in the original call
+    // timeline.
     if (notification.audience === "caller" && notification.target !== null) {
       const target = notification.target;
       const blocked = await withOrg(deps.db, task.organizationId, async (q) => {
@@ -121,7 +125,8 @@ const routine: Routine = {
         await mark("failed", message);
         throw error;
       }
-      // Sem `cause`: o runner grava só a mensagem, mas o log pode ler a causa, e ela traz o número.
+      // Omit `cause` . The runner stores only the error message, but logs can read the cause, which
+      // carries the number.
       const hidden = withoutCallerNumber(message, notification.target);
       await mark("failed", hidden);
       throw new Error(hidden);

@@ -1,6 +1,6 @@
-// A vez aberta no instante em que quem ligou desligou (desenho 2026-11-16-follow-up-da-ligacao-que-caiu,
-// seção 3.1): uma sessão de verdade, com o motor nas mãos do teste e banco real. O valor precisa ser
-// lido antes de `finish` soltar as ferramentas e parar a guarda: depois, tudo pareceria fechado.
+// Open turn at caller hang-up (design 2026-11-16-follow-up-da-ligacao-que-caiu, section 3.1). Use a real
+// session and database with a test-controlled engine. Read the value before `finish` releases tools and
+// stops the guard, which would otherwise make every turn appear closed.
 import { withOrg, withSystem } from "@deskvoice/core";
 import type { Tool } from "@deskvoice/tools";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
@@ -36,7 +36,7 @@ afterAll(async () => {
   await owner.close();
 });
 
-/** Uma ferramenta que só termina quando o teste solta: é a "ferramenta em curso" no instante do desligar. */
+/** Block the tool until the test releases it. It is the "ferramenta em curso" when the caller hangs up. */
 function slowTool(): { tool: Tool; release(): void; started: () => boolean } {
   let release: () => void = () => undefined;
   let started = false;
@@ -78,32 +78,32 @@ async function answered(label: string, tools: string[] = [], extra: Tool[] = [],
 const endedOf = async (callId: string): Promise<Record<string, unknown> | undefined> => (await eventsOf(app, callId)).find((event) => event.kind === "call_ended")?.payload;
 
 describe("openTurn no fim por caller_hangup", { timeout: 120_000 }, () => {
-  it("vez fechada: o agente respondeu, o áudio já tocou, nada em curso → openTurn nulo, gravado", async () => {
+  it("records null openTurn after a complete reply has played and no action remains", async () => {
     const s = await answered("open-turn-closed");
     s.manual.emit("callerActivity", { words: true });
     s.manual.emit("audio", Buffer.alloc(16 * 200));
-    // O relógio passa do fim da fala do agente: ela já tocou inteira.
+    // Advance beyond the agent's utterance so it finished playing.
     harness?.clock.advance(1000);
     s.transport.callerHangup();
     await s.done;
     const ended = await endedOf(s.callId);
     expect(ended).toMatchObject({ reason: "caller_hangup" });
     expect(ended).toHaveProperty("openTurn", null);
-    // Sem "pode repetir?" na ligação, o fato da sessão não é gravado.
+    // With no "pode repetir?" on the call, do not record the session fact.
     expect(ended).not.toHaveProperty("callerSpokeAfterAsk");
   });
 
-  it("agent_speaking: a fala do agente ainda estava tocando quando a linha caiu", async () => {
+  it("records agent_speaking if the agent's audio was still playing when the caller hung up", async () => {
     const s = await answered("open-turn-agent");
     s.manual.emit("callerActivity", { words: true });
-    // 2 s de fala chegaram e o relógio não andou: quase tudo ainda está na fila.
+    // 2 seconds of speech arrived without advancing the clock, so almost all of it is still queued.
     s.manual.emit("audio", Buffer.alloc(16 * 2000));
     s.transport.callerHangup();
     await s.done;
     expect(await endedOf(s.callId)).toMatchObject({ reason: "caller_hangup", openTurn: "agent_speaking" });
   });
 
-  it("o \"tchau\": quem ligou falou e desligou antes do prazo da guarda → openTurn nulo", async () => {
+  it("records null openTurn if the caller says goodbye and hangs up before the guard's deadline", async () => {
     const s = await answered("open-turn-goodbye");
     s.manual.emit("callerActivity", { words: true });
     s.transport.callerHangup();
@@ -113,7 +113,7 @@ describe("openTurn no fim por caller_hangup", { timeout: 120_000 }, () => {
     expect(ended).toHaveProperty("openTurn", null);
   });
 
-  it("caller_waiting: quem ligou esperou além do prazo da guarda, que fechou o turno, e desligou", async () => {
+  it("records caller_waiting when the caller hangs up after the guard closed an unanswered turn", async () => {
     const s = await answered("open-turn-caller");
     s.manual.emit("callerActivity", { words: true });
     expect(harness?.timers.fire(AFTER_WORDS_MS)).toBe(1);
@@ -122,22 +122,23 @@ describe("openTurn no fim por caller_hangup", { timeout: 120_000 }, () => {
     expect(await endedOf(s.callId)).toMatchObject({ reason: "caller_hangup", openTurn: "caller_waiting" });
   });
 
-  it("tool_running: havia ferramenta em curso, lida antes de finish soltá-la", async () => {
+  it("records tool_running for an active tool before finish releases it", async () => {
     const slow = slowTool();
     const s = await answered("open-turn-tool", [slow.tool.name], [slow.tool]);
     s.manual.emit("toolCall", { id: "t1", name: slow.tool.name, args: {} });
     await waitFor(() => slow.started(), "the tool to start");
     s.transport.callerHangup();
-    // `finish` espera a ferramenta; ela termina depois do desligar, e o valor já tinha sido lido.
+    // `finish` waits for the tool. It finishes after hang-up, by which time the turn value has already been
+    // read.
     slow.release();
     await s.done;
     expect(await endedOf(s.callId)).toMatchObject({ reason: "caller_hangup", openTurn: "tool_running" });
-    // A ferramenta terminou antes de call_ended: depois de finish, nada mais estava em curso.
+    // The tool finishes before call_ended. No work remains in progress after finish.
     const kinds = await kindsOf(app, s.callId);
     expect(kinds.indexOf("tool_result")).toBeLessThan(kinds.indexOf("call_ended"));
   });
 
-  it("quem desliga ouvindo a despedida do end_call não deixou a vez aberta", async () => {
+  it("leaves the turn closed when the caller hangs up during an end_call farewell", async () => {
     const s = await answered("open-turn-farewell", ["end_call"]);
     s.manual.emit("toolCall", { id: "t1", name: "end_call", args: { reason: "a pessoa se despediu", farewell: "Até logo!" } });
     await waitFor(() => s.manual.toolResults.length === 1, "the end_call result");
@@ -152,7 +153,7 @@ describe("openTurn no fim por caller_hangup", { timeout: 120_000 }, () => {
 });
 
 describe("openTurn fora do caller_hangup", { timeout: 120_000 }, () => {
-  it("end_call: o campo não é gravado, mesmo com a fala do agente na fila", async () => {
+  it("omits the field for end_call even with queued agent speech", async () => {
     const s = await answered("open-turn-end-call", ["end_call"]);
     s.manual.emit("audio", Buffer.alloc(16 * 2000));
     s.manual.emit("toolCall", { id: "t1", name: "end_call", args: { reason: "fim" } });
@@ -162,7 +163,7 @@ describe("openTurn fora do caller_hangup", { timeout: 120_000 }, () => {
     expect(ended).not.toHaveProperty("openTurn");
   });
 
-  it("o motor caiu: o campo não é gravado", async () => {
+  it("omits the field after an engine failure", async () => {
     const s = await answered("open-turn-engine");
     s.manual.emit("callerActivity", { words: true });
     s.manual.emit("closed", "error");
@@ -174,10 +175,10 @@ describe("openTurn fora do caller_hangup", { timeout: 120_000 }, () => {
 });
 
 /**
- * A condição 2(c) (decisão de 17/11): quem ligou falou, esperou, ouviu o "pode repetir?" e desligou.
- * A guarda desarma ao pedir, e o `openTurn` sai `null`; a revisão conta o caso pelos eventos.
+ * Condition 2(c) (decision 17/11): the caller speaks, waits, hears "pode repetir?", and hangs up. Asking
+ * disarms the guard, and `openTurn` becomes `null`. Review counts the case from its events.
  */
-describe("o desligar depois do \"pode repetir?\" (condição 2(c))", { timeout: 120_000 }, () => {
+describe("hang-up after a repeat prompt (condition 2(c))", { timeout: 120_000 }, () => {
   const ask = async (label: string, mode: "off" | "task"): Promise<Scene> => {
     const s = await answered(label);
     await withSystem(app, async (q) => {
@@ -203,10 +204,10 @@ describe("o desligar depois do \"pode repetir?\" (condição 2(c))", { timeout: 
     return { result, ended: events.find((event) => event.kind === "call_ended")?.payload, drops: events.filter((event) => event.kind === "drop_follow_up").map((event) => event.payload), followUps };
   };
 
-  it("modo task: desligar sem falar de novo abre o caso 5, logo depois do pedido e depois de 20 s", async () => {
+  it("in task mode, a silent hang-up opens case 5 immediately after the request or after 20 s", async () => {
     for (const waitMs of [0, 20_000]) {
       const s = await ask(`after-ask task ${waitMs}`, "task");
-      // A transcrição do próprio pedido, se o motor gravar uma: a regra aceita no máximo uma.
+      // Allow at most one transcript of the repeat prompt itself, if the engine records one.
       s.manual.emit("transcript", { speaker: "agent", text: ASK_TO_REPEAT["pt-BR"] });
       harness?.clock.advance(waitMs);
       const r = await hangUpAndReview(s);
@@ -221,7 +222,7 @@ describe("o desligar depois do \"pode repetir?\" (condição 2(c))", { timeout: 
     }
   });
 
-  it("quem ligou fala depois do pedido: não abre nada", async () => {
+  it("takes no action when the caller speaks after the request", async () => {
     const s = await ask("after-ask spoke", "task");
     s.manual.emit("transcript", { speaker: "user", text: "Meu pedido." });
     const r = await hangUpAndReview(s);
@@ -230,7 +231,7 @@ describe("o desligar depois do \"pode repetir?\" (condição 2(c))", { timeout: 
     expect(r.drops).toEqual([]);
   });
 
-  it("dois transcript_agent depois do pedido (o agente respondeu de fato): não abre nada", async () => {
+  it("takes no action with two transcript_agent events after the request because the agent answered", async () => {
     const s = await ask("after-ask answered", "task");
     s.manual.emit("transcript", { speaker: "agent", text: ASK_TO_REPEAT["pt-BR"] });
     s.manual.emit("transcript", { speaker: "agent", text: "Encontrei o seu pedido." });
@@ -240,9 +241,9 @@ describe("o desligar depois do \"pode repetir?\" (condição 2(c))", { timeout: 
     expect(r.drops).toEqual([]);
   });
 
-  // Decisão de 17/11, depois da 3ª reprovação do #367: "não falou mais" é o fato da sessão
-  // (`callerSpokeAfterAsk`), e não a falta de `transcript_user`, que costuma se perder no desligar.
-  it("words:true depois do pedido, sem transcrição, e o desligar 0,8 s depois: não abre nada", async () => {
+  // 17/11 decision after failure number 3 on #367. "não falou mais" is the session fact
+  // (`callerSpokeAfterAsk`). An absent `transcript_user` is insufficient because it can be lost at hang-up.
+  it("takes no action with words:true after the request and a hang-up 0,8 s later, even without transcription", async () => {
     const s = await ask("after-ask words no transcript", "task");
     s.manual.emit("callerActivity", { words: true });
     harness?.clock.advance(800);
@@ -254,12 +255,14 @@ describe("o desligar depois do \"pode repetir?\" (condição 2(c))", { timeout: 
     expect(r.drops).toEqual([]);
   });
 
-  it("a fala por cima do áudio do pedido (que a guarda ignora) também conta: não abre nada", async () => {
+  it("counts caller speech over the repeat prompt even when the guard ignores it, and opens no follow-up", async () => {
     const s = await ask("after-ask words over audio", "task");
-    // O áudio do "pode repetir?" (0,5 s) ainda toca quando quem ligou fala: a guarda ignora o sinal.
+    // "pode repetir?" audio (0,5 seconds) is still playing when the caller speaks, so the guard ignores the
+    // signal.
     s.manual.emit("audio", Buffer.alloc(16 * 500));
     s.manual.emit("callerActivity", { words: true });
-    // O áudio já tocou inteiro no desligar: a vez está fechada, e só o fato da sessão separa.
+    // By hang-up, playback has finished and the turn is closed. Only the session fact distinguishes this
+    // case.
     harness?.clock.advance(800);
     const r = await hangUpAndReview(s);
     expect(r.ended).toHaveProperty("openTurn", null);
@@ -269,10 +272,10 @@ describe("o desligar depois do \"pode repetir?\" (condição 2(c))", { timeout: 
     expect(r.drops).toEqual([]);
   });
 
-  it("vale o último pedido: falar depois do 1º e ficar calado depois do 2º abre o caso 5", async () => {
+  it("uses the last request: speech after the 1st and silence after the 2nd opens case 5", async () => {
     const s = await ask("after-ask second ask", "task");
     s.manual.emit("callerActivity", { words: true });
-    // Quem ligou falou, e o agente de novo não respondeu: a guarda pede outra vez, e o fato zera.
+    // The caller speaks and gets no reply again. The guard asks again and resets the fact.
     expect(harness?.timers.fire(AFTER_WORDS_MS)).toBe(1);
     expect(harness?.timers.fire(AFTER_CLOSE_MS)).toBe(1);
     await waitFor(async () => (await eventsOf(app, s.callId)).filter((event) => event.kind === "caller_unanswered" && event.payload.action === "asked_to_repeat").length === 2, "the second request to repeat");
@@ -281,7 +284,7 @@ describe("o desligar depois do \"pode repetir?\" (condição 2(c))", { timeout: 
     expect(r.result).toBe("opened");
   });
 
-  it("só words:false depois do pedido (ruído, sem palavras): abre o caso 5 em task", async () => {
+  it("in task mode, words:false after the request means noise without speech and opens case 5", async () => {
     const s = await ask("after-ask noise only", "task");
     s.manual.emit("callerActivity", { words: false });
     harness?.clock.advance(800);
@@ -293,7 +296,7 @@ describe("o desligar depois do \"pode repetir?\" (condição 2(c))", { timeout: 
     expect(r.drops).toEqual([{ case: "call_dropped", mode: "task", action: "task_opened", simulated: false, openTurn: "caller_waiting" }]);
   });
 
-  it("modo off: o mesmo desligar não abre nada", async () => {
+  it("in off mode, the same hang-up opens nothing", async () => {
     const s = await ask("after-ask off", "off");
     harness?.clock.advance(20_000);
     const r = await hangUpAndReview(s);
@@ -303,7 +306,7 @@ describe("o desligar depois do \"pode repetir?\" (condição 2(c))", { timeout: 
   });
 });
 
-/** Quem ligou falou, o agente não respondeu e a guarda pediu para repetir: o `callerSpokeAfterAsk` passa a valer `false`. */
+/** The caller speaks without a reply, and the guard asks them to repeat. `callerSpokeAfterAsk` becomes `false`. */
 async function askToRepeat(engine: ManualEngine, callId: string, asks = 1): Promise<void> {
   engine.emit("callerActivity", { words: true });
   engine.emit("transcript", { speaker: "user", text: "Queria saber do meu pedido." });
@@ -315,8 +318,8 @@ async function askToRepeat(engine: ManualEngine, callId: string, asks = 1): Prom
   );
 }
 
-// Ressalva Q7 do Verificador no #367: os dois campos só existem no fim por `caller_hangup`.
-describe("o \"pode repetir?\" seguido de outro fim", { timeout: 120_000 }, () => {
+// Verifier caveat Q7 in #367: the two fields are present only when the ending is `caller_hangup`.
+describe("repeat request followed by a different end reason", { timeout: 120_000 }, () => {
   const MAX_SECONDS = 45;
   const ends: [string, (s: Scene) => void][] = [
     ["engine_failed", (s) => s.manual.emit("closed", "error")],
@@ -332,7 +335,7 @@ describe("o \"pode repetir?\" seguido de outro fim", { timeout: 120_000 }, () =>
   ];
 
   for (const [reason, end] of ends) {
-    it(`${reason}: o call_ended não tem openTurn nem callerSpokeAfterAsk`, async () => {
+    it(`${reason}: call_ended contains neither openTurn nor callerSpokeAfterAsk`, async () => {
       const s = await answered(`after-ask then ${reason}`, [], [], MAX_SECONDS);
       await askToRepeat(s.manual, s.callId);
       end(s);
@@ -345,7 +348,7 @@ describe("o \"pode repetir?\" seguido de outro fim", { timeout: 120_000 }, () =>
   }
 });
 
-// Ressalva Q8 do Verificador no #367: vale só o sinal da sessão em curso (`current()`).
+// Verifier caveat Q8 on #367: accept only the current session's signal (`current()`).
 describe("callerSpokeAfterAsk numa passagem entre agentes", { timeout: 120_000 }, () => {
   async function handedOff(label: string): Promise<{ callId: string; first: ManualEngine; second: ManualEngine; transport: ManualTransport; done: Promise<unknown> }> {
     const organizationId = await createOrganization(app, label);
@@ -365,10 +368,10 @@ describe("callerSpokeAfterAsk numa passagem entre agentes", { timeout: 120_000 }
     return { callId, first, second, transport, done: session.done };
   }
 
-  it("a fala que a sessão substituída ainda emite depois do pedido não marca: callerSpokeAfterAsk fica false", async () => {
+  it("ignores speech emitted by the replaced session after the request and leaves callerSpokeAfterAsk false", async () => {
     const s = await handedOff("after-ask stale leg");
     await askToRepeat(s.second, s.callId);
-    // A sessão do primeiro agente já foi fechada, mas ainda emite um sinal de fala com palavras.
+    // The first agent's session has closed but still emits a speech event with words.
     s.first.emit("callerActivity", { words: true });
     s.transport.callerHangup();
     await s.done;
@@ -376,7 +379,7 @@ describe("callerSpokeAfterAsk numa passagem entre agentes", { timeout: 120_000 }
     expect(ended).toMatchObject({ reason: "caller_hangup", openTurn: null, callerSpokeAfterAsk: false });
   });
 
-  it("a mesma fala vinda da sessão em curso marca: callerSpokeAfterAsk true", async () => {
+  it("speech from the active session sets callerSpokeAfterAsk true", async () => {
     const s = await handedOff("after-ask current leg");
     await askToRepeat(s.second, s.callId);
     s.second.emit("callerActivity", { words: true });

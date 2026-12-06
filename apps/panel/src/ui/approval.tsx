@@ -13,7 +13,7 @@ import { formatDuration, formatPhone, secondsBetween } from "./format";
 import { Button } from "./kit";
 import type { Approval } from "./types";
 
-/** Avisa os outros blocos da tela (faixa, contador do menu) de que um pedido foi respondido. */
+/** Notify the other panel sections, including the banner and menu count, that an approval request was answered. */
 export const APPROVALS_CHANGED = "deskvoice:approvals-changed";
 
 export const isWaiting = (approval: Approval, now: number): boolean => approval.status === "pending" && new Date(approval.expiresAt).getTime() > now;
@@ -23,8 +23,8 @@ export function contextText(context: Record<string, unknown>): string {
 }
 
 /**
- * Um pedido esperando resposta. É o único bloco do painel inteiro em cobre: há uma pessoa na
- * linha. `compact` é a versão da faixa que aparece no topo de qualquer tela.
+ * A request awaiting an answer. This is the panel's only all-copper section because a person is on the line.
+ * `compact` is the banner shown at the top of any page.
  */
 export function ApprovalCard({ approval, now, compact = false, unknownCaller }: { approval: Approval; now: number; compact?: boolean; unknownCaller: string }) {
   const t = useDict(ptBR, en, es);

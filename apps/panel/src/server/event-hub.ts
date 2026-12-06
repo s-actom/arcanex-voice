@@ -13,11 +13,11 @@ interface Subscriber {
 }
 
 /**
- * Reparte UMA escuta de `call_events` entre todos os clientes de SSE do processo. Cada escuta
- * segura uma conexão do pool; uma por aba aberta esgotaria o banco.
+ * Share UMA `call_events` listener across this process's SSE clients. A listener holds a pool connection, so
+ * one per tab would exhaust the pool.
  *
- * A escuta abre com o primeiro cliente e fecha quando o último sai. Se a conexão cair, todos os
- * clientes são encerrados: o navegador reconecta sozinho e a próxima inscrição reabre a escuta.
+ * Open the listener for the first client and close it after the last client leaves. If the connection drops,
+ * close all clients so the browser reconnects and the next subscription reopens the listener.
  */
 export function createEventHub(start: StartListening) {
   const subscribers = new Set<Subscriber>();

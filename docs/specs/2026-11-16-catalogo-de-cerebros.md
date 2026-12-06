@@ -1,82 +1,93 @@
-# Catálogo de cérebros: provedores e modelos de texto atuais, escolhidos na tela
+<a name="catálogo-de-cérebros-provedores-e-modelos-de-texto-atuais-escolhidos-na-tela"></a>
 
-- **Estado:** entregue, na `main`. Fatia 1 no #336, fatia 2 no #346, fatia 3 no #350, fatia 4a no
-  #354, fatia 4b no #358 e o acompanhamento da tela de Custos no #368. O texto abaixo é o desenho
-  como foi escrito antes do código, com as correções feitas durante as fatias.
+# Current text models and providers in the panel
+
+- **Status.** The feature shipped on `main`. Part 1 shipped in #336, part 2 in #346, part 3 in #350,
+  part 4a in #354, part 4b in #358, and the Costs screen follow-up in #368. This design predates the
+  implementation and includes corrections made along the way.
 - **Data:** 2026-11-16
-- **Quem pediu:** o dono, no roteiro de novembro (item R4): "Adicionar modelos de IA pro cérebro de
-  resposta do agente (os mesmos que tem no Deskcomm): Gemini, Anthropic, OpenAI, DeepSeek,
-  OpenRouter etc. [...] Seria interessante podermos configurar o modelo de IA, com os mais
-  atualizados disponíveis."
-- **Base medida:** `origin/main` em `3c520ff`. Nomes de função, chave e evento citados abaixo foram
-  conferidos nesse commit, salvo os marcados como **novo**.
-- **Referência:** DeskcommCRM (`melgarafael/DeskcommCRM`, MIT) em `9dea1ee`, lido em 2026-11-16:
-  `app/api/v1/ai/credentials/route.ts`, `app/api/v1/ai/providers/[provider]/models/route.ts`,
+- **Request.** In November roadmap item R4, the owner requested a configurable reasoning model for
+  agent responses, with access to current models from the providers used by Deskcomm. Original
+  wording: "Adicionar modelos de IA pro cérebro de resposta do agente (os mesmos que tem no
+  Deskcomm): Gemini, Anthropic, OpenAI, DeepSeek, OpenRouter etc. [...] Seria interessante podermos
+  configurar o modelo de IA, com os mais atualizados disponíveis."
+- **Reviewed revision.** The function, key, and event names below were checked against `origin/main`
+  at `3c520ff`, except those marked **new**.
+- **Reference.** DeskcommCRM (`melgarafael/DeskcommCRM`, MIT) at `9dea1ee`, read on 2026-11-16.
+  Files reviewed include `app/api/v1/ai/credentials/route.ts`,
+  `app/api/v1/ai/providers/[provider]/models/route.ts`,
   `app/api/v1/cron/sync-model-catalog/route.ts`, `ModelPicker.tsx`, `lib/ai/provider-validators.ts`,
-  `lib/ai/catalogo/*`. O que for trazido de lá ganha linha no `CREDITS.md` no mesmo PR.
-- **Trilha:** B. Nenhuma fatia toca `apps/voice/**`, `call-session.ts` nem
-  `packages/voice-engine/src/engines/**` (trilha A). Cada fatia lista os arquivos que toca (seção 4).
+  and `lib/ai/catalogo/*`. Credit anything reused from those files in `CREDITS.md` in the same PR.
+- **Track B.** The work stays outside `apps/voice/**`, `call-session.ts`, and
+  `packages/voice-engine/src/engines/**` (track A). Section 4 lists the files for each part.
 
-## 1. Problema
+<a name="1-problema"></a>
 
-Hoje o único texto que o DeskVoice pede a um modelo depois da ligação, o desfecho e a análise
-(`classify_call_outcome`, R1), sai do **motor de voz do agente**: `gpt-5-nano` no OpenAI Realtime e
-`gemini-3.5-flash-lite` no Gemini Live, fixos no arquivo do motor. Quem quer outro modelo tem o
-`engine.<id>.classify_target` (endpoint compatível com OpenAI), que não mede custo: o preço do modelo
-é desconhecido e o extrato grava zero.
+## 1. Problem
 
-O dono quer escolher o modelo, entre os atuais de cada provedor, e que a lista não envelheça no
-código. Sem isso, a análise da R1 fica presa a modelos baratos e fracos, e o motor em pipeline (R5)
-e os analistas ao vivo (R6) não têm de onde tirar um modelo de texto.
+At the time of this design, the agent's **voice engine** handles the only text model request after a
+DeskVoice call, which classifies the outcome and produces the analysis (`classify_call_outcome`,
+R1). The engine files hardcode `gpt-5-nano` for OpenAI Realtime and `gemini-3.5-flash-lite` for
+Gemini Live. An operator can select another model through `engine.<id>.classify_target` (an
+OpenAI-compatible endpoint). The price is unknown, so the usage ledger records zero.
 
-## 2. As decisões de forma
+The owner wants to select from each provider's current models and keep the catalog up to date
+without a code release. Otherwise, R1 analysis is limited to cheap, less capable models, and the
+pipeline engine (R5) and live analysts (R6) have no text model to use.
 
-1. **Uma peça nova, o cérebro (`Brain`), um arquivo por provedor**, descoberto por pasta em
-   `packages/voice-engine/src/brains/` (**novo**), como os motores em `engines/`. Sem lista central
-   (convenção 2, antipadrão 1). Diferente da referência, que registra provedores numa lista, num
-   `switch` e num registro de execução que um teste mantém iguais.
-2. **O cérebro só faz texto.** Voz em tempo real continua sendo do motor. Os dois não se misturam:
-   a chave do cérebro é dele, separada da chave do motor (seção 3.3).
-3. **A lista de modelos é da organização, lida da API do provedor com a chave dela.** Nada de
-   catálogo global sincronizado por cron: o DeskVoice não tem cron, e a lista da chave é a única que
-   diz o que aquela chave alcança (a referência mostra modelos que a chave não acessa, defeito 5 da
-   leitura). A lista fica guardada e é relida ao salvar a chave, pelo botão "Atualizar" e quando a
-   tela abre com a lista mais velha que 24 horas.
-4. **Preço é por modelo, com fonte e data, e pode faltar.** Faltando, o modelo aparece marcado
-   "custo não medido" e segue o padrão do pedido de decisão 1 (seção 7).
-5. **Primeiro consumidor na mesma entrega (antipadrão 14):** o desfecho e a análise de fim de
-   ligação passam a poder rodar num cérebro escolhido, com o custo medido. Sem cérebro escolhido,
-   tudo é exatamente como hoje (quem já instalou não é surpreendido).
+<a name="2-as-decisões-de-forma"></a>
 
-## 3. Contrato
+## 2. Design decisions
 
-### 3.1 A peça (fatia 1, `packages/voice-engine/src/brain.ts`, **novo**)
+1. **Add a `Brain` component with one file per provider.** Discover it by directory in
+   `packages/voice-engine/src/brains/` (**new**), as with the voice engines in `engines/`. This
+   avoids a central list (convention 2, antipattern 1). The reference uses a list, a `switch`, and a
+   runtime registry, with a test to keep the three in sync.
+2. **A brain handles text only.** The voice engine handles real-time voice and uses its own key.
+   Each brain has a separate key (section 3.3).
+3. **Fetch the organization’s model list from the provider API using its own key.** DeskVoice has no
+   cron, and a global catalog can show models that the organization's key cannot access (finding 5
+   in the reference review). Cache the list and refetch it when the operator saves the key, selects
+   Refresh, or opens the page with a list older than 24 hours.
+4. **Prices are per model, with a source and date where known.** When the price is unknown, label
+   the model as having unmeasured cost and use the default from decision request 1 (section 7).
+5. **Ship the first consumer with the feature (antipattern 14).** Post-call outcome classification
+   and analysis can use the selected brain and measure its cost. Existing installations retain the
+   same behavior if no brain is selected.
 
-Exportada também por `@deskvoice/voice-engine/brain` (entrada nova em `package.json` `exports`), para
-o painel importar sem puxar a descoberta por pasta (o mesmo motivo de `./types` hoje).
+<a name="3-contrato"></a>
+
+## 3. Contract
+
+<a name="31-a-peça-fatia-1-packagesvoice-enginesrcbraints-novo"></a>
+
+### 3.1 Component (part 1, `packages/voice-engine/src/brain.ts`, **new**)
+
+Export the interface through `@deskvoice/voice-engine/brain` with a new `package.json` `exports`
+entry. The panel can then import it without loading directory discovery, as it does with `./types`.
 
 ```ts
 export interface BrainPrice {
   centsPerMillionInputTokens: number;
   centsPerMillionOutputTokens: number;
   centsPerMillionCachedInputTokens?: number;
-  /** De onde o número veio: a URL da página de preços, ou da resposta da API que o trouxe. */
+  /** URL of the pricing page or API response that supplied the price. */
   source: string;
-  /** Quando foi conferido (AAAA-MM-DD). Na lista lida da API, é o dia da leitura. */
+  /** Date verified (YYYY-MM-DD), or the fetch date for an API list. */
   checkedOn: string;
 }
 
 export interface BrainModel {
-  /** O id que vai no pedido, exatamente como o provedor publica. */
+  /** Model ID passed to the provider, exactly as published. */
   id: string;
-  /** O nome que a tela mostra; sem nome publicado, o id. */
+  /** Display name, or the ID when the provider publishes no name. */
   label: string;
   contextTokens?: number;
-  /** Ausente é "preço não conhecido": nunca zero inventado. Zero só se o provedor publica zero. */
+  /** Missing means the price is unknown. Use zero only when the provider lists zero. */
   price?: BrainPrice;
 }
 
-/** O vocabulário fechado de `KEY_CHECK_RESULTS`, menos `not_needed` e `model_unavailable`. */
+/** Values from `KEY_CHECK_RESULTS`, excluding `not_needed` and `model_unavailable`. */
 export type BrainFailure = "rejected" | "no_credit" | "region_unavailable" | "rate_limited" | "unreachable" | "unexpected_response";
 
 export type BrainModelsResult = { ok: true; models: BrainModel[] } | { ok: false; failure: BrainFailure; status: number | null };
@@ -84,7 +95,7 @@ export type BrainModelsResult = { ok: true; models: BrainModel[] } | { ok: false
 export interface BrainJsonRequest {
   model: string;
   prompt: string;
-  /** O formato pedido, nas duas formas que existem hoje em analysis.ts e outcome.ts. */
+  /** Expected format in both forms used by analysis.ts and outcome.ts. */
   schema: { name: string; strict: object; google: object };
   timeoutMs: number;
 }
@@ -97,158 +108,168 @@ export type BrainJsonResult = { model: string; usage: Usage } & (
 export interface Brain {
   id: string;            // "anthropic" | "openai" | "gemini" | "deepseek" | "openrouter" | ...
   label: string;
-  /** Onde a pessoa pega a chave: o link da tela de credenciais. */
+  /** Link to the provider's credentials page. */
   keyUrl: string;
-  /** Lista os modelos de texto que a chave alcança. Prova a chave: é o teste da tela. */
+  /** List text models available to the key. The panel uses this to validate the key. */
   listModels(apiKey: string, options: { fetch?: typeof fetch; timeoutMs?: number; today: string }): Promise<BrainModelsResult>;
-  /** Um pedido com saída em JSON. Nunca lança; nunca registra a chave nem o corpo do provedor. */
+  /** Request JSON output. Never throw or log the key or provider response body. */
   completeJson(apiKey: string, request: BrainJsonRequest, options: { fetch?: typeof fetch }): Promise<BrainJsonResult>;
 }
 ```
 
-Regras que valem para todo arquivo de cérebro:
+Rules for each brain file
 
-- **Toda resposta do provedor passa por zod** (convenção 16): a lista de modelos e o corpo do pedido.
-  Um item fora da forma é descartado da lista, não derruba a lista inteira (a referência derruba a
-  sincronização inteira por um item, defeito 4).
-- **Só modelos de texto.** Cada arquivo filtra pelo que o provedor declara (método `generateContent`
-  no Gemini; saída de texto no OpenRouter; no OpenAI, que não declara modalidade, por exclusão de
-  famílias que não conversam: `embedding`, `whisper`, `tts`, `dall-e`, `moderation`,
-  `-realtime`, `-transcribe`, `-audio`, `image`). O filtro de cada arquivo tem teste com uma
-  resposta gravada.
-- **A chave vai em cabeçalho, nunca na URL** (no Gemini, `x-goog-api-key`, como o motor já faz; a
-  referência põe na query string, que cai em log de proxy).
-- **O motivo da falha é código fechado, nunca o texto do provedor.** O texto de erro de alguns
-  provedores repete parte da chave. A tela traduz o código (seção 3.6). Status HTTP vai junto.
-- **Prazo:** 10 s para listar; o pedido usa o de quem chama (30 s na análise, como hoje).
-- **Paginação:** quem pagina (Anthropic, Gemini e, pela documentação de 16/11, OpenRouter com
-  `limit`/`offset`) segue até o fim, com teto de 20 páginas; para também na página que não traz id
-  novo.
-- **Status:** 401 é `rejected`. O 403 e o 404 no **pedido** são `unexpected_response` (no
-  OpenRouter o 403 é moderação, não chave). Na prova da chave do OpenRouter (`/key`), 403 continua
-  `rejected`.
-- **Preço fora da forma** (negativo, texto que não é número) deixa o modelo **sem preço**, nunca 0.
-  O 0 só vale quando o provedor publica 0 (os `:free` do OpenRouter).
-- **Tarifa além do token** (OpenRouter): o preço só lê `prompt`, `completion` e
-  `input_cache_read`. Qualquer outro componente de `pricing` diferente de zero (`request`,
-  `web_search`, `image`, `input_cache_write` ou um que apareça depois) deixa o modelo **sem preço**,
-  porque o custo medido sairia menor que o cobrado. Pedido da revisão do #336.
-- `today` vem do `Clock` de quem chama (convenção 10): é a data do preço lido da API.
+- **Validate all provider responses with zod** (convention 16), including the model list and the
+  completion response body. Skip malformed list items and keep valid entries. The reference aborts
+  the whole sync on one bad item (finding 4).
+- **List text models only.** Each provider file filters against what the provider declares. Gemini
+  declares `generateContent` support, and OpenRouter declares text output. OpenAI does not declare
+  modality, so exclude families without text conversation support: `embedding`, `whisper`, `tts`,
+  `dall-e`, `moderation`, `-realtime`, `-transcribe`, `-audio`, and `image`. Test each filter with a
+  recorded response.
+- **Send the key in a request header.** For Gemini, use `x-goog-api-key`, as the engine already
+  does. Query strings can appear in proxy logs, as with the reference implementation.
+- **Report failures with a fixed set of reason codes.** Some provider error text includes fragments
+  of the key. Include the HTTP status, and let the panel translate the reason code (section 3.6).
+- **Timeouts.** Allow 10 s to list models. Use the caller’s timeout for completion requests (30 s
+  for analysis, as before).
+- **Pagination.** For Anthropic, Gemini, and OpenRouter (documented with `limit`/`offset` on 16
+  November), follow pages up to a maximum of 20. Stop when a page contains no new model IDs.
+- **Status codes.** Map 401 to `rejected`. Map 403 and 404 from **completion requests** to
+  `unexpected_response`. OpenRouter uses 403 for moderation failures on those requests. From its key
+  check (`/key`), 403 still maps to `rejected`.
+- **Treat malformed prices as unknown.** Negative prices and non-numeric text leave the model
+  **unpriced**. Use zero only when the provider publishes zero, as for OpenRouter's `:free` models.
+- **Pricing beyond tokens (OpenRouter).** Read `prompt`, `completion`, and `input_cache_read` only.
+  If any other `pricing` component is nonzero (`request`, `web_search`, `image`,
+  `input_cache_write`, or a later addition), leave the model **unpriced**. The calculated cost would
+  otherwise understate the actual charge. The #336 review requested this.
+- The caller's `Clock` supplies `today` (convention 10). It dates the price fetched from the API.
 
-O cálculo de custo reusa `estimateCostMicrocents` de `pricing.ts`: `BrainPrice` cabe em
-`EnginePricing` (os campos de token e `checkedOn`/`source`).
+Reuse `estimateCostMicrocents` from `pricing.ts`. `BrainPrice` fits into `EnginePricing` through the
+token fields and `checkedOn`/`source`.
 
-Descoberta: `loadBrains(dir?)` em `packages/voice-engine/src/brain-load.ts` (**novo**), cópia de
-`loadEngines`: arquivo cujo `default` não é um `Brain` falha alto; id repetido falha alto.
+Add `loadBrains(dir?)` to `packages/voice-engine/src/brain-load.ts` (**new**), following
+`loadEngines`. Fail explicitly if a file's `default` is invalid for a `Brain` or if an ID repeats.
 
-### 3.2 Os provedores (fatias 1 e 2)
+<a name="32-os-provedores-fatias-1-e-2"></a>
 
-> **Não medido no desenho.** Os endereços e cabeçalhos desta tabela foram escritos antes do código.
-> O que vale é o bloco de fontes, com URL e data, no topo de cada arquivo de `brains/`.
+### 3.2 Providers (parts 1 and 2)
 
-| Arquivo | Listar modelos | Pedido em JSON | De onde vem o preço |
+> **Unverified at design time.** The endpoints and headers in this table predate the code. Consult
+> the source URLs and verification dates at the top of each file in `brains/`.
+
+| File | List models | JSON completion request | Pricing source |
 |---|---|---|---|
-| `brains/openai.ts` | `GET https://api.openai.com/v1/models`, `Authorization: Bearer` | `POST /v1/chat/completions` com `response_format: json_schema` estrito (o que o motor faz hoje) | tabela no arquivo, com fonte e data (pedido 2) |
-| `brains/openrouter.ts` | `GET https://openrouter.ai/api/v1/models` com a chave; a chave é provada por `GET /api/v1/key` antes, porque `/models` é público | `POST /api/v1/chat/completions`, `response_format: json_schema` | **da própria lista**: `pricing.prompt` e `pricing.completion`, em dólar por token, convertidos para centavo por milhão; fonte = a URL da lista, data = o dia da leitura |
-| `brains/anthropic.ts` | `GET https://api.anthropic.com/v1/models`, `x-api-key` e `anthropic-version`, paginado | `POST /v1/messages`; a saída em JSON pelo recurso de saída estruturada ou por uma ferramenta única com `input_schema` (o Desenvolvedor confere qual está documentado na data e escreve a fonte) | tabela no arquivo (pedido 2) |
-| `brains/gemini.ts` | `GET https://generativelanguage.googleapis.com/v1beta/models`, `x-goog-api-key`, paginado | `POST /v1beta/models/{id}:generateContent` com `responseMimeType` e `responseSchema` (a forma `google`) | tabela no arquivo (pedido 2) |
-| `brains/deepseek.ts` | `GET https://api.deepseek.com/models`, `Authorization: Bearer` | `POST /chat/completions` com `response_format: {type: "json_object"}` (o formato vai no texto do pedido; a leitura com zod de `readClassifyText` é a garantia) | tabela no arquivo (pedido 2) |
+| `brains/openai.ts` | `GET https://api.openai.com/v1/models`, `Authorization: Bearer` | `POST /v1/chat/completions` with strict `response_format: json_schema`, as in the voice engine | Table in the provider file, with a source and date (decision request 2) |
+| `brains/openrouter.ts` | `GET https://openrouter.ai/api/v1/models` with the key. Verify it first with `GET /api/v1/key` because `/models` is public. | `POST /api/v1/chat/completions`, `response_format: json_schema` | **The model list itself.** Convert `pricing.prompt` and `pricing.completion` from dollars per token to cents per million. Use the list URL as the source and the fetch date as the date. |
+| `brains/anthropic.ts` | `GET https://api.anthropic.com/v1/models`, `x-api-key` and `anthropic-version`, paginated | `POST /v1/messages`. Use structured output or a single tool with an `input_schema` for JSON. The developer checks which approach the provider documents and records the source and date. | table in the provider file (decision request 2) |
+| `brains/gemini.ts` | `GET https://generativelanguage.googleapis.com/v1beta/models`, `x-goog-api-key`, paginated | `POST /v1beta/models/{id}:generateContent` with `responseMimeType` and `responseSchema` (the `google` form) | table in the provider file (decision request 2) |
+| `brains/deepseek.ts` | `GET https://api.deepseek.com/models`, `Authorization: Bearer` | `POST /chat/completions` with `response_format: {type: "json_object"}`. State the expected shape in the prompt and validate it with zod in `readClassifyText`. | table in the provider file (decision request 2) |
 
-Os endereços e cabeçalhos acima são os que a referência usa em `9dea1ee`. **Não conferi a
-documentação de cada provedor nesta data.** Cada arquivo abre com o bloco de fontes, como os motores
-(`openai-realtime.ts` linhas 1–30), com a URL e a data em que o Desenvolvedor conferiu. Endereço que
-mudou ganha a forma documentada, e a mudança é dita no PR.
+The endpoints and headers above match the reference at `9dea1ee`. **The provider documentation was
+unverified at design time.** Start each provider file with a source block like the one in
+`openai-realtime.ts` (lines 1–30). Record each URL and the date checked. If an endpoint changed, use
+the documented endpoint and explain the change in the PR.
 
-**A tabela de preço no arquivo** (enquanto o pedido 2 não mudar isso) segue a regra que o motor já
-segue (`OUTCOME_PRICING_BY_MODEL`): só entra modelo com preço conferido na página do provedor, com
-`source` e `checkedOn`. Modelo que a API lista e a tabela não tem aparece **sem preço**. A tabela é
-dado de preço, não a lista de modelos: ela nunca faz um modelo aparecer nem sumir.
+**Keep prices in the provider file** unless decision request 2 changes this. Follow the voice
+engine's `OUTCOME_PRICING_BY_MODEL` rule. Record only prices verified on the provider's page,
+including `source` and `checkedOn`. Models returned by the provider API without a matching table
+entry appear **unpriced**. The table affects prices only. The API controls catalog membership.
 
-Modelo cujo preço não cabe no `EnginePricing` também fica **sem preço**: escrita em cache cobrada à
-parte (o consumo não a separa) ou preço que muda por faixa de tamanho do pedido. Na fatia 1
-(conferido em 16/11) isso deixou sem preço os modelos mais novos da OpenAI: as famílias `gpt-6*` e
-`gpt-5.6*`, e `gpt-5.5` e `gpt-5.4`.
+Leave models **unpriced** when `EnginePricing` cannot represent the tariff. Examples include
+separately billed cache writes that usage cannot distinguish and prompt-size pricing tiers. In part
+1, checked on 16 November, this excluded the newest OpenAI models from published pricing in the
+panel: the `gpt-6*` and `gpt-5.6*` families, plus `gpt-5.5` and `gpt-5.4`.
 
-Também fica **sem preço** o modelo cuja troca de preço já está marcada na página do provedor: um
-preço com data para acabar viraria custo errado sem ninguém notar (decidido no #346, fatia 2). Na
-fatia 2 (conferido em 16/11) ficaram com preço 17 modelos da Anthropic e 5 do Gemini. A DeepSeek
-ficou toda sem preço, porque cobra conforme a hora do pedido. O Haiku 5.5 e os Gemini com faixa
-acima de 200 mil tokens ficaram sem preço pela regra da faixa.
+Leave a model **unpriced** when the provider has announced a price change. A hardcoded price with an
+expiry date would otherwise become inaccurate silently (decided in #346, part 2). The 16 November
+check for part 2 found prices for 17 Anthropic models and 5 Gemini models. All DeepSeek models
+remained unpriced because it charges by request time. Haiku 5.5 and Gemini models with a tier above
+200,000 tokens remained unpriced under the tier rule.
 
-### 3.3 Credenciais (fatia 3)
+<a name="33-credenciais-fatia-3"></a>
 
-Em `settings`, por organização, sem migration:
+### 3.3 Credentials (part 3)
 
-| Chave (**novo**) | Valor | `secret` |
+Store the following organization-scoped values in `settings`. This requires no migration.
+
+| Key (**new**) | Value | `secret` |
 |---|---|---|
-| `brain.<id>.api_key` | a chave, cifrada com `encryptSecret` | `true` |
-| `brain.<id>.key_check` | `{ result, status, checkedAt }` (sem segredo) | `false` |
-| `brain.<id>.models` | `{ fetchedAt, models: BrainModel[] }`, validado com zod na escrita e na leitura | `false` |
+| `brain.<id>.api_key` | The key, encrypted with `encryptSecret` | `true` |
+| `brain.<id>.key_check` | `{ result, status, checkedAt }` (contains no secret) | `false` |
+| `brain.<id>.models` | `{ fetchedAt, models: BrainModel[] }`, validated with zod on read and write | `false` |
 
-- Trocar ou remover a chave apaga `key_check` e `models` na mesma transação: a lista sempre fala da
-  chave em vigor (a mesma regra de `engine.<id>.key_check` hoje).
-- Remover pede confirmação nomeando o provedor, e a confirmação diz se o cérebro está escolhido para
-  a análise (doutrina `destrutivo-pede-confirmacao.md`).
-- **A chave do motor não é reaproveitada.** Quem tem a chave OpenAI no motor cola de novo no
-  cérebro. Ver "fora do escopo".
+- Replacing or removing the key clears `key_check` and `models` in the same transaction. The list
+  always reflects the current key. This matches the existing `engine.<id>.key_check` rule.
+- Ask for confirmation before removal. Name the provider and state whether its brain is selected for
+  analysis (see `destrutivo-pede-confirmacao.md`).
+- **The voice engine and brain have separate keys.** If the operator uses the same OpenAI key for
+  both, they enter it again for the brain. See the out-of-scope section.
 
-Rotas (**novas**), todas com `configure: true` (dono e administrador), corpo validado com zod:
+All **new** routes require `configure: true` (owner or administrator). Validate request bodies with
+zod.
 
-- `GET /api/v1/brains`: os cérebros descobertos, com `configured`, o último `key_check`, o número de
-  modelos e `fetchedAt`. Nunca a chave.
-- `PUT /api/v1/brains/[brain]/key` `{ apiKey }`: cifra, grava e, fora da transação, lista os modelos
-  (que é o teste). Responde o resultado do teste.
+- `GET /api/v1/brains` returns the discovered brains with `configured`, the latest `key_check`, the
+  model count, and `fetchedAt`. It never returns the key.
+- `PUT /api/v1/brains/[brain]/key` takes `{ apiKey }`. Encrypt and save the key, then list models
+  outside the transaction to test it. Return the test result.
 - `DELETE /api/v1/brains/[brain]/key`.
-- `POST /api/v1/brains/[brain]/models/refresh`: relê a lista. Limite de 5 por cérebro e organização a
-  cada 10 minutos, o mesmo `createRateLimiter` do teste de chave do motor.
-- `GET /api/v1/brains/[brain]/models`: a lista guardada. Lista com `fetchedAt` acima de 24 horas é
-  relida antes de responder (contando no mesmo limite); falhou a releitura, responde a guardada com
-  `stale: true`.
+- `POST /api/v1/brains/[brain]/models/refresh` refetches the list. Use the same `createRateLimiter`
+  as the voice engine key check, with a limit of 5 per brain and organization per 10 minutes.
+- `GET /api/v1/brains/[brain]/models` returns the cached list. If `fetchedAt` is more than 24 hours
+  old, refetch before responding under the same limit. If the refresh fails, return the cached list
+  with `stale: true`.
 
-Só grava `key_check` e `models` se a chave testada ainda é a salva (o mesmo `where exists` de
-`testEngineKey`).
+Update `key_check` and `models` only if the key tested is still the saved key. Use the same `where
+exists` condition as `testEngineKey`.
 
-### 3.4 A escolha para a análise (fatia 4)
+<a name="34-a-escolha-para-a-análise-fatia-4"></a>
 
-Uma chave de organização (**nova**) `calls.analysis_brain`, `{ brain, model }`, validada com zod.
-Ausente é o comportamento de hoje (o motor do agente).
+### 3.4 Select a model for analysis (part 4)
 
-- Ao salvar, o `model` precisa estar na lista guardada daquele cérebro. Modelo sem preço só é aceito
-  com `acceptUnmeasured: true` no corpo, que a tela só manda depois do aviso (seção 3.6).
-- Com `calls.analysis_brain` gravado, a escolha vale **para o desfecho e para a análise**, que são a
-  mesma chamada paga (desenho da R1, seção 2), e **passa na frente** de `engine.<id>.classify_target`.
-  O destino antigo continua gravado e volta a valer se a escolha for removida.
-- Sem fallback para o motor: cérebro escolhido sem chave, com chave recusada ou fora do ar não lê a
-  ligação, e a linha do tempo diz por quê. Cair no motor pagaria um provedor que o dono deixou de
-  escolher.
+Add the organization setting `calls.analysis_brain` (**new**) with `{ brain, model }` and validate
+it with zod. If absent, use the agent’s voice engine as before.
 
-### 3.5 A rotina, o custo e a linha do tempo (fatia 4)
+- Before saving, check that `model` is in the brain’s cached list. Accept an unpriced model only
+  with `acceptUnmeasured: true`, which the panel sends after showing the warning (section 3.6).
+- A saved `calls.analysis_brain` selection applies to **both classification and analysis**, which
+  share one paid request (R1 design, section 2). It takes precedence over
+  `engine.<id>.classify_target`. Keep the old target saved and use it again when the selection is
+  removed.
+- If the selected brain lacks a valid key or is unavailable, skip analysis and explain why in the
+  timeline. Falling back to the voice engine would bill a provider the owner chose to stop using for
+  analysis.
 
-Em `apps/routines/src/routines/classify_call_outcome.ts`, dentro da primeira transação, depois do
-teto e antes do caminho do motor:
+<a name="35-a-rotina-o-custo-e-a-linha-do-tempo-fatia-4"></a>
 
-1. Lê `calls.analysis_brain`. Ausente: segue o caminho de hoje, sem mudança de linha.
-2. Cérebro não descoberto, ou modelo que sumiu da lista guardada: `outcome_not_classified` e
-   `analysis_not_done` com o motivo **novo** `brain_unavailable`.
-3. Sem `brain.<id>.api_key`: motivo **novo** `brain_no_key`, com `brain` no payload. O `no_key` de
-   hoje tem frase sobre o motor de voz ("o motor de voz do agente não tem chave cadastrada") e
-   mentiria aqui.
-4. Modelo sem preço e agente sem teto (`cost_ceiling_cents = 0`): motivo **novo**
-   `brain_unmeasured_without_ceiling`, nada é pedido (padrão do pedido 1).
-5. Fora da transação: `brain.completeJson` com `outcomePrompt`/`analysisPrompt` e os esquemas que já
-   existem (`OUTCOME_GUESS_SCHEMA`, `ANALYSIS_SCHEMA` e as formas `_GOOGLE`); a leitura é a mesma
-   `readClassifyText`, e o resto da rotina (checagem das citações, `callAnalysisSchema`, `scoreOf`,
-   `erased_at`) não muda.
-6. Custo: `estimateCostMicrocents(price, usage)` com o preço da lista guardada **no momento da
-   leitura**. Uma linha no `usage_ledger` com `engine = 'brain:<id>'` e as colunas novas abaixo.
-   Um resultado **sem `usage`** (prazo vencido depois do processamento, ou 200 fora da forma) é
-   **custo desconhecido**, nunca zero: conta como modelo sem preço para o teto e para a linha do
-   tempo. Condição da revisão do #336. Vale também para um `usage` **sem `inputTokens`**: custo
-   desconhecido, nunca zero no teto. Hoje isso cobre a DeepSeek sem preço, o Haiku 5.5 com preço por
-   faixa e a escrita em cache da Anthropic, que devolvem `usage {}` (regra do board ao fechar o #346).
-   Um teste para cada um desses três casos.
+### 3.5 Routine, cost, and timeline (part 4)
 
-Migration **nova** `db/migrations/<carimbo>_custo_por_modelo.sql`, só para frente:
+In `apps/routines/src/routines/classify_call_outcome.ts`, check the following in the first
+transaction after checking the ceiling and before selecting the voice engine path.
+
+1. Read `calls.analysis_brain`. If it is absent, use the existing behavior.
+2. When discovery does not find the brain or the model disappeared from the cached list, record
+   `outcome_not_classified` and `analysis_not_done` with the **new** reason `brain_unavailable`.
+3. When `brain.<id>.api_key` is missing, use the **new** reason `brain_no_key`, with `brain` in the
+   payload. The current `no_key` message describes the voice engine (“o motor de voz do agente não
+   tem chave cadastrada”), so it would be misleading here.
+4. If the model is unpriced and the agent has no spending limit (`cost_ceiling_cents = 0`), use the
+   **new** reason `brain_unmeasured_without_ceiling` and skip the request (default from decision
+   request 1).
+5. Outside the transaction, call `brain.completeJson` with `outcomePrompt`/`analysisPrompt` and the
+   existing schema (`OUTCOME_GUESS_SCHEMA`, `ANALYSIS_SCHEMA`, and their `_GOOGLE` forms). Continue
+   to read the response with `readClassifyText`. Preserve the quote verification,
+   `callAnalysisSchema`, `scoreOf`, and `erased_at` behavior.
+6. Calculate cost with `estimateCostMicrocents(price, usage)` and the price in the model list when
+   it was read. Write a `usage_ledger` row with `engine = 'brain:<id>'` and the new columns below. A
+   response without `usage` (timeout after processing or malformed HTTP 200 response) has **unknown
+   cost**. Treat it as unpriced for the ceiling and timeline, as required by the #336 review. The
+   same applies to `usage` without `inputTokens`. When #346 closed, this covered unpriced DeepSeek
+   models, tier-priced Haiku 5.5, and Anthropic cache writes, which return `usage {}`. Test each of
+   the three cases.
+
+Add the **new** forward-only migration `db/migrations/<carimbo>_custo_por_modelo.sql`.
 
 ```sql
 alter table usage_ledger
@@ -256,184 +277,224 @@ alter table usage_ledger
   add column cost_measured boolean not null default true;
 ```
 
-- `model` é o modelo cobrado; nulo nas linhas antigas e nas da voz (não se reescreve linha antiga).
-- `cost_measured = false` na linha cujo preço não era conhecido: tokens gravados, custo zero, e o
-  zero não é confundido com grátis. A tela de custo (`/costs`) e o detalhe da chamada mostram "custo
-  não medido" quando alguma linha da chamada tem `false`.
-- `call_analyzed` e as falhas ganham `brain` e `costMeasured` no payload. Os três motivos novos
-  (`brain_unavailable`, `brain_no_key`, `brain_unmeasured_without_ceiling`) entram no vocabulário fechado com frase na linha do tempo, em pt-BR, inglês e espanhol (o CI
-  reprova motivo sem frase).
+- `model` identifies the billed model. It stays null for existing rows and voice usage. Leave old
+  rows in place.
+- Set `cost_measured = false` on rows of unknown price. Record the token count with zero in the cost
+  column and distinguish that value from free usage. The Costs screen (`/costs`) and call detail
+  indicate that cost was unmeasured when any row for the call has `false`.
+- Add `brain` and `costMeasured` to the payloads for `call_analyzed` and its failure events. Add
+  `brain_unavailable`, `brain_no_key`, and `brain_unmeasured_without_ceiling` to the reason
+  vocabulary, with timeline messages in Brazilian Portuguese, English, and Spanish. CI rejects
+  reasons without copy.
 
-### 3.6 Tela (fatias 3 e 4)
+<a name="36-tela-fatias-3-e-4"></a>
 
-- **`/settings/brains`** (**nova**, fatia 3), "Cérebros": um cartão por cérebro descoberto, com o
-  link para pegar a chave, o campo de chave (nunca preenchido de volta; mostra só "chave salva"),
-  "Salvar e testar", "Atualizar lista", "Remover", o resultado do último teste em frase e a lista de
-  modelos com busca (sem acento e sem caixa, como o `ModelPicker` da referência), cada linha com o
-  preço de entrada e de saída por milhão de tokens, **a fonte e a data**, e a marca "sem preço
-  conhecido" **visível na linha**, não só num balão (na referência só aparece no balão).
-- Frases do resultado do teste: uma por código de `BrainFailure`, dizendo o que fazer
-  ("O provedor recusou a chave. Confira se copiou inteira e se ela não foi revogada.";
-  "A conta está sem crédito."; etc.). O status HTTP aparece entre parênteses.
-- **Na seção da análise** (fatia 4b; hoje ela fica em `apps/panel/src/app/(app)/settings/page.tsx`,
-  painel `analysisTitle`, e não em `/settings/calls`): "Quem lê a ligação": "O motor do agente
-  (padrão)" ou um cérebro e um modelo, escolhidos de uma lista pesquisável só com cérebros que têm
-  chave aceita. Ao escolher modelo sem preço, aviso fixo antes de salvar: "O preço deste modelo não é
-  conhecido. O custo da análise não vai ser medido, e ela só roda nas ligações de agentes com teto de
-  custo." O aviso continua visível depois de salvo.
-- Toda frase em `apps/panel/src/i18n/` nas três línguas (convenção 9).
+### 3.6 Panel (parts 3 and 4)
 
-## 4. Fatias
+- Add **`/settings/brains`** (**new**, part 3) with one card per discovered brain. Each card has a
+  link to get a key, a key field that stays blank after saving, a saved-key indicator, Save and
+  test, Refresh list, and Remove controls, and a sentence with the latest test result. Provide model
+  search that ignores case and diacritics, like the reference `ModelPicker`. Each result row shows
+  input and output prices per million tokens, with **source and date**, or a **visible label on the
+  row** for an unknown price. The reference shows this label only in a tooltip.
+- Provide one actionable message for each `BrainFailure` code. Examples include “The provider
+  rejected the key. Check that you copied the whole key and that it is still active” and “The
+  account is out of credit.” Include the HTTP status in parentheses.
+- **In the analysis section** (part 4b, at the `analysisTitle` panel in
+  `apps/panel/src/app/(app)/settings/page.tsx` at the time, outside `/settings/calls`), offer the
+  default agent engine or a brain and model. The searchable list includes only brains with an
+  accepted key. For unpriced models, show a persistent warning before saving that analysis cost
+  cannot be measured and analysis only runs for calls made by agents with a cost ceiling. Keep the
+  warning visible after saving.
+- Put all panel text in the three language dictionaries in `apps/panel/src/i18n/` (convention 9).
 
-Cada fatia é um PR de rascunho do **Desenvolvedor 2** contra `main`, com fragmento em `.changes/`,
-verificado pelo **Verificador 2**. Uma de cada vez, nesta ordem.
+<a name="4-fatias"></a>
 
-| Fatia | O que entra | Arquivos que toca |
+## 4. Implementation parts
+
+Developer 2 opens a draft PR against `main` for each part, with a fragment in `.changes/`. Verifier
+2 checks each PR. Complete one at a time in this order.
+
+| Part | Scope | Files |
 |---|---|---|
-| **1. A peça, OpenAI e OpenRouter** | `brain.ts`, `brain-load.ts`, `brains/openai.ts`, `brains/openrouter.ts`, testes com respostas gravadas (lista, filtro, preço do OpenRouter, preço desconhecido, cada falha, JSON fora da forma), entrada `./brain` no `package.json` do pacote, `CREDITS.md` se trouxer código | `packages/voice-engine/src/brain*.ts`, `packages/voice-engine/src/brains/**`, `packages/voice-engine/package.json`, `packages/voice-engine/src/index.ts` (só a exportação), `CREDITS.md`, `.changes/` |
-| **2. Anthropic, Gemini e DeepSeek** | os três arquivos e os testes, com o bloco de fontes e datas | `packages/voice-engine/src/brains/**`, `CREDITS.md`, `.changes/` |
-| **3. Credenciais e catálogo na tela** | settings da 3.3, as rotas, `/settings/brains`, dicionários, testes de banco (isolamento entre organizações, troca de chave apaga lista, chave nunca na resposta, limite) | `apps/panel/src/app/api/v1/brains/**`, `apps/panel/src/server/brains.ts` (**novo**), `apps/panel/src/app/(app)/settings/brains/**`, `apps/panel/src/i18n/*/brains.ts` (**novo**), o item do menu de configurações, `.changes/` |
-| **4a. A análise no cérebro escolhido (rotina)** | migration da 3.5, `calls.analysis_brain` com zod e a validação ao salvar (modelo na lista guardada; sem preço só com `acceptUnmeasured`), o caminho na rotina, os três motivos novos com frase na linha do tempo, `model`/`cost_measured` no extrato, testes de banco (os casos 2 a 6 da 3.5, os três de `usage` sem `inputTokens`, sem fallback para o motor, remover a escolha volta ao de antes) | `db/migrations/<novo>`, `apps/routines/src/routines/classify_call_outcome.ts` e testes, `apps/panel/src/server/settings.ts` (só a chave nova), `apps/panel/src/i18n/*/timeline.ts`, `.changes/` |
-| **4b. A escolha e o custo na tela** | "Quem lê a ligação" no painel da análise, com o aviso da 3.6 antes e depois de salvar; "custo não medido" em `/costs` e no detalhe da chamada; a confirmação de remover a chave quando o cérebro é o escolhido; as lacunas 1, 2, 4 e 5 do parecer do #350 (limite por cérebro com teste; refresh falho devolve a lista guardada com `stale`; filtro zod item a item na escrita; usar ou remover `modelsTitle`) | `apps/panel/src/app/(app)/settings/page.tsx` (só o painel da análise), `apps/panel/src/server/costs.ts`, `apps/panel/src/app/(app)/costs/**`, `apps/panel/src/app/(app)/calls/[id]/**` (só a marca de custo), `apps/panel/src/server/brains.ts`, `apps/panel/src/app/(app)/settings/brains/**`, i18n, `.changes/` |
+| **1. Brain component, OpenAI, and OpenRouter** | `brain.ts`, `brain-load.ts`, `brains/openai.ts`, `brains/openrouter.ts`, recorded-response tests (listing, filtering, OpenRouter pricing, unknown prices, all failures, malformed JSON), a `./brain` entry in the package's `package.json`, and `CREDITS.md` if code is reused | `packages/voice-engine/src/brain*.ts`, `packages/voice-engine/src/brains/**`, `packages/voice-engine/package.json`, `packages/voice-engine/src/index.ts` (export only), `CREDITS.md`, `.changes/` |
+| **2. Anthropic, Gemini, and DeepSeek** | Three provider files and their tests, with source URLs and dates | `packages/voice-engine/src/brains/**`, `CREDITS.md`, `.changes/` |
+| **3. Credentials and model catalog in the panel** | Settings from section 3.3, the routes, `/settings/brains`, dictionaries, and database tests for organization isolation, clearing the list when replacing the key, keeping keys out of responses, and rate limits | `apps/panel/src/app/api/v1/brains/**`, `apps/panel/src/server/brains.ts` (**new**), `apps/panel/src/app/(app)/settings/brains/**`, `apps/panel/src/i18n/*/brains.ts` (**new**), the settings menu item, `.changes/` |
+| **4a. Analysis routine with the selected brain** | Migration from section 3.5, `calls.analysis_brain` with zod and save-time validation (the model must be in the cached list, and unpriced models require `acceptUnmeasured`), the routine path, the three new reasons with timeline messages, and `model`/`cost_measured` in the ledger. Add database tests for section 3.5 cases 2 through 6, all three cases of `usage` without `inputTokens`, the absence of fallback to the engine, and restoration of the previous behavior when removing the selection. | `db/migrations/<novo>`, `apps/routines/src/routines/classify_call_outcome.ts` and its tests, `apps/panel/src/server/settings.ts` (new setting only), `apps/panel/src/i18n/*/timeline.ts`, `.changes/` |
+| **4b. Model selection and costs in the panel** | Model selection in the analysis panel with the warning from section 3.6 before and after saving. Mark unmeasured costs in `/costs` and the call detail. Confirm key removal if the selected brain uses it. Address findings 1, 2, 4, and 5 from the #350 review: test the per-brain limit, return the cached list with `stale` when refresh fails, validate each item with zod at write time, and use or remove `modelsTitle`. | `apps/panel/src/app/(app)/settings/page.tsx` (analysis panel only), `apps/panel/src/server/costs.ts`, `apps/panel/src/app/(app)/costs/**`, `apps/panel/src/app/(app)/calls/[id]/**` (cost label only), `apps/panel/src/server/brains.ts`, `apps/panel/src/app/(app)/settings/brains/**`, i18n, `.changes/` |
 
-**Fatia 4b, ajuste de 16/11 (Arquiteto, ao abrir a fatia):**
+**Architect’s 16 November update when opening part 4b**
 
-- **Parte do ramo do #354** (`feat/cerebro-analise-rotina`, `7fcea3a`), porque a tela lê
-  `calls.analysis_brain` e `usage_ledger.cost_measured`, que só existem nele. O PR aponta para
-  `main` e fica em rascunho até o #354 ser mesclado; depois disso, o ramo recebe a `main`. Se o #354
-  mudar de head antes do merge, a 4b recebe o ramo novo.
-- **Entram também as lacunas 1 e 2 do parecer do Verificador 2 no #354:** um teste em que
-  `calls.analysis_brain` fora da forma (gravado à mão) dá `brain_unavailable` e nunca cai no motor;
-  e o teste "remover a escolha volta ao `classify_target`" passa a gravar a escolha, ler, remover e
-  ler de novo (ou troca de nome para o que mede). Arquivo a mais:
-  `apps/routines/src/routines/classify_call_outcome.db.test.ts` (só testes).
-- **Não toca** `settings/layout.tsx` nem `apps/voice`: a fatia 7 da R12 (trilha A) abre
-  `/settings/speech-filter` ao mesmo tempo. Choque possível em `server/settings.ts` e em
-  `calls/[id]/**`; são acréscimos, e quem chegar depois faz o merge da `main`.
-- **Condição da revisora no merge do #354 (`a2ce389`):** hoje a tela de Custos e a da chamada
-  somam `cost_cents` e nenhum ponto do painel lê `cost_measured`. Na 4b, **cada soma** carrega
-  também quantas linhas não foram medidas: o total do período, cada dia, cada agente, cada motor e
-  o total da chamada. Onde houver pelo menos uma, a tela diz "há custo não medido" ao lado do
-  valor, e o valor nunca aparece como completo. As duas rotas que devolvem as mesmas somas,
-  `api/v1/system/costs` e `api/v1/calls/[id]`, ganham o campo `unmeasuredCount` (só acréscimo,
-  nada muda para quem já lê). Teste de banco: um período com uma linha medida e uma não medida
-  mostra a soma da medida **e** o aviso, nas duas telas e nas duas rotas; um período só com
-  linhas medidas não mostra aviso. Arquivos a mais: `apps/panel/src/app/api/v1/system/costs/route.ts`
-  e `apps/panel/src/app/api/v1/calls/[id]/route.ts`.
-- **Não medido pelo Arquiteto:** não li o diff do #354 inteiro; não conferi se a
-  transcrição (`api/v1/calls/[id]/transcription`) também devolve custo somado.
+- **Base this work on #354** (`feat/cerebro-analise-rotina`, `7fcea3a`), where
+  `calls.analysis_brain` and `usage_ledger.cost_measured` exist. Point the draft PR at `main` and
+  keep it in draft until #354 merges. Then merge `main` into the branch. If the #354 head changes
+  before merge, update part 4b from the new branch.
+- **Address findings 1 and 2 from Verifier 2's #354 review.** Write a test that stores malformed
+  `calls.analysis_brain` directly and checks for `brain_unavailable` without falling back to the
+  voice engine. The test titled “removing the selection restores `classify_target`” should write,
+  read, remove, and read the selection again. Otherwise, rename it to match what it verifies.
+  Include `apps/routines/src/routines/classify_call_outcome.db.test.ts` for tests only.
+- Leave `settings/layout.tsx` and `apps/voice` outside this work. R12 part 7 (track A) adds
+  `/settings/speech-filter` in parallel. Changes may overlap in `server/settings.ts` and
+  `calls/[id]/**`. Both are additions, so the latter branch merges `main`.
+- **Condition from the #354 merge review (`a2ce389`).** At the time, the Costs and call detail
+  screens summed `cost_cents` without reading `cost_measured`. In 4b, each sum includes a count of
+  unmeasured rows for the period total, each day, each agent, each engine, and the call total. When
+  at least one row is unmeasured, show an unmeasured-cost label alongside the amount so the
+  displayed sum is clearly partial. Add `unmeasuredCount` to `api/v1/system/costs` and
+  `api/v1/calls/[id]` as a backward-compatible field. Test one measured and one unmeasured row in a
+  period and verify that both screens and both routes show the measured sum and indicate unmeasured
+  cost. With only measured rows, no warning appears. Include
+  `apps/panel/src/app/api/v1/system/costs/route.ts` and
+  `apps/panel/src/app/api/v1/calls/[id]/route.ts`.
+- **Unverified by the architect.** The full #354 diff and whether the transcript route
+  (`api/v1/calls/[id]/transcription`) also returns a summed cost.
 
-Choque possível com a trilha A: `apps/panel/src/i18n/*/timeline.ts` (frases de motivo) e
-`packages/voice-engine/src/index.ts`. O vocabulário do motivo da análise mora na própria rotina
-(`AnalysisNotDoneReason`), e não em `packages/core/src/types.ts`; a fatia 4a não precisa tocar ali. As duas são acréscimos de linha; quem chegar depois faz o
-merge da `main`.
+Track A may also change `apps/panel/src/i18n/*/timeline.ts` (reason messages) and
+`packages/voice-engine/src/index.ts`. The analysis reason vocabulary is in the routine
+(`AnalysisNotDoneReason`), so part 4a leaves `packages/core/src/types.ts` untouched. Both branches
+add lines. The latter branch merges `main`.
 
-O motor em pipeline (R5) e os analistas ao vivo (R6) usam `loadBrains` e `completeJson` (ou um
-`complete` de texto livre que eles acrescentam) depois. Nada deles entra aqui.
+The pipeline engine (R5) and live analysts (R6) will use `loadBrains` and `completeJson` (or add a
+free-text `complete`). Their implementation is outside this design.
 
-## 5. Critério de aceite
+<a name="5-critério-de-aceite"></a>
 
-O que uma pessoa consegue fazer quando terminar:
+## 5. Acceptance criteria
 
-1. O operador abre "Cérebros", cola as chaves de Anthropic, OpenAI, Gemini, DeepSeek e OpenRouter, e
-   em cada uma vê o resultado do teste e a lista de modelos atual daquela chave, com preço, fonte e
-   data, ou a marca "sem preço conhecido".
-2. Uma chave errada mostra o motivo em frase, sem nenhum pedaço da chave nem texto do provedor.
-3. Na seção da análise, ele escolhe um cérebro e um modelo. A próxima ligação terminada é lida por
-   esse modelo; a linha do tempo diz qual; o extrato tem a linha com `model` e o custo medido.
-4. Escolhe um modelo sem preço: vê o aviso antes e depois de salvar; ligação de agente sem teto não
-   é lida e a linha do tempo diz por quê; com teto, é lida e o custo aparece como "não medido".
-5. Remove a escolha: a próxima ligação volta a ser lida como antes (motor ou `classify_target`).
-6. Quem atualiza e não mexe em nada não vê diferença nenhuma, nem no custo.
-7. `pnpm verify` e `pnpm test:db` verdes em cada fatia.
+A person can verify the following after the feature ships.
 
-Fracasso mesmo funcionando:
+1. The operator opens the brain settings, enters keys for Anthropic, OpenAI, Gemini, DeepSeek, and
+   OpenRouter, and sees each test result and the current models available with the key. Each model
+   shows a price, source, and date, or an unknown-price label.
+2. A rejected key shows a plain-language reason without including any key fragment or raw provider
+   text.
+3. The operator selects a brain and model in the analysis section. The selected model analyzes the
+   next completed call. The timeline identifies it, and the usage ledger includes a row with `model`
+   and the measured cost.
+4. Selecting an unpriced model shows a warning before and after saving. A call from an agent without
+   a ceiling skips analysis and explains why in the timeline. A call with a ceiling is analyzed, and
+   its cost shows as unmeasured.
+5. Removing the selection restores analysis through the original voice engine or `classify_target`
+   for the next call.
+6. Updating without changing settings preserves existing behavior and costs.
+7. `pnpm verify` and `pnpm test:db` pass for each part.
 
-- Lista de modelos escrita no código (um modelo novo do provedor só aparece depois de uma versão).
-- Modelo sem preço com custo zero no extrato e nada dizendo que não foi medido.
-- Chave em texto puro em qualquer lugar: banco, log, evento, resposta de rota, mensagem de erro,
-  fixture de teste com chave que parece real.
-- Teste de chave que passa com chave recusada porque a lista é pública (OpenRouter).
-- Cérebro escolhido que falha e cai em silêncio no motor, pagando outro provedor.
-- Um provedor exigir editar um arquivo índice para aparecer.
+The following conditions fail acceptance even if the feature otherwise operates.
 
-E a lista "O que o CI não vê" do `AGENTS.md`, inteira, em toda fatia.
+- The model list is hardcoded and takes a release to show a new provider model.
+- The ledger shows zero for an unpriced model with no indication that cost was unmeasured.
+- A key appears in plaintext in the database, logs, events, route responses, errors, or a test
+  fixture that looks like a real key.
+- An invalid key passes the test because the catalog is public (OpenRouter).
+- A failing selected brain falls back silently to the engine, billing a different provider.
+- Adding a provider requires a change to an index file.
 
-## 6. Fora do escopo
+Apply the full human review checklist in `AGENTS.md` to every part.
 
-- Reaproveitar a chave do motor de voz no cérebro do mesmo provedor. Evita colar duas vezes, mas
-  mistura dois testes de chave diferentes; vira pedido se o dono reclamar.
-- Escolha de cérebro por agente (a análise é configuração da organização hoje).
-- Provedor com endereço próprio ("custom") no catálogo: o `classify_target` continua cobrindo isso.
-  Retirar o `classify_target` é decisão à parte, depois de o catálogo estar em uso.
-- Login por assinatura (o "openai-assinatura" da referência).
-- Sincronização periódica em segundo plano e catálogo global entre organizações.
-- O motor em pipeline (R5) e os analistas ao vivo (R6).
+<a name="6-fora-do-escopo"></a>
 
-## 7. Pedidos de decisão
+## 6. Out of scope
 
-Vão ao lote do Líder, no formato do `GOVERNANCE.md`.
+- Reusing a voice engine key for the same provider's brain. This would avoid entering the key twice
+  but combine two distinct key checks. Revisit if the owner asks.
+- Selecting a brain per agent. Analysis is an organization setting.
+- Adding a custom provider endpoint to the catalog. `classify_target` continues to cover this.
+  Consider retiring `classify_target` separately once the catalog is in use.
+- Subscription login (the reference's "openai-assinatura").
+- Periodic background sync and a global catalog shared across organizations.
+- The pipeline engine (R5) and live analysts (R6).
 
-**Pedido 1.** Dono: Arquiteto.
+<a name="7-pedidos-de-decisão"></a>
 
-## Decisão: modelo sem preço conhecido pode ser escolhido para ler a ligação?
+## 7. Decision requests
 
-**Quem decide:** dono do projeto
-**O que está parado esperando:** fatia 4 da R4 (nada antes dela)
+Send these requests to the lead for the next batch in `GOVERNANCE.md` format.
 
-### Opções
-- **A.** Pode ser escolhido só com aviso na tela, e só lê ligação de agente com teto de custo ligado.
-  Custo: o gasto com esse modelo não entra no teto; o teto só limita a voz da mesma ligação.
-- **B.** Pode ser escolhido livremente, com aviso. Custo: gasto sem medida e sem limite nenhum.
-- **C.** Não pode ser escolhido. Custo: modelo novo fica indisponível até alguém conferir o preço e
-  publicar uma versão (com o pedido 2 em B, isso é sempre).
+**Request 1.** Owner: Architect.
 
-### Recomendação
-A, porque deixa usar o modelo novo que o dono pediu e nunca esconde que o custo não foi medido.
+<a name="decisão-modelo-sem-preço-conhecido-pode-ser-escolhido-para-ler-a-ligação"></a>
 
-### Se ninguém responder em 3 dias, vale: A (o padrão que a tarefa já trazia)
+## Can the operator choose an unpriced model for call analysis?
 
-### Não medido
-Quantos modelos de cada provedor ficam sem preço com o pedido 2 em B. Medido só na OpenAI (fatia 1,
-16/11): a tabela tem 15 modelos com preço, e os mais novos (`gpt-6*`, `gpt-5.6*`, `gpt-5.5`,
-`gpt-5.4`) ficam sem preço. Com C, nenhum desses mais novos poderia ler a ligação. Na fatia 2
-(16/11): 17 com preço na Anthropic, 5 no Gemini e nenhum na DeepSeek.
+**Decider.** Project owner. **Waiting on this decision.** R4 part 4. Earlier parts can proceed.
 
-**Pedido 2.** Dono: Arquiteto.
+<a name="opções"></a>
 
-## Decisão: de onde vem o preço dos modelos de OpenAI, Anthropic, Gemini e DeepSeek?
+### Options
+- **A.** Allow selection with a panel warning and analyze calls only for agents with cost ceilings.
+  Spending on this model remains outside the ceiling, which limits voice costs for the same call.
+- **B.** Allow selection with a warning and no ceiling requirement. Spending is unmeasured and
+  unlimited.
+- **C.** Reject selection. A new model remains unavailable until someone verifies its price and
+  ships a release. This always applies with option B in decision request 2.
 
-**Quem decide:** dono do projeto
-**O que está parado esperando:** nada parado; muda a fatia 2 ou uma fatia 5
+<a name="recomendação"></a>
 
-### Opções
-- **A.** Ler `https://models.dev/api.json` (projeto aberto que publica preço por modelo e provedor,
-  usado pela referência para OpenAI e Anthropic), com fonte e data da leitura. Custo: a instalação
-  passa a falar com um terceiro, e um preço errado lá vira custo errado aqui.
-- **B.** Tabela no arquivo de cada provedor, com a página de preços e a data. Custo: modelo novo
-  fica "sem preço" até uma versão; manter a tabela é trabalho a cada lançamento.
-- **C.** Não ter preço para esses provedores. Custo: só o OpenRouter teria custo medido.
+### Recommendation
+A. It provides access to newer models as requested and shows when cost is unmeasured.
 
-### Recomendação
-B agora, porque não acrescenta dependência externa e é reversível; A fica para depois de medir a
-diferença entre os dois em alguns modelos.
+<a name="se-ninguém-responder-em-3-dias-vale-a-o-padrão-que-a-tarefa-já-trazia"></a>
 
-### Se ninguém responder em 7 dias, vale: B
+### If there is no response within 3 days, use A, the existing task default.
 
-### Não medido
-A licença e a frequência de atualização do models.dev; quantos preços dele batem com a página do
-provedor.
+<a name="não-medido"></a>
 
-## 8. Não medido
+### Unmeasured
+The number of unpriced models per provider under option B for decision request 2. Part 1 checked
+OpenAI on 16 November and found prices for 15 models. The newest models (`gpt-6*`, `gpt-5.6*`,
+`gpt-5.5`, `gpt-5.4`) remained unpriced, so option C would exclude all of them from analysis. Part 2
+checked prices on 16 November and found 17 Anthropic models, 5 Gemini models, and no DeepSeek models
+with representable prices.
 
-> **Não medido no desenho.** Esta lista é de quando o desenho foi escrito, antes do código. O que
-> cada fatia deixou de medir está no PR dela e na DESA-12.
+**Request 2.** Owner: Architect.
 
-- Os endereços, cabeçalhos e formas de resposta da seção 3.2 vêm da referência em `9dea1ee`, não da
-  documentação de cada provedor nesta data. O Desenvolvedor confere e escreve a fonte e a data.
-- Se a Anthropic oferece hoje saída estruturada por esquema em `/v1/messages`, ou só por ferramenta.
-- Se `GET /models` do OpenAI e do DeepSeek devolve algo que permita filtrar por modalidade sem a
-  exclusão por nome.
-- O tamanho da lista do OpenRouter (centenas de modelos) dentro de um `jsonb` em `settings`; a
-  referência guarda numa tabela. Se passar de algumas centenas de KB, a fatia 3 troca por tabela.
-- Nenhum preço citado foi conferido hoje. Nenhum código foi rodado.
+<a name="decisão-de-onde-vem-o-preço-dos-modelos-de-openai-anthropic-gemini-e-deepseek"></a>
+
+## Where should model pricing come from for OpenAI, Anthropic, Gemini, and DeepSeek?
+
+**Decider.** Project owner. Work can proceed. The decision may change part 2 or become part 5.
+
+<a name="opções-1"></a>
+
+### Options
+- **A.** Fetch `https://models.dev/api.json`, an open project that publishes prices by provider and
+  model. The reference uses it for OpenAI and Anthropic. Record the source and fetch date. This adds
+  a third-party service call, and incorrect listed prices would affect cost calculations.
+- **B.** Keep a table in each provider file with the provider's price page and date. New models
+  remain unpriced until a release, and the tables require maintenance for each release.
+- **C.** Omit pricing for those providers. Only OpenRouter cost would be measured.
+
+<a name="recomendação-1"></a>
+
+### Recommendation
+Use B for now. It adds no external dependency and can be reversed. Revisit A after comparing prices
+from both sources for a sample of models.
+
+<a name="se-ninguém-responder-em-7-dias-vale-b"></a>
+
+### If there is no response within 7 days, use B.
+
+<a name="não-medido-1"></a>
+
+### Unmeasured
+The models.dev license and update frequency, and the number of prices that match the provider's own
+price page.
+
+<a name="8-não-medido"></a>
+
+## 8. Unmeasured at design time
+
+> This list reflects what was unmeasured before implementation. Each PR and DESA-12 record what
+> remains unmeasured after its part.
+
+- Section 3.2 uses the endpoints, headers, and response forms from the reference at `9dea1ee`. The
+  developer checks the provider documentation and records the source and date.
+- Whether Anthropic currently returns schema-constrained structured output through `/v1/messages` or
+  requires a tool.
+- Whether `GET /models` from OpenAI and DeepSeek provides enough information to filter by modality
+  without excluding models by name.
+- The storage size of OpenRouter's list (hundreds of models) in a `jsonb` field in `settings`. The
+  reference stores this data in a table. If the list exceeds a few hundred KB, use a table in part
+  3.
+- The author verified no prices and ran no code while writing this design.

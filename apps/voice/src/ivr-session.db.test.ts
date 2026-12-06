@@ -1,6 +1,6 @@
-// A URA (menu por teclas, #223), a máquina de estados sobre um transporte falso e o banco de verdade:
-// as ações (T2, T3), o tempo e a tecla inválida (T4), a privacidade da tecla (T5) e cada linha da
-// tabela de falhas do desenho (T6). O caminho inteiro, com o AudioSocket, fica em `ivr.db.test.ts`.
+// URA keypad menu (#223) state machine over fake transport with a real database. Cover actions T2 and T3,
+// deadlines and invalid digits (T4), digit privacy (T5), and each row of the design failure table (T6). The
+// complete path with AudioSocket is in `ivr.db.test.ts`.
 import { randomUUID } from "node:crypto";
 import { loadIvrMenu, withOrg, withSystem, type Db, type IvrMenu } from "@deskvoice/core";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -41,7 +41,7 @@ interface Harness {
   session: ReturnType<typeof startIvrSession>;
 }
 
-/** Uma organização, o menu, uma chamada tocando e a URA atendendo. `options` recebe o id de um agente ligado. */
+/** An organization, a menu, a ringing call, and URA answering. `options` receives the ID of an enabled agent. */
 async function answer(label: string, build: (agents: { on: string; off: string }) => MenuOptions, options: Partial<IvrDeps> & { hold?: boolean; rig?: (transport: KeypadFake, menu: IvrMenu) => void } = {}): Promise<Harness> {
   const { hold, rig, ...extra } = options;
   const organizationId = await createOrganization(app, label);
@@ -66,7 +66,7 @@ async function answer(label: string, build: (agents: { on: string; off: string }
   return { organizationId, callId, menu, transport, timers, logs, handedOff, session };
 }
 
-/** Espera o anúncio da tentativa `n` sair e a espera pela tecla ser armada. */
+/** Wait for attempt `n`'s announcement and for the keypad deadline to arm. */
 const promptPlayed = async (h: Harness, n: number): Promise<void> => {
   await waitFor(() => h.transport.sent.length >= n, `prompt ${n}`);
   await waitFor(() => h.timers.held().includes(h.menu.timeoutMs), `the wait after prompt ${n}`);
@@ -83,8 +83,8 @@ const STANDARD = (agents: { on: string; off: string }): MenuOptions => ({
   ],
 });
 
-describe("URA: as ações", { timeout: 60_000 }, () => {
-  it("T2: a opção `agent` grava o agente na chamada e passa o mesmo transporte à conversa; depois, a tecla e o desligar não são mais da URA", async () => {
+describe("URA: actions", { timeout: 60_000 }, () => {
+  it("T2: the `agent` option saves the call's agent and passes the same transport to the conversation, which takes over IVR keypress and hang-up handling", async () => {
     const h = await answer("ivr-agent", STANDARD);
     await promptPlayed(h, 1);
     expect(await callOf(app, h.callId)).toMatchObject({ status: "in_progress" });
@@ -100,7 +100,7 @@ describe("URA: as ações", { timeout: 60_000 }, () => {
       { kind: "ivr_option_chosen", payload: { digit: "1", label: "Recepção", action: "agent", elapsed_ms: expect.any(Number) } },
     ]);
 
-    // Depois da passagem: a tecla não chega à URA, e o desligar dela não encerra nada.
+    // After handoff, the digit never reaches URA and its hang-up handler cannot end the call.
     const before = await eventsOf(app, h.callId);
     h.transport.press("2");
     h.transport.press("9");
@@ -111,7 +111,7 @@ describe("URA: as ações", { timeout: 60_000 }, () => {
     expect(h.transport).toMatchObject({ hangups: 0, closes: 0, transferredTo: null });
   });
 
-  it("o áudio de quem ouve o menu é descartado: a conversa que assume não recebe nada de antes da passagem", async () => {
+  it("discards caller audio during the menu so the conversation receives no pre-handoff audio", async () => {
     const heardByAgent: Buffer[] = [];
     const h = await answer("ivr-audio-dropped", STANDARD, {
       startAgent: (_agentId, keypad) => keypad.onAudio((pcm) => void heardByAgent.push(pcm)),
@@ -123,13 +123,13 @@ describe("URA: as ações", { timeout: 60_000 }, () => {
     h.transport.press("1");
     expect(await h.session.done).toEqual({ result: "agent", endReason: null });
     expect(heardByAgent).toEqual([]);
-    // O que chega depois da passagem é da conversa.
+    // Events received after handoff belong to the conversation.
     const after = Buffer.alloc(320, 2);
     h.transport.hear(after);
     expect(heardByAgent).toEqual([after]);
   });
 
-  it("T3: a opção `transfer` transfere para o número dela, e `hangup` desliga", async () => {
+  it("T3: the `transfer` option dials its configured number and `hangup` disconnects", async () => {
     const transfer = await answer("ivr-transfer", STANDARD);
     await promptPlayed(transfer, 1);
     transfer.transport.press("2");
@@ -152,7 +152,7 @@ describe("URA: as ações", { timeout: 60_000 }, () => {
     ]);
   });
 
-  it("a tecla no meio do anúncio corta o que falta tocar e vale como escolha", async () => {
+  it("a keypress during the announcement stops the remaining playback and selects the option", async () => {
     const h = await answer("ivr-barge", STANDARD, { hold: true });
     await waitFor(() => h.transport.sent.length === 1, "the prompt");
     expect(h.timers.held()).not.toContain(h.menu.timeoutMs);
@@ -162,7 +162,7 @@ describe("URA: as ações", { timeout: 60_000 }, () => {
     expect(h.transport.transferredTo).toBe(PERSON);
   });
 
-  it("quem ligou desliga no meio do menu: a chamada termina por `caller_hangup`, sem tocar nada", async () => {
+  it("if the caller hangs up during the menu, ends with `caller_hangup` without playing more audio", async () => {
     const h = await answer("ivr-caller-gone", STANDARD);
     await promptPlayed(h, 1);
     h.transport.callerHangup();
@@ -173,12 +173,12 @@ describe("URA: as ações", { timeout: 60_000 }, () => {
   });
 });
 
-describe("URA: sem escolha (T4)", { timeout: 60_000 }, () => {
-  it("o tempo acaba em cada tentativa, o anúncio repete até `max_attempts`, e `person` vai à primeira pessoa pela ordem do teclado", async () => {
+describe("URA: no selection (T4)", { timeout: 60_000 }, () => {
+  it("each attempt times out, replays up to `max_attempts`, and `person` transfers to the first person in keypad order", async () => {
     const h = await answer("ivr-timeout-person", () => ({
       maxAttempts: 3,
       onNoChoice: "person",
-      // O `0` vem depois do `9` no teclado, embora venha antes na tabela ASCII.
+      // `0` follows `9` on the keypad even though it precedes it in the ASCII table.
       options: [
         { digit: "0", label: "Telefonista", action: "transfer", transferE164: OTHER_PERSON },
         { digit: "9", label: "Plantão", action: "transfer", transferE164: PERSON },
@@ -201,7 +201,7 @@ describe("URA: sem escolha (T4)", { timeout: 60_000 }, () => {
     ]);
   });
 
-  it("tecla que não é opção conta como tentativa, e `hangup` toca a fala \"sem escolha\" no idioma do menu e desliga", async () => {
+  it("an unmapped key counts as an attempt, and `hangup` plays the localized no-selection prompt before disconnecting", async () => {
     const h = await answer("ivr-invalid-hangup", (agents) => ({ ...STANDARD(agents), language: "en", maxAttempts: 2, onNoChoice: "hangup" }));
     await promptPlayed(h, 1);
     h.transport.press("5");
@@ -221,7 +221,7 @@ describe("URA: sem escolha (T4)", { timeout: 60_000 }, () => {
   });
 });
 
-/** Todo texto que um evento ou um log carrega, para procurar tecla nele. */
+/** Gather all event and log text to check for digits. */
 function stringsIn(value: unknown, out: string[] = []): string[] {
   if (typeof value === "string") out.push(value);
   else if (Array.isArray(value)) for (const item of value) stringsIn(item, out);
@@ -233,8 +233,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const KEY = /[0-9*#]/;
 
 /**
- * A lista do que a URA pode escrever no log: cada mensagem é um texto fixo (sem nada interpolado), e
- * cada campo, um destes nomes. Mensagem nova ou campo novo derruba o T5 até entrar aqui de propósito.
+ * URA log allowlist. Every message must use fixed text without interpolation, and every field must have a
+ * listed name. Adding a message or field fails T5 until it is approved here.
  */
 const IVR_LOG_MESSAGES = new Set([
   "ivr started",
@@ -252,23 +252,22 @@ const IVR_LOG_MESSAGES = new Set([
 const IVR_LOG_FIELDS = new Set(["level", "message", "callId", "menuId", "agentId", "options", "result", "endReason", "kind", "language", "error", "step"]);
 
 /**
- * A lista do que um evento da chamada pode levar, em qualquer `kind`: os nomes de campo e os valores
- * de texto fixos. Fora estes, um texto só pode ser uuid, o número de destino do menu ou o rótulo da
- * opção; `digit` só existe em `ivr_option_chosen`.
+ * Allowlist for call events of any `kind`: field names and fixed string values. Other strings may be UUIDs,
+ * the menu's destination number, or an option label. `digit` appears only in `ivr_option_chosen`.
  */
 const EVENT_FIELDS = new Set(["menu_id", "digit", "label", "action", "elapsed_ms", "attempt", "kind", "reason", "then", "to", "status", "costCents", "seconds", "taskId"]);
 const EVENT_NUMBERS = new Set(["elapsed_ms", "attempt", "costCents", "seconds"]);
 const EVENT_WORDS = new Set([
-  // ação da opção e desfecho da URA
+  // selected action and URA outcome
   "agent", "transfer", "hangup", "timeout", "invalid", "no_choice", "person", "caller_hangup", "option_hangup", "stopped",
   "prompt_unreadable", "no_person_exit", "agent_disabled", "ivr",
-  // status e motivo do fim da chamada
+  // call end status and reason
   "transferred", "completed", "failed", "ivr_failed", "ivr_no_choice", "ivr_hangup", "internal_error",
   // tarefas da fila
   "summarize_call", "review_call",
 ]);
 
-/** O que há de errado no payload de um evento, pela lista do permitido. Vazio: nada. */
+/** Allowlist violations in an event payload. Empty means none. */
 function eventOutsideAllowList(kind: string, payload: Record<string, unknown>, allowed: { to: string; label: string; chosen: string | null }): string[] {
   const wrong: string[] = [];
   for (const [field, value] of Object.entries(payload)) {
@@ -283,7 +282,7 @@ function eventOutsideAllowList(kind: string, payload: Record<string, unknown>, a
   return wrong;
 }
 
-/** O que há de errado numa linha de log, pela lista do permitido. Vazio: nada. */
+/** Allowlist violations in a log line. Empty means none. */
 function logOutsideAllowList(line: Record<string, unknown>, optionCount: number): string[] {
   const wrong: string[] = [];
   if (typeof line.message !== "string" || !IVR_LOG_MESSAGES.has(line.message)) wrong.push(`message ${JSON.stringify(line.message)}`);
@@ -297,7 +296,7 @@ function logOutsideAllowList(line: Record<string, unknown>, optionCount: number)
   return wrong;
 }
 
-describe("URA: a tecla de quem liga não fica guardada (T5)", { timeout: 60_000 }, () => {
+describe("IVR does not store the caller's keypress (T5)", { timeout: 60_000 }, () => {
   const TYPED = "12345678909#";
   const LABEL = "Atendimento";
 
@@ -305,25 +304,25 @@ describe("URA: a tecla de quem liga não fica guardada (T5)", { timeout: 60_000 
     { name: "nenhuma tecla é opção", option: "*", chosen: null },
     { name: "uma tecla é opção", option: "5", chosen: "5" },
   ] as const) {
-    it(`quem liga digita ${TYPED} (${variant.name}): eventos, logs e transcrição só levam o que está na lista do permitido`, async () => {
+    it(`caller enters ${TYPED} (${variant.name}): events, logs, and transcripts contain only allowed values`, async () => {
       const h = await answer(`ivr-privacy-${variant.option}`, () => ({
         maxAttempts: 5,
         onNoChoice: "person",
         options: [{ digit: variant.option, label: LABEL, action: "transfer", transferE164: PERSON }],
       }));
       await promptPlayed(h, 1);
-      // Quem liga digita rápido: as teclas chegam todas de uma vez. Da segunda em diante, cada uma chega
-      // enquanto a URA grava a tentativa da anterior (`ivr_no_choice`), sem `sleep` e sem sorte.
+      // A fast caller sends all digits together. From the second onward, each digit arrives while URA is
+      // recording the previous attempt (`ivr_no_choice`), without `sleep` or relying on timing luck.
       for (const digit of TYPED) h.transport.press(digit);
-      // Se uma tecla se perdesse, a URA voltaria a esperar por outra (o prazo armado de novo) em vez de
-      // acabar: o teste para nisso, sem esperar o próprio prazo do vitest.
+      // Dropping a key would make URA wait for another one with its timer rearmed. Stop the test on that
+      // condition instead of waiting for Vitest's own timeout.
       let ended = false;
       void h.session.done.then(() => (ended = true));
       await waitFor(() => ended || h.timers.held().includes(h.menu.timeoutMs), "the ivr to end, or to wait for another key");
       expect(h.timers.held(), "a fast key was lost: the ivr is waiting for another one").toEqual([]);
       await h.session.done;
 
-      // Os eventos da chamada inteira, não só os da URA.
+      // Events from the entire call, including those outside URA.
       const events = await eventsOf(app, h.callId);
       expect(events.map((event) => event.kind)).toContain("call_ended");
       for (const event of events) {
@@ -331,10 +330,10 @@ describe("URA: a tecla de quem liga não fica guardada (T5)", { timeout: 60_000 
         expect(stringsIn(event.payload).join(" "), event.kind).not.toContain(TYPED.slice(0, 11));
       }
       expect(events.filter((event) => event.kind === "ivr_option_chosen").map((event) => event.payload.digit)).toEqual(variant.chosen ? [variant.chosen] : []);
-      // `attempt` é a contagem das tentativas, em ordem, e nada além dela.
+      // `attempt` is only the attempt count in order.
       const attempts = events.filter((event) => event.kind === "ivr_no_choice").map((event) => event.payload.attempt);
       expect(attempts).toEqual(attempts.map((_, index) => index + 1));
-      // Nenhuma tecla rápida se perde: cada uma é uma tentativa, até a opção ou até a última tentativa.
+      // Count all rapidly entered digits as attempts until a choice or the last attempt.
       expect(attempts).toEqual(variant.chosen ? [1, 2, 3, 4] : [1, 2, 3, 4, 5]);
       expect(events.filter((event) => event.kind.startsWith("transcript_"))).toEqual([]);
       expect(await notificationsOf(app, h.organizationId)).toEqual([]);
@@ -348,10 +347,10 @@ describe("URA: a tecla de quem liga não fica guardada (T5)", { timeout: 60_000 
   }
 });
 
-describe("URA: toda falha tem uma fala e um evento (T6)", { timeout: 60_000 }, () => {
+describe("IVR plays audio and records an event for every failure (T6)", { timeout: 60_000 }, () => {
   const failedSpeech = (language: "pt-BR" | "en" | "es" = "pt-BR") => ivrNotice(language, "failed");
 
-  it("anúncio ausente na hora: a fala `failed`, a pessoa, `ivr_failed { prompt_unreadable }` e o aviso no painel", async () => {
+  it("missing announcement plays `failed`, transfers to a person, records `ivr_failed { prompt_unreadable }`, and displays a dashboard notice", async () => {
     const h = await answer("ivr-no-prompt", (agents) => ({ ...STANDARD(agents), prompt: null }));
     expect(await h.session.done).toEqual({ result: "failed", endReason: "ivr_failed" });
     expect(h.transport.sent).toHaveLength(1);
@@ -362,14 +361,14 @@ describe("URA: toda falha tem uma fala e um evento (T6)", { timeout: 60_000 }, (
     expect(await notificationsOf(app, h.organizationId)).toMatchObject([{ call_id: h.callId, body: expect.stringContaining("could not play its announcement") }]);
   });
 
-  it("anúncio ilegível (bytes ímpares): o mesmo caminho", async () => {
+  it("unreadable announcement with an odd byte count uses the same fallback", async () => {
     const h = await answer("ivr-odd-prompt", (agents) => ({ ...STANDARD(agents), prompt: Buffer.alloc(3) }));
     await h.session.done;
     expect((await eventsOf(app, h.callId)).find((event) => event.kind === "ivr_failed")?.payload).toEqual({ reason: "prompt_unreadable" });
     expect(h.transport.transferredTo).toBe(PERSON);
   });
 
-  it("menu sem opção `transfer` na hora: a fala `failed`, desliga, `ivr_failed { no_person_exit }` e o aviso", async () => {
+  it("a menu without a `transfer` option plays `failed`, disconnects, records `ivr_failed { no_person_exit }`, and shows a notice", async () => {
     const h = await answer("ivr-no-person", (agents) => ({ language: "es", options: [{ digit: "1", label: "Recepción", action: "agent", agentId: agents.on }] }));
     expect(await h.session.done).toEqual({ result: "failed", endReason: "ivr_failed" });
     expect(sameAudio(h.transport.sent[0], await failedSpeech("es"))).toBe(true);
@@ -380,7 +379,7 @@ describe("URA: toda falha tem uma fala e um evento (T6)", { timeout: 60_000 }, (
     expect(await notificationsOf(app, h.organizationId)).toMatchObject([{ body: expect.stringContaining("there was no option to reach a person") }]);
   });
 
-  it("U8: agente da opção desligado na hora da escolha: a fala `failed`, a pessoa e `ivr_failed { agent_disabled }`", async () => {
+  it("U8: a disabled destination agent plays `failed`, transfers to a person, and records `ivr_failed { agent_disabled }`", async () => {
     const h = await answer("ivr-agent-off", (agents) => ({
       options: [
         { digit: "1", label: "Recepção", action: "agent", agentId: agents.off },
@@ -401,7 +400,7 @@ describe("URA: toda falha tem uma fala e um evento (T6)", { timeout: 60_000 }, (
     ]);
   });
 
-  it("a fala de falha que não se lê: os três bipes, o mesmo evento e `log error`", async () => {
+  it("an unreadable failure prompt uses three beeps, the same event, and `log error`", async () => {
     const unreadable = async (_language: string, _kind: IvrNoticeKind): Promise<Buffer> => {
       throw new Error("the file is gone");
     };
@@ -425,7 +424,7 @@ describe("URA: toda falha tem uma fala e um evento (T6)", { timeout: 60_000 }, (
   });
 });
 
-/** O `sendAudio` da vez `n` lança; os outros saem normalmente. `before` roda antes de lançar. */
+/** `sendAudio` on attempt `n` throws and the others proceed normally. `before` runs before the throw. */
 const failingSend =
   (n: number, before: (menu: IvrMenu) => void = () => undefined) =>
   (transport: KeypadFake, menu: IvrMenu): void => {
@@ -441,7 +440,7 @@ const failingSend =
     };
   };
 
-describe("URA: o erro inesperado também vai à pessoa (DESA-181)", { timeout: 60_000 }, () => {
+describe("IVR transfers to a person on an unexpected error too (DESA-181)", { timeout: 60_000 }, () => {
   const unhandled: unknown[] = [];
   const listen = (reason: unknown): void => void unhandled.push(reason);
   beforeEach(() => {
@@ -449,13 +448,13 @@ describe("URA: o erro inesperado também vai à pessoa (DESA-181)", { timeout: 6
     process.on("unhandledRejection", listen);
   });
   afterEach(async () => {
-    // U6: nenhuma rejeição sem tratamento em nenhum dos caminhos.
+    // U6: neither path has an unhandled rejection.
     await new Promise((resolve) => setTimeout(resolve, 50));
     process.off("unhandledRejection", listen);
     expect(unhandled).toEqual([]);
   });
 
-  /** O desfecho comum: a fala `failed`, a pessoa, `ivr_failed { unexpected }` e o log sem tecla. */
+  /** Common outcome: the `failed` message, the person, `ivr_failed { unexpected }`, and the log without keypad digits. */
   const wentToPerson = async (h: Harness, digits: string[] = []): Promise<void> => {
     expect(await h.session.done).toEqual({ result: "failed", endReason: "ivr_failed" });
     expect(sameAudio(h.transport.sent.at(-1), await ivrNotice("pt-BR", "failed"))).toBe(true);
@@ -468,22 +467,22 @@ describe("URA: o erro inesperado também vai à pessoa (DESA-181)", { timeout: 6
     const failure = h.logs.filter((line) => line.includes('"level":"error"') && line.includes("ivr session failed"));
     expect(failure).toHaveLength(1);
     expect(failure[0]).toContain("the audio socket is gone");
-    // Nenhuma tecla no log do erro: só a chamada, o menu e a mensagem.
+    // The error log has only the call, menu, and message. It contains no keypad digit.
     expect(Object.keys(JSON.parse(failure[0] ?? "{}")).sort()).toEqual(["callId", "error", "level", "menuId", "message"]);
     for (const digit of digits) expect(JSON.parse(failure[0] ?? "{}").error).not.toContain(digit);
-    // S7b: nem na linha inteira (a mensagem, as chaves, o nível). Os ids da chamada e do menu saem
-    // antes, porque um UUID pode ter qualquer dígito por acaso.
+    // S7b: inspect the whole log line including message, keys, and level. Remove call and menu IDs first
+    // because a UUID may contain the same digit by chance.
     const line = (failure[0] ?? "").replaceAll(h.callId, "").replaceAll(h.menu.id, "");
     for (const digit of digits) expect(line).not.toContain(digit);
   };
 
-  it("U1: o 1º anúncio não sai (`sendAudio` lança): a fala `failed` e a pessoa", async () => {
+  it("U1: if `sendAudio` throws on the 1st announcement, plays `failed` and transfers to a person", async () => {
     const h = await answer("ivr-u1", STANDARD, { rig: failingSend(1) });
     await wentToPerson(h);
     expect(h.transport.sent).toHaveLength(1);
   });
 
-  it("U2: a repetição depois do tempo acabar não sai: o mesmo desfecho, e a ligação não fica muda", async () => {
+  it("U2: playback failure on the retry after timeout uses the same outcome and keeps the caller informed", async () => {
     const h = await answer("ivr-u2", STANDARD, { rig: failingSend(2) });
     await promptPlayed(h, 1);
     expect(h.timers.fire(h.menu.timeoutMs)).toBe(1);
@@ -491,7 +490,7 @@ describe("URA: o erro inesperado também vai à pessoa (DESA-181)", { timeout: 6
     expect(await kinds(h.callId)).toContain("ivr_no_choice");
   });
 
-  it("U3: a repetição depois de uma tecla que não é opção não sai: o mesmo desfecho", async () => {
+  it("U3: playback failure on the retry after an unmapped key uses the same fallback", async () => {
     const h = await answer("ivr-u3", STANDARD, { rig: failingSend(2) });
     await promptPlayed(h, 1);
     h.transport.press("7");
@@ -499,7 +498,7 @@ describe("URA: o erro inesperado também vai à pessoa (DESA-181)", { timeout: 6
     expect((await eventsOf(app, h.callId)).find((event) => event.kind === "ivr_no_choice")?.payload).toEqual({ attempt: 1, kind: "invalid" });
   });
 
-  it("U4: a conversa não abre (`startAgent` lança): o mesmo desfecho, e `done` resolve `failed`, não `agent`", async () => {
+  it("U4: if `startAgent` throws, uses the same fallback and resolves `done` with `failed` instead of `agent`", async () => {
     const h = await answer("ivr-u4", STANDARD, {
       startAgent: () => {
         throw new Error("the audio socket is gone");
@@ -511,7 +510,7 @@ describe("URA: o erro inesperado também vai à pessoa (DESA-181)", { timeout: 6
     expect((await eventsOf(app, h.callId)).filter((event) => event.kind.startsWith("ivr_")).map((event) => event.kind)).toEqual(["ivr_started", "ivr_option_chosen", "ivr_failed"]);
   });
 
-  it("U5: o erro inesperado num menu que ficou sem pessoa: a fala `failed`, desliga e `ivr_failed { unexpected }`", async () => {
+  it("U5: unexpected error on a menu without a person plays `failed`, disconnects, and records `ivr_failed { unexpected }`", async () => {
     const dropPeople = (menu: IvrMenu): void => {
       menu.options = menu.options.filter((option) => option.action !== "transfer");
     };
@@ -525,7 +524,7 @@ describe("URA: o erro inesperado também vai à pessoa (DESA-181)", { timeout: 6
   });
 });
 
-/** O banco de verdade, mas a consulta que casa com `pattern` lança, como um banco que caiu no meio. */
+/** Use the real database except the query matching `pattern` throws, simulating mid-call database loss. */
 function dbFailingOn(pattern: RegExp): Db {
   const pool = new Proxy(app.pool, {
     get(target, property, receiver) {
@@ -549,7 +548,7 @@ function dbFailingOn(pattern: RegExp): Db {
 const ivrFailures = async (callId: string): Promise<unknown[]> => (await eventsOf(app, callId)).filter((event) => event.kind === "ivr_failed").map((event) => event.payload);
 const releaseErrors = (h: Harness): string[] => h.logs.filter((line) => line.includes("could not release the telephony side of the ivr")).map((line) => String(JSON.parse(line).step));
 
-describe("URA: a falha na passagem e a telefonia sempre solta (DESA-187)", { timeout: 60_000 }, () => {
+describe("IVR releases the phone line even when handoff fails (DESA-187)", { timeout: 60_000 }, () => {
   const unhandled: unknown[] = [];
   const listen = (reason: unknown): void => void unhandled.push(reason);
   beforeEach(() => {
@@ -562,7 +561,7 @@ describe("URA: a falha na passagem e a telefonia sempre solta (DESA-187)", { tim
     expect(unhandled).toEqual([]);
   });
 
-  it("U7: o banco cai ao passar ao agente: a fala `failed`, a pessoa e `ivr_failed { handoff_failed }`, não `agent_disabled`", async () => {
+  it("U7: if the database fails during agent handoff, plays `failed`, transfers to a person, and records `ivr_failed { handoff_failed }` instead of `agent_disabled`", async () => {
     const h = await answer("ivr-u7", STANDARD, { db: dbFailingOn(/select enabled from agents/) });
     await promptPlayed(h, 1);
     h.transport.press("1");
@@ -579,7 +578,7 @@ describe("URA: a falha na passagem e a telefonia sempre solta (DESA-187)", { tim
     expect(h.logs.some((line) => line.includes('"level":"error"') && line.includes("could not hand the call to the agent") && line.includes("the database is gone"))).toBe(true);
   });
 
-  it("U9: a fala de falha lança (`sendAudio`), com pessoa: a ligação é transferida mesmo assim", async () => {
+  it("U9: if `sendAudio` throws while playing the failure prompt, still transfers to the configured person", async () => {
     const h = await answer("ivr-u9-person", (agents) => ({ ...STANDARD(agents), prompt: null }), { rig: failingSend(1) });
     expect(await h.session.done).toEqual({ result: "failed", endReason: "ivr_failed" });
     expect(h.transport).toMatchObject({ transferredTo: PERSON, hangups: 0, closes: 0 });
@@ -588,7 +587,7 @@ describe("URA: a falha na passagem e a telefonia sempre solta (DESA-187)", { tim
     expect(releaseErrors(h)).toEqual(["speech"]);
   });
 
-  it("U9: a fala de falha lança, sem pessoa: a ligação é desligada mesmo assim", async () => {
+  it("U9: if the prompt throws and no person is configured, still hangs up", async () => {
     const h = await answer("ivr-u9-alone", (agents) => ({ options: [{ digit: "1", label: "Recepção", action: "agent", agentId: agents.on }] }), { rig: failingSend(1) });
     expect(await h.session.done).toEqual({ result: "failed", endReason: "ivr_failed" });
     expect(h.transport).toMatchObject({ transferredTo: null, hangups: 1, closes: 0 });
@@ -596,7 +595,7 @@ describe("URA: a falha na passagem e a telefonia sempre solta (DESA-187)", { tim
     expect(releaseErrors(h)).toEqual(["speech"]);
   });
 
-  /** A transferência (e, se `hangupToo`, o desligar) lança, como um canal que o Asterisk já perdeu. */
+  /** Transfer throws, as does hang-up when `hangupToo`, as for a channel already lost by Asterisk. */
   const brokenTransfer =
     (hangupToo: boolean) =>
     (transport: KeypadFake): void => {
@@ -610,7 +609,7 @@ describe("URA: a falha na passagem e a telefonia sempre solta (DESA-187)", { tim
       }
     };
 
-  it("U10/U13: a transferência lança: desliga, e o banco diz `failed` e `ivr_failed`, com `ivr_failed { transfer_failed }` depois do `call_ended`", async () => {
+  it("U10/U13: a transfer exception hangs up and stores `failed` and `ivr_failed`, with `ivr_failed { transfer_failed }` after `call_ended`", async () => {
     const h = await answer("ivr-u10", STANDARD, { rig: brokenTransfer(false) });
     await promptPlayed(h, 1);
     h.transport.press("2");
@@ -619,14 +618,14 @@ describe("URA: a falha na passagem e a telefonia sempre solta (DESA-187)", { tim
     // U13: o desfecho é coerente: falhou, e o motivo é a URA.
     expect(await callOf(app, h.callId)).toMatchObject({ status: "failed", end_reason: "ivr_failed" });
     expect(await ivrFailures(h.callId)).toEqual([{ reason: "transfer_failed" }]);
-    // O `call_ended` que já saiu fica como foi gravado (append-only); a falha vem depois dele.
+    // Leave earlier `call_ended` intact in the append-only log. The failure appears after it.
     const events = await eventsOf(app, h.callId);
     expect(events.map((event) => event.kind).filter((kind) => ["transfer_started", "call_ended", "ivr_failed"].includes(kind))).toEqual(["transfer_started", "call_ended", "ivr_failed"]);
     expect(events.find((event) => event.kind === "call_ended")?.payload).toMatchObject({ status: "transferred", reason: "transferred" });
     expect(releaseErrors(h)).toEqual(["transfer"]);
   });
 
-  it("U10: a transferência da falha também: a fala, o desligar, `failed` e os dois motivos", async () => {
+  it("U10: a failed fallback transfer plays the prompt, hangs up, marks `failed`, and records both reasons", async () => {
     const h = await answer("ivr-u10-failure", (agents) => ({ ...STANDARD(agents), prompt: null }), { rig: brokenTransfer(false) });
     expect(await h.session.done).toEqual({ result: "failed", endReason: "ivr_failed" });
     expect(h.transport).toMatchObject({ hangups: 1, closes: 0 });
@@ -634,7 +633,7 @@ describe("URA: a falha na passagem e a telefonia sempre solta (DESA-187)", { tim
     expect(await ivrFailures(h.callId)).toEqual([{ reason: "prompt_unreadable" }, { reason: "transfer_failed" }]);
   });
 
-  it("U10: a transferência e o desligar lançam: `close()` de reserva", async () => {
+  it("U10: falls back to `close()` if both transfer and hang-up throw", async () => {
     const h = await answer("ivr-u10-close", STANDARD, { rig: brokenTransfer(true) });
     await promptPlayed(h, 1);
     h.transport.press("2");
@@ -644,7 +643,7 @@ describe("URA: a falha na passagem e a telefonia sempre solta (DESA-187)", { tim
     expect(releaseErrors(h)).toEqual(["transfer", "hangup"]);
   });
 
-  it("U10: o desligar da opção `hangup` lança: `close()` de reserva", async () => {
+  it("U10: falls back to `close()` if the `hangup` option throws", async () => {
     const h = await answer("ivr-u10-hangup", STANDARD, { rig: brokenTransfer(true) });
     await promptPlayed(h, 1);
     h.transport.press("9");
@@ -655,7 +654,7 @@ describe("URA: a falha na passagem e a telefonia sempre solta (DESA-187)", { tim
     expect(releaseErrors(h)).toEqual(["hangup"]);
   });
 
-  it("a segunda escrita que falha não prende a ligação: desliga e deixa `log error`", async () => {
+  it("a second write failure still hangs up and records `log error`", async () => {
     const h = await answer("ivr-u10-db", STANDARD, { rig: brokenTransfer(false), db: dbFailingOn(/update calls set status = 'failed'/) });
     await promptPlayed(h, 1);
     h.transport.press("2");
@@ -666,8 +665,8 @@ describe("URA: a falha na passagem e a telefonia sempre solta (DESA-187)", { tim
   });
 });
 
-describe("URA: o log de soltar a telefonia não leva a tecla nem o número de destino (S7d)", { timeout: 60_000 }, () => {
-  /** Cada passo lança sozinho, com uma mensagem fixa: o que aparecer de tecla ou de número veio da URA. */
+describe("IVR release logging excludes the keypress and transfer number (S7d)", { timeout: 60_000 }, () => {
+  /** Each step throws independently with a fixed message. Any keypad digit or number that appears came from URA. */
   const gone = async (): Promise<never> => {
     throw new Error("the channel is gone");
   };
@@ -675,7 +674,8 @@ describe("URA: o log de soltar a telefonia não leva a tecla nem o número de de
   for (const step of [
     {
       step: "speech",
-      // A tecla 7 não é opção; com uma tentativa só e `onNoChoice: hangup`, a fala "sem escolha" sai (e lança).
+      // Digit 7 has no menu option. With one attempt and `onNoChoice: hangup`, the "sem escolha" message
+      // plays and throws.
       build: (agents: { on: string; off: string }): MenuOptions => ({ ...STANDARD(agents), maxAttempts: 1, onNoChoice: "hangup" }),
       digit: "7",
       rig: (transport: KeypadFake): void => {
@@ -691,10 +691,10 @@ describe("URA: o log de soltar a telefonia não leva a tecla nem o número de de
     },
     { step: "transfer", build: STANDARD, digit: "2", rig: (transport: KeypadFake): void => void (transport.transfer = gone), after: undefined },
     { step: "hangup", build: STANDARD, digit: "9", rig: (transport: KeypadFake): void => void (transport.hangup = gone), after: undefined },
-    // Quem liga digita e desliga: a URA só fecha o socket, e o `close()` lança.
+    // The caller presses a key and hangs up. URA only closes the socket and `close()` throws.
     { step: "close", build: STANDARD, digit: "7", rig: (transport: KeypadFake): void => void (transport.close = gone), after: (transport: KeypadFake): void => transport.callerHangup() },
   ] as const) {
-    it(`o passo \`${step.step}\` lança: o \`log error\` sai pela lista do T5, sem a tecla ${step.digit} e sem ${PERSON}`, async () => {
+    it(`step \`${step.step}\` throws: \`log error\` uses the T5 allowlist without digit ${step.digit} or ${PERSON}`, async () => {
       const h = await answer(`ivr-s7d-${step.step}`, step.build, { rig: step.rig });
       await promptPlayed(h, 1);
       h.transport.press(step.digit);
@@ -708,7 +708,7 @@ describe("URA: o log de soltar a telefonia não leva a tecla nem o número de de
       }
       const released = h.logs.filter((line) => line.includes('"level":"error"') && line.includes("could not release the telephony side of the ivr"));
       expect(released).toHaveLength(1);
-      // Os ids da chamada e do menu saem antes, porque um UUID pode ter qualquer dígito por acaso.
+      // Remove call and menu IDs first because a UUID may contain the same digit by chance.
       const line = (released[0] ?? "").replaceAll(h.callId, "").replaceAll(h.menu.id, "");
       expect(line).not.toContain(step.digit);
       expect(line).not.toContain(PERSON);
@@ -717,14 +717,14 @@ describe("URA: o log de soltar a telefonia não leva a tecla nem o número de de
   }
 });
 
-describe("URA: a segunda escrita fica na organização da chamada (cross-org)", { timeout: 60_000 }, () => {
+describe("IVR's second write stays within the call's organization", { timeout: 60_000 }, () => {
   const snapshot = async (callId: string): Promise<unknown> => ({
     call: await withSystem(app, (q) => q.one("select * from calls where id = $1", [callId])),
     events: await withSystem(app, (q) => q.many("select * from call_events where call_id = $1 order by id", [callId])),
   });
 
-  it("a `transferFailed` da organização A não muda nenhuma linha de `calls` nem de `call_events` da B", async () => {
-    // B: uma chamada que a URA transferiu de verdade (o mesmo desfecho que a segunda escrita de A troca).
+  it("organization A's `transferFailed` changes no `calls` or `call_events` row in B", async () => {
+    // B is a call actually transferred by URA and has the outcome changed by the second write for A.
     const b = await answer("ivr-xorg-b", STANDARD);
     await promptPlayed(b, 1);
     b.transport.press("2");
@@ -745,11 +745,11 @@ describe("URA: a segunda escrita fica na organização da chamada (cross-org)", 
   });
 });
 
-describe("URA: o menu trocado no meio da chamada (P2)", { timeout: 60_000 }, () => {
-  it("as opções editadas durante a chamada em `ivr` não mudam a chamada: ela segue com o menu que leu no começo", async () => {
+describe("URA: changing the menu during the call (P2)", { timeout: 60_000 }, () => {
+  it("editing `ivr` options during the call leaves it on the menu snapshot read at startup", async () => {
     const h = await answer("ivr-p2", STANDARD);
     await promptPlayed(h, 1);
-    // O operador edita o menu agora: a tecla 2 passa a outra pessoa, e a 9 deixa de existir.
+    // Edit the menu as the operator. Key 2 routes to a different person and 9 is removed.
     await withSystem(app, async (q) => {
       await q.exec("update ivr_options set transfer_e164 = $2, label = 'Outro' where menu_id = $1 and digit = '2'", [h.menu.id, OTHER_PERSON]);
       await q.exec("delete from ivr_options where menu_id = $1 and digit = '9'", [h.menu.id]);

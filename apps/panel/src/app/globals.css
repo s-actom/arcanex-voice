@@ -1,7 +1,7 @@
 @import "tailwindcss";
 @import "../design/tokens.css";
 
-/* Ponte token -> utilitário. A paleta padrão do Tailwind sai: cor só entra pelos tokens. */
+/* Map tokens to utilities. Remove the default Tailwind palette so colors come only from design tokens. */
 @theme inline {
   --color-*: initial;
   --color-bg: var(--dv-bg);
@@ -55,8 +55,10 @@ body {
   background: var(--dv-accent-soft);
 }
 
-/* Dado (duração, custo, telefone, horário): mono, dígitos de largura igual. Em camada de
-   componente para que um utilitário de tamanho no mesmo elemento vença. */
+/*
+ * Use monospaced text and tabular digits for durations, costs, phone numbers, and times. Put this in the
+ * component layer so a size utility on the element can override it.
+ */
 @layer components {
   .data {
     font-family: var(--font-mono);
@@ -66,7 +68,7 @@ body {
   }
 }
 
-/* Entrada de página: sobe 8 px junto com o fade, uma vez. */
+/* On entry, fade in and move the page up 8 px once. */
 .rise {
   animation: dv-rise var(--dv-slow) var(--dv-ease-enter) both;
 }
@@ -108,8 +110,8 @@ body {
 }
 
 /*
- * A linha do tempo: um fio contínuo com os eventos presos nele. Em tela larga o fio corre pelo
- * meio, quem ligou fala à esquerda e o agente à direita; no celular o fio encosta na margem.
+ * The timeline uses a continuous line with events on it. On wide screens the line is centered, with caller
+ * on the left and agent on the right. On mobile it moves to the margin.
  */
 .thread {
   --node: 28px;
@@ -164,7 +166,7 @@ body {
   color: var(--dv-fail);
   background: var(--dv-fail-soft);
 }
-/* Fala não leva ícone: é um ponto pequeno no fio, para a conversa não disputar com os eventos. */
+/* Give utterances a small dot on the line so they do not compete with event icons. */
 .thread-node[data-tone="speech"] {
   width: 10px;
   height: 10px;
@@ -213,7 +215,7 @@ body {
     margin-top: 6px;
     text-align: right;
   }
-  /* Quem ligou fica do outro lado do fio. */
+  /* Place the caller on the other side of the line. */
   .thread-row[data-side="left"] .thread-body {
     grid-column: 1;
     justify-self: end;
@@ -224,8 +226,10 @@ body {
   }
 }
 
-/* A voz do agente na chamada pelo navegador: barras que respiram em cobre enquanto ele fala e
-   ficam baixas e neutras quando ele escuta. */
+/*
+ * For browser calls, copper bars pulse while the agent speaks and stay low and neutral while the agent
+ * listens.
+ */
 .voice-bars {
   display: inline-flex;
   align-items: center;
@@ -266,7 +270,7 @@ body {
   }
 }
 
-/* O mesmo fio fora da linha do tempo (tela de entrada): sempre encostado à esquerda. */
+/* In the sign-in view, keep the same line aligned to the left. */
 .thread[data-layout="left"]::before {
   left: calc(var(--node) / 2 - 1px);
 }
@@ -282,7 +286,7 @@ body {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
-  /* Sem movimento, a fala do agente vira barras paradas em cobre: o estado continua visível. */
+  /* With reduced motion, show speech using static copper bars so the state remains visible. */
   .voice-bars[data-active="true"] span {
     animation: none;
     transform: scaleY(0.65);

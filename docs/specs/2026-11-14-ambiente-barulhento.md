@@ -1,541 +1,588 @@
-# Ambiente barulhento: o ruído não cala nem interrompe o agente
+<a name="ambiente-barulhento-o-ruído-não-cala-nem-interrompe-o-agente"></a>
 
-> Roteiro de novembro, item R11 (DESA-24). Desenho do Arquiteto, 14/11/2026.
-> Toca o mesmo caminho do áudio que o desenho do ouvido (#160, R3) e a transcrição pura (R12).
-> Os pontos de contato estão na seção "Onde esta frente toca as outras".
+# Noisy environments: prevent silence and false interruptions
+
+> November roadmap item R11 (DESA-24). Architect's design, November 14, 2026. Shares the audio path
+> with recognition improvements (#160, R3) and transcription (R12). See Dependencies for the
+> overlap.
 >
-> **Estado (17/11, documento vivo):** quase tudo entregue, na `main`. Fatia 1 (sinal de fala e
-> guarda contra o silêncio) no #192, com os testes do acompanhamento no #214. Fatia 2 (ambiente de
-> ponta a ponta, sem tela) no #200. Fatia 3 (o campo na tela) no #202, com os ajustes do #241 e do
-> #242. Fatia 4 (medida da redução local) no #256, e fatia 4b no #294: a fatia "ligar" não existe
-> (veja "Medida da fatia 4b e a decisão sobre ligar"). Fatia 5, o script da bancada, sem rodada
-> paga, no #301. Fatia 6 (o Barulhento também no Gemini Live) no #403, na 0.32.0. **Falta:** a
-> rodada da fatia 5 com áudio contra os provedores (pedida ao board em 17/11, Gemini primeiro), a
-> seção "Medida contra o provedor" com a tabela dela, e o ajuste dos prazos da guarda e dos valores
-> do modo "noisy" que essa tabela decidir. Até lá, "melhorou" não foi medido.
+> **Status as of November 17.** Most parts shipped on `main`. Part 1 (caller speech signal and
+> silence guard) is in #192, with follow-up tests in #214. Part 2 (end-to-end setting before the
+> panel) is in #200. Part 3 (panel control) is in #202 with changes in #241 and #242. Parts 4 and 4b
+> (local suppression measurements) are in #256 and #294. The enablement part was dropped, as
+> explained under Part 4b measurement and decision. Part 5 added the benchmark script in #301
+> without paid runs. Part 6 added Gemini Live Noisy mode in #403, release 0.32.0. Still outstanding:
+> part 5 with audio against real providers (requested November 17, Gemini first), the provider
+> measurement table, and adjustments to guard timings and Noisy parameters based on those results.
+> Improvement remains unmeasured.
 
-## Problema
+<a name="problema"></a>
 
-Fala do Rafael em 13/11, depois de uma ligação real que falhou: "a pessoa respondeu, só que no
+## Problem
+
+Rafael described the failed November 13 call as follows: "a pessoa respondeu, só que no
 ambiente está tendo uma obra, tem pessoas falando, e aí ela acha que não responde enquanto não
 acabar o barulho. […] a pessoa que está conversando com a inteligência artificial tem a sensação
 de que ela está calada, ignorando ela".
 
-Isso fere o antipadrão 15 (a chamada fica muda). Há dois defeitos, com a mesma causa:
+This violates antipattern 15 by leaving callers in silence. Two defects share the cause.
 
-1. **Silêncio:** a detecção de fala do provedor não vê o fim do turno porque o ruído não para, e
-   o agente espera.
-2. **Interrupção falsa:** ruído, música ou um "uhum" parecem início de fala, e o agente para no
-   meio da frase.
+1. **Silence.** The provider's speech detector does not see a turn end while the noise continues, so
+   the agent waits.
+2. **False interruption.** Noise, music, or a short acknowledgment can look like new speech and stop
+   the agent mid-sentence.
 
-### O que o código faz hoje (lido em `origin/main` `9670784`, 14/11)
+<a name="o-que-o-código-faz-hoje-lido-em-originmain-9670784-1411"></a>
 
-- `openai-realtime.ts` abre a sessão com
-  `turn_detection: { type: "server_vad", create_response: true, interrupt_response: true }`, sem
-  nenhum outro parâmetro e sem redução de ruído. `input_audio_buffer.speech_started` vira
-  `interrupted`. `speech_stopped` não é lido.
-- `gemini-live.ts` não envia `realtimeInputConfig`, então valem os padrões do provedor. Só lê
-  `serverContent.interrupted` e `turnComplete`.
-- `VoiceSessionEvents` não tem nenhum sinal de "quem ligou começou ou parou de falar". A transcrição
-  de quem ligou chega só quando o turno fecha. Com isso, `call-session.ts` **não tem como saber**
-  que alguém falou e ficou sem resposta. Nenhuma guarda é possível sem um contrato novo.
-- O áudio de quem ligou vai direto ao motor (`transport.onAudio` → `session.sendAudio`), sem
-  nenhum tratamento além da conversão de taxa dentro do motor.
+### Existing code (reviewed on November 14 at `origin/main` `9670784`)
 
-## Mecanismo de cada provedor (fonte e data)
+- `openai-realtime.ts` opens sessions with
+  `turn_detection: { type: "server_vad", create_response: true, interrupt_response: true }`, no
+  additional parameters, and no noise reduction. `input_audio_buffer.speech_started` becomes
+  `interrupted`. `speech_stopped` is not read.
+- `gemini-live.ts` supplies no `realtimeInputConfig` and uses provider defaults. It reads
+  `serverContent.interrupted` and `turnComplete` only.
+- `VoiceSessionEvents` has no caller speech-start or speech-stop signal. Caller transcripts arrive
+  when a turn closes. Without a new event contract, `call-session.ts` cannot tell that someone spoke
+  and got no reply, so it cannot guard against silence.
+- Caller audio goes straight from `transport.onAudio` to `session.sendAudio`. The engine resamples
+  it, with no other processing in this path.
 
-Conferido em 2026-11-14. Nada abaixo foi provado contra o servidor real (ver "Não medido").
+<a name="mecanismo-de-cada-provedor-fonte-e-data"></a>
+
+## Provider behavior, source, and review date
+
+Sources checked November 14, 2026. None of the following was tested against the real server (see
+Unmeasured).
 
 ### Gemini Live
 
-Fonte: aistudio.google.com/api-reference/live (redireciona de ai.google.dev/api/live).
+Source: aistudio.google.com/api-reference/live (redirected from ai.google.dev/api/live).
 
-| Campo | O que a referência diz |
+| Field | Documented behavior |
 |---|---|
-| `setup.realtimeInputConfig.automaticActivityDetection.startOfSpeechSensitivity` | `START_SENSITIVITY_HIGH` (padrão) detecta início de fala com mais frequência; `START_SENSITIVITY_LOW` com menos |
-| `…endOfSpeechSensitivity` | `END_SENSITIVITY_HIGH` (padrão) encerra a fala com mais frequência; `END_SENSITIVITY_LOW` com menos |
-| `…prefixPaddingMs` | duração de fala detectada exigida antes de confirmar o início. Valor menor é mais sensível e dá mais falso positivo |
-| `…silenceDurationMs` | silêncio exigido antes de confirmar o fim. Valor maior tolera pausas e aumenta o atraso |
-| `…disabled` | desliga a detecção automática. O cliente passa a mandar `activityStart` e `activityEnd` |
-| `setup.realtimeInputConfig.activityHandling` | `START_OF_ACTIVITY_INTERRUPTS` (padrão, interrompe a resposta) ou `NO_INTERRUPTION` |
-| `realtimeInput.audioStreamEnd` | o fluxo de áudio acabou (por exemplo, o microfone foi desligado). "Should only be sent when automatic activity detection is enabled". Reabre quando chega áudio de novo |
+| `setup.realtimeInputConfig.automaticActivityDetection.startOfSpeechSensitivity` | `START_SENSITIVITY_HIGH` (default) detects speech onset more often. `START_SENSITIVITY_LOW` detects it less often. |
+| `…endOfSpeechSensitivity` | `END_SENSITIVITY_HIGH` (default) ends speech more readily. `END_SENSITIVITY_LOW` does so less readily. |
+| `…prefixPaddingMs` | Detected-speech duration required to confirm onset. A smaller value increases sensitivity and false positives. |
+| `…silenceDurationMs` | Silence required to confirm the end. A larger value tolerates longer pauses and adds latency. |
+| `…disabled` | Disable automatic detection and make the client send `activityStart` and `activityEnd`. |
+| `setup.realtimeInputConfig.activityHandling` | `START_OF_ACTIVITY_INTERRUPTS` (default) interrupts the reply. The other option is `NO_INTERRUPTION`. |
+| `realtimeInput.audioStreamEnd` | Audio stream ended (for example, the microphone was turned off). "Should only be sent when automatic activity detection is enabled". The stream reopens when audio resumes. |
 | `serverContent.interimInputTranscription` | "Low latency transcription updated while the user is speaking" |
-| `voiceActivity.type = ACTIVITY_START` | descrito só como "Start of sentence signal". A página não diz se equivale a início de fala |
+| `voiceActivity.type = ACTIVITY_START` | Described only as "Start of sentence signal". The page does not say whether it equals speech onset. |
 
-A referência não publica redução de ruído do lado do provedor, nem detecção semântica de fim de turno.
+The reference documents neither provider-side noise reduction nor semantic turn detection.
 
 ### OpenAI Realtime
 
-Fontes: developers.openai.com/api/docs/api-reference/realtime e
+Sources: developers.openai.com/api/docs/api-reference/realtime and
 developers.openai.com/api/docs/guides/realtime-vad.
 
-| Campo | O que a documentação diz |
+| Field | Documented behavior |
 |---|---|
-| `audio.input.noise_reduction` | `{ type: "near_field" \| "far_field", strength: 0..1 }` (`strength` padrão 1). `null` desliga. `near_field` é para microfone perto da boca |
-| `turn_detection.type = "server_vad"` | `threshold`: "A higher threshold will require louder audio to activate the model, and thus might perform better in noisy environments". Também `prefix_padding_ms`, `silence_duration_ms` e `idle_timeout_ms` (o buffer sem fala detectada por esse tempo dispara `input_audio_buffer.timeout_triggered` e uma resposta) |
-| `turn_detection.type = "semantic_vad"` | um modelo de fim de turno estima se a pessoa terminou de falar. `eagerness`: `low`, `medium`, `high` e `auto` (padrão, igual a `medium`). "Less likely to interrupt the user" |
-| `input_audio_buffer.speech_started` / `speech_stopped` | início e fim de fala detectados (`audio_start_ms`, `audio_end_ms`) |
-| `conversation.item.input_audio_transcription.delta` | transcrição incremental da fala de quem ligou |
-| `input_audio_buffer.commit` | fecha o buffer num item de quem ligou, sem criar resposta. Com `server_vad`, o servidor faz isso sozinho |
+| `audio.input.noise_reduction` | `{ type: "near_field" \| "far_field", strength: 0..1 }` (`strength` defaults to 1). `null` disables it. Use `near_field` for a microphone close to the speaker's mouth. |
+| `turn_detection.type = "server_vad"` | `threshold`: "A higher threshold will require louder audio to activate the model, and thus might perform better in noisy environments". Other fields include `prefix_padding_ms`, `silence_duration_ms`, and `idle_timeout_ms`. Audio with no detected speech for that timeout produces `input_audio_buffer.timeout_triggered` and a reply. |
+| `turn_detection.type = "semantic_vad"` | A model estimates whether the person finished speaking. `eagerness` accepts `low`, `medium`, `high`, and `auto` (default, same as `medium`). "Less likely to interrupt the user" |
+| `input_audio_buffer.speech_started` / `speech_stopped` | Detected speech start and end (`audio_start_ms`, `audio_end_ms`). |
+| `conversation.item.input_audio_transcription.delta` | Incremental caller transcript |
+| `input_audio_buffer.commit` | Commit buffered audio as a caller item without generating a response. With `server_vad`, the provider does this automatically. |
 
-A página do guia não traz o valor padrão de `threshold`, `prefix_padding_ms` e `silence_duration_ms`.
-Os exemplos usam 0,5, 300 e 500, sem dizer que são o padrão.
+The guide does not state defaults for `threshold`, `prefix_padding_ms`, and `silence_duration_ms`.
+Examples use 0.5, 300, and 500 without calling them defaults.
 
-## Contrato
+<a name="contrato"></a>
 
-### 1. Sinal de fala de quem ligou (motor)
+## Contract
 
-Em `packages/voice-engine/src/types.ts`, um evento novo em `VoiceSessionEvents`:
+<a name="1-sinal-de-fala-de-quem-ligou-motor"></a>
+
+### 1. Caller speech signal from the engine
+
+Add an event to `VoiceSessionEvents` in `packages/voice-engine/src/types.ts`.
 
 ```ts
 /**
- * Há sinal de que quem ligou está falando: início de fala detectado pelo provedor, ou um pedaço
- * novo de transcrição. Vem muitas vezes por turno. Não diz quando a fala acabou: é o que a guarda
- * contra o silêncio precisa saber, e é o que o provedor erra com ruído.
+ * Signals likely caller speech from provider onset detection or a new transcript chunk. It can
+ * fire several times per turn and gives no end time. The silence guard handles a missing turn end
+ * when noise prevents the provider from detecting it.
  */
 callerActivity(signal: { words: boolean }): void;
 ```
 
-- `words: true` quando o sinal é texto novo da transcrição de quem ligou, e `false` quando é só
-  detecção de início de fala.
-- **OpenAI:** `input_audio_buffer.speech_started` emite `{ words: false }` (além do `interrupted`
-  de hoje). `conversation.item.input_audio_transcription.delta` com texto não vazio emite
-  `{ words: true }`.
-- **Gemini:** `serverContent.interimInputTranscription` e `serverContent.inputTranscription` com
-  texto não vazio emitem `{ words: true }`. `voiceActivity` **não** entra até a medida dizer o que
-  ele significa.
-- **Simulado:** emite `{ words: true }` quando o roteiro faz quem ligou falar, para a chamada
-  simulada exercitar a guarda.
+- Set `words: true` for new caller transcript text and `false` for detected onset alone.
+- **OpenAI.** `input_audio_buffer.speech_started` emits `{ words: false }` in addition to the
+  existing `interrupted`. `conversation.item.input_audio_transcription.delta` with nonempty text
+  emits `{ words: true }`.
+- **Gemini.** Nonempty text from `serverContent.interimInputTranscription` or
+  `serverContent.inputTranscription` emits `{ words: true }`. Leave `voiceActivity` unused until
+  measurement establishes what it means.
+- **Simulated engine.** Emit `{ words: true }` when the script has the caller speak so simulated
+  calls exercise the guard.
 
-E um método novo em `VoiceSession`:
+Add a method to `VoiceSession`.
 
 ```ts
 /**
- * Pede ao provedor que dê por encerrada a fala de quem ligou e responda ao que ouviu. A guarda
- * contra o silêncio chama isto quando o provedor não viu o fim do turno.
+ * Ask the provider to close the caller's turn and respond to speech received. The silence guard
+ * uses this when the provider misses the turn end.
  */
 closeCallerTurn(): void;
 ```
 
-- **OpenAI:** `input_audio_buffer.commit` seguido de `response.create`.
-- **Gemini:** `realtimeInput.audioStreamEnd`. O áudio seguinte reabre o fluxo.
-- **Simulado:** registra a chamada, para o teste conferir.
+- **OpenAI:** Send `input_audio_buffer.commit` followed by `response.create`.
+- **Gemini.** Send `realtimeInput.audioStreamEnd`. The next audio frame reopens the stream.
+- **Simulated engine.** Record the method call for tests.
 
-### 2. Guarda contra o silêncio (`apps/voice`)
+<a name="2-guarda-contra-o-silêncio-appsvoice"></a>
 
-Um módulo novo, `apps/voice/src/silence-guard.ts`, puro: recebe `Clock` e `Schedule`, sem banco e
-sem motor. `call-session.ts` o liga aos eventos da sessão.
+### 2. Silence guard (`apps/voice`)
 
-**Quando arma:** a cada `callerActivity`, desde que o agente não esteja falando.
+Add the pure `apps/voice/src/silence-guard.ts` module with injected `Clock` and `Schedule` and no
+database or engine dependency. Connect it to session events in `call-session.ts`.
 
-**O que desarma:** áudio do agente (`audio`), chamada de ferramenta (`toolCall`), espera de
-aprovação, despedida ou encerramento.
+**Arm** on `callerActivity` when the agent is not speaking.
 
-**O que reinicia o prazo:** cada `callerActivity` com `words: true`. Enquanto chega texto novo, a
-pessoa está falando, e a guarda não age. É isso que impede a guarda de falar por cima de quem fala.
+**Disarm** on agent `audio`, a `toolCall`, pending approval, farewell, or call end.
 
-**Os prazos** (constantes num lugar só, no próprio módulo; são o ponto de partida, e a fatia 5
-mede e ajusta):
+**Reset the deadline** on `callerActivity` with `words: true`. Incoming text indicates the caller is
+speaking. Waiting while it arrives prevents the guard from talking over the caller.
 
-| Prazo | Valor inicial | O que vence |
+Keep initial deadlines in one place in the module. Part 5 measures and adjusts them.
+
+| Timeout | Initial value | Condition |
 |---|---|---|
-| `AFTER_WORDS_MS` | 2500 | sem texto novo de quem ligou e sem resposta do agente, depois do último texto |
-| `WITHOUT_WORDS_MS` | 8000 | houve início de fala, sem texto e sem resposta, e a detecção de fala do provedor já viu o fim dela (é o caso do OpenAI, cuja transcrição só chega depois do fim do turno). Conta do primeiro sinal do turno, e vale ao menos `AFTER_WORDS_MS` depois do fim da fala |
-| `WHILE_SPEAKING_MS` | 20000 | houve início de fala, sem texto, e a detecção de fala do provedor ainda não viu o fim dela. É o teto do ruído contínuo: conta do primeiro sinal do turno, e nem o início de fala repetido nem o vaivém de início e fim o adiam |
-| `AFTER_CLOSE_MS` | 4000 | o turno foi fechado à força e o agente continua calado |
+| `AFTER_WORDS_MS` | 2500 | Time after last caller text with no new text or agent reply |
+| `WITHOUT_WORDS_MS` | 8000 | Speech onset without text or reply, after provider detection has seen the speech end. This covers OpenAI, whose transcript follows turn end. Count from the first turn signal, with a minimum of `AFTER_WORDS_MS` after speech ends. |
+| `WHILE_SPEAKING_MS` | 20000 | Speech onset without text, with no end signal from provider detection. This bounds continuous noise. Count from the first turn signal. Repeated onset or alternating start/stop events do not reset it. |
+| `AFTER_CLOSE_MS` | 4000 | Time after forced closure with no agent reply. |
 
-Histórico: até a DESA-586 (30/11), o `WITHOUT_WORDS_MS` contava desde o primeiro início de fala sem
-texto, e toda fala contínua de mais de 8 s pelo OpenAI Realtime era fechada à força, com o agente
-falando por cima (ligação 975b006c, de 30/11). Desde então, o fim da fala visto pela detecção do
-provedor (`callerTurnEnded` com `source: "vad"`, o `speech_stopped` do OpenAI) passa à guarda
-(`callerSpeechStopped`), e o prazo sem esse fim é o `WHILE_SPEAKING_MS`. Os provedores em que o texto
-chega durante a fala não mudam.
+**History.** Before DESA-586 (November 30), `WITHOUT_WORDS_MS` counted from the first onset without
+text. In OpenAI Realtime, continuous speech longer than 8 s could close the turn and make the agent
+talk over the caller (November 30 call 975b006c). The guard now receives the provider's end signal
+(`callerTurnEnded` with `source: "vad"`, OpenAI's `speech_stopped`) through `callerSpeechStopped`.
+When no end signal arrives, use `WHILE_SPEAKING_MS`. Providers that stream text during speech keep
+the same behavior.
 
-**O que faz, em ordem, uma vez por turno de quem ligou:**
+The guard takes these steps in order, at most once per caller turn.
 
-1. Vence `AFTER_WORDS_MS`, `WITHOUT_WORDS_MS` ou `WHILE_SPEAKING_MS`: chama `closeCallerTurn()`. O agente responde ao que
-   ouviu, que é o melhor desfecho, porque a pessoa já falou.
-2. Vence `AFTER_CLOSE_MS`: chama `say()` com um pedido curto para repetir, no idioma do agente:
-   "Desculpe, a linha está com bastante barulho. Pode repetir, por favor?".
-3. Depois disso, não insiste. O próximo `callerActivity` arma a guarda de novo. Ela nunca entra em
-   laço, e nunca fala duas vezes seguidas sem quem ligou ter dito algo entre uma fala e outra.
+1. When `AFTER_WORDS_MS`, `WITHOUT_WORDS_MS`, or `WHILE_SPEAKING_MS` expires, call
+   `closeCallerTurn()`. This gives the agent a chance to respond to what it heard.
+2. When `AFTER_CLOSE_MS` expires, call `say()` with a short request to repeat in the agent's
+   language. Explain that the line is noisy.
+3. After that request, wait for the next `callerActivity` to rearm. The guard never repeats itself
+   without intervening caller speech.
 
-**Evento novo no vocabulário** (`CALL_EVENT_KINDS` em `packages/core/src/types.ts`):
-`caller_unanswered`, com o payload
-`{ action: "turn_closed" | "asked_to_repeat", waitedMs: number, words: boolean }`.
-O evento aparece na linha do tempo com rótulo nos três dicionários (`apps/panel/src/i18n/*/timeline.ts`).
+Add `caller_unanswered` to `CALL_EVENT_KINDS` in `packages/core/src/types.ts` with
+`{ action: "turn_closed" | "asked_to_repeat", waitedMs: number, words: boolean }`. Add a timeline
+label in all three dictionaries (`apps/panel/src/i18n/*/timeline.ts`).
 
-### 3. Ajuste de ambiente (dado, motor e tela)
+<a name="3-ajuste-de-ambiente-dado-motor-e-tela"></a>
 
-- **Dado:** `agents.listening_environment text not null default 'normal'`, com
-  `check (listening_environment in ('normal', 'noisy'))`, numa migration nova.
-- **Motor:** `VoiceSessionConfig.listeningEnvironment?: "normal" | "noisy"`. `call-session.ts` lê a
-  coluna junto com o agente e passa adiante.
-- **"normal" é igual a hoje.** Com `normal` ou ausente, a mensagem de abertura de cada provedor é
-  byte a byte a de hoje. Quem já instalou não vê mudança no provedor até escolher "barulhento".
-- **"noisy", ponto de partida** (a fatia 5 mede e pode trocar os valores sem mudar o contrato):
-  - **OpenAI:** `noise_reduction: { type: "near_field" }` e
+### 3. Listening environment across storage, engine, and panel
+
+- Add `agents.listening_environment text not null default 'normal'` with
+  `check (listening_environment in ('normal', 'noisy'))` in a new migration.
+- Add `VoiceSessionConfig.listeningEnvironment?: "normal" | "noisy"`. Read the agent column and pass
+  it through in `call-session.ts`.
+- With `normal` or the setting absent, keep provider opening messages byte for byte. Existing
+  installations use unchanged provider settings until an operator selects Noisy.
+- Initial Noisy values. Part 5 can adjust them based on measurement without changing the contract.
+  - **OpenAI.** Use `noise_reduction: { type: "near_field" }` and
     `turn_detection: { type: "semantic_vad", eagerness: "auto", create_response: true, interrupt_response: true }`.
-    O fim de turno pelo sentido não espera o ruído acabar, e a documentação diz que interrompe menos.
-  - **Gemini:** `realtimeInputConfig.automaticActivityDetection` com
-    `startOfSpeechSensitivity: "START_SENSITIVITY_LOW"` (menos início falso, que é a interrupção
-    falsa), `endOfSpeechSensitivity: "END_SENSITIVITY_HIGH"` (encerra a fala com mais frequência, e
-    não espera o ruído) e `prefixPaddingMs: 300`.
-    `activityHandling` fica no padrão: `NO_INTERRUPTION` mataria a interrupção de verdade.
+    Semantic turn detection can end a turn while noise continues, and the documentation describes
+    fewer interruptions.
+  - **Gemini.** Set `realtimeInputConfig.automaticActivityDetection` to
+    `startOfSpeechSensitivity: "START_SENSITIVITY_LOW"` to reduce false starts,
+    `endOfSpeechSensitivity: "END_SENSITIVITY_HIGH"` to end turns more readily during noise, and
+    `prefixPaddingMs: 300`. Keep default `activityHandling` because `NO_INTERRUPTION` would prevent
+    genuine interruptions.
   - **Simulado:** ignora.
-- **Tela:** na página do agente, um campo "Ambiente de quem liga" com duas opções, "Normal" e
-  "Barulhento (obra, música, pessoas falando)", e uma frase curta que diz o custo da escolha:
-  o agente demora um pouco mais para perceber que alguém começou a falar. Nos três idiomas.
-  Nada de lista de números.
+- In the agent panel, label the field Environment and offer Normal and Noisy (construction, music,
+  background talk). Briefly explain that the agent may take slightly longer to recognize that
+  someone began speaking. Include all three languages and keep raw parameter values off the screen.
 
-### 4. Interrupção falsa: o que cada motor faz
+<a name="4-interrupção-falsa-o-que-cada-motor-faz"></a>
 
-- **OpenAI:** quem interrompe é o próprio provedor (`interrupt_response: true`). No modo "noisy",
-  quem decide é o `semantic_vad` com `noise_reduction`. O DeskVoice não segura o `interrupted` por
-  conta própria: a transcrição de quem ligou só chega depois do fim do turno, então não há texto
-  para confirmar que era fala, e segurar só atrasaria a interrupção de verdade.
-- **Gemini:** no modo "noisy", `START_SENSITIVITY_LOW` com `prefixPaddingMs: 300`. A interrupção de
-  verdade continua.
-- **"Uhum":** nenhum dos dois documenta como trata a fala curta de concordância. A fatia 5 mede.
+### 4. Handling false interruptions by engine
 
-### 5. Redução de ruído antes do provedor
+- **OpenAI.** The provider interrupts using `interrupt_response: true`. In Noisy, the `semantic_vad`
+  and `noise_reduction` settings influence the decision. DeskVoice does not hold `interrupted`: the
+  caller's transcript arrives after the turn ends, so waiting for text would delay genuine
+  interruptions.
+- **Gemini.** In Noisy use `START_SENSITIVITY_LOW` and `prefixPaddingMs: 300`. Genuine interruptions
+  remain enabled.
+- Neither provider documents how it handles short spoken acknowledgments. Part 5 measures that
+  behavior.
 
-**Esta frente não liga redução de ruído local sem medida.** A fatia 4 avalia candidatos abertos que
-rodem na VPS, em áudio de 8 kHz:
+<a name="5-redução-de-ruído-antes-do-provedor"></a>
 
-| Candidato | Por que entra na avaliação | A conferir na fatia |
+### 5. Noise suppression before the provider
+
+Require measurement before enabling local noise suppression. Part 4 evaluates open candidates on 8
+kHz audio on the VPS.
+
+| Candidate | Why evaluate it? | What to verify |
 |---|---|---|
-| SpeexDSP (pré-processador, supressão de ruído) | roda em 8 kHz nativo, é leve | licença, binding para Node sem compilar na VPS |
-| RNNoise | rede pequena, feita para ruído de fundo | licença; trabalha em 48 kHz, então soma duas conversões de taxa |
-| DeepFilterNet | qualidade maior | licença, custo de CPU, 48 kHz |
+| SpeexDSP (preprocessing and noise suppression) | Native 8 kHz and low overhead | License and Node bindings that need no compilation on the target VPS |
+| RNNoise | Small neural network designed for background noise | License and 48 kHz operation, which adds two resampling steps |
+| DeepFilterNet | Higher quality | License, CPU cost, and 48 kHz operation |
 
-As licenças acima foram conferidas depois, na seção "Medida da redução de ruído". Nenhum deles foi feito para tirar **outra
-voz** de fundo: com conversa de fundo, o ganho esperado é pequeno, e a fatia 4 diz o quanto.
+See Local noise suppression measurements for license checks. These candidates do not separate
+another speaker's background voice. Part 4 measures how much benefit they provide with background
+talk, where the expected gain is small.
 
-Se algum entrar, ele fica em `apps/voice`, antes de `session.sendAudio`, em 8 kHz, e antes da
-conversão de taxa do motor (a da fatia 1 do #160).
+A selected candidate would run in `apps/voice` before `session.sendAudio` at 8 kHz, ahead of engine
+resampling added by #160 part 1.
 
-## Fatias
+<a name="fatias"></a>
 
-Cada uma é um PR de rascunho contra `main`, com fragmento em `.changes/`. A ordem é a da lista. A 3
-depende da 2. A 4 e a 5 não travam as outras.
+## Implementation parts
 
-### Fatia 1: sinal de fala e guarda contra o silêncio
+Make each part a draft PR against `main` with a fragment in `.changes/`. Follow the listed order.
+Part 3 requires part 2. Parts 4 and 5 do not gate the others.
 
-`types.ts`, os três motores (`callerActivity`, `closeCallerTurn`), `silence-guard.ts` e o teste
-dele, a ligação em `call-session.ts`, `caller_unanswered` no vocabulário, e os rótulos da linha do
-tempo nos três idiomas.
+<a name="fatia-1-sinal-de-fala-e-guarda-contra-o-silêncio"></a>
 
-Uma pessoa liga de um lugar com obra, fala, e o agente responde, ou pede para repetir, em no máximo
-`AFTER_WORDS_MS` + `AFTER_CLOSE_MS` depois da última palavra, mesmo que o barulho não pare.
+### Part 1. Caller speech signal and silence guard
 
-Aceite:
-- teste de `silence-guard` com relógio falso: com atividade contínua sem fim de turno e sem áudio do
-  agente, `closeCallerTurn` é chamado no prazo, e `say` em seguida, se o agente continuar calado.
-  **Este é o teste que prova a guarda;**
-- teste: enquanto chega `{ words: true }` a cada segundo, por 20 s, a guarda não age (não fala por
-  cima);
-- teste: áudio do agente, chamada de ferramenta ou encerramento desarmam a guarda;
-- teste: a guarda age no máximo uma vez por turno e nunca fala duas vezes sem atividade de quem
-  ligou entre uma fala e outra;
-- teste de cada motor, com o servidor falso que os testes já usam: o evento do provedor vira
-  `callerActivity`, e `closeCallerTurn` manda a mensagem documentada;
-- teste de `call-session`: a guarda grava `caller_unanswered` com o payload do contrato;
-- a chamada simulada de ponta a ponta continua passando.
+`types.ts`, all three engines (`callerActivity`, `closeCallerTurn`), `silence-guard.ts` and its
+test, wiring in `call-session.ts`, `caller_unanswered` in the event vocabulary, and timeline labels
+in all three languages.
 
-Fracasso mesmo funcionando: guarda que fala por cima de quem ainda fala, que repete o pedido em laço,
-ou que age durante uma ferramenta em espera.
+For a call from a construction site, the agent replies or asks for repetition no later than
+`AFTER_WORDS_MS` plus `AFTER_CLOSE_MS` after the last word even if the noise continues.
 
-Quem já instalou: a guarda vale para todo agente, sem ajuste. Ela é a correção do antipadrão 15, e o
-fragmento diz isso.
+Acceptance checks
+- In a fake-clock `silence-guard` test, continuous activity without a turn boundary or agent audio
+  triggers `closeCallerTurn` at the deadline, then `say` if the agent stays silent. This verifies
+  the guard.
+- Feed `{ words: true }` every second for 20 s and verify that the guard never speaks over the
+  caller.
+- Agent audio, tool calls, and call end disarm the guard.
+- The guard acts once per turn at most and never speaks twice without caller activity in between.
+- For each engine, use the existing mock server to verify provider signals become `callerActivity`
+  and `closeCallerTurn` sends the documented message.
+- Check that `call-session` records `caller_unanswered` with the contracted payload.
+- The end-to-end simulated call still passes.
 
-### Fatia 2: o ajuste de ambiente de ponta a ponta, sem tela
+Acceptance fails if the guard speaks over the caller, repeats its request in a loop, or intervenes
+during a pending tool.
 
-Migration, API de agentes (`apps/panel/src/app/api/v1/agents/store.ts`, `apps/panel/src/server/shapes.ts`),
-`call-session.ts`, `types.ts` e os dois motores.
+Enable the guard on upgrades without configuration. State in the fragment that it addresses
+antipattern 15.
 
-Aceite:
-- teste de cada motor: com `noisy`, os campos do contrato chegam na mensagem de abertura; com
-  `normal` ou ausente, a mensagem é idêntica à de hoje;
-- teste da API: recusa um valor fora de `normal` e `noisy`, e aceita a ausência (fica `normal`);
-- teste de `call-session`: a coluna chega ao `VoiceSessionConfig`.
+<a name="fatia-2-o-ajuste-de-ambiente-de-ponta-a-ponta-sem-tela"></a>
 
-### Fatia 3: o campo na tela do agente
+### Part 2. End-to-end environment setting before the panel
 
-`apps/panel/src/app/(app)/agents/[id]/page.tsx` e i18n nas três línguas.
+Migration, agent API (`apps/panel/src/app/api/v1/agents/store.ts`, `apps/panel/src/server/shapes.ts`),
+`call-session.ts`, `types.ts`, and both engines.
 
-Aceite: a pessoa escolhe "Barulhento", salva, recarrega e vê a escolha.
+Acceptance checks
+- For each engine, verify that `noisy` sends the specified opening fields, and that `normal` or the
+  absent setting preserves the existing opening message.
+- Verify that the API rejects values other than `normal` and `noisy`, and defaults to `normal` when
+  omitted.
+- Verify in `call-session` that the column reaches `VoiceSessionConfig`.
 
-Fracasso mesmo funcionando: campo escondido em "avançado", lista de números, ou texto que promete
-que o agente "ignora todo barulho".
+<a name="fatia-3-o-campo-na-tela-do-agente"></a>
 
-### Fatia 4: redução de ruído local, medida antes de decidir
+### Part 3. Agent panel field
 
-Um script manual em `scripts/`, fora do CI, que passa cada candidato da seção 5 por áudio de 8 kHz
-gerado (veja "Áudio de teste") e grava, por candidato:
-- atraso somado (ms) e CPU de um núcleo por chamada, na VPS de teste;
-- quanto tira do ruído só (dB), por tipo de ruído;
-- **quanto tira da fala baixa sozinha** (dB de perda na voz sintética sem ruído, a −20 dB e a
-  −30 dB do pico). Perda acima de 1 dB reprova o candidato. É a régua do "ajuste que corta a fala
-  baixa";
-- licença e onde está a fonte, para `CREDITS.md`.
+`apps/panel/src/app/(app)/agents/[id]/page.tsx` and all three language dictionaries.
 
-O resultado vira uma seção "Medida da redução de ruído" neste documento. Ligar um candidato é outra
-fatia: ela traz dependência nova (segunda leitura, porque muda dependência e talvez o `Dockerfile`),
-e só existe se a medida passar.
+Select Noisy, save, reload, and confirm the selection.
 
-### Fatia 4b: a medida que falta antes de ligar (aberta depois do #256)
+Acceptance fails if the setting is hidden under Advanced, presents raw numbers, or promises to
+ignore all noise.
 
-No mesmo script da fatia 4 (`scripts/bancada-de-voz/`), fora do CI, sem dependência nova no
-repositório. Só RNNoise e DeepFilterNet; o SpeexDSP saiu (veja "Medida da redução de ruído").
+<a name="fatia-4-redução-de-ruído-local-medida-antes-de-decidir"></a>
 
-Aceite:
-- **perda por quadro:** régua no repositório, em quadros de 20 ms, sobre o quarto mais fraco dos
-  quadros com fala, a −20 e a −30 dB do pico. Acima de 1 dB de perda média, o candidato reprova. Um
-  teste prova que a régua reprova o filtro que zera os quadros mais de 12 dB abaixo do mais forte (o
-  que passou na régua da frase inteira);
-- **fala baixa debaixo de ruído:** a mesma régua por quadro, com obra, música e conversa de fundo
-  por baixo, a 15, 5 e 0 dB. A perda é medida contra a voz limpa, só nos quadros de fala;
-- **CPU em fluxo:** o candidato recebe pedaços de 20 ms, um de cada vez, como a ponte manda, e a
-  medida dá o tempo por pedaço (média e p99) e a CPU de um núcleo por segundo de áudio;
-- o resultado entra numa seção do spec, com o comando e o commit.
+### Part 4. Measure local noise suppression before deciding
 
-Fracasso mesmo funcionando: régua que um filtro que corta sílaba fraca passa; CPU medida no áudio
-inteiro e chamada de "em fluxo".
+Run a manual script under `scripts/` outside CI using generated 8 kHz audio (see Test audio). Report
+the following for each candidate in section 5.
+- Added delay in milliseconds and CPU use as a share of one core per call on the test VPS.
+- Attenuation of noise alone in dB for each noise type.
+- Loss of quiet speech alone in dB on synthetic speech without noise at −20 dB and −30 dB relative
+  to peak. A loss above 1 dB fails the quiet-speech guardrail.
+- License and source location for `CREDITS.md`.
 
-Fora: ligar o candidato no produto, o μ-law, voz real e o efeito no provedor (fatia 5).
+Record results under Local noise suppression measurements. Enabling a candidate is separate work if
+measurement passes. New dependencies, and potentially a changed `Dockerfile`, require a second
+review.
 
-### Fatia 5: bancada antes e depois, contra os provedores (depende do pedido de decisão)
+<a name="fatia-4b-a-medida-que-falta-antes-de-ligar-aberta-depois-do-256"></a>
 
-Um script manual em `scripts/`, fora do CI, que, para cada motor e para `normal` e `noisy`, com e
-sem a guarda:
-1. toca para o motor, pelo caminho real do canal (8 kHz da ponte, e μ-law no OpenAI), frases de voz
-   sintética misturadas aos ruídos do "Áudio de teste";
-2. mede, por frase: o tempo entre o fim da fala sintética e o primeiro áudio do agente, e se a guarda
-   agiu;
-3. com o agente falando, toca só ruído, música e "uhum" sintético, e conta as interrupções
-   (`interrupted`);
-4. toca uma frase sintética longa (12 s) sobre ruído contínuo, e confere que a guarda não age antes
-   de ela acabar.
+### Part 4b. Remaining enablement measurements (opened after #256)
 
-O resultado vira a seção "Medida contra o provedor", com data, modelo, número de frases e custo. É
-ela que ajusta os prazos da guarda e os valores do modo "noisy". "Melhorou" só com essa tabela.
+Reuse the part 4 script under `scripts/bancada-de-voz/` outside CI, with no new repository
+dependency. Evaluate RNNoise and DeepFilterNet only. SpeexDSP is excluded (see Local noise
+suppression measurements).
 
-### Fatia 6: o Barulhento também no Gemini Live (aberta em 17/11)
+Acceptance checks
+- **Per-frame loss.** Check 20 ms frames among the quietest quarter of speech frames at −20 and −30
+  dB below peak. Mean loss above 1 dB fails. Test that the check rejects a filter that zeros frames
+  more than 12 dB below the strongest, which passed the whole-utterance metric.
+- **Quiet speech mixed with noise.** Use the same frame-based check with construction, music, and
+  background talk at 15, 5, and 0 dB. Compare to clean speech and measure only speech frames.
+- **Streaming CPU.** Send one 20 ms frame at a time as the bridge does. Record mean and p99 time per
+  frame and CPU usage in single-core seconds per second of audio.
+- Record results in this specification with command and commit.
 
-Em 17/11, a mantenedora provou na vps-deskvoice, na 0.28.0 (`gemini-live`, modelo
-`gemini-3.8-live`), que o Gemini aceita a sessão com o Barulhento, sozinho e junto do
-`customVocabulary` (comentário no #290, 11:32Z). É o mesmo nível de prova que liberou o OpenAI na
-fatia 3: a sessão abre, e o efeito no ruído fica para a rodada da fatia 5.
+Acceptance fails if the measure passes a filter that cuts quiet syllables, or reports whole-audio
+CPU as streaming.
 
-O que muda é só a tela. O motor (`NOISY_REALTIME_INPUT` em `gemini-live.ts`) e a API já aceitam
-`noisy` desde a fatia 2:
-- `NOISY_PROVEN_ENGINES` em `apps/panel/src/app/(app)/agents/[id]/page.tsx` passa a ter
-  `gemini-live`. O `simulated` (e o motor em pipeline da R5, quando existir) continua fora, com o
-  aviso e o "Voltar para Normal" da issue #213;
-- os textos das três línguas (`listeningEnvironmentHint`, `listeningEnvironmentUnproven`,
-  `listeningEnvironmentOnlyOpenAi`, que pode trocar de nome) passam a citar os dois motores;
-- o e2e `listening-environment.spec.ts` cobre a escolha no Gemini e mantém um motor fora da lista.
+Exclude integration, μ-law, real speech, and provider effects (part 5).
 
-Aceite: num agente com Gemini Live, a pessoa escolhe "Barulhento", salva, recarrega e vê a escolha.
-Num motor fora da lista, o campo continua escondido, e um agente que já está em Barulhento ali vê o
-aviso.
+<a name="fatia-5-bancada-antes-e-depois-contra-os-provedores-depende-do-pedido-de-decisão"></a>
 
-Fracasso mesmo funcionando: um texto que promete que o Barulhento "ignora o ruído" no Gemini (isso
-não foi medido), ou o aviso sumir para o motor que não foi provado.
+### Part 5. Before-and-after provider benchmark (requires decision)
 
-### Áudio de teste (vale para a 4 e a 5)
+Use a manual script under `scripts/` outside CI, for each engine in `normal` and `noisy` modes, with
+and without the guard.
+1. Send synthetic sentences mixed with Test audio noise through the real channel path (8 kHz from
+   the bridge and μ-law for OpenAI).
+2. For each sentence measure the time from the end of synthetic speech to first agent audio, and
+   whether the guard acted.
+3. While the agent speaks, play noise, music, and synthetic “uhum” without other speech and count
+   `interrupted` events.
+4. Play a long synthetic utterance (12 s) over continuous noise and verify that the guard waits for
+   the utterance to finish.
 
-- **Voz:** sintética, gerada por TTS. Nunca voz de pessoa real, nem gravação de ligação.
-- **Obra:** gerada (rajadas de impacto e um tom de furadeira com variação).
-- **Música:** gerada (acordes sintetizados com ritmo).
-- **Conversa de fundo:** mistura de três ou mais vozes sintéticas diferentes, abaixo da voz principal.
-- **Níveis medidos:** relação voz/ruído de 15, 5 e 0 dB, calculada sobre o RMS de cada trecho, e
-  escrita junto do resultado.
+Record the date, model, number of utterances, and cost in Provider measurements. Use this table to
+tune guard timings and Noisy parameters. Report improvement only when it is measured.
 
-## Medida da redução de ruído
+<a name="fatia-6-o-barulhento-também-no-gemini-live-aberta-em-1711"></a>
 
-Da fatia 4, PR #256 (commit `f0be80a`), rodada na VPS de teste em 15/11/2026: 4 vCPU AMD EPYC, só
-CPU, 12 frases na voz sintética `cadu` (Piper), linha estreita de 8 kHz. Comando:
-`pnpm exec tsx scripts/bancada-de-voz/reducao-de-ruido.ts`. O Verificador reproduziu a rodada no
-mesmo commit, e os números bateram (parecer no #256).
+### Part 6. Noisy mode on Gemini Live (opened November 17)
 
-| Candidato | Versão | Atraso somado | CPU de um núcleo por s de áudio | Perda na frase inteira, −20 / −30 dB (pior) |
+On November 17, the maintainer verified on vps-deskvoice running 0.28.0 (`gemini-live`,
+`gemini-3.8-live`) that Gemini accepts Noisy settings both alone and with `customVocabulary` (#290
+comment at 11:32Z). This meets the same threshold for enabling the control as OpenAI in part 3: the
+session opens. Part 5 still measures effectiveness on noisy audio.
+
+Only the panel changes in this part. The engine (`NOISY_REALTIME_INPUT` in `gemini-live.ts`) and API
+have accepted `noisy` since part 2.
+- Add `gemini-live` to `NOISY_PROVEN_ENGINES` in `apps/panel/src/app/(app)/agents/[id]/page.tsx`.
+  Keep `simulated` and the future R5 pipeline outside that list, with the warning and Back to Normal
+  action from issue #213.
+- Update all three language dictionaries (`listeningEnvironmentHint`,
+  `listeningEnvironmentUnproven`, and `listeningEnvironmentOnlyOpenAi`, which can be renamed) to
+  mention both engines.
+- Browser test `listening-environment.spec.ts` covers the selection on Gemini and one engine outside
+  the allowlist.
+
+Select Noisy on a Gemini Live agent, save, reload, and confirm the selection. For an engine outside
+the list, hide the field and still warn on an agent already set to Noisy.
+
+Acceptance fails if Gemini copy promises noise suppression without a measurement or removes the
+warning for an unverified engine.
+
+<a name="áudio-de-teste-vale-para-a-4-e-a-5"></a>
+
+### Test audio for parts 4 and 5
+
+- **Voice.** Synthetic TTS only. Do not use a person's speech or a call recording.
+- **Construction.** Generate impact bursts and a varying drill tone.
+- **Music.** Generate synthesized chords with rhythm.
+- **Background talk.** Mix three or more distinct synthetic voices below the primary voice.
+- **Levels.** Mix at signal-to-noise ratios of 15, 5, and 0 dB. Compute the ratios with RMS for each
+  clip and record them in the results.
+
+<a name="medida-da-redução-de-ruído"></a>
+
+## Local noise suppression measurements
+
+Part 4, PR #256 (commit `f0be80a`). The November 15, 2026 run used the test VPS with 4 AMD EPYC
+vCPUs and CPU only, 12 sentences using Piper's synthetic `cadu` voice, and narrowband 8 kHz.
+Command: `pnpm exec tsx scripts/bancada-de-voz/reducao-de-ruido.ts`. The verifier reproduced the
+results on the same commit, as recorded on #256.
+
+| Candidate | Version | Added delay | CPU use as share of one core per second of audio | Whole-utterance loss, −20 / −30 dB (worst) |
 |---|---|--:|--:|--:|
-| SpeexDSP | `speexdsp-ns` 0.1.2 | 20 ms | 0,05% | 0,2 / 0,2 dB |
-| RNNoise | `pyrnnoise` 0.4.5 | 32 ms | 3,1% | 0,1 / 0,1 dB |
-| DeepFilterNet | 0.5.6, DeepFilterNet3 | 42 ms | 3,5% (áudio inteiro, não em fluxo) | 0,3 / 0,3 dB |
+| SpeexDSP | `speexdsp-ns` 0.1.2 | 20 ms | 0.05% | 0.2 / 0.2 dB |
+| RNNoise | `pyrnnoise` 0.4.5 | 32 ms | 3.1% | 0.1 / 0.1 dB |
+| DeepFilterNet | 0.5.6, DeepFilterNet3 | 42 ms | 3.5% (whole audio, not streaming) | 0.3 / 0.3 dB |
 
-O atraso já inclui as conversões 8↔48 kHz do RNNoise e do DeepFilterNet (2,3 ms).
+Latency includes the 8↔48 kHz resampling for RNNoise and DeepFilterNet (2.3 ms).
 
-Quanto cada um tira do ruído, nos trechos sem fala (dB, média das frases, relação voz/ruído de
-15 / 5 / 0 dB):
+Noise attenuation in speech-free intervals, in dB averaged over sentences at 15, 5, and 0 dB
+signal-to-noise ratios
 
-| Candidato | Obra | Música | Conversa de fundo |
+| Candidate | Construction | Music | Background talk |
 |---|---|---|---|
-| SpeexDSP | 5,7 / 4,9 / 4,4 | 2,4 / 1,9 / 1,8 | 1,4 / 1,0 / 0,9 |
-| RNNoise | 53,0 / 28,6 / 24,0 | 37,1 / 39,9 / 40,3 | 6,0 / 5,9 / 6,5 |
-| DeepFilterNet | 18,6 / 25,4 / 29,5 | 19,0 / 29,6 / 30,9 | 7,8 / 7,3 / 7,5 |
+| SpeexDSP | 5.7 / 4.9 / 4.4 | 2.4 / 1.9 / 1.8 | 1.4 / 1.0 / 0.9 |
+| RNNoise | 53.0 / 28.6 / 24.0 | 37.1 / 39.9 / 40.3 | 6.0 / 5.9 / 6.5 |
+| DeepFilterNet | 18.6 / 25.4 / 29.5 | 19.0 / 29.6 / 30.9 | 7.8 / 7.3 / 7.5 |
 
-Entre rodadas, os números variam até 4,5 dB (RNNoise, obra a 0 dB). Diferenças de 1 a 2 dB entre os
-candidatos são empate.
+Values vary by up to 4.5 dB between runs (RNNoise with construction noise at 0 dB). Treat 1 to 2 dB
+between candidates as a tie.
 
-Licenças, conferidas em 15/11/2026:
-- SpeexDSP: BSD de 3 cláusulas (https://github.com/xiph/speexdsp). O binding `speexdsp-ns` diz
-  Apache 2.0 no repositório e BSD no PyPI (https://github.com/TeaPoly/speexdsp-ns-python).
-- RNNoise: BSD de 3 cláusulas, com o modelo incluído (https://github.com/xiph/rnnoise). O binding
-  `pyrnnoise` é Apache 2.0.
-- DeepFilterNet: MIT ou Apache 2.0, para o código e os pesos (https://github.com/Rikorose/DeepFilterNet).
+Licenses reviewed November 15, 2026
+- SpeexDSP: BSD 3-Clause (https://github.com/xiph/speexdsp). The `speexdsp-ns` binding lists Apache
+  2.0 in the repository and BSD on PyPI (https://github.com/TeaPoly/speexdsp-ns-python).
+- RNNoise: BSD 3-Clause including the model (https://github.com/xiph/rnnoise). The `pyrnnoise`
+  binding uses Apache 2.0.
+- DeepFilterNet: MIT or Apache 2.0 for code and weights (https://github.com/Rikorose/DeepFilterNet).
 
-**O que a medida diz:**
-- **Os três passam na régua da frase inteira** (perda menor que 1 dB, sem ruído). Isso **não**
-  prova que não cortem a fala baixa. A régua mede a energia da frase, e são as sílabas fortes que
-  a dominam. O Verificador montou um filtro que zera todo quadro mais de 12 dB abaixo do mais forte,
-  e ele passa com 0,15 dB. Num esboço quadro a quadro (4 frases, quadros de 20 ms, quarto mais fraco
-  dos quadros com fala), a perda média foi de 3,3 dB no SpeexDSP (pior caso 5,3), 1,25 dB no
-  DeepFilterNet (1,5) e 0,6 dB no RNNoise (1,0). Isso sem ruído nenhum. O esboço não entrou no
-  repositório e não fecha número: mostra a direção.
-- **Obra e música:** o RNNoise e o DeepFilterNet tiram muito (18 a 53 dB). O SpeexDSP tira pouco
-  (2 a 6 dB).
-- **Conversa de fundo:** o ganho é pequeno, como a seção 5 esperava. O DeepFilterNet tira 7 a 8 dB,
-  o RNNoise 5 a 6,5 dB e o SpeexDSP cerca de 1 dB. Nenhum deles separa a voz de quem liga das vozes
-  de fundo enquanto ela fala.
+**Results**
+- All three pass the whole-utterance check with less than 1 dB loss without noise. Strong syllables
+  dominate this measurement, so it can conceal quiet speech loss. A verifier's filter that zeros
+  every frame more than 12 dB below the strongest still passed at 0.15 dB. An exploratory per-frame
+  check (four utterances, 20 ms frames, quietest quarter of speech frames) found mean losses of 3.3
+  dB for SpeexDSP (worst 5.3), 1.25 dB for DeepFilterNet (1.5), and 0.6 dB for RNNoise (1.0), all
+  without noise. The exploratory code was outside the repository and the values indicate a direction
+  only.
+- **Construction and music.** RNNoise and DeepFilterNet removed 18 to 53 dB. SpeexDSP removed 2 to 6
+  dB.
+- **Background talk.** As section 5 anticipated, gains were limited: DeepFilterNet removed 7 to 8
+  dB, RNNoise 5 to 6.5 dB, and SpeexDSP about 1 dB. None separates the foreground speaker from
+  background speakers during speech.
 
-**A fatia que ligar um candidato** (outra fatia, com segunda leitura, porque traz dependência nova)
-só se abre depois de medir, no mesmo script:
-1. a perda por quadro nas sílabas fracas, com régua no repositório e teste que reprove o filtro
-   que zera os quadros fracos;
-2. a fala baixa debaixo de ruído;
-3. a CPU do candidato em fluxo, quadro a quadro.
+Enabling a candidate would require a separate part and dependency review after the same script
+measured the following.
+1. Per-frame loss on quiet syllables, with a checked-in metric and a test that rejects a filter that
+   zeros quiet frames.
+2. Quiet speech mixed with noise.
+3. Streaming CPU, one frame at a time.
 
-Pela medida de hoje, o SpeexDSP sai da disputa (corta a sílaba fraca e tira pouco ruído), e o
-RNNoise é o primeiro a medir de novo.
+Exclude SpeexDSP based on the quiet-syllable loss and weak attenuation. Remeasure RNNoise first.
 
-**Não medido nesta seção:** o ruído que sai enquanto a voz principal fala; o efeito na transcrição
-e no provedor (fatia 5); o μ-law depois da redução; o atraso das conversões no produto (os 2,3 ms
-supõem um `resample` em fluxo, e o de hoje trata cada pedaço isolado); ajustes dos candidatos além
-do padrão; voz real e outras vozes além da `cadu`.
+**Unmeasured here.** Noise removed while foreground speech is active, effects on recognition and
+provider behavior (part 5), μ-law after suppression, resampling delay in the product (2.3 ms assumes
+streaming `resample` while the current implementation treats each chunk independently), settings
+beyond defaults, real speech, and voices other than `cadu`.
 
-## Medida da fatia 4b e a decisão sobre ligar
+<a name="medida-da-fatia-4b-e-a-decisão-sobre-ligar"></a>
 
-Da fatia 4b, PR #294, mesclado em `86910cf`. Rodada no commit `897df35`, na VPS de teste, em
-15/11/2026, 21:23Z: 4 vCPU AMD EPYC, só CPU, com carga de outros processos, 12 frases na voz `cadu`.
-Comando: `pnpm exec tsx scripts/bancada-de-voz/reducao-de-ruido.ts`. A saída inteira está no corpo
-do #294. A régua é a de `scripts/bancada-de-voz/regua-da-reducao.ts`: perda por quadro de 20 ms, no
-quarto mais fraco dos quadros com fala, e acima de 1 dB de média o candidato reprova.
+## Part 4b measurement and decision
 
-| Candidato | Por quadro, sem ruído (−20 / −30 dB) | Debaixo de ruído (obra, música e conversa a 15, 5 e 0 dB) | CPU de um núcleo por s de áudio, em fluxo | Por pedaço de 20 ms, média / p99 |
+Part 4b, PR #294, merged at `86910cf`. The run on `897df35` used the test VPS on November 15, 2026
+at 21:23Z with 4 AMD EPYC vCPUs, CPU only with other processes running, and 12 utterances using
+`cadu`. Command: `pnpm exec tsx scripts/bancada-de-voz/reducao-de-ruido.ts`. See #294 for the
+complete output. `scripts/bancada-de-voz/regua-da-reducao.ts` checks loss in 20 ms frames among the
+quietest quarter of speech frames. Mean loss above 1 dB fails.
+
+| Candidate | Per frame without noise (−20 / −30 dB) | Mixed with construction, music, and background talk (15, 5, and 0 dB) | Streaming CPU use as share of one core per second of audio | Time per 20 ms frame, mean / p99 |
 |---|--:|---|--:|--:|
-| RNNoise (`pyrnnoise` 0.4.5) | passa: 0,5 / 0,6 dB | **reprova nos 18 casos**: perde de 3,9 a 11 dB e cala até 1,1% dos quadros fracos | 3,3% | 0,68 / 1,37 ms |
-| DeepFilterNet3 de baixa latência (plugin LADSPA 0.5.6, em fluxo) | **reprova**: 1,8 dB / cala 0,6% | **reprova nos 18 casos**: cala até 45% dos quadros fracos | 9,3% | 3,27 / 6,80 ms |
-| DeepFilterNet3 (torch, só áudio inteiro) | passa: 0,8 / 0,7 dB | **reprova nos 18 casos**: a −30 dB cala de 67 a 100% | não roda em fluxo | — |
+| RNNoise (`pyrnnoise` 0.4.5) | Passes: 0.5 / 0.6 dB | **Fails all 18 cases.** Loses 3.9 to 11 dB and silences up to 1.1% of quiet frames. | 3.3% | 0.68 / 1.37 ms |
+| Low-latency DeepFilterNet3 (LADSPA 0.5.6, streaming) | **Fails:** 1.8 dB / silences 0.6% | **Fails all 18 cases.** Silences up to 45% of quiet frames. | 9.3% | 3.27 / 6.80 ms |
+| DeepFilterNet3 (Torch, whole audio only) | Passes: 0.8 / 0.7 dB | **Fails all 18 cases.** Silences 67% to 100% of quiet frames at −30 dB. | No streaming result | — |
 
-Sem redução, a perda debaixo de ruído dá 0,0 em todos os casos, e o controle das conversões
-8→48→8 kHz dá 0,2 dB. Ou seja, a régua não reprova por conta própria.
+Without suppression, the noise-mix control gives 0.0 dB loss in all cases. The 8→48→8 kHz resampling
+control gives 0.2 dB. Neither control fails on its own.
 
-**Decisão: a fatia "ligar" não existe.** Nenhum candidato fica perto da régua debaixo de ruído, e
-esse é exatamente o caso da ligação de 13/11. O que menos corta, o RNNoise, perde de 4 a 11 dB nos
-quadros fracos, o que é quatro a onze vezes a régua. Ligar um deles cortaria a fala baixa de quem
-ligou, e isso é o "fracasso mesmo funcionando" da tarefa. A camada 2 termina medida, sem nada
-ligado no produto. Para o ruído, o que vale é a camada 1 (o modo Barulhento, no OpenAI e, desde a fatia 6, no Gemini), a guarda
-contra o silêncio da fatia 1 e a medida contra o provedor da fatia 5.
+**Decision.** Leave local suppression out of the product. None met the speech preservation threshold
+under noise like the November 13 call. RNNoise lost the least speech, 4 to 11 dB on quiet frames,
+four to eleven times the threshold. This would suppress quiet caller speech and fail acceptance. The
+local suppression investigation is complete. For noise, use Noisy mode in OpenAI and, from part 6,
+Gemini, plus the part 1 silence guard. Part 5 still measures provider behavior.
 
-A decisão não depende dos dois limites conhecidos da régua:
-- **A separação por inversão de fase** erra a favor de passar. Um candidato que decide diferente
-  nas duas misturas subestima a fração calada. A reprovação, portanto, é um piso.
-- **O ganho de um quadro esconde a perda de outro na média** (ponto do board, 15/11). Hoje a média
-  é feita sobre a perda crua de cada quadro (`perdaPorQuadroDb`, conferido em `86910cf`). Cortar o
-  ganho em zero (`max(0, p)`) antes da média só aumenta a perda medida, e por isso não muda nenhuma
-  reprovação.
+The result holds under two known limits of the metric.
+- **Phase-inversion separation favors passing.** A candidate that behaves differently between the
+  two mixtures can make the estimated silenced fraction too low. The reported failure is therefore a
+  lower bound.
+- **A gain in one frame can hide a loss in another** (board note, November 15). The mean uses raw
+  per-frame loss (`perdaPorQuadroDb`, checked at `86910cf`). Clamping gains to zero using
+  `max(0, p)` can only increase measured loss, so it leaves the failures in place.
 
-**Se a redução local voltar** (candidato novo, outra versão ou outro ajuste dos de hoje), ela é
-item de roteiro novo, e não esta frente. Antes de qualquer medida, a régua e o script ganham:
-1. **`max(0, p)` por quadro antes da média**, com um teste: um filtro que ganha num quadro e perde
-   no seguinte tem de reprovar;
-2. **conferência do sha256 do `.so` do plugin pelo próprio script, antes de carregá-lo.** O valor
-   esperado fica fixado no repositório, e se o arquivo divergir o script para sem medir nada. Hoje o
-   script carrega o `.so` com `ctypes.CDLL` e só depois calcula o sha256, apenas para mostrá-lo
-   (`reducao_de_ruido.py`, conferido em `86910cf`);
-3. a segunda medida da voz na saída, que a inversão de fase não dá, se algum candidato passar.
+A new local suppression candidate, version, or configuration would be a separate roadmap item.
+Update the benchmark first.
+1. Apply **`max(0, p)` per frame before averaging**. Test that gain on one frame does not let a
+   filter pass when it loses speech in the next.
+2. Before loading a plugin `.so`, have the script verify its SHA-256 against a value pinned in the
+   repository and stop if it differs. The current script loads the `.so` through `ctypes.CDLL` first
+   and prints the digest afterward (`reducao_de_ruido.py`, checked at `86910cf`).
+3. If a candidate passes, add a second measurement of output speech that phase inversion cannot
+   provide.
 
-**Não medido nesta seção:** voz real e outras vozes além da `cadu`; o μ-law; os ajustes dos
-candidatos além do padrão; a CPU de várias chamadas ao mesmo tempo; o DeepFilterNet3 completo em
-fluxo; o quanto a inversão de fase subestima a fração calada; se a perda medida muda o que o
-provedor entende (fatia 5). Também não rodei de novo a bancada: os números são os do #294,
-reproduzidos pelo Verificador no parecer dele.
+**Unmeasured here.** Real speech, voices beyond `cadu`, μ-law, nondefault settings, CPU across
+concurrent calls, full DeepFilterNet3 streaming, how much phase inversion understates silenced
+frames, and whether measured loss affects provider comprehension (part 5). The measurements are from
+#294, reproduced by the verifier. The design author did not run them again.
 
-## Onde esta frente toca as outras
+<a name="onde-esta-frente-toca-as-outras"></a>
 
-| Ponto | R3, ouvido (#160, DESA-10) | R12, transcrição pura (DESA-25) | O que fazer |
+## Dependencies
+
+| Integration point | R3 speech recognition (#160, DESA-10) | R12 transcription (DESA-25) | Coordination |
 |---|---|---|---|
-| `VoiceSessionConfig` em `types.ts` | ganha `vocabulary` (fatia 2 dele) | pode ganhar campos de transcrição | campos opcionais e independentes. Quem mescla depois rebaseia, sem mudar o do outro |
-| Mensagem de abertura dos motores (`session.update`, `setup`) | muda `transcription` e `inputAudioTranscription` | pode trocar o modelo de transcrição | mesmo objeto, conflito de texto. Ordem: a fatia 2 do R3 entra antes da 2 desta. Os dois usam o mesmo teste de "padrão igual a hoje, byte a byte" |
-| `agents`, API e página do agente | coluna `vocabulary` e campo na tela | — | migrations separadas. As telas ficam lado a lado na mesma página |
-| Áudio de quem ligou antes do provedor | `resample` sobe sem imagem (#161) | — | a redução de ruído (se entrar) fica antes da conversão, em 8 kHz |
-| Bancada com voz sintética | fatia 4 dele (acerto de nomes) | conjunto de teste em português | **uma bancada só** em `scripts/`: quem chegar primeiro cria, e os outros acrescentam o seu caso. O áudio de teste desta frente serve à R12 (ambiente barulhento é um dos casos dela) |
-| Transcrição de quem ligou | — | a pureza da transcrição é o fim dela | `callerActivity` é independente do motor: um motor em pipeline (R5) ou uma transcrição separada (R12) emite o mesmo sinal, e a guarda continua valendo |
-| Pedido de decisão sobre gasto | decisão 1 da DESA-10 (fatia 4 com chave do dono) | — | a fatia 5 pede o mesmo. Se a decisão da DESA-10 sair, vale para as duas bancadas |
+| `VoiceSessionConfig` in `types.ts` | Adds `vocabulary` (R3 part 2) | May add transcription fields | Independent optional fields. The later change rebases without altering the earlier fields. |
+| Engine opening messages (`session.update`, `setup`) | Changes `transcription` and `inputAudioTranscription` | May change the transcription model | Both edit the same objects. Merge R3 part 2 before this work's part 2. Both test that default messages remain byte for byte. |
+| `agents`, agent API, and agent page | `vocabulary` column and panel field | — | Separate migrations and adjacent settings on the same page |
+| Incoming caller audio before provider processing | `resample` ships without changing images (#161). | — | If added, local suppression runs at 8 kHz before resampling. |
+| Synthetic voice bench | R3 part 4 (name recognition) | Portuguese test corpus | Use one shared bench under `scripts/`. The first project creates it and later work adds cases. The noisy audio here also serves the R12 noisy-condition scenario. |
+| Caller transcription | — | Transcription fidelity is this workstream's goal. | `callerActivity` is engine-independent. R5 pipeline engines or an R12 transcriber emit the same signal, keeping the guard in use. |
+| Spending decision request | DESA-10 decision 1 (part 4 with owner's key) | — | Part 5 asks for the same approval. A DESA-10 decision covers both benchmarks. |
 
-## Regras de produto
+<a name="regras-de-produto"></a>
 
-- **Núcleo ou peça opcional?** Núcleo. Atender bem em ambiente comum não é regra de nicho.
-- **Facilita disparo em massa?** Não. Não mexe em saída, teto nem lista de não ligar.
-- **Exige ação de quem já instalou?** Não. O modo "normal" é byte a byte o de hoje. A guarda é nova
-  para todos, e o fragmento a descreve: é a correção do antipadrão 15.
-- **Sem SSH, sem recurso pago, sem telemetria:** o ajuste tem tela. A bancada é script manual, fora
-  do produto.
+## Product rules
 
-## Fora do escopo
+- **Core.** Handling noisy calls applies across industries.
+- **Mass dialing.** This does not change outbound calls, limits, or do-not-call behavior.
+- **Upgrade action.** The Normal provider message remains byte for byte. The guard applies to all
+  agents, as noted in the release fragment. This addresses antipattern 15.
+- **Operator setup.** The setting is in the panel. The separate manual benchmark adds no product
+  charge, SSH requirement, or telemetry.
 
-- Separar a voz de quem ligou das vozes de fundo (separação de fonte). Nenhum candidato aberto
-  conhecido faz isso em tempo real em 8 kHz com custo de VPS. As fatias 4 e 4b mostraram que a
-  conversa de fundo é o caso que sobra (5 a 11 dB tirados, e a fala baixa cortada). Se for atacada,
-  vira item de roteiro.
-- Ligar redução de ruído local no produto: medida e reprovada na fatia 4b (veja "Medida da fatia 4b
-  e a decisão sobre ligar").
-- Detecção de fala própria do DeskVoice no lugar da do provedor (`automaticActivityDetection.disabled`,
-  `turn_detection: null`). É o caminho do motor em pipeline (R5), e não destes motores.
-- Prazos da guarda configuráveis na tela. Ficam como constantes até a medida dizer se precisam
-  variar por agente.
-- Diagnóstico da ligação de 13/11: depende dos eventos que só o Rafael tem (pedido de decisão).
+<a name="fora-do-escopo"></a>
 
-## Pedido de decisão
+## Out of scope
 
-Fica no comentário da DESA-24, no formato do `GOVERNANCE.md`. Resumo:
-1. **Eventos da ligação de 13/11**, em texto, sem dado pessoal (só os tipos de evento e os horários
-   relativos, sem transcrição nem telefone). **Sem resposta:** o diagnóstico não é feito, e as
-   fatias seguem.
-2. **Fatia 5 com chave do dono**, com teto de gasto. **Sem resposta:** vale o que a decisão 1 da
-   DESA-10 disser. Se nada for dito, a bancada não roda, e o PR de cada fatia diz que o "antes e
-   depois" contra o provedor não foi medido.
+- Separating the caller from background speakers (source separation). No known open option meets 8
+  kHz real-time requirements at VPS cost. Parts 4 and 4b showed that background speech remains the
+  unresolved case (5 to 11 dB attenuation, with quiet speech also attenuated). Any further work
+  needs its own roadmap item.
+- Enabling local noise suppression in the product. Part 4b measured it and all candidates failed
+  (see Part 4b measurement and decision).
+- Replacing provider detection with DeskVoice detection (`automaticActivityDetection.disabled`,
+  `turn_detection: null`). That belongs to pipeline R5.
+- Guard deadlines configurable from the panel. Keep constants until measurements show whether agents
+  need different values.
+- Diagnosis of the November 13 call. Only Rafael has the events needed to do it (see Decision
+  request).
 
-**Como está (17/11):** o prazo venceu em 17/11 sem resposta aos dois pedidos, e valeu o padrão de
-cada um.
-- **Pedido 1:** o diagnóstico da ligação de 13/11 não é feito. O item 5 do objetivo da DESA-24
-  (que pedia esse diagnóstico) fecha sem ele, e a
-  hipótese "o provedor não viu o fim do turno por causa do ruído" fica registrada como não provada.
-- **Pedido 2:** vale a decisão 1 da DESA-10, que o Rafael respondeu A em 13/11 (lote DESA-19,
-  decisão 2). A medida contra o provedor roda com teto de US$ 5 no total, e a chave de cada motor
-  chega por canal privado.
+<a name="pedido-de-decisão"></a>
 
-A rodada da fatia 5 foi pedida ao board em 17/11, com o Gemini primeiro, e espera a chave chegar a
-quem roda. Até lá, nenhuma chamada paga sai daqui, e o "antes e depois" contra o provedor segue
-não medido.
+## Decision request
 
-## Não medido (deste documento)
+See the DESA-24 comment in `GOVERNANCE.md` format.
+1. **November 13 call events.** Request text with event types and relative times only, excluding
+   personal data, transcripts, and phone numbers. If nobody responds, omit the diagnosis and
+   continue implementation.
+2. **Owner key for part 5 with a spending cap.** Without a response, follow DESA-10 decision 1. If
+   there is no decision, skip the real-provider bench and state in each PR that there is no
+   before-and-after measurement.
 
-- Nenhum parâmetro de provedor foi provado contra o servidor real. Tudo vem da documentação lida
-  em 14/11.
-- Se o Gemini manda `interimInputTranscription` sem pedir, e com que frequência.
-- Se `audioStreamEnd` faz o Gemini responder ao que ouviu, ou só esvazia o que estava guardado.
-- O significado de `voiceActivity.ACTIVITY_START` no Gemini.
-- Se o OpenAI emite `input_audio_transcription.delta` antes do fim do turno (a leitura indica que
-  não emite, e por isso existe `WITHOUT_WORDS_MS`).
-- O valor padrão de `threshold`, `prefix_padding_ms` e `silence_duration_ms` no OpenAI.
-- Os prazos iniciais da guarda (2,5 s, 8 s e 4 s). São estimativa, e não medida.
-- As licenças, o custo e o atraso dos candidatos de redução de ruído: medidos depois, na seção
-  "Medida da redução de ruído" (fatia 4, #256).
-- A perda deles na fala baixa por quadro, debaixo de ruído e a CPU em fluxo: medidas depois, na
-  seção "Medida da fatia 4b e a decisão sobre ligar" (#294).
-- O que aconteceu na ligação de 13/11: não vi os eventos dela.
-- Por qual canal a ligação de 13/11 entrou (tronco, WhatsApp ou navegador) nem qual motor ela usou.
+**Status November 17.** Both requests reached their deadlines without an answer, so the defaults
+applied.
+- **Request 1.** Omit the November 13 diagnosis. DESA-24 objective 5 closes without it. Record the
+  hypothesis that noise prevented the provider from seeing the turn end as unproven.
+- **Request 2.** Follow DESA-10 decision 1, Rafael's option A from November 13 (DESA-19 batch,
+  decision 2). Cap the provider benchmark at USD 5 total and receive each engine key through a
+  private channel.
+
+The part 5 run was requested on November 17, Gemini first, and awaits the operator's key. Paid calls
+had not run, and the before-and-after provider comparison remains unmeasured.
+
+<a name="não-medido-deste-documento"></a>
+
+## Unmeasured at design time
+
+- No provider parameter was tested against the real server. Parameter descriptions come from
+  documentation read November 14.
+- Whether Gemini sends `interimInputTranscription` without configuration and at what frequency.
+- Whether `audioStreamEnd` causes Gemini to respond to earlier speech or just drains the buffer.
+- Semantics of Gemini `voiceActivity.ACTIVITY_START`.
+- Whether OpenAI sends `input_audio_transcription.delta` before turn end. The design assumed it does
+  not, hence `WITHOUT_WORDS_MS`.
+- OpenAI defaults for `threshold`, `prefix_padding_ms`, and `silence_duration_ms`.
+- Initial guard deadlines (2.5 s, 8 s, and 4 s), which were estimates.
+- Local suppression licenses, cost, and latency were later measured in part 4 (#256), under Local
+  noise suppression measurements.
+- Per-frame quiet speech loss under noise and streaming CPU were later measured in part 4b (#294),
+  under Part 4b measurement and decision.
+- What happened in the November 13 call. The design author had no access to its events.
+- The November 13 call channel (trunk, WhatsApp, or browser) and engine.

@@ -5,12 +5,12 @@ import type { Clock, Db, OrgQuery } from "./types";
 import { withSystem } from "./with-org";
 
 /**
- * A camada acima das organizações (seção 3.9 do desenho do R8). Tudo aqui atravessa organizações e
- * roda pelo papel de sistema: `installation_settings` e `installation_events` não têm
- * `organization_id`, e `deskvoice_app` não tem nenhum direito sobre elas.
+ * Installation-wide layer (R8 design, section 3.9). All operations here span organizations and run
+ * as the system role. `installation_settings` and `installation_events` have no `organization_id`,
+ * and `deskvoice_app` has no privileges on them.
  */
 
-/** Vocabulário fechado da auditoria da instalação (seção 3.8). */
+/** Closed vocabulary for installation audit events (section 3.8). */
 export const INSTALLATION_EVENT_KINDS = [
   "installation_admin_granted",
   "installation_admin_revoked",
@@ -33,18 +33,27 @@ export const INSTALLATION_EVENT_KINDS = [
 ] as const;
 export type InstallationEventKind = (typeof INSTALLATION_EVENT_KINDS)[number];
 
-/** A organização de quem instalou. Gravada uma vez e nunca mais trocada (seção 3.2). */
+/** The installer's organization. Set once and never changed (section 3.2). */
 export const FOUNDING_ORGANIZATION_KEY = "installation.founding_organization_id";
-/** Os limites com que uma organização nova nasce (seção 3.5; `defaultLimits` em `limits.ts`). */
+/** Default limits for a new organization (section 3.5, `defaultLimits` in `limits.ts`). */
 export const DEFAULT_LIMITS_KEY = "defaults.limits";
-/** O fuso com que uma organização nova nasce (seção 3.5; `defaultTimezone` em `organization-defaults.ts`). */
+/**
+ * Default time zone for new organizations (section 3.5, `defaultTimezone` in
+ * `organization-defaults.ts`).
+ */
 export const DEFAULT_TIMEZONE_KEY = "defaults.timezone";
-/** O idioma com que uma organização nova nasce (seção 3.5; `defaultLanguage` em `organization-defaults.ts`). */
+/**
+ * Default language for new organizations (section 3.5, `defaultLanguage` in
+ * `organization-defaults.ts`).
+ */
 export const DEFAULT_LANGUAGE_KEY = "defaults.language";
-/** Quando a lista de quem administra ficou explícita. Nunca volta a ser apagada (seção 3.2). */
+/**
+ * Time the installation administrator list became explicit. This value is never cleared (section
+ * 3.2).
+ */
 export const ADMINS_EXPLICIT_KEY = "installation.admins_explicit_at";
 
-/** Grava um evento da instalação. `q` tem de ser de `withSystem`. */
+/** Records an installation event. `q` must come from `withSystem`. */
 export async function recordInstallationEvent(
   q: OrgQuery,
   at: Date,
@@ -62,10 +71,10 @@ export async function recordInstallationEvent(
 }
 
 /**
- * Grava a organização fundadora, se ainda não houver uma. Numa instalação nova a migration não acha
- * organização nenhuma, e quem a cria é `create-owner`: é ele que chama isto, na mesma transação.
- * Uma organização inserida por SQL direto não passa por aqui e não muda quem administra.
- * Devolve `true` quando gravou. `q` tem de ser de `withSystem`.
+ * Sets the founding organization if none exists. On a fresh install the migration finds no
+ * organizations, so `create-owner` creates the organization and calls this function in the same
+ * transaction. Direct SQL inserts bypass this function and grant no administrative role. Returns
+ * `true` when it wrote the setting. `q` must come from `withSystem`.
  */
 export async function recordFoundingOrganization(q: OrgQuery, organizationId: string): Promise<boolean> {
   const recorded = await q.exec("insert into installation_settings (key, value) values ($1, to_jsonb($2::text)) on conflict (key) do nothing", [
@@ -89,9 +98,9 @@ export interface UpdateRequestView {
 }
 
 /**
- * O pedido de atualização mais recente da INSTALAÇÃO (seção 3.11). A linha continua sendo da
- * organização de quem pediu, mas a atualização é de todas: quem pediu de uma organização e trocou
- * para outra continua vendo o andamento. Quem chama decide quem pode ver o `detail`.
+ * The installation's latest update request (section 3.11). The row belongs to the requesting
+ * organization, but the update applies to all organizations. Someone who switches organizations
+ * after requesting an update can still see its progress. The caller decides who can see `detail`.
  */
 export function latestUpdateRequest(db: Db): Promise<UpdateRequestView | null> {
   return withSystem(db, (q) =>
@@ -103,16 +112,20 @@ export function latestUpdateRequest(db: Db): Promise<UpdateRequestView | null> {
   );
 }
 
-/** Se a lista de quem administra a instalação já é explícita (seção 3.2). Estado gravado, nunca contagem. */
+/**
+ * Whether the installation administrator list is already explicit (section 3.2). Uses stored state
+ * and ignores the organization count.
+ */
 export function adminsExplicit(db: Db): Promise<boolean> {
   return withSystem(db, async (q) => (await q.one("select 1 from installation_settings where key = $1", [ADMINS_EXPLICIT_KEY])) !== null);
 }
 
 /**
- * Grava o pedido de atualização e `update_requested` na auditoria da instalação, na mesma
- * transação (seção 3.11). A linha continua sendo da organização de quem pediu, e `requested_by`
- * aponta para o vínculo dessa pessoa ali; a auditoria guarda a organização e a CONTA. Quem chama já
- * conferiu o papel e a senha. Lança com o código `23505` se já existe pedido aberto na instalação.
+ * Records the update request and `update_requested` in the installation audit log in the same
+ * transaction (section 3.11). The row remains in the requesting organization, and `requested_by`
+ * references the person's membership there. The audit log records both organization and account.
+ * The caller has already checked role and password. Throws code `23505` if the installation already
+ * has an open request.
  */
 export function requestInstallationUpdate(
   db: Db,
@@ -143,19 +156,22 @@ export interface InstallationEventView {
   id: string;
   at: Date;
   kind: InstallationEventKind;
-  /** O e-mail da conta que fez, ou `null` (a migration, um comando de dentro da VPS ou a conta que já não existe). */
+  /**
+   * Email of the account that acted, or `null` for migrations, commands run from the VPS, or
+   * deleted accounts.
+   */
   actorEmail: string | null;
   organizationId: string | null;
-  /** O nome de agora da organização, ou `null` se ela não existe mais. */
+  /** Current organization name, or `null` if it no longer exists. */
   organizationName: string | null;
-  /** O e-mail da conta que recebeu ou perdeu a marca (`payload.account_id`), se ela ainda existe. */
+  /** Email of the account that gained or lost the flag (`payload.account_id`), if it still exists. */
   subjectEmail: string | null;
   payload: Record<string, unknown>;
 }
 
 export const INSTALLATION_EVENTS_PAGE = 100;
 
-/** A auditoria da instalação, da mais nova para a mais antiga, em páginas. `before` é o id do último já mostrado. */
+/** Installation audit log, newest first, paginated. `before` is the ID of the last entry shown. */
 export function listInstallationEvents(db: Db, before?: string): Promise<InstallationEventView[]> {
   return withSystem(db, (q) =>
     q.many<InstallationEventView>(
@@ -173,15 +189,15 @@ export function listInstallationEvents(db: Db, before?: string): Promise<Install
   );
 }
 
-/** O motivo da suspensão e da exclusão, em caracteres, depois de tirar os espaços das pontas (seção 3.3). */
+/** Suspension and deletion reason length in characters after trimming (section 3.3). */
 export const SUSPENSION_REASON_MIN = 10;
 export const SUSPENSION_REASON_MAX = 500;
 
 /**
- * Uma mudança de estado de organização por vez na instalação (suspender e pedir a exclusão): duas ao
- * mesmo tempo, em organizações diferentes, leriam cada uma a outra como ativa e deixariam a
- * instalação sem nenhuma. A trava é da transação e cai no fim dela, já confirmada. O nome da trava
- * continua o da suspensão, que a criou: trocar o texto trocaria a trava.
+ * Serializes organization state changes in the installation, including suspension and deletion
+ * requests. Two requests in different organizations could otherwise both see the other organization
+ * as active and leave none active. The transaction holds the lock until it commits. Keep its
+ * original suspension name because changing the text changes the lock.
  */
 export const ORGANIZATION_STATE_LOCK_SQL = "select pg_advisory_xact_lock(hashtextextended('deskvoice:organization_suspension', 0))";
 
@@ -193,17 +209,15 @@ export type RequestOrganizationDeletionResult =
     };
 
 /**
- * Pede a exclusão de uma organização (seção 3.3 e "Fatia 9" do desenho do R8): grava a lápide
- * (`deleting_at`, `deleting_reason`, `deleting_by`) e `organization_deletion_started` na auditoria da
- * instalação, numa transação só, com a mesma trava da suspensão. Daí em diante a organização não
- * volta: reativar é recusado, e a rotina (`apps/routines`) termina a exclusão com
- * `executeOrganizationDeletion`. A transação acorda a rotina quando confirma.
- *
- * Recusa, sem gravar nada: a organização que não existe, a que não está suspensa, a que já tem
- * lápide, o nome digitado diferente do gravado (depois de `trim`, com diferença entre maiúscula e
- * minúscula), o motivo fora de 10 a 500 caracteres, a última organização sem lápide da instalação e
- * a organização com pedido de atualização `requested` ou `running` (seção 3.11). Quem confere o papel
- * da instalação é a rota.
+ * Requests organization deletion (section 3.3 and "Slice 9" of the R8 design). Writes the deletion
+ * marker (`deleting_at`, `deleting_reason`, `deleting_by`) and `organization_deletion_started` to
+ * the installation audit log in one transaction under the suspension lock. From then on
+ * reactivation is refused, and the routine (`apps/routines`) finishes with
+ * `executeOrganizationDeletion`. Commit wakes the routine. Refuse without writing if the
+ * organization is missing, is not suspended, or already has a marker, if the typed name differs
+ * after `trim` using a case-sensitive comparison, if the reason is outside 10 to 500 characters, if
+ * this is the last unmarked organization, or if its update is `requested` or `running` (section
+ * 3.11). The route checks the installation role.
  */
 export function requestOrganizationDeletion(
   db: Db,
@@ -243,40 +257,40 @@ export function requestOrganizationDeletion(
   });
 }
 
-/** O que `executeOrganizationDeletion` precisa de fora do banco. */
+/** Dependencies `executeOrganizationDeletion` needs outside the database. */
 export interface OrganizationDeletionDeps {
   db: Db;
   clock: Clock;
-  /** A pasta das gravações: a da organização (`<recordingsDir>/<id>`) é apagada inteira. */
+  /** Recordings directory. Deletes the entire organization subdirectory (`<recordingsDir>/<id>`). */
   recordingsDir: string;
   /**
-   * Desfaz a sessão do WhatsApp da organização no WAHA (`logout`, depois `stop` e `delete`). Sessão
-   * que não existe conta como feito; lançar é "tentar de novo", e o banco não é apagado. O WAHA fora
-   * do ar conta como feito quando nenhuma organização quer o serviço (`endWhatsAppSessionUnlessUnused`).
+   * Tears down the organization's WhatsApp session in WAHA (`logout`, then `stop` and `delete`). A
+   * missing session counts as complete. Throwing means retry and leaves the database in place. WAHA
+   * downtime counts as complete when no organization wants the service
+   * (`endWhatsAppSessionUnlessUnused`).
    */
   endWhatsAppSession(organizationId: string): Promise<void>;
-  /** Só para o teste interromper a execução depois de um passo, como faria um reinício. */
+  /** Test hook that interrupts execution after a step to simulate a restart. */
   afterStep?: (step: OrganizationDeletionStep) => Promise<void> | void;
 }
 
 /**
- * Alguma organização da instalação quer o serviço do WhatsApp (`whatsapp_sessions.service_wanted`),
- * a que tem lápide inclusive. Só um sim ou não, pelo papel de sistema.
+ * Whether any organization in the installation wants WhatsApp (`whatsapp_sessions.service_wanted`),
+ * including ones marked for deletion. Returns a boolean under the system role.
  */
 export async function whatsappServiceWanted(db: Db): Promise<boolean> {
   return withSystem(db, async (q) => (await q.one("select 1 as wanted from whatsapp_sessions where service_wanted limit 1")) !== null);
 }
 
 /**
- * O passo 2 da exclusão com o WAHA que não está de pé (ajuste 1 da 9b). O WAHA fica no perfil
- * `whatsapp` do compose e não sobe por padrão, e o instalador gera a chave sempre: sem isto, a
- * instalação sem WhatsApp ficaria com a lápide para sempre.
- *
- * `end` desfaz a sessão; `isUnreachable` diz se a falha foi o WAHA não responder (fora do ar ou sem
- * resposta a tempo). Essa falha conta como feito quando nenhuma organização quer o serviço: assim o
- * agente do kit não sobe o WAHA, desligar o serviço exige desconectar antes (o logout acontece aí), e
- * o WAHA só retoma sessão que estava rodando. Com alguma organização querendo, ou com qualquer outra
- * falha (chave recusada, erro do WAHA), lança, e a exclusão tenta de novo.
+ * Deletion step 2 when WAHA is down (adjustment 1 of 9b). WAHA uses the Compose `whatsapp` profile
+ * and does not start by default, but the installer always generates the key. Without this case, an
+ * installation without WhatsApp could stay marked for deletion indefinitely. `end` tears down the
+ * session. `isUnreachable` identifies an unavailable or unresponsive WAHA. Treat that failure as
+ * complete when no organization wants the service. This lets the kit agent leave WAHA stopped.
+ * Turning off the service requires disconnecting first, which performs logout, and WAHA resumes
+ * only sessions that were running. If any organization wants the service, or if another failure
+ * occurs such as a rejected key or a WAHA error, throw so deletion can retry.
  */
 export async function endWhatsAppSessionUnlessUnused(db: Db, end: () => Promise<void>, isUnreachable: (error: unknown) => boolean): Promise<void> {
   try {
@@ -287,23 +301,24 @@ export async function endWhatsAppSessionUnlessUnused(db: Db, end: () => Promise<
   }
 }
 
-/** Os passos com efeito, na ordem: 2 é o WAHA, 3 as gravações, 4 o `delete`, 5 as contas. */
+/** Steps with side effects, in order: 2 is WAHA, 3 is recordings, 4 is `delete`, and 5 is accounts. */
 export type OrganizationDeletionStep = 2 | 3 | 4 | 5;
 
 export type ExecuteOrganizationDeletionResult =
-  /** A organização foi apagada agora. */
+  /** This run deleted the organization. */
   | { status: "deleted"; counts: Record<string, number>; deletedAccounts: number }
-  /** Um passo de fora do banco falhou: nada do banco foi apagado, e a rotina tenta de novo. */
+  /** An external step failed. No database rows were deleted, and the routine retries. */
   | { status: "retry"; step: "whatsapp" | "whatsapp_calls" | "recordings"; error: string }
-  /** A organização não tem lápide, ou já foi apagada: não há o que fazer, e nada foi tocado. */
+  /** The organization has no deletion marker or was already deleted. No action was needed. */
   | { status: "nothing_to_do" };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const quoteIdent = (name: string): string => `"${name.replaceAll('"', '""')}"`;
 
-// As tabelas que a cascata da 9a apaga: as que têm `organization_id` com chave `on delete cascade`
-// para `organizations (id)`. Vem do catálogo, como no teste da 9a: a tabela que nascer depois entra
-// na contagem sem ninguém lembrar. `installation_events` fica de fora (é `on delete set null`).
+// Tables that deletion cascades in slice 9a: a foreign key on `organization_id` references
+// `organizations (id)` with `on delete cascade`. Query the catalog, as in the 9a test, so the count
+// automatically includes future tables. Exclude `installation_events`, which uses
+// `on delete set null`.
 const CASCADED_TABLES_SQL = `
   select c.conrelid::regclass::text as name
     from pg_constraint c
@@ -312,31 +327,32 @@ const CASCADED_TABLES_SQL = `
    order by 1`;
 
 /**
- * Termina a exclusão de uma organização com lápide (seção 3.3 e "Fatia 9" do desenho do R8). É
- * idempotente, e cada passo pode ser repetido depois de um reinício:
+ * Finishes deletion of an organization marked for deletion (R8 design, section 3.3 and slice 9).
+ * Each step can be repeated after a restart.
  *
- * 2. a sessão do WhatsApp (`deps.endWhatsAppSession`). Com o WAHA fora do ar, para aqui e devolve
- *    `retry`, sem apagar o banco: uma sessão viva sem dona deixaria o aparelho em "Dispositivos
- *    conectados";
- *    depois, a ligação pelo WhatsApp (fatia 9b2): enquanto `whatsapp_call_sessions` tiver
- *    `wacalls_session_id`, devolve `retry` (`whatsapp_calls`). Só o processo de voz tem o token do
- *    WaCalls, e é ele quem despareia a organização com lápide e limpa a linha
- *    (`apps/voice/src/whatsapp-calls-deletion.ts`). Apagar antes levaria a linha junto, e sem ela o
- *    agente do servidor pode desligar o WaCalls com o aparelho ainda vinculado;
- * 3. a pasta das gravações (`<recordingsDir>/<id>`), inteira. Pasta que não existe conta como feito;
- * 4. `delete from organizations ... and deleting_at is not null`, pelo papel de sistema, e a cascata
- *    da 9a apaga o resto;
- * 5. as contas que ficaram sem vínculo nenhum e sem a marca da instalação, só entre as que tinham
- *    vínculo com a organização;
- * 6. `organization_deleted` na auditoria da instalação, com o nome, o motivo, as contagens e quantas
- *    contas saíram (sem e-mail).
+ * 2. End the WhatsApp session (`deps.endWhatsAppSession`). If WAHA is down, return `retry` before
+ *    deleting the organization. Otherwise a live session with no owner could leave a device listed
+ *    under "Linked devices". Next, handle WhatsApp calls (slice 9b2). While `whatsapp_call_sessions`
+ *    still has `wacalls_session_id`, return `retry` (`whatsapp_calls`). Only the voice process has
+ *    the WaCalls token. It unpairs the organization and clears the row
+ *    (`apps/voice/src/whatsapp-calls-deletion.ts`). Deleting the row first could let the server
+ *    agent turn off WaCalls while the device is still paired.
+ * 3. Remove the entire recordings directory (`<recordingsDir>/<id>`). A missing directory counts
+ *    as complete.
+ * 4. Run `delete from organizations ... and deleting_at is not null` under the system role. The
+ *    cascade from slice 9a removes the remaining organization data.
+ * 5. Among accounts linked to the organization, delete those left without links or the
+ *    installation administrator flag.
+ * 6. Record `organization_deleted` in the installation audit log with the name, reason, row
+ *    counts, and number of deleted accounts. Leave out email addresses.
  *
- * As contagens e a lista das contas (o passo 1 do desenho) são lidas na mesma transação dos passos 4
- * a 6, logo antes do `delete`: essa transação confirma tudo ou nada, então um reinício nunca deixa a
- * organização apagada sem as contas apagadas ou sem o registro, e o registro sai uma vez só.
+ * Read the counts and accounts (step 1 of the design) just before `delete` in the same transaction
+ * as steps 4 to 6. The transaction commits everything together so a restart cannot leave the
+ * organization deleted while its orphaned accounts or audit entry are pending. It records
+ * deletion only once.
  *
- * Antes de qualquer passo, confere que a organização ainda tem lápide: a organização ativa nunca
- * perde a sessão do WhatsApp nem as gravações por aqui.
+ * Before any step, check that the organization is still marked for deletion so an active
+ * organization cannot lose its WhatsApp session or recordings here.
  */
 export async function executeOrganizationDeletion(deps: OrganizationDeletionDeps, organizationId: string): Promise<ExecuteOrganizationDeletionResult> {
   if (!UUID.test(organizationId)) throw new Error(`executeOrganizationDeletion: invalid organization id ${JSON.stringify(organizationId)}`);
@@ -350,7 +366,7 @@ export async function executeOrganizationDeletion(deps: OrganizationDeletionDeps
   }
   await deps.afterStep?.(2);
 
-  // A ligação pelo WhatsApp: espera o processo de voz desparear (fatia 9b2).
+  // For WhatsApp calls, wait for the voice process to unpair the session (slice 9b2).
   const pairedCalls = await withSystem(deps.db, (q) => q.one("select 1 from whatsapp_call_sessions where organization_id = $1 and wacalls_session_id is not null", [organizationId]));
   if (pairedCalls) return { status: "retry", step: "whatsapp_calls", error: "waiting for the voice process to unpair WhatsApp calls" };
 
@@ -362,15 +378,15 @@ export async function executeOrganizationDeletion(deps: OrganizationDeletionDeps
   await deps.afterStep?.(3);
 
   return withSystem(deps.db, async (q): Promise<ExecuteOrganizationDeletionResult> => {
-    // Sem filtrar a lápide aqui: quem decide é o `delete` logo abaixo, que é a guarda de verdade.
+    // Read regardless of the deletion marker. The `delete` below enforces the marker check.
     const org = await q.one<{ name: string; reason: string | null; by: string | null; at: Date | null }>(
       "select name, deleting_reason as reason, deleting_by as by, deleting_at as at from organizations where id = $1 for update",
       [organizationId],
     );
-    // Outro processo terminou a exclusão enquanto este falava com o WAHA.
+    // Another process finished deletion while this process was talking to WAHA.
     if (!org) return { status: "nothing_to_do" };
 
-    // Passo 1: as contagens, por tabela da cascata, e as contas com vínculo aqui.
+    // Step 1: counts for each cascaded table and the accounts linked here.
     const tables = await q.many<{ name: string }>(CASCADED_TABLES_SQL);
     const counts: Record<string, number> = {};
     for (const { name } of tables) {
@@ -381,8 +397,9 @@ export async function executeOrganizationDeletion(deps: OrganizationDeletionDeps
       (row) => row.id,
     );
 
-    // A organização sem lápide nunca é apagada, nem se a lápide sumir (por SQL) depois da conferência
-    // do começo: as contagens lidas acima não gravaram nada, e a transação termina sem mudança.
+    // Never delete an organization without the deletion marker, even if direct SQL removed it after
+    // the initial check. Reading the counts made no writes, and the transaction ends without a
+    // change.
     const deleted = await q.exec("delete from organizations where id = $1 and deleting_at is not null", [organizationId]);
     if (deleted !== 1) return { status: "nothing_to_do" };
     await deps.afterStep?.(4);
@@ -398,7 +415,8 @@ export async function executeOrganizationDeletion(deps: OrganizationDeletionDeps
     const now = deps.clock.now();
     await recordInstallationEvent(q, now, "organization_deleted", {
       actorAccountId: org.by,
-      // Nulo: a organização acabou de sair, e a chave é `on delete set null` (fatia 9a). O id vai no payload.
+      // Null because the organization was just deleted and the key uses `on delete set null` (slice
+      // 9a). Keep its ID in the payload.
       organizationId: null,
       payload: { organization_id: organizationId, name: org.name, reason: org.reason, requested_at: org.at, counts, deleted_accounts: accounts },
     });
@@ -407,18 +425,18 @@ export async function executeOrganizationDeletion(deps: OrganizationDeletionDeps
 }
 
 /**
- * A organização não existe mais (a cascata da exclusão passou)? Pelo papel de sistema, porque não
- * há organização para abrir. Só um sim ou não (fatia 9b2: a ligação pelo WhatsApp que chega para a
- * sessão de uma organização apagada não pode gravar em `calls`, ou a chave cairia).
+ * Whether the organization no longer exists after the deletion cascade. Use the system role because
+ * there may be no organization to open. Returns a boolean (slice 9b2). A WhatsApp call received on
+ * a deleted organization's session cannot write to `calls` without violating the foreign key.
  */
 export async function organizationGone(db: Db, organizationId: string): Promise<boolean> {
   return withSystem(db, async (q) => (await q.one("select 1 from organizations where id = $1", [organizationId])) === null);
 }
 
 /**
- * Registra, na auditoria da instalação, que uma ligação pelo WhatsApp chegou para uma organização já
- * apagada e ouviu a fala de indisponível (fatia 9b2). Só o id da organização e o canal: nem o número
- * de quem ligou, nem o de destino, nem o id do WaCalls.
+ * Records in the installation audit log that a WhatsApp call reached a deleted organization and
+ * heard the unavailable message (slice 9b2). Includes only the organization ID and channel, with no
+ * caller number, destination number, or WaCalls ID.
  */
 export async function recordCallToDeletedOrganization(db: Db, organizationId: string, now: Date): Promise<void> {
   await withSystem(db, (q) =>

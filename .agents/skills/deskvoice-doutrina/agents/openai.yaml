@@ -1,5 +1,5 @@
 interface:
-  display_name: "DeskVoice engineering rules"
+  display_name: "Arcanex Voice engineering rules"
   short_description: "Find the rules for schemas, components, organization isolation, queues, UI, logs, and clocks."
   default_prompt: "Use deskvoice-doutrina to explain whether this approach follows the project rules."
 policy:

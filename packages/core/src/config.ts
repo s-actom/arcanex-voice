@@ -4,7 +4,7 @@ import type { Config } from "./types";
 const port = (fallback: number) => z.coerce.number().int().min(1).max(65535).default(fallback);
 
 const secretKey = z.string().transform((value, ctx) => {
-  // O instalador pode gerar com `openssl rand -hex 32` ou `-base64 32`; os dois valem.
+  // The installer can generate either hex or Base64 keys with openssl.
   const key = /^[0-9a-fA-F]{64}$/.test(value) ? Buffer.from(value, "hex") : Buffer.from(value, "base64");
   if (key.length !== 32) {
     ctx.addIssue({ code: "custom", message: "must be 32 bytes in hex or base64" });
@@ -28,15 +28,15 @@ const schema = z.object({
 });
 
 /**
- * Lê e valida a configuração. O erro nomeia cada variável com problema e nunca repete o valor.
+ * Reads and validates the configuration. Errors name invalid variables without exposing values.
  *
- * `SYSTEM_DATABASE_URL` é obrigatória e não tem padrão, nem em teste: cair para a conexão de
- * aplicação esconderia a falta do papel de sistema até a primeira chamada. Teste que precisa de
- * banco não passa por aqui; usa `createDb(TEST_DATABASE_URL, TEST_SYSTEM_DATABASE_URL)`.
- * `MIGRATION_DATABASE_URL` é opcional: só o comando de migrations recebe a credencial do dono.
+ * `SYSTEM_DATABASE_URL` is required with no fallback, even in tests. Using the application
+ * connection would hide the missing system role until the first call. Database tests call
+ * `createDb(TEST_DATABASE_URL, TEST_SYSTEM_DATABASE_URL)` directly.
+ * `MIGRATION_DATABASE_URL` is optional because only the migration command receives the owner's credentials.
  */
 export function loadConfig(env: NodeJS.ProcessEnv): Config {
-  // Compose repassa variável não definida como texto vazio; vazio vale como ausente.
+  // Compose passes undefined variables as empty strings. Treat those as missing.
   const present = Object.fromEntries(Object.entries(env).filter(([, value]) => value !== undefined && value !== ""));
   const parsed = schema.safeParse(present);
   if (!parsed.success) {

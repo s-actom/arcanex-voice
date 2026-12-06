@@ -1,34 +1,35 @@
 /**
- * A frase que leva o vocabulário do agente à instrução do modelo de voz, num lugar só, usada pelos
- * dois motores. Nenhum dos dois provedores tem campo de vocabulário para o modelo que conversa; o
- * campo de cada um vale só para a transcrição lateral (ver o cabeçalho de cada motor).
- *
- * Fica em inglês, como o "Speak only in …" que vem logo depois dela.
+ * Both engines use this phrase to include agent vocabulary in the voice model's instructions.
+ * Neither provider offers a vocabulary field for the conversational model. Their vocabulary fields
+ * affect only side transcription (see each engine header). This phrase uses English, as does the
+ * following "Speak only in …" instruction.
  */
 
-/** Sem termos, devolve as instruções intactas: a mensagem ao provedor fica byte a byte a de antes. */
+/**
+ * Without terms, return the original instructions so the provider message remains byte-for-byte
+ * identical.
+ */
 export function instructionsWithVocabulary(instructions: string, vocabulary: readonly string[] | undefined): string {
   if (!vocabulary || vocabulary.length === 0) return instructions;
   return `${instructions}\n\nNames and terms that may come up in this call, spelled as written: ${vocabulary.join("; ")}.`;
 }
 
 /**
- * O `prompt` da transcrição da OpenAI, em texto livre, como a referência pede para a família
- * `gpt-4o-transcribe`: o mesmo nos dois motores que transcrevem com ela (a transcrição lateral do OpenAI
- * Realtime e o transcritor do pipeline). Sem termos, `undefined`: o campo nem vai, e a sessão fica igual à
- * de antes.
+ * OpenAI transcription `prompt` as free text, as documented for `gpt-4o-transcribe`. Shared by the
+ * OpenAI Realtime side transcription and the pipeline transcriber. Without terms, return
+ * `undefined` and omit the field so the session setup stays the same.
  */
 export function transcriptionPromptOf(vocabulary: readonly string[] | undefined): string | undefined {
   if (!vocabulary || vocabulary.length === 0) return undefined;
   return `Names and terms that may appear: ${vocabulary.join(", ")}.`;
 }
 
-/** As palavras do começo do `prompt`, já normalizadas: o eco pode trazê-las antes da lista. */
+/** Normalized words at the beginning of `prompt`. An echo can include them before the list. */
 const PREAMBLE = ["names", "and", "terms", "that", "may", "appear"] as const;
 
 /**
- * As palavras de um texto, do jeito que a regra do eco compara: sem acento, em minúsculas, e tudo o que
- * não é letra nem dígito vira separador.
+ * Words normalized for echo detection: lowercase, no accents, and every non-letter or non-digit
+ * treated as a separator.
  */
 export function transcriptWords(text: string): string[] {
   return text
@@ -42,13 +43,12 @@ export function transcriptWords(text: string): string[] {
 }
 
 /**
- * A transcrição é o `prompt` ecoado, inteiro ou em parte, e não a fala de quem ligou. O
- * `gpt-4o-mini-transcribe` devolve o próprio `prompt` quando o áudio é ambíguo (ruído, respiração).
- *
- * É eco quando, tirado o começo do `prompt` (se vier), o texto é quase todo termos do vocabulário: pelo
- * menos um termo, sobra de no máximo 10 % das palavras (ou 1), e, sem o começo do `prompt`, ao menos 3
- * termos distintos na ordem da lista. Um ou dois termos soltos, ou termos fora da ordem, são fala possível
- * e ficam (DESA-588, C2).
+ * Transcript echoes part or all of `prompt` without caller speech. `gpt-4o-mini-transcribe` can
+ * repeat its own `prompt` on ambiguous audio, such as noise or breathing. After removing the
+ * leading `prompt` words if present, treat the text as echo if it consists mostly of vocabulary: at
+ * least one term and at most 10% of words (or 1 word) left over. Without the `prompt` opening, also
+ * require at least 3 distinct matching terms in list order. Keep one or two isolated terms and
+ * out-of-order terms as possible speech (DESA-588, C2).
  */
 export function echoesTranscriptionPrompt(text: string, vocabulary: readonly string[] | undefined): boolean {
   if (!vocabulary || vocabulary.length === 0) return false;

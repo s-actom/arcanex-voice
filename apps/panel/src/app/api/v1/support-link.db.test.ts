@@ -1,6 +1,5 @@
-// O vínculo de suporte da instalação (`users.kind = 'support'`, R8 seção 3.6) nunca é escolhido,
-// contado nem listado pelo painel. Cada caso roda também com um `member` igual, que precisa
-// aparecer: sem o par, o teste passaria com a lista vazia.
+// The installation support membership (`users.kind = 'support'`, R8 section 3.6) cannot be chosen, counted,
+// or listed. Run each case with a matching normal `member` that must appear so an empty result cannot pass.
 import { randomUUID } from "node:crypto";
 import { createAccount, createFollowUp, endSupportAccess, startSupportAccess, withOrg, withSystem } from "@deskvoice/core";
 import { afterAll, describe, expect, it } from "vitest";
@@ -14,12 +13,12 @@ import { DELETE as removeUser, PATCH as patchUser } from "./team/users/[id]/rout
 const panel = startPanel();
 afterAll(() => panel.close());
 
-// `support` é o vínculo no pior caso, por SQL. `support-live` e `support-ended` são o vínculo de
-// verdade, criado por `startSupportAccess` (fatia 5c): durante o acesso e depois do prazo.
+// `support` represents the worst-case membership created through SQL. `support-live` and `support-ended` are
+// the real membership created with `startSupportAccess` (slice 5c), before and after the access deadline.
 type Kind = "member" | "support" | "support-live" | "support-ended";
 const KINDS: Kind[] = ["support", "support-live", "support-ended", "member"];
 
-/** O vínculo de suporte como a produção o cria: quem administra a instalação entra pela própria sessão. */
+/** Create support membership as in production by having an installation admin enter through their own session. */
 async function started(org: string, ended: boolean): Promise<string> {
   const home = await createOrganization(panel.app, "Casa do suporte");
   const supporter = await createUser(panel.app, home, "owner");
@@ -35,11 +34,13 @@ async function started(org: string, ended: boolean): Promise<string> {
 }
 
 /**
- * Um vínculo criado por SQL, no pior caso: com telefone, WhatsApp e ativo (`disabled_at` nulo).
- * A fatia 5c nunca cria o de suporte assim; aqui ele existe para provar que nenhuma escolha o alcança.
+ * Create a worst-case support membership through SQL with a phone, WhatsApp, and active status (null
+ * `disabled_at`). Slice 5c does not create it this way. This fixture ensures nothing can select it even if
+ * it did exist.
  */
 async function link(org: string, kind: Kind, role: "owner" | "admin" | "operator"): Promise<string> {
-  // O vínculo de verdade é sempre `admin`, nunca `owner`: o papel pedido não vale para ele.
+  // The real support membership is always `admin` rather than `owner`. The requested role does not apply to
+  // it.
   if (kind === "support-live" || kind === "support-ended") return started(org, kind === "support-ended");
   const email = `${kind}-${randomUUID()}@example.test`;
   const accountId = await withSystem(panel.app, (q) => createAccount(q, { email, passwordHash: PASSWORD }));
@@ -107,7 +108,7 @@ describe.each(KINDS)("a %s link in the same organization", (kind) => {
     const disable = await call(patchUser, { method: "PATCH", cookie: owner.cookie, params: { id: owner.id }, body: { disabled: true } });
     if (reached) expect(disable.data).toMatchObject({ active: false });
     else expect([disable.status, disable.code]).toEqual([409, "last_owner"]);
-    // Quem foi desativado perde a sessão: a remoção só se confere quando o dono continuou ativo.
+    // A deactivated owner loses their session. Verify removal only when the owner remains active.
     if (!reached) expect(refusalOf(await call(removeUser, { method: "DELETE", cookie: owner.cookie, params: { id: owner.id } }))).toEqual([409, "last_owner"]);
   });
 

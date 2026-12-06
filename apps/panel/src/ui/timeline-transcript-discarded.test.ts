@@ -8,7 +8,7 @@ import ptBR from "../i18n/pt-BR/timeline";
 import type { CallEvent } from "./types";
 import { Timeline } from "./timeline";
 
-/** O eco do vocabulário descartado, como `call-session.ts` o grava: `{ reason, words }`, sem o texto (DESA-588). */
+/** Discarded vocabulary echo as recorded by `call-session.ts`: `{ reason, words }` without text (DESA-588). */
 const events = [
   { id: "1", kind: "transcript_discarded", at: "2026-12-01T12:00:05.000Z", payload: { reason: "echoed_vocabulary", words: 13 } },
   { id: "2", kind: "call_ended", at: "2026-12-01T12:00:20.000Z", payload: { status: "completed", reason: "caller_hangup", costCents: 1, seconds: 20 } },
@@ -19,8 +19,8 @@ const visible = (locale: "pt-BR" | "en" | "es"): string =>
     .replace(/<[^>]+>/g, " ")
     .replace(/&#x27;/g, "'");
 
-describe("linha do tempo: a transcrição descartada por ser eco do vocabulário", () => {
-  it("o evento tem frase própria nos três idiomas, com o número de palavras, e nunca o nome cru", () => {
+describe("Timeline: transcript discarded as a vocabulary echo", () => {
+  it("Shows event text with a word count in all three languages and hides the raw event name", () => {
     for (const [locale, dict] of [["pt-BR", ptBR], ["en", en], ["es", es]] as const) {
       const html = visible(locale);
       expect(html).toContain(dict.events.transcript_discarded.replace("{words}", "13"));

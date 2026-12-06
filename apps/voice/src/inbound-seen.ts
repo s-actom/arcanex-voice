@@ -3,10 +3,9 @@ import type { AriClient } from "./ari";
 import { messageOf, type Logger } from "./log";
 
 /**
- * O endereço de onde o pacote da ligação veio, como o Asterisk o dá em `CHANNEL(pjsip,remote_addr)`
- * (`203.0.113.9:5060`, `[2001:db8::1]:5060`), na forma canônica de `parseTrunkHost`. É o mesmo
- * endereço que o filtro de entrada confere. Vazio, nome, bloco ou o que não se lê como endereço
- * devolve `null`.
+ * Parses the address Asterisk reports from `CHANNEL(pjsip,remote_addr)` (`203.0.113.9:5060`,
+ * `[2001:db8::1]:5060`) into `parseTrunkHost` canonical form. This matches the address checked by
+ * the inbound filter. Empty, hostname, range, or malformed input returns `null`.
  */
 export function remoteAddressOf(value: string | null | undefined): string | null {
   if (!value || value.includes("/")) return null;
@@ -18,10 +17,9 @@ export function remoteAddressOf(value: string | null | undefined): string | null
 export const REMOTE_ADDR_VARIABLE = "CHANNEL(pjsip,remote_addr)";
 
 /**
- * Grava de onde veio a ligação de uma linha por registro (B1, B2), para a tela Linha mostrar por
- * onde a operadora entrega. Nunca lança: o erro da ARI ou do banco vira um `warn` e a ligação segue
- * como seguiria sem isto. A linha é travada na mesma escrita, para duas ligações juntas não perderem
- * contagem.
+ * Records the origin address of a registration line call (B1, B2) for the Line screen. Catch ARI
+ * and database errors and log `warn` so the call proceeds. Lock the line during the write to
+ * preserve both increments from simultaneous calls.
  */
 export async function recordInboundSeen(
   deps: { db: Db; ari: AriClient; clock: Clock; log: Logger },

@@ -24,17 +24,17 @@ See `packages/tools/src/types.ts`. If this example and the source differ, use th
 
 ```ts
 interface Tool<Input = unknown> {
-  name: string;                         // snake_case em inglês; é o nome do arquivo
-  description: string;                  // escrita PARA O MODELO
-  parameters: Record<string, unknown>;  // JSON Schema entregue ao motor de voz
-  inputSchema: ZodType<Input>;          // validação da entrada
+  name: string;                         // English snake_case, matching the file name
+  description: string;                  // instructions for the model
+  parameters: Record<string, unknown>;  // JSON Schema passed to the voice engine
+  inputSchema: ZodType<Input>;          // validates the input
   run(input: Input, ctx: ToolContext): Promise<ToolResult>;
 }
 interface ToolResult { ok: boolean; message: string; data?: unknown }
 interface ToolContext {
   organizationId: string; callId: string; agentId: string;
-  q: OrgQuery;      // banco, já preso à organização da chamada
-  clock: Clock;     // a hora vem daqui, nunca de `new Date()`
+  q: OrgQuery;      // database access scoped to the call's organization
+  clock: Clock;     // use this clock instead of `new Date()`
   telephony: { transfer(toE164: string): Promise<void>; sendDtmf?(digits: string): Promise<void>; hangup(): Promise<void> };
   say(text: string): void;
   waitForApproval(approvalId: string, timeoutMs: number): Promise<ApprovalOutcome>;
@@ -93,7 +93,7 @@ for a real database and run it with `pnpm test:db`.
 
 ```bash
 pnpm vitest run --project unit packages/tools
-pnpm vitest run --project unit apps/voice     # a chamada simulada de ponta a ponta
+pnpm vitest run --project unit apps/voice     # run the end-to-end simulated call
 pnpm verify
 ```
 

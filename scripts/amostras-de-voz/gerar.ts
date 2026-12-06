@@ -1,6 +1,6 @@
 /**
- * Liga `amostras.ts` às peças de verdade: os dois motores de `packages/voice-engine`, o `ffmpeg`
- * (MP3 mono) e o relógio. Como rodar, o que custa e o que devolver: `README.md`, nesta pasta.
+ * Wire `amostras.ts` to two `packages/voice-engine` engines, `ffmpeg` for mono MP3, and the system
+ * clock. See this directory’s `README.md` for usage, costs, and output.
  *
  *   pnpm exec tsx scripts/amostras-de-voz/gerar.ts --teto-usd 2
  */
@@ -29,17 +29,17 @@ async function main(): Promise<void> {
     motores: MOTORES,
     async conferirCodificador() {
       const { codigo: c, saida } = await rodar(["-hide_banner", "-encoders"]);
-      if (c !== 0) return `"${FFMPEG}" não rodou (instale com \`brew install ffmpeg\`, ou aponte AMOSTRAS_FFMPEG)`;
-      return saida.includes("libmp3lame") ? null : `"${FFMPEG}" sem libmp3lame`;
+      if (c !== 0) return `"${FFMPEG}" failed to start. Install it with \`brew install ffmpeg\` or set AMOSTRAS_FFMPEG to its path.`;
+      return saida.includes("libmp3lame") ? null : `"${FFMPEG}" has no libmp3lame encoder. Use a build that includes it.`;
     },
     async codificar(pcm, destino) {
-      // A fala vem do motor a 8 kHz, como na ligação. O MP3 sai a 16 kHz (MPEG-2, que todo navegador
-      // toca; 8 kHz seria MPEG-2.5): subir a taxa não acrescenta nada ao som da linha.
+      // The engine supplies 8 kHz audio as on a call. Encode the MP3 at 16 kHz (MPEG-2, which
+      // browsers support, rather than MPEG-2.5 at 8 kHz). Upsampling does not add audio detail.
       const { codigo: c, saida } = await rodar(
         ["-hide_banner", "-loglevel", "error", "-y", "-f", "s16le", "-ar", "8000", "-ac", "1", "-i", "pipe:0", "-ar", "16000", "-ac", "1", "-codec:a", "libmp3lame", "-b:a", "32k", destino],
         pcm,
       );
-      if (c !== 0) throw new Error(`ffmpeg falhou em ${destino}: ${saida.trim()}`);
+      if (c !== 0) throw new Error(`ffmpeg could not encode ${destino}: ${saida.trim()}`);
     },
     esperar: (ms) => new Promise((resolve) => setTimeout(resolve, ms).unref()),
     agora: () => new Date(),
@@ -50,7 +50,7 @@ async function main(): Promise<void> {
   process.exitCode = codigo;
 }
 
-// Nenhuma falha sai crua: a mensagem passa pela mesma troca da chave por "***".
+// Replace the key with `***` before reporting any failure message.
 await main().catch((erro: unknown) => {
   process.stderr.write(`${semAsChaves(erro instanceof Error ? (erro.stack ?? erro.message) : String(erro))}\n`);
   process.exitCode = 1;

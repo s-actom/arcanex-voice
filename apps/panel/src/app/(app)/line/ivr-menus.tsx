@@ -22,15 +22,15 @@ import { proposedLanguage, type OrganizationLanguage } from "../../../ui/propose
 import type { Agent, IvrMenu, IvrOption, Me, PhoneNumber } from "../../../ui/types";
 
 /**
- * O menu por teclas (URA, #223) na tela Linha telefônica: a lista, o editor, o anúncio e o "Atende"
- * de cada número. Fica num arquivo próprio para não disputar o `page.tsx` com outras frentes.
+ * The keypad menu (URA, #223) on the Phone Line page, including listing, editing, announcements, and each
+ * number's "Atende". Keep it separate to avoid conflicting edits to `page.tsx`.
  */
 
 const ICON_BUTTON = "grid size-9 cursor-pointer place-items-center rounded-xs text-muted hover:bg-sunken";
 
 const seconds = (ms: number): string => String(Math.round(ms / 1000));
 
-/** O que a tela guarda enquanto o operador edita: o número da pessoa como ele digitou. */
+/** The draft keeps the phone number as typed. */
 interface DraftOption {
   key: number;
   digit: string;
@@ -64,7 +64,7 @@ function MenuEditor({
   cancel: string;
   onSaved(): void;
   onCancel(): void;
-  /** O idioma que o menu novo propõe: o da organização (R8, fatia 8a). O menu que já existe fica com o dele. */
+  /** A new menu starts with the organization's language (R8, slice 8a). Existing menus keep their own language. */
   newLanguage?: OrganizationLanguage;
 }) {
   const canConfigure = useCanConfigure();
@@ -233,7 +233,7 @@ function MenuEditor({
   );
 }
 
-/** O anúncio: o arquivo do operador, convertido no navegador; o "Ouvir" toca o que o servidor guardou. */
+/** Convert the operator's announcement file in the browser. "Ouvir" plays what the server saved. */
 function Announcement({ menu, t, onSaved }: { menu: IvrMenu; t: IvrDictionary; onSaved(): void }) {
   const canConfigure = useCanConfigure();
   const upload = useAction();
@@ -351,7 +351,7 @@ function MenuRow({ menu, agents, numbers, t, cancel, onChanged }: { menu: IvrMen
   );
 }
 
-/** A seção dos menus por teclas, abaixo dos números. */
+/** The keypad menu section sits below the numbers. */
 export function IvrMenusPanel({ menus, agents, numbers, onChanged }: { menus: IvrMenu[] | undefined; agents: Agent[]; numbers: PhoneNumber[]; onChanged(): void }) {
   const t = useDict(ptBR, en, es);
   const cancel = useDict(ptBRCommon, enCommon, esCommon).actions.cancel;
@@ -401,8 +401,8 @@ export function IvrMenusPanel({ menus, agents, numbers, onChanged }: { menus: Iv
 }
 
 /**
- * O "Atende" de um número: a IA (o agente do número, como sempre) ou um menu por teclas. O menu sem
- * anúncio aparece marcado; a API recusa, e a frase da recusa diz o que fazer.
+ * A number's "Atende" is either IA (the number's agent, as before) or a keypad menu. Mark menus without
+ * announcements. API rejects them with a message describing the remedy.
  */
 export function NumberAnswer({
   entry,

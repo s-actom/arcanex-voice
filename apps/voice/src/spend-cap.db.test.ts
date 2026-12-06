@@ -1,10 +1,9 @@
-// O teto de gasto do mês, do lado do processo de voz (seção 3.4 do desenho do R8, fatia 7c,
-// `docs/specs/2026-11-17-varias-organizacoes-e-administracao-da-instalacao.md`): três das quatro
-// portas do começo de uma chamada, a recebida pela operadora, a de saída e a pelo navegador. A do
-// WhatsApp está em `whatsapp-calls.db.test.ts`, com o WaCalls falso de lá.
-//
-// O teto é gravado direto em `organization_limits` e o gasto direto em `usage_ledger`, pelo papel de
-// sistema: o caminho da tela e da soma tem os testes dele (`packages/core/src/spend-cap.db.test.ts`).
+// Monthly spending cap in the voice process (section 3.4 of R8, slice 7c,
+// `docs/specs/2026-11-17-varias-organizacoes-e-administracao-da-instalacao.md`). Covers three of four call
+// entry points: carrier inbound, outbound, and browser. WhatsApp is covered by `whatsapp-calls.db.test.ts`
+// with its fake WaCalls.
+// Set the cap in `organization_limits` and spend in `usage_ledger` directly with the system role.
+// `packages/core/src/spend-cap.db.test.ts` covers the panel and aggregation separately.
 import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -45,7 +44,7 @@ afterAll(async () => {
   await owner.close();
 });
 
-/** Uma organização com uma linha, um número e o agente do número (opcional), e a saída ligada o dia todo. */
+/** An organization with a trunk, a number, an optional agent for that number, and an all-day outbound policy. */
 async function line(label: string, number: string, agent: { language?: string } | null = {}) {
   const organizationId = await createOrganization(app, `${label}-${randomUUID()}`);
   const agentId = agent ? await createAgent(app, organizationId, { language: agent.language, script: [{ expectUserAudio: 100_000 }] }) : null;
@@ -60,7 +59,7 @@ async function line(label: string, number: string, agent: { language?: string } 
 const capAt = (organizationId: string, cents: number) =>
   withSystem(app, (q) => q.exec("insert into organization_limits (organization_id, monthly_spend_cap_cents) values ($1, $2)", [organizationId, cents]));
 
-/** Gasto no mês de `t0`, numa chamada antiga da organização. */
+/** Spending in `t0` from an older call in the same organization. */
 async function spent(organizationId: string, microcents: number): Promise<void> {
   await withSystem(app, async (q) => {
     const call = await q.one<{ id: string }>(
@@ -76,7 +75,7 @@ async function spent(organizationId: string, microcents: number): Promise<void> 
   });
 }
 
-/** O processo de voz com um motor que conta quantas vezes foi aberto. */
+/** Voice process with an engine that counts how often it opens. */
 async function voice(clock = fakeClock(), db: Db = app): Promise<{ ari: FakeAri; opened: () => number; web: (body: object) => Promise<{ status: number; body: Record<string, unknown> }> }> {
   const simulated = pricedSimulatedEngine(60);
   let opened = 0;
@@ -121,7 +120,7 @@ async function voice(clock = fakeClock(), db: Db = app): Promise<{ ari: FakeAri;
 }
 
 let channels = 0;
-/** Uma ligação chega pelo tronco; o dialplan abre o AudioSocket com o UUID que o processo pôs no canal. */
+/** An incoming trunk call opens AudioSocket in the dialplan with the UUID that voice set on the channel. */
 async function ring(ari: FakeAri, trunkId: string, exten: string): Promise<{ callId: string; asterisk: FakeAsterisk }> {
   const channelId = `canal-${(channels += 1)}`;
   ari.emit({ type: "StasisStart", args: ["inbound"], channel: { id: channelId, name: `PJSIP/trunk-${trunkId}-00000001`, dialplan: { exten }, caller: { number: "31999998888" } } });
@@ -137,8 +136,8 @@ async function ring(ari: FakeAri, trunkId: string, exten: string): Promise<{ cal
 const heard = (asterisk: FakeAsterisk): Buffer => Buffer.concat(asterisk.frames.filter((frame) => frame.type === 0x10).map((frame) => frame.payload));
 const panelNotices = async (organizationId: string) => (await notificationsOf(app, organizationId)).filter((notice) => notice.channel === "panel");
 
-describe("teto de gasto do mês: a ligação pela operadora", { timeout: 120_000 }, () => {
-  it("T1: sem teto, atende com o motor mesmo com gasto alto no mês", async () => {
+describe("monthly spending cap on a carrier call", { timeout: 120_000 }, () => {
+  it("T1: without a cap, answers with the engine even after high monthly spending", async () => {
     const org = await line("cap-none", "+553130000001");
     await spent(org.organizationId, 9_000_000_000);
     const { ari, opened } = await voice();
@@ -147,7 +146,7 @@ describe("teto de gasto do mês: a ligação pela operadora", { timeout: 120_000
     expect(opened()).toBe(1);
   });
 
-  it("T2: com a soma no teto, toca a fala de indisponível e desliga, sem motor e sem caixa postal, com o evento e um aviso; 1 microcentavo a menos atende", async () => {
+  it("T2: at the cap, plays the unavailable prompt, emits an event and notice, then hangs up without engine or voicemail; accepts 1 microcent below the cap", async () => {
     const capped = await line("cap-phone", "+553130000002", { language: "en-US" });
     await putSetting(app, capped.organizationId, VOICEMAIL_ENABLED_SETTING, true, false);
     await putSetting(app, capped.organizationId, CALL_RECORDING_SETTING, true, false);
@@ -176,7 +175,7 @@ describe("teto de gasto do mês: a ligação pela operadora", { timeout: 120_000
     expect(SPEND_CAP_NOTICE("+553130000002", 250)).toContain("includes estimates");
   });
 
-  it("T2: número sem agente e com a caixa postal ligada, no teto: nenhum recado, a mesma recusa", async () => {
+  it("T2: at the cap, refuses the same way for a number without an agent and with voicemail enabled", async () => {
     const capped = await line("cap-voicemail", "+553130000003", null);
     await putSetting(app, capped.organizationId, VOICEMAIL_ENABLED_SETTING, true, false);
     await putSetting(app, capped.organizationId, CALL_RECORDING_SETTING, true, false);
@@ -189,7 +188,7 @@ describe("teto de gasto do mês: a ligação pela operadora", { timeout: 120_000
     expect(opened()).toBe(0);
   });
 
-  it("T4: o teto de uma organização não recusa a outra no mesmo processo", async () => {
+  it("T4: the cap for one organization does not affect another on the same process", async () => {
     const capped = await line("cap-iso-a", "+553130000004");
     const other = await line("cap-iso-b", "+553130000005");
     await capAt(capped.organizationId, 0);
@@ -202,11 +201,11 @@ describe("teto de gasto do mês: a ligação pela operadora", { timeout: 120_000
     await waitFor(async () => (await callOf(app, answered.callId)).status === "in_progress", "the other organization's call in progress");
   });
 
-  it("T5: duas recusas em 10 minutos geram um aviso só; um aviso de `inbound_limit_reached` antes não cala o do teto; passados 10 minutos, avisa de novo", async () => {
+  it("T5: two refusals in 10 minutes produce one notice independent of `inbound_limit_reached`, and another notice can be sent after 10 minutes", async () => {
     const capped = await line("cap-notice", "+553130000006");
     await capAt(capped.organizationId, 0);
     const clock = fakeClock();
-    // Uma recusa pelo teto de simultâneas, com o aviso dela, 1 minuto antes.
+    // A concurrency cap refusal and its notification 1 minute earlier.
     await withOrg(app, capped.organizationId, async (q) => {
       const call = await q.one<{ id: string }>(
         "insert into calls (organization_id, direction, channel, status, end_reason, started_at, ended_at) values ($1, 'inbound', 'phone', 'refused', 'inbound_limit_reached', $2, $2) returning id",
@@ -220,7 +219,8 @@ describe("teto de gasto do mês: a ligação pela operadora", { timeout: 120_000
     const second = await ring(ari, capped.trunkId, "553130000006");
     expect(await callOf(app, second.callId)).toMatchObject({ end_reason: "spend_cap_reached" });
     expect((await panelNotices(capped.organizationId)).filter((notice) => notice.body.includes("monthly spending limit"))).toEqual([expect.objectContaining({ call_id: first.callId })]);
-    // E o aviso do teto não cala o de simultâneas: cada um conta pelo próprio `end_reason`.
+    // A monthly cap notice cannot suppress the concurrency notice. Each is tracked under its own
+    // `end_reason`.
     await withOrg(app, capped.organizationId, async (q) => {
       expect(await limitNoticedLately(q, clock, "spend_cap_reached")).toBe(true);
     });
@@ -229,8 +229,8 @@ describe("teto de gasto do mês: a ligação pela operadora", { timeout: 120_000
     expect((await panelNotices(capped.organizationId)).filter((notice) => notice.body.includes("monthly spending limit")).map((notice) => notice.call_id).sort()).toEqual([first.callId, third.callId].sort());
   });
 
-  it("suspensa e no teto: a recusa é `organization_suspended`, sem o aviso do teto", async () => {
-    // Sonda I1 do Verificador 2 (DESA-213): cai com o teto conferido antes da suspensão.
+  it("when suspended and at the cap, refuses with `organization_suspended` and sends no cap notice", async () => {
+    // Verifier probe I1 by 2 (DESA-213) fails when the cap is checked before suspension.
     const capped = await line("cap-suspended", "+553130000096");
     await capAt(capped.organizationId, 0);
     await withSystem(app, (q) => q.exec("update organizations set suspended_at = now(), suspended_reason = 'teste' where id = $1", [capped.organizationId]));
@@ -240,7 +240,7 @@ describe("teto de gasto do mês: a ligação pela operadora", { timeout: 120_000
     expect(await panelNotices(capped.organizationId)).toEqual([]);
   });
 
-  it("T5: o aviso do teto não cala o de simultâneas", async () => {
+  it("T5: a spending cap notice does not suppress a concurrent-call-cap notice", async () => {
     const org = await line("cap-notice-other", "+553130000007");
     const clock = fakeClock();
     await withOrg(app, org.organizationId, async (q) => {
@@ -255,8 +255,8 @@ describe("teto de gasto do mês: a ligação pela operadora", { timeout: 120_000
   });
 });
 
-describe("teto de gasto do mês: a ligação de saída", { timeout: 120_000 }, () => {
-  it("T1/T2: sem teto liga; no teto é recusada antes de existir canal, sem aviso; 1 microcentavo a menos liga", async () => {
+describe("monthly spending cap on outbound calls", { timeout: 120_000 }, () => {
+  it("T1/T2: dials without a cap or 1 microcent below it, and refuses at the cap before creating a channel or notice", async () => {
     const free = await line("cap-out-none", "+553130000010");
     const capped = await line("cap-out", "+553130000011");
     await spent(free.organizationId, 9_000_000_000);
@@ -278,9 +278,9 @@ describe("teto de gasto do mês: a ligação de saída", { timeout: 120_000 }, (
     expect(await panelNotices(capped.organizationId)).toEqual([]);
   });
 
-  it("sem teto, a porta lê os limites uma vez só: a 7c não soma consulta (6, como antes dela)", async () => {
-    // Critério de fracasso da 7c: a organização sem teto não ganha consulta por chamada. A trava e o teto
-    // vêm da mesma leitura de `organization_limits`, passada a `spendCapReached`.
+  it("without a cap, reads limits once and adds no query for 7c (still 6)", async () => {
+    // Slice 7c regression criterion: an organization with no cap gets no extra query per call. Read lock and
+    // cap together from `organization_limits` and pass them to `spendCapReached`.
     const free = await line("cap-out-count", "+553130000013");
     await withSystem(app, (q) => q.exec("insert into organization_limits (organization_id, max_agents) values ($1, 5)", [free.organizationId]));
     const sql = await withOrg(app, free.organizationId, async (q) => {
@@ -294,7 +294,7 @@ describe("teto de gasto do mês: a ligação de saída", { timeout: 120_000 }, (
     expect(sql).toHaveLength(6);
   });
 
-  it("a ordem: suspensa e trava da saída vêm antes do teto, e o teto vem antes da política", async () => {
+  it("checks suspension and outbound lock before the spending cap, and checks the cap before outbound policy", async () => {
     const capped = await line("cap-out-order", "+553130000012");
     await withSystem(app, (q) => q.exec("insert into organization_limits (organization_id, monthly_spend_cap_cents, outbound_allowed) values ($1, 0, false)", [capped.organizationId]));
     const clock = fakeClock();
@@ -309,8 +309,8 @@ describe("teto de gasto do mês: a ligação de saída", { timeout: 120_000 }, (
 });
 
 /**
- * O `Db` do processo de voz com um espião nas consultas da aplicação (`withOrg`): o texto de cada uma,
- * na ordem. Zera com `sql.length = 0` antes do trecho medido.
+ * The voice process's `Db` spies on application queries (`withOrg`), recording each query's text in order.
+ * Clear it with `sql.length = 0` before the measured section.
  */
 function countingDb(db: Db): { db: Db; sql: string[] } {
   const sql: string[] = [];
@@ -338,13 +338,13 @@ function countingDb(db: Db): { db: Db; sql: string[] } {
   return { db: { pool, systemPool: db.systemPool, close: () => db.close() }, sql };
 }
 
-describe("teto de gasto do mês: a chamada pelo navegador", { timeout: 120_000 }, () => {
+describe("monthly spending cap on browser calls", { timeout: 120_000 }, () => {
   const MESSAGE = { code: "spend_cap_reached", message: "This organization reached its monthly spending cap. The installation administration can change the cap." };
   const webRows = (organizationId: string) =>
     withSystem(app, (q) => q.many<{ id: string; status: string; end_reason: string | null }>("select id, status, end_reason from calls where organization_id = $1 and channel = 'web' order by started_at, id", [organizationId]));
   const refusedRows = async (organizationId: string) => (await webRows(organizationId)).filter((row) => row.status === "refused");
 
-  it("T1/T2: sem teto abre; no teto é recusada com `spend_cap_reached` e grava a linha recusada com `call_refused`; 1 microcentavo a menos abre", async () => {
+  it("T1/T2: opens without a cap or at 1 microcent below it; at the cap records a refused row and `call_refused` with `spend_cap_reached`", async () => {
     const free = await createOrganization(app, `cap-web-none-${randomUUID()}`);
     const freeAgent = await createAgent(app, free, { engine: "roteiro" });
     const capped = await createOrganization(app, `cap-web-${randomUUID()}`);
@@ -362,7 +362,7 @@ describe("teto de gasto do mês: a chamada pelo navegador", { timeout: 120_000 }
 
     await spent(capped, 1);
     const refused = await web({ organizationId: capped, agentId: cappedAgent, userId: USER });
-    // A resposta à tela é a de antes da linha do tempo: o mesmo código, a mesma frase, sem `callId`.
+    // The panel response predates the timeline event. Use the same code and copy without `callId`.
     expect(refused).toEqual({ status: 409, body: MESSAGE });
     const [row, ...others] = await refusedRows(capped);
     expect(others).toEqual([]);
@@ -379,16 +379,17 @@ describe("teto de gasto do mês: a chamada pelo navegador", { timeout: 120_000 }
     const events = await eventsOf(app, row?.id ?? "");
     expect(events).toEqual([{ kind: "call_refused", payload: { reason: "spend_cap_reached", channel: "web", userId: USER, capCents: 100 } }]);
     expect(JSON.stringify(events)).not.toMatch(/\+\d{8,}/);
-    // Sem aviso no painel nesta fatia: quem clicou viu a recusa na tela.
+    // This slice sends no panel notification because the person who clicked already saw the refusal.
     expect(await panelNotices(capped)).toEqual([]);
-    // A vaga de simultâneas não fica presa pela recusa: com o teto tirado, duas mais abrem (a terceira das três).
+    // The refusal does not hold a concurrency slot. Remove the cap and two more calls open, making three
+    // total.
     await withSystem(app, (q) => q.exec("update organization_limits set monthly_spend_cap_cents = null where organization_id = $1", [capped]));
     expect((await web({ organizationId: capped, agentId: cappedAgent, userId: USER })).status).toBe(200);
     expect((await web({ organizationId: capped, agentId: cappedAgent, userId: USER })).status).toBe(200);
     expect(await web({ organizationId: capped, agentId: cappedAgent, userId: USER })).toMatchObject({ status: 409, body: { code: "too_many_web_calls" } });
   });
 
-  it("no teto, o agente que não existe na organização grava `agent_id` nulo e a recusa é a mesma", async () => {
+  it("at the cap, an unknown agent still gets the same refusal and the call records a null `agent_id`", async () => {
     const capped = await createOrganization(app, `cap-web-noagent-${randomUUID()}`);
     const other = await createOrganization(app, `cap-web-other-${randomUUID()}`);
     const foreignAgent = await createAgent(app, other, { engine: "roteiro" });
@@ -403,7 +404,7 @@ describe("teto de gasto do mês: a chamada pelo navegador", { timeout: 120_000 }
     expect(await webRows(other)).toEqual([]);
   });
 
-  it("só o teto grava: `agent_disabled` e `agent_not_found` com o teto ainda não atingido, nenhuma linha", async () => {
+  it("only the cap creates a call row; below the cap `agent_disabled` and `agent_not_found` do not", async () => {
     const org = await createOrganization(app, `cap-web-disabled-${randomUUID()}`);
     const disabled = await createAgent(app, org, { engine: "roteiro", enabled: false });
     await capAt(org, 100);
@@ -415,8 +416,9 @@ describe("teto de gasto do mês: a chamada pelo navegador", { timeout: 120_000 }
     expect(await webRows(org)).toEqual([]);
   });
 
-  it("sem teto, ou com o teto ainda não atingido, a chamada pelo navegador faz as mesmas consultas de antes", async () => {
-    // Critério de fracasso: a organização sem teto não ganha consulta, e a recusa só soma as dela.
+  it("an uncapped browser call or one below the cap performs the same queries as before", async () => {
+    // Regression criterion: no extra query for organizations without caps, and a refusal counts only toward
+    // its own organization's spend.
     const free = await createOrganization(app, `cap-web-count-${randomUUID()}`);
     const freeAgent = await createAgent(app, free, { engine: "roteiro" });
     const below = await createOrganization(app, `cap-web-count-below-${randomUUID()}`);
@@ -433,7 +435,7 @@ describe("teto de gasto do mês: a chamada pelo navegador", { timeout: 120_000 }
     };
     const opened = await measured({ organizationId: free, agentId: freeAgent, userId: USER });
     expect(opened.response.status).toBe(200);
-    // begin, set_config, organization_limits, agente, chamada, commit: como antes desta fatia.
+    // begin, set_config, organization_limits, agent, call, and commit, as before this slice.
     expect(opened.sql).toHaveLength(6);
     expect(opened.sql.filter((text) => /usage_ledger/.test(text))).toEqual([]);
     const disabledOne = await measured({ organizationId: free, agentId: randomUUID(), userId: USER });
@@ -448,7 +450,7 @@ describe("teto de gasto do mês: a chamada pelo navegador", { timeout: 120_000 }
     expect(await refusedRows(below)).toEqual([]);
   });
 
-  it("a linha recusada não ocupa vaga no teto de recebidas ao mesmo tempo", async () => {
+  it("a refused call does not occupy a concurrent inbound slot", async () => {
     const org = await createOrganization(app, `cap-web-slot-${randomUUID()}`);
     const agentId = await createAgent(app, org, { engine: "roteiro" });
     await capAt(org, 0);
@@ -458,7 +460,7 @@ describe("teto de gasto do mês: a chamada pelo navegador", { timeout: 120_000 }
     expect(await web({ organizationId: org, agentId, userId: USER })).toEqual({ status: 409, body: MESSAGE });
     expect(await refusedRows(org)).toHaveLength(1);
     expect(await withOrg(app, org, (q) => inboundLimitReached(q, clock))).toEqual({ reached: false, limit: 1 });
-    // O controle: uma recebida pela operadora tocando, com número, ocupa a única vaga.
+    // Control: a ringing incoming carrier call with a number occupies the only slot.
     await withSystem(app, (q) =>
       q.exec("insert into calls (organization_id, direction, channel, from_e164, to_e164, status, started_at) values ($1, 'inbound', 'phone', '+5531999998888', '+553130000099', 'ringing', $2)", [org, clock.now()]),
     );

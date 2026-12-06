@@ -45,7 +45,7 @@ export default function CallsPage() {
     setSimulating(true);
     setError("");
     try {
-      // A simulação precisa de um agente no motor simulado; sem nenhum, cria o de demonstração.
+      // Simulation requires an agent on the simulated engine. If there is none, create the demo agent.
       const agent =
         agents.data?.find((candidate) => candidate.engine === "simulated" && candidate.enabled) ??
         (await api<Agent>("/agents", { body: { name: t.demoAgent.name, roleLabel: t.demoAgent.role, greeting: t.demoAgent.greeting, instructions: t.demoAgent.instructions, engine: "simulated" } }));
@@ -185,8 +185,7 @@ export default function CallsPage() {
                     <span className="data text-right">
                       <Amount cents={call.costCents} unmeasuredCount={call.unmeasuredCount} estimatedCount={call.estimatedCount} />
                     </span>
-                    {/* A nota é a soma da régua; sem análise (o de fábrica), um traço. No celular ela ocupa a
-                        linha toda, com o rótulo da coluna, para não cair solta no grid de duas colunas. */}
+                    {/* The score sums the breakdown. Without analysis, the default, show a dash. On mobile, give it the full row with its column label to keep it aligned with the two-column grid. */}
                     <span className="col-span-2 flex items-center justify-between gap-4 md:col-span-1 md:block md:text-right">
                       <span className="text-muted md:hidden">{t.columns.score}</span>
                       {call.analysisScore === null ? (

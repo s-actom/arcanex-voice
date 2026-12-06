@@ -6,10 +6,10 @@ import outbound from "../../src/i18n/en/outbound";
 import { formatPhone } from "../../src/ui/format";
 import { signIn } from "./session";
 
-// Lei: docs/doctrine/destrutivo-pede-confirmacao.md. Tirar alguém da lista de não ligar desfaz uma
-// proteção que a pessoa pediu: o clique na lixeira só pergunta, nomeando o número.
+// Rule: docs/doctrine/destrutivo-pede-confirmacao.md. Removing someone from the do-not-call list reverses a
+// protection they requested. Clicking the trash button only asks for confirmation and names the number.
 test("names the number before removing it from the do-not-call list and keeps it when canceled", async ({ page }) => {
-  // Número inventado, num fixo de BH com final sorteado: cada execução usa o seu.
+  // Use an invented BH landline with a randomized suffix for each run.
   const e164 = `+55313555${String(randomInt(10_000)).padStart(4, "0")}`;
   const number = formatPhone(e164);
   await signIn(page);
@@ -25,7 +25,7 @@ test("names the number before removing it from the do-not-call list and keeps it
   await remove.click();
   await expect(confirmation).toBeVisible();
   await expect(page.getByRole("button", { name: fill(outbound.dncRemoveYes, { number }), exact: true })).toBeVisible();
-  // O clique na lixeira não removeu nada, e cancelar também não: o número segue na lista gravada.
+  // Clicking the trash button and canceling leave the number on the saved list.
   await page.getByRole("button", { name: common.actions.cancel, exact: true }).click();
   await expect(confirmation).toHaveCount(0);
   await page.reload();
@@ -35,7 +35,7 @@ test("names the number before removing it from the do-not-call list and keeps it
   await page.getByRole("button", { name: fill(outbound.dncRemoveYes, { number }), exact: true }).click();
   await expect(remove).toHaveCount(0);
   await page.reload();
-  // A lista carregada (vazia ou com a contagem) prova que os dados chegaram: só então a ausência vale.
+  // Wait for the list to load, either empty or with a count, before checking that the number is absent.
   const listed = new RegExp(`^${outbound.dncCount.replace("{n}", "\\d+")}$`);
   await expect(page.getByText(outbound.dncEmpty, { exact: true }).or(page.getByText(listed))).toBeVisible();
   await expect(page.getByText(number, { exact: true })).toHaveCount(0);

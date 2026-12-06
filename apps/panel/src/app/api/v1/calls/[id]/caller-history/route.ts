@@ -2,9 +2,9 @@ import { callerHistory } from "@deskvoice/core";
 import { handle, notFound } from "../../../../../../server/context";
 
 /**
- * O bloco "Este número" da tela da chamada: as ligações anteriores do mesmo telefone e as pendências
- * abertas dele, nesta organização (`withOrg`, pela sessão). Chamada sem número responde `phone: null`,
- * e a tela não mostra o bloco. Só leitura: nada daqui chega ao agente.
+ * The call page's "Este número" section shows previous calls from the same phone number and its open
+ * follow-ups in this organization (`withOrg`, from the session). A call without a phone number returns
+ * `phone: null` and the panel hides the section. The information is read-only and never reaches the agent.
  */
 export const GET = handle({}, async ({ q, params }) => {
   const id = params.id ?? "";

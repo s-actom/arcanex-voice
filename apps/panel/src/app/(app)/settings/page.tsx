@@ -16,9 +16,8 @@ import { enginesState, webhooksState, whatsappState } from "./hub-state";
 import type { ServiceData } from "./optional-service";
 
 /**
- * A central de Configurações (parte 3 do desenho da central de configuração). Uma leitura por área,
- * sempre de uma rota `GET` que a tela da área já chama: nenhuma rota nova. A leitura de `/engines`
- * serve o cartão de Motores de voz e o passo da chave.
+ * Settings hub (design part 3). Read each area once through a `GET` route its page already calls. The
+ * `/engines` read serves both the Voice Engines card and the key setup step.
  */
 export default function Settings() {
   const t = useDict(ptBR, en, es);
@@ -27,7 +26,7 @@ export default function Settings() {
   const agents = useApi<Agent[]>("/agents");
   const trunks = useApi<Trunk[]>("/trunks");
   const engines = useApi<Engine[]>("/engines");
-  // Como no bloco do WhatsApp: só quem configura lê o estado da conexão.
+  // As in the WhatsApp block, only users with configuration access can read connection status.
   const whatsapp = useApi<Pick<ServiceData, "available" | "service" | "status">>(canConfigure ? "/whatsapp" : null);
   const webhooks = useApi<Setting<unknown[]>>("/settings/webhooks.allowed");
   return (

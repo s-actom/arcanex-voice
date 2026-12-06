@@ -1,7 +1,7 @@
-// O aviso do painel (R8, fatia 10) e o arquivo do Asterisk usam a mesma regra de endereço repetido.
-// Este teste roda a massa inteira de `trunks.test.ts` de novo, anotando cada lista de linhas que
-// passou por `renderTrunksConf`, e confere que, em cada uma, as linhas por IP que a regra pura diz
-// "fora por sobreposição entre organizações" são as que o arquivo pulou com esse motivo.
+// The panel warning (R8, slice 10) and Asterisk configuration share the duplicate-address rule. Rerun the
+// full `trunks.test.ts` fixture, capturing each set sent to `renderTrunksConf`. For each one, the IP trunks
+// marked "fora por sobreposição entre organizações" by the pure rule must match those omitted from the file
+// for that reason.
 import { hostsOverlap, ipTrunksOutByOverlap, parseTrunkHost, trunkEntersGroups } from "@deskvoice/core";
 import { afterAll, expect, vi } from "vitest";
 import type * as Trunks from "./trunks";
@@ -28,9 +28,8 @@ const addresses = (trunk: TrunkConfig) =>
 
 afterAll(async () => {
   const { SHARED_HOST_REASON, trunkProblem } = await vi.importActual<typeof Trunks>("./trunks");
-  // O painel decide com `trunkEntersGroups` quais linhas entram no agrupamento; o arquivo, com
-  // `trunkProblem`. As duas respostas precisam ser a mesma, linha por linha (o id fica de fora: a
-  // linha nova do painel ainda não tem um).
+  // The panel uses `trunkEntersGroups` to decide which trunks enter grouping. The config generator uses
+  // `trunkProblem`. Compare results per trunk without IDs because the new panel trunk has none yet.
   const UUID = "00000000-0000-4000-8000-000000000001";
   const base: TrunkConfig = { id: UUID, organizationId: "org", host: "203.0.113.5", username: "conta100", password: "segredo", authMode: "register", matchExtra: [], outboundHost: null, publicIp: "198.51.100.1", inboundFilter: true } as TrunkConfig;
   const edges: TrunkConfig[] = [
@@ -74,10 +73,10 @@ afterAll(async () => {
     const shared = new Set(skipped.filter((entry) => entry.reason === SHARED_HOST_REASON).map((entry) => entry.id));
     const context = JSON.stringify(trunks.map(({ id, organizationId, host, authMode, matchExtra }) => ({ id, organizationId, host, authMode, matchExtra })));
     if (out.size > 0) withCrossOrganization += 1;
-    // Toda linha que a regra pura tira do ar, o arquivo pulou pelo endereço repetido.
+    // Every trunk the pure rule takes offline is omitted from the file over its duplicate address.
     for (const id of out) expect(shared.has(id), `${id} em ${context}`).toBe(true);
-    // E o arquivo não pulou por esse motivo nenhuma outra linha, a não ser a repetida da própria
-    // organização: há outra linha dela, emitida, que cruza a faixa.
+    // The generator omits no other trunk for that reason except a duplicate within the same organization,
+    // where an emitted trunk overlaps its range.
     for (const id of shared) {
       if (out.has(id)) continue;
       const mine = valid.find((trunk) => trunk.id === id);
@@ -92,7 +91,7 @@ afterAll(async () => {
       expect(sameOrganization.length, `${id} em ${context}`).toBeGreaterThan(0);
     }
   }
-  // A massa tem casos de sobreposição entre organizações: sem eles o teste não diria nada.
+  // The fixture includes overlaps across organizations so the test exercises the rule.
   expect(seen.length).toBeGreaterThan(30);
   expect(withCrossOrganization).toBeGreaterThan(5);
 });

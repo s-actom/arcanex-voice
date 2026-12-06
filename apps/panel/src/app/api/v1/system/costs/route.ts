@@ -14,24 +14,24 @@ export const GET = handle({}, async ({ q, url, deps }) => {
   const from = url.searchParams.get("from") ?? isoDay(new Date(now.getTime() - (DEFAULT_DAYS - 1) * 86_400_000));
   if (!DAY.test(from) || !DAY.test(to) || from > to) throw new ApiError(400, "validation_error", "from/to: use YYYY-MM-DD, with from before to");
 
-  // O dia é o do fuso da organização (o mesmo da janela de ligações), não o do servidor.
+  // Use the day in the organization's time zone (also used for the call window).
   const scope = `from usage_ledger l
     cross join (select coalesce((select timezone from outbound_policy), 'America/Sao_Paulo') as zone) z
     where (l.at at time zone z.zone)::date between $1::date and $2::date`;
   const range = [from, to];
-  // Em série: as consultas dividem a conexão da transação.
+  // Run these queries in series because they share the transaction connection.
   const byDay = await q.many<{ day: string; microcents: string; seconds: number; unmeasured: number; estimated: number }>(
     `select to_char((l.at at time zone z.zone)::date, 'YYYY-MM-DD') as day, coalesce(sum(l.cost_microcents), 0)::text as microcents, sum(l.seconds)::int as seconds,
             ${UNMEASURED_COUNT} as unmeasured, ${ESTIMATED_COUNT} as estimated
        ${scope} group by 1 order by 1`,
     range,
   );
-  // Cada linha do extrato fica com o agente do trecho dela (`LEDGER_AGENT`): numa ligação passada
-  // de A para B, o trecho de B não entra na conta de A. `calls` conta as ligações em que o agente teve
-  // linha no extrato, e uma ligação com passagem conta para cada agente: a soma das chamadas da lista
-  // pode passar do número de ligações. O total não muda, porque cada linha entra num agente só.
-  // A junção com `calls` é `left join`: a linha do teste do agente (fatia 7b) não tem ligação, e com
-  // `join` ela sumiria daqui e a soma dos agentes deixaria de bater com o total do mês.
+  // Each ledger entry belongs to the agent for that segment (`LEDGER_AGENT`). When a call transfers from A
+  // to B, B's segment never counts toward A. `calls` counts calls with a ledger entry for the agent, so a
+  // transfer can count for multiple agents and the listed call counts can add up to more than the number of
+  // calls. Cost totals still match because each entry belongs to only one agent. Join `calls` with
+  // `left join` because an agent test entry (slice 7b) has no call. `join` would drop those entries and
+  // prevent the agent costs from matching the monthly total.
   const byAgent = await q.many<{ agentId: string | null; name: string | null; microcents: string; calls: number; unmeasured: number; estimated: number }>(
     `select ${LEDGER_AGENT} as "agentId", a.name, coalesce(sum(l.cost_microcents), 0)::text as microcents, count(distinct l.call_id)::int as calls,
             ${UNMEASURED_COUNT} as unmeasured, ${ESTIMATED_COUNT} as estimated
@@ -40,23 +40,21 @@ export const GET = handle({}, async ({ q, url, deps }) => {
       where (l.at at time zone z.zone)::date between $1::date and $2::date group by 1, 2 order by 3 desc`,
     range,
   );
-  // Os minutos de cada motor são a duração dos trechos que ele atendeu, e não o `seconds` do extrato:
-  // esse é o uso que o motor declara para cobrar, e o OpenAI Realtime cobra por token e declara zero
-  // segundo (issue #244). O primeiro trecho vai do atendimento à primeira passagem, com o motor da
-  // ligação (`calls.engine`). Na ligação que passou pela URA, `answered_at` é a hora em que a URA
-  // atendeu (fatia 1e), e o tempo de menu não é do motor: o primeiro trecho começa no evento
-  // `call_answered`, quando a IA atendeu. Sem `ivr_started`, ou na ligação de URA que não chegou à IA
-  // (sem `call_answered`), ele começa em `answered_at`, como antes. Cada passagem abre um trecho com
-  // o motor gravado no evento `agent_handoff`, que acaba na passagem seguinte ou no fim da ligação.
-  // Sem passagem, é a ligação inteira, como antes. A passagem gravada antes da fatia 4c não guarda o
-  // motor, e o motor atual do agente não serve (ele pode ter sido editado depois): essa ligação fica
-  // inteira no motor que atendeu, como antes. A ligação conta no dia em que terminou, no fuso da
-  // organização, como o resto do quadro: uma ligação com linhas do extrato em dois dias (o desfecho
-  // classificado depois da meia-noite) não aparece inteira nos dois períodos.
-  // O analista ao vivo (R6) grava as linhas dele com `source = 'analyst'` e o modelo de decisão em
-  // `engine`, o mesmo do filtro da fala: a linha do analista sai separada pelo `source`, e não tem
-  // minutos (o modelo de decisão não atende trecho nenhum). O teste do agente (fatia 7b) grava as
-  // dele com `source = 'test'`, sem ligação: saem numa linha própria, sem minutos, pelo mesmo `source`.
+  // Engine minutes measure the time spent handling segments, rather than ledger `seconds`, which reports the
+  // engine's billable usage. OpenAI Realtime bills by token and reports zero seconds (issue #244). The first
+  // segment runs from answer to the first transfer with the call's engine (`calls.engine`). For calls
+  // through URA, `answered_at` is when URA answered (slice 1e). Menu time does not count toward the engine.
+  // The first segment starts with event `call_answered`, when IA answered. Without `ivr_started`, or for a
+  // URA call that never reached IA (without `call_answered`), it starts at `answered_at` as before. Each
+  // transfer starts a segment with the engine in event `agent_handoff` and ends at the next transfer or the
+  // end of the call. Without a transfer, the entire call counts. Transfers logged before slice 4c lack an
+  // engine and the agent's current engine may have changed, so the full call counts for the engine that
+  // answered. Count the call on the day it ends in the organization's time zone, as in the other totals.
+  // This keeps a call with ledger entries on two days (such as an outcome classified after midnight) from
+  // appearing in full on both. The live analyst (R6) writes entries with `source = 'analyst'` and the
+  // decision model in `engine`, as the speech filter does. The analyst has its own row for `source` and no
+  // minutes because it handles no segments. The agent test (slice 7b) writes entries with `source = 'test'`
+  // and no call. They also get a separate row with no minutes, using `source`.
   const byEngine = await q.many<{ engine: string; source: string | null; pieceLine: boolean; microcents: string; seconds: number; unmeasured: number; estimated: number }>(
     `with scoped as (select l.engine, l.source, ${PIECE_LINE} as piece_line, l.call_id, l.cost_microcents, l.cost_measured, l.cost_estimated ${scope}),
           ended as (
@@ -85,44 +83,47 @@ export const GET = handle({}, async ({ q, url, deps }) => {
       group by s.engine, s.source, s.piece_line, a.seconds order by coalesce(sum(s.cost_microcents), 0) desc`,
     range,
   );
-  // O total vem da soma de `packages/core`, a mesma da visão geral da instalação e do teto do mês.
+  // Sum `packages/core` as in the installation overview and monthly cap.
   const total = await costTotal(q, { from, to });
   const engines = new Map((await listEngines()).map((engine) => [engine.id, engine]));
-  // O filtro da fala e o analista gravam o modelo de decisão em `engine`: o nome e o preço vêm dele.
+  // The speech filter and analyst write the decision model to `engine`, which supplies the name and price.
   const deciders = new Map((await listDecisionModels()).map((model) => [model.id, model]));
   const pieceOf = (id: string) => engines.get(id) ?? deciders.get(id);
-  // As peças gravam `<peça>:<id>` em `engine`, com o agente do trecho (`PIECE_LINE`, fatia 5c): o nome vem
-  // da pasta da peça, e a linha diz qual peça é. A classificação pelo cérebro (sem agente) sai à parte,
-  // como sempre. O preço do cérebro vem da lista de modelos da organização, e o da voz depende do
-  // modelo: a data e a fonte do preço não saem aqui. Elas não atendem trecho, e não têm minutos.
+  // Components write `<peça>:<id>` in `engine` with the segment's agent (`PIECE_LINE`, slice 5c). The
+  // component name comes from its directory, and the ledger row identifies it. Classification by a brain
+  // with no agent remains separate. Brain prices come from the organization's model list, and voice prices
+  // depend on the model. Omit price date and source here. These components handle no call segments and have
+  // no minutes.
   const labelOfPiece = await pieceLabels();
   return {
     from,
     to,
-    // O total arredonda a soma inteira, não a soma dos totais de cada motor: um centavo a menos de
-    // erro, e o mesmo número que o extrato do período diz.
+    // Round the overall sum once instead of rounding each engine subtotal before adding. This avoids a cent
+    // of rounding error and agrees with the period ledger.
     totalCents: centsOf(total.microcents),
-    // Cada soma diz quantas linhas do extrato dela não têm custo medido: o zero delas não é grátis, e
-    // a tela diz "não medido" onde a contagem passa de zero.
+    // Each total includes the count of entries without measured costs. A zero there does not indicate free
+    // usage. The panel shows "não medido" when the count exceeds zero.
     unmeasuredCount: total.unmeasuredCount,
-    // E quantas têm custo estimado: esse entra no valor, acima do real, e a tela diz "inclui estimativa".
+    // Also count entries with estimated costs. Estimates are included and favor the high side. The panel
+    // shows "inclui estimativa".
     estimatedCount: total.estimatedCount,
-    // Dois nomes, porque são duas medidas: `billedSeconds` é o uso que os motores declararam para
-    // cobrar (o OpenAI Realtime declara token, não segundo), e `callSeconds` é a duração das ligações.
+    // `billedSeconds` measures the usage reported by engines for billing (OpenAI Realtime reports tokens
+    // rather than seconds). `callSeconds` measures call duration.
     byDay: byDay.map((row) => ({ day: row.day, costCents: centsOf(row.microcents), billedSeconds: row.seconds, unmeasuredCount: row.unmeasured, estimatedCount: row.estimated })),
     byAgent: byAgent.map((row) => ({ agentId: row.agentId, name: row.name, costCents: centsOf(row.microcents), calls: row.calls, unmeasuredCount: row.unmeasured, estimatedCount: row.estimated })),
     byEngine: byEngine.map((row) => {
       const piece = row.pieceLine ? pieceOfLedger(row.engine) : null;
       return {
       engine: row.engine,
-      // `analyst` nas linhas do analista ao vivo, `test` nas do teste do agente (fatia 7b); nulo no
-      // resto (voz, filtro, classificação).
+      // `analyst` for live analyst entries and `test` for agent test entries (slice 7b). Null for voice,
+      // filtering, and classification.
       source: row.source === "analyst" || row.source === "test" ? row.source : null,
       costCents: centsOf(row.microcents),
       callSeconds: row.seconds,
       unmeasuredCount: row.unmeasured,
       estimatedCount: row.estimated,
-      // A peça do pipeline da linha (`transcriber`, `brain` ou `synthesizer`); nula nas outras, que não mudam.
+      // The pipeline component for the entry (`transcriber`, `brain`, or `synthesizer`). Null for other
+      // entries.
       piece: piece?.kind ?? null,
       label: piece ? (labelOfPiece(piece.kind, piece.id) ?? piece.id) : (pieceOf(row.engine)?.label ?? row.engine),
       priceCheckedOn: piece ? null : (pieceOf(row.engine)?.pricing.checkedOn ?? null),

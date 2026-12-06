@@ -1,55 +1,58 @@
 /**
- * Cérebro Anthropic: os modelos de texto que a chave alcança, um pedido com saída em JSON e a conversa
- * em streaming, com ferramentas (`chat`, R5 fatia 2b).
+ * Anthropic brain: lists text models available to the key, requests JSON output, and streams
+ * conversations with tools (`chat`, R5 slice 2b).
  *
- * Documentação oficial consultada em 2026-11-16 (docs.anthropic.com redireciona para platform.claude.com):
- *   - https://platform.claude.com/docs/en/api/models-list  (`GET /v1/models`, cabeçalho `anthropic-version`;
- *     `limit` de 1 a 1000, padrão 20; `after_id` para a página seguinte; resposta com `data[]`, `has_more`,
- *     `first_id` e `last_id`. Cada item traz `type: "model"`, `id`, `display_name`, `max_input_tokens`
- *     (pode ser nulo), `lifecycle` e `capabilities` (pode ser nulo) com `structured_outputs.supported`.
- *     Sem filtro pedido, a lista traz os modelos `active` e `deprecated`; os `retired` só vêm se pedidos)
- *   - https://platform.claude.com/docs/en/build-with-claude/structured-outputs  (estável, sem cabeçalho beta:
- *     `POST /v1/messages` com `output_config.format = { type: "json_schema", schema }`; o JSON volta como
- *     texto no bloco `type: "text"` de `content[]`. O schema não aceita `minimum`/`maximum`, `minLength`/
- *     `maxLength` nem limite de lista além de `minItems` 0 ou 1, e todo objeto leva
- *     `additionalProperties: false`. Recurso fora disso é 400)
- *   - https://platform.claude.com/docs/en/build-with-claude/prompt-caching  (sem `cache_control` não há cache
- *     no Messages API; `usage` traz `input_tokens`, `cache_read_input_tokens`, `cache_creation_input_tokens`
- *     e `output_tokens`, e a entrada total é a soma das três primeiras)
- *   - https://platform.claude.com/docs/en/api/errors  (401 `authentication_error`, 402 `billing_error`,
- *     403 `permission_error`, 404 `not_found_error`, 429 `rate_limit_error`, que também é teto de gasto do
- *     nível, 500 `api_error`, 504 `timeout_error`, 529 `overloaded_error`. O teto de gasto definido pela
- *     organização volta como 400 e só o texto diz isso: aqui fica `unexpected_response`. A conta sem saldo
- *     também volta como 400 `invalid_request_error`, e essa frase é a única lida do texto: vira `no_credit`)
- *   - https://platform.claude.com/docs/en/about-claude/pricing  (preços, tabela "Model pricing")
- *   - https://platform.claude.com/docs/en/build-with-claude/streaming  (conferida em 2026-11-17, para `chat`:
- *     `message_start` com a `Message` e o `usage` dela; os blocos com `content_block_start`, `content_block_delta`
- *     e `content_block_stop`, cada um com o `index` dele; "One or more `message_delta` events"; "A final
- *     `message_stop` event". "The token counts shown in the `usage` field of the `message_delta` event are
- *     *cumulative*", e o exemplo com ferramenta do servidor traz `input_tokens` no `message_delta`. Há
- *     `message_delta` sem `usage` no exemplo com raciocínio. `ping` a qualquer hora. O erro no meio vem como
- *     `event: error` com `{"type": "error", "error": {"type": "overloaded_error", ...}}`. `tool_use` chega em
- *     `input_json_delta` com `partial_json`; raciocínio em `thinking_delta` e `signature_delta`; o
- *     `redacted_thinking` chega inteiro no `content_block_start`. Tipo de evento novo deve ser ignorado)
- *   - https://platform.claude.com/docs/en/api/messages  (conferida em 2026-11-17: `system` é texto ou lista
- *     de blocos, fora de `messages`; "Consecutive `user` or `assistant` turns in your request will be combined
- *     into a single turn"; `tool_use` com `id`, `name` e `input` (objeto); `tool_result` com `tool_use_id`
- *     e `content`; ferramenta com `name`, `description` e `input_schema`; `max_tokens` sem "optional")
- *   - https://platform.claude.com/docs/en/about-claude/models/overview  (os ids de cada modelo)
+ * Official documentation consulted on 2026-11-16 (docs.anthropic.com redirects to platform.claude.com):
+ * - https://platform.claude.com/docs/en/api/models-list: `GET /v1/models` with `anthropic-version`.
+ *   `limit` is 1 to 1000 and defaults to 20. Use `after_id` for the next page. Response includes
+ *   `data[]`, `has_more`, `first_id`, and `last_id`. Items have `type: "model"`, `id`, `display_name`,
+ *   nullable `max_input_tokens`, `lifecycle`, and nullable `capabilities` with
+ *   `structured_outputs.supported`. The unfiltered response includes `active` and `deprecated`.
+ *   `retired` models are included only when requested.
+ * - https://platform.claude.com/docs/en/build-with-claude/structured-outputs: stable without a beta
+ *   header. `POST /v1/messages` with `output_config.format = { type: "json_schema", schema }`.
+ *   JSON returns as text in a `type: "text"` block of `content[]`. The schema rejects `minimum`,
+ *   `maximum`, `minLength`, `maxLength`, and list limits other than `minItems` 0 or 1. Every object
+ *   needs `additionalProperties: false`. Unsupported schema features return 400.
+ * - https://platform.claude.com/docs/en/build-with-claude/prompt-caching: without `cache_control`,
+ *   the Messages API does not write cache. `usage` contains `input_tokens`, `cache_read_input_tokens`,
+ *   `cache_creation_input_tokens`, and `output_tokens`. Add the first three for total input.
+ * - https://platform.claude.com/docs/en/api/errors: 401 `authentication_error`, 402 `billing_error`,
+ *   403 `permission_error`, 404 `not_found_error`, 429 `rate_limit_error` (also tier spending limit),
+ *   500 `api_error`, 504 `timeout_error`, and 529 `overloaded_error`. An organization spend cap
+ *   returns 400 and only the message identifies it, so it remains `unexpected_response`. An empty
+ *   account balance also returns 400 `invalid_request_error`. This is the only message we match,
+ *   mapping it to `no_credit`.
+ * - https://platform.claude.com/docs/en/about-claude/pricing: "Model pricing" table.
+ * - https://platform.claude.com/docs/en/build-with-claude/streaming (2026-11-17 for `chat`):
+ *   `message_start` with the `Message` and its `usage`. The indexed blocks use `content_block_start`,
+ *   `content_block_delta`, and `content_block_stop`, followed by "One or more `message_delta` events"
+ *   and "A final `message_stop` event". "The token counts shown in the `usage` field of the
+ *   `message_delta` event are *cumulative*". The server-tool example has `input_tokens` in
+ *   `message_delta`, and the reasoning example shows `message_delta` without `usage`. `ping` can
+ *   arrive at any time. Midstream errors use `event: error` with
+ *   `{"type": "error", "error": {"type": "overloaded_error", ...}}`. `tool_use` uses `input_json_delta`
+ *   with `partial_json`. Reasoning uses `thinking_delta` and `signature_delta`. `redacted_thinking`
+ *   arrives in full at `content_block_start`. Ignore unknown event types.
+ * - https://platform.claude.com/docs/en/api/messages (2026-11-17): `system` is text or blocks outside
+ *   `messages`. "Consecutive `user` or `assistant` turns in your request will be combined into a
+ *   single turn". `tool_use` has `id`, `name`, and object `input`. `tool_result` has `tool_use_id`
+ *   and `content`. Tool definitions have `name`, `description`, and `input_schema`. `max_tokens`
+ *   is required.
+ * - https://platform.claude.com/docs/en/about-claude/models/overview: model IDs.
  *
- * O desenho deixava escolher entre saída estruturada e ferramenta única com `input_schema`. Ficou a saída
- * estruturada, que está documentada como estável nesta data. A ferramenta forçada (`tool_choice`) é
- * recusada com 400 pelos modelos mais novos (Opus 5.5, Sonnet 5.5, Fable 5.1 e 5.2).
+ * The design allowed structured output or a single tool with `input_schema`. This uses structured
+ * output, documented as stable on the date above. Newer models (Opus 5.5, Sonnet 5.5, and Fable 5.1
+ * and 5.2) return 400 for forced tools (`tool_choice`).
  *
- * Diferença do desenho: o cabeçalho de versão vai com o valor dos exemplos da documentação nesta data
- * (`2026-10-21`); a referência usava outro. Modelo que declara `structured_outputs` sem suporte sai da
- * lista, porque todo pedido dele daria 400.
+ * The version header follows the examples from that date (`2026-10-21`) rather than the design's
+ * older reference. Exclude models that declare structured output unsupported, since requests would
+ * return 400.
  *
- * Não confirmado contra o servidor real (nenhuma chamada com chave foi feita):
- *   - o código de uma chave sem crédito pré-pago (a página diz 402, mas não mostra o corpo);
- *   - se algum modelo listado com `capabilities` nulo recusa a saída estruturada;
- *   - o tamanho da resposta com o raciocínio adaptativo ligado por padrão: `MAX_TOKENS` cobre o raciocínio
- *     e o JSON, e uma resposta cortada por ele volta como `unexpected_response`, com o consumo.
+ * The initial review made no authenticated live requests. It left open the status for a key without
+ * prepaid credit (documentation says 402 without an example body), whether models with null
+ * `capabilities` accept structured output, and the response size with adaptive reasoning enabled.
+ * `MAX_TOKENS` covers reasoning and JSON. A truncated result returns `unexpected_response` with usage.
  */
 import { z } from "zod";
 import type { Brain, BrainChatMessage, BrainChatRequest, BrainFailure, BrainModel, BrainPrice } from "../brain";
@@ -62,7 +65,7 @@ const PRICING_SOURCE = "https://platform.claude.com/docs/en/about-claude/pricing
 const PRICING_CHECKED_ON = "2026-11-16";
 const PAGE_SIZE = 1000;
 const MAX_PAGES = 20;
-/** O teto de saída do pedido: o raciocínio também conta aqui. O JSON da análise é pequeno. */
+/** Output cap includes reasoning. The analysis JSON is small. */
 const MAX_TOKENS = 16_000;
 
 const price = (input: number, cachedInput: number, output: number): BrainPrice => ({
@@ -74,17 +77,15 @@ const price = (input: number, cachedInput: number, output: number): BrainPrice =
 });
 
 /**
- * Preço por modelo, em centavos por milhão de tokens (entrada, leitura de cache, saída), lido em
- * 2026-11-16 na tabela "Model pricing". É dado de preço, não a lista de modelos: nunca faz um modelo
- * aparecer nem sumir. Modelo que a API lista e esta tabela não tem aparece sem preço.
- *
- * Todo modelo tem preço de escrita em cache, que o `BrainPrice` não tem. Aqui ele não pesa: o pedido não
- * manda `cache_control`, e sem isso o Messages API não escreve cache. Se uma resposta trouxer escrita em
- * cache, o consumo volta vazio, e quem chama trata como custo desconhecido (`usageOf`).
- *
- * Ficaram de fora, de propósito: o Claude Haiku 5.5, que muda de preço acima de 100 mil tokens de
- * entrada; o Opus 4.1, o Opus 4 e o Sonnet 4, que estão aposentados na API da Anthropic. Preço do pedido
- * com `inference_geo: "us"` é 1,1 vez este; o pedido não manda o campo, e vale o preço da tabela.
+ * Prices by model in cents per million tokens for input, cache reads, and output. Read from "Model
+ * pricing" on 2026-11-16. This table does not determine the model list. Models listed by the API
+ * without an entry here appear without a price. All models have a cache-write price that
+ * `BrainPrice` cannot represent. This request omits `cache_control`, so the Messages API should not
+ * write cache. If the response reports cache writes, return empty usage and let the caller mark the
+ * cost unknown (`usageOf`). The table intentionally omits Claude Haiku 5.5, which changes price
+ * past 100,000 input tokens, and retired API models Opus 4.1, Opus 4, and Sonnet 4.
+ * `inference_geo: "us"` would cost 1.1 times this amount. Requests omit the field and use the
+ * listed price.
  */
 const PRICES = new Map<string, BrainPrice>([
   ["claude-fable-5-2", price(800, 20, 4000)],
@@ -106,7 +107,7 @@ const PRICES = new Map<string, BrainPrice>([
   ["claude-haiku-4-5-20251001", price(100, 10, 500)],
 ]);
 
-/** O preço do modelo pela tabela, só com o id exato. */
+/** Table price for an exact model ID. */
 export const priceOf = (id: string): BrainPrice | undefined => PRICES.get(id);
 
 const modelItem = z.object({
@@ -124,8 +125,8 @@ const readModel = (item: unknown): BrainModel | null => {
   const parsed = modelItem.safeParse(item);
   if (!parsed.success) return null;
   const { id, display_name, max_input_tokens, lifecycle, capabilities } = parsed.data;
-  // Todo modelo da Anthropic conversa por texto. Sai o que não atenderia o pedido: o aposentado e o que
-  // declara não ter saída estruturada. Sem a declaração (`capabilities` nulo), fica.
+  // Anthropic models support text conversation. Exclude retired models and models that declare no
+  // structured output support. Keep models without a declaration (`capabilities` is null).
   if (lifecycle === "retired" || capabilities?.structured_outputs?.supported === false) return null;
   const known = priceOf(id);
   return {
@@ -136,10 +137,16 @@ const readModel = (item: unknown): BrainModel | null => {
   };
 };
 
-/** Palavras do JSON Schema que a saída estruturada recusa com 400. Os limites ficam na leitura com zod. */
+/**
+ * JSON Schema keywords that cause a 400 for structured output. Apply those limits during zod
+ * parsing.
+ */
 const UNSUPPORTED = new Set(["minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "multipleOf", "minLength", "maxLength", "maxItems"]);
 
-/** O schema estrito sem os limites que a Anthropic não aceita. `minItems` só fica se for 0 ou 1. */
+/**
+ * Strict schema with unsupported Anthropic constraints removed. Keep `minItems` only if it is 0 or
+ * 1.
+ */
 export function anthropicSchema(schema: unknown): unknown {
   if (Array.isArray(schema)) return schema.map(anthropicSchema);
   if (typeof schema !== "object" || schema === null) return schema;
@@ -147,8 +154,8 @@ export function anthropicSchema(schema: unknown): unknown {
   for (const [key, value] of Object.entries(schema)) {
     if (UNSUPPORTED.has(key)) continue;
     if (key === "minItems" && value !== 0 && value !== 1) continue;
-    // `properties` é um mapa de nomes, não um schema: os nomes passam (um campo pode se chamar
-    // `maximum`), e só os valores são limpos.
+    // `properties` maps names to schemas. Keep the names, even a field named `maximum`, and clean
+    // their values only.
     out[key] =
       key === "properties" && typeof value === "object" && value !== null && !Array.isArray(value)
         ? Object.fromEntries(Object.entries(value).map(([name, property]) => [name, anthropicSchema(property)]))
@@ -171,8 +178,8 @@ const messageUsage = z.object({
 });
 
 /**
- * O consumo de `/v1/messages`. A escrita em cache tem preço próprio, que o `BrainPrice` não tem: se ela
- * aparecer, o consumo volta vazio, e o custo é desconhecido, nunca menor que o cobrado.
+ * Usage for `/v1/messages`. Cache writes have a separate price unsupported by `BrainPrice`. If
+ * reported, return empty usage so the cost is unknown and never understated.
  */
 export function usageOf(body: unknown): Usage {
   const usage = messageUsage.safeParse(body).data?.usage;
@@ -182,12 +189,12 @@ export function usageOf(body: unknown): Usage {
 
 const providerError = z.object({ error: z.object({ type: z.string().nullish(), message: z.string().nullish() }) });
 
-// Medido em 01/12/2026 numa conta sem saldo: a API respondeu 400 `invalid_request_error` com "Your credit
-// balance is too low to access the Anthropic API", e não o 402 `billing_error` da documentação. Só esta
-// frase é procurada no texto, que não é guardado nem repassado.
+// Observed on 01/12/2026 with no account balance: the API returned 400 `invalid_request_error` with
+// "Your credit balance is too low to access the Anthropic API", rather than the documented 402
+// `billing_error`. Search for only that phrase. The response text is neither stored nor forwarded.
 const NO_CREDIT_TEXT = /credit balance is too low/i;
 
-/** O código do erro, lido do tipo; do texto (`error.message`), só a frase do saldo sem crédito. */
+/** Error code from the error type. Read `error.message` only to match the low-balance phrase. */
 const failureOf = (status: number, body: unknown): BrainFailure => {
   const error = providerError.safeParse(body).data?.error;
   if (error?.type === "billing_error") return "no_credit";
@@ -195,26 +202,30 @@ const failureOf = (status: number, body: unknown): BrainFailure => {
   return brainFailureByStatus(status);
 };
 
-/** No pedido, 403 e 404 não são a chave: a chave já foi provada pela lista, e o modelo veio dela. */
+/**
+ * For this request, 403 and 404 do not mean a bad key. The model came from the list that already
+ * verified the key.
+ */
 const completionFailureOf = (status: number, body: unknown): BrainFailure =>
   status === 403 || status === 404 ? "unexpected_response" : failureOf(status, body);
 
 const headersOf = (apiKey: string) => ({ "x-api-key": apiKey, "anthropic-version": ANTHROPIC_VERSION });
 
-// ---------------------------------------------------------------------------------------------
-// A conversa em streaming (R5, fatia 2b): `POST /v1/messages` com `stream: true`. O transporte é o comum
-// (`chatTransport`); aqui fica só o formato da API de mensagens.
-// ---------------------------------------------------------------------------------------------
+// Streaming conversation (R5, slice 2b): `POST /v1/messages` with `stream: true`. `chatTransport`
+// supplies the common transport. This section handles the Messages API format.
 
-// O teto de saída de uma volta da conversa é o `maxTokens` do pedido (obrigatório na API, e o
-// `max_tokens` dela): o motor pipeline manda `PIPELINE_BRAIN_MAX_TOKENS`, e não os 16 000 do
-// `completeJson`. A volta cortada por ele termina como as outras (`done`), com o consumo declarado,
-// como o `finish_reason: "length"` no `/chat/completions`.
+// The turn's `maxTokens` is required and becomes `max_tokens` in the API. The pipeline engine
+// passes `PIPELINE_BRAIN_MAX_TOKENS`, whereas `completeJson` uses 16 000. A turn that reaches the
+// cap ends normally with `done` and reported usage, like `finish_reason: "length"` in
+// `/chat/completions`.
 
 type WireBlock = Record<string, unknown>;
 type WireMessage = { role: "user" | "assistant"; content: string | WireBlock[] };
 
-/** O `args` de uma volta anterior, de volta a objeto. Fora de um objeto JSON, é erro de quem chama: `null`. */
+/**
+ * Parses earlier `args` back into an object. A non-object JSON value is a caller error and returns
+ * `null`.
+ */
 const inputOf = (args: string): Record<string, unknown> | null => {
   let value: unknown;
   try {
@@ -226,9 +237,9 @@ const inputOf = (args: string): Record<string, unknown> | null => {
 };
 
 /**
- * As mensagens na forma da API de mensagens: `system` sai para o topo (juntos, na ordem); `assistant`
- * com ferramentas vira blocos `tool_use`; cada `tool` vira um `tool_result` numa mensagem `user`, e os
- * seguidos entram na mesma. `null` se algum `args` não é um objeto JSON.
+ * Messages API shape. Put `system` messages first, together and in order. `assistant` tools become
+ * `tool_use` blocks. Each `tool` result becomes a `tool_result` in a `user` message. Group
+ * consecutive results in that message. Return `null` when any `args` value is not a JSON object.
  */
 export function anthropicMessages(messages: BrainChatMessage[]): { system: string[]; messages: WireMessage[] } | null {
   const system: string[] = [];
@@ -241,7 +252,7 @@ export function anthropicMessages(messages: BrainChatMessage[]): { system: strin
     if (message.role === "tool") {
       const block = { type: "tool_result", tool_use_id: message.toolCallId ?? "", content: message.content };
       const last = out.at(-1);
-      // O `tool` seguido de outro entra na mesma `user`, depois dos resultados que já estão lá.
+      // Append a consecutive `tool` result after existing results in the same `user` message.
       if (last?.role === "user" && Array.isArray(last.content) && last.content.every((item) => item.type === "tool_result")) {
         last.content.push(block);
       } else {
@@ -264,7 +275,7 @@ export function anthropicMessages(messages: BrainChatMessage[]): { system: strin
   return { system, messages: out };
 }
 
-// Leniente de propósito: campo e evento novos não derrubam a conversa (a página de streaming pede isso).
+// Intentionally tolerant of new fields and events, as required by the streaming documentation.
 const sseEvent = z.object({ type: z.string() });
 const startEvent = z.object({ message: z.object({ usage: z.record(z.string(), z.unknown()).nullish() }) });
 const blockStart = z.object({
@@ -279,9 +290,9 @@ const blockStop = z.object({ index: z.number().int().nonnegative() });
 const deltaEvent = z.object({ usage: z.record(z.string(), z.unknown()).nullish() });
 
 /**
- * O erro no meio do SSE, pelo tipo; o texto (`error.message`) nunca é lido. Sem status HTTP próprio: o
- * do evento é o 200 já recebido. `overloaded_error` é `rate_limited` (o desenho da 2b), embora o 529 da
- * resposta HTTP caia em `provider_error` pela regra geral, como no `completeJson`.
+ * Map mid-stream SSE errors by type without reading `error.message`. They have no HTTP status of
+ * their own, so use the established 200. `overloaded_error` maps to `rate_limited` (slice 2b
+ * design). An HTTP 529 follows the general mapping to `provider_error`, as in `completeJson`.
  */
 export const streamFailureOf = (type: string | null | undefined): BrainFailure => {
   if (type === "billing_error") return "no_credit";
@@ -295,14 +306,14 @@ const streamError = z.object({ error: z.object({ type: z.string().nullish() }).n
 
 const BAD: ChatStep = { failure: "unexpected_response" };
 
-/** O formato da API de mensagens da Anthropic, para o transporte comum. */
+/** Anthropic Messages API format for the shared transport. */
 function messagesFormat(apiKey: string, request: BrainChatRequest): ChatFormat {
   const wire = anthropicMessages(request.messages);
   const tools = request.tools.map((tool) => ({ name: tool.name, description: tool.description, input_schema: tool.parameters }));
   const system = wire && wire.system.length > 0 ? wire.system.join("\n\n") : null;
   return {
     headers: headersOf(apiKey),
-    // Sem `cache_control`: a API não escreve cache, e o consumo fica no preço da tabela.
+    // Omit `cache_control` so the API does not write cache and usage matches the price table.
     request:
       wire === null
         ? null
@@ -321,7 +332,7 @@ function messagesFormat(apiKey: string, request: BrainChatRequest): ChatFormat {
           },
     failureOf: completionFailureOf,
     reader() {
-      /** As ferramentas abertas, pelo `index` do bloco: saem inteiras no `content_block_stop`. */
+      /** Open tool calls keyed by block `index`. Emit the complete tool on `content_block_stop`. */
       const calls = new Map<number, { id: string; name: string; args: string }>();
       /** O `usage` do `message_start`; o do `message_delta` (cumulativo) vale por cima, campo a campo. */
       let startUsage: Record<string, unknown> = {};
@@ -350,7 +361,7 @@ function messagesFormat(apiKey: string, request: BrainChatRequest): ChatFormat {
               if (!block.id || !block.name) return BAD;
               calls.set(start.data.index, { id: block.id, name: block.name, args: "" });
             }
-            // O raciocínio oculto chega inteiro aqui: não é fala, mas é cobrado como saída.
+            // Hidden reasoning arrives here in full. It is billed as output and kept out of speech.
             if (block.type === "redacted_thinking") sink.output(utf8Bytes(block.data ?? ""));
             return "more";
           }
@@ -363,7 +374,7 @@ function messagesFormat(apiKey: string, request: BrainChatRequest): ChatFormat {
               sink.text(delta.text);
             } else if (delta.type === "input_json_delta") {
               const call = calls.get(piece.data.index);
-              // Pedaço de ferramenta sem o bloco aberto é forma que a API não documenta.
+              // A tool fragment without an open block is outside the documented API format.
               if (!call) return BAD;
               call.args += delta.partial_json ?? "";
               sink.output(utf8Bytes(delta.partial_json ?? ""));
@@ -378,7 +389,8 @@ function messagesFormat(apiKey: string, request: BrainChatRequest): ChatFormat {
             const call = calls.get(stop.data.index);
             if (call) {
               calls.delete(stop.data.index);
-              // Texto, exatamente como chegou; bloco sem `input_json_delta` é uma ferramenta sem argumentos.
+              // Text exactly as received. A block without `input_json_delta` represents a tool with
+              // no arguments.
               sink.toolCall({ id: call.id, name: call.name, args: call.args === "" ? "{}" : call.args });
             }
             return "more";
@@ -389,13 +401,14 @@ function messagesFormat(apiKey: string, request: BrainChatRequest): ChatFormat {
             const usage = delta.data.usage;
             if (usage) {
               const merged = { ...startUsage, ...usage };
-              // Declarado só com a entrada e a saída conhecidas; a saída é o último valor, nunca a soma.
+              // Report declared usage only when input and output are both known. Use the last
+              // output value without summing it.
               if (typeof merged.input_tokens === "number" && typeof merged.output_tokens === "number") sink.declare(usageOf({ usage: merged }));
             }
             return "more";
           }
           case "message_stop":
-            // Ferramenta aberta no fim é forma que a API não documenta.
+            // A tool left open at end of stream is outside the documented API format.
             return calls.size > 0 ? BAD : "end";
           case "error":
             return { failure: streamFailureOf(streamError.safeParse(json).data?.error?.type) };
@@ -426,7 +439,7 @@ const brain: Brain = {
       }
       const parsed = modelPage.safeParse(response.body);
       if (!parsed.success) return { ok: false, failure: "unexpected_response", status: response.status };
-      // Página sem id novo é o servidor repetindo a lista: para aqui, como no OpenRouter.
+      // A page without a new ID means the server is repeating results. Stop as in OpenRouter.
       const fresh = parsed.data.data.filter((item) => {
         const id = withId.safeParse(item).data?.id;
         if (id === undefined || seen.has(id)) return false;
@@ -462,10 +475,10 @@ const brain: Brain = {
       const failure = response.status === null ? "unreachable" : completionFailureOf(response.status, response.body);
       return { ok: false, failure, status: response.status, model, usage: {} };
     }
-    // Um 200 fora da forma também foi cobrado: o consumo volta sempre.
+    // A malformed 200 was still billed, so always return usage.
     const usage = usageOf(response.body);
     const parsed = messageBody.safeParse(response.body).data;
-    // Cortado pelo teto (`max_tokens`) ou recusado (`refusal`), o texto não é o JSON inteiro.
+    // Truncation by `max_tokens` or a `refusal` means the response text is not complete JSON.
     const finished = parsed?.stop_reason === "end_turn" || parsed?.stop_reason === "stop_sequence";
     const text = parsed?.content
       .filter((block) => block.type === "text")

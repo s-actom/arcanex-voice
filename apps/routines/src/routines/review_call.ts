@@ -32,7 +32,7 @@ import type { Routine } from "../types";
 export const REVIEW_CASES = ["engine_failed", "transfer_failed", "caller_hung_up_waiting", "whatsapp_not_sent", "call_dropped"] as const;
 export type ReviewCase = (typeof REVIEW_CASES)[number];
 
-/** A frase de cada caso, no título e nos detalhes. Texto fixo do sistema. */
+/** Fixed system wording for each case's title and details. */
 export const CASE_PHRASE: Record<ReviewCase, string> = {
   engine_failed: "the voice engine dropped or was not ready",
   transfer_failed: "the transfer to a person failed",
@@ -41,30 +41,36 @@ export const CASE_PHRASE: Record<ReviewCase, string> = {
   call_dropped: "the call dropped mid-conversation",
 };
 
-/** Os casos que são queda (seção 2 do desenho): só eles seguem o modo do agente. */
+/** The agent's mode applies only to dropped-call cases from section 2 of the design. */
 const DROP_CASES: ReadonlySet<ReviewCase> = new Set<ReviewCase>(["engine_failed", "call_dropped"]);
 
 export const reviewTitle = (caller: string, found: ReviewCase): string => `Call back ${caller}: ${CASE_PHRASE[found]}`;
 
-/** A reserva do modo `whatsapp` quando a mensagem para quem ligou falhou na entrega (seção 3.4 do desenho). Texto fixo. */
+/**
+ * Fixed fallback text for `whatsapp` mode when delivery to the caller fails (section 3.4 of the
+ * design).
+ */
 export const CALLER_MESSAGE_FAILED_PHRASE = "the message to the caller was not sent";
 export const callerMessageFailedTitle = (caller: string): string => `Call back ${caller}: ${CALLER_MESSAGE_FAILED_PHRASE}`;
 export const CALLER_MESSAGE_FAILED_DETAILS =
   "Automatically opened because the call dropped and the WhatsApp message to the caller was not sent. Check the call timeline.";
 
-/** Uma mensagem para quem ligou por número a cada 24 horas, na organização (seção 3.3 do desenho). */
+/** One caller message per number every 24 hours within the organization (section 3.3 of the design). */
 export const CALLER_MESSAGE_EVERY_MS = 24 * 60 * 60 * 1000;
-/** O teto da organização (`CALLER_MESSAGE_ORG_PER_HOUR` e `_PER_DAY`, no núcleo) conta em 60 minutos corridos. */
+/**
+ * The organization cap (`CALLER_MESSAGE_ORG_PER_HOUR` and `_PER_DAY` in core) uses a rolling
+ * 60-minute window.
+ */
 const HOUR_MS = 60 * 60 * 1000;
 
-/** A reserva quando a mensagem passou do teto da organização. Texto fixo. */
+/** Fixed fallback text when the message would exceed the organization cap. */
 export const ORG_LIMIT_PHRASE = "the message to the caller exceeded the organization’s limit";
 export const orgLimitTitle = (caller: string): string => `Call back ${caller}: ${ORG_LIMIT_PHRASE}`;
 export const ORG_LIMIT_DETAILS =
   "Automatically opened because the call dropped and the organization’s message limit prevented sending a WhatsApp message. Check the call timeline.";
 /**
- * Os detalhes, também texto fixo. O caso 1 numa ligação que já tinha sido transferida tem frase
- * própria: ali alguém pode ter atendido, mas o sistema não tem como confirmar.
+ * Fixed details for each case. Case 1 gets its own wording after a transfer because a person may
+ * have answered without confirmation reaching the system.
  */
 export const TRANSFERRED_DETAILS =
   "Automatically opened because the voice engine dropped or was not ready. The call was transferred, but there is no confirmation that someone answered. Check the call timeline.";
@@ -73,32 +79,38 @@ export const reviewDetails = (found: ReviewCase, transferred = false): string =>
     ? TRANSFERRED_DETAILS
     : `Automatically opened because ${CASE_PHRASE[found]} and no one took the next step. Check the call timeline.`;
 
-/** Os motivos de `call_refused` que são falta de motor (o caminho de `connectEngine` em `call-session.ts`). Política não conta. */
+/**
+ * `call_refused` codes for an unavailable engine (the `connectEngine` path in `call-session.ts` ).
+ * Policy refusals do not count.
+ */
 const ENGINE_REFUSALS: ReadonlySet<string> = new Set(["engine_not_configured", "engine_not_responding", "engine_refused"]);
 
-/** Só os campos estáveis de um evento: nenhum texto livre. */
+/** Includes only stable event fields, without free text. */
 export interface ReviewEvent {
   kind: string;
   /** `payload.name` de `tool_result`. */
   name: string | null;
   /** `payload.ok` de `tool_result`. */
   ok: boolean | null;
-  /** `payload.reason` de `call_refused` (um código, como `engine_not_configured`). */
+  /** `payload.reason` in `call_refused` is a code such as `engine_not_configured`. */
   reason: string | null;
   /** `payload.approvalId` de `approval_requested` e `approval_decided`. */
   approvalId: string | null;
 }
 
-/** O que a revisão sabe da ligação além dos eventos, para o caso 5. */
+/** Call facts beyond the events that the review needs for case 5. */
 export interface DropFacts {
   direction: "inbound" | "outbound";
-  /** `call_ended.openTurn`: só existe no fim por `caller_hangup`. */
+  /** `call_ended.openTurn` exists only for `caller_hangup`. */
   openTurn: OpenTurn | null;
-  /** A condição 2(c): veja `hungUpAfterAsk`. Ausente vale `false`. */
+  /** Condition 2(c) uses `hungUpAfterAsk`. A missing value is `false`. */
   afterAsk?: boolean;
 }
 
-/** Os eventos da condição 2(c), na ordem da linha do tempo (`at`, e o `id` no empate). Só o tipo e `action`. */
+/**
+ * Condition 2(c) events in timeline order by `at` with `id` as a tiebreaker. Only type and `action`
+ * are needed.
+ */
 export interface TurnEvent {
   kind: "caller_unanswered" | "transcript_user" | "transcript_agent";
   /** `payload.action` de `caller_unanswered`. */
@@ -106,11 +118,11 @@ export interface TurnEvent {
 }
 
 /**
- * A parte da condição 2(c) lida dos eventos (decisão de 17/11; a revisão exige também
- * `call_ended.callerSpokeAfterAsk === false`): a guarda pediu para repetir (`caller_unanswered` com
- * `action: "asked_to_repeat"`) e, depois do **último** pedido, quem ligou não falou (nenhum
- * `transcript_user`) e o agente não respondeu de fato (no máximo um `transcript_agent`, o espaço da
- * transcrição do próprio pedido). Conta eventos, sem ler texto.
+ * Event criteria for condition 2(c) (17/11 decision). Review also requires
+ * `call_ended.callerSpokeAfterAsk === false` . The guard asked the caller to repeat
+ * (`caller_unanswered` with `action: "asked_to_repeat"` ). Since the last such request, there must
+ * be no `transcript_user` and at most one `transcript_agent` for the request itself. The routine
+ * counts events without reading text.
  */
 export function hungUpAfterAsk(events: readonly TurnEvent[]): boolean {
   let last = -1;
@@ -123,8 +135,8 @@ export function hungUpAfterAsk(events: readonly TurnEvent[]): boolean {
 }
 
 /**
- * Houve uma falha de `tool` sem nenhum evento de `kinds` depois dela? Com `retried`, uma nova
- * chamada da mesma ferramenta que deu certo depois da falha também fecha o caso.
+ * Did a `tool` fail with no subsequent event of `kinds` ? With `retried` set, a later successful
+ * invocation of the same tool also closes the case.
  */
 function failedWithoutFollowUp(events: readonly ReviewEvent[], tool: string, kinds: readonly string[], retried = false): boolean {
   const closes = (event: ReviewEvent): boolean => kinds.includes(event.kind) || (retried && event.kind === "tool_result" && event.name === tool && event.ok === true);
@@ -132,37 +144,38 @@ function failedWithoutFollowUp(events: readonly ReviewEvent[], tool: string, kin
 }
 
 /**
- * O primeiro dos cinco casos que bate, nesta ordem, ou `null`. Os eventos vêm na ordem em que
- * foram gravados; `endReason` é o `calls.end_reason`. Sem `drop`, o caso 5 não é avaliado.
+ * Returns the first of five matching cases in order, or `null` . Events arrive in insertion order.
+ * `endReason` is `calls.end_reason` . Without `drop` , skip case 5.
  */
 export function reviewCaseOf(events: readonly ReviewEvent[], endReason: string | null, drop?: DropFacts): ReviewCase | null {
   const has = (kind: string): boolean => events.some((event) => event.kind === kind);
 
-  // 1. O motor caiu ou faltou. Com recado deixado, o recado já tem o seu caminho.
+  // 1. The engine is unavailable or failed. A voicemail already has its own follow-up path.
   const engineDown = has("engine_failed") || events.some((event) => event.kind === "call_refused" && event.reason !== null && ENGINE_REFUSALS.has(event.reason));
   if (engineDown && !has("voicemail_left")) return "engine_failed";
 
-  // 2. `transfer_to_human` falhou, e ninguém criou pendência nem avisou alguém depois.
+  // 2. `transfer_to_human` failed and no follow-up or notification came after it.
   if (failedWithoutFollowUp(events, "transfer_to_human", ["follow_up_created", "human_notified"])) return "transfer_failed";
 
-  // 3. Quem ligou desligou com uma aprovação pedida e não decidida (a espera é solta por
-  // `callEnded.abort`, em `finish`, e `approval_decided` nunca é gravado).
+  // 3. The caller hung up with a requested approval still pending. `callEnded.abort` ends the wait
+  // in `finish` and no `approval_decided` is written.
   if (endReason === "caller_hangup") {
     const decided = new Set(events.flatMap((event) => (event.kind === "approval_decided" && event.approvalId ? [event.approvalId] : [])));
     if (events.some((event) => event.kind === "approval_requested" && (event.approvalId === null || !decided.has(event.approvalId)))) return "caller_hung_up_waiting";
   }
 
-  // 4. O WhatsApp foi recusado ou não confirmado (`ok: false`), e depois nem uma pendência foi
-  // criada nem uma nova tentativa saiu (a recusa do `to` inválido pede para chamar de novo).
+  // 4. WhatsApp was rejected or unconfirmed (`ok: false`), and there was no subsequent follow-up or
+  // successful retry. An invalid `to` prompts a retry.
   if (failedWithoutFollowUp(events, "send_whatsapp", ["follow_up_created"], true)) return "whatsapp_not_sent";
 
-  // 5. A ligação recebida e atendida caiu, e ninguém ficou com o próximo passo na própria ligação.
-  // Caiu: o sistema falhou (`internal_error`), ou quem ligou desligou com a vez aberta, esperando
-  // além do prazo da guarda (`caller_waiting`) ou durante uma ação do agente (`tool_running`). A vez
-  // fechada (`null`) é o "obrigado, tchau"; o `agent_speaking` é gravado e não conta, porque quem
-  // desliga enquanto o agente fala, na maior parte, já ouviu o que precisava (decisão de 16/11).
-  // Ou, com a vez fechada (`null`), desligou depois do "pode repetir?" sem falar de novo: a guarda
-  // desarma ao pedir, e a espera longa só aparece nos eventos (condição 2(c), decisão de 17/11).
+  // 5. An answered inbound call dropped before someone took responsibility for the next step. A
+  // drop can be a system failure (`internal_error`) or the caller hanging up with an open turn
+  // while still waiting after the guard's interval (`caller_waiting`) or during an agent action
+  // (`tool_running`). A closed turn (`null`) is an orderly goodbye. The session records
+  // `agent_speaking` without counting it because most callers hanging up during agent speech
+  // already heard what they needed (16/11 decision). A closed turn (`null`) can also qualify when
+  // the caller hangs up without speaking after being asked to repeat. The guard disarms when it
+  // asks, so the subsequent wait is visible only in the events (condition 2(c), 17/11 decision).
   const droppedLine =
     endReason === "internal_error" ||
     (endReason === "caller_hangup" && (drop?.openTurn === "caller_waiting" || drop?.openTurn === "tool_running" || (drop?.openTurn === null && drop.afterAsk === true)));
@@ -179,8 +192,8 @@ export function reviewCaseOf(events: readonly ReviewEvent[], endReason: string |
 }
 
 /**
- * O payload de `drop_follow_up`: só campos fixos, nenhum texto da conversa. `action` é o que
- * aconteceu, ou, na simulada, o que teria acontecido numa ligação de verdade.
+ * The `drop_follow_up` payload has fixed fields and no conversation text. `action` records what
+ * happened, or what would have happened on a real call in a simulation.
  */
 export interface DropFollowUpPayload {
   case: "engine_failed" | "call_dropped";
@@ -193,36 +206,38 @@ export interface DropFollowUpPayload {
 }
 export type DropFollowUpAction = "task_opened" | "whatsapp_queued" | "call_back_scheduled" | "skipped";
 /**
- * Por que o modo não agiu. `do_not_call`: a pessoa pediu para não ser procurada, e não há pendência.
- * `mode_unavailable`, `recent_follow_up` e `org_limit`: cai na pendência de reserva.
+ * Explains why the mode did not act. `do_not_call` means the caller opted out and no follow-up is
+ * made. `mode_unavailable` , `recent_follow_up` , and `org_limit` trigger the fallback follow-up.
  */
 export type DropFollowUpSkip = "do_not_call" | "mode_unavailable" | "recent_follow_up" | "org_limit";
 
 /**
- * O payload de `drop_follow_up_result` do WhatsApp. O da religação é `CallBackResultPayload`, no núcleo.
- * `whatsapp_do_not_call`: a mensagem não saiu porque o número entrou na lista de não ligar antes do envio.
+ * The WhatsApp `drop_follow_up_result` payload. Callback results use `CallBackResultPayload` in
+ * core. `whatsapp_do_not_call` means the number joined the do-not-call list before delivery, so no
+ * message was sent.
  */
 export interface DropFollowUpResultPayload {
   action: "whatsapp_sent" | "whatsapp_failed" | "whatsapp_do_not_call";
 }
 
 /**
- * O que o modo `whatsapp` faz com uma queda, conferido na hora de agir. A ordem é a do desenho: número
- * na lista de não ligar não recebe e não vira pendência, nem sem o pré-requisito; sem o pré-requisito,
- * nada sai; número que já recebeu nas últimas 24 horas não recebe de novo; e acima do teto da
- * organização também não. O limite por número olha qualquer ligação da organização, e não a simulada.
+ * Checks what `whatsapp` mode can do at review time. First check whether the number opted out, even
+ * without the prerequisites. Opt-out permits neither a send nor a fallback. With prerequisites
+ * missing, send nothing. A number contacted within 24 hours cannot receive another message, and the
+ * organization cap also prevents delivery. The per-number limit counts real calls across the
+ * organization.
  */
 async function whatsAppAction(q: OrgQuery, caller: string | null, now: Date): Promise<{ action: DropFollowUpAction; reason?: DropFollowUpSkip }> {
   if (caller !== null && (await q.one("select 1 from do_not_call where organization_id = $1 and e164 = $2", [q.organizationId, caller]))) return { action: "skipped", reason: "do_not_call" };
   if ((await callerMessageBlock(q)) !== null) return { action: "skipped", reason: "mode_unavailable" };
-  // Simulada sem número: não há limite por número a conferir. O teto da organização vale para ela também.
-  // Duas revisões ao mesmo tempo passariam as duas pelas contagens: a trava por organização, até o fim
-  // da transação, faz a segunda ver o aviso da primeira, tanto no limite por número quanto no teto.
+  // A simulated call without a number has no per-number limit to check, but the organization cap
+  // still applies. The organization lock spans the transaction so concurrent reviews cannot both
+  // pass the count checks. The second sees the first notification at both limits.
   await lockFollowUpsOfOrganization(q);
-  // O aviso `caller` nasce na mesma transação do `drop_follow_up` com `whatsapp_queued`, e só nela (a
-  // simulada não cria aviso): contar um é contar o outro, e o índice por data dos avisos limita a busca
-  // às últimas 24 horas. Contam todos, os que falharam e os apagados a pedido do titular (o apagamento
-  // anula o `target`, mas a linha fica).
+  // The `caller` notification is created only in the same transaction as `drop_follow_up` with
+  // `whatsapp_queued` . A simulation creates no notification. Counting either counts the same
+  // action, and the date index limits the search to 24 hours. Count all notifications, including
+  // failures and erased calls, because erasure nulls `target` but keeps the row.
   const counts = await q.one<{ hour: number; day: number; same: boolean }>(
     `select count(*) filter (where created_at > $2)::int as hour, count(*)::int as day, coalesce(bool_or(target = $4), false) as same
        from notifications
@@ -230,8 +245,8 @@ async function whatsAppAction(q: OrgQuery, caller: string | null, now: Date): Pr
     [q.organizationId, new Date(now.getTime() - HOUR_MS), new Date(now.getTime() - CALLER_MESSAGE_EVERY_MS), caller],
   );
   if (caller !== null && counts?.same) return { action: "skipped", reason: "recent_follow_up" };
-  // A religação agendada para o mesmo número também conta: um follow-up por número a cada 24 horas,
-  // seja qual for o modo do agente que atendeu.
+  // A scheduled callback to the same number also counts. The limit is one follow-up per number
+  // every 24 hours regardless of answering agent mode.
   if (caller !== null && (await q.one("select 1 from call_backs where organization_id = $1 and to_e164 = $2 and created_at > $3", [q.organizationId, caller, new Date(now.getTime() - CALLER_MESSAGE_EVERY_MS)])))
     return { action: "skipped", reason: "recent_follow_up" };
   if ((counts?.hour ?? 0) >= CALLER_MESSAGE_ORG_PER_HOUR || (counts?.day ?? 0) >= CALLER_MESSAGE_ORG_PER_DAY) return { action: "skipped", reason: "org_limit" };
@@ -239,33 +254,33 @@ async function whatsAppAction(q: OrgQuery, caller: string | null, now: Date): Pr
 }
 
 /**
- * A trava por organização das contagens do follow-up (o limite por número e o teto da organização), até
- * o fim da transação: duas revisões ao mesmo tempo, de qualquer dos dois modos, contam uma de cada vez.
+ * Hold the organization lock through commit so concurrent reviews in either mode count the
+ * per-number and organization limits one at a time.
  */
 const lockFollowUpsOfOrganization = (q: OrgQuery): Promise<number> => q.exec("select pg_advisory_xact_lock(hashtextextended($1, 0))", [`drop_follow_up_whatsapp:${q.organizationId}`]);
 
 /**
- * O que o modo `call_back` faz com uma queda, conferido na hora de agendar (seção 3.6, passo 1). A ordem
- * é a do WhatsApp: número na lista de não ligar não recebe e não vira pendência; sem a política de saída
- * ligada, com as ligações de saída bloqueadas pela instalação, ou com o teto de gasto do mês atingido, o modo está indisponível; número que já recebeu religação ou mensagem nas últimas 24 horas
- * não recebe de novo. Só a ligação pelo telefone (`channel = 'phone'`) é religada; a do WhatsApp cai
- * na reserva, como o modo indisponível. A simulada confere o mesmo e não insere nada.
- *
- * Isto **não** é a conferência da política: ela roda de novo, inteira, em `startOutboundCall`, na hora
- * de discar. O horário, o teto do dia e a lista podem mudar em 30 minutos.
+ * Checks what `call_back` mode can do at scheduling time (section 3.6, step 1). Follow WhatsApp
+ * order. An opted-out number gets neither a callback nor a follow-up. The mode is unavailable when
+ * outbound policy is off, the installation blocks outbound calls, or monthly spend reached the cap.
+ * A number contacted by callback or message within 24 hours cannot receive another follow-up. Only
+ * phone calls (`channel = 'phone'`) receive callbacks. WhatsApp falls back as for an unavailable
+ * mode. A simulation performs the same checks without writing. `startOutboundCall` reruns the full
+ * policy at dial time. The schedule, daily cap, or do-not-call list can change in 30 minutes.
  */
 async function callBackAction(q: OrgQuery, caller: string | null, channel: string, now: Date): Promise<{ action: DropFollowUpAction; reason?: DropFollowUpSkip }> {
   if (caller !== null && (await q.one("select 1 from do_not_call where organization_id = $1 and e164 = $2", [q.organizationId, caller]))) return { action: "skipped", reason: "do_not_call" };
   if (channel !== "phone" && channel !== "simulated") return { action: "skipped", reason: "mode_unavailable" };
   const policy = await q.one<{ enabled: boolean }>("select enabled from outbound_policy where organization_id = $1", [q.organizationId]);
   if (!policy?.enabled) return { action: "skipped", reason: "mode_unavailable" };
-  // A trava da instalação (fatia 7b): com as ligações de saída bloqueadas, nem agenda. Isto também não
-  // é a conferência da política: a religação já agendada passa pela porta única, `checkOutboundAllowed`,
-  // que recusa com `outbound_not_allowed`.
+  // The installation lock (slice 7b) stops scheduling while outbound calls are blocked. A
+  // previously scheduled callback still goes through `checkOutboundAllowed` at dial time, which
+  // refuses with `outbound_not_allowed` .
   const limits = await organizationLimits(q);
   if (!limits.outboundAllowed) return { action: "skipped", reason: "mode_unavailable" };
-  // O teto de gasto do mês (fatia 7c), do mesmo jeito: no teto, nem agenda. Quem confere na hora de discar
-  // é a porta única, que recusa com `spend_cap_reached`. Os limites já lidos vão junto: sem releitura.
+  // The monthly spending cap (slice 7c) also prevents scheduling at the cap. The outbound gate
+  // rechecks at dial time and refuses with `spend_cap_reached` . Pass the already loaded limits
+  // without reading them again.
   if ((await spendCapReached(q, now, limits)).reached) return { action: "skipped", reason: "mode_unavailable" };
   if (caller === null) return { action: "call_back_scheduled" };
   await lockFollowUpsOfOrganization(q);
@@ -280,14 +295,12 @@ async function callBackAction(q: OrgQuery, caller: string | null, channel: strin
 }
 
 /**
- * A revisão de uma religação (seção 3.6, passo 5): não aplica a seção 2, só grava o resultado na
- * ligação original (`drop_follow_up_result`, com o custo) e decide o que vem depois, por
- * `settleCallBack`. Atendida (`call_answered`) é o fim, mesmo que caia de novo.
- *
- * A linha de `call_backs` é travada antes. O processo de voz a segura `due` enquanto disca: uma
- * religação que termina antes de ele gravar `placed` espera aqui, e depois a vê com a chamada. A
- * tentativa que não chegou a sair (recusada, ou que a central não originou) já foi resolvida por ele, e
- * repetir a revisão não grava de novo.
+ * Reviews a callback (section 3.6, step 5). It bypasses section 2, records `drop_follow_up_result`
+ * with cost on the original call, and lets `settleCallBack` decide what follows. `call_answered`
+ * completes the attempt even if the call drops again. Lock `call_backs` first. The voice process
+ * locks the row in `due` while dialing. If the callback ends before it writes `placed` , review
+ * waits and then sees the associated call. A refused attempt or one the PBX could not originate was
+ * already settled by the voice process. A replay writes nothing.
  */
 async function reviewCallBack(q: OrgQuery, callId: string, originCallId: string, now: Date): Promise<ReviewResult> {
   const rows = await q.many<CallBackRow>(
@@ -313,22 +326,19 @@ async function reviewCallBack(q: OrgQuery, callId: string, originCallId: string,
 const openTurnOf = (value: unknown): OpenTurn | null => (OPEN_TURNS as readonly unknown[]).includes(value) ? (value as OpenTurn) : null;
 
 /**
- * O que a revisão fez com a chamada; a fila não usa, os testes sim. `simulated`: a simulada gravou o
- * que teria acontecido. `messaged`: a mensagem para quem ligou entrou na fila de avisos.
- * `do_not_call`: o número está na lista de não ligar, e nada saiu nem foi aberto.
- * `call_back_scheduled`: a religação foi agendada. `call_back_result`: a chamada era uma religação, e o
- * resultado foi gravado na original.
+ * Call review result used by tests. `simulated` means the simulation recorded what would have
+ * happened. `messaged` means a caller message was queued. `do_not_call` means the caller opted out
+ * and nothing was sent or opened. `call_back_scheduled` means a callback was scheduled.
+ * `call_back_result` means review recorded a callback result on the original call.
  */
 export type ReviewResult = "opened" | "no_case" | "skipped" | "already_reviewed" | "simulated" | "messaged" | "do_not_call" | "call_back_scheduled" | "call_back_result";
 
 /**
- * Revê uma chamada e abre a pendência, se for o caso, na transação de `q`.
- *
- * A linha da chamada é travada (`for update`) antes de tudo: duas revisões da mesma chamada se
- * enfileiram aqui, e a segunda vê a pendência da primeira. O índice único parcial
- * (`follow_ups_one_review_per_call_idx`) é a garantia final. A mesma trava segura o apagamento a
- * pedido do titular, que trava as chamadas antes de escrever: a pendência ou nasce antes e é
- * alcançada por ele, ou não nasce.
+ * Reviews a call and creates a follow-up when appropriate inside the `q` transaction. Lock the call
+ * row with `for update` first so concurrent reviews wait and see the earlier result. The partial
+ * unique index `follow_ups_one_review_per_call_idx` enforces uniqueness. Erasure at the data
+ * subject's request takes the same lock before writing, so it removes an existing follow-up or
+ * prevents it from being created.
  */
 export async function reviewCall(q: OrgQuery, callId: string, now: Date): Promise<ReviewResult> {
   const call = await q.one<{
@@ -352,23 +362,25 @@ export async function reviewCall(q: OrgQuery, callId: string, now: Date): Promis
       where c.id = $1 for update of c`,
     [callId],
   );
-  // A chamada pode ter sumido entre o fim e a revisão (outra organização, ou apagada): nada a fazer,
-  // e a fila segue. Apagada a pedido do titular, também não: a pendência traria o número de volta.
+  // The call may be gone or belong to another organization when review starts. Do nothing and let
+  // the queue continue. Likewise skip erased calls so a follow-up cannot restore the number.
   if (!call) return "skipped";
-  // Religação nunca gera religação: a revisão dela não aplica a seção 2, só grava o resultado na original.
+  // A callback never schedules another callback. Its review skips section 2 and records only the
+  // result on the original call.
   if (call.call_back_of !== null) return reviewCallBack(q, callId, call.call_back_of, now);
   if (call.erased) return "skipped";
-  // O modo do agente que atendeu (`calls.agent_id`), e não a soma dos agentes por onde a ligação
-  // passou. Agente apagado depois da ligação vale `off`, o de antes.
+  // Apply the answering agent's mode (`calls.agent_id`), regardless of other agents the call passed
+  // through. If that agent was deleted, use `off` .
   const mode: DropFollowUpMode = call.mode ?? "off";
   const simulated = call.channel === "simulated";
-  // A simulada é teste de quem configura, não ligação de alguém (a mesma regra da #291): nunca abre
-  // pendência. Com o modo ligado, ela só grava o que teria acontecido. Sem número, não há a quem retornar.
+  // A simulation is an operator test (same rule as #291) and never opens a follow-up. In an enabled
+  // mode, it only records the action a real call would have taken. There is no callback without a
+  // number.
   if (simulated && mode === "off") return "skipped";
   if (!simulated && call.caller === null) return "skipped";
   if (!simulated && (await q.one("select 1 from follow_ups where call_id = $1 and source = 'review_call'", [callId]))) return "already_reviewed";
-  // O modo `whatsapp` pode agir sem abrir pendência (a mensagem saiu, ou o número está na lista de não
-  // ligar): o evento é o que marca a revisão feita, e repetir a tarefa não manda a segunda mensagem.
+  // `whatsapp` mode can finish without a follow-up if it sends a message or the number opted out.
+  // The event marks completion and prevents another send on replay.
   if (await q.one("select 1 from call_events where call_id = $1 and kind = 'drop_follow_up'", [callId])) return "already_reviewed";
 
   const events = await q.many<ReviewEvent>(
@@ -382,17 +394,17 @@ export async function reviewCall(q: OrgQuery, callId: string, now: Date): Promis
       order by id`,
     [callId],
   );
-  // Só os campos estáveis de `call_ended`, como os outros: a vez aberta no instante do desligar e se
-  // quem ligou falou depois do último "pode repetir?".
+  // Keep only stable fields from `call_ended` , including the open turn at hang-up and whether the
+  // caller spoke after the last request to repeat.
   const ended = await q.one<{ open_turn: unknown; spoke_after_ask: unknown }>(
     "select payload->'openTurn' as open_turn, payload->'callerSpokeAfterAsk' as spoke_after_ask from call_events where call_id = $1 and kind = 'call_ended' order by id desc limit 1",
     [callId],
   );
   const openTurn = openTurnOf(ended?.open_turn);
-  // A condição 2(c) só olha o fato da sessão, o tipo dos eventos de vez e o `action` do pedido, nunca o
-  // texto. "Quem ligou não falou mais" é `callerSpokeAfterAsk` igual a `false`: a falta de
-  // `transcript_user` não prova, porque a última fala antes do desligar costuma não virar transcrição.
-  // O campo ausente (ligação gravada antes dele, ou sem pedido) não vale.
+  // Condition 2(c) checks only the session result, turn event types, and request `action` .
+  // `callerSpokeAfterAsk` must be `false` . A missing `transcript_user` does not prove silence
+  // because the last words before hang-up often go untranscribed. A missing field is not enough, as
+  // it can indicate an older recording or a call without a repeat request.
   const afterAsk =
     call.end_reason === "caller_hangup" &&
     openTurn === null &&
@@ -407,13 +419,13 @@ export async function reviewCall(q: OrgQuery, callId: string, now: Date): Promis
       ),
     );
   const found = reviewCaseOf(events, call.end_reason, { direction: call.direction, openTurn, afterAsk });
-  // Em `off`, o caso 5 não faz nada: a revisão é a de antes da fatia.
+  // In `off` mode, case 5 takes no action and review follows the previous behavior.
   if (found === null || (found === "call_dropped" && mode === "off")) return "no_case";
-  // `drop_follow_up` só para a ligação recebida e atendida (seção 2, condição 1): a recusa antes de
-  // atender e a ligação feita seguem só no caso 1 de sempre, sem o evento.
+  // `drop_follow_up` applies only to answered inbound calls (section 2, condition 1). Pre-answer
+  // refusals and outbound calls keep the standard case 1 behavior without the event.
   const answeredInbound = call.direction === "inbound" && events.some((event) => event.kind === "call_answered");
   const dropped = DROP_CASES.has(found) && mode !== "off" && answeredInbound;
-  // Pela condição 2(c), a leitura da revisão é a de quem esperava; o `call_ended` continua `null`.
+  // Under condition 2(c), review treats the turn as waiting. `call_ended` still holds `null` .
   const report = (outcome: { action: DropFollowUpAction; reason?: DropFollowUpSkip }): Promise<void> => {
     const payload: DropFollowUpPayload = {
       case: found as DropFollowUpPayload["case"],
@@ -425,10 +437,11 @@ export async function reviewCall(q: OrgQuery, callId: string, now: Date): Promis
     };
     return recordEvent(q, callId, "drop_follow_up", payload, now);
   };
-  // `task` abre a pendência. `whatsapp` confere o pré-requisito, a lista e o limite na hora de agir.
-  // `call_back` confere a lista, a política ligada e o limite por número, e agenda; a política inteira
-  // é conferida de novo na hora de discar. A rota do painel só aceita `call_back` com a política de
-  // saída ligada (fatia 4); se a política for desligada depois, a revisão grava `mode_unavailable`.
+  // `task` creates the follow-up. `whatsapp` checks prerequisites, the do-not-call list, and limits
+  // just before acting. `call_back` checks the list, outbound policy, and per-number limit before
+  // scheduling, then rechecks the full policy at dial time. The dashboard accepts `call_back` only
+  // with outbound policy on (slice 4). If policy is disabled later, review records
+  // `mode_unavailable` .
   const outcome =
     dropped && mode === "whatsapp"
       ? await whatsAppAction(q, call.caller, now)
@@ -443,9 +456,10 @@ export async function reviewCall(q: OrgQuery, callId: string, now: Date): Promis
   const caller = call.caller;
   if (caller === null) return "skipped";
   if (outcome.action === "whatsapp_queued") {
-    // O caminho dos avisos (seção 3.5): uma linha em `notifications` e a tarefa `deliver_notification`
-    // de sempre. O corpo é o texto fixo do agente, ou o padrão do sistema na língua dele, com o nome da
-    // organização; nada da conversa entra, e a revisão nem lê a transcrição.
+    // Notification path (section 3.5). Inserts a row in `notifications` and queues the usual
+    // `deliver_notification` task. The body uses the agent's fixed text or the system default in
+    // the agent's language, including the organization name. Review does not read or include the
+    // transcript.
     const body = call.message ?? dropFollowUpDefaultMessage(call.language, call.organization);
     const notice = await q.one<{ id: string }>(
       "insert into notifications (organization_id, call_id, channel, audience, target, body, created_at) values ($1, $2, 'whatsapp', 'caller', $3, $4, $5) returning id",
@@ -457,13 +471,14 @@ export async function reviewCall(q: OrgQuery, callId: string, now: Date): Promis
     return "messaged";
   }
   if (outcome.action === "call_back_scheduled") {
-    // Tentativa 1, `fim da ligação + intervalo`. O relógio é a fila: a rotina `call_back` acorda na hora.
+    // Attempt 1 is due at call end plus the callback interval. The queue controls
+    // when the `call_back` routine wakes.
     const endedAt = call.ended_at ?? now;
     await scheduleCallBack(q, { originCallId: callId, agentId: call.agent_id, toE164: caller, attempt: 1, dueAt: new Date(endedAt.getTime() + CALL_BACK_INTERVAL_MINUTES * 60 * 1000) }, now);
     await report(outcome);
     return "call_back_scheduled";
   }
-  // A pessoa pediu para não ser procurada: nem mensagem, nem pendência para alguém retornar.
+  // An opt-out means no message and no follow-up asking someone to call back.
   if (outcome.reason === "do_not_call") {
     await report(outcome);
     return "do_not_call";
@@ -486,13 +501,12 @@ export async function reviewCall(q: OrgQuery, callId: string, now: Date): Promis
 }
 
 /**
- * A entrega da mensagem para quem ligou (`notifications.audience = 'caller'`) terminou: grava o
- * resultado na ligação original (`drop_follow_up_result`, seção 3.7) e, se ela não saiu, abre a
- * pendência de reserva, a mesma do supervisor (`source = 'review_call'`, uma por ligação). Chamada por
- * `deliver_notification` no envio que sai e na última tentativa que falha, na transação de `q`.
- *
- * Repetir não grava de novo nem abre a segunda pendência. Ligação apagada a pedido do titular não
- * recebe pendência: ela traria o número de volta.
+ * When caller message delivery ends (`notifications.audience = 'caller'`), record
+ * `drop_follow_up_result` on the original call (section 3.7). If delivery failed, open the
+ * supervisor's fallback follow-up (`source = 'review_call'`, once per call). `deliver_notification`
+ * calls this on success and after the final failed attempt inside the `q` transaction. Replays
+ * produce no duplicate results or follow-ups. An erased call gets no follow-up because it would
+ * restore its phone number.
  */
 export async function recordCallerMessageResult(q: OrgQuery, callId: string, action: DropFollowUpResultPayload["action"], now: Date): Promise<void> {
   const { erased } = await lockCall(q, callId);

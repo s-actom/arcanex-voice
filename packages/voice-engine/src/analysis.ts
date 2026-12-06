@@ -2,18 +2,16 @@ import { z } from "zod";
 import { CALL_OUTCOMES, outcomeGuess, outcomeInstructions, type OutcomeGuess } from "./outcome";
 
 /**
- * O pedido completo ao provedor: o desfecho e a análise da ligação na mesma resposta (desenho
- * `docs/specs/2026-11-13-analise-da-ligacao.md`, seção 3.4). Uma chamada paga só: a transcrição
- * vai uma vez.
- *
- * A forma guardada, a régua e a nota moram em `@deskvoice/core` (`analysis.ts`); este pacote depende
- * de `core` (`types.ts` usa a lista de endereços públicos de lá, na guarda do endpoint da
- * classificação), e ainda assim repete o vocabulário da régua aqui, sem importá-la. Um teste de
- * contrato da rotina (`apps/routines/src/analysis-contract.test.ts`, que importa os dois) prova que
- * os critérios são os mesmos e na mesma ordem.
+ * Full provider request: the call outcome and analysis in one response (design
+ * `docs/specs/2026-11-13-analise-da-ligacao.md`, section 3.4). The transcript is sent once in a
+ * single paid request. The stored form, rubric, and score live in `@deskvoice/core`
+ * (`analysis.ts`). This package depends on `core` for the public-address list that `types.ts` uses
+ * to guard the classification endpoint, but repeats the rubric vocabulary here without importing
+ * it. The routine's contract test (`apps/routines/src/analysis-contract.test.ts`) imports both and
+ * checks that the criteria match in name and order.
  */
 
-/** Os critérios da régua v1, na ordem dela. Os mesmos ids de `RUBRIC` em `@deskvoice/core`. */
+/** The v1 rubric criteria in rubric order, with the same IDs as `RUBRIC` in `@deskvoice/core`. */
 export const ANALYSIS_CRITERIA = ["opening", "discovery", "objections", "accuracy", "closing"] as const;
 export type AnalysisCriterionId = (typeof ANALYSIS_CRITERIA)[number];
 
@@ -21,34 +19,36 @@ const TEMPERATURES = ["cold", "warm", "hot", "unknown"] as const;
 const CRITERION_STATUSES = ["met", "partial", "missed"] as const;
 const OBJECTION_HANDLING = ["addressed", "partial", "ignored"] as const;
 
-/** Até quantas objeções e quantos caracteres por campo de objeção a resposta pode trazer. */
+/** Maximum number of objections and maximum characters per objection field in the response. */
 export const MAX_OBJECTIONS = 5;
 export const MAX_OBJECTION_FIELD = 280;
 
-/** O pedido completo pede uma resposta maior: o prazo sobe de 10 s para 30 s. */
+/** The full request expects a larger response, so its timeout is 30 s instead of 10 s. */
 export const ANALYSIS_TIMEOUT_MS = 30_000;
 
-/** A transcrição do pedido completo vai até aqui; acima, começo e fim com a marca no meio. */
+/**
+ * Maximum transcript length for the full request. Longer transcripts keep the start and end with a
+ * marker between them.
+ */
 export const ANALYSIS_TRANSCRIPT_LIMIT = 24_000;
 const ANALYSIS_TRANSCRIPT_HEAD = 8_000;
 const ANALYSIS_TRANSCRIPT_TAIL = 16_000;
 export const OMITTED_TURNS_MARK = "[… speech omitted …]";
 
 /**
- * Corta a transcrição do pedido completo.
- *
- * ponytail: é um limite de custo, não de leitura. Acima de 24 000 caracteres vão as primeiras 8 000
- * e as últimas 16 000, e a temperatura do meio tende a sair `unknown`. Ler a ligação inteira pede
- * dividir o pedido, e isso é mais de uma chamada paga.
+ * Trims the transcript for the full request. Shortcut: the cost limit keeps the first 8 000 and
+ * last 16 000 characters when the transcript exceeds 24 000. Temperature for the omitted middle
+ * tends to be `unknown`. To analyze the whole call, split the transcript into more than one paid
+ * request.
  */
 export function clipTranscriptForAnalysis(transcript: string): string {
   if (transcript.length <= ANALYSIS_TRANSCRIPT_LIMIT) return transcript;
   return [transcript.slice(0, ANALYSIS_TRANSCRIPT_HEAD), OMITTED_TURNS_MARK, transcript.slice(-ANALYSIS_TRANSCRIPT_TAIL)].join("\n");
 }
 
-/** A análise como o provedor a deu, já na forma, antes da checagem contra a transcrição. */
+/** The provider's analysis after parsing and before checking it against the transcript. */
 export interface AnalysisGuess {
-  /** Um por critério da régua, na ordem dela. */
+  /** One entry per criterion, in rubric order. */
   criteria: { id: AnalysisCriterionId; status: (typeof CRITERION_STATUSES)[number]; evidence: string }[];
   temperature: { start: (typeof TEMPERATURES)[number]; middle: (typeof TEMPERATURES)[number]; end: (typeof TEMPERATURES)[number] };
   objections: { objection: string; quote: string; response: string; handled: (typeof OBJECTION_HANDLING)[number] }[];
@@ -62,12 +62,10 @@ const criterion = z.object({ status: z.enum(CRITERION_STATUSES), evidence: z.str
 const objectionField = z.string().max(MAX_OBJECTION_FIELD);
 
 /**
- * A resposta inteira, como pedimos. Os critérios vêm num objeto com uma chave por critério, e não
- * numa lista: o schema obriga os cinco, e a ordem da régua sai daqui, não do modelo.
- *
- * Os limites de tamanho ficam aqui e no texto do pedido, e não no schema enviado: não foi medido se
- * os dois provedores aceitam `maxItems` e `maxLength` no schema aninhado, e um schema recusado daria
- * 400 em toda ligação. Resposta acima do limite é `unexpected_response`.
+ * The full response shape. A single object keys entries by criterion so the schema can require all
+ * five, and the code determines their order. The size limits live in code and in the prompt.
+ * Support for nested `maxItems` and `maxLength` has not been measured on both providers, and a
+ * rejected schema would return 400 on every call. An oversized response is `unexpected_response`.
  */
 const analysisResponse = outcomeGuess.extend({
   criteria: z.object(Object.fromEntries(ANALYSIS_CRITERIA.map((id) => [id, criterion])) as Record<AnalysisCriterionId, typeof criterion>),
@@ -80,7 +78,10 @@ const analysisResponse = outcomeGuess.extend({
   nextStep: z.string().max(280),
 });
 
-/** Lê a resposta do pedido completo sem confiar nela: fora da forma (desfecho incluído), `null`. */
+/**
+ * Reads the full response from the provider. Returns `null` if it is malformed, including an
+ * invalid outcome.
+ */
 export function readAnalysisGuess(raw: unknown): { guess: OutcomeGuess; analysis: AnalysisGuess } | null {
   const parsed = analysisResponse.safeParse(raw);
   if (!parsed.success) return null;
@@ -100,7 +101,10 @@ export function readAnalysisGuess(raw: unknown): { guess: OutcomeGuess; analysis
 
 const stringEnum = (values: readonly string[]) => ({ type: "string", enum: values });
 
-/** O schema do pedido completo. `strict` decide a versão: OpenAI (`additionalProperties: false` em todo nível) ou Google (sem o campo). */
+/**
+ * Schema for the full request. `strict` chooses between OpenAI (`additionalProperties: false` at
+ * each level) and Google (omits the field).
+ */
 function analysisSchema(strict: boolean) {
   const object = (properties: Record<string, unknown>) => ({
     type: "object",
@@ -111,7 +115,7 @@ function analysisSchema(strict: boolean) {
   const temperatureValue = stringEnum(TEMPERATURES);
   return object({
     outcome: stringEnum(CALL_OUTCOMES),
-    // O Google não leva `minimum`/`maximum`, como no schema só de desfecho.
+    // The Google schema omits `minimum` and `maximum`, as in the outcome-only schema.
     confidence: strict ? { type: "number", minimum: 0, maximum: 1 } : { type: "number" },
     evidence: { type: "string" },
     criteria: object(Object.fromEntries(ANALYSIS_CRITERIA.map((id) => [id, object({ status: stringEnum(CRITERION_STATUSES), evidence: { type: "string" } })]))),
@@ -126,14 +130,14 @@ function analysisSchema(strict: boolean) {
   });
 }
 
-/** Para o `response_format` `strict` do OpenAI. */
+/** For OpenAI's `strict` `response_format`. */
 export const ANALYSIS_SCHEMA = analysisSchema(true);
-/** Para o `responseSchema` do Gemini, que recusa `additionalProperties`. */
+/** For Gemini's `responseSchema`, which rejects `additionalProperties`. */
 export const ANALYSIS_SCHEMA_GOOGLE = analysisSchema(false);
 
 /**
- * O pedido completo: o do desfecho, mais a régua escrita para o modelo e as regras da análise. A
- * nota não é pedida: o código soma a régua.
+ * The full request adds the rubric written for the model and the analysis rules to the outcome
+ * request. The code calculates the score from the rubric.
  */
 export function analysisPrompt(input: { transcript: string; tools: readonly string[] }): string {
   return [

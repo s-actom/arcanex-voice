@@ -1,12 +1,12 @@
-// O executor do teste do agente (item 7 da pesquisa Vapi, seções 5.4 e 5.5 de
-// docs/specs/2026-11-21-testes-do-agente.md). A 7a trouxe o motor simulado; a 7b, o motor com chave
-// (OpenAI Realtime em texto), a rota interna (`POST /agent-tests/run`), as recusas de antes de
-// começar, o custo no extrato (`usage_ledger`, `source = 'test'`) e o teto da rodada.
+// Agent test runner (Vapi research item 7, sections 5.4 and 5.5 in
+// docs/specs/2026-11-21-testes-do-agente.md). Slice 7a added the simulated engine; 7b added a keyed
+// engine (OpenAI Realtime in text mode), `POST /agent-tests/run`, pre-run refusal reasons, ledger
+// entries (`usage_ledger`, `source = 'test'`), and the run's spending cap.
 //
-// Nenhuma ferramenta roda num teste. Este arquivo não importa `runTool` (a cerca
-// `fences/agent-test-runs-no-tool.test.ts` confere): no pedido de ferramenta, ele grava a chamada no
-// turno e devolve ao modelo o `result` escrito no teste. Teste não é ligação: nada vai para `calls`
-// nem para `call_events`.
+// Test runs execute no tools. The fence in `fences/agent-test-runs-no-tool.test.ts` checks that
+// this file does not import `runTool`. When the model requests a tool, record the request in its
+// turn and return the test's configured `result`. Test runs write nothing to `calls` or
+// `call_events`.
 import {
   agentTestTurns,
   configHash,
@@ -34,18 +34,18 @@ import { realSchedule, type Schedule } from "./transport";
 export const AGENT_TEST_TURN_TIMEOUT_MS = 30_000;
 /** Quantos pedidos de ferramenta cabem num turno. Passou: `error`, `tool_loop`. */
 export const AGENT_TEST_MAX_TOOL_CALLS_PER_TURN = 8;
-/** Quantas rodadas cada teste guarda. A gravação de uma rodada nova apaga as mais velhas. */
+/** Number of runs retained for each test. Saving a new run removes the oldest excess runs. */
 export const AGENT_TEST_RUNS_KEPT = 20;
-/** Quantos turnos cabem num teste (o mesmo teto de `agentTestTurns`). */
+/** Maximum turns per test, matching `agentTestTurns`. */
 const AGENT_TEST_MAX_TURNS = 12;
 /**
- * O teto de tempo de uma rodada: 12 turnos de 30 s, mais 60 s de folga (7 min). A rodada `running`
- * mais velha que isto foi perdida (o processo reiniciou, ou uma exceção escapou): ela não conta para
- * `test_run_busy` e é fechada como `process_restarted` antes de a nova começar.
+ * Run deadline: 12 turns at 30 s plus 60 s of slack (7 minutes). A `running` row older than that is
+ * orphaned, for example after a restart or uncaught exception. It does not cause `test_run_busy`
+ * and is closed as `process_restarted` before a new run.
  */
 export const AGENT_TEST_STALE_MS = AGENT_TEST_MAX_TURNS * AGENT_TEST_TURN_TIMEOUT_MS + 60_000;
 
-/** O que o modelo recebe quando pede uma ferramenta sem resposta escrita no teste. */
+/** Response sent when the model asks for a tool without a configured test result. */
 export const NO_WRITTEN_RESULT = { ok: false, message: "This tool has no scripted response in the test." } as const;
 
 export type AgentTestErrorCode = "turn_timeout" | "tool_loop" | "cost_ceiling" | "engine_failed";
@@ -56,13 +56,16 @@ export interface AgentTestDeps {
   clock: Clock;
   engines: Map<string, VoiceEngine>;
   tools: Map<string, Tool>;
-  /** A chave que abre os segredos da organização (a chave do motor). Sem ela, só motor sem chave roda. */
+  /**
+   * Key that decrypts organization secrets such as the engine key. Without it, only keyless engines
+   * can run.
+   */
   secretKey?: Buffer;
   schedule?: Schedule;
   log?: Logger;
 }
 
-/** Um turno da rodada, como fica gravado em `agent_test_runs.turns`. */
+/** One run turn in the form stored by `agent_test_runs.turns`. */
 export interface AgentTestRunTurn {
   user: string;
   says: string;
@@ -77,8 +80,8 @@ export interface AgentTestOutcome {
 }
 
 /**
- * Por que a rodada não começou. Nenhuma recusa cria rodada nem abre o motor. `test_not_found` cobre
- * também o agente que não existe: o teste é apagado junto com o agente (`on delete cascade`).
+ * Reasons a run did not start. No refusal creates a run or connects the engine. `test_not_found`
+ * also covers a missing agent because its tests are removed by `on delete cascade`.
  */
 export type AgentTestRefusalCode = "test_not_found" | "invalid_test" | typeof SPEND_CAP_REACHED | "test_run_busy" | "engine_no_text_mode" | "engine_not_configured";
 
@@ -96,7 +99,7 @@ interface TestRow extends SessionAgent {
 
 type Refusal = { code: AgentTestRefusalCode; message: string };
 
-/** O que a montagem da sessão do teste lê do agente. */
+/** Agent fields needed to assemble a test session. */
 interface AssembledAgent extends SessionAgent {
   instructions: string;
   greeting: string | null;
@@ -104,13 +107,12 @@ interface AssembledAgent extends SessionAgent {
 }
 
 /**
- * A sessão do teste e o retrato dela (`configHash`). A rodada e o estado que a tela lê
- * (`agentTestState`) montam por aqui, e então o retrato de agora é o mesmo que a próxima rodada grava.
- *
- * É a mesma montagem da ligação recebida (`session-config.ts`), em texto: as mesmas instruções, com
- * os destinos da passagem; as mesmas ferramentas, `transfer_to_agent` inclusive; e a mesma abertura,
- * com o aviso de gravação na frente da saudação. A memória do número não entra: teste não tem número.
- * O teste não troca de agente: o pedido de passagem é respondido pelo `result` escrito, como os outros.
+ * Builds the test session and configuration fingerprint (`configHash`). Both the actual run and
+ * dashboard state (`agentTestState`) use it, so the state describes what the next run will record.
+ * Uses the inbound call assembly (`session-config.ts`) in text mode, with the same instructions,
+ * handoff destinations, tools including `transfer_to_agent`, and recording notice before greeting.
+ * No caller number means no number memory. A handoff request in a test receives its configured
+ * `result` like any other tool without switching agents.
  */
 async function assemble(
   q: OrgQuery,
@@ -124,7 +126,7 @@ async function assemble(
   const { targets } = await handoffTargetsOf(q, agentId);
   const instructions = composeInstructions(instructionsOverride ?? agent.instructions, targets);
   const log = deps.log ?? silentLogger;
-  // Os servidores MCP como a ligação os lê (`sessionMcpServers`): o teste recebe as mesmas ferramentas.
+  // `sessionMcpServers` reads MCP servers as it does for a call, offering the same tools.
   const mcpServers = await sessionMcpServers(q, deps.secretKey, log);
   const enabled = enabledToolsFor({ installed: deps.tools, names: agent.agent_tools, targets, canTransfer: true, returned: false, mcpServers, log });
   const notice = await q.one<{ value: unknown }>("select value from settings where organization_id = $1 and key = $2", [organizationId, RECORDING_NOTICE_SETTING]);
@@ -132,12 +134,12 @@ async function assemble(
   return { config, hash: configHash({ instructions, tools: config.tools, engine: engine.id, model: null, language: agent.language }) };
 }
 
-/** O que a tela dos testes lê do processo de voz (fatia 7c). */
+/** Test status read by the dashboard from the voice process (slice 7c). */
 export type AgentTestState = { textMode: boolean; configHash: string | null } | { code: "agent_not_found"; message: string };
 
 /**
- * Se o motor do agente roda teste e o retrato da configuração de agora. Só lê: não grava rodada,
- * não abre o motor e não lê a chave. Motor sem `textMode` não tem retrato (`configHash: null`).
+ * Reports test support and current configuration fingerprint without creating a run, opening the
+ * engine, or reading its key. An engine without `textMode` returns `configHash: null`.
  */
 export async function agentTestState(deps: Pick<AgentTestDeps, "db" | "engines" | "tools" | "secretKey" | "log">, input: { organizationId: string; agentId: string }): Promise<AgentTestState> {
   return withOrg(deps.db, input.organizationId, async (q) => {
@@ -154,11 +156,10 @@ export async function agentTestState(deps: Pick<AgentTestDeps, "db" | "engines" 
 }
 
 /**
- * Começa uma rodada do teste e devolve assim que ela está gravada como `running`; a conversa segue
- * em segundo plano (`done`). As recusas de antes de começar não criam rodada.
- *
- * `overrides.instructions` troca as instruções do agente, como a chamada simulada faz com o roteiro
- * (`SIMULATED_PREFIX`). O retrato (`config_hash`) é do que o motor recebeu de fato.
+ * Starts a test and returns after the row is `running`, with the conversation continuing through
+ * `done`. Pre-run refusals create no row. `overrides.instructions` replaces instructions as the
+ * simulated call script does through `SIMULATED_PREFIX`. The fingerprint (`config_hash`) represents
+ * what the engine received.
  */
 export async function startAgentTest(
   deps: AgentTestDeps,
@@ -170,8 +171,8 @@ export async function startAgentTest(
   const log = deps.log ?? silentLogger;
   const schedule = deps.schedule ?? realSchedule;
 
-  // As recusas e a gravação da rodada numa transação só, presa por organização: dois pedidos ao
-  // mesmo tempo não começam duas rodadas, e a recusa vê o que a outra acabou de gravar.
+  // Handle refusals and run creation in one transaction locked by organization, so parallel
+  // requests cannot create two runs and the second sees the first result.
   const prepared = await withOrg(db, organizationId, async (q): Promise<Refusal | { runId: string; row: TestRow; turns: AgentTestTurn[]; engine: VoiceEngine; apiKey: string; config: VoiceSessionConfig; hash: string }> => {
     await q.exec("select pg_advisory_xact_lock(hashtextextended($1, 0))", [`agent_test_runs:${organizationId}`]);
     const row = await q.one<TestRow>(
@@ -184,12 +185,12 @@ export async function startAgentTest(
     if (!row) return { code: "test_not_found", message: "This test does not exist in this organization." };
     const parsed = agentTestTurns.safeParse(row.turns);
     if (!parsed.success) return { code: "invalid_test", message: `The saved test is not valid: ${parsed.error.issues[0]?.message ?? "unknown problem"}` };
-    // O teto do mês: o custo do teste entra nele como o de toda ligação.
+    // The test contributes to the same organization monthly cap as any call.
     if ((await spendCapReached(q, clock.now())).reached) {
       return { code: SPEND_CAP_REACHED, message: "This organization reached its monthly spending cap. The installation administration can change the cap." };
     }
-    // Uma rodada de cada vez na organização. A que passou do teto de tempo foi perdida: ela fecha
-    // aqui, como na partida do processo (`closeOrphanTestRuns`), e não trava os testes.
+    // Allow one active run per organization. Close a past-deadline run here as on startup
+    // (`closeOrphanTestRuns`) so it does not block future tests.
     const now = clock.now();
     await q.exec(
       "update agent_test_runs set status = 'error', error_code = 'process_restarted', finished_at = $1 where status = 'running' and started_at <= $2",
@@ -218,8 +219,8 @@ export async function startAgentTest(
       [organizationId, input.testId, engine.id, hash, input.requestedBy ?? null, now],
     );
     if (!run) throw new Error("Agent test run was not created");
-    // A retenção: ficam as rodadas mais novas do teste, a de agora entre elas. A linha do extrato
-    // da rodada apagada fica, sem a rodada (`on delete set null (test_run_id)`).
+    // Keep the newest runs including the current one. Cost records for pruned runs remain, using
+    // `on delete set null (test_run_id)`.
     await q.exec(
       `delete from agent_test_runs where test_id = $1 and id not in (
          select id from agent_test_runs where test_id = $1 order by started_at desc, id desc limit $2)`,
@@ -230,8 +231,8 @@ export async function startAgentTest(
   if ("code" in prepared) return prepared;
   const { runId, row, engine, apiKey, config, hash } = prepared;
 
-  // Cada `usage` do motor vira uma linha do extrato, com o custo pelo preço dele, na ordem em que
-  // chegou. O teto da rodada é o da ligação do agente (`cost_ceiling_cents`, zero é "sem teto").
+  // Each engine `usage` produces a ledger row in emission order, charged at its own rate. The
+  // agent's call `cost_ceiling_cents` also caps a test run. Zero means uncapped.
   let spentMicrocents = 0;
   let ledger: Promise<unknown> = Promise.resolve();
   const meter = (usage: Usage): boolean => {
@@ -283,8 +284,8 @@ export async function startAgentTest(
 }
 
 /**
- * A conversa do teste, turno a turno, contra a sessão em modo texto. Nunca roda ferramenta. `meter`
- * grava cada `usage` e diz se o teto da rodada foi alcançado: alcançado, o turno seguinte não sai.
+ * Runs the test conversation one turn at a time in text mode without executing tools. `meter`
+ * writes each `usage` event and blocks the next turn if the cap is reached.
  */
 async function converse(
   engine: VoiceEngine,
@@ -296,8 +297,8 @@ async function converse(
 ): Promise<AgentTestOutcome> {
   const voice: VoiceSession = await engine.connect(config, apiKey);
   const recorded: AgentTestRunTurn[] = [];
-  // O que o agente faz entre o texto de quem liga e o `turnDone`. Antes do primeiro texto, vale a
-  // abertura: a fala dela não é julgada, mas a ferramenta pedida nela conta no primeiro turno.
+  // Agent activity between caller text and `turnDone`. Before the initial caller text, opening
+  // speech is not scored, but any tool request during opening counts in turn one.
   let bucket: { says: string[]; tools: AgentTestRunTurn["tools"] } = { says: [], tools: [] };
   let expectations: ToolExpectation[] = [];
   let used = new Set<ToolExpectation>();
@@ -305,8 +306,8 @@ async function converse(
   let waiter: ((ended: Ended) => void) | undefined;
   let closed = false;
   let failed = false;
-  // A conversa acabou: o que o motor emitir depois não muda mais o fim da rodada, mas o custo dele
-  // ainda é dela.
+  // Later engine events do not change a finished run's outcome. Their costs still belong to that
+  // run.
   let finished = false;
   let ceiling = false;
   const settle = (ended: Ended): void => {
@@ -319,7 +320,7 @@ async function converse(
     if (turn.speaker === "agent") bucket.says.push(turn.text);
   });
   voice.on("toolCall", (call) => {
-    // Casa pelo nome com uma resposta escrita ainda não usada neste turno.
+    // Match the tool name to an unused scripted response in this turn.
     const written = expectations.find((expectation) => expectation.tool === call.name && !used.has(expectation));
     if (written) used.add(written);
     const result = written ? written.result : NO_WRITTEN_RESULT;
@@ -331,11 +332,10 @@ async function converse(
     voice.sendToolResult(call.id, result);
   });
   voice.on("turnDone", () => settle("done"));
-  // O custo de cada resposta, na hora em que o motor o declara (o OpenAI, em cada `response.done`,
-  // antes do fim do turno). Depois do fim (prazo do turno, laço de ferramenta, teto), o
-  // `response.done` que chega enquanto a sessão fecha foi cobrado pelo provedor: entra no extrato
-  // e no teto do mês, só sem mexer mais no fim da rodada. O `usage` sem consumo nenhum (o que o
-  // simulado declara ao fechar, em texto) não vira linha.
+  // Record each turn's usage immediately on emission, such as OpenAI `response.done` before turn
+  // end. If `response.done` arrives during close after timeout, tool loop, or spending cap, the
+  // provider still billed it. Add it to the ledger and monthly cap without changing the outcome. A
+  // zero `usage` event from the text simulator on close makes no ledger row.
   voice.on("usage", (usage) => {
     if (Object.values(usage).every((amount) => !amount)) return;
     const reached = meter(usage);
@@ -375,7 +375,7 @@ async function converse(
   const verdicts = (): AgentTestStatus => (recorded.every((turn) => turn.verdict.passed) ? "passed" : "failed");
 
   try {
-    // Com saudação, o agente fala primeiro, como na ligação: o turno 1 começa depois da abertura.
+    // If there is a greeting, the agent speaks first as in a call. Turn 1 starts after opening.
     if (config.greeting) {
       const opened = await wait();
       if (opened === "timeout") return await finish({ status: "error", errorCode: "turn_timeout", turns: recorded });
@@ -395,10 +395,10 @@ async function converse(
       const record: AgentTestRunTurn = { user: turn.user, says: happened.says, tools: bucket.tools, verdict: judgeTurn(turn.expect, happened) };
       if (how === "timeout") return await finish({ status: "error", errorCode: "turn_timeout", turns: [...recorded, record] });
       if (how === "tool_loop") return await finish({ status: "error", errorCode: "tool_loop", turns: [...recorded, record] });
-      // O teto da rodada: o turno que o alcançou fica gravado, e o seguinte não sai.
+      // Keep the turn that reached the run cap, then skip the next turn.
       if (how === "cost_ceiling") return await finish({ status: "error", errorCode: "cost_ceiling", turns: [...recorded, record] });
       recorded.push(record);
-      // A sessão caiu: com erro do motor, ou antes do último turno, a rodada não terminou.
+      // An engine error or closure before the last turn means the test did not finish.
       if (how === "closed" && (failed || index < turns.length - 1)) return await finish({ status: "error", errorCode: "engine_failed", turns: recorded });
     }
     return await finish({ status: verdicts(), errorCode: null, turns: recorded });

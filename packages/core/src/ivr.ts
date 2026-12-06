@@ -2,15 +2,13 @@ import { spokenLanguageOf, type SpokenLanguage } from "./spoken-language";
 import type { OrgQuery } from "./types";
 
 /**
- * O menu por teclas (URA), fatia 1 (#223): um nível, um anúncio, e o que cada tecla faz.
- *
- * Um número em `phone_numbers.mode = 'ivr'` atende pelo menu em vez de pelo agente. Cada opção leva
- * a um agente de IA, a uma pessoa (transferência para um número E.164) ou desliga. Todo menu tem ao
- * menos uma saída para uma pessoa (`personExitOf`): é regra de aplicação, conferida ao salvar as
- * opções e ao pôr um número em `ivr`, porque um `check` não enxerga outras linhas.
- *
- * A tecla apertada é dado de quem liga (pode ser CPF, cartão, senha): só a tecla de uma opção que
- * existe vira evento, e nunca a sequência digitada.
+ * Phone keypad menu (IVR), slice 1 (#223): one level, one announcement, and an action for each key.
+ * A number in `phone_numbers.mode = 'ivr'` uses the menu instead of the agent. An option can reach
+ * an AI agent, transfer to a person's E.164 number, or hang up. Every menu needs an option that
+ * reaches a person (`personExitOf`). The application checks this when saving options and when
+ * setting a number to `ivr` because a `check` cannot see other rows. A keypress is caller data and
+ * might be part of a CPF, card number, or password. Record an event only for a key matching an
+ * option. Never record the full sequence.
  */
 export const IVR_ACTIONS = ["agent", "transfer", "hangup"] as const;
 export type IvrAction = (typeof IVR_ACTIONS)[number];
@@ -18,20 +16,26 @@ export type IvrAction = (typeof IVR_ACTIONS)[number];
 export const IVR_NO_CHOICE_ACTIONS = ["person", "hangup"] as const;
 export type IvrNoChoice = (typeof IVR_NO_CHOICE_ACTIONS)[number];
 
-/** As teclas, na ordem em que aparecem no teclado: "a primeira opção" é a primeira nesta ordem. */
+/** Keys in keypad order. The first option is first in this order. */
 export const IVR_DIGITS = "1234567890*#";
 
-/** O anúncio dura no máximo 60 s: 960 000 bytes de PCM16 a 8 kHz (o `check` da tabela). */
+/**
+ * Maximum announcement duration is 60 s or 960 000 bytes of 8 kHz PCM16, enforced by the table's
+ * `check`.
+ */
 export const IVR_MAX_PROMPT_MS = 60_000;
 /**
- * E no mínimo 200 ms. Um arquivo que o navegador "abre" com duração zero (ou quase) viraria um WAV de
- * uma amostra: silêncio salvo como anúncio. A tela (`announcement-audio.ts`) e a rota do upload
- * recusam abaixo disto, com este mesmo número.
+ * Minimum duration is 200 ms. A file the browser opens at close to zero duration could become a
+ * one-sample WAV and save silence as the announcement. The panel (`announcement-audio.ts`) and
+ * upload route reject files below the same limit.
  */
 export const IVR_MIN_PROMPT_MS = 200;
 export const IVR_MAX_PROMPT_BYTES = 960_000;
 
-/** Os limites da tabela (`check`s da migration), para a API e a tela dizerem o mesmo que o banco. */
+/**
+ * Limits from the migration's `check`s, shared by the API and panel so they agree with the
+ * database.
+ */
 export const IVR_NAME_MAX = 60;
 export const IVR_LABEL_MAX = 60;
 export const IVR_TIMEOUT_MS = { min: 2000, max: 15_000, default: 5000 } as const;
@@ -45,12 +49,12 @@ export interface IvrOption {
   transferE164: string | null;
 }
 
-/** O menu como o processo de voz precisa dele: lido de uma vez, dentro da transação do inbound. */
+/** Menu data for the voice process, read in one pass in the inbound transaction. */
 export interface IvrMenu {
   id: string;
   name: string;
   language: SpokenLanguage;
-  /** PCM16 mono a 8 kHz, sem cabeçalho. Nulo enquanto o operador não subiu o anúncio. */
+  /** Headerless 8 kHz mono PCM16. Null until the operator uploads the announcement. */
   promptAudio: Buffer | null;
   timeoutMs: number;
   maxAttempts: number;
@@ -64,19 +68,19 @@ const keyOrder = (digit: string): number => {
   return at === -1 ? IVR_DIGITS.length : at;
 };
 
-/** As opções na ordem do teclado. */
+/** Options in keypad order. */
 export function inKeyOrder<T extends { digit: string }>(options: readonly T[]): T[] {
   return [...options].sort((a, b) => keyOrder(a.digit) - keyOrder(b.digit));
 }
 
-/** A saída para uma pessoa: a primeira opção `transfer`, na ordem do teclado. Sem ela, o menu não serve. */
+/** Exit to a person: the first `transfer` option in keypad order. The menu requires one. */
 export function personExitOf<T extends { digit: string; action: string }>(options: readonly T[]): T | undefined {
   return inKeyOrder(options).find((option) => option.action === "transfer");
 }
 
 /**
- * Lê o menu e as opções, dentro da organização da transação (a RLS isola). `null` se o menu não
- * existe nela.
+ * Reads menu and options within the transaction's organization, isolated by RLS. Returns `null`
+ * when the menu does not exist in that organization.
  */
 export async function loadIvrMenu(q: OrgQuery, menuId: string): Promise<IvrMenu | null> {
   const menu = await q.one<{

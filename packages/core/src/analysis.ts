@@ -1,14 +1,16 @@
 import { z } from "zod";
 
 /**
- * A análise da ligação no fim (desenho `docs/specs/2026-11-13-analise-da-ligacao.md`, seções 3.2 a
- * 3.4). Mora em `core` porque três lugares a leem sem poder importar o motor de voz: o expurgo
- * (`purgeTranscripts`), o painel e, depois, a entrega ao Deskcomm.
- *
- * A nota não vem do modelo: ele diz, critério por critério, se o agente cumpriu, e `scoreOf` soma.
+ * Post-call analysis (design `docs/specs/2026-11-13-analise-da-ligacao.md`, sections 3.2 to 3.4).
+ * Lives in `core` because three consumers cannot import the voice engine: cleanup
+ * (`purgeTranscripts`), the panel, and later delivery to Deskcomm. The model reports how the agent
+ * did on each criterion, and `scoreOf` computes the score.
  */
 
-/** A régua da nota, versão 1. Os textos "soma" e "tira" de cada critério moram nos dicionários do painel. */
+/**
+ * Version 1 of the scoring rubric. What adds and deducts points for each criterion is described in
+ * the panel dictionaries.
+ */
 export const RUBRIC = [
   { id: "opening", points: 2 },
   { id: "discovery", points: 2 },
@@ -23,7 +25,7 @@ export type RubricCriterionId = (typeof RUBRIC)[number]["id"];
 
 const RUBRIC_IDS = RUBRIC.map((criterion) => criterion.id) as [RubricCriterionId, ...RubricCriterionId[]];
 
-/** Frio, morno, quente, ou sem fala do cliente nesse trecho. */
+/** Cold, warm, hot, or no caller speech in this segment. */
 export const TEMPERATURES = ["cold", "warm", "hot", "unknown"] as const;
 export type Temperature = (typeof TEMPERATURES)[number];
 
@@ -37,13 +39,13 @@ const criterionStatus = z.enum(CRITERION_STATUSES);
 const temperature = z.enum(TEMPERATURES);
 const temperatureArc = z.strictObject({ start: temperature, middle: temperature, end: temperature });
 
-/** Um critério por item da régua, na ordem dela: sem isso, a nota não seria a soma da régua mostrada. */
+/** One criterion per rubric item, in rubric order, so the score matches the rubric displayed. */
 function followsRubric(criteria: readonly { id: RubricCriterionId }[]): boolean {
   return criteria.length === RUBRIC.length && criteria.every((criterion, index) => criterion.id === RUBRIC[index]?.id);
 }
 const RUBRIC_ORDER = { message: `criteria must list ${RUBRIC_IDS.join(", ")}, once each, in this order` };
 
-/** Até quantas objeções a análise guarda, e quantos caracteres por campo de objeção. */
+/** Maximum stored objections per analysis and maximum characters per objection field. */
 export const MAX_OBJECTIONS = 5;
 export const MAX_OBJECTION_FIELD = 280;
 
@@ -54,7 +56,7 @@ const objection = z.strictObject({
   handled: z.enum(OBJECTION_HANDLING),
 });
 
-/** A análise inteira, como fica gravada até o prazo de guarda. */
+/** Full analysis as stored until the retention period expires. */
 export const callAnalysisSchema = z.strictObject({
   rubricVersion: z.literal(RUBRIC_VERSION),
   model: z.string().min(1),
@@ -67,7 +69,7 @@ export const callAnalysisSchema = z.strictObject({
   droppedObjections: z.number().int().min(0),
 });
 
-/** O que sobra depois do prazo de guarda: a régua, a temperatura e a contagem de objeções. Nenhum texto. */
+/** After retention expires, keep the rubric, temperature, and objection count, with no free text. */
 export const purgedCallAnalysisSchema = z.strictObject({
   rubricVersion: z.literal(RUBRIC_VERSION),
   model: z.string().min(1),
@@ -78,8 +80,8 @@ export const purgedCallAnalysisSchema = z.strictObject({
 });
 
 /**
- * O que se lê de `calls.analysis`: uma das duas formas. As duas são estritas, então uma análise
- * inteira com `purged` (ou uma expurgada com texto) não passa.
+ * `calls.analysis` uses one of two strict shapes. A full analysis with `purged` or a purged
+ * analysis with text fails validation.
  */
 export const storedCallAnalysisSchema = z.union([callAnalysisSchema, purgedCallAnalysisSchema]);
 
@@ -87,15 +89,15 @@ export type CallAnalysis = z.infer<typeof callAnalysisSchema>;
 export type PurgedCallAnalysis = z.infer<typeof purgedCallAnalysisSchema>;
 export type StoredCallAnalysis = z.infer<typeof storedCallAnalysisSchema>;
 
-/** A análise como vem do provedor, já na forma, antes da checagem contra a transcrição. */
+/** Provider analysis after parsing and before checking it against the transcript. */
 export type CallAnalysisDraft = Omit<CallAnalysis, "droppedObjections">;
 
-/** Quanto vale cada status, em fração dos pontos do critério. */
+/** Fraction of the criterion's points for each status. */
 const STATUS_SHARE: Record<CriterionStatus, number> = { met: 1, partial: 0.5, missed: 0 };
 
 /**
- * A nota de 0 a 10: `met` vale os pontos do critério (2), `partial` metade, `missed` zero. É a única
- * fonte de `calls.analysis_score`.
+ * Score from 0 to 10. `met` earns the criterion's 2 points, `partial` earns half, and `missed`
+ * earns zero. This is the only source of `calls.analysis_score`.
  */
 export function scoreOf(criteria: readonly { id: RubricCriterionId; status: CriterionStatus }[]): number {
   return criteria.reduce((sum, criterion) => {
@@ -105,13 +107,13 @@ export function scoreOf(criteria: readonly { id: RubricCriterionId; status: Crit
   }, 0);
 }
 
-/** Uma fala da transcrição enviada ao provedor. `user` é quem ligou. */
+/** A turn in the transcript sent to the provider. `user` is the caller. */
 export interface TranscriptTurn {
   speaker: "user" | "agent";
   text: string;
 }
 
-/** Minúsculas, sem acento, sem pontuação, espaços colapsados. */
+/** Lowercase with accents and punctuation removed and whitespace collapsed. */
 function normalize(text: string): string {
   return text
     .normalize("NFD")
@@ -123,9 +125,9 @@ function normalize(text: string): string {
 }
 
 /**
- * A citação aparece numa das falas, por inclusão, depois de normalizar as duas. A comparação é por
- * palavra inteira (as bordas contam como espaço), para "não" não achar "nãoo". Citação vazia nunca
- * aparece: ela não sustenta nada.
+ * Checks whether a quote appears in any turn after normalizing both. Match whole words, treating
+ * boundaries as spaces, so "não" does not match "nãoo". Empty quotes never match or support
+ * evidence.
  */
 function appearsIn(quote: string, turns: readonly string[]): boolean {
   const needle = normalize(quote);
@@ -134,19 +136,18 @@ function appearsIn(quote: string, turns: readonly string[]): boolean {
 }
 
 /**
- * Citação de objeção mais curta que isto, depois de normalizar, não sustenta objeção nenhuma: "não"
- * e "sim" aparecem em toda conversa. Três é um palpite, não uma medida.
+ * A normalized quote shorter than this limit cannot support an objection because words such as
+ * "não" and "sim" occur in ordinary conversation. Three is a working estimate without measurement.
  */
 export const MIN_OBJECTION_QUOTE_WORDS = 3;
 
 const wordCount = (text: string): number => (text === "" ? 0 : text.split(" ").length);
 
 /**
- * Confere a resposta do provedor contra a transcrição enviada, antes de gravar. Objeção cuja citação
- * não aparece numa fala de quem ligou sai, e conta em `droppedObjections`; também sai a de citação
- * com menos de `MIN_OBJECTION_QUOTE_WORDS` palavras. Evidência de critério que
- * não aparece em fala nenhuma vira `""`, e o status fica. É o que impede a tela de mostrar uma
- * objeção que ninguém disse.
+ * Checks the provider's response against the sent transcript before writing. Drop and count in
+ * `droppedObjections` any objection with a quote missing from the caller's speech or shorter than
+ * `MIN_OBJECTION_QUOTE_WORDS` words. Clear missing criterion evidence to `""` and keep its status.
+ * This keeps the panel from showing an objection nobody made.
  */
 export function verifyAgainstTranscript(draft: CallAnalysisDraft, transcript: readonly TranscriptTurn[]): CallAnalysis {
   const callerTurns = transcript.filter((turn) => turn.speaker === "user").map((turn) => normalize(turn.text));

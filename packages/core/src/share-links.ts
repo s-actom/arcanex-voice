@@ -4,19 +4,21 @@ import type { Db, OrgQuery } from "./types";
 import { withOrg, withSystem } from "./with-org";
 
 /**
- * Link temporário para quem ligou baixar a gravação da própria chamada. O token em claro só existe
- * na resposta da criação; o banco guarda o sha256 dele. Quem lê o banco não consegue montar o link,
- * e quem tem o link não é identificado por ele: a trilha fica no evento de cada download.
- *
- * O que conta como uso: cada download do áudio gasta um. Abrir a página do link não gasta nada, para
- * que a prévia que um aplicativo de mensagem monta ao receber o link não consuma o que é do titular.
+ * Temporary link allowing a caller to download their own recording. The creation response alone
+ * contains the cleartext token. The database stores its sha256 hash, so reading the database cannot
+ * reconstruct a link. The link does not identify the holder. Each download leaves a timeline event.
+ * Downloading audio spends one use. Opening the page spends none, so a messaging application's link
+ * preview does not use a download belonging to the data subject.
  */
 
-/** 72 h e 10 downloads: dá tempo de o titular baixar e não deixa o link virar biblioteca. */
+/**
+ * 72 h and 10 downloads gives the data subject time to save the recording without leaving a
+ * permanent archive link.
+ */
 export const SHARE_TTL_HOURS = 72;
 export const SHARE_MAX_USES = 10;
 
-/** Um link vivo, já com a chamada que ele entrega. */
+/** Active link with the call whose recording it serves. */
 export interface LiveShare {
   id: string;
   organizationId: string;
@@ -28,7 +30,10 @@ export interface LiveShare {
   endedAt: Date | null;
 }
 
-/** O que a tela da chamada mostra de cada link vivo. O token não está aqui: ele não é guardado. */
+/**
+ * What the call screen shows for an active link. It has no token because the database does not
+ * store it.
+ */
 export interface ShareLinkSummary {
   id: string;
   createdAt: Date;
@@ -38,7 +43,8 @@ export interface ShareLinkSummary {
   uses: number;
 }
 
-// Vivo: não revogado, no prazo e com download sobrando. A mesma condição na consulta e na soma do uso.
+// Active means unrevoked, unexpired, and with an available download. Lookup and usage count share
+// this condition.
 const ALIVE = "revoked_at is null and expires_at > $2 and uses < max_uses";
 
 export async function createShareLink(
@@ -46,7 +52,7 @@ export async function createShareLink(
   options: { callId: string; now: Date; createdBy: string | null },
 ): Promise<{ id: string; token: string; expiresAt: Date; maxUses: number }> {
   const token = randomBytes(32).toString("base64url");
-  // Prazo e usos são os do registro 0019, sempre: não há pedido que os mude.
+  // Expiration and usage limits always follow decision 0019. Requests cannot change them.
   const maxUses = SHARE_MAX_USES;
   const expiresAt = new Date(options.now.getTime() + SHARE_TTL_HOURS * 60 * 60 * 1000);
   const created = await q.one<{ id: string }>(
@@ -57,7 +63,7 @@ export async function createShareLink(
   return { id: created.id, token, expiresAt, maxUses };
 }
 
-/** Os links vivos de uma chamada, do mais novo ao mais antigo. */
+/** Active links for a call, newest first. */
 export async function liveShareLinks(q: OrgQuery, callId: string, now: Date): Promise<ShareLinkSummary[]> {
   return q.many<ShareLinkSummary>(
     `select s.id, s.created_at as "createdAt", u.name as "createdByName", s.expires_at as "expiresAt", s.max_uses as "maxUses", s.uses
@@ -68,17 +74,17 @@ export async function liveShareLinks(q: OrgQuery, callId: string, now: Date): Pr
   );
 }
 
-/** Revoga todos os links vivos de uma chamada. Devolve quantos caíram. */
+/** Revokes all active links for a call and returns the count. */
 export async function revokeShareLinks(q: OrgQuery, callId: string, now: Date): Promise<number> {
   return q.exec("update share_links set revoked_at = $2 where call_id = $1 and revoked_at is null", [callId, now]);
 }
 
 /**
- * Acha o link vivo de um visitante sem sessão, com a chamada que ele entrega. Inválido, vencido,
- * revogado, esgotado e chamada apagada a pedido do titular produzem o mesmo `null`: quem sonda não
- * descobre qual foi. Só a busca pelo hash atravessa organizações (`withSystem`, permitido aqui no
- * core), porque quem abre o link ainda não disse de qual organização é; a chamada já é lida com
- * `withOrg`, na organização do link. Não gasta uso.
+ * Looks up an active link for a visitor without a session and returns the associated call. Invalid,
+ * expired, revoked, exhausted, and erased-call links all return `null` so probing does not disclose
+ * which case applies. Only the hash lookup spans organizations (`withSystem`, allowed in core)
+ * because the link visitor has supplied no organization. Then read the call with `withOrg` for the
+ * link's organization. Does not spend a use.
  */
 export async function findLiveShare(db: Db, token: string, now: Date): Promise<LiveShare | null> {
   const link = await withSystem(db, (q) =>
@@ -96,9 +102,10 @@ export async function findLiveShare(db: Db, token: string, now: Date): Promise<L
 }
 
 /**
- * Gasta um download, numa operação só: a conferência (vivo, chamada não apagada) e a soma vão no
- * mesmo `update`. Pedidos simultâneos esperam a trava da linha e reavaliam a condição depois dela,
- * então o limite vale sob concorrência: só passam tantos quantos sobram. `null` = não havia uso.
+ * Spends one download atomically. Check that the link is active and the call has not been erased in
+ * the same `update` that increments usage. Concurrent requests wait for the row lock and recheck
+ * eligibility, so only as many succeed as there are remaining uses. `null` means no use was
+ * available.
  */
 export async function consumeShareUse(q: OrgQuery, id: string, now: Date): Promise<{ uses: number; maxUses: number } | null> {
   return q.one<{ uses: number; maxUses: number }>(

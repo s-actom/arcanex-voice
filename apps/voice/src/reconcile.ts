@@ -2,11 +2,9 @@ import { enqueueTask, recordEvent, withOrg, withSystem, type Clock, type Db } fr
 import { messageOf, type Logger } from "./log";
 
 /**
- * Roda na partida do processo de voz. Toda chamada ainda `ringing` ou `in_progress` ficou órfã:
- * quem a conduzia era o processo anterior, que caiu ou foi reiniciado. Sem isto ela apareceria
- * "ao vivo" no painel para sempre. Cada uma é fechada como falha, com `call_ended`, a tarefa de
- * resumo e as aprovações pendentes vencidas. A troca de estado é condicional, então rodar duas
- * vezes não grava nada em dobro.
+ * Runs at voice startup. Calls still `ringing` or `in_progress` were owned by the previous process
+ * and would otherwise look active forever. Mark each failed with `call_ended`, queue its summary,
+ * and expire pending approvals. The conditional update makes reruns safe.
  */
 export async function closeOrphanCalls(db: Db, clock: Clock, log: Logger): Promise<number> {
   const orphans = await withSystem(db, (q) => q.many<{ id: string; organization_id: string }>("select id, organization_id from calls where status in ('ringing', 'in_progress') order by started_at"));
@@ -38,10 +36,9 @@ export async function closeOrphanCalls(db: Db, clock: Clock, log: Logger): Promi
 }
 
 /**
- * Roda na partida, logo depois de `closeOrphanCalls`, e com a mesma forma. Toda rodada de teste do
- * agente ainda `running` ficou órfã: quem a conduzia era o processo anterior. Sem isto, ela ficaria
- * "rodando" para sempre na tela. Cada uma vira `error`/`process_restarted`. A troca é condicional,
- * então rodar duas vezes não muda nada, e a rodada que já terminou fica como está.
+ * Runs after `closeOrphanCalls` at startup. Any agent test still `running` belonged to the old
+ * process and would appear active forever. Conditionally close it as `error`/`process_restarted`;
+ * completed runs and reruns stay unaffected.
  */
 export async function closeOrphanTestRuns(db: Db, clock: Clock, log: Logger): Promise<number> {
   const orphans = await withSystem(db, (q) => q.many<{ id: string; organization_id: string }>("select id, organization_id from agent_test_runs where status = 'running' order by started_at"));

@@ -1,7 +1,7 @@
-// O custo não medido na tela (R4, fatia 4b; desenho do catálogo de cérebros, 3.5 e 3.6): a linha do
-// extrato com `cost_measured = false` tem custo zero, e o zero não é grátis. Cada soma de `/costs`
-// (o total, cada dia, cada agente e cada motor) e o total da chamada dizem quantas linhas assim têm
-// (`unmeasuredCount`), com o mesmo dia e o mesmo agente por linha da soma.
+// Unmeasured cost on the panel (R4, slice 4b, brain catalog design 3.5 and 3.6). An entry with
+// `cost_measured = false` stores zero but does not indicate free usage. Each sum in `/costs` (overall,
+// daily, agents, engines) and the call total count these entries (`unmeasuredCount`) with the same day and
+// agent attribution as the sum.
 import { afterAll, describe, expect, it } from "vitest";
 import { NOW, call, createOrganization, createUser, insert, startPanel } from "../../../../test/kit";
 import { POST as createAgent } from "./agents/route";
@@ -52,8 +52,8 @@ interface Costs {
   byEngine: Array<{ engine: string; costCents: number; unmeasuredCount: number }>;
 }
 
-describe("custo não medido na tela", () => {
-  it("sem linha não medida, toda soma conta zero: quem atualiza não vê diferença", async () => {
+describe("Unmeasured cost in the panel", () => {
+  it("Without unmeasured lines, each total reports zero such lines and upgrades show no difference", async () => {
     const { cookie, agentId, newCall, line } = await team("custo todo medido");
     const callId = await newCall();
     await line(callId, "simulated", 12 * CENT, true);
@@ -67,19 +67,19 @@ describe("custo não medido na tela", () => {
     expect((await call(getCall, { cookie, params: { id: callId } })).data).toMatchObject({ costCents: 0, unmeasuredCount: 0 });
   });
 
-  it("uma linha medida e uma não medida: a soma da medida e a contagem da não medida, em cada soma e na chamada", async () => {
+  it("With one measured and one unmeasured line, reports the measured sum and unmeasured count in each total and on the call", async () => {
     const { cookie, agentId, newCall, line } = await team("custo nao medido");
-    // A voz medida e duas leituras por um modelo sem preço, na mesma ligação.
+    // Measured voice and two reads by an unpriced model on the same call.
     const lida = await newCall();
     await line(lida, "simulated", 12 * CENT, true);
     await line(lida, "brain:openai", 0, false, { model: "modelo-sem-preco" });
     await line(lida, "brain:openai", 0, false, { model: "modelo-sem-preco" });
-    // Outra ligação, toda medida.
+    // A second call with all costs measured.
     const medida = await newCall();
     await line(medida, "simulated", 3 * CENT, true);
 
     const read = (await call(costs, { cookie })).data as Costs;
-    // O total não muda: o não medido não entra como zero medido, ele é contado ao lado.
+    // The total remains the same. Count unmeasured entries separately from measured zero-cost usage.
     expect(read.totalCents).toBe(15);
     expect(read.unmeasuredCount).toBe(2);
     expect(read.byDay).toEqual([expect.objectContaining({ day: TODAY, costCents: 15, unmeasuredCount: 2 })]);
@@ -91,9 +91,9 @@ describe("custo não medido na tela", () => {
     expect((await call(getCall, { cookie, params: { id: medida } })).data).toMatchObject({ unmeasuredCount: 0 });
   });
 
-  it("o dia da linha não medida é o do fuso da organização, como o da soma", async () => {
+  it("Dates the unmeasured line in the organization's time zone, as in the total", async () => {
     const { cookie, newCall, line } = await team("custo nao medido meia-noite");
-    // 02:00 em UTC do dia 1º é 23:00 do dia anterior em São Paulo (o fuso padrão).
+    // 02:00 UTC on day 1 is 23:00 on the previous day in São Paulo, the default time zone.
     const callId = await newCall();
     await line(callId, "brain:openai", 0, false, { model: "modelo-sem-preco", when: new Date("2026-03-01T02:00:00.000Z") });
     await line(callId, "simulated", 4 * CENT, true, { when: new Date("2026-03-01T12:00:00.000Z") });
@@ -105,7 +105,7 @@ describe("custo não medido na tela", () => {
     ]);
   });
 
-  it("o total conta as linhas não medidas de todos os dias, e não só as de um", async () => {
+  it("Counts unmeasured lines across all days in the total", async () => {
     const { cookie, newCall, line } = await team("custo nao medido dois dias");
     const callId = await newCall();
     await line(callId, "simulated", 4 * CENT, true, { when: new Date("2026-02-28T12:00:00.000Z") });
@@ -121,7 +121,7 @@ describe("custo não medido na tela", () => {
     expect(read.unmeasuredCount).toBe(3);
   });
 
-  it("numa ligação com passagem, a linha não medida conta no agente do trecho dela", async () => {
+  it("For a handoff, attributes the unmeasured line to the agent in its segment", async () => {
     const { cookie, agentId, newAgent, newCall, line } = await team("custo nao medido passagem");
     const destino = await newAgent("Agente de destino");
     const callId = await newCall();
@@ -133,14 +133,14 @@ describe("custo não medido na tela", () => {
     expect(read.byAgent).toContainEqual(expect.objectContaining({ agentId: destino, costCents: 0, unmeasuredCount: 1 }));
   });
 
-  it("fora do período, a linha não medida não conta", async () => {
+  it("An unmeasured line outside the period is excluded", async () => {
     const { cookie, newCall, line } = await team("custo nao medido fora do periodo");
     await line(await newCall(), "brain:openai", 0, false, { model: "modelo-sem-preco" });
     const read = (await call(costs, { cookie, query: "?from=2020-01-01&to=2020-01-31" })).data as Costs;
     expect(read.unmeasuredCount).toBe(0);
   });
 
-  it("a linha não medida de outra organização não aparece aqui", async () => {
+  it("Unmeasured lines from another organization are hidden", async () => {
     const a = await team("custo nao medido org a");
     const b = await team("custo nao medido org b");
     await a.line(await a.newCall(), "brain:openai", 0, false, { model: "modelo-sem-preco" });

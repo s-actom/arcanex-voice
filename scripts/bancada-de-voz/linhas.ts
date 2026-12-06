@@ -1,11 +1,10 @@
 /**
- * As duas linhas do desenho da R12 ("Linha estreita e linha larga"):
- *
- * - **estreita:** a frase em banda larga (16 kHz) desce a 8 kHz com o `resample` de `origin/main`,
- *   como na ponte (`apps/voice/src/transport.ts`). Para o serviço que o motor do OpenAI usaria, passa
- *   também por μ-law ida e volta. Se o serviço só aceita 16 kHz, sobe de novo com o mesmo `resample`
- *   (o corrigido do #161, sem imagem): ouve 16 kHz, mas com a banda de telefone;
- * - **larga:** a mesma frase a 16 kHz, sem passar pela ponte.
+ * The R12 design uses a narrowband and a wideband line. For narrowband, downsample the 16 kHz
+ * phrase to 8 kHz with `resample` from `origin/main`, as in the bridge
+ * (`apps/voice/src/transport.ts`). For the OpenAI engine’s service, also round-trip through μ-law.
+ * If the service accepts only 16 kHz, upsample with the same `resample` (corrected in #161 to
+ * prevent imaging), preserving telephone bandwidth. For wideband, use the original 16 kHz phrase
+ * without the bridge.
  */
 import { pcm16ToUlaw, resample, ulawToPcm16 } from "../../packages/voice-engine/src/resample";
 import { TAXA_LARGA } from "./voz";
@@ -13,7 +12,10 @@ import { TAXA_LARGA } from "./voz";
 export type Linha = "estreita" | "larga";
 export const LINHAS: readonly Linha[] = ["estreita", "larga"];
 
-/** O que o serviço recebe: taxa e se o áudio passa pelo μ-law da linha do OpenAI. */
+/**
+ * The sample rate delivered to the service and whether it is processed through the OpenAI line’s
+ * μ-law codec.
+ */
 export interface Entrega {
   taxaHz: 8000 | 16000;
   mulaw: boolean;
@@ -21,7 +23,9 @@ export interface Entrega {
 
 export const TAXA_DA_PONTE = 8000;
 
-/** `pcm16_16k` é a frase em banda larga. Devolve o áudio que o serviço recebe, na taxa da entrega. */
+/**
+ * Given the wideband phrase `pcm16_16k`, return the audio sent to the service at the delivery rate.
+ */
 export function passarPelaLinha(pcm16_16k: Buffer, linha: Linha, entrega: Entrega): Buffer {
   if (linha === "larga") {
     if (entrega.taxaHz !== TAXA_LARGA) throw new Error("wideband audio requires a service that accepts 16 kHz");

@@ -23,8 +23,8 @@ type View = (typeof VIEWS)[number];
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
- * As pendências que as ligações deixaram: quem cuida, até quando, e o fecho. Fechar pede uma nota
- * curta; o fecho aparece na linha do tempo da ligação de origem.
+ * Follow-up tasks left by calls, with assignee, deadline, and closure. Closing requires a short note and
+ * appears in the originating call timeline.
  */
 export default function FollowUpsPage() {
   const t = useDict(ptBR, en, es);
@@ -32,7 +32,7 @@ export default function FollowUpsPage() {
   const [view, setView] = useState<View>("open");
   const list = useApi<FollowUpList>(`/follow-ups?view=${view}`);
   const owners = useApi<Person[]>("/follow-ups/owners");
-  // O fecho e a troca de dono viram eventos de chamada: a lista acompanha o que outra pessoa fez.
+  // Closing and reassigning create call events so the list can reflect changes by other people.
   useLive(list.reload);
   const items = list.data?.items ?? [];
 
@@ -77,7 +77,8 @@ function FollowUpItem({ item, people, retentionDays, onChanged }: { item: Follow
   const [closing, setClosing] = useState<"done" | "canceled" | null>(null);
   const [note, setNote] = useState("");
   const open = item.status === "open";
-  // Passado o prazo, é "para agora"; um dia depois, vencida. O servidor diz quando (`overdueAt`).
+  // After the deadline, use "para agora". Mark it overdue after one day using the server's timestamp
+  // (`overdueAt`).
   const overdue = open && new Date(item.overdueAt).getTime() <= now;
   const dueNow = open && !overdue && new Date(item.dueAt).getTime() <= now;
   const olderThanRetention = open && retentionDays !== null && now - new Date(item.createdAt).getTime() > retentionDays * DAY_MS;

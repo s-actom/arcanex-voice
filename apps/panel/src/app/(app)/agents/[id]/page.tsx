@@ -35,7 +35,7 @@ import { NO_PIECES, pipelineMissing, piecesOf, pipelineToSave, shownPieces, type
 import { AgentTestsTab } from "./tests/tests-tab";
 import { PIPELINE_BLOCK_ID, VoiceField } from "./voice-field";
 
-/** O agente como a API devolve, com quem lê a ligação dele (R4, fatia 5): nulo segue a organização. */
+/** The agent returned by API includes its call analysis choice (R4, slice 5). Null inherits the organization setting. */
 type AgentWithBrain = Agent & { analysisBrain?: unknown; pipeline?: unknown };
 
 interface Draft {
@@ -48,46 +48,46 @@ interface Draft {
   language: string;
   tools: string[];
   transferTo: string;
-  /** Ninguém atendeu a transferência: a ligação volta para o agente. Ligada de fábrica. */
+  /** Return to the agent when nobody answers a transfer. Enabled by default. */
   transferReturns: boolean;
-  /** O "ainda está aí?" quando quem ligou fica calado (decisão B). Ligada de fábrica. */
+  /** The "ainda está aí?" when the caller goes quiet (decision B). Enabled by default. */
   callerIdleGuard: boolean;
   maxMinutes: string;
   costCeiling: string;
   enabled: boolean;
-  /** Vazio: as pendências do agente são da equipe. */
+  /** An empty value assigns the agent's follow-up tasks to the team. */
   followUpOwner: string;
   listeningEnvironment: ListeningEnvironment;
-  /** O texto da caixa, um termo por linha. Vazio grava `[]`. */
+  /** One term per line. An empty field saves `[]`. */
   vocabulary: string;
-  /** Para quem o agente pode passar a ligação; vazia de fábrica. */
+  /** Allowed call handoff targets. Empty by default. */
   handoffTargets: string[];
-  /** O que acontece quando a ligação cai. */
+  /** What to do when a call drops. */
   dropFollowUp: DropFollowUp;
-  /** O texto do WhatsApp para quem ligou; vazio vale o padrão. */
+  /** The caller-facing WhatsApp message. Empty uses the default. */
   dropFollowUpMessage: string;
-  /** O analista ao vivo; vazio é "Nenhum", o de fábrica. */
+  /** Live analyst. Empty means "Nenhum", the default. */
   analystId: string;
-  /** Quem lê a ligação depois que ela termina; de fábrica, igual à organização. */
+  /** Post-call analysis choice. New agents inherit the organization setting. */
   analysis: AnalysisDraft;
-  /** O campo Motor está no Pipeline (fatia 6b): o salvar grava `pieces` em `agents.pipeline`, e `engine` fica guardado. */
+  /** With Pipeline selected (slice 6b), save writes `pieces` to `agents.pipeline` and keeps `engine`. */
   pipelineOn: boolean;
-  /** As peças do bloco Pipeline; com outro motor, ficam só na tela. */
+  /** Pipeline components stay in the draft while another engine is selected. */
   pieces: PipelinePieces;
 }
 
 const BLANK: Draft = { name: "", roleLabel: "", greeting: "", instructions: "", engine: "", voiceId: "", language: DEFAULT_LOCALE, tools: [], transferTo: "", transferReturns: true, callerIdleGuard: true, maxMinutes: "10", costCeiling: "5.00", enabled: true, followUpOwner: "", listeningEnvironment: "normal", vocabulary: "", handoffTargets: [], dropFollowUp: "off", dropFollowUpMessage: "", analystId: "", analysis: { kind: "organization" }, pipelineOn: false, pieces: NO_PIECES };
 
-// Todo campo do rascunho tem a aba dele: um campo novo sem aba não compila.
+// Each draft field belongs to a tab. A new field without a tab fails type checking.
 const DRAFT_TABS: Record<keyof Draft, AgentTab> = DRAFT_TAB;
 
 const VOCABULARY_FIELD_ID = "agent-vocabulary";
 const TABS_BASE = "agent";
 
-/** Os modos de "Quando a ligação cai" que a tela oferece: os outros só aparecem quando o caminho deles existir. */
+/** The "Quando a ligação cai" modes available in the panel. Other modes appear once their associated flow exists. */
 const DROP_FOLLOW_UP_OFFERED: readonly DropFollowUp[] = ["off", "task", "whatsapp", "call_back"];
 
-/** Motores em que a sessão em Barulhento foi provada numa instalação real (a sessão abre; o efeito no ruído não foi medido). */
+/** Engines whose sessions opened in Noisy mode on a real installation. The effect on noise was unmeasured. */
 const NOISY_PROVEN_ENGINES: readonly string[] = ["openai-realtime", "gemini-live"];
 
 const toDraft = (agent: AgentWithBrain): Draft => ({
@@ -118,8 +118,8 @@ const toDraft = (agent: AgentWithBrain): Draft => ({
 });
 
 /**
- * A escolha gravada, para o salvar só mandar `pipeline` quando ela muda. Uma gravada fora da forma
- * vira as peças vazias, iguais às do rascunho: o salvar não a regrava até o operador escolher.
+ * Keep the saved choice so the request sends `pipeline` only after changing it. An invalid saved value
+ * initializes an empty component draft and remains in storage until the operator explicitly chooses.
  */
 const storedChoice = (agent: AgentWithBrain): PipelinePieces | null => (agent.pipeline === null || agent.pipeline === undefined ? null : piecesOf(agent.pipeline));
 
@@ -130,52 +130,53 @@ export default function AgentPage({ params }: { params: Promise<{ id: string }> 
   const common = useDict(ptBRCommon, enCommon, esCommon);
   const mcpText = useDict(ptBRMcp, enMcp, esMcp);
   const router = useRouter();
-  // A aba vive no endereço (`?aba=`): o link pode ser copiado, e sem ela abre Agente (seção 4.2).
+  // The URL selects the tab (`?aba=`) so it can be shared. Agent opens by default (section 4.2).
   const tab = parseAgentTab(useSearchParams().get("aba"), isNew);
   const errorText = useErrorText();
   const canConfigure = useCanConfigure();
   const agent = useApi<AgentWithBrain>(isNew ? null : `/agents/${id}`);
   const engines = useApi<Engine[]>("/engines");
   const tools = useApi<ToolInfo[]>("/tools");
-  // As ferramentas dos servidores MCP liberadas em Integrações. A lista é só de quem administra.
+  // MCP server tools enabled in Integrations. This list is available only to administrators.
   const mcpServers = useApi<McpServer[]>(canConfigure ? "/mcp-servers" : null);
   const owners = useApi<Person[]>("/follow-ups/owners");
-  // Os outros agentes da organização, para "Pode passar a ligação para". A lista vem da sessão (`withOrg`).
+  // Other agents in the organization for "Pode passar a ligação para". The list comes from the session
+  // (`withOrg`).
   const team = useApi<Agent[]>("/agents");
   const analysts = useApi<Analyst[]>("/analysts");
   const defaultEngine = useApi<Setting<string>>(isNew ? "/settings/engine.default" : null);
-  // O pré-requisito da mensagem no WhatsApp para quem ligou: conector e confiança no número exibido.
+  // Sending the caller a WhatsApp message requires a connector and trust in the displayed number.
   const whatsAppConnector = useApi<Setting<unknown>>("/settings/whatsapp.connector");
   const trustCaller = useApi<Setting<boolean>>("/settings/whatsapp.trust_caller_id");
-  // O pré-requisito da religação: as ligações de saída ligadas (`outbound_policy.enabled`).
+  // Calling back requires outbound calls to be enabled (`outbound_policy.enabled`).
   const outboundPolicy = useApi<{ enabled: boolean }>("/outbound-policy");
-  // O nome da organização entra no texto padrão da mensagem para quem ligou.
+  // The default message to the caller includes the organization's name.
   const me = useApi<Me>("/auth/me");
   const save = useAction();
   const remove = useAction();
-  // O agente novo espera `/auth/me`: o idioma que ele propõe é o da organização (R8, fatia 8a).
+  // New agents wait for `/auth/me` so the language defaults to the organization's (R8, slice 8a).
   const [draft, setDraft] = useState<Draft | null>(null);
-  // O rascunho como está gravado: a aba Testes diz quando há mudança não salva, e em qual aba.
+  // The saved draft. The Tests tab identifies tabs with unsaved changes.
   const [savedDraft, setSavedDraft] = useState<Draft | null>(null);
-  // Testes lê dados que as outras abas não usam: só monta na primeira vez que a aba abre.
+  // Tests loads data the other tabs do not need, so mount it on its first opening.
   const [testsOpened, setTestsOpened] = useState(false);
-  // O campo que precisa do foco depois que a aba dele abrir (o obrigatório vazio, o vocabulário com erro).
+  // Focus this field once its tab opens, such as an empty required field or invalid vocabulary.
   const pendingField = useRef<{ field: HTMLElement; report: boolean; scroll: boolean } | null>(null);
   const invalidSeen = useRef(false);
   const [confirming, setConfirming] = useState(false);
-  // O que está gravado no servidor. `agent.data` não se atualiza sozinho depois de salvar, então o
-  // aviso de rascunho precisa da cópia que o próprio salvar devolve.
+  // Server state. `agent.data` does not refresh after saving, so the draft warning uses the copy returned by
+  // save.
   const [savedEnvironment, setSavedEnvironment] = useState<ListeningEnvironment>("normal");
-  // O modo gravado: o salvar só manda o modo quando ele mudou. Um agente já em `whatsapp` cujo
-  // pré-requisito foi desligado depois continua salvando os outros campos, e a rota não o recusa.
+  // Send the mode only when it changes. An agent already in `whatsapp` can save unrelated fields even after
+  // its prerequisite is disabled.
   const [savedDropFollowUp, setSavedDropFollowUp] = useState<DropFollowUp>("off");
-  // Quem lê a ligação, como está gravado: o salvar só manda a escolha quando ela mudou.
+  // The saved call analysis choice. Send only changes.
   const [savedAnalysis, setSavedAnalysis] = useState<AnalysisDraft>({ kind: "organization" });
-  // O modelo escolhido não tem preço e o aviso dele está na tela: só então o salvar manda `acceptUnmeasured`.
+  // Send `acceptUnmeasured` only when the selected model has no price and its warning is visible.
   const [acceptUnmeasured, setAcceptUnmeasured] = useState(false);
-  // As peças do Pipeline como estão gravadas: o salvar só manda `pipeline` quando a escolha mudou (fatia 6b).
+  // The saved Pipeline components. Send `pipeline` only when the choice changes (slice 6b).
   const [savedPipeline, setSavedPipeline] = useState<PipelinePieces | null>(null);
-  // A peça que falta escolher, dita ao salvar com o Motor no Pipeline.
+  // The missing component to report when saving with Pipeline selected.
   const [pieceMissing, setPieceMissing] = useState<string>("");
   const pipelineData = usePipelineData(canConfigure, draft?.pieces.brain ?? "");
   const set = <K extends keyof Draft>(key: K, value: Draft[K]): void => setDraft((current) => (current ? { ...current, [key]: value } : current));
@@ -196,7 +197,7 @@ export default function AgentPage({ params }: { params: Promise<{ id: string }> 
   useEffect(() => {
     if (isNew && meLoaded) setDraft((current) => current ?? { ...BLANK, language: proposedLanguage(organizationLanguage) });
   }, [isNew, meLoaded, organizationLanguage]);
-  // Agente novo já nasce com o motor padrão da instalação; sem padrão, o primeiro da lista, nunca o pipeline.
+  // A new agent uses the default engine or the first listed engine, excluding Pipeline.
   const fallbackEngine = newAgentEngine(defaultEngine.data?.value, engines.data);
   const hasDraft = draft !== null;
   useEffect(() => {
@@ -212,7 +213,7 @@ export default function AgentPage({ params }: { params: Promise<{ id: string }> 
     if (pending.report && pending.field instanceof HTMLInputElement) pending.field.reportValidity();
   }, [tab]);
   const selectTab = (next: AgentTab): void => router.replace(`/agents/${id}?aba=${next}`, { scroll: false });
-  /** Põe o foco num campo (ou rola até um bloco, com `scroll`), abrindo antes a aba dele quando ela está fechada. */
+  /** Open the field's tab if closed, then focus the field or scroll to the block with `scroll`. */
   const reveal = (field: HTMLElement | null, report: boolean, scroll = false): void => {
     if (!field) return;
     const hidden = hiddenTabOf(field);
@@ -241,9 +242,9 @@ export default function AgentPage({ params }: { params: Promise<{ id: string }> 
   }
   if (!draft) return <Skeleton lines={5} />;
 
-  // O próprio agente nunca aparece: ele não passa a ligação para si mesmo.
+  // Omit this agent because it cannot hand off to itself.
   const others = team.data?.filter((candidate) => candidate.id !== id) ?? [];
-  // Os agentes que podem passar a ligação para este: apagá-lo o tira da lista deles.
+  // Agents that can hand off here. Deleting this agent removes it from their lists.
   const handingOffHere = others.filter((other) => other.agentHandoffTargets?.includes(id));
   const engine = engines.data?.find((candidate) => candidate.id === draft.engine);
   const pipelineEngine = engines.data?.find((candidate) => candidate.assembled === true);
@@ -253,12 +254,13 @@ export default function AgentPage({ params }: { params: Promise<{ id: string }> 
     setPieceMissing("");
     setDraft((current) => (current ? { ...current, pieces: { ...current.pieces, ...next } } : current));
   };
-  // Barulhento foi provado no OpenAI Realtime e no Gemini Live. Em outro motor, a opção some; um agente que já
-  // está em Barulhento continua vendo o campo, com um aviso, para não guardar a escolha escondida.
+  // Noisy mode was tested on OpenAI Realtime and Gemini Live. Hide the option for other engines unless the
+  // agent already uses it, in which case retain the field with a warning so the saved setting remains
+  // visible.
   const noisyProven = NOISY_PROVEN_ENGINES.includes(draft.engine);
-  // "Voltar para Normal" mexe só no rascunho: até salvar, o agente atende em Barulhento.
+  // "Voltar para Normal" changes only the draft. The agent continues using Noisy mode until saved.
   const backToNormalPending = savedEnvironment === "noisy" && draft.listeningEnvironment === "normal";
-  // Por que a mensagem no WhatsApp está indisponível, a mesma ordem da rota; `undefined` enquanto carrega.
+  // Reason messaging via WhatsApp is unavailable, in route order. `undefined` means loading.
   const whatsAppBlock: "not_connected" | "not_trusted" | null | undefined =
     whatsAppConnector.data === undefined || trustCaller.data === undefined
       ? undefined
@@ -267,17 +269,17 @@ export default function AgentPage({ params }: { params: Promise<{ id: string }> 
         : trustCaller.data.value !== true
           ? "not_trusted"
           : null;
-  // Com o conector `deskcomm` no contrato do CRM (#330, fatia 2), a mensagem sai pelo canal do CRM, e
-  // o texto da opção diz qual: o nome gravado do canal, ou "o que o CRM escolher". `null`: outro conector.
+  // With the `deskcomm` connector on the CRM contract (#330, slice 2), the message uses the CRM channel. The
+  // option shows the channel's saved name or "o que o CRM escolher". `null` indicates another connector.
   const crmChannel = ((): { label: string | null } | null => {
     const value = whatsAppConnector.data?.value as { type?: unknown; crmUrl?: unknown; channelLabel?: unknown } | null | undefined;
     if (value?.type !== "deskcomm" || typeof value.crmUrl !== "string") return null;
     return { label: typeof value.channelLabel === "string" ? value.channelLabel : null };
   })();
   const messageOption = crmChannel === null ? t.dropFollowUpWhatsApp : crmChannel.label === null ? t.dropFollowUpCrmRule : fill(t.dropFollowUpCrm, { channel: crmChannel.label });
-  // Por que a religação está indisponível, a mesma conferência da rota; `undefined` enquanto carrega.
+  // Why callback is unavailable, using the same check as the route. `undefined` while loading.
   const callBackBlock: "outbound_disabled" | null | undefined = outboundPolicy.data === undefined ? undefined : outboundPolicy.data.enabled ? null : "outbound_disabled";
-  // A regra é a da API (`checkVocabulary`): a tela diz o erro ao lado do campo e não manda nada.
+  // Applies the API rule (`checkVocabulary`). On error, show it by the field and skip the request.
   const vocabulary = readVocabulary(draft.vocabulary);
   const vocabularyError = vocabulary.result.ok ? undefined : vocabularyErrorText(vocabulary.result.problem, t);
   const submit = (): Promise<boolean> => {
@@ -286,7 +288,8 @@ export default function AgentPage({ params }: { params: Promise<{ id: string }> 
       return Promise.resolve(false);
     }
     const terms = vocabulary.result.terms;
-    // O Pipeline escolhido leva as peças só quando mudaram; outro motor leva `null` só quando o agente estava no Pipeline.
+    // With Pipeline selected, send components only if they changed. With another engine selected, send
+    // `null` only if the agent previously used Pipeline.
     const toSave = pipelineToSave(draft.pipelineOn, draft.pieces, savedPipeline, pipelineData, pipelineData.brainModels);
     if ("missing" in toSave) {
       setPieceMissing(t.pipelineMissingPiece[toSave.missing]);
@@ -314,8 +317,8 @@ export default function AgentPage({ params }: { params: Promise<{ id: string }> 
         listeningEnvironment: draft.listeningEnvironment,
         vocabulary: terms,
         agentHandoffTargets: draft.handoffTargets,
-        // Um modo que a tela não oferece (gravado fora dela) não volta no salvar: fica como está. O modo
-        // que não mudou também não vai: a rota confere o pré-requisito de quem escolhe o `whatsapp`.
+        // Keep modes configured outside the panel and unchanged modes out of the save request. The route
+        // checks the prerequisite only when the user selects `whatsapp`.
         ...(DROP_FOLLOW_UP_OFFERED.includes(draft.dropFollowUp) && (isNew || draft.dropFollowUp !== savedDropFollowUp) && { dropFollowUp: draft.dropFollowUp }),
         dropFollowUpMessage: draft.dropFollowUpMessage,
         analystId: draft.analystId === "" ? null : draft.analystId,
@@ -329,8 +332,8 @@ export default function AgentPage({ params }: { params: Promise<{ id: string }> 
       setSavedPipeline(storedChoice(saved));
       if (isNew) router.replace(`/agents/${saved.id}${tab === "agente" ? "" : `?aba=${tab}`}`);
       else {
-        // A voz escolhida no bloco com o campo Motor fora do Pipeline não foi gravada: ela fica na tela, e a aba
-        // continua marcada como não salva (DESA-589, C3).
+        // A block voice selected with a non-Pipeline engine stays in the draft and keeps the tab marked as
+        // unsaved (DESA-589, C3).
         setDraft(draftAfterSave(toDraft(saved), draft, pieces, savedPipeline));
         setSavedDraft(toDraft(saved));
       }
@@ -348,16 +351,16 @@ export default function AgentPage({ params }: { params: Promise<{ id: string }> 
       <ReadOnlyNotice />
       <Tabs label={fill(t.tabsLabel, { name: draft.name || t.newTitle })} base={TABS_BASE} items={tabs} active={tab} onSelect={(next) => selectTab(parseAgentTab(next, isNew))} />
 
-      {/* As quatro abas do formulário são pedaços do mesmo <form>: trocar de aba não perde nada e não salva nada. */}
+      {/* The four form tabs share a <form>. Switching tabs preserves changes without saving. */}
       <form
         className="grid gap-6"
         onSubmit={(event) => {
           event.preventDefault();
           void submit();
         }}
-        // Campo obrigatório numa aba fechada: o navegador barra o envio sem dizer nada, porque não consegue
-        // pôr o foco num campo escondido. Aqui a aba dele abre, e o campo ganha o foco e a mensagem.
-        // Só o primeiro inválido conta: é o que o navegador mostraria.
+        // The browser blocks required fields in hidden tabs without a visible message because it cannot
+        // focus them. Open the field's tab, focus it, and show its message. Use only the first invalid
+        // field, as the browser would.
         onInvalidCapture={(event) => {
           if (invalidSeen.current) return;
           invalidSeen.current = true;
@@ -377,7 +380,7 @@ export default function AgentPage({ params }: { params: Promise<{ id: string }> 
                 <Field label={t.role} hint={t.roleHint}>
                   <TextInput value={draft.roleLabel} onChange={(event) => set("roleLabel", event.target.value)} maxLength={80} />
                 </Field>
-                {/* O idioma vale para as três peças (o que se ouve, o que se responde e a amostra da voz): fica na Identidade. */}
+                {/* Language applies to all three components, from what the agent hears and says to the voice sample, so it belongs under Identity. */}
                 <Field label={t.language}>
                   <TextInput mono value={draft.language} onChange={(event) => set("language", event.target.value)} required maxLength={20} />
                 </Field>
@@ -425,15 +428,15 @@ export default function AgentPage({ params }: { params: Promise<{ id: string }> 
                   onChange={(nextId) => {
                     const next = engines.data?.find((candidate) => candidate.id === nextId);
                     setPieceMissing("");
-                    // O Pipeline nunca vai em `engine` (a API recusa): o motor de antes fica guardado.
+                    // Pipeline never goes in `engine` because API rejects it. Keep the previous engine.
                     set("pipelineOn", next?.assembled === true);
                     if (next?.assembled === true) return;
                     set("engine", nextId);
-                    // A voz de um motor não existe no outro: trocar de motor volta para a voz padrão.
+                    // A voice belongs to an engine. Changing engines resets the voice to the default.
                     if (!next?.voices.some((voice) => voice.id === draft.voiceId)) set("voiceId", "");
                   }}
                 />
-                {/* No Pipeline, a voz é a do bloco: a do motor não fala. */}
+                {/* Pipeline uses the voice selected in its block instead of the engine voice. */}
                 {draft.pipelineOn ? null : <VoiceField t={t} engine={engine} voiceId={draft.voiceId} language={draft.language} onChange={(next) => set("voiceId", next)} />}
               </div>
               {noisyProven || draft.listeningEnvironment === "noisy" ? (
@@ -458,7 +461,8 @@ export default function AgentPage({ params }: { params: Promise<{ id: string }> 
                   )}
                 </div>
               ) : (
-                // Sem o campo, a linha fica: é ela que conta a quem usa outro motor que o modo existe.
+                // Keep the hint visible without the field, so operators on other engines learn that the mode
+                // exists.
                 <p className="mt-4 max-w-md text-[0.87rem] text-muted">{t.listeningEnvironmentOnlyProven}</p>
               )}
               {backToNormalPending ? (
@@ -481,7 +485,7 @@ export default function AgentPage({ params }: { params: Promise<{ id: string }> 
               {!draft.pipelineOn && engine && !engine.requiresKey ? <p className="mt-4 text-[0.87rem] text-muted">{t.engineSimulated}</p> : null}
             </Panel>
 
-            {/* O Pipeline: as peças vão no salvar quando o campo Motor está nele (fatia 6b). */}
+            {/* When Engine is set to Pipeline, save the components (slice 6b). */}
             {pipelineEngine ? (
               <PipelineBlock
                 t={t}
@@ -495,7 +499,8 @@ export default function AgentPage({ params }: { params: Promise<{ id: string }> 
                   pipelineOn: draft.pipelineOn,
                   engineLabel: engine?.label ?? draft.engine,
                   saved: savedPipeline,
-                  // O mesmo que escolher o Pipeline no campo Motor, que só deixa quando ele está montado. Não salva.
+                  // Selects Pipeline through the same configuration check as the Engine field. Saving is
+                  // separate.
                   onUsePipeline:
                     missing === null
                       ? () => {
@@ -544,7 +549,7 @@ export default function AgentPage({ params }: { params: Promise<{ id: string }> 
                   );
                 })}
               </ul>
-            {/* Agrupadas pelo servidor; nenhuma vem marcada: cada agente escolhe as suas. */}
+            {/* Group tools by server and select none by default. Each agent chooses its own. */}
             {mcpServers.data?.map((server) => {
               const offered = server.tools.filter((tool) => tool.allowed && tool.supported);
               if (offered.length === 0) return null;
@@ -623,7 +628,7 @@ export default function AgentPage({ params }: { params: Promise<{ id: string }> 
                   ))}
                 </Select>
               </Field>
-              {/* O motor sem `guide` (o Gemini Live, desenho R6, seção 3.3): o analista lê, mas a orientação não chega. */}
+              {/* An engine without `guide` (Gemini Live, design R6, section 3.3) supports analysis but cannot receive guidance. */}
               {draft.analystId !== "" && draft.engine !== "" && !GUIDED_ENGINES.includes(draft.engine) ? (
                 <div className="mt-4 max-w-md">
                   <Notice tone="warn">
@@ -658,7 +663,7 @@ export default function AgentPage({ params }: { params: Promise<{ id: string }> 
                   >
                     <option value="off">{t.dropFollowUpOff}</option>
                     <option value="task">{t.dropFollowUpTask}</option>
-                    {/* Indisponível: desabilitada, e o motivo e o caminho aparecem logo abaixo. Já escolhida, continua visível. */}
+                    {/* Disable this unavailable option and show the reason and where to fix it below. Keep it visible if already selected. */}
                     <option value="whatsapp" disabled={whatsAppBlock !== null && draft.dropFollowUp !== "whatsapp"}>
                       {whatsAppBlock ? `${messageOption} (${t.dropFollowUpWhatsAppUnavailable})` : messageOption}
                     </option>
@@ -674,8 +679,9 @@ export default function AgentPage({ params }: { params: Promise<{ id: string }> 
                 </Field>
               </div>
               {whatsAppBlock ? (
-                // O motivo da opção desabilitada e o caminho para resolver. Vira alerta só quando o modo
-                // escolhido é o que ficou indisponível: aí a mensagem não sai, e cada queda vira pendência.
+                // The reason and remedy for the disabled option. Show an alert only if the selected mode
+                // became unavailable. In that case the message is skipped, and each dropped call creates a
+                // follow-up task.
                 draft.dropFollowUp === "whatsapp" ? (
                   <div className="mt-3 max-w-prose">
                     <Notice tone="fail">
@@ -695,7 +701,8 @@ export default function AgentPage({ params }: { params: Promise<{ id: string }> 
                 )
               ) : null}
               {callBackBlock ? (
-                // Como o WhatsApp: o motivo e o caminho; alerta só quando a religação já é o modo escolhido.
+                // As with WhatsApp, show the reason and remedy. Use an alert only when callback is already
+                // selected.
                 draft.dropFollowUp === "call_back" ? (
                   <div className="mt-3 max-w-prose">
                     <Notice tone="fail">
@@ -715,7 +722,7 @@ export default function AgentPage({ params }: { params: Promise<{ id: string }> 
                 )
               ) : null}
               {draft.dropFollowUp === "call_back" ? (
-                // Quantas tentativas e quando (fixos no código, seção 3.6), e a lista de não ligar.
+                // Attempt count and timing (fixed in code, section 3.6), plus the do-not-call list.
                 <div className="mt-4 grid max-w-prose gap-2">
                   <p className="text-[0.87rem] text-muted">{t.dropFollowUpCallBackHow}</p>
                   <p className="text-[0.87rem] text-muted">{t.dropFollowUpCallBackDoNotCall}</p>
@@ -775,7 +782,7 @@ export default function AgentPage({ params }: { params: Promise<{ id: string }> 
 
         </fieldset>
 
-        {/* O rodapé só nas abas do formulário: Testes tem os botões dele. */}
+        {/* Only the form tabs have this footer. Tests has its own buttons. */}
         {FORM_TABS.includes(tab) ? (
           <>
             {canConfigure ? (
@@ -796,7 +803,7 @@ export default function AgentPage({ params }: { params: Promise<{ id: string }> 
             {confirming ? (
               <Notice tone="fail">
                 <p>{fill(t.deleteConfirm, { name: draft.name })}</p>
-                {/* O que vai junto: o agente sai da lista de destinos de quem o tinha marcado. */}
+                {/* Deletion also removes the agent from any referring agent's handoff targets. */}
                 {handingOffHere.length > 0 ? <p>{fill(t.deleteHandoffTargets, { name: draft.name, agents: handingOffHere.map((other) => other.name).join(", ") })}</p> : null}
                 <div className="mt-1 flex flex-wrap gap-2">
                   <Button variant="danger" busy={remove.busy} onClick={() => void remove.run(() => api(`/agents/${id}`, { method: "DELETE" })).then((ok) => ok && router.replace("/agents"))}>

@@ -15,7 +15,7 @@ import { createSimulatedEngine } from "./engines/simulated";
 import { FERRAMENTAS, OUTCOME_ONLY_BODY_BEFORE_ANALYSIS, TRANSCRICAO } from "./testing/outcome-bodies";
 import type { ClassifyInput, VoiceEngine } from "./types";
 
-/** Uma resposta completa e válida, como o provedor devolveria no texto JSON. */
+/** A full valid response in the JSON text format returned by the provider. */
 const resposta = (overrides: Record<string, unknown> = {}) => ({
   outcome: "booked",
   confidence: 0.9,
@@ -30,7 +30,7 @@ const resposta = (overrides: Record<string, unknown> = {}) => ({
 });
 
 describe("readAnalysisGuess", () => {
-  it("lê o desfecho e a análise, com os critérios na ordem da régua", () => {
+  it("reads outcome and analysis with criteria in rubric order", () => {
     const lida = readAnalysisGuess(resposta());
     expect(lida?.guess).toEqual({ outcome: "booked", confidence: 0.9, evidence: "Pode marcar quinta." });
     expect(lida?.analysis.criteria.map((criterion) => criterion.id)).toEqual([...ANALYSIS_CRITERIA]);
@@ -38,7 +38,7 @@ describe("readAnalysisGuess", () => {
     expect(lida?.analysis).toMatchObject({ temperature: { start: "warm", middle: "unknown", end: "hot" }, nextStep: "Lembrar na véspera." });
   });
 
-  it("não aceita nota vinda do modelo: ela não faz parte da forma lida", () => {
+  it("rejects a score from the model because the schema does not include it", () => {
     expect(readAnalysisGuess({ ...resposta(), score: 10 })?.analysis).not.toHaveProperty("score");
   });
 
@@ -55,30 +55,30 @@ describe("readAnalysisGuess", () => {
     ["resposta com 281 caracteres", { objections: [{ ...objecao, response: "x".repeat(281) }] }],
     ["quatro pontos fortes", { strengths: ["a", "b", "c", "d"] }],
     ["próximo passo com 281 caracteres", { nextStep: "x".repeat(281) }],
-  ])("%s é fora da forma", (_, overrides) => {
+  ])("%s is malformed", (_, overrides) => {
     expect(readAnalysisGuess(resposta(overrides))).toBeNull();
   });
 
-  it("aceita o limite exato: cinco objeções de 280 caracteres por campo", () => {
+  it("accepts the exact limit of five objections with 280 characters per field", () => {
     const cheia = { objection: "x".repeat(280), quote: "y".repeat(280), response: "z".repeat(280), handled: "partial" };
     expect(readAnalysisGuess(resposta({ objections: Array.from({ length: 5 }, () => cheia) }))?.analysis.objections).toHaveLength(5);
   });
 });
 
 describe("clipTranscriptForAnalysis", () => {
-  it("até 24 000 caracteres vai inteira", () => {
+  it("keeps transcripts up to 24,000 characters intact", () => {
     const inteira = "a".repeat(24_000);
     expect(clipTranscriptForAnalysis(inteira)).toBe(inteira);
   });
 
-  it("acima disso vão as primeiras 8 000 e as últimas 16 000, com a marca no meio", () => {
+  it("keeps the first 8,000 and last 16,000 characters with a marker between them", () => {
     const longa = `${"c".repeat(8_000)}${"m".repeat(10_000)}${"f".repeat(16_000)}`;
     expect(clipTranscriptForAnalysis(longa)).toBe(`${"c".repeat(8_000)}\n${OMITTED_TURNS_MARK}\n${"f".repeat(16_000)}`);
   });
 });
 
 describe("analysisPrompt", () => {
-  it("leva o pedido do desfecho, a régua inteira, as regras da citação e a transcrição", () => {
+  it("includes the outcome request, complete rubric, citation rules, and transcript", () => {
     const prompt = analysisPrompt({ transcript: TRANSCRICAO, tools: FERRAMENTAS });
     expect(prompt).toContain("classify its business outcome");
     for (const id of ANALYSIS_CRITERIA) expect(prompt).toContain(`- ${id}:`);
@@ -90,7 +90,7 @@ describe("analysisPrompt", () => {
   });
 });
 
-describe("os schemas do pedido completo", () => {
+describe("schemas for complete requests", () => {
   /** Percorre todo objeto do schema. */
   const objects = (node: unknown): Record<string, unknown>[] => {
     if (typeof node !== "object" || node === null) return [];
@@ -99,7 +99,7 @@ describe("os schemas do pedido completo", () => {
     return [...own, ...Object.values(record).flatMap(objects)];
   };
 
-  it("o do OpenAI é strict: additionalProperties false e todo campo em required, em todo nível", () => {
+  it("OpenAI schema is strict with additionalProperties false and every field required at every level", () => {
     const all = objects(ANALYSIS_SCHEMA);
     expect(all.length).toBeGreaterThan(5);
     for (const object of all) {
@@ -108,13 +108,13 @@ describe("os schemas do pedido completo", () => {
     }
   });
 
-  it("o do Google não leva additionalProperties em nível nenhum, e exige todo campo", () => {
+  it("Google schema omits additionalProperties at every level and requires every field", () => {
     expect(JSON.stringify(ANALYSIS_SCHEMA_GOOGLE)).not.toContain("additionalProperties");
     for (const object of objects(ANALYSIS_SCHEMA_GOOGLE)) expect(object.required).toEqual(Object.keys(object.properties as object));
   });
 });
 
-/** Um `fetch` falso que guarda o pedido e devolve o texto JSON no envelope do provedor. */
+/** A stub `fetch` captures the request and wraps JSON text in the provider response format. */
 const fakeProvider = (engine: VoiceEngine, text: string) => {
   const sent: { body: string; url: string }[] = [];
   const envelope =
@@ -134,11 +134,11 @@ const classify = (engine: VoiceEngine, input: ClassifyInput, options: Parameters
   return run.call(engine, "chave-de-teste", input, options);
 };
 
-describe.each([openai, gemini])("$id: o pedido ao provedor", (engine) => {
+describe.each([openai, gemini])("$id: provider request", (engine) => {
   const id = engine.id as keyof typeof OUTCOME_ONLY_BODY_BEFORE_ANALYSIS;
   const desfecho = JSON.stringify({ outcome: "booked", confidence: 0.9, evidence: "Pode marcar quinta." });
 
-  it("declara a análise", () => {
+  it("advertises analysis support", () => {
     expect(engine.analyzes).toBe(true);
   });
 
@@ -170,7 +170,7 @@ describe.each([openai, gemini])("$id: o pedido ao provedor", (engine) => {
     expect(result).not.toHaveProperty("analysis");
   });
 
-  it("completo: uma chamada, com o pedido da análise, o schema da análise e o prazo de 30 s", async () => {
+  it("complete sends one request with the analysis prompt, analysis schema, and 30 s deadline", async () => {
     const provider = fakeProvider(engine, JSON.stringify(resposta()));
     const prazos: number[] = [];
     const result = await classify(
@@ -203,7 +203,7 @@ describe.each([openai, gemini])("$id: o pedido ao provedor", (engine) => {
     expect(result).toMatchObject({ ok: true, guess: { outcome: "booked", confidence: 0.9 }, analysis: readAnalysisGuess(resposta())?.analysis });
   });
 
-  it("completo: o prazo de quem chamou vale sobre o de 30 s", async () => {
+  it("complete uses the caller’s deadline instead of the default 30 s", async () => {
     const provider = fakeProvider(engine, JSON.stringify(resposta()));
     const prazos: number[] = [];
     await classify(
@@ -225,14 +225,14 @@ describe.each([openai, gemini])("$id: o pedido ao provedor", (engine) => {
     ["só o desfecho, sem a análise", desfecho],
     ["seis objeções", JSON.stringify(resposta({ objections: Array.from({ length: 6 }, () => resposta().objections[0]) }))],
     ["texto que não é JSON", "não é JSON"],
-  ])("completo com resposta fora da forma (%s) é unexpected_response, e o que foi cobrado vem junto", async (_, text) => {
+  ])("complete returns unexpected_response for malformed replies (%s) and retains billed usage", async (_, text) => {
     const provider = fakeProvider(engine, text);
     const result = await classify(engine, { transcript: TRANSCRICAO, tools: FERRAMENTAS, analyze: true }, { fetch: provider.fetch });
     expect(result).toMatchObject({ ok: false, failure: "unexpected_response", status: 200 });
     expect(result.costCents).toBeGreaterThan(0);
   });
 
-  it("completo corta a transcrição longa no pedido", async () => {
+  it("complete truncates long transcripts in the request", async () => {
     const provider = fakeProvider(engine, JSON.stringify(resposta()));
     const longa = `Cliente: ${"a".repeat(30_000)}`;
     await classify(engine, { transcript: longa, tools: [], analyze: true }, { fetch: provider.fetch });
@@ -241,7 +241,7 @@ describe.each([openai, gemini])("$id: o pedido ao provedor", (engine) => {
 });
 
 describe("motor simulado", () => {
-  it("não declara análise, e com analyze continua sem análise e sem custo", async () => {
+  it("does not advertise analysis and returns no analysis or cost when analyze is called", async () => {
     const engine = createSimulatedEngine();
     expect(engine.analyzes).toBeUndefined();
     const result = await classify(engine, { transcript: TRANSCRICAO, tools: [], analyze: true }, {});

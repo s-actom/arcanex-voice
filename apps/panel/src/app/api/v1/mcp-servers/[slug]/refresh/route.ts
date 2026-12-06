@@ -2,9 +2,9 @@ import { handle, notFound } from "../../../../../../server/context";
 import { MCP_SLUG, lookTools, refreshView, storedServer } from "../../../../../../server/mcp-servers";
 
 /**
- * Busca de novo as ferramentas de um servidor gravado e diz o que mudou por ferramenta (nova, mudou,
- * sumiu), sem gravar: a que mudou volta desmarcada, e quem grava é o `PUT`. A busca usa o segredo
- * guardado contra o servidor, por isso a sessão de suporte não chama.
+ * Rediscover a saved server's tools without saving and report each as added, changed, or removed. Changed
+ * tools come back unchecked until `PUT` saves them. Discovery uses the stored secret with the server, so
+ * support sessions cannot request it.
  */
 const looked = new WeakMap<object, ReturnType<typeof refreshView>>();
 const key = (params: Record<string, string>): object => params;

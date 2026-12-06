@@ -1,12 +1,12 @@
 // dono: @s-actom
-// motivo: marcador de conflito esquecido em arquivo que nenhum compilador lê (markdown, shell, yaml,
-//   sql) chega à main sem ninguém ver; no Deskcomm um instalador foi publicado assim.
+// motivo: Deskcomm published an installer with a merge conflict marker. Markdown, shell,
+//   YAML and SQL can contain markers that a compiler never sees.
 // revisar em: 2027-05-10
 import { describe, it, expect } from "vitest";
 import { REPO_ROOT, expectClean, fixture, listFiles, read } from "./_lib";
 
 const BINARY = /\.(png|jpe?g|gif|webp|ico|pdf|woff2?|ttf|otf|gz|zip|wav|mp3|ogg|ulaw|sln)$/i;
-// `=======` sozinho fica de fora: é sublinhado de título válido em markdown.
+// Ignore `=======` on its own because it can underline a Markdown heading.
 const MARKER = /^(?:<{7}|>{7}|\|{7}) /;
 
 function check(root: string): string[] {
@@ -15,21 +15,21 @@ function check(root: string): string[] {
     read(root, file)
       .split("\n")
       .forEach((line, index) => {
-        if (MARKER.test(line)) violations.push(`${file}:${index + 1}: marcador de conflito`);
+        if (MARKER.test(line)) violations.push(`${file}:${index + 1}: merge conflict marker`);
       });
   }
   return violations;
 }
 
 describe("no-conflict-markers", () => {
-  it("nenhum arquivo carrega marcador de conflito", () => {
-    expectClean(check(REPO_ROOT), "Resolva o conflito lendo os dois lados e apague as linhas `<<<<<<<`, `=======` e `>>>>>>>`.");
+  it("finds no conflict markers in tracked files", () => {
+    expectClean(check(REPO_ROOT), "Review both sides of the conflict, resolve it, and remove the `<<<<<<<`, `=======`, and `>>>>>>>` lines.");
   });
 
-  it("reprova os marcadores de abertura e de fechamento", () => {
+  it("rejects opening and closing conflict markers", () => {
     expect(check(fixture("no-conflict-markers"))).toEqual([
-      "docs/merged.md:3: marcador de conflito",
-      "docs/merged.md:7: marcador de conflito",
+      "docs/merged.md:3: merge conflict marker",
+      "docs/merged.md:7: merge conflict marker",
     ]);
   });
 });

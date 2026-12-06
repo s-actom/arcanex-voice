@@ -21,8 +21,8 @@ afterAll(async () => {
 const long = (n: number, char = "a"): string => char.repeat(n);
 
 /**
- * Os limites do contrato, escritos como números: o teste não lê o limite da constante. Se alguém
- * muda a constante, a comparação abaixo cai, e os casos de N e N+1 também.
+ * Use literal contract values in tests so changing a production constant fails the direct check and both N
+ * and N+1 cases.
  */
 const CONTRACT = { notifyMessage: 1000, approvalQuestion: 300, approvalContext: 1000, taskDetails: 2000, transferReason: 300, transferSummary: 2000, endCallReason: 300 };
 const ARGS_MAX = 16000;
@@ -32,7 +32,7 @@ const approvalExpires = async (_approvalId: string, ctx: FakeContext) => {
   return "expired" as const;
 };
 
-/** Onde o texto aceito fica gravado pelo efeito da ferramenta. */
+/** Read the accepted text where the tool’s effect wrote it. */
 const cases = [
   {
     tool: notifyHuman,
@@ -76,7 +76,7 @@ const cases = [
     args: (text: string) => ({ reason: "Quer falar com o financeiro.", summary: text }),
     effect: async (ctx: FakeContext) => {
       const summary = (await eventsOf(app, ctx.callId)).find((event) => event.kind === "transfer_started")?.payload.summary;
-      // O aviso de painel leva o mesmo resumo, inteiro.
+      // The panel notification carries the same full summary.
       expect((await notificationsOf(app, ctx.organizationId))[0]?.body).toContain(String(summary));
       return summary;
     },
@@ -86,21 +86,21 @@ const cases = [
     field: "reason",
     max: CONTRACT.endCallReason,
     args: (text: string) => ({ reason: text }),
-    // O motivo do encerramento só fica no registro da chamada da ferramenta.
+    // The hangup reason survives only in the tool call event.
     effect: async (ctx: FakeContext) => ((await eventsOf(app, ctx.callId)).find((event) => event.kind === "tool_called")?.payload as { args?: { reason?: string } } | undefined)?.args?.reason,
   },
 ] as const;
 
 const fixture = (label: string) => createFixture(app, label, { transferTo: "+5531999998888", onWait: approvalExpires });
 
-describe("o teto de tamanho dos textos das ferramentas", () => {
-  it("as constantes são as do contrato", () => {
+describe("tool text length limits", () => {
+  it("uses the constant limits from the contract", () => {
     expect(TEXT_MAX).toEqual(CONTRACT);
     expect(TOOL_CALLED_ARGS_MAX).toBe(ARGS_MAX);
   });
 
   for (const { tool, field, max, args, effect } of cases) {
-    it(`${tool.name}.${field} acima de ${max} caracteres é recusado com o limite, sem cortar e sem efeito`, async () => {
+    it(`${tool.name}.${field} over ${max} characters is rejected with the limit, without truncation or effect`, async () => {
       const ctx = await fixture(`teto ${tool.name} ${field}`);
       const result = await runTool(tool, args(long(max + 1)), ctx);
 
@@ -113,20 +113,20 @@ describe("o teto de tamanho dos textos das ferramentas", () => {
       expect((await eventsOf(app, ctx.callId)).map((event) => event.kind)).toEqual(["tool_called", "tool_result"]);
     });
 
-    it(`${tool.name}.${field} com exatamente ${max} caracteres passa, e o texto chega inteiro ao efeito`, async () => {
+    it(`${tool.name}.${field} with exactly ${max} characters passes unchanged to the effect`, async () => {
       const ctx = await fixture(`teto exato ${tool.name} ${field}`);
       const text = long(max);
       expect((await runTool(tool, args(text), ctx)).ok).toBe(true);
       expect(await effect(ctx)).toBe(text);
     });
 
-    it(`${tool.name} anuncia ao modelo o limite de ${field}`, () => {
+    it(`${tool.name} tells the model the limit for ${field}`, () => {
       expect((tool.parameters as { properties: Record<string, { maxLength?: number }> }).properties[field]?.maxLength).toBe(max);
     });
   }
 });
 
-/** Ferramenta sem `personalTextArgs` que aceita qualquer texto: mede o teto do registro sozinho. */
+/** A tool without `personalTextArgs` accepts arbitrary text to isolate the log cap. */
 const echo: Tool = {
   name: "eco",
   description: "Devolve o texto (teste).",
@@ -137,8 +137,8 @@ const echo: Tool = {
 
 const calledArgs = async (callId: string) => (await eventsOf(app, callId)).find((event) => event.kind === "tool_called")?.payload.args;
 
-describe("o teto do registro dos argumentos em tool_called", () => {
-  it("texto gigante recusado: o tool_called grava só a marca com o tamanho, e nenhum evento da ligação guarda o texto", async () => {
+describe("argument logging cap for tool_called", () => {
+  it("rejects oversized text, records only its size marker in tool_called, and keeps text out of every call event", async () => {
     const ctx = await fixture("tool_called gigante");
     const message = long(200_000);
     const result = await runTool(notifyHuman, { message }, ctx);
@@ -152,7 +152,7 @@ describe("o teto do registro dos argumentos em tool_called", () => {
     expect(leaked?.n).toBe(0);
   });
 
-  /** O maior argumento válido de cada ferramenta com todo texto limitado, no pior escape do JSON (`\u0001` vira 6 caracteres). */
+  /** Use the largest valid argument per tool with every text limit reached and worst-case JSON escaping (`\u0001` takes 6 characters). */
   const worst = (n: number) => long(n, "\u0001");
   const largestValid = [
     { tool: transferToHuman, args: { reason: worst(CONTRACT.transferReason), summary: worst(CONTRACT.transferSummary) } },
@@ -160,14 +160,14 @@ describe("o teto do registro dos argumentos em tool_called", () => {
     { tool: endCall, args: { reason: worst(CONTRACT.endCallReason) } },
   ];
   for (const { tool, args } of largestValid) {
-    it(`o maior argumento válido do ${tool.name}, todo de caractere de controle (o pior escape), é gravado inteiro`, async () => {
+    it(`the largest valid ${tool.name} argument is logged intact even with control characters requiring the most escaping`, async () => {
       const ctx = await fixture(`tool_called pior escape ${tool.name}`);
       expect((await runTool(tool, args, ctx)).ok).toBe(true);
       expect(await calledArgs(ctx.callId)).toEqual(args);
     });
   }
 
-  it(`argumento com o JSON de exatamente ${ARGS_MAX} caracteres é gravado inteiro; com ${ARGS_MAX + 1}, vira a marca`, async () => {
+  it(`a JSON argument of ${ARGS_MAX} characters is stored intact, while ${ARGS_MAX + 1} yields a marker`, async () => {
     const wrapper = JSON.stringify({ x: "" }).length;
     const exact = { x: long(ARGS_MAX - wrapper) };
     expect(JSON.stringify(exact).length).toBe(ARGS_MAX);
@@ -181,14 +181,14 @@ describe("o teto do registro dos argumentos em tool_called", () => {
     expect(await calledArgs(aboveLimit.callId)).toEqual({ omitted: "too_long", chars: ARGS_MAX + 1 });
   });
 
-  it("a marca vale para ferramenta que não existe, e o texto pessoal continua com a marca dele", () => {
+  it("records the size marker even for unknown tools and still records the separate personal-text marker", () => {
     expect(toolCalledArgs(undefined, { y: long(ARGS_MAX) })).toEqual({ omitted: "too_long", chars: ARGS_MAX + 8 });
     expect(toolCalledArgs(undefined, { y: "curto" })).toEqual({ y: "curto" });
     expect(toolCalledArgs(undefined, undefined)).toBeNull();
     expect(toolCalledArgs(createTask, { details: long(200_000) })).toEqual({ omitted: "personal_text" });
   });
 
-  it("argumento que não serializa vira a marca, sem lançar", () => {
+  it("uses the marker for unserializable arguments without throwing", () => {
     const circular: Record<string, unknown> = {};
     circular.self = circular;
     expect(toolCalledArgs(undefined, circular)).toEqual({ omitted: "unserializable" });

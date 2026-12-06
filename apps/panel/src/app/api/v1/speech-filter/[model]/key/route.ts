@@ -5,13 +5,13 @@ import { keyedModel, removeDecisionModelKey, saveDecisionModelKey, testDecisionM
 
 interface Saved {
   model: DecisionModel;
-  /** A chave recém-gravada, cifrada: é testada depois da gravação e nunca vai na resposta. */
+  /** Test the encrypted key after saving it. The response never includes the key. */
   stored: string;
 }
 
 /**
- * Grava a chave do modelo de decisão, cifrada, e a testa em seguida pelo `checkKey` dele, fora da
- * transação. O teste nunca impede a gravação; `check: null` diz que o limite de testes o adiou.
+ * Save the encrypted decision model key, then test it through its `checkKey` outside the transaction. The
+ * test does not block saving. `check: null` means the test limit deferred it.
  */
 export const PUT = handle(
   {
@@ -26,7 +26,7 @@ export const PUT = handle(
   },
 );
 
-/** Remove a chave e o último teste. Recusa enquanto o modelo estiver ligado. */
+/** Remove the key and latest test. Refuse while the model is enabled. */
 export const DELETE = handle({ configure: true }, async ({ q, params }) => {
   await removeDecisionModelKey(q, await keyedModel(params.model ?? ""));
   return { configured: false };

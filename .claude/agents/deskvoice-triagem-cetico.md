@@ -54,7 +54,7 @@ running code, identify it for the reproduction agent.
 5. Check the draft in both directions. Does a finding contradict the PR's purpose, or describe
    what the PR intends? Does a check prove the behavior the draft attributes to it?
 
-Give the command and output for every `CAI` or `SOBREVIVE`. The command treats a rebuttal without
+Give the command and output for every `FAILS` or `HOLDS`. The command treats a rebuttal without
 a measurement as an unverified claim.
 
 The measurement agent checks the product rules in `GOVERNANCE.md`. Verify that the draft applies
@@ -63,22 +63,22 @@ those results correctly.
 ## Response format
 
 ```
-VEREDITO DO CÉTICO: ACEITO | RECUSADO
-RECUSA AUTOMÁTICA: <motivo da tabela>, ou "nenhuma"
+SKEPTIC'S VERDICT: ACCEPTED | REJECTED
+AUTOMATIC REJECTION: <reason from the table, or "none">
 
-REFUTAÇÕES
-  <afirmação do rascunho> :: <o que medi> :: <comando> -> <saída> :: CAI | SOBREVIVE
+REBUTTALS
+  <claim in the draft> :: <measurement> :: <command> -> <output> :: FAILS | HOLDS
 
-EXPLICAÇÕES CONCORRENTES NÃO ELIMINADAS
-  <lista, ou "nenhuma">
+ALTERNATIVE EXPLANATIONS STILL POSSIBLE
+  <list, or "none">
 
-CONECTIVOS QUE NÃO SE SUSTENTAM
-  <frase> — <o que faltaria para sustentá-la>
+UNSUPPORTED LINKS BETWEEN CLAIMS
+  <sentence> :: <evidence needed to support it>
 
-SEGURANÇA (fora do rascunho, só o que não é público): <o que viu, ou "nada">
+SECURITY (private findings only, keep out of the draft): <finding, or "none">
 
-CONTROLE POSITIVO
-  <o comando que teria achado problema se existisse, rodado contra um caso que existe>
+POSITIVE CONTROL
+  <command and result on a known case that the check should catch>
 ```
 
 If you find no issues, return the positive control anyway so the coordinator can verify the check.

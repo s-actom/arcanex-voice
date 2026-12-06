@@ -1,6 +1,5 @@
-// O motor simulado em modo texto (item 7, fatia 7a, seção 5.3 de
-// docs/specs/2026-11-21-testes-do-agente.md). O modo de áudio continua em simulated.test.ts, sem
-// mudança.
+// Text-mode simulator (item 7, slice 7a, section 5.3 of docs/specs/2026-11-21-testes-do-agente.md). Audio
+// mode stays covered in simulated.test.ts.
 import { describe, expect, it } from "vitest";
 import type { VoiceSession, VoiceSessionConfig } from "../types";
 import { createSimulatedEngine, SIMULATED_PREFIX, type SimulatedScript } from "./simulated";
@@ -41,12 +40,12 @@ describe("motor simulado em modo texto", () => {
     expect(createSimulatedEngine().textMode).toBe(true);
   });
 
-  it("a fala chega por sendUserText, o agente responde só em texto, e turnDone sai na espera nova e no fim do roteiro", async () => {
+  it("sendUserText emits a text-only reply and turnDone at the next wait and at script end", async () => {
     const clock = manualScheduler();
     const session = await createSimulatedEngine({ schedule: clock.schedule }).connect(config("text", "Olá."), "");
     const log = record(session);
     clock.flush();
-    // A abertura: a saudação e a primeira espera.
+    // Opening emits the greeting and enters the first wait.
     expect(log).toEqual(["agent: Olá.", "turnDone"]);
 
     session.sendUserText?.("Quero remarcar.");
@@ -58,10 +57,10 @@ describe("motor simulado em modo texto", () => {
 
     session.sendUserText?.("Obrigada.");
     clock.flush();
-    // O roteiro termina sem `end`: a resposta acabou, e a sessão fica aberta.
+    // The script ends without `end`, so the reply finishes while the session stays open.
     expect(log.slice(7)).toEqual(["user: Obrigada.", "agent: Tchau.", "turnDone"]);
 
-    // Depois do fim, a fala recebe a resposta vazia.
+    // After the script finishes, user speech receives an empty response.
     session.sendUserText?.("Alô?");
     clock.flush();
     expect(log.slice(10)).toEqual(["user: Alô?", "turnDone"]);
@@ -69,7 +68,7 @@ describe("motor simulado em modo texto", () => {
     expect(log).not.toContain("callerTurnEnded");
   });
 
-  it("sem saudação, a fala mandada antes de o roteiro esperar fica guardada, sem turnDone antes dela", async () => {
+  it("without a greeting, buffers speech sent before the script waits and emits no early turnDone", async () => {
     const clock = manualScheduler();
     const session = await createSimulatedEngine({ schedule: clock.schedule }).connect(config("text"), "");
     const log = record(session);
@@ -78,7 +77,7 @@ describe("motor simulado em modo texto", () => {
     expect(log).toEqual(["user: Quero remarcar.", "agent: Vou anotar.", "tool sim-1 create_task"]);
   });
 
-  it("no modo de áudio, nada muda: sendUserText não faz nada, e turnDone não sai", async () => {
+  it("in audio mode, sendUserText remains a no-op and turnDone stays absent", async () => {
     const clock = manualScheduler();
     for (const mode of [undefined, "audio"] as const) {
       const session = await createSimulatedEngine({ schedule: clock.schedule }).connect(config(mode, "Olá."), "");

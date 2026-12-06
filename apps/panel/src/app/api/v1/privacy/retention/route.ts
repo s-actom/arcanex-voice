@@ -5,9 +5,9 @@ import { handle } from "../../../../../server/context";
 const body = z.object({ days: transcriptRetentionSchema.nullable() });
 
 /**
- * Grava o prazo de guarda da transcrição (`null` = para sempre) e registra quem mudou, de quanto
- * para quanto. Com prazo, a rotina roda em seguida e se reagenda uma vez por dia. A confirmação
- * de quem reduz o prazo é da tela; aqui só passa o que está dentro do piso e do teto.
+ * Save transcript retention (`null` means indefinitely) and record who changed it and both values. With a
+ * retention period, run the routine now and then once per day. The panel prompts for confirmation when
+ * shortening retention. The route enforces the minimum and maximum.
  */
 export const PUT = handle({ body, configure: true }, async ({ q, body, session, deps }) => {
   const now = deps.clock.now();

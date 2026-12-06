@@ -17,7 +17,7 @@ import { Button, Field, Notice, PageHeader, Panel, Skeleton, TextArea, TextInput
 import { useCanConfigure } from "../../../ui/me";
 import type { OutboundPolicy } from "../../../ui/types";
 
-/** A política, com a trava da administração da instalação (seção 3.4 do R8, fatia 7b). */
+/** The outbound policy includes the installation administrator's lock (section 3.4 of R8, slice 7b). */
 type Policy = OutboundPolicy & { lockedByInstallation: boolean };
 
 interface Blocked {
@@ -38,7 +38,7 @@ export default function OutboundPage() {
   const limits = useAction();
   const add = useAction();
   const remove = useAction();
-  // O número cuja remoção espera confirmação: o botão da linha só abre o pedido, nunca remove.
+  // The number awaiting deletion confirmation. The row action only opens the dialog.
   const [removing, setRemoving] = useState<string | null>(null);
   useEffect(() => {
     if (policy.data) setDraft(policy.data);
@@ -47,7 +47,7 @@ export default function OutboundPage() {
   if (policy.error && !policy.data) return <Notice tone="fail">{errorText(policy.error)}</Notice>;
   if (!draft || !policy.data) return <Skeleton lines={4} />;
   const enabled = policy.data.enabled;
-  // Com a trava, o interruptor fica desabilitado; quem garante é a rota e a porta única do processo de voz.
+  // The lock disables the switch. The route and the voice process's common entry point enforce it.
   const locked = policy.data.lockedByInstallation;
   const set = <K extends keyof OutboundPolicy>(key: K, value: OutboundPolicy[K]): void => setDraft({ ...draft, [key]: value });
   const put = (body: Partial<OutboundPolicy>) => async (): Promise<void> => {
@@ -177,7 +177,7 @@ export default function OutboundPage() {
           {blocked.data?.length === 0 ? (
             <div className="grid gap-1 text-muted">
               <p>{t.dncEmpty}</p>
-              {/* Sem permissão de configurar não há campo para colar: o próximo passo não é dele. */}
+              {/* Hide the input for users without configuration access because they cannot take the next step. */}
               {canConfigure ? <p>{t.dncEmptyNext}</p> : null}
             </div>
           ) : null}

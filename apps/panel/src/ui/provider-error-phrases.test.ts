@@ -16,7 +16,7 @@ import ptSpeechFilter from "../i18n/pt-BR/speech-filter";
 import ptTimeline from "../i18n/pt-BR/timeline";
 import ptVoice from "../i18n/pt-BR/voice";
 
-// O resultado de provedor que vira frase: tudo menos o que não é falha.
+// Provider results that get messages: all failure outcomes.
 const FAILURES = KEY_CHECK_RESULTS.filter((code) => code !== "accepted" && code !== "not_needed");
 
 const LOCALES = [
@@ -27,7 +27,7 @@ const LOCALES = [
 
 type Dicts = (typeof LOCALES)[number][1];
 
-/** Cada bloco que traduz o resultado do provedor, com o nome que aparece na falha. */
+/** Every section that translates provider outcome codes, with its display name in the failure message. */
 const blocks = (d: Dicts): Array<[string, Record<string, string>]> => [
   ["voice.results", d.voice.results],
   ["speech-filter.results", d.speechFilter.results],
@@ -40,8 +40,8 @@ const blocks = (d: Dicts): Array<[string, Record<string, string>]> => [
   ["timeline.events.caller_speech_read.reasons", d.timeline.events.caller_speech_read.reasons],
 ];
 
-describe("o erro do lado do provedor (provider_error) tem frase própria", () => {
-  it.each(LOCALES)("%s: todo bloco que tem unreachable tem provider_error, com frase diferente", (_locale, dicts) => {
+describe("Provider-side error (provider_error) has distinct wording", () => {
+  it.each(LOCALES)("%s: every dictionary block with unreachable has provider_error with distinct wording", (_locale, dicts) => {
     for (const [name, phrases] of blocks(dicts)) {
       expect(phrases.unreachable, name).toBeTruthy();
       expect(phrases.provider_error, name).toBeTruthy();
@@ -49,20 +49,20 @@ describe("o erro do lado do provedor (provider_error) tem frase própria", () =>
     }
   });
 
-  it.each(LOCALES)("%s: os blocos das telas de chave cobrem toda falha do vocabulário fechado", (_locale, dicts) => {
-    // O cérebro não tem model_unavailable (brainFailureByStatus): o bloco dele fica de fora desta conta.
+  it.each(LOCALES)("%s: key settings cover every failure in the fixed vocabulary", (_locale, dicts) => {
+    // The brain lacks model_unavailable (brainFailureByStatus), so its section is outside this count.
     for (const [name, phrases] of blocks(dicts).slice(0, 3)) {
       for (const code of FAILURES) expect(phrases[code], `${name}.${code}`).toBeTruthy();
     }
   });
 
-  it.each(LOCALES)("%s: a frase não manda conferir a rede nem a chave", (_locale, dicts) => {
+  it.each(LOCALES)("%s: the message does not suggest checking the network or key", (_locale, dicts) => {
     for (const [name, phrases] of blocks(dicts)) {
       expect(phrases.provider_error, name).not.toMatch(/internet|\brede\b|\bred\b|network|chave|clave|\bkey\b/i);
     }
   });
 
-  it("pt-BR: a tela da voz mostra a frase pedida no desenho (o 502 do /v2/voices)", () => {
+  it("pt-BR: the voice page displays the wording required by the design for a 502 from /v2/voices", () => {
     expect(ptVoice.results.provider_error).toBe("o fornecedor respondeu com erro do lado dele. Costuma passar sozinho: tente de novo em alguns minutos.");
   });
 });

@@ -6,8 +6,8 @@ import type { ServerDeps } from "./context";
 const REPOSITORY = project.repository.replace(/^github:/, "");
 const RELEASES_URL = `https://api.github.com/repos/${REPOSITORY}/releases?per_page=30`;
 const TIMEOUT_MS = 5000;
-// Curto de propósito: a tela não pode anunciar por horas uma versão que mudou. A falha dura menos
-// ainda, para a consulta voltar logo; o limite público do GitHub (60 por hora) fica longe.
+// Cache successful checks briefly to keep the advertised version current. Retry failures sooner while
+// staying below GitHub's public limit of 60 requests per hour.
 const FRESH_MS = 10 * 60 * 1000;
 const RETRY_MS = 60 * 1000;
 
@@ -23,15 +23,15 @@ export interface PublishedRelease {
   version: string;
   publishedAt: string | null;
   url: string;
-  /** Os itens do bloco "Requer atenção" da nota: o que o operador precisa fazer. */
+  /** Actions operators must take, from the release's Action required section or its historical “Requer atenção” equivalent. */
   attention: NoteItem[];
   sections: Array<{ heading: string; items: NoteItem[] }>;
 }
-/** `ok: false` = não deu para consultar agora. Nunca vira "você está na mais recente". */
+/** `ok: false` means the panel could not check for releases. The panel cannot confirm that the installed version is current. */
 export type Published = { ok: true; latest: string | null; newer: PublishedRelease[] } | { ok: false };
 
 const FINAL_VERSION = /^\d+\.\d+\.\d+$/;
-/** Versão publicada final (X.Y.Z). `local`, `dev` e pré-versão não entram: a tela não atualiza a partir delas. */
+/** A published final version has the form X.Y.Z. The panel cannot update `local`, `dev`, or prerelease builds. */
 export const isPublishedVersion = (version: string): boolean => FINAL_VERSION.test(version);
 
 export function compareVersions(a: string, b: string): number {
@@ -68,15 +68,14 @@ export function parseNotes(body: string): Pick<PublishedRelease, "attention" | "
 
 let cache: { at: number; running: string; value: Published } | undefined;
 
-/** Só para testes. */
+/** Test helper. */
 export function clearReleaseCache(): void {
   cache = undefined;
 }
 
 /**
- * As versões publicadas, lidas da API pública de releases do GitHub: sem credencial e sem dizer
- * nada sobre esta instalação (a consulta é a mesma para todo mundo). `newer` traz as versões
- * acima da que está em execução, da mais nova para a mais antiga.
+ * The public GitHub releases request sends no credentials or installation data. `newer` contains versions
+ * above the installed version, newest first.
  */
 export async function publishedReleases(deps: ServerDeps): Promise<Published> {
   const now = deps.clock.now().getTime();

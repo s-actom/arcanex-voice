@@ -20,18 +20,18 @@ import { providerName } from "../../settings/voice/notice";
 import { conversationalBrains, inList, sameChoice, usableTranscribers, type PipelineData, type PipelinePieces } from "./pipeline-pieces";
 import { Listen, PIPELINE_BLOCK_ID } from "./voice-field";
 
-/** A voz como `/api/v1/synthesizers` a devolve: o estado da chave e da confirmação da 9.1. */
+/** The voice as returned by `/api/v1/synthesizers`, including key and 9.1 confirmation status. */
 export interface PipelineSynthesizer {
   id: string;
   label: string;
   provider: string;
   processingLocation: ProcessingLocation;
   configured: boolean;
-  /** Quem confirmou o envio e quando. `name` nulo: a pessoa saiu da equipe. */
+  /** Who confirmed sending data and when. A null `name` means the person has left the team. */
   consent: { name: string | null; at: string } | null;
 }
 
-/** A transcrição como `/api/v1/transcribers` a devolve: a chave que ela usa e a confirmação da 9.1 (fatia 6). */
+/** Transcription from `/api/v1/transcribers`, with its key and 9.1 confirmation (slice 6). */
 export interface PipelineTranscriber {
   id: string;
   label: string;
@@ -41,7 +41,7 @@ export interface PipelineTranscriber {
   consent: { name: string | null; at: string } | null;
 }
 
-/** Uma voz da conta, como `/api/v1/synthesizers/[id]/voices` a devolve. `previewUrl` é a amostra hospedada pelo fornecedor. */
+/** An account voice from `/api/v1/synthesizers/[id]/voices`. `previewUrl` is the provider-hosted sample. */
 export interface PipelineVoice {
   id: string;
   name: string;
@@ -49,10 +49,10 @@ export interface PipelineVoice {
   previewUrl?: string;
 }
 
-/** A lista de vozes de uma voz: carregando, a rota que falhou (com a frase), ou a lista com a falha do fornecedor. */
+/** Voices from an account, either loading, a failed route with its message, or a list with the provider failure. */
 export type VoicesState = { state: "loading" } | { state: "failed"; text: string } | { state: "ready"; voices: PipelineVoice[]; failure: string | null };
 
-/** O cérebro como `/api/v1/brains` o devolve, com `chat` (fatia 5b-1). */
+/** The brain returned by `/api/v1/brains` with `chat` (slice 5b-1). */
 export interface PipelineBrainOption {
   id: string;
   label: string;
@@ -67,71 +67,73 @@ export interface PipelinePanelProps {
   t: AgentsDictionary;
   voiceT: VoiceDictionary;
   locale: Locale;
-  /** O motor pipeline de `/api/v1/engines`, com a marca de indisponível. */
+  /** The Pipeline engine from `/api/v1/engines`, including its unavailable marker. */
   pipeline: Engine;
   canConfigure: boolean;
   synthesizers: readonly PipelineSynthesizer[] | undefined;
-  /** As transcrições de verdade, ou `undefined` enquanto carrega. */
+  /** Real transcribers, or `undefined` while loading. */
   transcribers?: readonly PipelineTranscriber[] | undefined;
-  /** Depois de confirmar ou apagar a confirmação de uma transcrição: relê a lista. */
+  /** Reload the list after confirming or clearing transcription confirmation. */
   onTranscribersChanged?(): void;
   brains: readonly PipelineBrainOption[] | undefined;
-  /** As peças mostradas escolhidas (`shownPieces`): o que vai no salvar quando o Motor é o Pipeline (fatia 6b). */
+  /** The selected components (`shownPieces`) sent when Engine is set to Pipeline (slice 6b). */
   pieces: PipelinePieces;
-  /** Troca uma ou mais peças no rascunho do agente. */
+  /** Change one or more components in the agent draft. */
   onPieces(next: Partial<PipelinePieces>): void;
-  /** O valor da lista de modelos do cérebro escolhido (`/api/v1/brains/[brain]/models`), ou `undefined` enquanto carrega. */
+  /** Selected brain's model list response (`/api/v1/brains/[brain]/models`), or `undefined` while loading. */
   brainModels: unknown;
-  /** As vozes de cada voz, pelo id. Ausente, cada voz lê a dela (a tela); os testes passam a lista pronta. */
+  /** Account voices by ID. The panel loads each voice's list if absent, and tests provide it directly. */
   voicesOf?: Record<string, VoicesState>;
-  /** A leitura que falhou (as vozes, os cérebros ou os modelos), já em frase: o bloco diz, e não fica carregando. */
+  /** Display the localized error for a voice, brain, or model request that failed and clear the loading state. */
   loadError?: string;
   /**
-   * Quanto o pipeline leva para responder neste agente (fatia 5c), ou `undefined` enquanto carrega. `null`
-   * é o agente novo, que ainda não tem ligação: sem medida.
+   * Pipeline response time for this agent (slice 5c), or `undefined` while loading. `null` identifies a new
+   * agent without calls or measurements.
    */
   latency?: PipelineLatency | null;
   /**
-   * O campo Motor da tela (DESA-589). Fora do Pipeline, a voz escolhida no bloco não vai no salvar: o bloco
-   * diz isso junto da voz e oferece o Pipeline. Ausente, nenhum aviso.
+   * Engine field (DESA-589). With a non-Pipeline engine selected, saving omits the block voice. The block
+   * explains that next to the voice and offers to switch to Pipeline. When this field is absent, skip the
+   * warning.
    */
   engineField?: EngineFieldState;
 }
 
-/** O campo Motor, como o bloco precisa dele para o aviso da voz (DESA-589, C1 e C2). */
+/** Engine field details needed for the voice warning (DESA-589, C1 and C2). */
 export interface EngineFieldState {
   pipelineOn: boolean;
-  /** O nome do motor de agora, o do campo Motor. */
+  /** Name of the current engine, from the Engine field. */
   engineLabel: string;
-  /** As peças gravadas no agente (`agents.pipeline`), ou `null` quando ele não está no Pipeline. */
+  /** Components saved on the agent (`agents.pipeline`), or `null` outside Pipeline. */
   saved: PipelinePieces | null;
   /**
-   * Faz o mesmo que escolher o Pipeline no campo Motor, e não salva. Ausente quando o campo Motor não o
-   * deixa escolher (falta uma peça na organização): o aviso fica, sem o botão.
+   * Selects Pipeline in the Engine field without saving. If part of the organization configuration is
+   * missing, omit the switch action and keep the warning.
    */
   onUsePipeline?: (() => void) | undefined;
 }
 
 /**
- * A voz do bloco que o salvar não grava (DESA-589, C1): o campo Motor fora do Pipeline, uma voz marcada, e
- * as peças diferentes das gravadas (ou nenhuma gravada). `pieces` são as mostradas (`shownPieces`).
+ * The block voice that saving would omit (DESA-589, C1). This requires a non-Pipeline engine, a selected
+ * voice, and a choice different from the saved one or no saved choice. `pieces` contains the displayed
+ * components (`shownPieces`).
  */
 export const choiceOnlyOnScreen = (pipelineOn: boolean, pieces: PipelinePieces, saved: PipelinePieces | null): boolean =>
   !pipelineOn && pieces.voiceId !== "" && (saved === null || !sameChoice(pieces, saved));
 
 /**
- * O rascunho depois do salvar (DESA-589, C3): o gravado, mas com as peças de antes quando a escolha do bloco
- * ficou só na tela. Assim ela não some, e a aba continua marcada como não salva.
+ * Use the saved draft after saving (DESA-589, C3), but keep prior components if the block selection remained
+ * local. That keeps the choice visible and its tab marked unsaved.
  */
 export function draftAfterSave<D extends { pipelineOn: boolean; pieces: PipelinePieces }>(stored: D, before: D, shown: PipelinePieces, saved: PipelinePieces | null): D {
   return choiceOnlyOnScreen(before.pipelineOn, shown, saved) ? { ...stored, pieces: before.pieces } : stored;
 }
 
 /**
- * O bloco "Pipeline" da tela do agente: a transcrição, o cérebro e o modelo, e a voz. As escolhas ficam no
- * rascunho do agente e vão no salvar quando o campo Motor está no Pipeline (fatia 6b); com outro motor, elas
- * ficam só na tela. Ao lado da voz e da transcrição fica o aviso da seção 9.1, com quem confirmou e quando. A
- * confirmação da transcrição é gravada daqui (fatia 6), porque ela não tem chave própria para gravar.
+ * The "Pipeline" block contains transcription, brain and model, and voice. The agent draft holds those
+ * choices. Save persists them with Pipeline selected (slice 6b), and other engines keep them local. Voice
+ * and transcription show the section 9.1 notice, with the confirmer and time. Transcription confirmation is
+ * saved here (slice 6) because transcription has no key of its own to save.
  */
 export function PipelinePanel(props: PipelinePanelProps) {
   const { t, canConfigure } = props;
@@ -163,7 +165,7 @@ function Part({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-/** O aviso da seção 9.1, ao lado da peça que leva o dado de quem ligou para fora do servidor. */
+/** Show the section 9.1 notice next to the component that sends caller data outside the server. */
 function Consent({ lead, status }: { lead: string; status: string }) {
   return (
     <div className="grid gap-1 rounded-sm border border-line bg-sunken px-4 py-3 text-[0.87rem]" data-testid="pipeline-consent">
@@ -173,12 +175,13 @@ function Consent({ lead, status }: { lead: string; status: string }) {
   );
 }
 
-/** Milissegundos em segundos, com uma casa: 1 240 ms é "1,2 s". */
+/** Convert milliseconds to seconds with one decimal place. 1 240 ms becomes "1,2 s". */
 const seconds = (ms: number, locale: Locale): string => (ms / 1000).toLocaleString(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
 /**
- * A latência medida, ao lado da escolha (fatia 5c): a mediana dos turnos sem ferramenta, com o aviso quando
- * passa da meta, e a dos turnos com ferramenta à parte. Sem turno medido, "sem medida ainda", nunca um zero.
+ * Show measured latency beside the choice (slice 5c). Report the median without tools, warn when it exceeds
+ * the target, and show the tool-turn median separately. Use "sem medida ainda" when there are no measured
+ * turns.
  */
 export function LatencyPart({ t, locale, latency }: { t: AgentsDictionary; locale: Locale; latency: PipelineLatency | null | undefined }) {
   if (latency === undefined) return <Skeleton lines={1} />;
@@ -225,7 +228,7 @@ function TranscriberPart({ t, voiceT, locale, pipeline, transcribers, onTranscri
         </Field>
       ) : null}
       {usable.length > 0 && !inList(usable, chosen) ? <Notice tone="warn">{t.pipelineStoredGoneHint}</Notice> : null}
-      {/* A transcrição de hoje é a peça provisória da OpenAI (decisão B da DESA-398): a tela diz isso. */}
+      {/* The panel identifies today's OpenAI transcription component as provisional (decision B of DESA-398). */}
       {transcribers.length > 0 ? <p className="text-[0.87rem] text-muted">{t.pipelineTranscriberProvisional}</p> : null}
       {transcribers.map((transcriber) => (
         <TranscriberRow key={transcriber.id} t={t} voiceT={voiceT} locale={locale} transcriber={transcriber} onChanged={onTranscribersChanged} />
@@ -235,8 +238,8 @@ function TranscriberPart({ t, voiceT, locale, pipeline, transcribers, onTranscri
 }
 
 /**
- * Uma transcrição: o fornecedor, a chave que ela usa e a confirmação da 9.1 (fatia 6), com o botão que
- * confirma o envio e o que apaga a confirmação, em dois passos.
+ * Each transcription row shows its provider, the key it uses, and 9.1 confirmation (slice 6). Operators can
+ * confirm sending data or clear confirmation in two steps.
  */
 function TranscriberRow({ t, voiceT, locale, transcriber, onChanged }: { t: AgentsDictionary; voiceT: VoiceDictionary; locale: Locale; transcriber: PipelineTranscriber; onChanged: (() => void) | undefined }) {
   const errorText = useErrorText();
@@ -296,10 +299,11 @@ function TranscriberRow({ t, voiceT, locale, transcriber, onChanged }: { t: Agen
 function BrainPart({ t, brains, pieces, onPieces, brainModels }: PipelinePanelProps) {
   if (brains === undefined) return <Skeleton lines={2} />;
   const options = conversationalBrains(brains);
-  // A gravada fora da lista fica a gravada (`shownPieces`): a tela não mostra outra como a do agente.
+  // Keep the saved choice even after it leaves the list (`shownPieces`), so a different choice does not
+  // appear to belong to the agent.
   const brain = pieces.brain === "" ? (options[0]?.id ?? "") : pieces.brain;
   const brainGone = !inList(options, brain);
-  // A mesma regra do preço da gravação e da abertura (`pricePipeline`): só o modelo com preço na lista.
+  // Use the same pricing rule as save and opening (`pricePipeline`). Offer only listed models with prices.
   const priced = brainModels === undefined || brainGone ? undefined : pricedBrainModels(brainModels);
   const model = pieces.model === "" ? (priced?.[0] ?? "") : pieces.model;
   const modelGone = priced !== undefined && priced.length > 0 && !priced.includes(model);
@@ -352,8 +356,9 @@ function BrainPart({ t, brains, pieces, onPieces, brainModels }: PipelinePanelPr
 }
 
 /**
- * A peça gravada que saiu da lista, marcada e sem poder ser escolhida de novo: o operador vê qual o agente
- * tem, e qualquer peça da lista, inclusive a primeira, muda o rascunho e vai no salvar.
+ * Keep the saved component marked after it leaves the list but prevent selecting it again. The operator can
+ * see the agent's current component, and choosing any listed component, including the first, updates the
+ * draft and the save request.
  */
 function StoredGone({ t, options, id }: { t: AgentsDictionary; options: readonly { id: string }[]; id: string }) {
   if (id === "" || inList(options, id)) return null;
@@ -374,7 +379,8 @@ function VoicePart({ t, voiceT, locale, synthesizers, voicesOf, pieces, onPieces
       {synthesizers.map((synthesizer) => {
         const provider = providerName(voiceT, synthesizer.provider);
         const confirmed = synthesizer.processingLocation.kind === "this-server" || synthesizer.consent !== null;
-        // Só a voz com o envio confirmado é escolhível: sem a confirmação, o servidor recusa salvar (9.1).
+        // Offer only voices with confirmed data sharing, because the server rejects an unconfirmed save
+        // (9.1).
         const chosenHere = pieces.synthesizer === synthesizer.id;
         const choice = confirmed
           ? {
@@ -414,21 +420,21 @@ function VoicePart({ t, voiceT, locale, synthesizers, voicesOf, pieces, onPieces
   );
 }
 
-/** A escolha da voz do Pipeline numa conta: a voz marcada (vazia, nenhuma) e o que fazer ao marcar outra. */
+/** Pipeline voice selection within an account, with the selected voice or an empty value and the handler for selecting another. */
 export interface VoiceChoice {
   chosen: string;
   onChoose(voiceId: string): void;
-  /** A voz marcada não vai no salvar, porque o campo Motor está fora do Pipeline (DESA-589): o aviso dela. */
+  /** Warn that the selected voice will not save because Engine is outside Pipeline (DESA-589). */
   offPipeline?: OffPipeline;
 }
 
-/** O aviso da voz marcada com o campo Motor fora do Pipeline: o motor de agora e o botão que escolhe o Pipeline. */
+/** The non-Pipeline voice warning includes the current engine and the button to switch to Pipeline. */
 export interface OffPipeline {
   engineLabel: string;
   onUsePipeline?: (() => void) | undefined;
 }
 
-/** O aviso junto da voz marcada (DESA-589, C1 e C2). O botão só troca o campo Motor: quem grava é o Salvar. */
+/** Place the warning next to the selected voice (DESA-589, C1 and C2). The button changes Engine, and Save persists it. */
 function OffPipelineNotice({ t, voice, provider, offPipeline }: { t: AgentsDictionary; voice: string; provider: string; offPipeline: OffPipeline }) {
   return (
     <div data-testid="pipeline-voice-off">
@@ -447,8 +453,9 @@ function OffPipelineNotice({ t, voice, provider, offPipeline }: { t: AgentsDicti
 }
 
 /**
- * Cada voz da conta com o rótulo do fornecedor e o Ouvir da amostra dele; sem amostra, diz isso. Com
- * `choice` (a conta com o envio confirmado), cada voz tem o "Usar esta voz" do Pipeline (fatia 6b).
+ * Each account voice shows the provider's label and a Listen button for its sample, or a message if the
+ * sample is absent. With `choice` (confirmed data sharing for the account), each voice has the Pipeline
+ * "Usar esta voz" (slice 6b).
  */
 export function VoiceRows({ t, provider, state, choice }: { t: AgentsDictionary; provider: string; state: VoicesState; choice?: VoiceChoice | undefined }) {
   if (state.state === "loading") return <Skeleton lines={3} />;
@@ -473,7 +480,7 @@ export function VoiceRows({ t, provider, state, choice }: { t: AgentsDictionary;
             ))}
           </div>
           {voice.previewUrl ? (
-            // A amostra é do fornecedor e não gasta crédito; `preload="none"`: nada é pedido antes do clique.
+            // The provider's sample uses no credits. `preload="none"` keeps it from loading before a click.
             <Listen
               t={t}
               voice={voice.name}
@@ -497,7 +504,7 @@ interface VoiceList {
   failure: { result: keyof VoiceDictionary["results"]; status: number | null } | null;
 }
 
-/** Lê as vozes da conta pela rota da fatia 1b. A falha vem no vocabulário fechado, nunca o texto do fornecedor. */
+/** Read the account voice list through the slice 1b route. Failures use the fixed vocabulary and omit raw provider text. */
 function LoadVoices({ t, voiceT, provider, synthesizerId, choice }: { t: AgentsDictionary; voiceT: VoiceDictionary; provider: string; synthesizerId: string; choice: VoiceChoice | undefined }) {
   const errorText = useErrorText();
   const list = useApi<VoiceList>(`/synthesizers/${encodeURIComponent(synthesizerId)}/voices`);
@@ -514,13 +521,14 @@ function LoadVoices({ t, voiceT, provider, synthesizerId, choice }: { t: AgentsD
   return <VoiceRows t={t} provider={provider} state={state} choice={choice} />;
 }
 
-/** As leituras do bloco, de quem configura (as rotas pedem): a página as usa também no campo Motor (fatia 6b). */
+/** Only users who can configure these options can load the block's data, as required by the routes. The page also uses these reads in the Engine field (slice 6b). */
 export function usePipelineData(canConfigure: boolean, brain: string): PipelineData & { brainModels: unknown; reloadTranscribers(): void; error: unknown } {
   const synthesizers = useApi<PipelineSynthesizer[]>(canConfigure ? "/synthesizers" : null);
   const brains = useApi<PipelineBrainOption[]>(canConfigure ? "/brains" : null);
   const transcribers = useApi<PipelineTranscriber[]>(canConfigure ? "/transcribers" : null);
   const options = conversationalBrains(brains.data);
-  // Os modelos do cérebro mostrado (`shownPieces`): o vazio é o primeiro; o gravado fora da lista, nenhum.
+  // Models for the displayed brain (`shownPieces`). An empty choice uses the first entry. A saved choice
+  // outside the list has no model options.
   const chosen = brain === "" ? options[0] : options.find((option) => option.id === brain);
   const models = useApi<unknown>(canConfigure && chosen ? `/brains/${encodeURIComponent(chosen.id)}/models` : null);
   return {
@@ -533,7 +541,7 @@ export function usePipelineData(canConfigure: boolean, brain: string): PipelineD
   };
 }
 
-/** O bloco com as leituras da página e a latência do agente, que só ele mostra. */
+/** The block uses data loaded by the page and also shows the agent's measured latency. */
 export function PipelineBlock({
   t,
   pipeline,
@@ -555,7 +563,8 @@ export function PipelineBlock({
 }) {
   const voiceT = useDict(ptBRVoice, enVoice, esVoice);
   const locale = useLocale();
-  // A latência medida do agente (fatia 5c). O agente novo não tem ligação: sem medida, sem leitura.
+  // The agent's measured latency (slice 5c). Skip the read for a new agent because it has no calls or
+  // measurements yet.
   const latency = useApi<PipelineLatency>(canConfigure && agentId ? `/agents/${encodeURIComponent(agentId)}/pipeline-latency` : null);
   const errorText = useErrorText();
   const failed = data.error ?? latency.error;
