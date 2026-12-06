@@ -223,6 +223,9 @@ Run `pnpm verify`. If you changed the database, run `pnpm test:db` as well. The 
 
 ### Human review
 
+Use an independent Codex reviewer. CodeRabbit is available on demand with the maintainer's explicit
+authorization. Keep automatic review disabled in `.coderabbit.yaml`.
+
 - **Does the component have a caller and a consumer?** Every feature needs an entry point and
   a destination for its result.
 - **Is the activity visible in the timeline?** Record an event and make it readable in the panel.
