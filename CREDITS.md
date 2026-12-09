@@ -2,16 +2,26 @@
 
 # Third-party notices and provenance
 
-Arcanex Voice is an independent open-source project distributed under the MIT License.
+Arcanex Voice is an independent open-source project maintained by ARCANEX and distributed
+under the MIT License.
 
-Copyright (c) 2026 ARCANEX.
+## Copyright and license
 
-Portions of this software are Copyright (c) 2026 Rafael Melgaço e contribuidores, licensed
-under the MIT License. The copyright notice and permission notice are retained in
-[`LICENSE`](LICENSE), as the MIT License requires.
+- **Inherited code (original work):** Copyright (c) 2026 Rafael Melgaço e contribuidores.
+  Licensed under the MIT License; the original copyright and permission notice are retained in
+  [`LICENSE`](LICENSE).
+- **ARCANEX contributions and modifications:** Copyright (c) 2026 ARCANEX. Licensed under the
+  MIT License.
+- **Historical attribution:** the [historical release archive](docs/history/deskvoice-changelog.pt-BR.md)
+  preserves the original release notes and credits.
 
-The source includes code and design practices from the projects documented below. Open an
-issue to correct any missing or inaccurate provenance.
+## Provenance
+
+Arcanex Voice includes code and design practices from the MIT-licensed
+[DeskVoice](https://github.com/DeskLabs-OpenSource/DeskVoice) and
+[DeskcommCRM](https://github.com/melgarafael/DeskcommCRM) projects. The projects documented below
+retain their own copyright and license terms. Open an issue to correct any missing or inaccurate
+provenance.
 
 <a name="código-e-conhecimento-trazidos-de-outro-projeto"></a>
 
@@ -19,7 +29,7 @@ issue to correct any missing or inaccurate provenance.
 
 ### DeskcommCRM
 
-DeskcommCRM, MIT license. The original copyright notice is retained in [`LICENSE`](LICENSE).
+[DeskcommCRM repository](https://github.com/melgarafael/DeskcommCRM), MIT license.
 
 The inherited AudioSocket bridge was ported from DeskcommCRM's voice module. It carries
 Asterisk audio to the voice process. The installer's checks for the public address, interface

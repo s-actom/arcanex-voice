@@ -136,7 +136,7 @@ An older application image may need an older database. In particular, downgradin
 grep -l '^version=0.27.0$' backups/*/manifest.txt | sort | tail -n 1 | xargs dirname
 ```
 
-Follow the 0.28.0 instructions in the [historical changelog archive](../docs/history/deskvoice-changelog.pt-BR.md). Retention can rotate the pre-upgrade backup out, and restoring it loses data written after it was taken.
+Follow the 0.28.0 instructions in the [upstream changelog archive](../docs/history/deskvoice-changelog.pt-BR.md). Retention can rotate the pre-upgrade backup out, and restoring it loses data written after it was taken.
 
 An update from inherited version 0.1.0 needs a second run of `bash install/update.sh` to generate the update agent token, recreate the dashboard, and install the schedule. That release predates updater handoff.
 

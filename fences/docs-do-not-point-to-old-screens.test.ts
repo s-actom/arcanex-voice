@@ -25,7 +25,7 @@ const OLD_PATH = new RegExp(
 );
 
 // Foundation records preserve contemporaneous interface text as evidence and are exempt from the
-// navigation check. The historical changelog preserves imported release notes.
+// navigation check. The upstream changelog is an unmodified historical record.
 const isGuide = (file: string): boolean => file.endsWith(".md") && !file.startsWith("docs/fundacao/registros/") && file !== UPSTREAM_CHANGELOG;
 const GUIDES = (root: string): string[] => [
   ...listFiles(root, ".", (file) => /^README[^/]*\.md$/.test(file)),
