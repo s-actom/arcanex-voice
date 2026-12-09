@@ -80,8 +80,8 @@ Em resumo, fora do Enterprise:
 
 O projeto não leu os Termos de Serviço, o DPA nem a página de segurança da ElevenLabs.
 
-A decisão de oferecer a ElevenLabs mesmo sem prazo de retenção foi do Rafael, em 17/11/2026, com o
-aviso dizendo o que as páginas dizem (DESA-103, opção A).
+A decisão de oferecer a ElevenLabs mesmo sem prazo de retenção foi do responsável pelo projeto,
+em 17/11/2026, com o aviso dizendo o que as páginas dizem (DESA-103, opção A).
 
 ## Apagar o que foi enviado
 

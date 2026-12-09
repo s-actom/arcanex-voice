@@ -88,7 +88,7 @@ Sources consulted on November 12, 2026:
 - [Google Gemini API pricing](https://ai.google.dev/gemini-api/docs/pricing), which redirects to AI Studio pricing.
 - [OpenAI pricing](https://developers.openai.com/api/docs/pricing).
 - [OpenAI audio duration and tokens](https://developers.openai.com/api/docs/guides/voice-latency-cost).
-- OpenAI call measurement in PR #94 and the [upstream changelog](../history/deskvoice-changelog.pt-BR.md).
+- OpenAI call measurement in PR #94 and the [historical changelog](../history/deskvoice-changelog.pt-BR.md).
 
 The same AI prices, dates, and sources appear in `packages/voice-engine/src/engines/`. Update
 both places when the provider changes its price.

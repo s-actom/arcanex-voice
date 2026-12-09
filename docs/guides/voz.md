@@ -91,8 +91,8 @@ In short, outside Enterprise:
 
 The project has not read the ElevenLabs Terms of Service, DPA or security page.
 
-The decision to offer ElevenLabs even without a retention period was Rafael's, on 17/11/2026, with
-the notice saying what the pages say (DESA-103, option A).
+The decision to offer ElevenLabs even without a retention period was the project owner's, on
+17/11/2026, with the notice saying what the pages say (DESA-103, option A).
 
 <a name="apagar-o-que-foi-enviado"></a>
 

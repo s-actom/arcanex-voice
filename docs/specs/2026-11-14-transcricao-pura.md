@@ -3,7 +3,7 @@
 # Faithful transcription of caller speech
 
 > November roadmap item R12 (DESA-25). Architect's design, November 14, 2026.
-> Rafael on November 13: "fazer com que a inteligência artificial entenda da forma mais pura
+> The project owner on November 13: "fazer com que a inteligência artificial entenda da forma mais pura
 > possível o que a pessoa falou". On computer dictation: "Eu quero essa pureza no DeskVoice."
 > This design shares the audio path with recognition improvements (#160, R3, DESA-10) and Noisy mode
 > (#182, R11, DESA-24). See Dependencies for the overlap.
@@ -14,7 +14,7 @@
 > filtering with Jev) in #349 with tests in #353 and #362, part 7a (unreported Jev usage) in #359,
 > and part 7b (filter in the panel and timeline) in #395. Remaining: real Deepgram, AssemblyAI, and
 > Soniox measurements (keys unavailable), and part 2 (contract and simulated transcriber) carried
-> forward from #245 by #566, which lands on `main` alone and disabled. This follows Rafael's
+> forward from #245 by #566, which lands on `main` alone and disabled. This follows the project owner's
 > November 25 exception to rule 4 in "2026-11-24 — motor em pipeline entra desligado antes da tela"
 > (option A). Parts 3 to 5 await the benchmark winner. Parts 8 and 9 cover Laya. The owner answered
 > decision request 4 on November 18 (option A, use an image published by this repository), and the
@@ -69,7 +69,7 @@ outside the repository. Keep audio out of version control.
 
 | Case | Example synthetic sentences | Measure |
 |---|---|---|
-| Proper names | "Aqui é o Rafael Melgaço", "Falo com a Doutora Iracema Tupinambá?" | Exact name spelling |
+| Proper names | "Aqui é o João Silva", "Falo com a Doutora Iracema Tupinambá?" | Exact name spelling |
 | Companies and products | "Sou cliente da DeskVoice", "comprei pela Magazine Ipiranga" | Exact term match |
 | Numbers | "meu CPF termina em quatro sete dois", "o pedido é o 10.348", "às três e quinze" | Normalized number match |
 | Places | "moro em Itaquaquecetuba", "a entrega é em Mossoró" | Exact term match |
@@ -331,7 +331,7 @@ request in English had the same result, which pointed to model behavior rather t
   labeled 7 of 12 caller turns as background above the threshold, the design's most important
   failure. Even though a filter cannot remove text, it would attach a misleading background label to
   most real caller turns in that set. The architect recommended B for decision 3: keep Laya in the
-  benchmark only. Rafael owns that decision in the lead's batch.
+  benchmark only. The project owner owns that decision in the lead's batch.
 - **Jev passed completion detection** (100%, p95 below 250 ms). At the 0.8 threshold, it marked no
   caller turns as background and suggested no wrong name replacements. It sometimes missed
   background or a possible correction. That conservative behavior fits the rule that all speech is
@@ -344,7 +344,7 @@ request in English had the same result, which pointed to model behavior rather t
 - The filter results do not choose a transcriber. Part 3 still awaits external-provider
   measurements.
 
-**November 16 decision.** Rafael chose to offer Laya as an optional component, off by default and
+**November 16 decision.** The project owner chose to offer Laya as an optional component, off by default and
 never the default filter, with the round 3 results visible in the panel. See Laya deployment and
 parts 8 and 9.
 
@@ -507,7 +507,7 @@ timeline.
   present even when classified as background.
 - **Completion.** A high-confidence finished-thought decision may shorten the DESA-24 guard
   deadline. It cannot extend it.
-- **Likely reading.** Preserve original transcript text. On November 16 Rafael said "o filtro só
+- **Likely reading.** Preserve original transcript text. On November 16 the project owner said "o filtro só
   marca e sugere". A vocabulary choice at confidence **≥ 0.8** (round 3 threshold) becomes a
   suggestion on that segment, for example “likely reading: Melgaço, 0.91”. Show the original and
   suggested reading to the brain and timeline. Below threshold, attach nothing.
@@ -596,7 +596,7 @@ export interface DecisionModel {
 
 ### Laya deployment (decision 3, November 16)
 
-Rafael chose an optional Laya component, off by default and never the default filter. Follow WAHA
+The project owner chose an optional Laya component, off by default and never the default filter. Follow WAHA
 and WaCalls, as reviewed in `deploy/docker-compose.yml` and `install/agent.sh` on `origin/main` at
 `676b0b7`.
 
@@ -643,7 +643,7 @@ Dockerfile base images by digest.
 
 ### Cost and consent (November 16)
 
-- Rafael approved Jev in real calls on November 16 under these conditions.
+- The project owner approved Jev in real calls on November 16 under these conditions.
   - Keep it off by default and configure it per organization in `calls.decision_model` in
     `settings`, following `calls.transcription_enabled`. The operator supplies a key stored as a
     secret for the organization.
@@ -655,7 +655,7 @@ Dockerfile base images by digest.
     disabling the filter.
   - Review the TypeSafe data retention policy before delivering part 7 and record its URL and review
     date in `docs/guides/filtro-de-fala.md`. If it does not exist or provides no period for retained
-    text, say so in both guide and panel and return to Rafael before offering Jev.
+    text, say so in both guide and panel and return to the project owner before offering Jev.
   - Use the dated price in the model file for each request and charge it to the call. For a late
     request, network error, or malformed response, estimate based on input sent and mark the cost as
     estimated. Unknown cost does not count as zero (#349 review, November 16).
@@ -832,7 +832,7 @@ in order: #245, part 3, then part 4.
 
 **Revised rollout.** DESA-398 says pipeline parts 3 to 5
 (`docs/specs/2026-11-17-motor-de-voz-em-pipeline.md`) can proceed before R12 chooses a winner, and
-they need the contract on `main`. #566 brings #245 with `main` merged, disabled by default. Rafael
+they need the contract on `main`. #566 brings #245 with `main` merged, disabled by default. The project owner
 approved the exception to rule 4 on November 25 in "2026-11-24 — motor em pipeline entra desligado
 antes da tela" (option A). No engine uses the component, and the voice process does not call
 `loadTranscribers()`. Panel and database stay the same. Parts 3 and 4 start from `main`, and the
@@ -921,10 +921,10 @@ Acceptance checks
 - Select a transcriber, save, reload, and confirm the selection. Show a fixed reason code and
   explanation when a provider rejects the key.
 - Merge part 3 immediately before this part under rule 4. #245 (part 2) is already scheduled to
-  merge separately through #566 while disabled. Rafael approved that exception on November 25 in
+  merge separately through #566 while disabled. The project owner approved that exception on November 25 in
   "2026-11-24 — motor em pipeline entra desligado antes da tela" (option A).
 - Reference `transcribers/` in `docs/doctrine/um-arquivo-por-peca.md`. The fence covers it since
-  #245. This authority document needs Rafael's explicit approval through the lead's batch.
+  #245. This authority document needs the project owner's explicit approval through the lead's batch.
 - Use the real creation time for the migration. It must not be later than its commit and must follow
   the most recent migration on `main` at PR time.
 
@@ -937,9 +937,9 @@ the voice engine's recognition as a second reading.
 
 In a simulated call with the simulated transcriber, verify that the timeline shows its text.
 
-<a name="ordem-das-fatias-6-a-9-rafael-1611"></a>
+<a name="ordem-das-fatias-6-a-9-proprietario-1611"></a>
 
-### Order of parts 6 to 9 (Rafael, November 16)
+### Order of parts 6 to 9 (project owner, November 16)
 
 The November 16 decision unlocks parts 6, 7, 8, and 9 in that order after DESA-56 (SIP port work).
 Parts 2 to 5 await external transcriber keys and do not gate parts 6 to 9.
@@ -993,7 +993,7 @@ Acceptance checks
 - Timeline shows background and reading as suggestions alongside the unchanged transcript and shows
   a late decision as an observation.
 - The guide records the TypeSafe policy with dated source and the screen summarizes it. If the page
-  gives no retention period, hold the PR for Rafael's decision.
+  gives no retention period, hold the PR for the project owner's decision.
 - Name a processing country only with a dated provider URL. Otherwise say it is undeclared. With
   `processingLocation: undeclared`, test that the copy names no country.
 - **Unknown cost is not zero.** A Jev timeout, network failure, or malformed response currently
@@ -1032,7 +1032,7 @@ November 16 evening update after DESA-73 reviewed the TypeSafe policy
 - **No fixed retention period.** At https://typesafe.ai/legal/privacy-policy ("Last updated Nov 19,
   2025", read November 16, 2026 at 20:07Z), the Retention section says data stays "for as long as
   reasonably necessary to provide you with the Services, or otherwise in support of our business or
-  commercial purposes" and is deleted on request. The page gives no period in days. Ask Rafael
+  commercial purposes" and is deleted on request. The page gives no period in days. Ask the project owner
   before offering Jev in the panel.
 - The same page's International Visitors section says the service is hosted in the United States. In
   7b, set `processingLocation: 'US'` in `deciders/jev.ts` with dated source in a comment. Cite it in
@@ -1043,7 +1043,7 @@ November 16 evening update after DESA-73 reviewed the TypeSafe policy
     all three tests. No panel or guide work. The release fragment records no behavior change for
     existing installations. Apply the Unknown cost is not zero acceptance criterion.
   - **7b, panel, timeline, and guide.** Complete the remaining criteria with the dated country
-    source. Start after Rafael answers. Follow that decision on the retention explanation.
+    source. Start after the project owner answers. Follow that decision on the retention explanation.
 
 Architect's November 16 update at 21:10Z after merging 7a
 
@@ -1059,9 +1059,9 @@ Architect's November 16 update at 21:10Z after merging 7a
   Deliver in the Costs work after R4 part 4b. Test a period containing one row of each type and
   check that both notices show.
 
-Architect's November 17 update after Rafael answered DESA-75
+Architect's November 17 update after the project owner answered DESA-75
 
-- **Option A.** Rafael answered on November 17 at 10:55Z in DESA-75 ("Sobre Jev, sem problemas.").
+- **Option A.** The project owner answered on November 17 at 10:55Z in DESA-75 ("Sobre Jev, sem problemas.").
   Offer Jev in the panel and keep default off. Do not write to TypeSafe at this stage. Start 7b from
   current `main`.
 - The notice states that TypeSafe holds submitted text as needed for service or commercial purposes,
@@ -1070,7 +1070,7 @@ Architect's November 17 update after Rafael answered DESA-75
   2026). Avoid promising a fixed period, presenting no training as a retention assurance, or naming
   another country. The guide uses the same dated page and explains how to request deletion.
 - Additional 7b acceptance criteria (November 17 board rule requested by the PR coordinator)
-  - Every PR saving `decision_model.*.api_key` through the panel cites Rafael's DESA-75 decision at
+  - Every PR saving `decision_model.*.api_key` through the panel cites the project owner's DESA-75 decision at
     10:55Z on November 17 (option A). The developer adds it and the verifier checks it.
   - The verifier and reviewer compare the notice and guide in all three languages against the
     policy, sentence by sentence, for the three claims above. Additional claims fail acceptance.
@@ -1120,7 +1120,7 @@ Acceptance checks
 The `paperclip` user running the developer and verifier cannot access Docker, and CI's `images` job
 does not build `deploy/laya/`. Granting Docker access to `paperclip` is outside this part and
 belongs to DESA-148. The architect recommended granting it and the board chose B, leaving permission
-unchanged. Option A gives root-equivalent authority and requires Rafael's direct approval. Follow
+unchanged. Option A gives root-equivalent authority and requires the project owner's direct approval. Follow
 the DESA-148 division of work below.
 
 | Acceptance item | Executor | Environment |
@@ -1128,12 +1128,12 @@ the DESA-148 division of work below.
 | Server code, `deciders/laya.ts`, unit tests, and route tests | Developer, checked by the verifier | `paperclip` without Docker, and CI |
 | Dated weight and package license sources in `CREDITS.md` | Developer, checked by the verifier | Source review without Docker |
 | Confirm model weight revision and base images are pinned by digest. | Developer writes the Dockerfile and the verifier reviews it. | Source review without Docker |
-| Build the AMD64 image and measure its size | Maintainer (`rafaelmelgaco-bf`) | vps-deskvoice |
+| Build the AMD64 image and measure its size | Maintainer | vps-deskvoice |
 | Start and respond without external network access. | Maintainer | vps-deskvoice, on a Compose network without egress and without host firewall changes |
 | CPU-capped benchmark (p50/p95, one and three calls, memory, cores, and call audio with and without a busy Laya) | Maintainer | vps-deskvoice |
 | Round 3 corpus against the service within two points | Maintainer | vps-deskvoice |
 | `docker compose config` and the `update.sh` image list without the profile | Maintainer. The developer also covers the `update.sh` list without Docker in `install/test/`. | vps-deskvoice and CI |
-| ARM64 build | Unmeasured in 8a. Enabling binfmt (QEMU) requires Rafael's approval. Leave it to the 8b rehearsal, which builds both architectures. | Part 8b rehearsal run |
+| ARM64 build | Unmeasured in 8a. Enabling binfmt (QEMU) requires the project owner's approval. Leave it to the 8b rehearsal, which builds both architectures. | Part 8b rehearsal run |
 
 The maintainer builds and starts the image in profile `laya` beside vps-deskvoice without host
 firewall changes or restarts, then removes the fixture. Add results, date, exact head, and executor
@@ -1147,7 +1147,7 @@ cannot build ARM64, stop 8b and hold part 9.
 
 #### Part 8b. Publish the fourth image (owner)
 
-The maintainer or Rafael edits `publish-image.yml` based on the 8a PR text. The architect and
+The maintainer or the project owner edits `publish-image.yml` based on the 8a PR text. The architect and
 verifier review the change.
 
 Acceptance (publication workflow rule, coordinator note of November 17)
@@ -1243,15 +1243,15 @@ Acceptance checks
   understood are separate product decisions.
 - Source separation of a caller's speech and background voices in audio is outside DESA-24.
 
-<a name="decisões-do-rafael-15112026"></a>
+<a name="decisões-do-proprietario-15112026"></a>
 
-## Rafael's November 15, 2026 decisions
+## Project owner's November 15, 2026 decisions
 
-The lead included three requests. Rafael responded through the coordinator terminal on November 15
+The lead included three requests. The project owner responded through the coordinator terminal on November 15
 (board comment on DESA-25).
 
 1. **External transcribers, A.** Measure Deepgram Nova-3, AssemblyAI Universal-Streaming, and Soniox
-   under USD 10 beyond DESA-10's USD 5 (DESA-19 decision 2). The three keys are pending. Rafael
+   under USD 10 beyond DESA-10's USD 5 (DESA-19 decision 2). The three keys are pending. The project owner
    supplies them through the Paperclip secrets vault and not through tasks or comments. Until then,
    report external measurements as unavailable.
 2. **Jev, A.** Benchmark on synthetic text only with a USD 1 cap. The vault entry `jev_api_key` is
@@ -1261,9 +1261,9 @@ The lead included three requests. Rafael responded through the coordinator termi
 
 See parts 1b and 6 for implementation effects.
 
-<a name="decisões-do-rafael-16112026"></a>
+<a name="decisões-do-proprietario-16112026"></a>
 
-## Rafael's November 16, 2026 decisions
+## Project owner's November 16, 2026 decisions
 
 Recorded through the roadmap coordinator terminal in a DESA-25 board comment.
 
@@ -1280,11 +1280,11 @@ Recorded through the roadmap coordinator terminal in a DESA-25 board comment.
 The Gemini key was configured on the real installation. The maintainer handles real Gemini provider
 checks for vocabulary and Noisy mode, as for OpenAI.
 
-<a name="decisões-do-rafael-18112026"></a>
+<a name="decisões-do-proprietario-18112026"></a>
 
-## Rafael's November 18, 2026 decisions
+## Project owner's November 18, 2026 decisions
 
-In DESA-121 item 1, Rafael replied on November 18 at 16:30Z: "Pode seguir com sua recomendação nas
+In DESA-121 item 1, the project owner replied on November 18 at 16:30Z: "Pode seguir com sua recomendação nas
 decisoes necessarias" (recorded by the board at 16:35Z).
 
 - **Laya image (decision 4), A.** Put it in `deploy/laya/` and have `publish-image.yml` publish it
@@ -1365,7 +1365,7 @@ Image size including CPU PyTorch and weights, ARM64 compatibility, and the added
 - Laya as a service (image, CPU cap, effect on call audio) and its ARM64 build. Prior Laya runs used
   a virtual environment. Round 3's 2.3 GB measurement ran without a cap.
 - TypeSafe retention policy review on November 16 found no period in days. The question went to
-  Rafael (part 7 evening adjustment). Authenticated pages such as console, contract, and DPA were
+  the project owner (part 7 evening adjustment). Authenticated pages such as console, contract, and DPA were
   not reviewed.
 - Whether engine-side final transcripts, which feed the filter without a selected transcriber, make
   the same name errors as the synthetic corpus imagines. Neither `gpt-4o-mini-transcribe` nor Gemini

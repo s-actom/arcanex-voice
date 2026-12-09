@@ -35,7 +35,7 @@ choices for review.
     and link, and the `#pipeline` anchor.
   - **D4.** Whether the side panel saves independently (5.3).
 
-Sections 4 and 5 mark the recommendations with their decision IDs. Rafael chose **A for all four**
+Sections 4 and 5 mark the recommendations with their decision IDs. The project owner chose **A for all four**
 on November 26, 2026 at 14:30 (section 8). Start implementation from `main` after this design merges
 (section 6).
 
@@ -342,7 +342,7 @@ branch from `main` only after the previous part merges. The line counts are desi
 | 4 | **Measured costs on cards and summary** | Add **`GET /agents/[id]/costs?days=30`** with total and component cost from the same ledger source as Costs, isolated by organization. Display the measured, unmeasured, and estimated results from section 5.2. | ~250 | D2 |
 | 5 | **Calls tab** | Add organization-scoped `agentId` to `GET /calls` and validate it as a UUID. Reuse the Calls list as a component and include its status filter in the tab. | ~300 | D1 |
 
-Rafael chose A on all four decisions in the right column on November 26, 2026 at 14:30 (section 8).
+The project owner chose A on all four decisions in the right column on November 26, 2026 at 14:30 (section 8).
 Once this design merges, start each part from `main` in table order, about 400 lines each, with no
 stacked parts.
 
@@ -433,7 +433,7 @@ Four reversible choices about the screen. They leave stored data, routes that pe
 bookmarked, and existing settings in place. The former single request about field placement is now
 D1.
 
-Rafael chose A on all four on November 26, 2026 at 14:30 in the roadmap coordinator chat ("pode
+The project owner chose A on all four on November 26, 2026 at 14:30 in the roadmap coordinator chat ("pode
 seguir com sua recomendação nos docs que me esperam"). D3 = A goes together with D2 = A and D4 = A,
 avoiding the incompatible combinations below.
 
@@ -470,9 +470,9 @@ Request owner: Architect.
 Recommend A. Operators find post-call settings under the label already used in Settings. Tools
 remains focused on activities during a call.
 
-<a name="decidido-a-pelo-rafael-em-26112026-14h30-no-chat-do-maestro-pode-seguir-com-sua-recomendação-nos-docs-que-me-esperam"></a>
+<a name="decidido-pelo-proprietario-em-26112026-14h30-no-chat-do-maestro-pode-seguir-com-sua-recomendação-nos-docs-que-me-esperam"></a>
 
-### Decision: Rafael chose A on November 26, 2026 at 14:30 in the coordinator chat ('pode seguir com sua recomendação nos docs que me esperam').
+### Decision: The project owner chose A on November 26, 2026 at 14:30 in the coordinator chat ('pode seguir com sua recomendação nos docs que me esperam').
 
 <a name="não-medido"></a>
 
@@ -512,9 +512,9 @@ costs).
 Recommend A. Show the same three roles for each engine and display figures drawn from real call
 records.
 
-<a name="decidido-a-pelo-rafael-em-26112026-14h30-no-chat-do-maestro-pode-seguir-com-sua-recomendação-nos-docs-que-me-esperam-1"></a>
+<a name="decidido-pelo-proprietario-em-26112026-14h30-no-chat-do-maestro-pode-seguir-com-sua-recomendação-nos-docs-que-me-esperam-1"></a>
 
-### Decision: Rafael chose A on November 26, 2026 at 14:30 in the coordinator chat ('pode seguir com sua recomendação nos docs que me esperam').
+### Decision: The project owner chose A on November 26, 2026 at 14:30 in the coordinator chat ('pode seguir com sua recomendação nos docs que me esperam').
 
 <a name="não-medido-1"></a>
 
@@ -550,9 +550,9 @@ Request owner: Architect.
 ### Recommendation
 Recommend A. Each field has one location and existing page URLs still open.
 
-<a name="decidido-a-pelo-rafael-em-26112026-14h30-no-chat-do-maestro-pode-seguir-com-sua-recomendação-nos-docs-que-me-esperam-2"></a>
+<a name="decidido-pelo-proprietario-em-26112026-14h30-no-chat-do-maestro-pode-seguir-com-sua-recomendação-nos-docs-que-me-esperam-2"></a>
 
-### Decision: Rafael chose A on November 26, 2026 at 14:30 in the coordinator chat ('pode seguir com sua recomendação nos docs que me esperam').
+### Decision: The project owner chose A on November 26, 2026 at 14:30 in the coordinator chat ('pode seguir com sua recomendação nos docs que me esperam').
 
 <a name="não-medido-2"></a>
 
@@ -585,9 +585,9 @@ Request owner: Architect.
 Recommend A. The agent still has one Save action, and the unsaved indicator tells the operator what
 needs saving.
 
-<a name="decidido-a-pelo-rafael-em-26112026-14h30-no-chat-do-maestro-pode-seguir-com-sua-recomendação-nos-docs-que-me-esperam-3"></a>
+<a name="decidido-pelo-proprietario-em-26112026-14h30-no-chat-do-maestro-pode-seguir-com-sua-recomendação-nos-docs-que-me-esperam-3"></a>
 
-### Decision: Rafael chose A on November 26, 2026 at 14:30 in the coordinator chat ('pode seguir com sua recomendação nos docs que me esperam').
+### Decision: The project owner chose A on November 26, 2026 at 14:30 in the coordinator chat ('pode seguir com sua recomendação nos docs que me esperam').
 
 <a name="não-medido-3"></a>
 

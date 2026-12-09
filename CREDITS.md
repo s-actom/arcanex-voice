@@ -2,10 +2,16 @@
 
 # Third-party notices and provenance
 
-Arcanex Voice is derived from [DeskVoice](https://github.com/DeskLabs-OpenSource/DeskVoice). The
-source includes code and design practices from DeskcommCRM, as documented below. See
-[`LICENSE`](LICENSE) for the original copyright and license terms. Open an issue to correct
-any missing or inaccurate provenance.
+Arcanex Voice is an independent open-source project distributed under the MIT License.
+
+Copyright (c) 2026 ARCANEX.
+
+Portions of this software are Copyright (c) 2026 Rafael Melgaço e contribuidores, licensed
+under the MIT License. The copyright notice and permission notice are retained in
+[`LICENSE`](LICENSE), as the MIT License requires.
+
+The source includes code and design practices from the projects documented below. Open an
+issue to correct any missing or inaccurate provenance.
 
 <a name="código-e-conhecimento-trazidos-de-outro-projeto"></a>
 
@@ -13,7 +19,7 @@ any missing or inaccurate provenance.
 
 ### DeskcommCRM
 
-[DeskcommCRM repository](https://github.com/melgarafael/DeskcommCRM), MIT license.
+DeskcommCRM, MIT license. The original copyright notice is retained in [`LICENSE`](LICENSE).
 
 The inherited AudioSocket bridge was ported from DeskcommCRM's voice module. It carries
 Asterisk audio to the voice process. The installer's checks for the public address, interface

@@ -32,7 +32,7 @@ use of ChatGPT Enterprise, our APIs, and our other services"
   (<https://developers.openai.com/api/docs/guides/text-to-speech>, read on 2026-11-23). The review
   applied that TTS guidance to Realtime samples as a precaution. The sample is in the agent's Voice
   field under the provider description "As vozes do provedor OpenAI, pelo motor OpenAI Realtime."
-  Rafael was to decide whether that wording was sufficient.
+  The project owner was to decide whether that wording was sufficient.
 
 ### Google Gemini API (`gemini-live`)
 
@@ -87,6 +87,6 @@ and cost.
 - The review used the English public terms as read on 2026-11-23. Legal counsel did not review them.
 - Publication and attribution requirements under the Google APIs Terms of Service remained open.
   It was unknown whether disclosure or attribution was required specifically for dashboard playback.
-- The OpenAI synthetic-speech disclosure question and any account-specific contracts for Rafael's
+- The OpenAI synthetic-speech disclosure question and any account-specific contracts for the project owner's
   OpenAI or Google accounts were unverified.
 - The procedure was documented before sample generation. It records the intended process.

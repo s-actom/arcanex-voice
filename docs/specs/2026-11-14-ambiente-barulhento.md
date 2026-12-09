@@ -20,7 +20,7 @@
 
 ## Problem
 
-Rafael described the failed November 13 call as follows: "a pessoa respondeu, só que no
+The project owner described the failed November 13 call as follows: "a pessoa respondeu, só que no
 ambiente está tendo uma obra, tem pessoas falando, e aí ela acha que não responde enquanto não
 acabar o barulho. […] a pessoa que está conversando com a inteligência artificial tem a sensação
 de que ela está calada, ignorando ela".
@@ -541,7 +541,7 @@ frames, and whether measured loss affects provider comprehension (part 5). The m
   `turn_detection: null`). That belongs to pipeline R5.
 - Guard deadlines configurable from the panel. Keep constants until measurements show whether agents
   need different values.
-- Diagnosis of the November 13 call. Only Rafael has the events needed to do it (see Decision
+- Diagnosis of the November 13 call. Only the project owner has the events needed to do it (see Decision
   request).
 
 <a name="pedido-de-decisão"></a>
@@ -560,7 +560,7 @@ See the DESA-24 comment in `GOVERNANCE.md` format.
 applied.
 - **Request 1.** Omit the November 13 diagnosis. DESA-24 objective 5 closes without it. Record the
   hypothesis that noise prevented the provider from seeing the turn end as unproven.
-- **Request 2.** Follow DESA-10 decision 1, Rafael's option A from November 13 (DESA-19 batch,
+- **Request 2.** Follow DESA-10 decision 1, the project owner's option A from November 13 (DESA-19 batch,
   decision 2). Cap the provider benchmark at USD 5 total and receive each engine key through a
   private channel.
 

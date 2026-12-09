@@ -311,9 +311,9 @@ for request 2 would be a separate part after part 3.
 - Webex and other platforms.
 - Screen sharing.
 
-<a name="9-pedidos-de-decisão-vão-à-pasta-do-rafael"></a>
+<a name="9-pedidos-de-decisão-vão-à-pasta-do-proprietario"></a>
 
-## 9. Decision requests for Rafael
+## 9. Decision requests for the project owner
 
 <a name="pedido-1-decisão-qual-plataforma-entra-primeiro"></a>
 
@@ -332,7 +332,7 @@ for request 2 would be a separate part after part 3.
 **Recommendation.** A. Small businesses are the likely operators, and it is the quickest path to
 test without an account.
 
-**Decision.** Rafael chose A on November 24, 2026 at 09:21 (DESA-62).
+**Decision.** The project owner chose A on November 24, 2026 at 09:21 (DESA-62).
 
 **Unmeasured at decision time.** Platform share among DeskVoice operators, terms of service for all
 three platforms, and whether a guest can join a meeting from a personal Meet account without a
@@ -361,7 +361,7 @@ this decision.** Part 2a.
 only method that runs on the operator's VPS without a platform account, a meeting-service fee, or
 sending meeting audio to a third-party integration service.
 
-**Decision.** Rafael chose A on November 24, 2026 at 09:21 (DESA-62).
+**Decision.** The project owner chose A on November 24, 2026 at 09:21 (DESA-62).
 
 **Unmeasured.** How long each join path survives platform page changes, actual outbound audio
 charges from third-party services (Recall's page describes a larger bot, but no invoice was read),
@@ -377,7 +377,7 @@ Opened November 24, 2026 in Paperclip (DESA-441). The coordinator sent it to the
   only after the owner sees the result. Disclose the issue in the component's settings.
 - **B.** Pause R15 for legal review.
 - **C.** Replace Meet with Microsoft Teams using paid ACS.
-- **Decision.** Rafael chose A on November 26, 2026 at 14:30 in the roadmap coordinator chat ("pode
+- **Decision.** The project owner chose A on November 26, 2026 at 14:30 in the roadmap coordinator chat ("pode
   seguir com sua recomendação nos docs que me esperam"). The decision covers one probe run. Send any
   operator-facing release back to the owner with the result.
 

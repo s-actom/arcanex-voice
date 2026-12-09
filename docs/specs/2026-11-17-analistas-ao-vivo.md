@@ -4,7 +4,7 @@
 
 - **Status.** This is a design document. Part 1 is in #385. The request in section 9 is **open**,
   and the default applies from part 3 if nobody responds. Part 4 awaits the same response from
-  Rafael as the filter screen (DESA-75, section 2.1).
+  the project owner as the filter screen (DESA-75, section 2.1).
 - **Data:** 2026-11-17
 - **Request.** In November roadmap item R6, the owner requested AI models to assess engagement,
   detect objections, guide the live agent, and provide full post-call analysis. Original wording:
@@ -63,7 +63,7 @@ the wrong objection. The only guidance available is text the operator wrote and 
 
 The analyst sends more context to the decision model than the filter: the last six caller and agent
 turns, up to 1,500 characters. Jev sends it from the server to TypeSafe. When `processingLocation`
-differs from `this-server`, an analyst follows the conditions Rafael set for the Jev filter on
+differs from `this-server`, an analyst follows the conditions the project owner set for the Jev filter on
 November 16 (R12 design, #198, “Cost and consent”).
 
 - **Name the provider in the confirmation.** Explain that the caller's words will be sent as text to
@@ -73,9 +73,9 @@ November 16 (R12 design, #198, “Cost and consent”).
   source, say that the provider does not disclose where it processes the text.
 - **Review retention before offering Jev.** Offer Jev in the analyst settings only after its
   retention policy has been reviewed and recorded in the guide, as in R12 part 7. If the policy
-  gives no retention period, ask Rafael. He answered DESA-75 on November 17 at 10:55Z with option A
+  gives no retention period, ask the project owner, who answered DESA-75 on November 17 at 10:55Z with option A
   ("Sobre Jev, sem problemas"). The same answer applies to the analyst.
-- Do not allow the panel to write `decision_model.*.api_key` before Rafael responds to DESA-75.
+- Do not allow the panel to write `decision_model.*.api_key` before the project owner responds to DESA-75.
   Without the key, nothing goes to TypeSafe even if an analyst was saved through the API with
   confirmation.
 - Unknown cost never counts as zero. See “Metering” in section 3.4.
@@ -321,7 +321,7 @@ changing other files. All parts belong to track A.
   Analyst field defaulting to None. Costs shows analyst rows separately using `source`. Add an
   engagement indicator to the call detail, text in all three dictionaries, and
   `.changes/analistas-na-tela.md`.
-- Rafael answered **DESA-75** on November 17 with option A. The filter screen in #395 (R12 part 7b)
+- The project owner answered **DESA-75** on November 17 with option A. The filter screen in #395 (R12 part 7b)
   stores the decision-model key and displays the provider warning. Part 4 checks for a key and
   reuses the warning.
 - **Acceptance.** Enable an analyst from the panel without SSH. For a model that processes

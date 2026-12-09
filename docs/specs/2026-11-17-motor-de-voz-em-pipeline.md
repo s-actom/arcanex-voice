@@ -19,7 +19,7 @@
 ## 1. Problem
 
 Direct engines (Gemini Live and OpenAI Realtime) bundle transcription, reasoning, and synthesis
-under one provider. Rafael asked for ElevenLabs synthesis ("Adicionar ElevenLabs como modelo de
+under one provider. The project owner asked for ElevenLabs synthesis ("Adicionar ElevenLabs como modelo de
 voz"), better reasoning, and better speech recognition. The pipeline gives each component its own
 panel selection, pricing, and failure handling.
 
@@ -32,7 +32,7 @@ goes through three providers in series. Measure the combined delay to detect slo
 
 | Component | Source | Pipeline requirements |
 |---|---|---|
-| Streaming transcription | The `StreamingTranscriber` contract and simulated transcriber from **#245** (R12 part 2) go to `main` first in #566, which picks up the earlier work, disabled by default. Rafael approved an exception to rule 4 on November 25 through "2026-11-24 — motor em pipeline entra desligado antes da tela" (option A). DESA-398 says parts 3 to 5 need not wait for the real R12 transcriber choice. R12 part 4 adds that choice. | A real transcriber selected from R12 measurements |
+| Streaming transcription | The `StreamingTranscriber` contract and simulated transcriber from **#245** (R12 part 2) go to `main` first in #566, which picks up the earlier work, disabled by default. The project owner approved an exception to rule 4 on November 25 through "2026-11-24 — motor em pipeline entra desligado antes da tela" (option A). DESA-398 says parts 3 to 5 need not wait for the real R12 transcriber choice. R12 part 4 adds that choice. | A real transcriber selected from R12 measurements |
 | Vocabulary | `VoiceSessionConfig.vocabulary` (R3, on `main`); `StreamingTranscriber.maxVocabulary` (#245) | Pass the field through to transcription. |
 | Brain | `Brain` in `packages/voice-engine/src/brains/` (R4, on `main`): `listModels` and `completeJson` | **Streaming conversation with tools.** The current brain sends one non-streaming request for JSON without tool calls. |
 | Synthesis | Available only in the direct engine | **Synthesis contract** and ElevenLabs implementation |
@@ -466,7 +466,7 @@ section 9.1.
 - Remove the current confirmation when removing the key. A new key requires a new confirmation and
   receipt.
 The remaining 1a test that checks close code 1000 after `end()` moved to DESA-104 (#407). The PR
-quotes Rafael's DESA-103 answer ("pode seguir com sua recomendação", November 17, 17:11Z) and the
+quotes the project owner's DESA-103 answer ("pode seguir com sua recomendação", November 17, 17:11Z) and the
 verifier checks it. Scope: `apps/panel` for `api/v1/synthesizers/[id]/key` and `voices`, Voice in
 `settings`, Privacy history and `i18n`; `packages/core/src/types.ts` (`ORG_EVENT_KINDS`); optionally
 `packages/voice-engine/src/synthesizers/` to list voices; and `docs/guides/voz.md`. This part
@@ -705,7 +705,7 @@ requires a rule verified in the benchmark.
     without another request and that prepared speech and `say` remain uninterrupted.
   - Add the results, command, and date to the part 6 PR and this section.
 
-**6a, part 1. Temporary OpenAI transcription (DESA-469, option B of DESA-398 decision 2).** Rafael's
+**6a, part 1. Temporary OpenAI transcription (DESA-469, option B of DESA-398 decision 2).** The project owner's
 November 26 request for a real ElevenLabs call does not wait for R12's final selection. Implement
 `transcribers/openai.ts` with `StreamingTranscriber`. Use `gpt-4o-mini-transcribe`, as in OpenAI
 Realtime, in a transcription-only session (`?intent=transcription`). Send 8 kHz μ-law with server
@@ -759,7 +759,7 @@ option B, in the transcriber choice and Engine while Pipeline is selected. The t
 
 - **`StreamingTranscriber` contract on `main`.** DESA-398 says parts 3 to 5 proceed without the R12
   winner. #566 picks up #245 (DESA-409) and merges it to `main` alone with the feature disabled,
-  under the rule 4 exception Rafael approved on November 25 in "2026-11-24 — motor em pipeline entra
+  under the rule 4 exception the project owner approved on November 25 in "2026-11-24 — motor em pipeline entra
   desligado antes da tela" (option A). No engine uses it and there are no database or panel changes.
   Pipeline part 3 starts from `main). R12 part 4 provides the measured winner.
 - **Real transcription.** Part 6 waits for the R12 winner (700 ms p95 target for the final segment).
@@ -825,7 +825,7 @@ the direct engines.
   confirmation wording only for Jev.
 ```
 
-Rafael chose A on November 17 with DESA-103 (section 9.1).
+The project owner chose A on November 17 with DESA-103 (section 9.1).
 
 <a name="7-fontes-conferidas-em-17112026"></a>
 
@@ -894,9 +894,9 @@ Synthesis receives the text the agent speaks, including names, addresses, phone 
 the agent confirms. Speech recognition receives the caller's audio. These components are selected
 separately from the brain, as with the Jev filter.
 
-Apply Rafael's November 16 conditions for Jev (R12 design, #198, Cost and consent), already used in
+Apply the project owner's November 16 conditions for Jev (R12 design, #198, Cost and consent), already used in
 the live analyst design ([`2026-11-17-analistas-ao-vivo.md`](2026-11-17-analistas-ao-vivo.md),
-section 2.1). This is option A for request 6.2, which Rafael chose on November 17 in DESA-103.
+section 2.1). This is option A for request 6.2, which the project owner chose on November 17 in DESA-103.
 
 - **Name the provider and list the data sent.** Explain that the agent's spoken text goes to
   ElevenLabs and may include what the caller said, such as a name, address, or phone number. Store
@@ -907,7 +907,7 @@ section 2.1). This is option A for request 6.2, which Rafael chose on November 1
   location. The October 9, 2026 privacy policy supports the US storage statement only. Label it
   accordingly.
 - **Review data retention before shipping part 1b** and document it in `docs/guides/voz.md`. The
-  provider page sets no time limit for text storage, so this went to Rafael (DESA-103). He chose A
+  provider page sets no time limit for text storage, so this went to the project owner (DESA-103), who chose A
   on November 17: offer ElevenLabs with the disclosure that history remains until deletion, backups
   may last 30 days, logs have no specified retention limit, and storage is in the US. Deleting
   generated speech after calls requires measurement and is not included in 1b.
