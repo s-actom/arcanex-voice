@@ -3,7 +3,7 @@
 # Recognition of names and terms: vocabulary and diagnosis
 
 > November 13, 2026. November roadmap item R3 (DESA-10). Author: architect.
-> The original owner's report was "Eu falo Rafael Melgaço, ele entende rafael meu gasto."
+> The original owner's report was "Eu falo João Silva, ele entende joão silva."
 >
 > November 17 status: stages 1 and 2 were on `main`. PR #161 shipped upsampling without spectral
 > images. PR #199 added vocabulary through `VoiceSessionConfig.vocabulary` without a panel field.
@@ -22,7 +22,7 @@ separate remedies:
 1. **Parallel transcription.** What the panel shows as caller speech comes from a provider's
    separate recognizer, running alongside the conversation model. Gemini Live uses
    `inputAudioTranscription`. OpenAI Realtime uses `gpt-4o-mini-transcribe`. See
-   `packages/voice-engine/src/engines/*.ts`. The conversation model might hear "Melgaço" while
+   `packages/voice-engine/src/engines/*.ts`. The conversation model might hear "Silva" while
    the panel shows "meu gasto".
 2. **The conversation model.** The voice model hears audio directly. If it mishears the name,
    the agent can repeat or act on the wrong one.
@@ -174,7 +174,7 @@ Change the migration, agent API (`apps/panel/src/app/api/v1/agents/store.ts` and
 Edit `apps/panel/src/app/(app)/agents/[id]/page.tsx` and the three language dictionaries. Show
 one term per line, a count out of 50, and validation errors beside the field. Briefly explain
 when to add names, business names, product names, and terms that callers use. Verify that
-"Melgaço" can be saved and appears after reload, and that invalid terms cannot be saved. Keep
+"Silva" can be saved and appears after reload, and that invalid terms cannot be saved. Keep
 the field visible outside **Advanced** and describe it as a hint without promising recognition.
 
 <a name="fatia-4-medida-contra-o-provedor-depende-do-pedido-de-decisão"></a>
@@ -183,7 +183,7 @@ the field visible outside **Advanced** and describe it as a hint without promisi
 
 Add a manual script under `scripts/`, outside CI:
 
-1. Generate difficult names and terms such as "Rafael Melgaço", "DeskVoice", and
+1. Generate difficult names and terms such as "João Silva", "DeskVoice", and
    "Itaquaquecetuba" with the provider's synthetic voice. Use no human speech.
 2. Send each clip through the actual channel format, with the 8 kHz bridge and μ-law for OpenAI.
 3. Open one session per engine with and without vocabulary. Ask the agent to repeat the name.

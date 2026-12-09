@@ -12,7 +12,7 @@ waiting for the project owner on routine decisions, a problem DeskcommCRM encoun
 
 | Role | Who | Decisions |
 |---|---|---|
-| Project owner | [@s-actom](https://github.com/s-actom) | Vision, positioning, license, major versions, product rules, and appointing or removing maintainers |
+| Project owner | ARCANEX ([@s-actom](https://github.com/s-actom)) | Vision, positioning, license, major versions, product rules, and appointing or removing maintainers |
 | Maintainers | People invited by the owner who have write access | Merges through the queue, releases, responses to security advisories, and technical decision requests |
 | Triage | Maintainers and agents working under this document | Classify issues and PRs, apply product rules, request changes, and decline work the rules exclude |
 | Contributors | Anyone | Decide what goes in their own PR and propose changes to these rules |

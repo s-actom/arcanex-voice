@@ -7,7 +7,7 @@ The table below records implementation and verification from DeskVoice and the a
 ## What it does today
 
 See [Arcanex Voice release notes](../../CHANGELOG.md) for this repository and the
-[upstream release history](../history/deskvoice-changelog.pt-BR.md) for earlier releases, starting November
+[historical release history](../history/deskvoice-changelog.pt-BR.md) for earlier releases, starting November
 11, 2026. Each capability below states the extent of the upstream verification.
 
 - **Proven in simulation:** covered by an end-to-end test with the simulated engine, which walks

@@ -6,7 +6,7 @@ Arcanex Voice adapts the MIT-licensed DeskVoice project. This page preserves the
 
 ## Relationship with DeskcommCRM
 
-Arcanex Voice and [DeskcommCRM](https://github.com/melgarafael/DeskcommCRM) share their origins.
+Arcanex Voice and DeskcommCRM share their origins.
 
 - **DeskcommCRM retains its calls module.**
 - **Arcanex Voice is an independent system in which telephony is the center.** You do not need

@@ -2,10 +2,26 @@
 
 # Third-party notices and provenance
 
-Arcanex Voice is derived from [DeskVoice](https://github.com/DeskLabs-OpenSource/DeskVoice). The
-source includes code and design practices from DeskcommCRM, as documented below. See
-[`LICENSE`](LICENSE) for the original copyright and license terms. Open an issue to correct
-any missing or inaccurate provenance.
+Arcanex Voice is an independent open-source project maintained by ARCANEX and distributed
+under the MIT License.
+
+## Copyright and license
+
+- **Inherited code (original work):** Copyright (c) 2026 Rafael Melgaço e contribuidores.
+  Licensed under the MIT License; the original copyright and permission notice are retained in
+  [`LICENSE`](LICENSE).
+- **ARCANEX contributions and modifications:** Copyright (c) 2026 ARCANEX. Licensed under the
+  MIT License.
+- **Historical attribution:** the [historical release archive](docs/history/deskvoice-changelog.pt-BR.md)
+  preserves the original release notes and credits.
+
+## Provenance
+
+Arcanex Voice includes code and design practices from the MIT-licensed
+[DeskVoice](https://github.com/DeskLabs-OpenSource/DeskVoice) and
+[DeskcommCRM](https://github.com/melgarafael/DeskcommCRM) projects. The projects documented below
+retain their own copyright and license terms. Open an issue to correct any missing or inaccurate
+provenance.
 
 <a name="código-e-conhecimento-trazidos-de-outro-projeto"></a>
 

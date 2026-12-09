@@ -13,7 +13,7 @@ import type { WhatsAppConnector } from "./whatsapp";
  *    An unknown number becomes a contact. Without a channel, for a contact marked personal, or
  *    for a number without WhatsApp, the CRM refuses with 4xx and the note has no destination.
  * 2. `POST /api/v1/conversations/{id}/notes` with `{ body }`. Internal notes never go to WhatsApp
- *    or SMS. The route has accepted tokens since melgarafael/DeskcommCRM#4142, writes without
+ *    or SMS. The route has accepted tokens since DeskcommCRM#4142, writes without
  *    attributing the note to a person, and records the action in the CRM audit log.
  *
  * The note route has no idempotency key, so the result says whether a retry is safe. Retry opening

@@ -13,7 +13,7 @@
   configurar o modelo de IA, com os mais atualizados disponíveis."
 - **Reviewed revision.** The function, key, and event names below were checked against `origin/main`
   at `3c520ff`, except those marked **new**.
-- **Reference.** DeskcommCRM (`melgarafael/DeskcommCRM`, MIT) at `9dea1ee`, read on 2026-11-16.
+- **Reference.** DeskcommCRM (MIT) at `9dea1ee`, read on 2026-11-16.
   Files reviewed include `app/api/v1/ai/credentials/route.ts`,
   `app/api/v1/ai/providers/[provider]/models/route.ts`,
   `app/api/v1/cron/sync-model-catalog/route.ts`, `ModelPicker.tsx`, `lib/ai/provider-validators.ts`,

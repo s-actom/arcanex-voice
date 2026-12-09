@@ -74,8 +74,8 @@ En el panel, usa **Simular llamada** para probar el flujo sin troncal SIP ni cla
 - [Instalación y operación](install/README.md) y [referencia de despliegue](docs/guides/deployment-reference.md)
 - [Arquitectura](ARCHITECTURE.md) y [ciclo de la llamada](docs/architecture/call-lifecycle.md)
 - [Seguridad](SECURITY.md), [contribuciones](CONTRIBUTING.md) y [reglas de ingeniería](AGENTS.md)
-- [Procedencia y avisos](CREDITS.md) e [historial de DeskVoice](docs/history/deskvoice-changelog.pt-BR.md)
+- [Avisos legales y procedencia](CREDITS.md)
 
 **Tecnologías** · TypeScript · Node.js · Next.js · PostgreSQL · Asterisk · Docker
 
-Arcanex Voice está mantenido por [@s-actom](https://github.com/s-actom) y adapta DeskVoice bajo la [licencia MIT](LICENSE).
+Arcanex Voice es un proyecto independiente de código abierto mantenido por [ARCANEX](https://github.com/s-actom) y distribuido bajo la [licencia MIT](LICENSE), que conserva el aviso de copyright original.

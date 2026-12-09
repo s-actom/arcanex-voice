@@ -2,7 +2,7 @@
 
 DESA-398 proposed versioned voice samples (D1 = A), using OpenAI as an interim transcriber if its
 p95 stays within 700 ms (D2 = B), and a US$ 2 sample budget. This guide records the proposed steps
-for Rafael. Both commands are manual and run outside CI and the product image. Use only your own
+for the project owner. Both commands are manual and run outside CI and the product image. Use only your own
 account keys and keep them out of files, tasks, and comments.
 
 ## Set up the Mac

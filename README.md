@@ -76,8 +76,8 @@ Open the dashboard and select **Simulate call** to try the workflow without a SI
 - [Installation and operations](install/README.md) and [deployment reference](docs/guides/deployment-reference.md)
 - [Architecture](ARCHITECTURE.md) and [call lifecycle](docs/architecture/call-lifecycle.md)
 - [Security and reporting](SECURITY.md), [contributing](CONTRIBUTING.md), and [engineering conventions](AGENTS.md)
-- [Source provenance and notices](CREDITS.md) and [upstream background](docs/history/deskvoice-background.md)
+- [Legal notices and provenance](CREDITS.md)
 
 **Stack** · TypeScript · Node.js · Next.js · PostgreSQL · Asterisk · Docker
 
-Arcanex Voice is maintained by [@s-actom](https://github.com/s-actom). It adapts DeskVoice under the [MIT License](LICENSE).
+Arcanex Voice is an independent open-source project maintained by [ARCANEX](https://github.com/s-actom). It is distributed under the [MIT License](LICENSE), which preserves the original copyright notice.

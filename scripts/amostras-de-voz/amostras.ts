@@ -3,7 +3,7 @@
  * phrase for each language using `packages/voice-engine` and the same model and PCM16 8 kHz path
  * as phone calls. The standalone TTS model does not generate these samples.
  *
- * Run manually outside CI and the image. The original owner workflow uses Rafael’s Mac and API
+ * Run manually outside CI and the image. The original owner workflow uses the project owner’s Mac and API
  * key (see `scripts/amostras-de-voz/README.md`). `amostras.test.ts` uses a stub engine without network
  * or credentials. `gerar.ts` wires in the actual components.
  *
@@ -25,7 +25,7 @@ import { semAsChaves } from "../bancada-de-voz/rodada";
 import { custoEmDolares } from "../bancada-de-voz/servicos/_motor-de-hoje";
 
 /**
- * The highest spend cap this script accepts, as proposed in DESA-398 and pending Rafael’s approval.
+ * The highest spend cap this script accepts, as proposed in DESA-398 and pending the project owner’s approval.
  */
 export const TETO_MAXIMO_USD = 2;
 

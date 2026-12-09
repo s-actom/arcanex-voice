@@ -10,7 +10,7 @@ import type { HttpConnector, WhatsAppMessage } from "./whatsapp";
  *   POST JSON with Bearer authentication) to the operator's URL, which may be an intermediary they
  *   run.
  * - **With `crmUrl`**, use the CRM contract. `POST /api/v1/messages` takes `phone_number` and
- *   `body` (melgarafael/DeskcommCRM#4522), and the CRM chooses the channel. If `channelSessionId`
+ *   `body` (DeskcommCRM#4522), and the CRM chooses the channel. If `channelSessionId`
  *   is set, first open the conversation with `POST /api/v1/conversations/open-with-contact` and
  *   send the returned `conversation_id`. This lets the message leave from an SMS number. Both
  *   routes require a `dsk_` token with `mcp:write`. An MCP-only token (`aud:mcp`) is refused
