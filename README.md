@@ -63,7 +63,7 @@ Open the dashboard and select **Simulate call** to try the workflow without a SI
 
 ## On your own computer
 
-ARCANEX Voice also runs on a personal computer, without a domain or a server. It opens at `http://localhost:3080` and only that computer can reach it.
+ARCANEX Voice also runs on a personal computer, without a domain or a server. The dashboard opens at `http://localhost:3080` and only that computer can reach it. On a Linux desktop, the telephone ports (5060/udp and 10000-10200/udp) also answer on your local network.
 
 **macOS 13 or later**, Apple Silicon or Intel, 6 GB of memory. Open Terminal and run:
 
@@ -96,7 +96,7 @@ powershell -ExecutionPolicy Bypass -File "$env:TEMP\arcanex-voice.ps1" -Uninstal
 | System | Status on December 10, 2026 |
 | --- | --- |
 | Ubuntu 24.04, arm64 | Installed and used on a clean virtual machine |
-| macOS on Apple Silicon | Installed, used, removed and reinstalled on a real Mac |
+| macOS on Apple Silicon | Installed, used, removed and reinstalled on a real Mac (macOS 27) |
 | macOS on Intel, Windows 10 and 11 | Written, not yet verified on a real computer |
 
 ## Project status
