@@ -39,7 +39,10 @@ if [ "${1:-}" = --uninstall ]; then
   printf 'This deletes %s and all its data from this Mac. Type DELETE to continue: ' "$name"
   read -r answer <"$terminal"; [ "$answer" = DELETE ] || die "Nothing was removed."
   "$limactl" start-at-login --enabled=false "$vm" >/dev/null 2>&1 || true
+  # macOS keeps the login job in memory after its file is gone, and would keep trying to start the machine.
+  launchctl bootout "gui/$(id -u)/io.lima-vm.autostart.$vm" >/dev/null 2>&1 || true
   "$limactl" delete --force "$vm"
+  rm -rf "${LIMA_HOME:?}/$vm"
   rm -f "$HOME/Desktop/$name.webloc" "$home/$vm.port"
   say "$name was removed."
   exit 0
