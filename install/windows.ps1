@@ -24,23 +24,42 @@ function Test-Admin { ([Security.Principal.WindowsPrincipal][Security.Principal.
 
 if ([Environment]::OSVersion.Version.Build -lt 19041) { Stop-Here "$name needs Windows 10 version 2004 or later, or Windows 11." }
 
+$exists = (Get-Distros) -contains $distro
+if ($exists) {
+  Invoke-Wsl -d $distro -u root --cd / --exec test -f /etc/arcanex-environment
+  if ($wslExit -ne 0) { Stop-Here "This computer already has a WSL distribution called '$distro' that this installer did not create. Nothing was changed." }
+}
+
 if ($Uninstall) {
-  if ((Get-Distros) -notcontains $distro) { Stop-Here "$name is not installed on this computer." }
+  if (-not $exists) { Stop-Here "$name is not installed on this computer." }
   Invoke-Wsl -d $distro -u root --cd / --exec test -d /root/$folder
   if ($wslExit -ne 0) { Stop-Here "$name is not installed on this computer." }
   if ((Read-Host "This deletes $name and all its data from this computer. Type DELETE to continue") -cne 'DELETE') { Stop-Here 'Nothing was removed.' }
   Unregister-ScheduledTask -TaskName $task -Confirm:$false -ErrorAction SilentlyContinue
-  # Remove only this product's containers and data. The last one also removes the Linux environment.
+  # Remove only this product's containers, data and scheduled jobs. Nothing is deleted unless Docker answers.
   $steps = @'
-set -e
-for p in $(docker ps -aq --filter label=com.docker.compose.project | xargs -r docker inspect -f '{{index .Config.Labels "com.docker.compose.project"}} {{index .Config.Labels "com.docker.compose.project.working_dir"}}/' | grep " /root/FOLDER/" | cut -d" " -f1 | sort -u); do docker compose -p $p down --volumes --remove-orphans; done
+set -euo pipefail
+if command -v docker >/dev/null; then
+  n=0; until docker info >/dev/null 2>&1; do n=$((n+1)); [ $n -lt 30 ] || { echo "Docker did not start." >&2; exit 1; }; sleep 2; done
+  ids=$(docker ps -aq --filter label=com.docker.compose.project); projects=""
+  if [ -n "$ids" ]; then
+    all=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project"}} {{index .Config.Labels "com.docker.compose.project.working_dir"}}/' $ids)
+    projects=$(printf '%s\n' "$all" | awk 'index($2, "/root/FOLDER/") == 1 { print $1 }' | sort -u)
+  fi
+  for p in $projects; do docker compose -p "$p" down --volumes --remove-orphans; done
+fi
+for f in /etc/systemd/system/*.service; do
+  if grep -qs "/root/FOLDER/" "$f"; then u=$(basename "$f" .service); systemctl disable --now "$u.timer" "$u.service" >/dev/null 2>&1 || true; rm -f "/etc/systemd/system/$u.timer" "$f"; fi
+done
+if command -v crontab >/dev/null; then jobs=$(crontab -l 2>/dev/null | grep -v "/root/FOLDER/" || true); printf '%s\n' "$jobs" | crontab -; fi
 rm -rf /root/FOLDER /etc/FOLDER-installed /etc/FOLDER-port
 exit 0 # PowerShell ends the piped text with a carriage return; this comment absorbs it
 '@ -replace 'FOLDER', $folder -replace "`r", ''
   $steps | & wsl.exe -d $distro -u root --cd / --exec bash
   if ($LASTEXITCODE -ne 0) { Stop-Here "$name could not be removed. Read the message above and run the same command again." }
-  Invoke-Wsl -d $distro -u root --cd / --exec bash -c 'ls -d /root/arcanex-voice /root/arcanex-crm >/dev/null 2>&1'
-  if ($wslExit -ne 0) {
+  # Delete the whole Linux environment only on a clear answer that neither product is left in it.
+  $left = "$(Invoke-Wsl -d $distro -u root --cd / --exec bash -c '[ -d /root/arcanex-voice ] || [ -d /root/arcanex-crm ] || echo EMPTY')".Trim()
+  if ($left -ceq 'EMPTY') {
     Invoke-Wsl --unregister $distro
     if ($wslExit -ne 0) { Stop-Here 'Windows could not remove the Linux environment. Restart the computer and run the same command again.' }
   }
@@ -49,13 +68,22 @@ exit 0 # PowerShell ends the piped text with a carriage return; this comment abs
   exit 0
 }
 
-if ((Get-Distros) -notcontains $distro) {
+$installed = $false; $neededGb = $memory + 4
+if ($exists) {
+  Invoke-Wsl -d $distro -u root --cd / --exec test -f /etc/$folder-installed
+  $installed = $wslExit -eq 0
+  $neededGb = 12  # both products share the half of the memory that Windows gives to Linux
+  Invoke-Wsl -d $distro -u root --cd / --exec bash -c "ls -d /etc/arcanex-*-installed 2>/dev/null | grep -qv $folder"
+  if ($wslExit -ne 0) { $neededGb = $memory + 4 }
+}
+if (-not $installed) {
   $gb = [math]::Round((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB)
-  if ($gb -lt ($memory + 4)) { Stop-Here "$name needs a computer with at least $($memory + 4) GB of memory. This one has $gb GB." }
+  if ($gb -lt $neededGb) { Stop-Here "$name needs a computer with at least $neededGb GB of memory here. This one has $gb GB." }
   $need = [math]::Floor($disk * 5 / 8)
   $free = [math]::Floor((Get-PSDrive $env:SystemDrive.TrimEnd(':')).Free / 1GB)
   if ($free -lt $need) { Stop-Here "$name needs $need GB of free disk space. This computer has $free GB free." }
-
+}
+if (-not $exists) {
   Invoke-Wsl --version | Out-Null
   if ($wslExit -ne 0) {
     Say '1 of 3 - Turning on WSL2, the Linux included with Windows'
@@ -68,11 +96,12 @@ if ((Get-Distros) -notcontains $distro) {
   if ($wslExit -ne 0 -or (Get-Distros) -notcontains $distro) {
     Stop-Here 'Windows could not create the Linux environment. Run "wsl --update", restart the computer and try again. If the message above mentions virtualization, turn it on in the BIOS/UEFI settings.'
   }
+  Invoke-Wsl -d $distro -u root --cd / --exec touch /etc/arcanex-environment
+  if ($wslExit -ne 0) { Stop-Here 'The Linux environment did not start. Restart the computer and try again. If the message above mentions virtualization, turn it on in the BIOS/UEFI settings.' }
 }
 
 # The marker is written only after the Linux installer succeeds, so running this again resumes there.
-Invoke-Wsl -d $distro -u root --cd / --exec test -f /etc/$folder-installed
-if ($wslExit -ne 0) {
+if (-not $installed) {
   Say "3 of 3 - Installing $name"
   Write-Host 'When it asks for a dashboard domain, press Enter: you do not need one on your own computer.'
   if ($env:ARCANEX_REPO) { Write-Host "Using the source code from $repo" }

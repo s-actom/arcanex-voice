@@ -8,6 +8,10 @@
 # installer a Linux server uses. Everything lives in ~/.arcanex. No administrator password is needed.
 set -euo pipefail
 
+# Bash reads all of main before running it. With `curl ... | bash`, limactl would otherwise consume the
+# rest of this script from standard input.
+main() {
+
 name="ARCANEX Voice"; vm="arcanex-voice"; repo="${ARCANEX_REPO:-https://github.com/s-actom/arcanex-voice.git}"
 installer="install/install.sh"; port=3080; host=localhost; memory=2; disk=20
 lima_version=2.3.1
@@ -109,3 +113,6 @@ echo "It starts with this Mac. There is a shortcut on the Desktop."
 # curl resolves *.localhost by itself; Safari asks macOS, and older versions may not know the name.
 [ -n "$(dscacheutil -q host -a name "$host")" ] || echo "If Safari does not open that address, use Chrome, Edge or Firefox."
 [ -n "${ARCANEX_NO_OPEN:-}" ] || open "$url"
+}
+
+main "$@"
