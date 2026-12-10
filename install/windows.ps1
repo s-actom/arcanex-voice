@@ -48,6 +48,13 @@ if ($Uninstall) {
 set -euo pipefail
 if command -v docker >/dev/null; then
   n=0; until docker info >/dev/null 2>&1; do n=$((n+1)); [ $n -lt 30 ] || { echo "Docker did not start." >&2; exit 1; }; sleep 2; done
+fi
+# Scheduled jobs go first: they act on the containers while these are being removed.
+for f in /etc/systemd/system/*.service; do
+  if grep -qs "/root/FOLDER/" "$f"; then u=$(basename "$f" .service); systemctl disable --now "$u.timer" "$u.service" >/dev/null 2>&1 || true; rm -f "/etc/systemd/system/$u.timer" "$f"; fi
+done
+if command -v crontab >/dev/null; then jobs=$(crontab -l 2>/dev/null | grep -vE "/root/FOLDER([/: ]|$)" || true); printf '%s\n' "$jobs" | crontab -; fi
+if command -v docker >/dev/null; then
   ids=$(docker ps -aq --filter label=com.docker.compose.project); projects=""
   if [ -n "$ids" ]; then
     all=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project"}} {{index .Config.Labels "com.docker.compose.project.working_dir"}}/' $ids)
@@ -55,10 +62,6 @@ if command -v docker >/dev/null; then
   fi
   for p in $projects; do docker compose -p "$p" down --volumes --remove-orphans; done
 fi
-for f in /etc/systemd/system/*.service; do
-  if grep -qs "/root/FOLDER/" "$f"; then u=$(basename "$f" .service); systemctl disable --now "$u.timer" "$u.service" >/dev/null 2>&1 || true; rm -f "/etc/systemd/system/$u.timer" "$f"; fi
-done
-if command -v crontab >/dev/null; then jobs=$(crontab -l 2>/dev/null | grep -vE "/root/FOLDER([/: ]|$)" || true); printf '%s\n' "$jobs" | crontab -; fi
 rm -rf /root/FOLDER /etc/FOLDER-installed /etc/FOLDER-port
 exit 0 # PowerShell ends the piped text with a carriage return; this comment absorbs it
 '@ -replace 'FOLDER', $folder -replace "`r", ''
