@@ -62,7 +62,7 @@ powershell -ExecutionPolicy Bypass -File "$env:TEMP\arcanex-voice.ps1" -Uninstal
 
 | System | Status on December 10, 2026 |
 | --- | --- |
-| Ubuntu 22.04 and 24.04 (amd64 and arm64), Debian 12 (arm64) | Installed and used on clean machines |
+| Ubuntu 22.04 and 24.04 (amd64 and arm64, including Ubuntu Desktop), Debian 12 (arm64) | Installed and used on clean machines. Removed and reinstalled on Ubuntu Desktop |
 | macOS 27 on Apple Silicon | Installed, used, removed and reinstalled on a real Mac |
 | Windows Server 2025 (amd64, WSL2) | Installed, used, restarted, removed and reinstalled on real Windows |
 | Windows 11 | The first step, turning on WSL2, was verified. The rest uses the same steps as Windows Server 2025 and is not yet verified |
