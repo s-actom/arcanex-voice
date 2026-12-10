@@ -61,6 +61,33 @@ Open the dashboard and select **Simulate call** to try the workflow without a SI
 
 [Installation and system requirements](install/README.md) · [First call walkthrough](docs/guides/primeira-ligacao.md)
 
+## On your own computer
+
+ARCANEX Voice also runs on a personal computer, without a domain or a server. It opens at `http://localhost:3080` and only that computer can reach it.
+
+**macOS 13 or later**, Apple Silicon or Intel, 6 GB of memory. Open Terminal and run:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/s-actom/arcanex-voice/main/install/mac.sh | bash
+```
+
+**Windows 11, or Windows 10 version 2004 or later**, 6 GB of memory. Open PowerShell and run:
+
+```powershell
+irm https://raw.githubusercontent.com/s-actom/arcanex-voice/main/install/windows.ps1 -OutFile "$env:TEMP\arcanex-voice.ps1"
+powershell -ExecutionPolicy Bypass -File "$env:TEMP\arcanex-voice.ps1"
+```
+
+**Linux desktop** (Ubuntu or Debian): use the commands above and press Enter when the installer asks for a domain.
+
+The macOS installer creates a small Linux virtual machine with [Lima](https://lima-vm.io). The Windows installer uses WSL2 and asks for administrator rights and a restart only when WSL2 is off. Both run the same Linux installer, start ARCANEX Voice with the computer and put a shortcut on the Desktop. Run the same command again to resume after an interruption. To remove ARCANEX Voice and its data, run the script with `--uninstall` on macOS or `-Uninstall` on Windows.
+
+| System | Status on December 10, 2026 |
+| --- | --- |
+| Ubuntu 24.04, arm64 | Installed and used on a clean virtual machine |
+| macOS on Apple Silicon | @@MAC@@ |
+| macOS on Intel, Windows 10 and 11 | Written, not yet verified on a real computer |
+
 ## Project status
 
 | Verified | Scope |
