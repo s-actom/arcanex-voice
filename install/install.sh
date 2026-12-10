@@ -49,6 +49,13 @@
 source "$(dirname "${BASH_SOURCE[0]}")/_common.sh"
 
 original_args=("$@")
+# The website gives the same command for every system. Options mean an operator who knows the host.
+if [ $# = 0 ] && [ -t 0 ]; then
+  case "$(uname -s)" in
+    Darwin) exec bash "$REPO_DIR/install/mac.sh" ;;
+    MINGW*|MSYS*|CYGWIN*) die "On Windows, the installer runs from PowerShell." "Open PowerShell in this folder and run: powershell -ExecutionPolicy Bypass -File install\\windows.ps1" ;;
+  esac
+fi
 ASSUME_YES=0; DRY_RUN=0; FORCE=0; BUILD=0; answers_file=""
 while [ $# -gt 0 ]; do
   case "$1" in
