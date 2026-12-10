@@ -59,6 +59,8 @@ bash install/install.sh
 
 Open the dashboard and select **Simulate call** to try the workflow without a SIP trunk or an AI key. For a live call, configure a SIP trunk and a supported voice provider in the dashboard.
 
+Use your own computer instead of a server: [macOS, Windows and Linux desktop](install/README.md#on-your-own-computer), without a domain.
+
 [Installation and system requirements](install/README.md) · [First call walkthrough](docs/guides/primeira-ligacao.md)
 
 ## Project status

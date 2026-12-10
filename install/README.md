@@ -24,6 +24,46 @@ curl -fsSL https://raw.githubusercontent.com/s-actom/arcanex-voice/main/install/
 
 `get.sh` installs Git if needed, downloads Arcanex Voice into `~/arcanex-voice`, and starts the installer. It reuses an existing checkout from the same origin. Set `DESKVOICE_DIR` to choose a different directory and `DESKVOICE_REPO` to choose a different repository.
 
+## On your own computer
+
+ARCANEX Voice also runs on a personal computer, without a domain or a server. The dashboard opens at `http://localhost:3080` and only that computer can reach it. On a Linux desktop, the telephone ports (5060/udp and 10000-10200/udp) also answer on your local network.
+
+**macOS 13 or later**, Apple Silicon or Intel, 6 GB of memory. Open Terminal and run:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/s-actom/arcanex-voice/main/install/mac.sh | bash
+```
+
+**Windows 11, or Windows 10 version 2004 or later**, 6 GB of memory. Open PowerShell and run:
+
+```powershell
+irm https://raw.githubusercontent.com/s-actom/arcanex-voice/main/install/windows.ps1 -OutFile "$env:TEMP\arcanex-voice.ps1"
+powershell -ExecutionPolicy Bypass -File "$env:TEMP\arcanex-voice.ps1"
+```
+
+**Linux desktop** (Ubuntu or Debian): run the installation command above and press Enter when the installer asks for a domain.
+
+The macOS installer creates a small Linux virtual machine with [Lima](https://lima-vm.io). The Windows installer uses WSL2 and asks for administrator rights and a restart only when WSL2 is off. Both run the same Linux installer, start ARCANEX Voice when you sign in and put a shortcut on the Desktop. Run the same command again to resume after an interruption. ARCANEX Voice and Arcanex CRM can run on the same computer, and each one is removed on its own.
+
+To remove ARCANEX Voice and all its data:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/s-actom/arcanex-voice/main/install/mac.sh | bash -s -- --uninstall
+```
+
+```powershell
+irm https://raw.githubusercontent.com/s-actom/arcanex-voice/main/install/windows.ps1 -OutFile "$env:TEMP\arcanex-voice.ps1"
+powershell -ExecutionPolicy Bypass -File "$env:TEMP\arcanex-voice.ps1" -Uninstall
+```
+
+| System | Status on December 10, 2026 |
+| --- | --- |
+| Ubuntu 22.04 and 24.04 (amd64 and arm64), Debian 12 (arm64) | Installed and used on clean machines |
+| macOS 27 on Apple Silicon | Installed, used, removed and reinstalled on a real Mac |
+| Windows Server 2025 (amd64, WSL2) | Installed, used, restarted, removed and reinstalled on real Windows |
+| Windows 11 | The first step, turning on WSL2, was verified. The rest uses the same steps as Windows Server 2025 and is not yet verified |
+| Windows 10 and macOS on Intel | Not yet verified |
+
 <a id="sistemas-aceitos"></a>
 ## Supported operating systems
 

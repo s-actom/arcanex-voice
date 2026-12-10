@@ -57,6 +57,8 @@ bash install/install.sh
 
 En el panel, usa **Simular llamada** para probar el flujo sin troncal SIP ni clave de IA. Para una llamada real, configura una troncal SIP y un proveedor de voz compatible.
 
+Usa tu propio ordenador en lugar de un servidor: [macOS, Windows y Linux de escritorio](install/README.md#on-your-own-computer), sin dominio.
+
 [Requisitos e instalación](install/README.md) · [Primera llamada](docs/guides/primeira-ligacao.md)
 
 ## Estado del proyecto
