@@ -29,7 +29,10 @@ $creating = Join-Path $env:LOCALAPPDATA 'arcanex\creating-environment'
 $exists = (Get-Distros) -contains $distro
 if ($exists) {
   Invoke-Wsl -d $distro -u root --cd / --exec test -f /etc/arcanex-environment
-  if ($wslExit -eq 1 -and (Test-Path $creating)) { Invoke-Wsl -d $distro -u root --cd / --exec touch /etc/arcanex-environment }
+  if ($wslExit -eq 1 -and (Test-Path $creating)) {
+    Invoke-Wsl -d $distro -u root --cd / --exec touch /etc/arcanex-environment
+    if ($wslExit -eq 0) { Remove-Item $creating -ErrorAction SilentlyContinue }
+  }
   if ($wslExit -gt 1 -or $wslExit -lt 0) { Stop-Here 'The Linux environment did not start. Restart the computer and run the same command again. If the message above mentions virtualization, turn it on in the BIOS/UEFI settings.' }
   if ($wslExit -ne 0) { Stop-Here "This computer already has a WSL distribution called '$distro' that this installer did not create. Nothing was changed." }
 }
