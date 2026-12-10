@@ -24,9 +24,13 @@ function Test-Admin { ([Security.Principal.WindowsPrincipal][Security.Principal.
 
 if ([Environment]::OSVersion.Version.Build -lt 19041) { Stop-Here "$name needs Windows 10 version 2004 or later, or Windows 11." }
 
+# Written before the Linux environment is created, so an interrupted creation can be recognized and resumed.
+$creating = Join-Path $env:LOCALAPPDATA 'arcanex\creating-environment'
 $exists = (Get-Distros) -contains $distro
 if ($exists) {
   Invoke-Wsl -d $distro -u root --cd / --exec test -f /etc/arcanex-environment
+  if ($wslExit -eq 1 -and (Test-Path $creating)) { Invoke-Wsl -d $distro -u root --cd / --exec touch /etc/arcanex-environment }
+  if ($wslExit -gt 1 -or $wslExit -lt 0) { Stop-Here 'The Linux environment did not start. Restart the computer and run the same command again. If the message above mentions virtualization, turn it on in the BIOS/UEFI settings.' }
   if ($wslExit -ne 0) { Stop-Here "This computer already has a WSL distribution called '$distro' that this installer did not create. Nothing was changed." }
 }
 
@@ -51,7 +55,7 @@ fi
 for f in /etc/systemd/system/*.service; do
   if grep -qs "/root/FOLDER/" "$f"; then u=$(basename "$f" .service); systemctl disable --now "$u.timer" "$u.service" >/dev/null 2>&1 || true; rm -f "/etc/systemd/system/$u.timer" "$f"; fi
 done
-if command -v crontab >/dev/null; then jobs=$(crontab -l 2>/dev/null | grep -v "/root/FOLDER/" || true); printf '%s\n' "$jobs" | crontab -; fi
+if command -v crontab >/dev/null; then jobs=$(crontab -l 2>/dev/null | grep -vE "/root/FOLDER([/: ]|$)" || true); printf '%s\n' "$jobs" | crontab -; fi
 rm -rf /root/FOLDER /etc/FOLDER-installed /etc/FOLDER-port
 exit 0 # PowerShell ends the piped text with a carriage return; this comment absorbs it
 '@ -replace 'FOLDER', $folder -replace "`r", ''
@@ -68,15 +72,17 @@ exit 0 # PowerShell ends the piped text with a carriage return; this comment abs
   exit 0
 }
 
-$installed = $false; $neededGb = $memory + 4
+$installed = $false; $started = $false; $neededGb = $memory + 4
 if ($exists) {
   Invoke-Wsl -d $distro -u root --cd / --exec test -f /etc/$folder-installed
   $installed = $wslExit -eq 0
+  Invoke-Wsl -d $distro -u root --cd / --exec test -d /root/$folder
+  $started = $wslExit -eq 0  # resuming: the first run already checked, and has used part of the disk since
   $neededGb = 12  # both products share the half of the memory that Windows gives to Linux
   Invoke-Wsl -d $distro -u root --cd / --exec bash -c "ls -d /etc/arcanex-*-installed 2>/dev/null | grep -qv $folder"
   if ($wslExit -ne 0) { $neededGb = $memory + 4 }
 }
-if (-not $installed) {
+if (-not $installed -and -not $started) {
   $gb = [math]::Round((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB)
   if ($gb -lt $neededGb) { Stop-Here "$name needs a computer with at least $neededGb GB of memory here. This one has $gb GB." }
   $need = [math]::Floor($disk * 5 / 8)
@@ -92,12 +98,14 @@ if (-not $exists) {
     Stop-Here 'Restart the computer and run the same command again to continue. Only this first step needs a restart.'
   }
   Say '2 of 3 - Creating the Linux environment (a few minutes)'
+  New-Item -ItemType File -Force -Path $creating | Out-Null
   Invoke-Wsl --install --distribution Ubuntu-24.04 --name $distro --no-launch
   if ($wslExit -ne 0 -or (Get-Distros) -notcontains $distro) {
     Stop-Here 'Windows could not create the Linux environment. Run "wsl --update", restart the computer and try again. If the message above mentions virtualization, turn it on in the BIOS/UEFI settings.'
   }
   Invoke-Wsl -d $distro -u root --cd / --exec touch /etc/arcanex-environment
   if ($wslExit -ne 0) { Stop-Here 'The Linux environment did not start. Restart the computer and try again. If the message above mentions virtualization, turn it on in the BIOS/UEFI settings.' }
+  Remove-Item $creating -ErrorAction SilentlyContinue
 }
 
 # The marker is written only after the Linux installer succeeds, so running this again resumes there.
