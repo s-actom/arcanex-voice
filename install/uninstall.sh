@@ -31,7 +31,7 @@ main() {
       # shellcheck disable=SC2086 # one id per word
       all="$($as_docker docker inspect -f '{{index .Config.Labels "com.docker.compose.project"}} {{index .Config.Labels "com.docker.compose.project.working_dir"}}' $ids | sort -u)"
       while read -r p where; do
-        real="$(cd "$where" 2>/dev/null && pwd -P)" || continue
+        real="$(cd "$where" 2>/dev/null && pwd -P)" || real="$where"
         case "$real/" in
           "$dir"/*) projects="$projects $p"; tail="${real#"$dir"}"; roots="$roots"$'\n'"${where%"$tail"}" ;;
         esac
