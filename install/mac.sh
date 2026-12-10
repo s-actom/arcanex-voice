@@ -106,13 +106,15 @@ if ! "$limactl" shell --workdir / "$vm" test -f /etc/arcanex-installed; then
     cd $vm && DESKVOICE_PANEL_LOCAL_ONLY=yes DESKVOICE_PANEL_PORT=$port bash $installer && sudo touch /etc/arcanex-installed" <"$terminal" \
     || die "The installation stopped. Read the message above and run the same command to continue."
 fi
-"$limactl" start-at-login "$vm" >/dev/null 2>&1 || true
+starts="It starts when you sign in to this Mac."
+"$limactl" start-at-login "$vm" >/dev/null 2>&1 \
+  || starts="macOS did not allow it to start by itself. After restarting the Mac, run the same command again."
 
 for _ in $(seq 1 60); do curl -fsS -o /dev/null "$url" 2>/dev/null && break; sleep 2; done
 curl -fsS -o /dev/null "$url" || die "$name is installed but did not answer at $url. Wait a minute and open that address."
 printf '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>URL</key><string>%s</string></dict></plist>\n' "$url" > "$HOME/Desktop/$name.webloc" 2>/dev/null || true
 say "$name is ready: $url"
-echo "It starts with this Mac. There is a shortcut on the Desktop."
+echo "$starts There is a shortcut on the Desktop."
 # curl resolves *.localhost by itself; Safari asks macOS, and older versions may not know the name.
 [ -n "$(dscacheutil -q host -a name "$host")" ] || echo "If Safari does not open that address, use Chrome, Edge or Firefox."
 [ -n "${ARCANEX_NO_OPEN:-}" ] || open "$url"
