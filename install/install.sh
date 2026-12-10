@@ -199,7 +199,10 @@ if ! have docker; then
 fi
 # A Docker package can be installed with its service stopped (observed with docker-ce on AlmaLinux on
 # November 12, 2026). If systemd and administrator permissions are available, start it and check again.
+docker_start_tried=""
 start_docker_service() {
+  [ -z "$docker_start_tried" ] || return 1
+  docker_start_tried=1
   [ "$(agent_scheduler)" = systemd ] || return 1
   [ "$(id -u)" = 0 ] || [ -n "$SUDO" ] || return 1
   if [ "$DRY_RUN" = 1 ]; then would "start Docker (${SUDO:+$SUDO }systemctl enable --now docker) and check it again"; return 0; fi

@@ -57,6 +57,8 @@ bash install/install.sh
 
 No painel, use **Simular ligação** para experimentar o fluxo sem tronco SIP e sem chave de IA. Para uma ligação real, configure um tronco SIP e um provedor de voz compatível.
 
+Use o seu próprio computador em vez de um servidor: [macOS, Windows e Linux desktop](install/README.md#on-your-own-computer), sem domínio.
+
 [Requisitos e instalação](install/README.md) · [Primeira ligação](docs/guides/primeira-ligacao.md)
 
 ## Estado do projeto
