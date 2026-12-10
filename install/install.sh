@@ -48,6 +48,7 @@
 #
 source "$(dirname "${BASH_SOURCE[0]}")/_common.sh"
 
+original_args=("$@")
 ASSUME_YES=0; DRY_RUN=0; FORCE=0; BUILD=0; answers_file=""
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -196,6 +197,18 @@ start_docker_service() {
   info "Docker did not respond. Starting it with ${SUDO:+$SUDO }systemctl enable --now docker"
   $SUDO systemctl enable --now docker >/dev/null 2>&1 && docker info >/dev/null 2>&1
 }
+# Docker's installer does not authorize a regular user. Add the user to the docker group and continue in
+# this terminal through `sg`, so a first installation does not stop to ask for a new session.
+if [ "$DRY_RUN" != 1 ] && [ -z "${DESKVOICE_DOCKER_GROUP:-}" ] && [ -n "$SUDO" ] && have docker && have sg \
+  && ! docker info >/dev/null 2>&1; then
+  start_docker_service || true
+  if ! docker info >/dev/null 2>&1 && $SUDO docker info >/dev/null 2>&1 \
+    && confirm "Allow the user $(id -un) to run Docker (adds it to the docker group)?"; then
+    $SUDO usermod -aG docker "$(id -un)"
+    export DESKVOICE_DOCKER_GROUP=1
+    exec sg docker -c "$(printf '%q ' bash "$REPO_DIR/install/install.sh" ${original_args[@]+"${original_args[@]}"})"
+  fi
+fi
 if have docker; then
   if ! docker compose version >/dev/null 2>&1; then
     blocker "Docker is installed, but the Compose plugin is missing." "Run $pkg_install docker-compose-plugin."
@@ -245,6 +258,14 @@ fi
 if is_version "$version" && is_clone && [ "$DRY_RUN" != 1 ]; then
   tag="$(tag_of_version "$version")"
   if [ "$(git -C "$REPO_DIR" rev-parse HEAD 2>/dev/null)" != "$(git -C "$REPO_DIR" rev-parse "refs/tags/$tag^{commit}" 2>/dev/null)" ]; then
+    # A fresh clone is on main, usually ahead of the release. Switch to the release and continue there.
+    # Leave any checkout alone that has an installation, local changes, or commits of its own.
+    if [ ! -f "$ENV_FILE" ] && [ -z "$(git -C "$REPO_DIR" status --porcelain 2>/dev/null)" ] \
+      && git -C "$REPO_DIR" merge-base --is-ancestor HEAD refs/remotes/origin/main 2>/dev/null \
+      && git -C "$REPO_DIR" checkout --quiet "$tag" 2>/dev/null; then
+      ok "Using the files of release $version"
+      exec bash "$REPO_DIR/install/install.sh" ${original_args[@]+"${original_args[@]}"}
+    fi
     blocker "This checkout does not match release $version, which the installer would use." "Run git -C $REPO_DIR checkout $tag && bash install/install.sh. To build this checkout instead, run bash install/install.sh --build."
   fi
 fi
