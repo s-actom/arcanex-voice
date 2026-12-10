@@ -4,12 +4,12 @@
 #   powershell -ExecutionPolicy Bypass -File install\windows.ps1 -Uninstall   remove it, including its data
 #
 # It uses WSL2, the Linux that Microsoft ships with Windows, and runs the same installer a Linux server
-# uses. It lives in its own WSL distribution and does not touch any other one you have.
+# uses. ARCANEX Voice and ARCANEX CRM share one WSL distribution, separate from any other you have.
 param([switch]$Uninstall)
 $ErrorActionPreference = 'Stop'
 $env:WSL_UTF8 = '1'
 
-$name = 'ARCANEX Voice'; $distro = 'arcanex-voice'
+$name = 'ARCANEX Voice'; $distro = 'arcanex'; $folder = 'arcanex-voice'
 $repo = if ($env:ARCANEX_REPO) { $env:ARCANEX_REPO } else { 'https://github.com/s-actom/arcanex-voice.git' }
 $installer = 'install/install.sh'; $port = 3080; $hostName = 'localhost'; $memory = 2; $disk = 20
 $task = "$name (start with Windows)"
@@ -26,9 +26,24 @@ if ([Environment]::OSVersion.Version.Build -lt 19041) { Stop-Here "$name needs W
 
 if ($Uninstall) {
   if ((Get-Distros) -notcontains $distro) { Stop-Here "$name is not installed on this computer." }
+  Invoke-Wsl -d $distro -u root --cd / --exec test -d /root/$folder
+  if ($wslExit -ne 0) { Stop-Here "$name is not installed on this computer." }
   if ((Read-Host "This deletes $name and all its data from this computer. Type DELETE to continue") -cne 'DELETE') { Stop-Here 'Nothing was removed.' }
   Unregister-ScheduledTask -TaskName $task -Confirm:$false -ErrorAction SilentlyContinue
-  Invoke-Wsl --unregister $distro
+  # Remove only this product's containers and data. The last one also removes the Linux environment.
+  $steps = @'
+set -e
+for p in $(docker ps -aq --filter label=com.docker.compose.project | xargs -r docker inspect -f '{{index .Config.Labels "com.docker.compose.project"}} {{index .Config.Labels "com.docker.compose.project.working_dir"}}/' | grep " /root/FOLDER/" | cut -d" " -f1 | sort -u); do docker compose -p $p down --volumes --remove-orphans; done
+rm -rf /root/FOLDER /etc/FOLDER-installed /etc/FOLDER-port
+exit 0 # PowerShell ends the piped text with a carriage return; this comment absorbs it
+'@ -replace 'FOLDER', $folder -replace "`r", ''
+  $steps | & wsl.exe -d $distro -u root --cd / --exec bash
+  if ($LASTEXITCODE -ne 0) { Stop-Here "$name could not be removed. Read the message above and run the same command again." }
+  Invoke-Wsl -d $distro -u root --cd / --exec bash -c 'ls -d /root/arcanex-voice /root/arcanex-crm >/dev/null 2>&1'
+  if ($wslExit -ne 0) {
+    Invoke-Wsl --unregister $distro
+    if ($wslExit -ne 0) { Stop-Here 'Windows could not remove the Linux environment. Restart the computer and run the same command again.' }
+  }
   Remove-Item $shortcut -ErrorAction SilentlyContinue
   Say "$name was removed."
   exit 0
@@ -56,27 +71,41 @@ if ((Get-Distros) -notcontains $distro) {
 }
 
 # The marker is written only after the Linux installer succeeds, so running this again resumes there.
-Invoke-Wsl -d $distro -u root --cd / --exec test -f /etc/arcanex-installed
+Invoke-Wsl -d $distro -u root --cd / --exec test -f /etc/$folder-installed
 if ($wslExit -ne 0) {
   Say "3 of 3 - Installing $name"
-  while (Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue) { $port++ }
-  $steps = "set -e; cd /root; [ -d $distro ] || git clone --quiet $repo $distro; cd $distro; echo $port > /etc/arcanex-port; DESKVOICE_PANEL_PORT=$port bash $installer; touch /etc/arcanex-installed"
+  Write-Host 'When it asks for a dashboard domain, press Enter: you do not need one on your own computer.'
+  if ($env:ARCANEX_REPO) { Write-Host "Using the source code from $repo" }
+  # A second run keeps the port chosen by the first: its own services may already be using it.
+  $saved = "$(Invoke-Wsl -d $distro -u root --cd / --exec bash -c "cat /etc/$folder-port 2>/dev/null")".Trim()
+  if ($saved) { $port = [int]$saved }
+  else { while (Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue) { $port++ } }
+  $steps = "set -e; cd /root; echo $port > /etc/$folder-port; [ -d $folder ] || git clone --quiet $repo $folder; cd $folder; DESKVOICE_PANEL_LOCAL_ONLY=yes DESKVOICE_PANEL_PORT=$port bash $installer; touch /etc/$folder-installed"
   Invoke-Wsl -d $distro -u root --cd / --exec bash -lc $steps
   if ($wslExit -ne 0) { Stop-Here 'The installation stopped. Read the message above and run the same command to continue.' }
 }
-$port = "$(Invoke-Wsl -d $distro -u root --cd / --exec cat /etc/arcanex-port)".Trim()
+$port = "$(Invoke-Wsl -d $distro -u root --cd / --exec cat /etc/$folder-port)".Trim()
 $url = "http://${hostName}:$port"
 
 # Windows stops an idle WSL distribution, services included. A hidden task keeps it running from sign-in.
 $action = New-ScheduledTaskAction -Execute 'conhost.exe' -Argument "--headless wsl.exe -d $distro -u root --exec sleep infinity"
 $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero)
 $user = [Security.Principal.WindowsIdentity]::GetCurrent().Name
-Register-ScheduledTask -TaskName $task -Action $action -Settings $settings -Trigger (New-ScheduledTaskTrigger -AtLogOn -User $user) -User $user -Force | Out-Null
-Start-ScheduledTask -TaskName $task
+try {
+  Register-ScheduledTask -TaskName $task -Action $action -Settings $settings -Trigger (New-ScheduledTaskTrigger -AtLogOn -User $user) -User $user -Force | Out-Null
+  Start-ScheduledTask -TaskName $task
+} catch {
+  # A company policy can forbid scheduled tasks. The product still works until Windows restarts.
+  Write-Host "Windows did not allow $name to start by itself. After a restart, run the same command again." -ForegroundColor Yellow
+  Start-Process wsl.exe -WindowStyle Hidden -ArgumentList "-d $distro -u root --exec sleep infinity"
+}
 
 $ready = $false
 foreach ($try in 1..90) {
-  try { Invoke-WebRequest -UseBasicParsing -TimeoutSec 5 -Uri $url | Out-Null; $ready = $true; break } catch { Start-Sleep 2 }
+  # Browsers resolve *.localhost by themselves; Windows does not, so point curl at this computer.
+  & curl.exe -fs -m 5 -o NUL --resolve "${hostName}:${port}:127.0.0.1" $url
+  if ($LASTEXITCODE -eq 0) { $ready = $true; break }
+  Start-Sleep 2
 }
 if (-not $ready) { Stop-Here "$name is installed but did not answer at $url. Wait a minute and open that address." }
 Set-Content -Path $shortcut -Encoding ASCII -Value "[InternetShortcut]`r`nURL=$url"

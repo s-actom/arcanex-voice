@@ -56,6 +56,7 @@ if [ ! -d "$LIMA_HOME/$vm" ]; then
   echo "$port" > "$home/$vm.port"
 fi
 port="$(cat "$home/$vm.port")"; url="http://$host:$port"
+[ -z "${ARCANEX_REPO:-}" ] || say "Using the source code from $repo"
 
 if [ ! -x "$limactl" ]; then
   say "1 of 3 · Downloading the virtual machine software"
@@ -91,10 +92,11 @@ fi
 # The marker is written only after the Linux installer succeeds, so running this again resumes there.
 if ! "$limactl" shell --workdir / "$vm" test -f /etc/arcanex-installed; then
   say "3 of 3 · Installing $name"
+  echo "When it asks for a dashboard domain, press Enter: you do not need one on your own computer."
   "$limactl" shell --workdir / "$vm" bash -c "
     set -e; cd ~
     [ -d $vm ] || git clone --quiet $repo $vm
-    cd $vm && DESKVOICE_PANEL_PORT=$port bash $installer && sudo touch /etc/arcanex-installed" <"$terminal" \
+    cd $vm && DESKVOICE_PANEL_LOCAL_ONLY=yes DESKVOICE_PANEL_PORT=$port bash $installer && sudo touch /etc/arcanex-installed" <"$terminal" \
     || die "The installation stopped. Read the message above and run the same command to continue."
 fi
 "$limactl" start-at-login "$vm" >/dev/null 2>&1 || true
@@ -104,4 +106,6 @@ curl -fsS -o /dev/null "$url" || die "$name is installed but did not answer at $
 printf '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>URL</key><string>%s</string></dict></plist>\n' "$url" > "$HOME/Desktop/$name.webloc" 2>/dev/null || true
 say "$name is ready: $url"
 echo "It starts with this Mac. There is a shortcut on the Desktop."
+# curl resolves *.localhost by itself; Safari asks macOS, and older versions may not know the name.
+[ -n "$(dscacheutil -q host -a name "$host")" ] || echo "If Safari does not open that address, use Chrome, Edge or Firefox."
 [ -n "${ARCANEX_NO_OPEN:-}" ] || open "$url"
