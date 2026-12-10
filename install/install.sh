@@ -189,6 +189,8 @@ if ! have docker; then
   warn "Docker is not installed."
   if [ "$DRY_RUN" = 1 ]; then would "ask before installing Docker with the official script (https://get.docker.com)"
   elif confirm "Install Docker now with the official script (get.docker.com)?"; then
+    # Ubuntu Desktop and minimal Debian come without curl.
+    have curl || { info "Installing curl"; bash -c "$pkg_install curl ca-certificates" >/dev/null 2>&1 || true; }
     have curl || die "Downloading the Docker installer requires curl." "Run $pkg_install curl, then run the installer again."
     curl -fsSL https://get.docker.com | $SUDO sh || die "Docker installation failed." "Check the message above and see https://docs.docker.com/engine/install/ before trying again."
     have docker || die "The Docker installer finished but the docker command is unavailable." "Open a new terminal session and run the installer again."
