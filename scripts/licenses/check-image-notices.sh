@@ -99,11 +99,12 @@ if [ "$variant" = "panel" ]; then
   )
 fi
 
-docker run --rm --entrypoint sh "$image" -c '
+docker run --rm --entrypoint sh \
+  -e GATE_BASE="$base" -e GATE_VARIANT="$variant" \
+  "$image" -c '
   set -eu
-  base="$1"
-  variant="$2"
-  shift 2
+  base="$GATE_BASE"
+  variant="$GATE_VARIANT"
   for path in "$@"; do
     if [ ! -s "$path" ]; then
       echo "::error::missing or empty licence file in the image: $path" >&2
@@ -124,6 +125,6 @@ docker run --rm --entrypoint sh "$image" -c '
     grep -q "SIL Open Font License" "$base/OFL-atkinson-hyperlegible.txt"
     grep -q "SIL Open Font License" "$base/OFL-ibm-plex-mono.txt"
   fi
-' sh "$base" "$variant" "${required[@]}"
+' sh "${required[@]}"
 
 echo "licence notices present: $image ($variant)"
