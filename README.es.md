@@ -89,4 +89,4 @@ Usa tu propio ordenador en lugar de un servidor: [macOS, Windows y Linux de escr
 
 **Tecnologías** · TypeScript · Node.js · Next.js · PostgreSQL · Asterisk · Docker
 
-ARCANEX Voice es un proyecto independiente de código abierto. Está mantenido y desarrollado por ARCANEX y se distribuye bajo la [licencia MIT](LICENSE), que conserva el aviso de copyright original y el aviso del titular actual de los derechos de autor.
+ARCANEX Voice es un proyecto independiente de código abierto. Está mantenido y desarrollado por ARCANEX y se distribuye bajo la [licencia MIT](LICENSE), que conserva el aviso del titular actual de los derechos de autor.

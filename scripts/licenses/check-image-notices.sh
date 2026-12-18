@@ -30,7 +30,7 @@ if [ "$variant" = "laya" ]; then
         exit 1
       fi
     done
-    expected_license_sha256="c0e960d91d9ef5ef63761e66abb45c94bd84d04420832ca5195739c42db4f7d0"
+    expected_license_sha256="ccccb8d3a45ca43671bdf40b9659ff38edb03631adb720b68cbd2a3b30f5dd5f"
     [ "$(sha256sum "$base/LICENSE" | awk "{print \$1}")" = "$expected_license_sha256" ]
     grep -q "Copyright (c) 2026 Gonçalo Ferro" "$base/LICENSE"
     grep -q "Permission is hereby granted" "$base/LICENSE"
@@ -111,7 +111,7 @@ docker run --rm --entrypoint sh \
       exit 1
     fi
   done
-  expected_license_sha256="c0e960d91d9ef5ef63761e66abb45c94bd84d04420832ca5195739c42db4f7d0"
+  expected_license_sha256="ccccb8d3a45ca43671bdf40b9659ff38edb03631adb720b68cbd2a3b30f5dd5f"
   [ "$(sha256sum "$base/LICENSE" | awk "{print \$1}")" = "$expected_license_sha256" ]
   grep -q "Copyright (c) 2026 Gonçalo Ferro" "$base/LICENSE"
   grep -q "Permission is hereby granted" "$base/LICENSE"

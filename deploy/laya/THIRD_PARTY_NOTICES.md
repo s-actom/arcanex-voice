@@ -41,6 +41,6 @@ or a missing interpreter license, are recorded explicitly and fail the image gat
 
 ## Laya server
 
-The combined repository MIT license with the inherited and project copyright
-notices is `/usr/share/licenses/arcanex-voice/LICENSE`. The model weights remain under Apache 2.0.
+The combined repository MIT license with the project copyright notice
+is `/usr/share/licenses/arcanex-voice/LICENSE`. The model weights remain under Apache 2.0.
 See the repository `CREDITS.md` for upstream attribution.

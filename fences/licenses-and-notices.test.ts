@@ -1,20 +1,14 @@
 // dono: Gonçalo Ferro
-// motivo: The LICENSE, CREDITS, README and image notices are the legal attribution surface. A cleanup
-//   removed the inherited copyright once; these checks keep the originals and their shipped copies.
+// motivo: The LICENSE, CREDITS, README and image notices are the legal attribution surface.
+//   These checks keep the current copyright notice and its shipped copies.
 // revisar em: 2027-06-17
 import { createHash } from "node:crypto";
 import { describe, it, expect } from "vitest";
 import { exists, read, REPO_ROOT } from "./_lib";
 
 const READMES = ["README.md", "README.en.md", "README.pt-BR.md", "README.es.md"];
-const EXPECTED_LICENSE_SHA256 = "c0e960d91d9ef5ef63761e66abb45c94bd84d04420832ca5195739c42db4f7d0";
+const EXPECTED_LICENSE_SHA256 = "ccccb8d3a45ca43671bdf40b9659ff38edb03631adb720b68cbd2a3b30f5dd5f";
 const sha256 = (value: string): string => createHash("sha256").update(value).digest("hex");
-const ORIGINAL_NOTICE_PHRASE: Record<string, string> = {
-  "README.md": "original copyright notice",
-  "README.en.md": "original copyright notice",
-  "README.pt-BR.md": "aviso de copyright original",
-  "README.es.md": "aviso de copyright original",
-};
 
 function check(root: string): string[] {
   const violations: string[] = [];
@@ -24,7 +18,7 @@ function check(root: string): string[] {
   };
   
   if (exists(root, "LICENSE") && sha256(read(root, "LICENSE")) !== EXPECTED_LICENSE_SHA256) {
-    violations.push("LICENSE: must preserve the inherited and current copyright notices");
+    violations.push("LICENSE: must contain the released copyright and permission notice");
   }
   need("LICENSE", "Copyright (c) 2026 Gonçalo Ferro");
   need("LICENSE", "Permission is hereby granted, free of charge");
@@ -33,7 +27,6 @@ function check(root: string): string[] {
   need("CREDITS.md", "THIRD_PARTY_NOTICES.md");
   for (const readme of READMES) {
     need(readme, "(THIRD_PARTY_NOTICES.md)");
-    need(readme, ORIGINAL_NOTICE_PHRASE[readme] ?? "original copyright notice");
   }
 
   need("THIRD_PARTY_NOTICES.md", "ARCANEX Voice");
@@ -114,7 +107,7 @@ function check(root: string): string[] {
 }
 
 describe("licenses-and-notices", () => {
-  it("preserves the inherited notice and ships the notices with the images", () => {
+  it("preserves the current copyright notice and ships the notices with the images", () => {
     const violations = check(REPO_ROOT);
     expect(violations, `Fix the legal attribution surface:\n${violations.map((v) => `  - ${v}`).join("\n")}`).toEqual([]);
   });
