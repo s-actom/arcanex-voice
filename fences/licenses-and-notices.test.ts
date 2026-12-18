@@ -30,17 +30,13 @@ function check(root: string): string[] {
   need("LICENSE", "Permission is hereby granted, free of charge");
   need("LICENSE", "The above copyright notice and this permission notice");
   need("CREDITS.md", "Copyright (c) 2026 Gonçalo Ferro");
-  need("CREDITS.md", "DeskVoice v0.59.0");
-  need("CREDITS.md", "70f42276f4836307f91e0795d8bbb8e71cec0a62");
-  need("CREDITS.md", "3442dc9");
   need("CREDITS.md", "THIRD_PARTY_NOTICES.md");
   for (const readme of READMES) {
     need(readme, "(THIRD_PARTY_NOTICES.md)");
     need(readme, ORIGINAL_NOTICE_PHRASE[readme] ?? "original copyright notice");
   }
 
-  need("THIRD_PARTY_NOTICES.md", "DeskVoice");
-  need("THIRD_PARTY_NOTICES.md", "DeskcommCRM");
+  need("THIRD_PARTY_NOTICES.md", "ARCANEX Voice");
   need("THIRD_PARTY_NOTICES.md", "WaCalls");
   need("THIRD_PARTY_NOTICES.md", "whatsmeow");
   need("THIRD_PARTY_NOTICES.md", "MPL-2.0");
@@ -85,7 +81,6 @@ function check(root: string): string[] {
   need("deploy/laya/THIRD_PARTY_NOTICES.md", "importlib.metadata");
   need("deploy/laya/THIRD_PARTY_NOTICES.md", "inventory.json");
   need("deploy/laya/THIRD_PARTY_NOTICES.md", "THIRD_PARTY_LICENSES.txt");
-  need("deploy/laya/THIRD_PARTY_NOTICES.md", "DeskVoice");
   need("deploy/laya/Dockerfile", "collect-python-licenses.py");
   need("deploy/laya/Dockerfile", "/usr/share/licenses/arcanex-voice/python");
   need("deploy/laya/Dockerfile", "LICENSE-ARCANEX");

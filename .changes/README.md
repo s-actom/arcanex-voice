@@ -27,7 +27,7 @@ installations need no changes. Credit: Gonçalo Ferro.
 | `section` | `added`, `changed`, `fixed` | Places the entry in the release notes |
 | `title` | One sentence | Explains what changed and becomes the bold text at the beginning of the entry |
 
-Write the body as a single paragraph for someone who operates DeskVoice. End it with
+Write the body as a single paragraph for someone who operates ARCANEX Voice. End it with
 `Credit: Gonçalo Ferro.`. Keep headings and file lists out of the paragraph.
 
 <a name="quando-o-operador-precisa-agir"></a>

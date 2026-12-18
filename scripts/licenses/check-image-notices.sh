@@ -107,7 +107,7 @@ docker run --rm --entrypoint sh "$image" -c '
   [ "$(sha256sum "$base/LICENSE" | awk '{print $1}')" = "$expected_license_sha256" ]
   grep -q "Copyright (c) 2026 Gonçalo Ferro" "$base/LICENSE"
   grep -q "Permission is hereby granted" "$base/LICENSE"
-  grep -q "DeskVoice" "$base/CREDITS.md"
+  grep -q "ARCANEX Voice" "$base/CREDITS.md"
   grep -q "whatsmeow" "$base/THIRD_PARTY_NOTICES.md"
   grep -q "Declared license" "$base/npm/THIRD_PARTY_LICENSES.txt"
   if [ "$variant" = "panel" ]; then

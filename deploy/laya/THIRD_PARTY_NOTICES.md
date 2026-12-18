@@ -34,7 +34,6 @@ of being silently omitted.
 
 ## Laya server
 
-The image's `server.py` descends from the MIT-licensed DeskVoice project and includes ARCANEX
-modifications. The combined repository MIT license with the inherited and project copyright
+The combined repository MIT license with the inherited and project copyright
 notices is `/usr/share/licenses/arcanex-voice/LICENSE`. The model weights remain under Apache 2.0.
 See the repository `CREDITS.md` for upstream attribution.

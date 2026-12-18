@@ -25,7 +25,7 @@ Use Asterisk 20 for SIP and RTP. The voice process controls it over ARI. AudioSo
 mono PCM16 at 8 kHz over TCP. Keep voice models behind `VoiceEngine` and let each engine convert
 between the common bridge format and the provider format.
 
-The AudioSocket bridge was ported from the implementation already tested in DeskcommCRM.
+The AudioSocket bridge was ported from the implementation already tested in ARCANEX CRM.
 
 <a name="alternativas-descartadas"></a>
 

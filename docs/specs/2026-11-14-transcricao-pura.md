@@ -4,7 +4,7 @@
 
 > November roadmap item R12 (DESA-25). Architect's design, November 14, 2026.
 > The project owner on November 13: "fazer com que a inteligência artificial entenda da forma mais pura
-> possível o que a pessoa falou". On computer dictation: "Eu quero essa pureza no DeskVoice."
+> possível o que a pessoa falou". On computer dictation: "Eu quero essa pureza no ARCANEX Voice."
 > This design shares the audio path with recognition improvements (#160, R3, DESA-10) and Noisy mode
 > (#182, R11, DESA-24). See Dependencies for the overlap.
 >
@@ -53,7 +53,7 @@ Deliver the three parts in this order.
 - `RecordingTranscriber` (`packages/voice-engine/src/types.ts`, `transcription.ts`) transcribes
   recordings after calls through the agent's engine. The pipeline component could serve that later
   (see Out of scope).
-- DeskVoice has no decision-model calls at this revision.
+- ARCANEX Voice has no decision-model calls at this revision.
 
 <a name="parte-1-a-medida"></a>
 
@@ -70,7 +70,7 @@ outside the repository. Keep audio out of version control.
 | Case | Example synthetic sentences | Measure |
 |---|---|---|
 | Proper names | "Aqui é o João Silva", "Falo com a Doutora Iracema Tupinambá?" | Exact name spelling |
-| Companies and products | "Sou cliente da DeskVoice", "comprei pela Magazine Ipiranga" | Exact term match |
+| Companies and products | "Sou cliente da ARCANEX Voice", "comprei pela Magazine Ipiranga" | Exact term match |
 | Numbers | "meu CPF termina em quatro sete dois", "o pedido é o 10.348", "às três e quinze" | Normalized number match |
 | Places | "moro em Itaquaquecetuba", "a entrega é em Mossoró" | Exact term match |
 | Voice | Same sentences in different synthetic voices | Word error rate by voice |
@@ -177,7 +177,7 @@ recording the results.
 
 ## Measurements
 
-> Round 1 for part 1 ([#201](https://github.com/DeskLabs-OpenSource/DeskVoice/pull/201), merged at
+> Round 1 for part 1 ([#201](https://github.com/s-actom/arcanex-voice/pull/201), merged at
 > `115d2e5`). This is an English rendering of the original PR evidence. The round's unmeasured items
 > appear at the end.
 
@@ -251,7 +251,7 @@ How to interpret these results
 
 ### Round 2. External transcribers and Jev (part 1b)
 
-> From part 1b ([#262](https://github.com/DeskLabs-OpenSource/DeskVoice/pull/262), merged at
+> From part 1b ([#262](https://github.com/s-actom/arcanex-voice/pull/262), merged at
 > `4377efb`). The original figures are in the PR body.
 
 **Runs:** November 15, 2026 at 15:05Z (`63b48d5`) and 16:02Z (`4c1f6f7`), on the same VPS with
@@ -298,7 +298,7 @@ three. See #262.
 
 ### Round 3. Filter cases with expected answers (part 1c)
 
-> From part 1c ([#281](https://github.com/DeskLabs-OpenSource/DeskVoice/pull/281), at `ce63acf`,
+> From part 1c ([#281](https://github.com/s-actom/arcanex-voice/pull/281), at `ce63acf`,
 > approved by the verifier and not yet merged at the time). Figures are from the PR body.
 
 **November 15, 2026 run** on the same VPS (4 AMD EPYC 9J45 vCPUs). Use synthetic text only: 86
@@ -455,8 +455,8 @@ it to the existing engine cost. This is why it starts disabled.
 
 ### Decision-model capabilities
 
-The source was DeskcommCRM's `docs/research/2026-09-19-jev-system-one-no-deskcomm.md` and provider
-pages referenced there. Jev claims originate with the provider. DeskcommCRM had not measured its
+The source was ARCANEX CRM's `docs/research/2026-09-19-jev-system-one-no-deskcomm.md` and provider
+pages referenced there. Jev claims originate with the provider. ARCANEX CRM had not measured its
 real API before the report.
 
 - **Jev (TypeSafe AI).** Closed API at `POST https://api.typesafe.ai/v1/systemone` with
@@ -692,7 +692,7 @@ Research reviewed on November 14, 2026
   public streaming API in either to transcribe another person's calls. The University of Illinois
   Speech Accessibility Project collects US English atypical speech and shares it with research
   sponsors.
-- Personalized models need prior samples. DeskVoice answers first-time callers without those
+- Personalized models need prior samples. ARCANEX Voice answers first-time callers without those
   samples.
 - Measure the available consented atypical-speech corpus if possible. Vocabulary helps with names.
   The filter keeps difficult speech available even with low confidence. The DESA-24 guard asks for
@@ -1309,7 +1309,7 @@ this decision.** Part 8. Parts 6 and 7 can proceed.
 - **A.** Define `deploy/laya/Dockerfile` here and publish Laya with the other three through
   `publish-image.yml` every release, initially pinned in Compose by digest. The owner changes the
   workflow, and each release builds a large CPU PyTorch image with weights.
-- **B.** Create `DeskLabs-OpenSource/deskvoice-laya` with its own workflow like the WaCalls fork.
+- **B.** Create `s-actom/deskvoice-laya` with its own workflow like the WaCalls fork.
   Pin its digest in Compose. This adds a repository to maintain and gives Laya an independent
   version.
 - **C.** Build on the operator's VPS on enable with `docker compose build`. Each installation

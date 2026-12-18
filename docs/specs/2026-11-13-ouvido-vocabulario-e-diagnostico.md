@@ -183,7 +183,7 @@ the field visible outside **Advanced** and describe it as a hint without promisi
 
 Add a manual script under `scripts/`, outside CI:
 
-1. Generate difficult names and terms such as "João Silva", "DeskVoice", and
+1. Generate difficult names and terms such as "João Silva", "ARCANEX Voice", and
    "Itaquaquecetuba" with the provider's synthetic voice. Use no human speech.
 2. Send each clip through the actual channel format, with the 8 kHz bridge and μ-law for OpenAI.
 3. Open one session per engine with and without vocabulary. Ask the agent to repeat the name.

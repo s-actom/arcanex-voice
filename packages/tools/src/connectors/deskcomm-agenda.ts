@@ -15,7 +15,7 @@ import {
 } from "./agenda";
 
 /**
- * DeskcommCRM calendar client, using the CRM's MCP interface (decision
+ * ARCANEX CRM calendar client, using the CRM's MCP interface (decision
  * [`0022`](../../../../docs/decisions/0022-conector-com-o-deskcomm-pelo-mcp.md)). It calls five
  * `/api/mcp` tools (`crm_list_event_types`, `crm_find_free_slots`, `crm_search_contacts`,
  * `crm_book_appointment`, and `crm_reschedule_appointment`) and uses the REST route

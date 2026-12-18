@@ -238,7 +238,7 @@ Head reviewed: `<short headRefOid>` on `main` at `<short MAIN>`. <material revie
 **Not measured:** <what the review did not run or read, and why. If every item was checked, state what was checked and how.>
 ```
 
-Give every claim supporting evidence. In DeskcommCRM, a review once requested a fix for a defect
+Give every claim supporting evidence. In ARCANEX CRM, a review once requested a fix for a defect
 that did not exist.
 
 Keep exploitable findings that are still private out of the draft. Issues already described

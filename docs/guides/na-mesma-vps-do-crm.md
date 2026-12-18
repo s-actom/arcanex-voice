@@ -9,7 +9,7 @@ so its loopback interface is separate from the host's.
 Install Arcanex Voice, attach its Caddy to the CRM's extension network through the installer,
 add a `.caddy` file, and reload the CRM's Caddy. The declared network survives updates.
 
-Arcanex Voice's CRM connector keeps the retained DeskcommCRM connector protocol (`deskcomm`
+Arcanex Voice's CRM connector keeps the retained ARCANEX CRM connector protocol (`deskcomm`
 identifiers and setting keys). ARCANEX CRM exposes the same MCP contract (`/api/mcp` with the
 `crm_*` tools) and `dsk_` REST token surface, so the connector can point at it; no live
 end-to-end installation of both products is recorded yet.

@@ -171,7 +171,7 @@ schema.
    `format`), `number`, `integer`, `boolean`, or an `array` of those. Accept `required` and each
    field's `description`, shortened to 200 characters. For unsupported features such as `$ref`,
    `oneOf`, nested objects, or schema-valued `additionalProperties`, mark the tool
-   `supported: false`. Explain in the panel that DeskVoice does not support the tool's format and
+   `supported: false`. Explain in the panel that ARCANEX Voice does not support the tool's format and
    disable its selection.
    - OpenAI and Gemini support different JSON Schema subsets. This subset is intended for both. Full
      Gemini coverage was unverified in the design.
@@ -183,7 +183,7 @@ schema.
    **`fences/builtin-tools-have-no-double-underscore`** (**new**) to keep `__` out of native tool
    names and prevent collisions.
 4. The tool description includes the server's text with the original fixed prefix
-   `Ferramenta externa "<label>" (não é do DeskVoice). <descrição>`, identifying its external
+   `Ferramenta externa "<label>" (não é do ARCANEX Voice). <descrição>`, identifying its external
    source. The description still influences the model. The operator reviews that snapshot, selects
    the tool, and controls when the snapshot changes.
 
@@ -362,8 +362,8 @@ Keep each part small enough to review in one sitting. If 8a exceeds that scope, 
 - MCP resources (`resources/*`), prompts, and sampling.
 - Replacing `call_webhook` with MCP. MCP is an additional integration path. Existing `call_webhook`
   users keep the same behavior.
-- Running DeskVoice as an MCP server, like the "Vapi MCP server" in the opposite direction, where an
-  assistant controls DeskVoice. That needs a separate owner request.
+- Running ARCANEX Voice as an MCP server, like the "Vapi MCP server" in the opposite direction, where an
+  assistant controls ARCANEX Voice. That needs a separate owner request.
 
 <a name="9-decisão-do-dono-antes-da-8a"></a>
 

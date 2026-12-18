@@ -286,7 +286,7 @@ when it remains reachable. Use the VPS provider's firewall or a `DOCKER-USER` ru
 
 ## Behavior with `firewalld`
 
-The November 13, 2026 measurement used a VPS dedicated to DeskVoice with AlmaLinux 9.8, Docker
+The November 13, 2026 measurement used a VPS dedicated to ARCANEX Voice with AlmaLinux 9.8, Docker
 29.9.3, `iptables` 1.8.10 (nf_tables), and `firewalld` 1.3.4 with the default `public` zone
 (issue #52). The UDP probe came from a different machine on another network. It tested a container
 published with `-p 48506:9999/udp` and a host process on 48507/udp.
@@ -328,7 +328,7 @@ after Docker and left it disabled at boot. An external machine on another provid
 - **A manually inserted rule is lost on reboot.** An `iptables -I` rule lasts until shutdown.
   `DOCKER-USER` came back empty and the port responded. The next section covers how the kit now
   recreates the rule at boot.
-- DeskVoice services recovered on reboot. Health checks passed and WhatsApp calling reconnected
+- ARCANEX Voice services recovered on reboot. Health checks passed and WhatsApp calling reconnected
   within seconds.
 
 <a name="a-regra-que-sobrevive-ao-reinício-do-jeito-que-o-kit-faz"></a>
@@ -360,7 +360,7 @@ before deletion, and `--dry-run` with no changes. The several-second window afte
 `firewall-cmd --reload` remains. The rule stays listed throughout while Docker rebuilds its chains.
 
 The kit installs two versions of the rule per port, one for each Docker bridge family. These are
-`docker0` and Compose's `br-*` networks, which include DeskVoice's network.
+`docker0` and Compose's `br-*` networks, which include ARCANEX Voice's network.
 
 ```
 -o docker+ -p tcp -m physdev ! --physdev-is-bridged -m conntrack --ctorigdstport 5061 --ctdir ORIGINAL -j DROP
@@ -395,7 +395,7 @@ Known limits of these rules follow.
   container egress to a blocked port is also blocked. Ingress stays blocked. The old rule blocked
   such egress on every host.
 - **Remains open.** A custom Docker bridge name (`com.docker.network.bridge.name`) outside
-  `docker*` and `br-*` is outside these rules. DeskVoice's Compose network uses the default name.
+  `docker*` and `br-*` is outside these rules. ARCANEX Voice's Compose network uses the default name.
 - **Hairpin traffic fails closed.** With Docker's `userland-proxy` disabled, a container connection
   to the host's public IP on a blocked port routes back into the bridge and is blocked. Ingress
   stays blocked. This case was unmeasured because the test used `userland-proxy`.
@@ -404,7 +404,7 @@ Known limits of these rules follow.
   `physdev` rule loaded the module with `bridge-nf-call-iptables=1`. Applying an empty port list
   left it loaded. Bridged container traffic then travels through `FORWARD` and `conntrack`
   until reboot. The service loaded the module again at boot in the second test below. Health checks
-  were unchanged on the dedicated DeskVoice VPS because Docker bridges had their `ACCEPT`
+  were unchanged on the dedicated ARCANEX Voice VPS because Docker bridges had their `ACCEPT`
   rules. On a host with a non-Docker bridge such as libvirt or LXD, its guest traffic could hit
   Docker's `DROP` forward policy. That case was unmeasured. `physdev` prevents the block from
   affecting traffic between containers on the same network while the module is loaded. The
@@ -438,7 +438,7 @@ unloaded `br_netfilter`. A server on a test `br-*` network published `48080/tcp`
 
 The reviewer tested machine and Docker restarts with the service on the same VPS on November 18,
 2026, from 19:18 to 19:24 UTC
-([second run on PR #426](https://github.com/DeskLabs-OpenSource/DeskVoice/pull/426#issuecomment-6989139786)).
+([second run on PR #426](https://github.com/s-actom/arcanex-voice/pull/426#issuecomment-6989139786)).
 The run used 0.37.1, Docker 29.9.3, kernel 5.14 (el9), inactive `firewalld`, and initially unloaded
 `br_netfilter`. The reviewer probed a container on `br-*` publishing `48080/tcp` and
 `48506/udp` from inside and outside.

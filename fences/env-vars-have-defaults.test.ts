@@ -1,5 +1,5 @@
 // dono: Gonçalo Ferro
-// motivo: New features in Deskcomm required hand-edited environment files, leaving existing VPS
+// motivo: New features in ARCANEX CRM required hand-edited environment files, leaving existing VPS
 //   installations without a working default. Connecting a trunk, for example, required editing a
 //   file over SSH.
 // revisar em: 2027-05-10

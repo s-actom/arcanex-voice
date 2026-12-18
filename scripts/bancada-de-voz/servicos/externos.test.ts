@@ -15,7 +15,7 @@ import { criarSoniox } from "./soniox";
 import type { EventosDaSessao, ServicoMedido } from "./tipos";
 
 const CHAVE = "chave-falsa-0123456789abcdef";
-const VOCABULARIO = ["Mendonça", "DeskVoice"];
+const VOCABULARIO = ["Mendonça", "ARCANEX Voice"];
 
 interface ServidorFalso {
   url: string;

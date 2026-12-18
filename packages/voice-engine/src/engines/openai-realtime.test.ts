@@ -59,17 +59,17 @@ describe("openai-realtime contract against a stub server", () => {
   });
 
   it("adds vocabulary to the transcription prompt and instructions before the language prompt", async () => {
-    const { update } = await openSession({ vocabulary: ["Mendonça", "DeskVoice"] });
+    const { update } = await openSession({ vocabulary: ["Mendonça", "ARCANEX Voice"] });
     expect(update).toMatchObject({
       session: {
-        instructions: "Você atende a clínica.\n\nNames and terms that may come up in this call, spelled as written: Mendonça; DeskVoice.\n\nSpeak only in pt-BR.",
+        instructions: "Você atende a clínica.\n\nNames and terms that may come up in this call, spelled as written: Mendonça; ARCANEX Voice.\n\nSpeak only in pt-BR.",
       },
     });
     const session = update.session as { audio: { input: { transcription: unknown } } };
     expect(session.audio.input.transcription).toEqual({
       model: "gpt-4o-mini-transcribe",
       language: "pt",
-      prompt: "Names and terms that may appear: Mendonça, DeskVoice.",
+      prompt: "Names and terms that may appear: Mendonça, ARCANEX Voice.",
     });
   });
 

@@ -17,7 +17,7 @@
  *      ARI com `ANSWER`, que chega pela assinatura de todos os canais (`subscribeAll`). Com a volta
  *      ligada, a ligação termina nesse `ANSWER` (`transferDialed`); sem ela, no `ChannelDestroyed`.
  *
- * Lição do módulo de voz do DeskcommCRM (MIT, mesmo autor; ver CREDITS.md): a mídia nunca passa
+ * Lição do módulo de voz do ARCANEX CRM (MIT, mesmo autor; ver CREDITS.md): a mídia nunca passa
  * por bridge + externalMedia. Por isso a transferência é do dialplan, e não uma bridge da ARI.
  */
 import { enqueueTask, recordEvent, withOrg, type Clock, type Db } from "@deskvoice/core";

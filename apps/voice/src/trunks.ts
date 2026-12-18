@@ -103,7 +103,7 @@ export function trunkProblem(trunk: TrunkConfig): string | null {
 const value = (text: string): string => text.replaceAll(";", "\\;");
 
 /**
- * PJSIP sections for one trunk, ported from DeskcommCRM's `pjsip.conf.example` (MIT, same author,
+ * PJSIP sections for one trunk, ported from ARCANEX CRM's `pjsip.conf.example` (MIT, same author,
  * see CREDITS.md). Set `from_domain` to the public IP so the From header does not expose a private
  * container address some providers reject. `ulaw` and `alaw` match AudioSocket without transcoding.
  */

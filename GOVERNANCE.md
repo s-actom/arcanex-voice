@@ -4,7 +4,7 @@
 
 Triage applies the rules in this document. When a rule leaves a question open, file a decision
 request with a default that applies if nobody replies. This lets contributors proceed without
-waiting for the project owner on routine decisions, a problem DeskcommCRM encountered.
+waiting for the project owner on routine decisions, a problem ARCANEX CRM encountered.
 
 <a name="quem-decide-o-quê"></a>
 
@@ -140,7 +140,7 @@ Use "Review verdict (separate authoring session)" when recording an independent 
 Include the reviewed commit and the checks run. Keep open security findings off the PR and share
 them privately under the security policy.
 
-The original DeskVoice organization used a merge queue and recorded independent reviews under
+The original ARCANEX Voice organization used a merge queue and recorded independent reviews under
 "Parecer de revisão (sessão distinta da que escreveu)". The Arcanex Voice personal repository
 requires an up-to-date branch and successful checks before merging. See
 [GitHub merge queue availability](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/merging-a-pull-request-with-a-merge-queue).

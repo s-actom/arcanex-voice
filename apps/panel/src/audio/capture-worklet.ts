@@ -6,12 +6,12 @@
 export const CAPTURE_PROCESSOR = "deskvoice-capture";
 
 export const CAPTURE_WORKLET_SOURCE = `
-class DeskVoiceCapture extends AudioWorkletProcessor {
+class ARCANEX VoiceCapture extends AudioWorkletProcessor {
   process(inputs) {
     const channel = inputs[0] && inputs[0][0];
     if (channel) this.port.postMessage(channel.slice(0));
     return true;
   }
 }
-registerProcessor("${CAPTURE_PROCESSOR}", DeskVoiceCapture);
+registerProcessor("${CAPTURE_PROCESSOR}", ARCANEX VoiceCapture);
 `;

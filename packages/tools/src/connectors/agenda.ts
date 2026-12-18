@@ -1,11 +1,11 @@
 /**
  * The calendar interface used during a call. Calendar tools accept an injected client
- * (`ToolDeps.agenda`). Tests use a simulated CRM. DeskcommCRM uses
+ * (`ToolDeps.agenda`). Tests use a simulated CRM. ARCANEX CRM uses
  * [`deskcomm-agenda.ts`](deskcomm-agenda.ts), which calls the CRM over MCP as specified in decision
  * [`0022`](../../../../docs/decisions/0022-conector-com-o-deskcomm-pelo-mcp.md). Other calendars
  * use the same interface. The calendar provider owns its rules. The client relays the details the
  * call needs, such as tentative times, reservations pending team confirmation, and truncated lists.
- * The model receives DeskVoice's spoken messages, with no text from the external system. Every
+ * The model receives ARCANEX Voice's spoken messages, with no text from the external system. Every
  * failure is an `AgendaError`. A client must reject the promise on refusal, HTTP error (including
  * 4xx), or malformed response, since a resolved promise would be read as a confirmed booking.
  */

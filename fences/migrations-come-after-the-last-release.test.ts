@@ -123,10 +123,10 @@ describe("migrations-come-after-the-last-release", () => {
     const root = tempRepo([{ add: ["20270101T000000_later.sql"] }]);
     const previous = path.join(root, "previous");
     expect(git(root, ["rev-list", "--count", "HEAD"]).trim()).toBe("1");
-    expect(migrationBaseline(root, previous).label).toBe("DeskVoice v0.59.0");
+    expect(migrationBaseline(root, previous).label).toBe("ARCANEX Voice v0.59.0");
     expect(fs.readdirSync(previous)).toHaveLength(56);
     for (const file of INHERITED) expect(fs.readFileSync(path.join(previous, file))).toEqual(fs.readFileSync(path.join(root, "db/migrations", file)));
-    expect(check(root)).toEqual({ baseline: "DeskVoice v0.59.0", maxStamp: "20261130T012826", violations: [] });
+    expect(check(root)).toEqual({ baseline: "ARCANEX Voice v0.59.0", maxStamp: "20261130T012826", violations: [] });
     fs.writeFileSync(path.join(root, "db/migrations/20261130T012826_collision.sql"), "");
     expect(check(root).violations).toHaveLength(1);
   });
@@ -144,7 +144,7 @@ describe("migrations-come-after-the-last-release", () => {
     const manifest = path.join(root, MANIFEST);
     const emptyHash = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
     fs.writeFileSync(manifest, emptyHash + fs.readFileSync(manifest, "utf8").slice(64));
-    expect(() => check(root)).toThrow(/Invalid DeskVoice migration manifest/);
+    expect(() => check(root)).toThrow(/Invalid ARCANEX Voice migration manifest/);
     fs.unlinkSync(manifest);
     expect(() => check(root)).toThrow(/ENOENT/);
   });

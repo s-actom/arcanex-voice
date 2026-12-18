@@ -29,7 +29,7 @@ Use the fields that the `fences-have-owner-and-review-date` check parses.
 
 ### Why include ownership
 
-DeskcommCRM had checks that still failed otherwise valid PRs after the original failure had
+ARCANEX CRM had checks that still failed otherwise valid PRs after the original failure had
 become impossible. Nobody removed them because the original reason and decision maker were
 unclear. Recording both makes it possible to review and retire old checks.
 
@@ -49,7 +49,7 @@ On the review date, the owner records the decision in the check's header:
 
 ## PR checks measure the diff
 
-DeskcommCRM had valid PRs go red because of files unrelated to the change, clock-dependent tests,
+ARCANEX CRM had valid PRs go red because of files unrelated to the change, clock-dependent tests,
 or several PRs pushing the repository over a cumulative threshold. Contributors could not tell
 whether they had caused a failure and sometimes spent hours trying to fix someone else's change.
 
@@ -93,7 +93,7 @@ See `fences/` for the current inventory.
 
 ## When to add a check
 
-Add a check for a problem that happened in this project or DeskcommCRM, that can be detected
+Add a check for a problem that happened in this project or ARCANEX CRM, that can be detected
 mechanically from the files, and whose failure message can tell the contributor what to do.
 For rules that require judgment, add a human review item to [`AGENTS.md`](../../AGENTS.md).
 

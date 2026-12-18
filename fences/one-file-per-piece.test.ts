@@ -1,5 +1,5 @@
 // dono: Gonçalo Ferro
-// motivo: Deskcomm registered every new component in an index, so parallel PRs regularly
+// motivo: ARCANEX CRM registered every new component in an index, so parallel PRs regularly
 //   conflicted there. Tools, engines and routines here are discovered by directory.
 // revisar em: 2027-05-10
 import { describe, it, expect } from "vitest";

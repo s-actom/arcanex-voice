@@ -384,14 +384,14 @@ describe("what an operator sees", () => {
     const { org, owner } = await newOrg("update operator view");
     const operator = await createUser(panel.app, org, "operator");
     const admin = await createUser(panel.app, org, "admin");
-    await speak({ version: "0.1.0", target: "0.2.0", lastFailure: { at: "2026-03-01T14:58:00Z", detail: "não achei /home/ana/DeskVoice/deploy/.env" } });
+    await speak({ version: "0.1.0", target: "0.2.0", lastFailure: { at: "2026-03-01T14:58:00Z", detail: "não achei /home/ana/ARCANEX Voice/deploy/.env" } });
     await ask(owner.cookie);
     await speak();
-    await speak({ version: "0.1.0", target: "0.2.0", result: { outcome: "rolled_back", detail: "Backup em /home/ana/DeskVoice/backups/x" } });
+    await speak({ version: "0.1.0", target: "0.2.0", result: { outcome: "rolled_back", detail: "Backup em /home/ana/ARCANEX Voice/backups/x" } });
     for (const cookie of [owner.cookie, admin.cookie]) {
       const full = await state(cookie);
-      expect(full.request).toMatchObject({ status: "rolled_back", detail: "Backup em /home/ana/DeskVoice/backups/x" });
-      expect(full.agent?.lastFailureDetail).toBe("não achei /home/ana/DeskVoice/deploy/.env");
+      expect(full.request).toMatchObject({ status: "rolled_back", detail: "Backup em /home/ana/ARCANEX Voice/backups/x" });
+      expect(full.agent?.lastFailureDetail).toBe("não achei /home/ana/ARCANEX Voice/deploy/.env");
     }
     const limited = await call(readUpdate, { cookie: operator.cookie });
     const seen = limited.data as State;

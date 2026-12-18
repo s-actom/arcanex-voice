@@ -4,13 +4,13 @@
 
 - **Status:** Accepted
 - **Date:** November 10, 2026
-- **Decision maker:** Foundation author, based on a failure observed in DeskcommCRM
+- **Decision maker:** Foundation author, based on a failure observed in ARCANEX CRM
 
 <a name="contexto"></a>
 
 ## Context
 
-The foundation panel supported one organization per installation. DeskcommCRM had a data
+The foundation panel supported one organization per installation. ARCANEX CRM had a data
 isolation failure when code omitted a filter and its tests only covered a fixed table list.
 Implementers host multiple clients, so the project anticipated demand for multiple organizations.
 
@@ -31,7 +31,7 @@ for every table from the database catalog so that new tables are covered automat
 |---|---|
 | Add organizations only when needed | Migrates every table, query, and test at once while production data exists, increasing exposure during transition |
 | Require one installation per business | Still available, but a mandatory separate VPS would rule out a panel for multiple clients |
-| Add organization columns and filter in each query | The manual path caused the observed leak in DeskcommCRM |
+| Add organization columns and filter in each query | The manual path caused the observed leak in ARCANEX CRM |
 | Use a schema or database per organization | Adds migration, backup, and connection costs for a small VPS |
 
 <a name="consequências"></a>
@@ -55,5 +55,5 @@ The carrier line continued to aggregate and show failed-line counts, the open pa
 ## Original GitHub organization
 
 The original project used a GitHub organization because a personal account's CI limits had
-congested DeskcommCRM's queue. See the [foundation design](../specs/2026-11-10-fundacao-design.md)
+congested ARCANEX CRM's queue. See the [foundation design](../specs/2026-11-10-fundacao-design.md)
 for the historical choice and [governance](../../GOVERNANCE.md) for current ownership.

@@ -1,6 +1,6 @@
 <a name="kit-de-skills-de-contribuição-o-que-o-deskcommcrm-tem-e-o-deskvoice-ainda-não"></a>
 
-# Contributor skill kit for upstream DeskVoice
+# Contributor skill kit for upstream ARCANEX Voice
 
 - **Status.** All five parts landed on `main`: part 1 in #318 (`ec353ad`), part 2 in #322
   (`30b43b7`), part 3 in #372 (`4de49bb`), part 4 in #375 (`d0dcc7d`), and part 5 in #379
@@ -9,8 +9,8 @@
 - **Date.** 2026-11-16.
 - **Request.** The owner described roadmap item R9 on November 13: "o kit de skills de
   contribuição que vai embutido no projeto, para quem clonar o projeto e quiser contribuir já vir
-  com aquele carregamento automático de skill. Isso já tem no DeskcommCRM."
-- **Revisions compared.** DeskVoice at `e775a21` and DeskcommCRM at `9dea1ee29`. Both file lists
+  com aquele carregamento automático de skill. Isso já tem no ARCANEX CRM."
+- **Revisions compared.** ARCANEX Voice at `e775a21` and ARCANEX CRM at `9dea1ee29`. Both file lists
   came from `git ls-tree -r origin/main` on that date.
 
 <a name="1-problema"></a>
@@ -24,13 +24,13 @@ Keep the existing kit. The six skills in `.agents/skills/` are mirrored to `.cla
 the `pre-commit`, `pre-push`, and `session.sh` hooks, and the references `depois-do-pr.md`
 and `erros-recorrentes.md`.
 
-| DeskcommCRM component | State in DeskVoice | Planned part |
+| ARCANEX CRM component | State in ARCANEX Voice | Planned part |
 |---|---|---|
 | `agents/openai.yaml` in all 10 skills | Absent from all six skills | 1 |
 | `deskcomm-contribuir/references/pre-voo.md` | `preflight.sh` exists. The reference explaining its checks is missing. | 1 |
 | `deskcomm-contribuir/references/receita-e2e-local.md` | Missing | 1 |
 | `deskcomm-contribuir/scripts/hooks/avisar-identidade.sh`, called by `pre-commit` | Missing | 1 |
-| `deskcomm-contribuir/scripts/hooks/check-migration-triple.sh` | Out of scope. DeskVoice does not use migration triples. The `pre-commit` hook and `migrations-are-timestamped-and-unique` repository check enforce names and timestamps. | |
+| `deskcomm-contribuir/scripts/hooks/check-migration-triple.sh` | Out of scope. ARCANEX Voice does not use migration triples. The `pre-commit` hook and `migrations-are-timestamped-and-unique` repository check enforce names and timestamps. | |
 | `.claude/commands/triagem-de-pr.md` and `triagem-medidor`, `triagem-reprodutor`, `triagem-cetico` agents | Missing | 2 |
 | `.claude/commands/deskcomm-gov-loop.md` and `gov-implementer`, `gov-verifier` agents | Missing | 3 |
 | `deskcomm-metricas`, `deskcomm-prompt`, `sistema-vivo` | Missing | 4 and 5 |
@@ -41,7 +41,7 @@ and `erros-recorrentes.md`.
 ## 2. Rules for all parts
 
 1. **Adapt upstream material.** At PR time, every name, path, command, route, event, table, and
-   key in the kit must exist in DeskVoice's `origin/main`. Label planned items and cite the issue
+   key in the kit must exist in ARCANEX Voice's `origin/main`. Label planned items and cite the issue
    or PR that introduces them. Verify against `origin/main` with `git grep` and include the result
    in the PR body.
 2. **Names.** Use `deskvoice-<assunto>` for skills. `pnpm skills:sync` clears only the mirrored
@@ -55,7 +55,7 @@ and `erros-recorrentes.md`.
    skills" line in `session.sh`. Keep the two rules tables identical.
 5. **Session hook.** Print the skill list at most once per day, in contributor clones only. Add
    the skill name to the current list.
-6. **Credit.** In the existing DeskcommCRM section of `CREDITS.md`, credit the text or structure
+6. **Credit.** In the existing ARCANEX CRM section of `CREDITS.md`, credit the text or structure
    each part borrows and say whether it contributed adapted text or a lesson.
 7. **Scope.** Keep `apps/`, `packages/`, `db/`, `install/`, and `.github/workflows` out of these
    changes. If a part needs any of them, stop and request a decision under section 6.
@@ -73,7 +73,7 @@ and `erros-recorrentes.md`.
 
 **Contract**
 
-- Add `agents/openai.yaml` to each of the six skills using DeskcommCRM's format.
+- Add `agents/openai.yaml` to each of the six skills using ARCANEX CRM's format.
   Include `interface.display_name`, `interface.short_description` (one line in the original pt-BR
   locale), `interface.default_prompt` (original example: "Use a skill deskvoice-… e …"),
   and `policy.allow_implicit_invocation: true`. Base the text on the `description` in each
@@ -126,19 +126,19 @@ and `erros-recorrentes.md`.
     fails, then leaves the worktree without committing.
   - `deskvoice-triagem-cetico` challenges the draft using the upstream rejection criteria.
     It rejects missing "Não medido" sections, unmeasured requests, symbol presence as proof,
-    empty `grep` without a positive control, and exit codes read through pipes. DeskVoice's
-    product rules already cover the equivalent of DeskcommCRM's "eixo self-host".
+    empty `grep` without a positive control, and exit codes read through pipes. ARCANEX Voice's
+    product rules already cover the equivalent of ARCANEX CRM's "eixo self-host".
 - For `install/`, `.github/`, `Dockerfile`, dependencies, authentication, isolation, and
   updates, the draft requests a second maintainer review and omits an approval verdict.
 
 **Acceptance**
 
-- Running the command on a real open DeskVoice PR in a fresh Claude Code session prints a draft
+- Running the command on a real open ARCANEX Voice PR in a fresh Claude Code session prints a draft
   and leaves GitHub untouched. Check that the output of
-  `gh api repos/DeskLabs-OpenSource/DeskVoice/issues/<n>/comments` and the review list match
+  `gh api repos/s-actom/ARCANEX Voice/issues/<n>/comments` and the review list match
   before and after the run. Include the session in the PR without secrets.
 - The command fails acceptance if it cites `triagem/TRIAGEM.md`, `triagem:*` labels, or any
-  DeskcommCRM file, or if it publishes anything.
+  ARCANEX CRM file, or if it publishes anything.
 
 <a name="fatia-3-implementar-e-verificar-uma-fatia-de-desenho"></a>
 
@@ -153,14 +153,14 @@ and `erros-recorrentes.md`.
   nor opens a PR.
 - `.claude/agents/deskvoice-implementador.md` can `Write` and `Edit`. It handles one part,
   makes the smallest change, demonstrates that the test fails under a deliberate break, adds
-  the fragment, and runs `pnpm verify`. It reads the conventions in DeskVoice's `AGENTS.md`
+  the fragment, and runs `pnpm verify`. It reads the conventions in ARCANEX Voice's `AGENTS.md`
   to avoid duplicating them. Those include `withOrg`, migration timestamps, default values,
-  dictionary-based UI copy, and one file per component. DeskcommCRM's RLS, `getUser`, migration
+  dictionary-based UI copy, and one file per component. ARCANEX CRM's RLS, `getUser`, migration
   triples, and `baseline.sql` are outside scope.
 - `.claude/agents/deskvoice-verificador.md` has neither `Write` nor `Edit`. It challenges the
   result against the design's acceptance criteria and "O que o CI não vê", reruns the most
   decisive measurement, and returns APROVADO or REPROVADO with findings and **Não medido**.
-- Leave `loop/LOOP.md`, `features.json`, `update-feature.ts`, and DeskcommCRM's "lane" out of
+- Leave `loop/LOOP.md`, `features.json`, `update-feature.ts`, and ARCANEX CRM's "lane" out of
   this feature. The design and PR hold the state.
 - The board requested an additional change while reviewing #318 in part 1.
   `deskvoice-contribuir/scripts/hooks/warn-identity.sh` reads the actual author via
@@ -199,7 +199,7 @@ and `erros-recorrentes.md`.
   respondendo mal", direct the operator to part 5. Link to the `deskvoice-operar` cost-screen
   instructions.
 - Adapt the `deskcomm-metricas` references on access, LGPD, queries, measurement, and pitfalls
-  to DeskVoice's tables. Run every query against the test database with `pnpm db:test:up` and
+  to ARCANEX Voice's tables. Run every query against the test database with `pnpm db:test:up` and
   test seed data. Include the output in the PR body.
 
 **Acceptance.** Both skills appear in fresh Claude Code and Codex sessions. All reference queries
@@ -236,14 +236,14 @@ simulated call), the skill completes the diagnosis using existing fields, routes
 
 ## 4. Kit acceptance
 
-After cloning DeskVoice and opening Claude Code, Codex, or Cursor, a contributor sees the short
+After cloning ARCANEX Voice and opening Claude Code, Codex, or Cursor, a contributor sees the short
 startup note once. These example requests were in Portuguese: "vou abrir um PR", "triar o PR 225",
 "as respostas da IA estão ruins", and "como está a operação". Each request loads the matching
-skill or command and only refers to items that exist in DeskVoice.
+skill or command and only refers to items that exist in ARCANEX Voice.
 
 Reject the kit if any of these happen.
 
-- A skill or command references a DeskcommCRM name, route, table, or command absent from DeskVoice.
+- A skill or command references a ARCANEX CRM name, route, table, or command absent from ARCANEX Voice.
 - The hook prints at each session start or prints for the maintainer.
 - Triage publishes anything on GitHub.
 - A skill duplicates the doctrine, creating a second source that can diverge.
@@ -255,7 +255,7 @@ Reject the kit if any of these happen.
 
 - `.github/workflows`.
 - The owner's Paperclip agent instructions. Repository agents neither replace nor reference them.
-- `check-migration-triple.sh` and the DeskcommCRM product skills listed in section 1.
+- `check-migration-triple.sh` and the ARCANEX CRM product skills listed in section 1.
 - Changes to `session.sh` beyond the skill list.
 - An autonomous implementation loop (`gov-loop`) in the repository.
 
@@ -272,10 +272,10 @@ the Lead. The default is to leave the change outside this part.
 ## 7. Unverified items
 
 - None of the five parts verified `agents/openai.yaml` loading in a fresh Codex session or against
-  Codex documentation. DeskcommCRM already used the format. Part 1 called for a fresh session
+  Codex documentation. ARCANEX CRM already used the format. Part 1 called for a fresh session
   check; it remains open as noted in the status.
-- The `.claude/` subagents and commands had not run in DeskVoice. The frontmatter
-  (`tools`, `model: inherit`, `description`) came from DeskcommCRM.
+- The `.claude/` subagents and commands had not run in ARCANEX Voice. The frontmatter
+  (`tools`, `model: inherit`, `description`) came from ARCANEX CRM.
 - The designer read the opening of `triagem-de-pr.md`, `deskcomm-gov-loop.md`,
   `gov-implementer.md`, `triagem-cetico.md`, and `deskcomm-metricas/SKILL.md`. Only
   `avisar-identidade.sh` and two `openai.yaml` files were read in full.

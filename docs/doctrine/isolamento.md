@@ -16,7 +16,7 @@ the common access path so that each query gets it automatically.
 
 ## Why this rule exists
 
-DeskcommCRM had a cross-organization leak. Some code used a privileged database connection and
+ARCANEX CRM had a cross-organization leak. Some code used a privileged database connection and
 had to filter the organization manually. A fixed table list made it possible to overlook a new
 table in the isolation tests. Documenting the rule did not prevent either error.
 
@@ -62,7 +62,7 @@ and agreements. See [decision 0006](../decisions/0006-organizacao-desde-o-primei
 - For every table with `organization_id`, the generated isolation test confirms that an
   organization A row is invisible and cannot be changed through organization B's `withOrg`.
   The test reads the database catalog and automatically includes new tables. This addresses
-  the fixed-list coverage problem in DeskcommCRM.
+  the fixed-list coverage problem in ARCANEX CRM.
 
 <a name="o-que-o-ci-não-vê"></a>
 

@@ -11,7 +11,7 @@
 ## Context
 
 The installer was designed for people following a video, including people who do not write
-code. DeskcommCRM depended on an external authentication service and a mail server. Its reset
+code. ARCANEX CRM depended on an external authentication service and a mail server. Its reset
 flow pointed to `localhost` and returned a generic error when no mail server was configured.
 Operators repeatedly reported this problem.
 
@@ -47,9 +47,9 @@ first sign-in without requiring configuration of an external service.
 
 | Capability | Reason | Default in this decision |
 |---|---|---|
-| Password reset by email | Requires a mail server, an unreliable dependency in DeskcommCRM | Reset from the server. Email recovery could be added as an optional panel setting for installations with mail delivery configured |
+| Password reset by email | Requires a mail server, an unreliable dependency in ARCANEX CRM | Reset from the server. Email recovery could be added as an optional panel setting for installations with mail delivery configured |
 | Second factor **[owner]** | No request, and incorrect enrollment can lock out the owner | Outside this release. Consider an optional setting, disabled by default |
-| Inbound API token **[owner]** | No public API for third parties at the time | Add it with the first integration that needs it, expected to be the DeskcommCRM connector |
+| Inbound API token **[owner]** | No public API for third parties at the time | Add it with the first integration that needs it, expected to be the ARCANEX CRM connector |
 | Sign in with Google or another provider | Requires a third-party account and redirect configuration | Could be added as an option |
 | Choose a company at sign-in **[owner]** | The panel handled one organization per installation. See decision `0006` | Decide alongside multi-organization support |
 | Persistent sign-in limits | Counts live in the panel process | Restart resets the counts. See [known limitations](../../SECURITY.md#known-foundation-limitations) |

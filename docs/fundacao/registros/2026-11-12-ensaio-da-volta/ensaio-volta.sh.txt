@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Ensaio da volta automática, 12/11/2026, na vps-deskvoice. Destrutivo dentro do DeskVoice.
+# Ensaio da volta automática, 12/11/2026, na vps-deskvoice. Destrutivo dentro do ARCANEX Voice.
 set -u
-D=/root/ensaio-volta; mkdir -p "$D"; cd /root/DeskVoice
+D=/root/ensaio-volta; mkdir -p "$D"; cd /root/ARCANEX Voice
 q() { docker exec deskvoice-postgres-1 psql -U deskvoice -d deskvoice -Atc "select (select count(*) from calls),(select count(*) from call_events),(select count(*) from schema_migrations)" 2>&1; }
 img() { docker ps --format "{{.Names}} {{.Image}}" | grep deskvoice | sort; }
 echo "antes: $(grep ^DESKVOICE_VERSION deploy/.env) contagens=$(q)" > "$D/0-estado.txt"; img >> "$D/0-estado.txt"

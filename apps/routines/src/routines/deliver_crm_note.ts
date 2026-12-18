@@ -3,7 +3,7 @@ import { DESKCOMM_NOTE_MAX, loadWhatsAppConnector, postCallNoteToDeskcomm, type 
 import type { Routine } from "../types";
 
 /**
- * Sends the call summary as an internal DeskcommCRM note (issue #330, slice 3). The default for
+ * Sends the call summary as an internal ARCANEX CRM note (issue #330, slice 3). The default for
  * `deskcomm.call_note` is off. When enabled with a `deskcomm` connector pointing to the CRM
  * (`crmUrl`), each summarized call adds a note to the caller's CRM conversation. The note includes
  * only the direction, time, duration, and summary already shown above the call in the dashboard. It

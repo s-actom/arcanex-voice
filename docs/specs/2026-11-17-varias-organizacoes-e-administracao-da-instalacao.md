@@ -11,8 +11,8 @@
   com um painel de admin para a pessoa poder coordenar [...] o nosso público-alvo usa muito essa
   questão do multi-tenant para gerenciar vários clientes, fazer as configurações gerais de
   organizações, criar os tenants de organização, entre outras configurações que fazem sentido para o
-  DeskVoice."
-- The DeskVoice architect in Paperclip wrote this design from `main` at `1b6a6c5`.
+  ARCANEX Voice."
+- The ARCANEX Voice architect in Paperclip wrote this design from `main` at `1b6a6c5`.
 - Schedule after R9 in track B. Avoid overlapping parts with other work on the same session, login,
   voice process, and queue files.
 
@@ -79,18 +79,18 @@ Section 3.11 addresses updates. Public IP behavior is outside this change.
 
 <a name="2-o-que-aprendemos-do-deskcommcrm"></a>
 
-## 2. Lessons from DeskcommCRM
+## 2. Lessons from ARCANEX CRM
 
 Reviewed `app/api/v1/admin/` on `origin/main` at `f22d2022f` (November 16, 2026). Reuse product
-rules. DeskcommCRM enforces them through `security definer` functions and service privileges, while
-DeskVoice uses `withOrg`.
+rules. ARCANEX CRM enforces them through `security definer` functions and service privileges, while
+ARCANEX Voice uses `withOrg`.
 
-| DeskcommCRM behavior | Rules we reuse | Out of scope |
+| ARCANEX CRM behavior | Rules we reuse | Out of scope |
 |---|---|---|
-| `tenants/[id]/delete` deletes an already suspended organization after confirmation by name and a reason. A tombstone lets interrupted cleanup resume. | Require all three conditions and a tombstone (part 9). | DeskVoice has no second factor ([`0009`](../decisions/0009-autenticacao.md)). |
+| `tenants/[id]/delete` deletes an already suspended organization after confirmation by name and a reason. A tombstone lets interrupted cleanup resume. | Require all three conditions and a tombstone (part 9). | ARCANEX Voice has no second factor ([`0009`](../decisions/0009-autenticacao.md)). |
 | `tenants/[id]/suspend` changes the state, fails waiting tasks, and records the event in one transaction. | Use one transaction, cancel tasks with a reason (part 4). | Billing-based suspension is outside scope (request 1). |
 | `tenants/[id]/impersonate` provides time-limited access in `full` or `support_readonly` and records opening and closing. | Expiry, reason, and audit entries on both sides (part 5). | A read-only mode can follow on request. It would add another role surface to verify. |
-| `platform-admins`, `audit`, `usage`, `dashboard/kpis`, `tenants/[id]/health` | Administrator list, installation audit, and cost and health overview | `incidents`, `lgpd/requests`, and `inbox`. DeskVoice already implements per-organization data subject rights ([`0014`](../decisions/0014-direitos-de-quem-ligou-pela-tela.md)). |
+| `platform-admins`, `audit`, `usage`, `dashboard/kpis`, `tenants/[id]/health` | Administrator list, installation audit, and cost and health overview | `incidents`, `lgpd/requests`, and `inbox`. ARCANEX Voice already implements per-organization data subject rights ([`0014`](../decisions/0014-direitos-de-quem-ligou-pela-tela.md)). |
 | `cobranca/*` (plans, billing rules, and checkout) | None | Outside this roadmap (request 1). |
 
 Credit the reused rule in `CREDITS.md` in the same part.
@@ -724,7 +724,7 @@ proceed while waiting.
 
 <a name="decisão-a-cobrança-dos-clientes-entra-no-deskvoice"></a>
 
-### Decision: include client billing in DeskVoice?
+### Decision: include client billing in ARCANEX Voice?
 
 **Decider.** Project owner. **Waiting on this decision.** Nothing. The decision defines what R8
 excludes.
@@ -734,7 +734,7 @@ excludes.
 #### Options
 - **A.** Leave billing out. The agency bills externally and reads monthly costs by organization from
   the overview. It copies the total to its billing tool.
-- **B.** Add plans and Stripe or Asaas billing, as DeskcommCRM does. This requires an external
+- **B.** Add plans and Stripe or Asaas billing, as ARCANEX CRM does. This requires an external
   account, billing credentials, overdue-payment rules, and automatic suspension. The extra product
   scope requires reviewing how the no-paid-feature rule in `GOVERNANCE.md` applies to agencies
   billing their clients.
@@ -858,5 +858,5 @@ completes (relevant to option B), and how often installations use broad `match_e
 - The author did not review all routes available to `admin` (section 8 risk).
 - Overview latency with many organizations was unmeasured.
 - AI provider terms for shared keys were unverified.
-- The DeskcommCRM review covered `impersonate`, `suspend`, `delete`, and the directory listing in
+- The ARCANEX CRM review covered `impersonate`, `suspend`, `delete`, and the directory listing in
   `app/api/v1/admin/`. It did not cover `app/admin` or its migrations.

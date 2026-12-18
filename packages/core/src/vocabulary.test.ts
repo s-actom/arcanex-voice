@@ -7,7 +7,7 @@ describe("checkVocabulary", () => {
   });
 
   it("trims each term and preserves the order", () => {
-    expect(checkVocabulary(["  Mendonça ", "DeskVoice", "Miguel Mendonça"])).toEqual({ ok: true, terms: ["Mendonça", "DeskVoice", "Miguel Mendonça"] });
+    expect(checkVocabulary(["  Mendonça ", "ARCANEX Voice", "Miguel Mendonça"])).toEqual({ ok: true, terms: ["Mendonça", "ARCANEX Voice", "Miguel Mendonça"] });
   });
 
   it("counts characters rather than bytes, accepting 60 accented characters and rejecting 61", () => {

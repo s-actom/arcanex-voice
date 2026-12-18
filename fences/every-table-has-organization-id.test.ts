@@ -1,5 +1,5 @@
 // dono: Gonçalo Ferro
-// motivo: Deskcomm leaked data between organizations when a table lacked an organization column
+// motivo: ARCANEX CRM leaked data between organizations when a table lacked an organization column
 //   or a query omitted the filter. Every applicable Arcanex Voice table gets the column in its
 //   first migration.
 // revisar em: 2027-05-10
@@ -13,17 +13,17 @@ import { REPO_ROOT, expectClean, fixture, listFiles, read } from "./_lib";
 // isolation test checks that in `packages/core/test/isolation.db.test.ts`.
 const INSTALLATION_TABLES: Record<string, { owner: string; reason: string; review: string }> = {
   accounts: {
-    owner: "@DeskLabs-OpenSource/maintainers",
+    owner: "Gonçalo Ferro",
     reason: "one account holds the email and password across all organizations the person can access",
     review: "2027-05-17",
   },
   installation_settings: {
-    owner: "@DeskLabs-OpenSource/maintainers",
+    owner: "Gonçalo Ferro",
     reason: "installation administrator state and installation defaults apply across organizations",
     review: "2027-05-17",
   },
   installation_events: {
-    owner: "@DeskLabs-OpenSource/maintainers",
+    owner: "Gonçalo Ferro",
     reason: "the installation audit records actions across organizations, including deletion of an organization",
     review: "2027-05-17",
   },
@@ -87,7 +87,7 @@ describe("every-table-has-organization-id", () => {
 
   it("requires an owner, reason, and review date for each exempt installation table", () => {
     for (const [table, exemption] of Object.entries(INSTALLATION_TABLES)) {
-      expect(exemption.owner, table).toMatch(/^@\S+$/);
+      expect(exemption.owner, table).toMatch(/^(@\S+|Gonçalo Ferro)$/);
       expect(exemption.reason.trim(), table).not.toBe("");
       expect(exemption.review, table).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     }

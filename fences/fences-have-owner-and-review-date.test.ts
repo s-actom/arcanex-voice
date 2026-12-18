@@ -1,5 +1,5 @@
 // dono: Gonçalo Ferro
-// motivo: Deskcomm checks outlived their purpose and continued blocking valid PRs when nobody
+// motivo: ARCANEX CRM checks outlived their purpose and continued blocking valid PRs when nobody
 //   knew why a check existed or who could remove it.
 // revisar em: 2027-05-10
 import { execFileSync } from "node:child_process";

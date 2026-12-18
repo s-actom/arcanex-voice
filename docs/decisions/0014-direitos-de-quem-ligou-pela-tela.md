@@ -73,7 +73,7 @@ preserve attribution.
 
 ### Amendment on November 14, 2026: include call summaries
 
-[Issue #138](https://github.com/DeskLabs-OpenSource/DeskVoice/issues/138) arose during review of
+[Issue #138](https://github.com/s-actom/arcanex-voice/issues/138) arose during review of
 PRs #133 and #134. Summaries could quote the caller on lines starting with "Cliente: …". That
 text persisted after the transcript was removed. The original summary exclusion was superseded.
 

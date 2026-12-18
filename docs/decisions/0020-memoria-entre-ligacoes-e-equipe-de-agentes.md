@@ -3,7 +3,7 @@
 # 0020: Cross-call memory and agent teams
 
 - **Status:** Accepted. The owner revised item 4 on November 16, 2026 in
-  [#272](https://github.com/DeskLabs-OpenSource/DeskVoice/issues/272), applying the toggle to
+  [#272](https://github.com/s-actom/arcanex-voice/issues/272), applying the toggle to
   system-originated calls too.
 - **Date:** November 15, 2026, with item 4 revised November 16.
 - **Decision maker:** The original project owner responded to the five requests from section 8
@@ -62,7 +62,7 @@ apply whenever an implementation stage handles memory.
      outbound calls get no memory. When enabled, inbound and `direction = 'outbound'` calls
      get the same block and preface. The spoofed-number warning remains in Settings.
    - **Change from the original decision.** On November 15, option 4B said "sempre ligado na ligação que o sistema discou".
-     The architect requested a revision in [#272](https://github.com/DeskLabs-OpenSource/DeskVoice/issues/272)
+     The architect requested a revision in [#272](https://github.com/s-actom/arcanex-voice/issues/272)
      because item 1 disables memory by default and existing [outbound call](0004-ligacoes-de-saida-desligadas.md)
      installations would otherwise send notes and spend tokens without opting in. The owner
      replied on November 16: "Nos docs que precisam de minha decisão, pode seguir com sua recomendação".

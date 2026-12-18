@@ -10,7 +10,7 @@
 
 ## Context
 
-DeskcommCRM uses hosted Supabase. Its operators most often reported quota and latency problems
+ARCANEX CRM uses hosted Supabase. Its operators most often reported quota and latency problems
 with the hosted database. A slow or over-quota database could take down an installation.
 For a real-time call, looking up the answering agent and writing events should not depend on
 an external network hop.

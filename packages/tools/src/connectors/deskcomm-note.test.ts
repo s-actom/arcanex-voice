@@ -8,7 +8,7 @@ const CRM = "https://crm.exemplo.com";
 const CANAL = "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c77";
 const CONVERSA = "d1e2f3a4-b5c6-4d7e-8f9a-0b1c2d3e4f55";
 const COM_CRM: WhatsAppConnector = { type: "deskcomm", url: "https://intermediario.exemplo.com/wa", token: TOKEN, crmUrl: CRM };
-const NOTA = { phoneE164: "+14155550123", body: "Ligação pelo DeskVoice · recebida\n\nQuer orçamento de pintura da sala." };
+const NOTA = { phoneE164: "+14155550123", body: "Ligação pelo ARCANEX Voice · recebida\n\nQuer orçamento de pintura da sala." };
 
 const abriu = (): Response => new Response(JSON.stringify({ data: { conversation_id: CONVERSA, contact_id: "c3a4b5d6-1e2f-4a3b-8c4d-5e6f7a8b9c33" } }), { status: 200 });
 const gravou = (): Response => new Response(JSON.stringify({ data: { id: "e1f2a3b4-c5d6-4e7f-8a9b-0c1d2e3f4a55" } }), { status: 201 });

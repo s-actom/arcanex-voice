@@ -5,16 +5,16 @@
 - **Status:** Proposed. The defaults below applied while the owner choices remained open.
 - **Date:** November 11, 2026
 - **Decision maker:** The original owner requested QR-code pairing for agent notifications, as
-  in DeskcommCRM. Items marked **[owner]** give the default pending a decision under
+  in ARCANEX CRM. Items marked **[owner]** give the default pending a decision under
   `GOVERNANCE.md`. The author made the design choices marked **[builder]**.
-- **Origin:** DeskcommCRM's `waha` service and client (`docker-compose.prod.yml` and
+- **Origin:** ARCANEX CRM's `waha` service and client (`docker-compose.prod.yml` and
   `lib/waha/client.ts`) informed the design. This project did not copy the code. See `CREDITS.md`.
 
 <a name="contexto"></a>
 
 ## Context
 
-WhatsApp messages originally went through a DeskcommCRM or custom webhook connector configured
+WhatsApp messages originally went through a ARCANEX CRM or custom webhook connector configured
 in `whatsapp.connector`. No real connector had exercised that path. An operator running this
 project on its own needed another way to send notifications.
 
@@ -97,7 +97,7 @@ Use A until the owner replies. The tool's sending behavior stays the same.
 
 | Area | Behavior at the time of this decision | Implementation |
 |---|---|---|
-| Engine | Use browserless NOWEB. The documentation described GOWS as a future replacement and gave no preferred engine. DeskcommCRM had operational measurements for NOWEB | `deploy/docker-compose.yml` |
+| Engine | Use browserless NOWEB. The documentation described GOWS as a future replacement and gave no preferred engine. ARCANEX CRM had operational measurements for NOWEB | `deploy/docker-compose.yml` |
 | Image | Pin tag and digest. Compose defaults to amd64. For ARM, set `WAHA_IMAGE` to the corresponding `noweb-arm-*` tag. The kit tests matching versions | `deploy/docker-compose.yml`, `WAHA_IMAGE_ARM64` in `install/_common.sh`, `install/test/17-whatsapp.sh` |
 | On-demand service | Use `profiles: ["whatsapp"]`. A fresh install or update without WhatsApp does not pull or start it. The panel shows its cost and an install button for owners and administrators | `deploy/docker-compose.yml`, `whatsapp-panel.tsx` |
 | Start or stop | The panel stores `whatsapp_sessions.service_wanted`. The agent reads the second Boolean at check-in, pulls and starts `waha` when requested, or stops and removes its container when disabled. Keep the pairing volume. See [0010](0010-atualizar-pela-tela.md) | `converge_whatsapp` in `install/agent.sh`, `agentCheckIn` in `apps/panel/src/server/update.ts` |
@@ -111,7 +111,7 @@ Use A until the owner replies. The tool's sending behavior stays the same.
 | Image removal | Remove only the pinned `devlikeapro/waha@sha256:…` specified by Compose. If another container uses it, report `image_kept` and retry every run. Do not remove the pairing volume or prune unrelated images | `remove_whatsapp_image` in `install/agent.sh` |
 | Remaining pairing | On removal, the panel makes a best-effort sign-out. After reinstall, if the database says disconnected but WAHA restores a pairing, the panel clears it. Restoring a database from before pairing has the same effect and requires a new QR scan | `changeService` and `observe` in `apps/panel/src/server/whatsapp.ts` |
 | Create the session | An idle service creates no session. Use **Connect** to initialize it. While disconnected, check that no session is running | `apps/panel/src/server/whatsapp.ts` |
-| Memory cap | `mem_limit: 1280m`, from DeskcommCRM's observed 893 MiB peak. This project measured 363 MiB idle and had no connected measurement | `deploy/docker-compose.yml` |
+| Memory cap | `mem_limit: 1280m`, from ARCANEX CRM's observed 893 MiB peak. This project measured 363 MiB idle and had no connected measurement | `deploy/docker-compose.yml` |
 | Destination lookup fallback | The November 11 NOWEB docs required its store for listing contacts, chats, and messages, and did not state that `check-exists` needed it. Leave the store disabled to avoid retaining contacts and months of messages. If `check-exists` returns a 4xx or 5xx for the route itself other than a rejected key, send to the original E.164 number and record that verification did not occur in `tool_result` or `notifications.error`. Unexpected responses and timeouts still fail | `sendViaWaha` |
 | Key handling | Always generate `WAHA_API_KEY` in `deploy/.env` so on-demand setup need not recreate panel, voice, or routines. Compose delivers it to those services for pairing, tools, and notice delivery. WAHA receives only `sha512:<hash>` | `ensure_waha` in `install/_common.sh` |
 | Upgrading | Generate the key without pulling or starting WAHA when it is off. When enabled, pull its image before changing the installation. Failure leaves the database alone | `install/update.sh` |

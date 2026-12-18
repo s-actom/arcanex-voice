@@ -1144,7 +1144,7 @@ describe("costs", () => {
 });
 
 describe("Call summary as a note in CRM (issue 330, slice 3)", () => {
-  it("Enables only when the Deskcomm connector points to CRM and can always be disabled", async () => {
+  it("Enables only when the ARCANEX CRM connector points to CRM and can always be disabled", async () => {
     const own = await createOrganization(panel.app, "rules nota no crm");
     const cookie = (await createUser(panel.app, own, "owner")).cookie;
     const put = (key: string, value: unknown) => call(putSetting, { method: "PUT", cookie, params: { key }, body: { value } });

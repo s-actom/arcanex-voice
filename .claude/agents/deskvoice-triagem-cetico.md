@@ -30,7 +30,7 @@ running code, identify it for the reproduction agent.
 | Ground | Reason |
 |---|---|
 | **Not measured** is missing, or empty without saying what was checked | `GOVERNANCE.md` requires a deliberate statement of coverage |
-| A requested change lacks evidence of a defect | A DeskcommCRM review once requested a fix for a defect that did not exist |
+| A requested change lacks evidence of a defect | A ARCANEX CRM review once requested a fix for a defect that did not exist |
 | A claim says something was checked, verified, or passed without the command and output | See "Verify what you claim" in `AGENTS.md` |
 | The evidence shows only that `grep` found a symbol | A symbol's presence cannot establish behavior |
 | An empty `grep` result has no positive control | A broken search can give the same output |

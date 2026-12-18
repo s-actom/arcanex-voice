@@ -16,7 +16,7 @@ resolving the conflict. On a project with many contributors, that is often an ou
 
 ## Why this rule exists
 
-DeskcommCRM registered new components in shared files, including one dictionary for all
+ARCANEX CRM registered new components in shared files, including one dictionary for all
 interface text and one schema snapshot. Independent changes collided on those files, leaving
 contributors with conflicts they had not caused and did not know how to resolve.
 

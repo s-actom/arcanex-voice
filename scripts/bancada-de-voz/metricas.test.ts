@@ -28,12 +28,12 @@ describe("acerto em nomes", () => {
     expect(termoExato("aqui é o Miguel Mendonca.", "Mendonça")).toBe(false);
     expect(termoExato("aqui é o Miguel meu dom", "Mendonça")).toBe(false);
     expect(termoExato("Miguel Mendonçaso", "Mendonça")).toBe(false);
-    expect(termoExato("sou cliente da Desk Voice", "DeskVoice")).toBe(false);
+    expect(termoExato("sou cliente da Desk Voice", "ARCANEX Voice")).toBe(false);
   });
 
   it("requires exact case for names", () => {
     expect(termoExato("aqui é o miguel mendonça", "Mendonça")).toBe(false);
-    expect(termoExato("sou cliente da Deskvoice", "DeskVoice")).toBe(false);
+    expect(termoExato("sou cliente da Deskvoice", "ARCANEX Voice")).toBe(false);
   });
 
   it("compares numbers after normalization", () => {

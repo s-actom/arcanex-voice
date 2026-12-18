@@ -1,5 +1,5 @@
 // dono: Gonçalo Ferro
-// motivo: Deskcomm numbered migrations sequentially. PRs repeatedly picked the same number,
+// motivo: ARCANEX CRM numbered migrations sequentially. PRs repeatedly picked the same number,
 //   requiring 11 renumberings over two months. Use a valid, unique timestamp.
 // revisar em: 2027-05-10
 import { describe, it, expect } from "vitest";

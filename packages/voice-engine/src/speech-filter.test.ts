@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { DECISION_CUT, NO_TERM, readSpeechDecision, readingOptions, speechFilterQuestions, speechFilterState } from "./speech-filter";
 import type { DecisionAnswer } from "./types";
 
-const vocabulary = ["Mendonça", "Itaquaquecetuba", "DeskVoice"];
+const vocabulary = ["Mendonça", "Itaquaquecetuba", "ARCANEX Voice"];
 const choice = (term: string, confidence: number): DecisionAnswer => ({ kind: "choice", choice: term, probabilities: { [term]: confidence }, confidence });
 const noul = (value: number): DecisionAnswer => ({ kind: "noul", value });
 
@@ -18,7 +18,7 @@ describe("the three speech-filter questions", () => {
   });
 
   it("builds reading choices from vocabulary plus none, and omits the question without vocabulary", () => {
-    const many = ["Mendonça", "Itaquaquecetuba", "DeskVoice", "Contagem", "Betim", "Sabará"];
+    const many = ["Mendonça", "Itaquaquecetuba", "ARCANEX Voice", "Contagem", "Betim", "Sabará"];
     const options = readingOptions("moro em meu dom", many);
     expect(options).toHaveLength(5);
     expect(options).toContain("Mendonça");

@@ -26,7 +26,7 @@
 | Asterisk configuration files bind-mounted from the repository inherited the permissions of the user who cloned it. With restrictive defaults (umask 077), Asterisk could read neither the dialplan nor its control interface. | The installer reported that services were responding even though no calls could be answered. | PR #3 writes everything Asterisk reads under `deploy/asterisk/generated` with explicit permissions. |
 | The health check did not verify connectivity from the voice worker to Asterisk. | The permissions defect had no health indication. | PR #3 added the "Controle da telefonia" row to `install/healthcheck.sh`. |
 
-Evidência: <https://github.com/DeskLabs-OpenSource/DeskVoice/pull/3>.
+Evidência: <https://github.com/s-actom/arcanex-voice/pull/3>.
 
 <a name="o-que-não-foi-provado"></a>
 
@@ -132,7 +132,7 @@ repository does not retain the output.
 | Time | 11:49 UTC, eight minutes after `update.sh --to 0.3.0` started the services. The system was idle with no call, line, or engine configured. |
 | Memory without WhatsApp | About 380 MiB across six containers: voice 109, routines 99, database 66, dashboard 58, Caddy 32, and Asterisk 15. |
 | WhatsApp memory | About 323 MiB for the installed service without a connected number. |
-| Disk space for one version | About 2.7 GB of unique storage, counting shared layers once. Three DeskVoice images: dashboard 95 MB, voice 943 MB, routines 942 MB, plus a shared 239 MB base. PostgreSQL 411 MB, Asterisk 79 MB, and Caddy and database storage (67 MB). WhatsApp adds 3.2 GB when installed. |
+| Disk space for one version | About 2.7 GB of unique storage, counting shared layers once. Three ARCANEX Voice images: dashboard 95 MB, voice 943 MB, routines 942 MB, plus a shared 239 MB base. PostgreSQL 411 MB, Asterisk 79 MB, and Caddy and database storage (67 MB). WhatsApp adds 3.2 GB when installed. |
 | Accumulation | Older images remain on disk. This server held 0.1.0, 0.2.0, and a locally built release, at roughly 2 GB unique each. The published voice and routines images do not share layers from the same build stage because separate CI jobs build them. |
 
 The roughly 320 MiB measurement from 11/11 came from 0.2.0 on another machine with six containers.
@@ -184,7 +184,7 @@ the fix.
 
 ## Partner VPS on AlmaLinux (2026-11-12)
 
-HostGator, the infrastructure partner, provided a VPS dedicated to DeskVoice without other systems.
+HostGator, the infrastructure partner, provided a VPS dedicated to ARCANEX Voice without other systems.
 The project maintainer's session operated it over SSH. Full outputs are in
 [`registros/2026-11-12-vps-parceira/`](registros/2026-11-12-vps-parceira/), with the address
 replaced by `<IP-da-VPS>`.
@@ -192,7 +192,7 @@ replaced by `<IP-da-VPS>`.
 | Field | Value |
 |---|---|
 | Machine before any operations | AlmaLinux 9.8, x86_64, 4 vCPU, 12 GB memory, 295 GB disk (3.7 GB used). It already had `docker-ce` 29.9.3, git, and Compose v5, but Docker was stopped. No `ufw`, inactive `firewalld`, SELinux Disabled ([`0-maquina-antes.txt`](registros/2026-11-12-vps-parceira/0-maquina-antes.txt)). |
-| Why AlmaLinux | The project owner reported that HostGator customers can select an OS and receive Ubuntu, while the partner delivered this machine already provisioned with AlmaLinux. The owner decided DeskVoice should support AlmaLinux as well. |
+| Why AlmaLinux | The project owner reported that HostGator customers can select an OS and receive Ubuntu, while the partner delivered this machine already provisioned with AlmaLinux. The owner decided ARCANEX Voice should support AlmaLinux as well. |
 
 | Run | Observation |
 |---|---|
@@ -223,11 +223,11 @@ and output are in
 
 | Time (-03) | Observation |
 |---|---|
-| 11:45 | Settings under "Versão e atualização" showed "Em execução 0.3.0", "Mais recente publicada 0.4.0", and "Este servidor não encontrou versão publicada mais nova que a instalada", without a button ([`1-antes-sem-botao.jpg`](registros/2026-11-12-atualizacao-pela-tela/1-antes-sem-botao.jpg)). The server agent checks tags every 10 minutes and the 11:38 check had just missed `v0.4.0`, so the screen contradicted itself. |
+| 11:45 | Settings under "Versão e atualização" showed "Em execução 0.3.0", "Mais recente publicada 0.4.0", and "Este servidor não encontrou versão publicada mais nova que a instalada", without a button (`1-antes-sem-botao.jpg`). The server agent checks tags every 10 minutes and the 11:38 check had just missed `v0.4.0`, so the screen contradicted itself. |
 | 11:48 | The agent found the tag on its next check. The dashboard showed "O que muda da 0.3.0 para a 0.4.0" and "Atualizar para a 0.4.0" (screenshot preserved in Git history; omitted from the current tree). |
-| 11:49 | The in-page confirmation named both versions, warned of downtime, and requested the password again (screenshot preserved in Git history; omitted from the current tree). It then displayed "Pedido registrado em 12 de nov., 11:49. O agente do servidor começa a atualização em até um minuto" ([`4-pedido-registrado.jpg`](registros/2026-11-12-atualizacao-pela-tela/4-pedido-registrado.jpg)). |
+| 11:49 | The in-page confirmation named both versions, warned of downtime, and requested the password again (screenshot preserved in Git history; omitted from the current tree). It then displayed "Pedido registrado em 12 de nov., 11:49. O agente do servidor começa a atualização em até um minuto" (`4-pedido-registrado.jpg`). |
 | 11:49:15 to 11:50:21 | `agent.log` recorded "pedido de atualização aceito; versão instalada: 0.3.0", followed 66 s later by "atualização terminou: succeeded (de 0.3.0 para 0.4.0; update.sh saiu com 0)" ([`agent.log.txt`](registros/2026-11-12-atualizacao-pela-tela/agent.log.txt)). |
-| 11:59 | The dashboard showed "A atualização terminou em 12 de nov., 11:50: o servidor está na versão 0.4.0" with updater output ([`5-terminou.jpg`](registros/2026-11-12-atualizacao-pela-tela/5-terminou.jpg), [`6-saida-do-atualizador-na-tela.txt`](registros/2026-11-12-atualizacao-pela-tela/6-saida-do-atualizador-na-tela.txt)). |
+| 11:59 | The dashboard showed "A atualização terminou em 12 de nov., 11:50: o servidor está na versão 0.4.0" with updater output (`5-terminou.jpg`, [`6-saida-do-atualizador-na-tela.txt`](registros/2026-11-12-atualizacao-pela-tela/6-saida-do-atualizador-na-tela.txt)). |
 
 Read-only verification from the terminal afterward:
 
@@ -259,7 +259,7 @@ Remaining gaps:
 Findings handled in a separate PR:
 
 - **Contradictory status during the 10-minute polling window.**
-- **Stale memory estimate in WhatsApp settings.** The dashboard said "O DeskVoice inteiro, sem ele,
+- **Stale memory estimate in WhatsApp settings.** The dashboard said "O ARCANEX Voice inteiro, sem ele,
   usa cerca de 320 MB".
 - **Output masking replaced `routines` with `***`.** The masker mistook `@deskvoice/routines@0.0.0`
   for an email address.
@@ -299,14 +299,14 @@ were inspected read-only before and after. Outputs are in
 | Item | Before | After |
 |---|---|---|
 | Version | 0.4.0 | 0.5.0 |
-| DeskVoice images | 0.4.0 and 0.3.0 | 0.5.0 and 0.4.0 |
+| ARCANEX Voice images | 0.4.0 and 0.3.0 | 0.5.0 and 0.4.0 |
 | `docker system df`, images | 3.857 GB (1.98 GB reclaimable) | 2.915 GB (96 MB reclaimable) |
 
 - **Updater handoff verified with `--resume`.** The dashboard output includes "O atualizador da
   versão 0.5.0 assumiu a atualização a partir da 0.4.0". Only the target updater prints that after
   taking over
   ([`saida-do-atualizador-na-tela.txt`](registros/2026-11-12-atualizacao-0.5.0/saida-do-atualizador-na-tela.txt)).
-- **Image cleanup verified with real `docker rmi`.** "Imagens de versões antigas do DeskVoice
+- **Image cleanup verified with real `docker rmi`.** "Imagens de versões antigas do ARCANEX Voice
   removidas" referred to the three 0.3.0 images. "A imagem da versão 0.4.0 fica, para voltar a ela
   sem internet." The image inventory afterward confirmed both
   ([`1-imagens-depois.txt`](registros/2026-11-12-atualizacao-0.5.0/1-imagens-depois.txt)).

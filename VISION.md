@@ -46,7 +46,7 @@ The limits give an agent room to act while keeping people in control.
 
 ## System integration
 
-Arcanex Voice inherits the living-system doctrine from DeskcommCRM. Its creator describes it this
+Arcanex Voice inherits the living-system doctrine from ARCANEX CRM. Its creator describes it this
 way:
 
 > **Tudo tem um porquê.** Nenhuma peça entra porque "pode ser útil".
@@ -104,7 +104,7 @@ ARCANEX CRM retains its AI telephony module. ARCANEX Voice is an independent sys
 telephony and a companion project to ARCANEX CRM. The integration between them is the CRM connector,
 not a move of the CRM telephony module.
 
-Arcanex Voice's CRM connector keeps the retained DeskcommCRM connector protocol (`deskcomm`
+Arcanex Voice's CRM connector keeps the retained ARCANEX CRM connector protocol (`deskcomm`
 identifiers and setting keys). ARCANEX CRM exposes the same MCP contract (`/api/mcp` with the
 `crm_*` tools) and `dsk_` REST token surface, so the connector can point at ARCANEX CRM. A live
 end-to-end installation of both products has not been tested.

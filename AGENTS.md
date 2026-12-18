@@ -138,7 +138,7 @@ covers each one.
 
 ## Antipatterns
 
-The first 14 rules come from observed failures in DeskcommCRM.
+The first 14 rules come from observed failures in ARCANEX CRM.
 
 | No. | Avoid | What prompted the rule |
 |---|---|---|
@@ -149,13 +149,13 @@ The first 14 rules come from observed failures in DeskcommCRM.
 | 5 | Enabling a feature through an environment variable or a file edited on the VPS | Connecting a trunk required an SSH file edit. Here, use the panel. A check rejects variables without defaults |
 | 6 | Depending on a cloud service at startup or polling the queue in a tight loop | Cloud database quotas and latency were the most common operations complaints. Use Postgres on the VPS and a notification-based queue |
 | 7 | Reporting success before checking the result | Backup and restore reported success without comparing results. Restore here checks counts, and the health check reports individual results |
-| 8 | Changing the updater without running it against a populated database | The Deskcomm updater went untested. CI here applies new migrations to a database from the previous release, with data, and tests the update script with simulated Docker. End-to-end updates on a real installation still run outside CI |
+| 8 | Changing the updater without running it against a populated database | The ARCANEX CRM updater went untested. CI here applies new migrations to a database from the previous release, with data, and tests the update script with simulated Docker. End-to-end updates on a real installation still run outside CI |
 | 9 | Working in the main checkout or running destructive commands with relative paths | An agent deleted the main checkout. Use a disposable worktree and verify absolute paths. See the [agent operations rule](docs/doctrine/operacao-de-agentes.md) |
 | 10 | Putting secrets or real personal data in the repository, tests, examples, or logs | This happened before. CI and the hook scan for secrets from the first commit. Use invented data |
 | 11 | Creating checks, constraints, or exceptions without an owner, reason, and review date | Constraints outlived their purpose. See the [repository check rule](docs/doctrine/cercas.md) |
 | 12 | Bringing in code without credit | Third-party code arrived without attribution. Update [`CREDITS.md`](CREDITS.md) in the same change |
 | 13 | Leaving a product decision pending without specifying a default | The owner became a bottleneck. Use [`GOVERNANCE.md`](GOVERNANCE.md) and give a default with every decision request |
-| 14 | Shipping a feature that never returns a result to the rest of the system | The Deskcomm voice agent did not return the call outcome or include the call in the spending limit. Every Arcanex Voice component has a caller and a consumer, and tracks cost. See the [system integration rule](docs/doctrine/sistema-vivo.md) |
+| 14 | Shipping a feature that never returns a result to the rest of the system | The ARCANEX CRM voice agent did not return the call outcome or include the call in the spending limit. Every Arcanex Voice component has a caller and a consumer, and tracks cost. See the [system integration rule](docs/doctrine/sistema-vivo.md) |
 
 Two more rules come from the [foundation non-goals](docs/specs/2026-11-10-fundacao-design.md#antiobjetivos),
 which state who enforces them:

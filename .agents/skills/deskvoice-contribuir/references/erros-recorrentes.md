@@ -1,8 +1,8 @@
 # Recurring contribution mistakes
 
-These issues came from months of DeskcommCRM pull request triage. Arcanex Voice has a rule for each.
+These issues came from months of ARCANEX CRM pull request triage. Arcanex Voice has a rule for each.
 
-| No. | What happened in DeskcommCRM | Arcanex Voice safeguard | What to do |
+| No. | What happened in ARCANEX CRM | Arcanex Voice safeguard | What to do |
 |---|---|---|---|
 | 1 | Concurrent PRs chose the same sequential migration number. Migrations were renumbered 11 times in two months | Timestamped migrations, `migrations-are-timestamped-and-unique`, and the `pre-commit` hook | Use `db/migrations/$(date -u +%Y%m%dT%H%M%S)_o_que_muda.sql` as a filename pattern. Maintainers resolve collisions with open PRs |
 | 2 | A separate schema baseline diverged from migrations | CI upgrades a populated database from the previous release using the same schema path | Leave published migrations untouched. New migrations must handle existing data. Correct the data before adding a constraint |

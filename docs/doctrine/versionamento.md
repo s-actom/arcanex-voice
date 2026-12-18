@@ -44,7 +44,7 @@ Before choosing an impact, write the sentence an operator will read before updat
 ### Bug fixes and capabilities
 
 A bug fix changes behavior by definition. Treating every behavior change as a capability would
-make the release number useless for distinguishing fixes from new features. DeskcommCRM ran into
+make the release number useless for distinguishing fixes from new features. ARCANEX CRM ran into
 this and adopted the operator's question as the test.
 
 <a name="exige-ação-do-operador-é-campo-separado-do-número"></a>

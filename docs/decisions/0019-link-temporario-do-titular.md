@@ -16,7 +16,7 @@ system. That handoff had no expiration, download cap, or delivery log. The priva
 provided text data. Audio was excluded under [0014](0014-direitos-de-quem-ligou-pela-tela.md) and
 [0016](0016-gravacao-desligada-de-fabrica.md).
 
-[Issue #174](https://github.com/DeskLabs-OpenSource/DeskVoice/issues/174) described three paths.
+[Issue #174](https://github.com/s-actom/arcanex-voice/issues/174) described three paths.
 um contribuidor implemented the first in PR #176, the first route delivering content without a
 session. In PR #234, the same contributor proposed a fourth option with a challenge sent to
 the phone number from the call.

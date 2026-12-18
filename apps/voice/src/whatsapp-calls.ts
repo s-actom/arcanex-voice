@@ -179,7 +179,7 @@ export function createWhatsAppCalls(options: WacallsOptions, deps: { schedule: S
     disconnect: ({ organizationId }) =>
       guarded(async () => {
         for (const session of await ours(organizationId)) {
-          // Follow the DeskcommCRM order. Log out while the session is paired to unlink the device
+          // Follow the ARCANEX CRM order. Log out while the session is paired to unlink the device
           // on the phone.
           if (isPaired(session)) await wacallsLogoutSession(options, session.id);
           await wacallsDeleteSession(options, session.id);
@@ -232,7 +232,7 @@ interface Live {
  * token, without searching across organizations. If no enabled agent can answer or concurrency is
  * full, record refusal and notify the dashboard without touching WaCalls, so the call still rings
  * on the phone. Rejecting from a linked device might end it everywhere, which was not tested.
- * Exchange SDP and then answer, as in DeskcommCRM. If either fails, the phone keeps ringing. Check
+ * Exchange SDP and then answer, as in ARCANEX CRM. If either fails, the phone keeps ringing. Check
  * suspension before agent selection. A suspended call is recorded as `organization_suspended`;
  * answer only to play the unavailable prompt and hang up (`unavailable.ts`), without an engine.
  * Then check monthly spend (slice 7c). At the cap use `spend_cap_reached` and send one dashboard

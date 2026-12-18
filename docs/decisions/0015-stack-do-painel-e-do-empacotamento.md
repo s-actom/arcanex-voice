@@ -24,7 +24,7 @@ and browser voice when a domain is configured. See [0008](0008-chamada-pelo-nave
 [0011](0011-sem-dominio-o-painel-nao-vai-para-a-internet.md). Installation is one command, with
 later updates through the dashboard under [0010](0010-atualizar-pela-tela.md).
 
-DeskcommCRM uses a similar stack. At `4f93e227b4` on November 12, 2026, its `package.json`
+ARCANEX CRM uses a similar stack. At `4f93e227b4` on November 12, 2026, its `package.json`
 declared `next` 16 and `pnpm@9.15.9`. Its root contained one `Caddyfile` and ten
 `docker-compose*.yml` files.
 
@@ -43,8 +43,8 @@ the `deskvoice-panel` image runs that server. Live panels use server-sent events
 | Alternative | Reason for declining |
 |---|---|
 | Static React/Vite app and a separate API | Adds a second build and release artifact and a separate contract for pages and routes that share `withOrg`, sessions, and types |
-| API server with template-rendered pages, without React | Live timelines, browser calls, and approval requests would need custom scripts. DeskcommCRM contributors already work with React |
-| Another React server framework | No measured benefit outweighed moving away from a framework DeskcommCRM contributors knew |
+| API server with template-rendered pages, without React | Live timelines, browser calls, and approval requests would need custom scripts. ARCANEX CRM contributors already work with React |
+| Another React server framework | No measured benefit outweighed moving away from a framework ARCANEX CRM contributors knew |
 
 **Costs.** The panel image has the heaviest build of the three and the greatest exposure to
 major framework changes. Build time and memory for it were unmeasured. Contributors need to
@@ -107,7 +107,7 @@ Define `apps/*` and `packages/*` in `pnpm-workspace.yaml` and pin pnpm in the ro
 |---|---|
 | A separately published repository per package | Contract changes would need ordered PRs and releases across several packages. The structural checks would lose a unified view |
 | A single undivided package | Each process would load unused code and the boundaries used by [Governance](../../GOVERNANCE.md) would disappear from code |
-| npm or Yarn workspaces | No comparison was run. DeskcommCRM already used pnpm |
+| npm or Yarn workspaces | No comparison was run. ARCANEX CRM already used pnpm |
 
 **Costs.** Contributors need the pinned pnpm version. `npm install` returns an error. A change
 to `packages/core` affects all three applications.

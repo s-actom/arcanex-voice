@@ -1,27 +1,27 @@
 <a name="0022-o-conector-com-o-deskcommcrm-fala-pelo-mcp-do-crm"></a>
 
-# 0022: Use DeskcommCRM's MCP server for its connector
+# 0022: Use ARCANEX CRM's MCP server for its connector
 
 - **Status:** Accepted November 26, 2026
 - **Date:** November 24, 2026
 - **Decision maker:** The original project owner accepted the design and connector slices 1a and
   2a on November 26. The November 24 response to issue #330 chose the interface. See upstream
-  [issue #330](https://github.com/DeskLabs-OpenSource/DeskVoice/issues/330) and PRs
-  [#587](https://github.com/DeskLabs-OpenSource/DeskVoice/pull/587) and
-  [#580](https://github.com/DeskLabs-OpenSource/DeskVoice/pull/580).
+  [issue #330](https://github.com/s-actom/arcanex-voice/issues/330) and PRs
+  [#587](https://github.com/s-actom/arcanex-voice/pull/587) and
+  [#580](https://github.com/s-actom/arcanex-voice/pull/580).
 - **Updates:** [0001](0001-fronteira-com-o-deskcomm.md)
 
 <a name="contexto"></a>
 
 ## Context
 
-Decision 0001 established independent projects and deferred a DeskcommCRM connector. The
+Decision 0001 established independent projects and deferred a ARCANEX CRM connector. The
 scheduling tools `agenda_horarios_livres`, `agenda_marcar`, and `agenda_remarcar` use
 `AgendaClient` in `packages/tools/src/connectors/agenda.ts` and stay hidden until a client is
 injected. The request came from a business that takes calls and books visits. Without a
 scheduling connection, the agent can only take a message.
 
-The options were using DeskcommCRM's REST scheduling routes, which require a browser session by
+The options were using ARCANEX CRM's REST scheduling routes, which require a browser session by
 design (`app/api/v1/agenda/agendamentos/route.ts` and its tests), using the CRM's MCP server at
 `/api/mcp` with a `dsk_` token, or making no change.
 
@@ -29,7 +29,7 @@ design (`app/api/v1/agenda/agendamentos/route.ts` and its tests), using the CRM'
 
 ## Decision
 
-1. **Use DeskcommCRM's MCP server.** Scheduling calls `crm_list_event_types`, `crm_find_free_slots`,
+1. **Use ARCANEX CRM's MCP server.** Scheduling calls `crm_list_event_types`, `crm_find_free_slots`,
    `crm_book_appointment`, and `crm_reschedule_appointment`. Contact lookup calls
    `crm_search_contacts`. Reuse `packages/tools/src/mcp/client.ts`. Two operations use the CRM's
    REST API with the same token: slice 1a creates a contact for a new number at
@@ -80,5 +80,5 @@ The integration remains optional, and the CRM holds the scheduling rules.
   token, token-based contact origin, creating a contact without asserting WhatsApp support,
   and idempotent rescheduling required CRM work in this design.
 
-The upstream [issue #330](https://github.com/DeskLabs-OpenSource/DeskVoice/issues/330) records
+The upstream [issue #330](https://github.com/s-actom/arcanex-voice/issues/330) records
 slice ordering. This decision covers the connection and the boundary.

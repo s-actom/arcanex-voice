@@ -16,7 +16,7 @@ would cost them work they cannot reproduce from memory.
 
 ## Why this rule exists
 
-DeskcommCRM put two identical trash buttons in the same part of a screen. One deleted the
+ARCANEX CRM put two identical trash buttons in the same part of a screen. One deleted the
 selected item and one deleted the whole flow. Only one asked for confirmation. Consistent
 confirmation is especially important when destructive controls look alike.
 

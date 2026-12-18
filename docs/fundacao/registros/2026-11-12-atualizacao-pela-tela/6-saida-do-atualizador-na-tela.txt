@@ -40,7 +40,7 @@ Container deskvoice-panel-1 Healthy
 ✓ Agente de atualização agendado (systemd: deskvoice-agent.timer, a cada minuto, como root)
 ✓ Atualizado para 0.4.0, com todas as peças essenciais respondendo.
 ✓ O painel responde pela porta publicada (http://127.0.0.1:3080)
-Backup de antes da atualização: /root/DeskVoice/backups/20261112-114915
+Backup de antes da atualização: /root/ARCANEX Voice/backups/20261112-114915
 Relatório completo: bash install/healthcheck.sh
 
 Este servidor não encontrou versão publicada mais nova que a instalada.

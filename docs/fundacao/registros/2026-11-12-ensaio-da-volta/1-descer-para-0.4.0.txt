@@ -6,8 +6,8 @@
   ✓ restaurado num banco de rascunho: 20 tabelas contadas
 
 ▶ Guardando a configuração
-  ✓ Backup concluído e conferido: /root/DeskVoice/backups/20261112-130737
-/root/DeskVoice/backups/20261112-130737
+  ✓ Backup concluído e conferido: /root/ARCANEX Voice/backups/20261112-130737
+/root/ARCANEX Voice/backups/20261112-130737
 
 ▶ Trocando para a versão 0.4.0
   ✓ Imagens da versão 0.4.0 baixadas
@@ -58,6 +58,6 @@ Senha do papel deskvoice_system definida.
   ✓ Agente de atualização agendado (systemd: deskvoice-agent.timer, a cada minuto, como root)
   ✓ Atualizado para 0.4.0, com todas as peças essenciais respondendo.
   ✓ O painel responde pela porta publicada (http://127.0.0.1:3080)
-  Backup de antes da atualização: /root/DeskVoice/backups/20261112-130737
+  Backup de antes da atualização: /root/ARCANEX Voice/backups/20261112-130737
   Relatório completo: bash install/healthcheck.sh
 saída: 0
