@@ -1,4 +1,4 @@
-// dono: @s-actom
+// dono: Gonçalo Ferro
 // motivo: Literal screen colors bypass `apps/panel/src/design/tokens.css`, which defines
 //   both themes. The WhatsApp QR code acquired a literal `#fff` in #25 (November 12 measurement,
 //   items 4.2 and 4.3). Put new colors in tokens and reference the token from the screen.

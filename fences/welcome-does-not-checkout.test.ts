@@ -1,4 +1,4 @@
-// dono: @s-actom
+// dono: Gonçalo Ferro
 // motivo: `pull_request_target` runs with the destination repository's token. Checking out
 //   fork code or invoking a third-party action there exposes that token to unreviewed code
 //   (the "pwn request" class).

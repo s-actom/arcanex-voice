@@ -141,7 +141,7 @@ section: added
 title: Describe what the operator can now do
 ---
 
-One paragraph for an operator who has never seen the code. Credit: @your-username.
+One paragraph for an operator who has never seen the code. Credit: Gonçalo Ferro.
 ```
 
 - `impact` is `nothing_changes` for a fix, `new_capability` for a new capability, or

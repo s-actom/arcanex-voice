@@ -4,7 +4,7 @@ El filtro de habla lee el texto de lo que dice la persona en la llamada y hace d
 
 - **marca** el habla que puede ser de fondo (TV, radio, otra persona en la sala), con la confianza;
 - **sugiere** la lectura probable de un término del vocabulario del agente, cuando la
-  transcripción pudo escribir mal un nombre ("meu gasto" en lugar de "Melgaço"). La sugerencia solo
+  transcripción pudo escribir mal un nombre ("meu dom" en lugar de "Mendonça"). La sugerencia solo
   aparece con una confianza de 0,8 o más.
 
 **Solo marca y sugiere.** Ninguna decisión borra habla ni cambia lo que dijo la persona: el texto
@@ -82,7 +82,7 @@ Arcanex Voice (plazo de guarda y pedido de quien llama) tampoco alcanza a TypeSa
 ## En la línea de tiempo
 
 - **Puede ser habla de fondo (confianza 0,82):** debajo de la frase, que sigue entera.
-- **Lectura probable: Melgaço (confianza 0,91):** debajo de la frase, que sigue como se oyó.
+- **Lectura probable: Mendonça (confianza 0,91):** debajo de la frase, que sigue como se oyó.
 - **Observación del filtro de habla:** la decisión que llegó después del turno, como "la persona
   había terminado la idea". No cambió nada.
 - **El filtro de habla no respondió en el plazo**, o **no leyó esta frase** (con el motivo, como la

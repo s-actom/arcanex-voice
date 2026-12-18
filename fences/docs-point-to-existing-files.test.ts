@@ -1,4 +1,4 @@
-// dono: @s-actom
+// dono: Gonçalo Ferro
 // motivo: Deskcomm guides and skills referred to files after they were renamed or removed,
 //   leaving coding assistants with references they could no longer read.
 // revisar em: 2027-05-10

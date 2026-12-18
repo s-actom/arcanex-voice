@@ -3,7 +3,7 @@
   "idioma": "pt-BR",
   "nota": "Frases inventadas. Só texto: o áudio é gerado na hora da medida, numa pasta temporária, e nunca entra no repositório. 'termos' é comparado letra por letra (acento e cedilha incluídos); 'numeros' depois da normalização. 'sotaque' gera a frase em todas as vozes; 'ruido' mistura a frase com cada ruído, em cada nível.",
   "frases": [
-    { "id": "nome-01", "texto": "Aqui é o Rafael Melgaço, tudo bem?", "casos": ["nomes", "sotaque", "ruido"], "termos": ["Rafael", "Melgaço"], "numeros": [] },
+    { "id": "nome-01", "texto": "Aqui é o Miguel Mendonça, tudo bem?", "casos": ["nomes", "sotaque", "ruido"], "termos": ["Miguel", "Mendonça"], "numeros": [] },
     { "id": "nome-02", "texto": "Falo com a Doutora Iracema Tupinambá?", "casos": ["nomes", "sotaque"], "termos": ["Iracema", "Tupinambá"], "numeros": [] },
     { "id": "nome-03", "texto": "Meu nome é Joaquim Assunção, quero falar com a Lúcia.", "casos": ["nomes"], "termos": ["Joaquim", "Assunção", "Lúcia"], "numeros": [] },
     { "id": "nome-04", "texto": "Quem indicou foi o Heitor Bragança, da contabilidade.", "casos": ["nomes", "ruido"], "termos": ["Heitor", "Bragança"], "numeros": [] },

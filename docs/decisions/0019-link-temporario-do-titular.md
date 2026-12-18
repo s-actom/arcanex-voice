@@ -17,7 +17,7 @@ provided text data. Audio was excluded under [0014](0014-direitos-de-quem-ligou-
 [0016](0016-gravacao-desligada-de-fabrica.md).
 
 [Issue #174](https://github.com/DeskLabs-OpenSource/DeskVoice/issues/174) described three paths.
-@webtecnica implemented the first in PR #176, the first route delivering content without a
+um contribuidor implemented the first in PR #176, the first route delivering content without a
 session. In PR #234, the same contributor proposed a fourth option with a challenge sent to
 the phone number from the call.
 
@@ -49,7 +49,7 @@ who has the address, without sign-in.
 8. **Warning.** Tell the creator that anyone with the URL can download the audio, including the
    agent's voice. The operator decides who receives it and through which channel.
 
-The original token design, table, public route, and initial tests came from @webtecnica's PR #176.
+The original token design, table, public route, and initial tests came from um contribuidor's PR #176.
 
 <a name="alternativas"></a>
 

@@ -1,4 +1,4 @@
-// dono: @s-actom
+// dono: Gonçalo Ferro
 // motivo: Originating calls can incur charges and disturb people who did not request a call.
 //   `checkOutboundAllowed` enforces limits, calling hours and the do-not-call list. A new path
 //   that goes directly to `.originate(` may bypass policy without attracting attention in review.

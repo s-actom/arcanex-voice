@@ -19,7 +19,7 @@ export const NO_TERM = "nenhum";
 
 export type SpeechQuestionId = "background" | "finished" | "reading";
 
-/** Remove accents, case, whitespace, and punctuation: "Mel gás só" becomes "melgasso". */
+/** Remove accents, case, whitespace, and punctuation: "Meu dom" becomes "meudom". */
 function compact(text: string): string {
   return text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^a-z0-9]/g, "");
 }
@@ -54,7 +54,7 @@ function similarity(a: string, b: string): number {
   return total === 0 ? 1 : (2 * inCommon(a, b)) / total;
 }
 
-/** Maximum consecutive words that a term could become in the transcription, such as "meu gasto". */
+/** Maximum consecutive words that a term could become in the transcription, such as "meu dom". */
 const LONGEST_WINDOW = 4;
 const MOST_OPTIONS = 4;
 

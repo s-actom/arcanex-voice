@@ -4,7 +4,7 @@ O filtro de fala lê o texto do que a pessoa fala na ligação e faz duas coisas
 
 - **marca** a fala que pode ser de fundo (TV, rádio, outra pessoa na sala), com a confiança;
 - **sugere** a leitura provável de um termo do vocabulário do agente, quando a transcrição pode ter
-  escrito errado um nome ("meu gasto" no lugar de "Melgaço"). A sugestão só aparece com confiança
+  escrito errado um nome ("meu dom" no lugar de "Mendonça"). A sugestão só aparece com confiança
   de 0,8 ou mais.
 
 **Ele só marca e sugere.** Nenhuma decisão apaga fala nem troca o que a pessoa disse: o texto
@@ -79,7 +79,7 @@ Arcanex Voice (prazo de guarda e pedido de quem ligou) também não alcança a T
 ## Na linha do tempo
 
 - **Pode ser fala de fundo (confiança 0,82):** embaixo da fala, que continua inteira.
-- **Leitura provável: Melgaço (confiança 0,91):** embaixo da fala, que continua como foi ouvida.
+- **Leitura provável: Mendonça (confiança 0,91):** embaixo da fala, que continua como foi ouvida.
 - **Observação do filtro de fala:** a decisão que chegou depois do turno, como "a pessoa tinha
   terminado o pensamento". Ela não mudou nada.
 - **O filtro de fala não respondeu no prazo**, ou **não leu esta fala** (com o motivo, como a chave

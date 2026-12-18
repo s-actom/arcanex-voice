@@ -2,7 +2,7 @@
 
 # UFW and Docker-published ports
 
-> On November 13, 2026, @webtecnica measured this on a third-party production VPS running Ubuntu,
+> On November 13, 2026, um contribuidor measured this on a third-party production VPS running Ubuntu,
 > Docker 29.1.3, and `ufw`. The results answer issue #52. The kit's `ufw` rules for `5060/udp`
 > and the RTP range do not affect those ports because Docker publishes them.
 >

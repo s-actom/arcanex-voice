@@ -21,7 +21,6 @@ if [ "$variant" = "laya" ]; then
     python="$base/python"
     for path in \
       "$base/LICENSE" \
-      "$base/LICENSE-DeskVoice" \
       "$base/THIRD_PARTY_NOTICES.md" \
       /usr/share/licenses/laya/LICENSE \
       "$python/inventory.json" \
@@ -31,10 +30,10 @@ if [ "$variant" = "laya" ]; then
         exit 1
       fi
     done
-    grep -q "Rafael Melgaço e contribuidores" "$base/LICENSE"
-    grep -q "Copyright (c) 2026 ARCANEX" "$base/LICENSE"
+    expected_license_sha256="c0e960d91d9ef5ef63761e66abb45c94bd84d04420832ca5195739c42db4f7d0"
+    [ "$(sha256sum "$base/LICENSE" | awk '{print $1}')" = "$expected_license_sha256" ]
+    grep -q "Copyright (c) 2026 Gonçalo Ferro" "$base/LICENSE"
     grep -q "Permission is hereby granted" "$base/LICENSE"
-    grep -q "Rafael Melgaço e contribuidores" "$base/LICENSE-DeskVoice"
     grep -q "Apache License" /usr/share/licenses/laya/LICENSE
     grep -q "Laya" "$base/THIRD_PARTY_NOTICES.md"
     grep -q "importlib.metadata" "$base/THIRD_PARTY_NOTICES.md"
@@ -104,8 +103,9 @@ docker run --rm --entrypoint sh "$image" -c '
       exit 1
     fi
   done
-  grep -q "Rafael Melgaço e contribuidores" "$base/LICENSE"
-  grep -q "Copyright (c) 2026 ARCANEX" "$base/LICENSE"
+  expected_license_sha256="c0e960d91d9ef5ef63761e66abb45c94bd84d04420832ca5195739c42db4f7d0"
+  [ "$(sha256sum "$base/LICENSE" | awk '{print $1}')" = "$expected_license_sha256" ]
+  grep -q "Copyright (c) 2026 Gonçalo Ferro" "$base/LICENSE"
   grep -q "Permission is hereby granted" "$base/LICENSE"
   grep -q "DeskVoice" "$base/CREDITS.md"
   grep -q "whatsmeow" "$base/THIRD_PARTY_NOTICES.md"

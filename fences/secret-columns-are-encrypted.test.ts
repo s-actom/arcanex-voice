@@ -1,4 +1,4 @@
-// dono: @s-actom
+// dono: Gonçalo Ferro
 // motivo: Rule 12 in AGENTS.md requires encryption at rest for secrets. The `_enc` suffix
 //   identifies encrypted data and `_hash` marks values stored only for comparison. These names
 //   help reviewers catch plaintext columns such as `trunk_password text` before backups include

@@ -4,7 +4,7 @@
 
 - **Status:** Proposed on November 14, 2026, to take effect when the PR merged. Supersedes [0013](0013-imagens-so-amd64.md).
 - **Decision maker:** Maintainers, who decide the release architectures and publication workflow
-  under [governance](../../GOVERNANCE.md). @webtecnica proposed the change in upstream PR #228
+  under [governance](../../GOVERNANCE.md). um contribuidor proposed the change in upstream PR #228
   after [issue #120](https://github.com/DeskLabs-OpenSource/DeskVoice/issues/120). Review added the
   installer check for the ARM manifest before pulling.
 

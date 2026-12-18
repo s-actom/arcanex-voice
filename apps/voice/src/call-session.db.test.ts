@@ -313,10 +313,10 @@ describe("missing engine key when answering a call (Review Focus 2)", { timeout:
 
   it("passes the agent's vocabulary to the engine, or an empty list if no terms are configured", async () => {
     const manual = manualEngine({ keyless: true });
-    const made = await scene("engine-vocabulary", { engine: "manual", vocabulary: ["Melgaço", "DeskVoice"] }, manual);
+    const made = await scene("engine-vocabulary", { engine: "manual", vocabulary: ["Mendonça", "DeskVoice"] }, manual);
     const session = made.start();
     await waitFor(() => manual.configs.length === 1, "the engine to connect");
-    expect(manual.configs[0]?.vocabulary).toEqual(["Melgaço", "DeskVoice"]);
+    expect(manual.configs[0]?.vocabulary).toEqual(["Mendonça", "DeskVoice"]);
     made.transport.callerHangup();
     await session.done;
 

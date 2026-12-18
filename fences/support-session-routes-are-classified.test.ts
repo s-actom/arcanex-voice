@@ -1,4 +1,4 @@
-// dono: @s-actom
+// dono: Gonçalo Ferro
 // motivo: An installation support session (`users.kind = 'support'`, R8 section 3.6) enters
 //   the organization as `admin`. An unclassified write route would inherit admin capability and
 //   could create an invitation, link, or credential that outlives the session.

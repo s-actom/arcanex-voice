@@ -10,7 +10,7 @@ import { phone } from "../../../../../server/shapes";
 // outcome and supporting speech, analysis before or after retention cleanup, the note, requests to stop
 // recording (when, by whom, and why while retained), their events (purged speech uses `{ "purged": true }`),
 // the do-not-call entry, open and closed follow-ups with titles, details and closing notes, and agent notes
-// about the number (slice 3 of the 13/11 design). Based on the @webtecnica query in PR #66. `withOrg` scopes
+// about the number (slice 3 of the 13/11 design). Based on the um contribuidor query in PR #66. `withOrg` scopes
 // the read to the session's organization, so the export cannot include what the person told another
 // organization in the installation. For each call, report whether a recording exists (`recording`). Fetch
 // audio separately on the call page. Embedding it as base64 would add about 2,5 MB per minute to the text

@@ -1,4 +1,4 @@
-// dono: @s-actom
+// dono: Gonçalo Ferro
 // motivo: Installation support accounts (`users.kind = 'support'`, R8 section 3.6) share the
 //   `users` table with team members. A people query that omits `kind = 'member'` may include support
 //   accounts in owner counts, assign them work, or send them summaries.

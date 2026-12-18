@@ -28,7 +28,7 @@ async function person(organizationId: string, options: { admin?: boolean; role?:
     const user = await q.one<{ id: string }>(
       `insert into users (organization_id, account_id, email, name, role, phone_e164, whatsapp_e164)
        values ($1, $2, $3, $4, $5, '+5531999990001', '+5531999990001') returning id`,
-      [organizationId, accountId, email, options.name ?? "Rafa da Agência", options.role ?? "owner"],
+      [organizationId, accountId, email, options.name ?? "Miguel da Agência", options.role ?? "owner"],
     );
     const session = await q.one<{ id: string }>(
       "insert into sessions (organization_id, user_id, account_id, token_hash, expires_at) values ($1, $2, $3, $4, $5) returning id",
@@ -72,7 +72,7 @@ describe("startSupportAccess", () => {
     if (!started.ok) throw new Error(started.reason);
     expect(started.expiresAt).toEqual(minutesAfter(30));
 
-    expect(await linkRow(started.userId)).toEqual({ kind: "support", role: "admin", name: "Rafa da Agência", phone: null, whatsapp: null, disabledAt: null });
+    expect(await linkRow(started.userId)).toEqual({ kind: "support", role: "admin", name: "Miguel da Agência", phone: null, whatsapp: null, disabledAt: null });
     expect(await sessionRow(s.actor.sessionId)).toEqual({ organizationId: s.client, userId: started.userId, supportAccessId: started.supportAccessId });
     // The next login never opens the organization entered for support.
     expect(await lastOrganization(s.actor.accountId)).toBeNull();

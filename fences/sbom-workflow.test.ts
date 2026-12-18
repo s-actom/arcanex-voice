@@ -1,4 +1,4 @@
-// dono: @s-actom
+// dono: Gonçalo Ferro
 // motivo: The release attaches complete SBOMs for every distributed image. A new image,
 //   architecture or source must not silently drop out of SBOM coverage.
 // revisar em: 2027-06-18

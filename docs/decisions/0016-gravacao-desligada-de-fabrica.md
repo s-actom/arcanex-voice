@@ -10,7 +10,7 @@
 
 ## Context
 
-@aliffstefano proposed audio recording in PR #97. The session writes one stereo WAV for each
+um contribuidor proposed audio recording in PR #97. The session writes one stereo WAV for each
 call, with the caller on one channel and the agent on the other. The panel plays it back and
 [retention](0014-direitos-de-quem-ligou-pela-tela.md) removes it. Recording works with SIP trunks,
 browser calls, and simulated calls.
@@ -56,7 +56,7 @@ the panel. Record each change.
    per call. Retention may already have removed it. NDJSON omits audio because base64 would add
    about 2.5 MB per minute to the one-shot text download. Use the call screen for separate audio.
 
-PR #97 by @aliffstefano supplied the recorder, audio route, expiration behavior, and Compose
+PR #97 by um contribuidor supplied the recorder, audio route, expiration behavior, and Compose
 volume. Original commits preserve that attribution.
 
 <a name="alternativas"></a>

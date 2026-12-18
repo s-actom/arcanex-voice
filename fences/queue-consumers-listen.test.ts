@@ -1,4 +1,4 @@
-// dono: @s-actom
+// dono: Gonçalo Ferro
 // motivo: Rule 6 in AGENTS.md requires consumers to wake via `listenTasks` and claim work
 //   with `claimTask`. A consumer that only claims work polls continuously and makes new tasks
 //   wait for the next cycle.

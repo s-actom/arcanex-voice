@@ -12,21 +12,19 @@ runner platform. See [`docs/sbom.md`](docs/sbom.md).
 
 ## Copyright and license
 
-- **Inherited code (original work):** Copyright (c) 2026 Rafael Melgaço e contribuidores.
-  Licensed under the MIT License; the original copyright and permission notice are retained in
-  [`LICENSE`](LICENSE).
-- **ARCANEX contributions and modifications:** Copyright (c) 2026 ARCANEX. Licensed under the
+- **Inherited code (original work):** Licensed under the MIT License; the original copyright and
+  permission notice are retained in [`LICENSE`](LICENSE).
+- **Contributions and modifications:** Copyright (c) 2026 Gonçalo Ferro. Licensed under the
   MIT License.
-- **Historical attribution:** the [historical release archive](docs/history/deskvoice-changelog.pt-BR.md)
-  preserves the original release notes and credits.
+- **Historical release notes:** the [historical release archive](docs/history/deskvoice-changelog.pt-BR.md)
+  preserves the original release notes.
 
 ## Provenance
 
 ARCANEX Voice includes code and design practices from the MIT-licensed
-[DeskVoice](https://github.com/DeskLabs-OpenSource/DeskVoice) and
-[DeskcommCRM](https://github.com/melgarafael/DeskcommCRM) projects. The projects documented below
-retain their own copyright and license terms. Open an issue to correct any missing or inaccurate
-provenance.
+[DeskVoice](https://github.com/DeskLabs-OpenSource/DeskVoice) and DeskcommCRM projects. The
+projects documented below retain their own copyright and license terms. Open an issue to correct
+any missing or inaccurate provenance.
 
 The imported baseline is DeskVoice v0.59.0 at commit
 `70f42276f4836307f91e0795d8bbb8e71cec0a62` (2026-12-03). The import commit is
@@ -44,7 +42,7 @@ variables are retained compatibility identifiers, not current product branding.
 
 ### DeskcommCRM
 
-[DeskcommCRM repository](https://github.com/melgarafael/DeskcommCRM), MIT license.
+DeskcommCRM project, MIT license.
 
 The inherited AudioSocket bridge was ported from DeskcommCRM's voice module. It carries
 Asterisk audio to the voice process. The installer's checks for the public address, interface
@@ -188,8 +186,7 @@ The image also contains [`laya`](https://pypi.org/project/laya/) 0.4.31 (Apache 
 build enumerates every installed Python distribution with `importlib.metadata` and ships its
 license files and generated inventory under `/usr/share/licenses/arcanex-voice/python/`:
 `inventory.json`, `THIRD_PARTY_LICENSES.txt`, and `distributions/`. Distributions without a
-license file are marked explicitly there. The inherited DeskVoice notice is shipped as
-`/usr/share/licenses/arcanex-voice/LICENSE-DeskVoice`, the combined repository license as
+license file are marked explicitly there. The combined repository license is
 `/usr/share/licenses/arcanex-voice/LICENSE`, the Apache 2.0 text as
 `/usr/share/licenses/laya/LICENSE`, and the image notice as
 `/usr/share/licenses/arcanex-voice/THIRD_PARTY_NOTICES.md`. The upstream authors wrote the image's HTTP server at

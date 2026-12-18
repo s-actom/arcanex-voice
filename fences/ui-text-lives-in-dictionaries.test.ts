@@ -1,4 +1,4 @@
-// dono: @s-actom
+// dono: Gonçalo Ferro
 // motivo: hardcoded component text bypasses the selected dashboard language.
 // revisar em: 2027-05-10
 import ts from "typescript";

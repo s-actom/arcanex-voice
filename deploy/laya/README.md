@@ -13,8 +13,6 @@ does not run Laya's bundled server.
 
 - `/usr/share/licenses/arcanex-voice/LICENSE` — combined repository MIT license, synchronized
   from the root [`LICENSE`](../../LICENSE) through `LICENSE-ARCANEX`;
-- `/usr/share/licenses/arcanex-voice/LICENSE-DeskVoice` — inherited DeskVoice notice from
-  `LICENSE`;
 - `/usr/share/licenses/arcanex-voice/THIRD_PARTY_NOTICES.md` — image-specific third-party
   notice;
 - `/usr/share/licenses/laya/LICENSE` — Apache License 2.0 for the model and `laya` package;

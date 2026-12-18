@@ -100,7 +100,7 @@ Report by service, line quality, and case.
   forms of numbers alike. Keep normalization in one benchmark file and record the rule in the
   results.
 - **Exact name recognition.** Count the share of sentences with every marked term spelled exactly,
-  including diacritics. “Melgaco” is wrong for “Melgaço.” Match the expectations of computer
+  including diacritics. “Mendonca” is wrong for “Mendonça.” Match the expectations of computer
   dictation.
 - **First partial latency.** From synthetic speech onset to first partial transcript.
 - **Final transcript latency.** From the end of synthetic speech to that segment's final transcript.
@@ -288,7 +288,7 @@ three. See #262.
   from the VPS to the US). Laya passes at one call (405 ms p95) and misses at three (1,114 ms p95).
   Jev is faster, while Laya keeps text on the VPS.
 - **No accuracy conclusion yet.** The 100% reading result used input that already had the right
-  wording. The meaningful case is a recognition error such as "meu gasto" for "Melgaço", which was
+  wording. The meaningful case is a recognition error such as "meu dom" for "Mendonça", which was
   unmeasured. Background and completion labels were undefined for the corpus. Averages of 0.87 and
   0.75 on phrases that were all complete and from the caller give scores, not accuracy.
 - Run part 1c before 6 and decision 3. Add expected answers and misrecognized readings, then run
@@ -490,7 +490,7 @@ turn end.
 |---|---|---|---|
 | Is the speech from the caller or the background? | `noul` | The agent's last turns and the new segment | Mark text unrelated to the agent's previous speech, such as television or another person. |
 | Did the caller finish a thought or pause? | `noul` | The full current segment | Signal to the DESA-24 guard and pipeline that they can respond. |
-| Which reading best matches what was said? | `choice` | The segment, its transcriber `alternatives`, and similar vocabulary terms | Suggest “Melgaço” for “meu gasto” when that name appears in the vocabulary. |
+| Which reading best matches what was said? | `choice` | The segment, its transcriber `alternatives`, and similar vocabulary terms | Suggest “Mendonça” for “meu dom” when that name appears in the vocabulary. |
 
 The background question is the highest risk. With text only, unrelated speech can be a caller
 changing topics. Use the rule below.
@@ -509,7 +509,7 @@ timeline.
   deadline. It cannot extend it.
 - **Likely reading.** Preserve original transcript text. On November 16 the project owner said "o filtro só
   marca e sugere". A vocabulary choice at confidence **≥ 0.8** (round 3 threshold) becomes a
-  suggestion on that segment, for example “likely reading: Melgaço, 0.91”. Show the original and
+  suggestion on that segment, for example “likely reading: Mendonça, 0.91”. Show the original and
   suggested reading to the brain and timeline. Below threshold, attach nothing.
 
 <a name="a-regra-que-impede-o-atraso"></a>
@@ -732,7 +732,7 @@ Acceptance checks
   document's Measurements section in the part 1 PR.
 - Prove 20 ms pacing with an injected clock.
 
-Acceptance fails for throughput masquerading as latency, accepting “Melgaco” as an exact name match,
+Acceptance fails for throughput masquerading as latency, accepting “Mendonca” as an exact name match,
 or labeling altered synthetic voices as atypical speech.
 
 <a name="fatia-1b-a-bancada-mede-os-externos-e-o-jev"></a>
@@ -770,7 +770,7 @@ answers for each question, to inform decision 3 and part 6 with accuracy and lat
 
 Use invented text, never from calls. The decision models consume text and need no audio.
 - **Misrecognized reading.** Include at least one plausible error for each vocabulary term, such as
-  “meu gasto” for “Melgaço,” with the expected reading. Also include sentences with no target term
+  “meu dom” for “Mendonça,” with the expected reading. Also include sentences with no target term
   and an expected answer of no change.
 - **Background.** Include labeled caller speech and background text from TV, a person in the room,
   or an announcement.
@@ -796,7 +796,7 @@ Acceptance checks
 - Add the table and unmeasured items to Measurements, following rounds 1 and 2.
 
 Reject a benchmark that labels every background case negative, uses only trivial recognition errors
-such as "Melgaco", or gives the models different corpora.
+such as "Mendonca", or gives the models different corpora.
 
 <a name="fatia-2-o-contrato-e-o-transcritor-simulado"></a>
 

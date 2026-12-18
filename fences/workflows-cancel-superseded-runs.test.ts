@@ -1,4 +1,4 @@
-// dono: @s-actom
+// dono: Gonçalo Ferro
 // motivo: Deskcomm kept old runs in the queue after new pushes, filling the account's
 //   concurrent jobs quota. A new run should cancel the previous run for the same PR.
 // revisar em: 2027-05-10

@@ -1,4 +1,4 @@
-// dono: @s-actom
+// dono: Gonçalo Ferro
 // motivo: Migration `20261123T120059_testes_do_agente_extrato.sql` (#552) reached main after
 //   0.47.0 published `20261123T120517_…`. Upgrading from 0.47.0 tried to run a migration whose
 //   timestamp preceded the last applied migration. The CI `db` job tests update order, while

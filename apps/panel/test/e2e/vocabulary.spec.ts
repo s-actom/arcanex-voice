@@ -24,16 +24,16 @@ test("saves vocabulary terms and restores them on reload", async ({ page }) => {
   await expect(field).toHaveValue("");
   await expect(page.getByText("0 of 50")).toBeVisible();
 
-  await field.fill("Melgaço\n  Arcanex Voice \n");
+  await field.fill("Mendonça\n  Arcanex Voice \n");
   await expect(page.getByText("2 of 50")).toBeVisible();
   const patch = page.waitForRequest((request) => request.method() === "PATCH" && /\/api\/v1\/agents\/[^/]+$/.test(request.url()));
   await page.getByRole("button", { name: common.actions.save, exact: true }).click();
   await expect(page.getByRole("status").filter({ hasText: common.actions.saved })).toHaveText(common.actions.saved);
-  expect(((await patch).postDataJSON() as { vocabulary: string[] }).vocabulary).toEqual(["Melgaço", "Arcanex Voice"]);
+  expect(((await patch).postDataJSON() as { vocabulary: string[] }).vocabulary).toEqual(["Mendonça", "Arcanex Voice"]);
 
   await page.reload();
-  await expect(page.getByLabel(agents.vocabularyField)).toHaveValue("Melgaço\nArcanex Voice");
-  expect(await stored(page, agentId)).toEqual(["Melgaço", "Arcanex Voice"]);
+  await expect(page.getByLabel(agents.vocabularyField)).toHaveValue("Mendonça\nArcanex Voice");
+  expect(await stored(page, agentId)).toEqual(["Mendonça", "Arcanex Voice"]);
 
   // Clearing the field returns an empty list, the same as never having filled it.
   await page.getByLabel(agents.vocabularyField).fill("");
@@ -54,13 +54,13 @@ test("shows errors for invalid vocabulary and does not save it", async ({ page }
     if (request.method() === "PATCH" && /\/api\/v1\/agents\/[^/]+$/.test(request.url())) patches += 1;
   });
 
-  await field.fill("Melgaço\nmelgaço");
-  const repeated = fill(agents.vocabularyRepeated, { line: 2, term: "melgaço" });
+  await field.fill("Mendonça\nmendonça");
+  const repeated = fill(agents.vocabularyRepeated, { line: 2, term: "mendonça" });
   await expect(page.getByRole("alert").filter({ hasText: repeated })).toBeVisible();
   await page.getByRole("button", { name: common.actions.save, exact: true }).click();
   await expect(field).toBeFocused();
 
-  await field.fill("<b>Melgaço</b>");
+  await field.fill("<b>Mendonça</b>");
   await expect(page.getByRole("alert").filter({ hasText: fill(agents.vocabularyForbidden, { line: 1 }) })).toBeVisible();
   await page.getByRole("button", { name: common.actions.save, exact: true }).click();
   await expect(field).toBeFocused();

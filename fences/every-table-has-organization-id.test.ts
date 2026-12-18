@@ -1,4 +1,4 @@
-// dono: @s-actom
+// dono: Gonçalo Ferro
 // motivo: Deskcomm leaked data between organizations when a table lacked an organization column
 //   or a query omitted the filter. Every applicable Arcanex Voice table gets the column in its
 //   first migration.

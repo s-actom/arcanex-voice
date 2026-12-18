@@ -4,16 +4,16 @@
 
 ### Corrigido
 
-- **Um conserto qualquer** Texto. Crédito: @alguem.
+- **Um conserto qualquer** Texto. Crédito: Gonçalo Ferro.
 
 ## [0.45.1] - 2026-11-24
 
 ### Alterado
 
-- **A ligação pelo WhatsApp passa para a tela "Linha telefônica", e o aviso de gravação para "Privacidade e dados"** Texto. Crédito: @alguem.
+- **A ligação pelo WhatsApp passa para a tela "Linha telefônica", e o aviso de gravação para "Privacidade e dados"** Texto. Crédito: Gonçalo Ferro.
 
 ## [0.45.0] - 2026-11-21
 
 ### Adicionado
 
-- **Outra coisa** Texto. Crédito: @alguem.
+- **Outra coisa** Texto. Crédito: Gonçalo Ferro.

@@ -1,4 +1,4 @@
-// dono: @s-actom
+// dono: Gonçalo Ferro
 // motivo: Section 5.4 of docs/specs/2026-11-21-testes-do-agente.md promises that agent test runs
 //   do not dispatch webhooks, notifications, or transfers. Retell invokes the production
 //   endpoint when a tool has no mock. This executor leaves tool dispatch out of its imports.

@@ -1,4 +1,4 @@
-// CRM channel name longer than the previous cap (DESA-460, @edgariamaguti connector, #590). The name comes
+// CRM channel name longer than the previous cap (DESA-460, um contribuidor connector, #590). The name comes
 // from CRM and the panel must ensure it can be saved.
 import { DESKCOMM_CHANNEL_LABEL_MAX } from "@deskvoice/tools/deskcomm-channel";
 import { describe, expect, it } from "vitest";

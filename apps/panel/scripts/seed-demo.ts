@@ -120,7 +120,7 @@ try {
     const liveStart = ago(84);
     const live = await id(q, callSql, [org, lia, "+5531987654321", "in_progress", null, "gemini-live", liveStart, new Date(liveStart.getTime() + 2000), null, 4, null]);
     const pending = await id(q, "insert into approvals (organization_id, call_id, question, context, default_on_timeout, expires_at) values ($1, $2, $3, $4, 'denied', $5) returning id", [
-      org, live, "Can I book Rafael for 5:40 p.m., after the last appointment today?", JSON.stringify({ text: "He has been in pain since yesterday and the doctor is fully booked through 5:30 p.m." }), new Date(now.getTime() + 4 * 60_000),
+      org, live, "Can I book Miguel for 5:40 p.m., after the last appointment today?", JSON.stringify({ text: "He has been in pain since yesterday and the doctor is fully booked through 5:30 p.m." }), new Date(now.getTime() + 4 * 60_000),
     ]);
     await timeline(q, live, liveStart, [
       ["call_started", { from: "+5531987654321", to: "+553132221100", direction: "inbound" }, 0],
@@ -128,9 +128,9 @@ try {
       ["recording_notice", { text: "A virtual assistant is handling this call, and a record of the conversation is kept." }, 3],
       ["transcript_agent", { text: "Good afternoon, Aurora Clinic. This is Lia. How can I help?" }, 9],
       ["transcript_user", { text: "Good afternoon. I've been in a lot of pain since yesterday. Is there any time available today?" }, 18],
-      ["transcript_agent", { text: "I'm sorry to hear that, Rafael. Today is fully booked, but I'll check if we can fit you in." }, 27],
-      ["tool_called", { name: "request_approval", args: { question: "Can I book Rafael for 5:40 p.m., after the last appointment today?", default_on_timeout: "denied", timeout_seconds: 300 } }, 40],
-      ["approval_requested", { approvalId: pending, question: "Can I book Rafael for 5:40 p.m., after the last appointment today?", context: "He has been in pain since yesterday and the doctor is fully booked through 5:30 p.m.", defaultOnTimeout: "denied", expiresAt: new Date(now.getTime() + 4 * 60_000).toISOString() }, 41],
+      ["transcript_agent", { text: "I'm sorry to hear that, Miguel. Today is fully booked, but I'll check if we can fit you in." }, 27],
+      ["tool_called", { name: "request_approval", args: { question: "Can I book Miguel for 5:40 p.m., after the last appointment today?", default_on_timeout: "denied", timeout_seconds: 300 } }, 40],
+      ["approval_requested", { approvalId: pending, question: "Can I book Miguel for 5:40 p.m., after the last appointment today?", context: "He has been in pain since yesterday and the doctor is fully booked through 5:30 p.m.", defaultOnTimeout: "denied", expiresAt: new Date(now.getTime() + 4 * 60_000).toISOString() }, 41],
       ["transcript_agent", { text: "One moment, please. I'll ask someone on the team." }, 42],
     ]);
 

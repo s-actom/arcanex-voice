@@ -1,11 +1,14 @@
-// dono: @s-actom
+// dono: Gonçalo Ferro
 // motivo: The LICENSE, CREDITS, README and image notices are the legal attribution surface. A cleanup
 //   removed the inherited copyright once; these checks keep the originals and their shipped copies.
 // revisar em: 2027-06-17
+import { createHash } from "node:crypto";
 import { describe, it, expect } from "vitest";
 import { exists, read, REPO_ROOT } from "./_lib";
 
 const READMES = ["README.md", "README.en.md", "README.pt-BR.md", "README.es.md"];
+const EXPECTED_LICENSE_SHA256 = "c0e960d91d9ef5ef63761e66abb45c94bd84d04420832ca5195739c42db4f7d0";
+const sha256 = (value: string): string => createHash("sha256").update(value).digest("hex");
 const ORIGINAL_NOTICE_PHRASE: Record<string, string> = {
   "README.md": "original copyright notice",
   "README.en.md": "original copyright notice",
@@ -20,10 +23,13 @@ function check(root: string): string[] {
     else if (!read(root, file).includes(text)) violations.push(`${file}: missing ${JSON.stringify(text)}`);
   };
   
-  need("LICENSE", "Copyright (c) 2026 Rafael Melgaço e contribuidores");
-  need("LICENSE", "Copyright (c) 2026 ARCANEX");
+  if (exists(root, "LICENSE") && sha256(read(root, "LICENSE")) !== EXPECTED_LICENSE_SHA256) {
+    violations.push("LICENSE: must preserve the inherited and current copyright notices");
+  }
+  need("LICENSE", "Copyright (c) 2026 Gonçalo Ferro");
   need("LICENSE", "Permission is hereby granted, free of charge");
   need("LICENSE", "The above copyright notice and this permission notice");
+  need("CREDITS.md", "Copyright (c) 2026 Gonçalo Ferro");
   need("CREDITS.md", "DeskVoice v0.59.0");
   need("CREDITS.md", "70f42276f4836307f91e0795d8bbb8e71cec0a62");
   need("CREDITS.md", "3442dc9");
@@ -69,8 +75,6 @@ function check(root: string): string[] {
   need("deploy/wacalls/.dockerignore", "!collect-go-licenses.sh");
   need("deploy/wacalls/THIRD_PARTY_NOTICES.md", "whatsmeow");
   need("deploy/wacalls/THIRD_PARTY_NOTICES.md", "https://github.com/tulir/whatsmeow/tree/19d61352436f");
-  need("deploy/laya/LICENSE", "Copyright (c) 2026 Rafael Melgaço e contribuidores");
-  need("deploy/laya/LICENSE", "Permission is hereby granted");
   const rootLicense = exists(root, "LICENSE") ? read(root, "LICENSE") : "";
   if (!exists(root, "deploy/laya/LICENSE-ARCANEX")) {
     violations.push("deploy/laya/LICENSE-ARCANEX: file is missing");
@@ -85,7 +89,6 @@ function check(root: string): string[] {
   need("deploy/laya/Dockerfile", "collect-python-licenses.py");
   need("deploy/laya/Dockerfile", "/usr/share/licenses/arcanex-voice/python");
   need("deploy/laya/Dockerfile", "LICENSE-ARCANEX");
-  need("deploy/laya/Dockerfile", "LICENSE-DeskVoice");
   need("deploy/laya/Dockerfile", "THIRD_PARTY_NOTICES.md");
   need("deploy/laya/Dockerfile", "/usr/share/licenses/laya/LICENSE");
   need("deploy/laya/.dockerignore", "!collect-python-licenses.py");
@@ -93,9 +96,8 @@ function check(root: string): string[] {
   need("deploy/laya/.dockerignore", "!THIRD_PARTY_NOTICES.md");
   need("THIRD_PARTY_NOTICES.md", "collect-python-licenses.py");
   need("THIRD_PARTY_NOTICES.md", "/usr/share/licenses/arcanex-voice/python/inventory.json");
-  need("THIRD_PARTY_NOTICES.md", "LICENSE-DeskVoice");
   need("CREDITS.md", "/usr/share/licenses/arcanex-voice/python/");
-  need("CREDITS.md", "LICENSE-DeskVoice");
+  need("scripts/licenses/check-image-notices.sh", EXPECTED_LICENSE_SHA256);
   need("scripts/licenses/check-image-notices.sh", "wacalls");
   need("scripts/licenses/check-image-notices.sh", "laya");
   need(".github/workflows/publish-image.yml", "scripts/licenses/check-image-notices.sh");

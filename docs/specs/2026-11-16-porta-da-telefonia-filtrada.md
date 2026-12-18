@@ -12,7 +12,7 @@
   list is empty. The design below predates the implementation, with contract 11 added during part 2.
 - **Data:** 2026-11-16
 - **Request.** The owner selected option **A** in issue #274, November roadmap item R14.
-- **Origin.** @webtecnica's measurements on a real installation and PR #267. Give credit in
+- **Origin.** um contribuidor's measurements on a real installation and PR #267. Give credit in
   `Co-authored-by` on commits reusing anything from #267 and in `CREDITS.md` and the release
   fragment.
 - **Reviewed revision.** The names below were checked against `origin/main` at `ec353ad`, except
@@ -24,7 +24,7 @@
 
 Compose publishes `5060/udp` and the RTP range to the internet on every installation. `ufw` does not
 filter ports that Docker publishes (`docs/fundacao/ufw-e-docker.md`). In `pjsip.conf.base`,
-`transport-udp` binds to `0.0.0.0:5060` without an ACL. @webtecnica measured a PBX with no trunks
+`transport-udp` binds to `0.0.0.0:5060` without an ACL. um contribuidor measured a PBX with no trunks
 responding to an external SIP request. With a configured trunk the PBX responds to any source. A
 request that matches no trunk reaches the artificial endpoint and gets an authentication challenge.
 
@@ -238,7 +238,7 @@ Complete one part at a time, keeping each small enough to review in one sitting.
    changing which addresses Asterisk accepts. Test rendering and calculation for formats supported
    in the latest release: IP trunks, registration trunks with either an IP or a hostname, and use of
    `match_extra`. Test that DNS failure retains the set. Run `pnpm verify` and `pnpm test:db`.
-2. **Enable filtering** (`operator_action`; credit @webtecnica in the fragment and `CREDITS.md`).
+2. **Enable filtering** (`operator_action`; credit um contribuidor in the fragment and `CREDITS.md`).
    Add `deny` and `permit` per endpoint as in contracts 6 through 9, including the
    `inbound_from_name` migration, organization isolation, the empty-set exception, and the cap. Add
    a SIP probe (**new**, `scripts/sonda-sip/`) that sends an `OPTIONS` over UDP and reports whether

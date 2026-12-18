@@ -1,4 +1,4 @@
-// dono: @s-actom
+// dono: Gonçalo Ferro
 // motivo: During the 0.12.0 release, publish-image used `${matrix.arch}` in a `run:` block.
 //   Bash rejected the incomplete GitHub expression with "bad substitution". Both architecture
 //   jobs stopped after building and left a tag without images. ShellCheck marks it as an

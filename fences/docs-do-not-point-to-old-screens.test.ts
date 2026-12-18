@@ -1,4 +1,4 @@
-// dono: @s-actom
+// dono: Gonçalo Ferro
 // motivo: Settings consolidation (part 8) removed the old "Configurações → Sistema" screen.
 //   The notice, guide, READMEs and skill still pointed there before #518. A line-by-line search
 //   missed navigation paths broken across lines.

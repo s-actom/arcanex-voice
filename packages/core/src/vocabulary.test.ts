@@ -7,7 +7,7 @@ describe("checkVocabulary", () => {
   });
 
   it("trims each term and preserves the order", () => {
-    expect(checkVocabulary(["  Melgaço ", "DeskVoice", "Rafael Melgaço"])).toEqual({ ok: true, terms: ["Melgaço", "DeskVoice", "Rafael Melgaço"] });
+    expect(checkVocabulary(["  Mendonça ", "DeskVoice", "Miguel Mendonça"])).toEqual({ ok: true, terms: ["Mendonça", "DeskVoice", "Miguel Mendonça"] });
   });
 
   it("counts characters rather than bytes, accepting 60 accented characters and rejecting 61", () => {
@@ -25,8 +25,8 @@ describe("checkVocabulary", () => {
     [["c1\u0085"], `term 1 ${forbidden}`, { kind: "forbidden", position: 1 }],
     [["<b>"], `term 1 ${forbidden}`, { kind: "forbidden", position: 1 }],
     [["ok", "a > b"], `term 2 ${forbidden}`, { kind: "forbidden", position: 2 }],
-    [["Melgaço", "MELGAÇO"], 'term 2 repeats "MELGAÇO"', { kind: "repeated", position: 2, term: "MELGAÇO" }],
-    [["Melgaço", " melgaço "], 'term 2 repeats "melgaço"', { kind: "repeated", position: 2, term: "melgaço" }],
+    [["Mendonça", "MENDONÇA"], 'term 2 repeats "MENDONÇA"', { kind: "repeated", position: 2, term: "MENDONÇA" }],
+    [["Mendonça", " mendonça "], 'term 2 repeats "mendonça"', { kind: "repeated", position: 2, term: "mendonça" }],
   ])("rejects %j: %s", (input, reason, problem) => {
     expect(checkVocabulary(input)).toEqual({ ok: false, reason, problem });
   });

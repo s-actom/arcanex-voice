@@ -1,4 +1,4 @@
-// dono: @s-actom
+// dono: Gonçalo Ferro
 // motivo: Deskcomm queries applied organization filters by hand and exposed data when a
 //   query omitted the filter. Here, use `withOrg` in `packages/core` to access the database.
 // revisar em: 2027-05-10

@@ -1,4 +1,4 @@
-// dono: @s-actom
+// dono: Gonçalo Ferro
 // motivo: Deskcomm published an installer with a merge conflict marker. Markdown, shell,
 //   YAML and SQL can contain markers that a compiler never sees.
 // revisar em: 2027-05-10

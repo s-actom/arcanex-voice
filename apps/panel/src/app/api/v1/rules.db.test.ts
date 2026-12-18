@@ -85,14 +85,14 @@ describe("agents", () => {
     expect(created.data).toMatchObject({ vocabulary: [] });
     const id = (created.data as { id: string }).id;
 
-    const saved = await call(patchAgent, { method: "PATCH", cookie: owner, params: { id }, body: { vocabulary: [" Melgaço ", "Arcanex Voice"] } });
-    expect(saved.data).toMatchObject({ vocabulary: ["Melgaço", "Arcanex Voice"] });
-    expect(await stored("select vocabulary from agents where id = $1", [id])).toEqual({ vocabulary: ["Melgaço", "Arcanex Voice"] });
+    const saved = await call(patchAgent, { method: "PATCH", cookie: owner, params: { id }, body: { vocabulary: [" Mendonça ", "Arcanex Voice"] } });
+    expect(saved.data).toMatchObject({ vocabulary: ["Mendonça", "Arcanex Voice"] });
+    expect(await stored("select vocabulary from agents where id = $1", [id])).toEqual({ vocabulary: ["Mendonça", "Arcanex Voice"] });
     // Editing another field preserves the vocabulary terms.
-    expect((await call(patchAgent, { method: "PATCH", cookie: owner, params: { id }, body: { enabled: false } })).data).toMatchObject({ vocabulary: ["Melgaço", "Arcanex Voice"] });
+    expect((await call(patchAgent, { method: "PATCH", cookie: owner, params: { id }, body: { enabled: false } })).data).toMatchObject({ vocabulary: ["Mendonça", "Arcanex Voice"] });
 
     const refusals: [unknown, string][] = [
-      [["Melgaço", "melgaço"], 'vocabulary: term 2 repeats "melgaço"'],
+      [["Mendonça", "mendonça"], 'vocabulary: term 2 repeats "mendonça"'],
       [["dois\ntermos"], "vocabulary: term 1 cannot contain line breaks, control characters, '<' or '>'"],
       [["<script>"], "vocabulary: term 1 cannot contain line breaks, control characters, '<' or '>'"],
       [["  "], "vocabulary: term 1 is empty"],
@@ -105,7 +105,7 @@ describe("agents", () => {
     }
     const refusedOnCreate = await call(createAgent, { method: "POST", cookie: owner, body: { name: "Y", engine: "simulated", vocabulary: ["a>b"] } });
     expect([refusedOnCreate.status, refusedOnCreate.code]).toEqual([400, "validation_error"]);
-    expect(await stored("select vocabulary from agents where id = $1", [id])).toEqual({ vocabulary: ["Melgaço", "Arcanex Voice"] });
+    expect(await stored("select vocabulary from agents where id = $1", [id])).toEqual({ vocabulary: ["Mendonça", "Arcanex Voice"] });
 
     const emptied = await call(patchAgent, { method: "PATCH", cookie: owner, params: { id }, body: { vocabulary: [] } });
     expect([emptied.status, emptied.data]).toMatchObject([200, { vocabulary: [] }]);

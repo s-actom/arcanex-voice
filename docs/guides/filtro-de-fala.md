@@ -7,7 +7,7 @@ The speech filter reads the text of what the caller says and does two things:
 - it **marks** speech that may be background (TV, radio, another person in the room), with the
   confidence;
 - it **suggests** the likely reading of a term in the agent's vocabulary, when the transcription
-  may have misspelled a name ("meu gasto" instead of "Melgaço"). The suggestion only appears with a
+  may have misspelled a name ("meu dom" instead of "Mendonça"). The suggestion only appears with a
   confidence of 0.8 or more.
 
 **It only marks and suggests.** No decision deletes speech or changes what the person said: the
@@ -94,7 +94,7 @@ Arcanex Voice's own deletion (retention period and caller requests) does not rea
 ## In the timeline
 
 - **May be background speech (confidence 0.82):** below the utterance, which stays whole.
-- **Likely reading: Melgaço (confidence 0.91):** below the utterance, which stays as heard.
+- **Likely reading: Mendonça (confidence 0.91):** below the utterance, which stays as heard.
 - **Speech filter observation:** a decision that arrived after the turn, such as "the person had
   finished the thought". It changed nothing.
 - **The speech filter did not answer in time**, or **did not read this utterance** (with the

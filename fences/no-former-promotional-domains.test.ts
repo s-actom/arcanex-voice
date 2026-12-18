@@ -1,4 +1,4 @@
-// dono: @s-actom
+// dono: Gonçalo Ferro
 // motivo: Installation and runtime entry points must work without the former maintainers' infrastructure.
 // revisar em: 2027-06-06
 import { describe, expect, it } from "vitest";

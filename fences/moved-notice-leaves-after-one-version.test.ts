@@ -1,4 +1,4 @@
-// dono: @s-actom
+// dono: Gonçalo Ferro
 // motivo: When a panel section moves, the old screen keeps its relocation notice for one
 //   release (settings consolidation, part 7, #520). A reviewer requested a check tied to that
 //   release so the notice does not remain indefinitely.

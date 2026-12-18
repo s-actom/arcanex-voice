@@ -1,4 +1,4 @@
-// dono: @s-actom
+// dono: Gonçalo Ferro
 // motivo: The agent screen's Play button reads the engine voice's `sample` path (DESA-397,
 //   slice 1a). A wrong path or deleted file only surfaces when someone tries to play it.
 //   Every engine `sample` must point to a file under `apps/panel/public/`.

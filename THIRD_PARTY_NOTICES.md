@@ -7,12 +7,11 @@ distributed ARCANEX Voice artifacts. It supplements [`LICENSE`](LICENSE) and
 ## Inherited open-source code
 
 ARCANEX Voice includes code from DeskVoice v0.59.0 at commit
-`70f42276f4836307f91e0795d8bbb8e71cec0a62`, Copyright (c) 2026 Rafael Melgaço e contribuidores,
-under the MIT License. The import commit is `3442dc90743cfe52b7631bdf962b8e1d915126da`; the
-import also contains ARCANEX adaptation work, including files not present in the v0.59.0 tag.
-The original copyright notice is preserved in [`LICENSE`](LICENSE) and repeated in
-[`CREDITS.md`](CREDITS.md); the full MIT permission text and warranty disclaimer are included in
-`LICENSE`.
+`70f42276f4836307f91e0795d8bbb8e71cec0a62`, under the MIT License. The import commit is
+`3442dc90743cfe52b7631bdf962b8e1d915126da`; the import also contains ARCANEX adaptation work,
+including files not present in the v0.59.0 tag. The original copyright notice and the full MIT
+permission text and warranty disclaimer are preserved in [`LICENSE`](LICENSE). The project's own
+contributions are Copyright (c) 2026 Gonçalo Ferro, under the same licence.
 
 The project also draws on MIT-licensed DeskcommCRM code and design practices. The detailed
 provenance and the distinction between inherited work and ARCANEX contributions are in
@@ -60,10 +59,9 @@ licences, as recorded in `deploy/laya/requirements*.txt` and the generated inven
 SBOM does not enumerate these Python packages.
 
 The Laya server source in `deploy/laya/server.py` descends from the MIT-licensed DeskVoice
-project and includes ARCANEX modifications. The inherited copyright notice is in
-`deploy/laya/LICENSE` and is shipped as `/usr/share/licenses/arcanex-voice/LICENSE-DeskVoice`.
-The combined repository licence with the inherited and ARCANEX notices is
-`/usr/share/licenses/arcanex-voice/LICENSE`, synchronized from the root [`LICENSE`](LICENSE).
+project and includes ARCANEX modifications. The combined repository licence with the inherited
+and project notices is `/usr/share/licenses/arcanex-voice/LICENSE`, synchronized from the root
+[`LICENSE`](LICENSE).
 The model weights remain Apache 2.0; the Apache text is at `/usr/share/licenses/laya/LICENSE`,
 and the Laya image notice is at `/usr/share/licenses/arcanex-voice/THIRD_PARTY_NOTICES.md`. See
 [`CREDITS.md`](CREDITS.md) for the upstream attribution.

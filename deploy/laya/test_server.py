@@ -24,7 +24,7 @@ import server  # noqa: E402
 QUESTIONS = {
     "background": {"type": "noul", "instructions": "A fala é de quem está na ligação?"},
     "finished": {"type": "noul", "instructions": "Terminou?", "criteria": {"true": "terminou", "false": "pausou"}},
-    "reading": {"type": "choice", "instructions": "Qual a leitura?", "criteria": {"Melgaço": "o nome", "none": "nenhum"}},
+    "reading": {"type": "choice", "instructions": "Qual a leitura?", "criteria": {"Mendonça": "o nome", "none": "nenhum"}},
     "mood": {"type": "score", "instructions": "Quão irritada?", "criteria": ["calma", "neutra", "irritada"]},
 }
 
@@ -36,7 +36,7 @@ def laya_like(state, questions):
         if q["type"] == "noul":
             answers[qid] = {"type": "noul", "noul": 0.9, "confidence": 0.8, "action": "answer"}
         elif q["type"] == "choice":
-            answers[qid] = {"type": "choice", "choice": "Melgaço", "confidence": 0.4, "answer_confidence": 0.4, "probabilities": {"Melgaço": 0.7, "none": 0.3}}
+            answers[qid] = {"type": "choice", "choice": "Mendonça", "confidence": 0.4, "answer_confidence": 0.4, "probabilities": {"Mendonça": 0.7, "none": 0.3}}
         else:
             answers[qid] = {"type": "score", "score": 1.2, "confidence": 0.1, "probabilities": {"0": 0.2, "1": 0.4, "2": 0.4}}
     return {"answers": answers, "routing": {"model": "multilingual"}, "usage": {"input_tokens": 10}}
@@ -77,17 +77,17 @@ class ServerTest(unittest.TestCase):
         self.running.close()
 
     def test_answers_the_three_primitives_in_the_jev_shape_without_extras(self):
-        status, body = self.running.call("POST", "/v1/decide", {"state": "Cliente: meu gasto", "questions": QUESTIONS})
+        status, body = self.running.call("POST", "/v1/decide", {"state": "Cliente: meu dom", "questions": QUESTIONS})
         self.assertEqual(status, 200)
         self.assertEqual(body["model"], "convaiinnovations/laya/multilingual@e333cb7")
         self.assertEqual(body["answers"], {
             "background": {"type": "noul", "noul": 0.9},
             "finished": {"type": "noul", "noul": 0.9},
-            "reading": {"type": "choice", "choice": "Melgaço", "confidence": 0.4, "probabilities": {"Melgaço": 0.7, "none": 0.3}},
+            "reading": {"type": "choice", "choice": "Mendonça", "confidence": 0.4, "probabilities": {"Mendonça": 0.7, "none": 0.3}},
             "mood": {"type": "score", "score": 1.2, "confidence": 0.1, "probabilities": {"0": 0.2, "1": 0.4, "2": 0.4}},
         })
         # The model receives the original state and only the recognized fields of each question.
-        self.assertEqual(self.seen, [("Cliente: meu gasto", QUESTIONS)])
+        self.assertEqual(self.seen, [("Cliente: meu dom", QUESTIONS)])
 
     def test_refuses_what_is_not_one_of_the_three_primitives(self):
         cases = [

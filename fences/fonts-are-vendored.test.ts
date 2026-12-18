@@ -1,4 +1,4 @@
-// dono: @s-actom
+// dono: Gonçalo Ferro
 // motivo: `next/font/google` downloads fonts during the panel image build. The build failed
 //   without access to the font service (November 12 measurement, item 4.5). Fonts live under
 //   `apps/panel/src/app/fonts/` and load through `next/font/local`. An external font `@import` or

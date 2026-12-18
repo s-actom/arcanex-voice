@@ -11,7 +11,7 @@
 ## Context
 
 The installation retained caller transcripts indefinitely and had no way to give callers a
-copy of their data (compliance item 9.8). @webtecnica proposed server commands to purge
+copy of their data (compliance item 9.8). um contribuidor proposed server commands to purge
 transcripts older than a specified number of days (PR #64) and export a phone number's data in
 NDJSON (PR #66).
 
@@ -44,7 +44,7 @@ can act, and each action is recorded.
    let application and system roles read and insert into the log. They cannot edit or delete.
    The panel shows the 50 newest entries.
 
-The export query and marker draw on @webtecnica's work in PRs #64 and #66. The original commits
+The export query and marker draw on um contribuidor's work in PRs #64 and #66. The original commits
 preserve attribution.
 
 <a name="alternativas"></a>

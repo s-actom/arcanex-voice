@@ -137,7 +137,7 @@ BANCADA_LAYA_URL=http://127.0.0.1:8000 pnpm exec tsx scripts/bancada-de-voz/medi
   excluding it from latencies and the "No final result" count. CPU contention on a shared VPS
   is a common cause.
 - WER divides total word edits by total words in the group after `normalizacao.ts`. Name accuracy
-  counts utterances where every marked term matches exactly. "Melgaco" counts as an error.
+  counts utterances where every marked term matches exactly. "Mendonca" counts as an error.
 - Mix construction noise, music, and synthetic background conversation at 15, 5, and 0 dB relative
   to speech-segment RMS. The three background voices differ from the main utterance voice. The
   report includes observed ratios. Results by voice use four Piper voices, without a regional

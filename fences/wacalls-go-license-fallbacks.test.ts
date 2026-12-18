@@ -1,4 +1,4 @@
-// dono: @s-actom
+// dono: Gonçalo Ferro
 // motivo: An earlier WaCalls image had three Go modules with no licence record. The committed
 //   fallback texts and manifest must stay verified, and the collector must apply them deterministically.
 // revisar em: 2027-06-18

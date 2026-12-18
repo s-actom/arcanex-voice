@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.0.0",
   "description": "Self-hosted AI voice agents for SIP call handling and follow-up workflows.",
-  "author": "ARCANEX",
+  "author": "Gonçalo Ferro",
   "license": "MIT",
   "repository": "github:s-actom/arcanex-voice",
   "packageManager": "pnpm@9.15.9",

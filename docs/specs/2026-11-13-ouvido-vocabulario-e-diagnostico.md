@@ -23,7 +23,7 @@ separate remedies:
    separate recognizer, running alongside the conversation model. Gemini Live uses
    `inputAudioTranscription`. OpenAI Realtime uses `gpt-4o-mini-transcribe`. See
    `packages/voice-engine/src/engines/*.ts`. The conversation model might hear "Silva" while
-   the panel shows "meu gasto".
+   the panel shows "meu dom".
 2. **The conversation model.** The voice model hears audio directly. If it mishears the name,
    the agent can repeat or act on the wrong one.
 3. **The audio path.** Every channel crosses the 8 kHz bridge (`SAMPLE_RATE = 8000` in

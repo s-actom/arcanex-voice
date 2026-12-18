@@ -1,4 +1,4 @@
-// dono: @s-actom
+// dono: Gonçalo Ferro
 // motivo: Rule 13 in AGENTS.md requires E.164 for phone comparisons, including the do-not-call
 //   list. Normalize with `toE164` before storing a number. The `_e164` suffix identifies normalized
 //   columns in the schema.

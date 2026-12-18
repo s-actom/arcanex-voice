@@ -1,4 +1,4 @@
-// dono: @s-actom
+// dono: Gonçalo Ferro
 // motivo: Production Compose used floating `postgres:17-alpine` and `caddy:2-alpine` tags.
 //   Installations from the same commit could pick up different databases on different days.
 //   The `Dockerfile` base (`node:22-alpine`) and the CI Postgres image had the same problem,
