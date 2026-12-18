@@ -4,6 +4,16 @@ Release notes are generated from `.changes/` and describe what operators need to
 
 This changelog records the independent Arcanex Voice release series. The [historical release archive](docs/history/historico-de-releases.pt-BR.md) preserves earlier version history in Brazilian Portuguese.
 
+## [1.1.0] - 2026-12-18
+
+### Added
+
+- **Install ARCANEX Voice on a personal computer, and finish a new installation in one run** The installation command now continues on macOS through `install/mac.sh`, and Windows has `install/windows.ps1`. A fresh Linux installation no longer stops after installing Docker or asks for a manual `git checkout`. Existing installations need no changes. Credit: Gonçalo Ferro.
+
+### Changed
+
+- **Licence notices and per-image SBOMs, with the ARCANEX identity** Published images include the available notices for the Node.js, Go/WaCalls and Python/Laya dependencies, and each release attaches CycloneDX SBOMs per image and architecture generated from the release builds and published image digests. Packages whose upstream license text is missing at the released version remain identified in the inventory and require legal review. The READMEs, brand artwork and CRM connector label use the ARCANEX identity; stored `deskcomm` settings and technical identifiers continue to work. Existing installations need no action. Credit: Gonçalo Ferro.
+
 ## [1.0.0] - 2026-12-06
 
 ### Added
