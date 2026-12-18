@@ -82,7 +82,10 @@ function check(root: string): string[] {
   need("deploy/laya/THIRD_PARTY_NOTICES.md", "inventory.json");
   need("deploy/laya/THIRD_PARTY_NOTICES.md", "THIRD_PARTY_LICENSES.txt");
   need("deploy/laya/Dockerfile", "collect-python-licenses.py");
+  need("deploy/laya/Dockerfile", "--system");
   need("deploy/laya/Dockerfile", "/usr/share/licenses/arcanex-voice/python");
+  need("scripts/licenses/check-image-notices.sh", "base_os");
+  need("THIRD_PARTY_NOTICES.md", "base-os");
   need("deploy/laya/Dockerfile", "LICENSE-ARCANEX");
   need("deploy/laya/Dockerfile", "THIRD_PARTY_NOTICES.md");
   need("deploy/laya/Dockerfile", "/usr/share/licenses/laya/LICENSE");

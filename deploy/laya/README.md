@@ -21,13 +21,18 @@ does not run Laya's bundled server.
 - `/usr/share/licenses/arcanex-voice/python/THIRD_PARTY_LICENSES.txt` — generated readable
   Python notice, including distributions without a license file;
 - `/usr/share/licenses/arcanex-voice/python/distributions/` — license and notice files copied
-  from each installed `.dist-info` directory.
+  from each installed `.dist-info` directory;
+- `/usr/share/licenses/arcanex-voice/python/base-os/` — Debian base-OS copyright files from
+  `/usr/share/doc`, the files in `/usr/share/common-licenses`, and the Python interpreter
+  `LICENSE.txt`.
 
 The Python inventory is generated during the image build by `collect-python-licenses.py` with
 `importlib.metadata`, after pip installs the pinned dependencies. It records the package name,
 version, declared license, classifiers, project and home URLs, source, copied license-file
 paths relative to `/usr/share/licenses/arcanex-voice/python/`, and an explicit missing-license
-marker. See the root
+marker. The image build uses `--system`, so the inventory also records the Debian base-OS packages
+read from `/var/lib/dpkg/status`, their copyright files, the common licenses and the Python
+interpreter license. See the root
 [`THIRD_PARTY_NOTICES.md`](../../THIRD_PARTY_NOTICES.md) and [`CREDITS.md`](../../CREDITS.md) for
 provenance.
 

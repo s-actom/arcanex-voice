@@ -27,6 +27,13 @@ GENERATOR = "deploy/laya/collect-python-licenses.py"
 DEFAULT_OUTPUT_DIR = "/usr/share/licenses/arcanex-voice/python"
 INVENTORY_NAME = "inventory.json"
 NOTICES_NAME = "THIRD_PARTY_LICENSES.txt"
+DEFAULT_SYSTEM_DOC_ROOT = "/usr/share/doc"
+DEFAULT_DPKG_STATUS = "/var/lib/dpkg/status"
+DEFAULT_COMMON_LICENSES = "/usr/share/common-licenses"
+BASE_OS_SCOPE = (
+    "Debian base-OS packages in /var/lib/dpkg/status with copyright files from "
+    "/usr/share/doc, files in /usr/share/common-licenses, and the Python interpreter LICENSE.txt"
+)
 
 # LICENSE, LICENCE, COPYING, NOTICE, AUTHORS and COPYRIGHT, optionally followed
 # by a separator and a suffix such as LICENSE.txt or COPYING.LESSER.
@@ -326,7 +333,142 @@ def copy_license_files(dist_info, destination, output_dir, errors):
     return copied
 
 
-def collect(output_dir, paths=None):
+
+def read_dpkg_versions(path, errors):
+    """Read installed package versions from a Debian dpkg status file."""
+    versions = {}
+    try:
+        text = Path(path).read_text(encoding="utf-8", errors="replace")
+    except OSError as exc:
+        errors.append("cannot read dpkg status: %s" % redact_paths(error_text(exc), path))
+        return versions
+    for block in re.split(r"\n\s*\n", text):
+        fields = {}
+        for line in block.splitlines():
+            if line.startswith((" ", "\t")):
+                continue
+            key, separator, value = line.partition(":")
+            if separator:
+                fields[key.strip()] = value.strip()
+        if fields.get("Status") != "install ok installed":
+            continue
+        name = fields.get("Package")
+        if name:
+            versions[name] = fields.get("Version") or "unknown"
+    return versions
+
+
+def empty_base_os():
+    """Return the base-OS shape for runs that did not enable system collection."""
+    return {
+        "enabled": False,
+        "scope": BASE_OS_SCOPE,
+        "packages": [],
+        "common_licenses": [],
+        "python_interpreter": {"license_files": [], "missing_license_file": True},
+        "summary": {
+            "packages": 0,
+            "with_license_file": 0,
+            "without_license_file": 0,
+            "common_licenses": 0,
+            "python_interpreter_license": False,
+        },
+        "errors": [],
+    }
+
+
+def copy_system_file(source, target, output_dir, output_label, errors):
+    """Copy one regular base-OS file without following symlinks."""
+    source = Path(source)
+    target = Path(target)
+    if source.is_symlink() or not source.is_file():
+        return None
+    if target.is_symlink() or not is_within(output_dir, target):
+        errors.append("unsafe destination for %s" % output_label)
+        return None
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if target.is_symlink() or not is_within(output_dir, target):
+            errors.append("unsafe destination for %s" % output_label)
+            return None
+        shutil.copyfile(source, target)
+    except OSError as exc:
+        errors.append("cannot copy %s: %s" % (output_label, redact_paths(error_text(exc), source, target)))
+        return None
+    return target.relative_to(output_dir).as_posix()
+
+
+def collect_base_os(output_dir, doc_root, dpkg_status, common_licenses, python_license):
+    """Inventory Debian base-OS packages, common licenses and the Python interpreter."""
+    output_dir = Path(output_dir)
+    errors = []
+    root = output_dir / "base-os"
+    versions = read_dpkg_versions(dpkg_status, errors)
+    packages = []
+    for name in sorted(versions):
+        source = Path(doc_root) / name / "copyright"
+        target = root / "packages" / safe_segment(name) / "copyright"
+        copied = copy_system_file(source, target, output_dir, "%s/copyright" % name, errors)
+        files = [copied] if copied else []
+        packages.append({
+            "name": name,
+            "version": versions[name],
+            "license_files": files,
+            "missing_license_file": not files,
+        })
+
+    common = []
+    common_root = Path(common_licenses)
+    try:
+        names = sorted(os.listdir(common_root))
+    except OSError as exc:
+        errors.append("cannot read common licenses: %s" % redact_paths(error_text(exc), common_root))
+        names = []
+    for name in names:
+        source = common_root / name
+        if source.is_symlink() or not source.is_file():
+            continue
+        target = root / "common-licenses" / safe_segment(name, "license")
+        copied = copy_system_file(source, target, output_dir, "common-licenses/%s" % name, errors)
+        if copied:
+            common.append(copied)
+
+    if python_license is None:
+        python_license = Path(sys.base_prefix) / ("lib/python%d.%d/LICENSE.txt" % sys.version_info[:2])
+    target = root / "python" / "LICENSE.txt"
+    copied = copy_system_file(python_license, target, output_dir, "python/LICENSE.txt", errors)
+    interpreter_files = [copied] if copied else []
+
+    missing = [package for package in packages if package["missing_license_file"]]
+    return {
+        "enabled": True,
+        "scope": BASE_OS_SCOPE,
+        "packages": packages,
+        "common_licenses": common,
+        "python_interpreter": {
+            "license_files": interpreter_files,
+            "missing_license_file": not interpreter_files,
+        },
+        "summary": {
+            "packages": len(packages),
+            "with_license_file": len(packages) - len(missing),
+            "without_license_file": len(missing),
+            "common_licenses": len(common),
+            "python_interpreter_license": bool(interpreter_files),
+        },
+        "errors": errors,
+    }
+
+
+def collect(
+    output_dir,
+    paths=None,
+    system=False,
+    system_doc_root=DEFAULT_SYSTEM_DOC_ROOT,
+    dpkg_status=DEFAULT_DPKG_STATUS,
+    common_licenses=DEFAULT_COMMON_LICENSES,
+    python_license=None,
+):
     """Build the inventory and write the generated files.
 
     `paths` limits the importlib.metadata search to the given directories. The
@@ -417,6 +559,11 @@ def collect(output_dir, paths=None):
         for package in packages
         if package["missing_license_file"]
     ]
+    base_os = (
+        collect_base_os(output_dir, system_doc_root, dpkg_status, common_licenses, python_license)
+        if system
+        else empty_base_os()
+    )
     inventory = {
         "schema": SCHEMA,
         "generator": GENERATOR,
@@ -431,6 +578,7 @@ def collect(output_dir, paths=None):
             "without_license_file": len(missing),
         },
         "packages_without_license_file": missing,
+        "base_os": base_os,
     }
 
     inventory_file = output_dir / INVENTORY_NAME
@@ -541,6 +689,42 @@ def render_notices(inventory):
             )
         lines.append("")
 
+    lines.append("============================================================")
+    lines.append("Base OS and interpreter licenses")
+    lines.append("============================================================")
+    if not inventory["base_os"]["enabled"]:
+        lines.append("Base OS collection was not enabled for this run.")
+    else:
+        base = inventory["base_os"]
+        lines.append("Scope: %s" % base["scope"])
+        lines.append("Base OS packages: %d" % base["summary"]["packages"])
+        lines.append("Base OS packages without a copyright file: %d" % base["summary"]["without_license_file"])
+        lines.append("Common license files: %d" % base["summary"]["common_licenses"])
+        lines.append("Python interpreter license: %s" % ("present" if base["summary"]["python_interpreter_license"] else "missing"))
+        for package in base["packages"]:
+            lines.append("")
+            lines.append("%s@%s" % (package["name"], package["version"]))
+            if package["license_files"]:
+                lines.append("License files:")
+                for path in package["license_files"]:
+                    lines.append("  - %s" % path)
+            else:
+                lines.append("No copyright file was found in /usr/share/doc/%s." % package["name"])
+        if base["common_licenses"]:
+            lines.append("")
+            lines.append("Common licenses:")
+            for path in base["common_licenses"]:
+                lines.append("  - %s" % path)
+        lines.append("")
+        lines.append("Python interpreter:")
+        for path in base["python_interpreter"]["license_files"]:
+            lines.append("  - %s" % path)
+        if base["python_interpreter"]["missing_license_file"]:
+            lines.append("  No interpreter LICENSE.txt was found.")
+        for error in base["errors"]:
+            lines.append("Base OS error: %s" % error)
+    lines.append("")
+
     return "\n".join(lines).rstrip() + "\n"
 
 
@@ -561,12 +745,29 @@ def parse_args(argv):
         metavar="DIR",
         help="search this metadata path instead of sys.path; repeat for several paths (tests)",
     )
+    parser.add_argument(
+        "--system",
+        action="store_true",
+        help="also inventory Debian base-OS packages, common licenses and the Python interpreter",
+    )
+    parser.add_argument("--system-doc-root", default=DEFAULT_SYSTEM_DOC_ROOT)
+    parser.add_argument("--dpkg-status", default=DEFAULT_DPKG_STATUS)
+    parser.add_argument("--common-licenses", default=DEFAULT_COMMON_LICENSES)
+    parser.add_argument("--python-license", default=None)
     return parser.parse_args(argv)
 
 
 def main(argv=None):
     args = parse_args(sys.argv[1:] if argv is None else argv)
-    collect(args.output_dir, args.paths)
+    collect(
+        args.output_dir,
+        args.paths,
+        system=args.system,
+        system_doc_root=args.system_doc_root,
+        dpkg_status=args.dpkg_status,
+        common_licenses=args.common_licenses,
+        python_license=args.python_license,
+    )
     return 0
 
 

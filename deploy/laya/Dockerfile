@@ -41,7 +41,7 @@ RUN useradd --system --uid 10001 --home-dir /opt/laya --shell /usr/sbin/nologin 
 # Inventory the installed Python distributions after pip has installed them. The collector
 # writes inventory.json, THIRD_PARTY_LICENSES.txt and the copied .dist-info license files.
 COPY collect-python-licenses.py /usr/local/bin/collect-python-licenses.py
-RUN python -I /usr/local/bin/collect-python-licenses.py --output-dir /usr/share/licenses/arcanex-voice/python
+RUN python -I /usr/local/bin/collect-python-licenses.py --system --output-dir /usr/share/licenses/arcanex-voice/python
 
 # The combined repository MIT license is a synchronized copy of the root LICENSE and preserves
 # both the inherited and current copyright notices. Keep LICENSE-ARCANEX in sync.

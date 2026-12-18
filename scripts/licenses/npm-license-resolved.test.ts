@@ -17,8 +17,8 @@ const EXPECTED_COUNTS = {
   "linux-arm64": 17,
   "linux-x64": 17,
 };
-const EXPECTED_RESOLVED = 23;
-const EXPECTED_UNRESOLVED = 5;
+const EXPECTED_RESOLVED = 28;
+const EXPECTED_UNRESOLVED = 0;
 
 interface FallbackFile {
   path: string;
@@ -41,6 +41,9 @@ interface ResolvedEntry {
   retrievedAt: string;
   files: FallbackFile[];
   note: string | null;
+  sourceType?: "upstream-later" | "upstream-license" | "canonical-spdx" | "canonical-spdx-conflict";
+  upstreamRepository?: string | null;
+  upstreamRef?: string | null;
 }
 
 interface UnresolvedEntry {
@@ -69,6 +72,8 @@ const LICENSE_MARKERS: Record<string, RegExp> = {
   "Apache-2.0": /Apache License/i,
   "LGPL-3.0-or-later": /LGPLv3|GNU LESSER GENERAL PUBLIC LICENSE/i,
   ISC: /Permission to use, copy, modify/i,
+  "BSD-2-Clause": /Redistribution and use in source and binary forms/i,
+  "CC0-1.0": /CC0 1\.0 Universal/i,
 };
 
 const keyOf = (entry: { name: string; version: string }): string => `${entry.name}@${entry.version}`;
@@ -126,6 +131,9 @@ describe("committed npm license fallback", () => {
 
       const marker = LICENSE_MARKERS[entry.declaredLicense];
       expect(marker, `${label} has no known license marker`).toBeTruthy();
+      if (entry.sourceType) {
+        expect(["upstream-later", "upstream-license", "canonical-spdx", "canonical-spdx-conflict"], label).toContain(entry.sourceType);
+      }
 
       for (const file of entry.files) {
         expect(file.storedAs, label).toBe(path.basename(file.path));
@@ -144,6 +152,13 @@ describe("committed npm license fallback", () => {
 
         if (/^(LICEN[CS]E|COPYING)/i.test(path.basename(file.path))) {
           expect(text, `${label}: ${file.path} must match declared ${entry.declaredLicense}`).toMatch(marker!);
+        }
+        if (entry.sourceType === "canonical-spdx") {
+          expect(text, `${label}: canonical SPDX text must match declared ${entry.declaredLicense}`).toMatch(marker!);
+        }
+        if (entry.sourceType === "canonical-spdx-conflict") {
+          if (path.basename(file.path) === "MIT.txt") expect(text, label).toMatch(/Permission is hereby granted/);
+          if (path.basename(file.path) === "ISC.txt") expect(text, label).toMatch(/Permission to use, copy, modify/);
         }
         if (path.basename(file.path) === "THIRD-PARTY-NOTICES.md") {
           expect(text, `${label}: notice must identify the LGPLv3 components`).toMatch(/LGPLv3/i);

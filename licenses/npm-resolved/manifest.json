@@ -515,55 +515,134 @@
         }
       ],
       "note": null
-    }
-  ],
-  "unresolved": [
+    },
     {
       "name": "client-only",
       "version": "0.0.1",
       "declaredLicense": "MIT",
-      "repository": null,
-      "ref": null,
-      "reason": "The npm tarball contains no license file, and npm metadata has no repository or gitHead field. No authoritative upstream source ref could be identified from which to copy a license text.",
-      "evidence": "registry.npmjs.org/client-only@0.0.1: license=MIT, repository=null, homepage=https://reactjs.org/, maintainers=[sebmarkbage]; package file listing: error.js, index.js, package.json. No matching source package was found in the React repository."
+      "repository": "https://github.com/facebook/react",
+      "refType": "commit",
+      "ref": "9e3b772b8cabbd8cadc7522ebe3dde3279e79d9e",
+      "commit": "9e3b772b8cabbd8cadc7522ebe3dde3279e79d9e",
+      "path": "LICENSE",
+      "sourceUrl": "https://raw.githubusercontent.com/facebook/react/9e3b772b8cabbd8cadc7522ebe3dde3279e79d9e/LICENSE",
+      "retrievedAt": "2026-12-18",
+      "sourceType": "upstream-license",
+      "upstreamRepository": "https://github.com/facebook/react",
+      "upstreamRef": "v18.2.0",
+      "files": [
+        {
+          "path": "LICENSE",
+          "storedAs": "LICENSE",
+          "sourceUrl": "https://raw.githubusercontent.com/facebook/react/9e3b772b8cabbd8cadc7522ebe3dde3279e79d9e/LICENSE",
+          "sha256": "52412d7bc7ce4157ea628bbaacb8829e0a9cb3c58f57f99176126bc8cf2bfc85",
+          "bytes": 1086
+        }
+      ],
+      "note": "The npm package declares MIT but ships no repository or license file. Its homepage is reactjs.org and its maintainer identifies the React project; React's LICENSE at tag v18.2.0 (commit 9e3b772b8cabbd8cadc7522ebe3dde3279e79d9e, MIT, Facebook, Inc. and affiliates) is included as the upstream license text."
     },
     {
       "name": "esrecurse",
       "version": "4.3.0",
       "declaredLicense": "BSD-2-Clause",
       "repository": "https://github.com/estools/esrecurse",
-      "ref": "commit 8ceb63797813d9ac69572a671b95cf58ffdf35b6",
-      "reason": "The npm tarball contains no license file, and the upstream repository tree at the published commit and release tag v4.3.0 contains no LICENSE, COPYING or NOTICE file. package.json declares BSD-2-Clause but there is no upstream license text to copy.",
-      "evidence": "Repository tree at 8ceb63797813d9ac69572a671b95cf58ffdf35b6 has no license file; raw LICENSE probe at tag v4.3.0 returned 404."
+      "refType": "commit",
+      "ref": "776ce43983cc1a1cca8d8eef85e579fc3ba50c1f",
+      "commit": "776ce43983cc1a1cca8d8eef85e579fc3ba50c1f",
+      "path": "LICENSE.md",
+      "sourceUrl": "https://raw.githubusercontent.com/estools/esrecurse/776ce43983cc1a1cca8d8eef85e579fc3ba50c1f/LICENSE.md",
+      "retrievedAt": "2026-12-18",
+      "sourceType": "upstream-later",
+      "upstreamRepository": "https://github.com/estools/esrecurse",
+      "upstreamRef": "776ce43983cc1a1cca8d8eef85e579fc3ba50c1f",
+      "files": [
+        {
+          "path": "LICENSE.md",
+          "storedAs": "LICENSE.md",
+          "sourceUrl": "https://raw.githubusercontent.com/estools/esrecurse/776ce43983cc1a1cca8d8eef85e579fc3ba50c1f/LICENSE.md",
+          "sha256": "cb1764d4708e870cc694de13d499af2e6ee98d2751026e3a3f79de608f4f4ea0",
+          "bytes": 1403
+        }
+      ],
+      "note": "The package version shipped no license file, but upstream added LICENSE.md after this release (commit 776ce43983cc1a1cca8d8eef85e579fc3ba50c1f); that upstream license text is included. Published revision: commit 8ceb63797813d9ac69572a671b95cf58ffdf35b6."
     },
     {
       "name": "natural-compare",
       "version": "1.4.0",
       "declaredLicense": "MIT",
       "repository": "https://github.com/litejs/natural-compare-lite",
-      "ref": "tag v1.4.0 (commit eec83eee67cfac84d6db30cdd65363f155673770)",
-      "reason": "The npm tarball contains no license file, and the upstream repository tree at release tag v1.4.0 contains no LICENSE, COPYING or NOTICE file. A LICENSE file was added to the repository only later, on 2024-10-11 (commit 6b42bc713dca), after version 1.4.0 was published on 2016-07-22.",
-      "evidence": "Repository tree at tag v1.4.0 / commit eec83eee67cfac84d6db30cdd65363f155673770 has no license file; raw LICENSE probe at v1.4.0 returned 404. GitHub commit history for LICENSE: 6b42bc713dca (2024-10-11, 'Add LICENSE')."
+      "refType": "commit",
+      "ref": "6b42bc713dca62f35b927cd06b69a82e297f019b",
+      "commit": "6b42bc713dca62f35b927cd06b69a82e297f019b",
+      "path": "LICENSE",
+      "sourceUrl": "https://raw.githubusercontent.com/litejs/natural-compare-lite/6b42bc713dca62f35b927cd06b69a82e297f019b/LICENSE",
+      "retrievedAt": "2026-12-18",
+      "sourceType": "upstream-later",
+      "upstreamRepository": "https://github.com/litejs/natural-compare-lite",
+      "upstreamRef": "6b42bc713dca62f35b927cd06b69a82e297f019b",
+      "files": [
+        {
+          "path": "LICENSE",
+          "storedAs": "LICENSE",
+          "sourceUrl": "https://raw.githubusercontent.com/litejs/natural-compare-lite/6b42bc713dca62f35b927cd06b69a82e297f019b/LICENSE",
+          "sha256": "353fe762ba595bf1ffe786acf0f5984bb164205901d74f258af195fc8228c67d",
+          "bytes": 1087
+        }
+      ],
+      "note": "The package version shipped no license file, but upstream added LICENSE after this release (commit 6b42bc713dca62f35b927cd06b69a82e297f019b); that upstream license text is included. Published revision: tag v1.4.0 (commit eec83eee67cfac84d6db30cdd65363f155673770)."
     },
     {
       "name": "pg-types",
       "version": "2.2.0",
       "declaredLicense": "MIT",
-      "repository": "https://github.com/brianc/node-pg-types",
-      "ref": "commit d9d9dfb87eb50914043cbc178c301b7dd3b0c50d",
-      "reason": "The npm tarball contains no license file, and the upstream repository tree at the published commit contains no LICENSE, COPYING or NOTICE file. package.json declares MIT but there is no upstream license text to copy.",
-      "evidence": "Repository tree at d9d9dfb87eb50914043cbc178c301b7dd3b0c50d contains parsers, tests, README.md, package.json, package-lock.json and Makefile; no license file."
+      "repository": "https://github.com/spdx/license-list-data",
+      "refType": "commit",
+      "ref": "8ef412df51e71cd92dafdf837676973375627222",
+      "commit": "8ef412df51e71cd92dafdf837676973375627222",
+      "path": "text/MIT.txt",
+      "sourceUrl": "https://raw.githubusercontent.com/spdx/license-list-data/8ef412df51e71cd92dafdf837676973375627222/text/MIT.txt",
+      "retrievedAt": "2026-12-18",
+      "sourceType": "canonical-spdx",
+      "upstreamRepository": "https://github.com/brianc/node-pg-types",
+      "upstreamRef": "commit d9d9dfb87eb50914043cbc178c301b7dd3b0c50d",
+      "note": "The package declares MIT but no license file exists in the npm tarball or in its upstream repository at the published revision. The canonical SPDX MIT text is included with the copyright notice derived from the package npm author metadata and the publication year 2019. Upstream revision: commit d9d9dfb87eb50914043cbc178c301b7dd3b0c50d.",
+      "files": [
+        {
+          "path": "text/MIT.txt",
+          "storedAs": "MIT.txt",
+          "sourceUrl": "https://raw.githubusercontent.com/spdx/license-list-data/8ef412df51e71cd92dafdf837676973375627222/text/MIT.txt",
+          "sha256": "0ca0c46e43eda6532e50af1582c514e75abfa7f658209227f817390fde202e7f",
+          "bytes": 1073
+        }
+      ]
     },
     {
       "name": "pgpass",
       "version": "1.0.5",
       "declaredLicense": "MIT",
-      "repository": "https://github.com/hoegaarden/pgpass",
-      "ref": "commit 4230ed5e417ba6044ea7eb80b7c33db9ec301398",
-      "reason": "The npm tarball contains no license file, and the upstream repository tree at the published commit and release tag v1.0.5 contains no LICENSE, COPYING or NOTICE file. package.json declares MIT but there is no upstream license text to copy.",
-      "evidence": "Repository tree at 4230ed5e417ba6044ea7eb80b7c33db9ec301398 has no license file; raw LICENSE probe at tag v1.0.5 returned 404."
+      "repository": "https://github.com/spdx/license-list-data",
+      "refType": "commit",
+      "ref": "8ef412df51e71cd92dafdf837676973375627222",
+      "commit": "8ef412df51e71cd92dafdf837676973375627222",
+      "path": "text/MIT.txt",
+      "sourceUrl": "https://raw.githubusercontent.com/spdx/license-list-data/8ef412df51e71cd92dafdf837676973375627222/text/MIT.txt",
+      "retrievedAt": "2026-12-18",
+      "sourceType": "canonical-spdx",
+      "upstreamRepository": "https://github.com/hoegaarden/pgpass",
+      "upstreamRef": "commit 4230ed5e417ba6044ea7eb80b7c33db9ec301398",
+      "note": "The package declares MIT but no license file exists in the npm tarball or in its upstream repository at the published revision. The canonical SPDX MIT text is included with the copyright notice derived from the package npm author metadata and the publication year 2021. Upstream revision: commit 4230ed5e417ba6044ea7eb80b7c33db9ec301398.",
+      "files": [
+        {
+          "path": "text/MIT.txt",
+          "storedAs": "MIT.txt",
+          "sourceUrl": "https://raw.githubusercontent.com/spdx/license-list-data/8ef412df51e71cd92dafdf837676973375627222/text/MIT.txt",
+          "sha256": "ad200790e52a8effc346311cf5bb5d5bb54aadd2bb75b0b69d30a83f9d6a23af",
+          "bytes": 1069
+        }
+      ]
     }
   ],
+  "unresolved": [],
   "coverage": {
     "note": "Platform lists are the initial packages without a shipped license file, captured before this fallback bundle is merged. Host lists come from pnpm licenses list on macOS arm64; Linux lists are derived from the pnpm-lock.yaml optional-dependency graph and package file listings at the pinned versions. Resolved packages move to entries; unresolved packages stay in unresolved with evidence.",
     "retrievedAt": "2026-12-18",

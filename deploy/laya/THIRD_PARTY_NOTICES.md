@@ -32,6 +32,13 @@ the image build, `collect-python-licenses.py` enumerates every installed distrib
 Distributions that ship no license file are listed explicitly in both generated files instead
 of being silently omitted.
 
+The build passes `--system`, so the collector also records every installed Debian base-OS package
+from `/var/lib/dpkg/status`, copies its `/usr/share/doc/<package>/copyright`, copies the texts in
+`/usr/share/common-licenses`, and copies the Python interpreter's `LICENSE.txt`. The generated
+inventory and notice are the complete base-OS manifest for this image; the copied files are under
+`/usr/share/licenses/arcanex-voice/python/base-os/`. Base OS packages without a copyright file,
+or a missing interpreter license, are recorded explicitly and fail the image gate.
+
 ## Laya server
 
 The combined repository MIT license with the inherited and project copyright

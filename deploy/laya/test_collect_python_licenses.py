@@ -42,10 +42,10 @@ class CollectorTest(unittest.TestCase):
         self.output = os.path.join(self.temp.name, "licenses")
         os.makedirs(self.root)
 
-    def run_collector(self, output=None):
+    def run_collector(self, output=None, extra=()):
         output = output or self.output
         run = subprocess.run(
-            [sys.executable, "-I", SCRIPT, "--output-dir", output, "--path", self.root],
+            [sys.executable, "-I", SCRIPT, "--output-dir", output, "--path", self.root, *extra],
             capture_output=True,
             text=True,
             timeout=60,
@@ -198,6 +198,62 @@ License: MIT
         self.assertNotIn("..", os.path.basename(os.path.dirname(copied)))
         self.assertNotIn(self.temp.name, json.dumps(inventory))
         self.assertNotIn(self.temp.name, notices)
+
+    def test_collects_base_os_common_licenses_and_python_interpreter(self):
+        doc_root = os.path.join(self.temp.name, "share-doc")
+        package_doc = os.path.join(doc_root, "base-files")
+        os.makedirs(package_doc)
+        with open(os.path.join(package_doc, "copyright"), "w", encoding="utf-8") as handle:
+            handle.write("Base files copyright and licence\n")
+        dpkg = os.path.join(self.temp.name, "dpkg-status")
+        with open(dpkg, "w", encoding="utf-8") as handle:
+            handle.write(
+                "Package: base-files\nStatus: install ok installed\nVersion: 12.4+deb12u5\n\n"
+                "Package: missing-copyright\nStatus: install ok installed\nVersion: 2.0\n\n"
+                "Package: removed-package\nStatus: deinstall ok config-files\nVersion: 1.0\n"
+            )
+        common = os.path.join(self.temp.name, "common-licenses")
+        os.makedirs(common)
+        with open(os.path.join(common, "GPL-2"), "w", encoding="utf-8") as handle:
+            handle.write("GPL version 2 text\n")
+        python_license = os.path.join(self.temp.name, "py-license.txt")
+        with open(python_license, "w", encoding="utf-8") as handle:
+            handle.write("Python license text\n")
+
+        run, inventory, notices = self.run_collector(
+            extra=(
+                "--system",
+                "--system-doc-root", doc_root,
+                "--dpkg-status", dpkg,
+                "--common-licenses", common,
+                "--python-license", python_license,
+            )
+        )
+        base = inventory["base_os"]
+        self.assertTrue(base["enabled"])
+        self.assertEqual(base["summary"], {
+            "packages": 2,
+            "with_license_file": 1,
+            "without_license_file": 1,
+            "common_licenses": 1,
+            "python_interpreter_license": True,
+        })
+        packages = {package["name"]: package for package in base["packages"]}
+        self.assertEqual(set(packages), {"base-files", "missing-copyright"})
+        self.assertFalse(packages["base-files"]["missing_license_file"])
+        self.assertTrue(packages["missing-copyright"]["missing_license_file"])
+        self.assertTrue(os.path.isfile(os.path.join(self.output, packages["base-files"]["license_files"][0])))
+        self.assertTrue(os.path.isfile(os.path.join(self.output, base["common_licenses"][0])))
+        self.assertTrue(os.path.isfile(os.path.join(self.output, base["python_interpreter"]["license_files"][0])))
+        self.assertIn("Base OS packages: 2", notices)
+        self.assertIn("Base OS packages without a copyright file: 1", notices)
+        self.assertIn("Common license files: 1", notices)
+        self.assertIn("Python interpreter license: present", notices)
+        self.assertIn("base-files@12.4+deb12u5", notices)
+        with open(os.path.join(self.output, packages["base-files"]["license_files"][0]), encoding="utf-8") as handle:
+            self.assertEqual(handle.read(), "Base files copyright and licence\n")
+        self.assertNotIn(self.temp.name, notices)
+        self.assertNotIn(self.temp.name, json.dumps(inventory))
 
     def test_symlinked_license_files_are_not_followed(self):
         secret_dir = os.path.join(self.temp.name, "outside")

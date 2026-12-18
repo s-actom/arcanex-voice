@@ -37,12 +37,17 @@ if [ "$variant" = "laya" ]; then
     grep -q "Apache License" /usr/share/licenses/laya/LICENSE
     grep -q "Laya" "$base/THIRD_PARTY_NOTICES.md"
     grep -q "importlib.metadata" "$base/THIRD_PARTY_NOTICES.md"
+    grep -q "Base OS" "$base/THIRD_PARTY_NOTICES.md"
     grep -q "\"schema\": \"arcanex-python-license-inventory/1\"" "$python/inventory.json"
     grep -q "\"packages\"" "$python/inventory.json"
     grep -q "\"missing_license_file\"" "$python/inventory.json"
     grep -q "Declared license" "$python/THIRD_PARTY_LICENSES.txt"
     grep -q "Scope: every Python distribution installed" "$python/THIRD_PARTY_LICENSES.txt"
+    grep -q "Base OS packages" "$python/THIRD_PARTY_LICENSES.txt"
+    grep -q '"base_os"' "$python/inventory.json"
+    python -I -c "import json; d=json.load(open(\"$python/inventory.json\")); assert d[\"base_os\"][\"enabled\"] and d[\"base_os\"][\"summary\"][\"packages\"] > 0 and d[\"base_os\"][\"summary\"][\"without_license_file\"] == 0 and d[\"base_os\"][\"python_interpreter\"][\"missing_license_file\"] is False"
     find "$python/distributions" -type f | grep -q .
+    find "$python/base-os" -type f | grep -q .
   ' sh
   echo "licence notices present: $image (laya)"
   exit 0
@@ -66,6 +71,7 @@ if [ "$variant" = "wacalls" ]; then
     grep -q "jotadev66" /usr/share/licenses/wacalls/LICENSE
     grep -q "Permission is hereby granted" /usr/share/licenses/wacalls/mlow/LICENSE
     grep -q "whatsmeow" /usr/share/licenses/wacalls/THIRD_PARTY_NOTICES.md
+    grep -q "https://github.com/tulir/whatsmeow/tree/19d61352436f" /usr/share/licenses/wacalls/THIRD_PARTY_NOTICES.md
     grep -q "Mozilla Public License Version 2.0" /usr/share/licenses/wacalls/MPL-2.0.txt
     grep -q "whatsmeow" /usr/share/licenses/wacalls/go/MODULES.txt
     grep -q "Fallback licence files" /usr/share/licenses/wacalls/go/FALLBACKS.txt
@@ -84,6 +90,7 @@ required=(
   "$base/licenses/MPL-2.0.txt"
   "$base/licenses/LGPL-3.0-or-later.txt"
   "$base/npm/THIRD_PARTY_LICENSES.txt"
+  "$base/licenses/npm-resolved/manifest.json"
 )
 if [ "$variant" = "panel" ]; then
   required+=(
@@ -109,7 +116,10 @@ docker run --rm --entrypoint sh "$image" -c '
   grep -q "Permission is hereby granted" "$base/LICENSE"
   grep -q "ARCANEX Voice" "$base/CREDITS.md"
   grep -q "whatsmeow" "$base/THIRD_PARTY_NOTICES.md"
+  grep -q "https://github.com/tulir/whatsmeow/tree/19d61352436f" "$base/THIRD_PARTY_NOTICES.md"
+  grep -q "https://github.com/lovell/sharp-libvips" "$base/THIRD_PARTY_NOTICES.md"
   grep -q "Declared license" "$base/npm/THIRD_PARTY_LICENSES.txt"
+  grep -q "Packages without a shipped license file: 0" "$base/npm/THIRD_PARTY_LICENSES.txt"
   if [ "$variant" = "panel" ]; then
     grep -q "SIL Open Font License" "$base/OFL-atkinson-hyperlegible.txt"
     grep -q "SIL Open Font License" "$base/OFL-ibm-plex-mono.txt"

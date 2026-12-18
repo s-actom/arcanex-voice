@@ -81,7 +81,11 @@ The image also contains [`laya`](https://pypi.org/project/laya/) 0.4.31 (Apache 
 build enumerates every installed Python distribution with `importlib.metadata` and ships its
 license files and generated inventory under `/usr/share/licenses/arcanex-voice/python/`:
 `inventory.json`, `THIRD_PARTY_LICENSES.txt`, and `distributions/`. Distributions without a
-license file are marked explicitly there. The combined repository license is
+license file are marked explicitly there. The same build inventories Debian base-OS packages and
+their `/usr/share/doc/*/copyright` files via `/var/lib/dpkg/status`, copies
+`/usr/share/common-licenses`, and includes the Python interpreter's `LICENSE.txt` under
+`base-os/`; the Python inventory is the complete manifest for that image build. The combined
+repository license is
 `/usr/share/licenses/arcanex-voice/LICENSE`, the Apache 2.0 text as
 `/usr/share/licenses/laya/LICENSE`, and the image notice as
 `/usr/share/licenses/arcanex-voice/THIRD_PARTY_NOTICES.md`. The upstream authors wrote the image's HTTP server at
