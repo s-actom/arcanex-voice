@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+/* eslint-disable no-console -- This CLI reports validation results on stdout/stderr. */
 /**
  * Validate CycloneDX JSON SBOMs before a release publishes them.
  *
