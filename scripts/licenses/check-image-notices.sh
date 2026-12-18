@@ -31,7 +31,7 @@ if [ "$variant" = "laya" ]; then
       fi
     done
     expected_license_sha256="c0e960d91d9ef5ef63761e66abb45c94bd84d04420832ca5195739c42db4f7d0"
-    [ "$(sha256sum "$base/LICENSE" | awk '{print $1}')" = "$expected_license_sha256" ]
+    [ "$(sha256sum "$base/LICENSE" | awk "{print \$1}")" = "$expected_license_sha256" ]
     grep -q "Copyright (c) 2026 Gonçalo Ferro" "$base/LICENSE"
     grep -q "Permission is hereby granted" "$base/LICENSE"
     grep -q "Apache License" /usr/share/licenses/laya/LICENSE
@@ -44,7 +44,7 @@ if [ "$variant" = "laya" ]; then
     grep -q "Declared license" "$python/THIRD_PARTY_LICENSES.txt"
     grep -q "Scope: every Python distribution installed" "$python/THIRD_PARTY_LICENSES.txt"
     grep -q "Base OS packages" "$python/THIRD_PARTY_LICENSES.txt"
-    grep -q '"base_os"' "$python/inventory.json"
+    grep -q "\"base_os\"" "$python/inventory.json"
     python -I -c "import json; d=json.load(open(\"$python/inventory.json\")); assert d[\"base_os\"][\"enabled\"] and d[\"base_os\"][\"summary\"][\"packages\"] > 0 and d[\"base_os\"][\"summary\"][\"without_license_file\"] == 0 and d[\"base_os\"][\"python_interpreter\"][\"missing_license_file\"] is False"
     find "$python/distributions" -type f | grep -q .
     find "$python/base-os" -type f | grep -q .
@@ -75,7 +75,7 @@ if [ "$variant" = "wacalls" ]; then
     grep -q "Mozilla Public License Version 2.0" /usr/share/licenses/wacalls/MPL-2.0.txt
     grep -q "whatsmeow" /usr/share/licenses/wacalls/go/MODULES.txt
     grep -q "Fallback licence files" /usr/share/licenses/wacalls/go/FALLBACKS.txt
-    awk -F '\t' '$0 !~ /^#/ && $2 == 0 { bad = 1 } END { exit bad }' /usr/share/licenses/wacalls/go/MODULES.txt
+    awk -F "\t" "\$0 !~ /^#/ && \$2 == 0 { bad = 1 } END { exit bad }" /usr/share/licenses/wacalls/go/MODULES.txt
     find /usr/share/licenses/wacalls/go/modules -type f | grep -q .
   ' sh
   echo "licence notices present: $image (wacalls)"
@@ -112,7 +112,7 @@ docker run --rm --entrypoint sh \
     fi
   done
   expected_license_sha256="c0e960d91d9ef5ef63761e66abb45c94bd84d04420832ca5195739c42db4f7d0"
-  [ "$(sha256sum "$base/LICENSE" | awk '{print $1}')" = "$expected_license_sha256" ]
+  [ "$(sha256sum "$base/LICENSE" | awk "{print \$1}")" = "$expected_license_sha256" ]
   grep -q "Copyright (c) 2026 Gonçalo Ferro" "$base/LICENSE"
   grep -q "Permission is hereby granted" "$base/LICENSE"
   grep -q "ARCANEX Voice" "$base/CREDITS.md"
