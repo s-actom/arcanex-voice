@@ -35,7 +35,7 @@ see [What it does today](./docs/reference/capabilities.md).
 - A voice pipeline that combines transcription, a text model, and speech synthesis as an
   alternative to direct voice engines.
 - New tools for scheduling, CRM, and payments.
-- A DeskcommCRM connector.
+- An ARCANEX CRM connector.
 - Assisted transfer, where the agent explains the call before handing it over.
 - A live supervision panel.
 - Call queues and business hours.
@@ -73,7 +73,7 @@ claim the issue or open one, as described in [Contributing](CONTRIBUTING.md).
 | Scheduling tool | M | Booking and rescheduling are frequent phone requests | The `Tool` interface and a new file under `packages/tools/src/tools/` |
 | CRM tool | M | Identify the caller and record what was agreed | The `Tool` interface. See [Adding a tool](docs/guides/adicionar-uma-ferramenta.md) |
 | Payment tool | M | Send a payment link while the caller is on the line | The `Tool` interface. Use `request_approval` when an amount is involved |
-| DeskcommCRM connector | L | Connect calls and CRM records for people who run both products | The `send_whatsapp` tool and `whatsapp.connector` configuration in `packages/tools`. See [decision 0001](docs/decisions/0001-fronteira-com-o-deskcomm.md) |
+| ARCANEX CRM connector | L | Connect calls and CRM records for people who run both products | The `send_whatsapp` tool and `whatsapp.connector` configuration in `packages/tools`. The connector keeps the retained `deskcomm` protocol. See [decision 0022](docs/decisions/0022-conector-com-o-deskcomm-pelo-mcp.md) |
 | WhatsApp calls | L | Many customers call businesses on WhatsApp. [WaCalls](https://github.com/JotaDev66/WaCalls) (MIT), already used in DeskcommCRM, bridges WhatsApp calls in a self-hosted installation. It pairs the account by QR code as a linked device outside the official API. WhatsApp may block the number, so keep the feature optional, disabled by default, and subject to the outbound call rules | Call intake and audio server in `apps/voice`, and QR-code pairing in `apps/panel/src/server/whatsapp.ts`. See the [WhatsApp calling design and early decision requests](docs/specs/2026-11-12-ligacao-pelo-whatsapp.md) |
 | Call queues and business hours | M | Many calls are missed after hours or when everyone is busy | Call intake in `apps/voice`, and agent and line screens in `apps/panel` |
 | Voice IVR | M | Route the call to the right agent before the conversation starts | Call intake in `apps/voice`. AudioSocket already sends keypad digits |

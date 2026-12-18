@@ -161,7 +161,7 @@ services:
   wacalls:
     profiles: ["whatsapp-calls"]
     # Build from vendored source. The local tag identifies the source and build recipe.
-    image: localhost/deskvoice-wacalls:3a000edbef30-47bd99a48c18
+    image: localhost/deskvoice-wacalls:3a000edbef30-28d83664d57f
     build: ./wacalls
     pull_policy: never
     restart: unless-stopped

@@ -70,7 +70,7 @@ The owner and administrators can access the WhatsApp settings.
 ## Pair a number
 
 1. Read the notice once the service is running.
-2. Click **Connect**. If an external DeskcommCRM or webhook connector is already configured, the
+2. Click **Connect**. If an external ARCANEX CRM or webhook connector is already configured, the
    panel asks you to confirm its replacement. This erases the stored token.
 3. When the QR code appears, open **WhatsApp → More options** (or **Settings**) **→ Linked
    devices → Link a device** on the phone and scan it.

@@ -41,7 +41,7 @@ data that will be replaced.
 | Is a Gemini or OpenAI key available? | Simulated calls can run without credentials. A live voice engine needs its provider key. |
 | Does the provider offer a firewall separate from the operating system? | The provider firewall can block RTP even when local configuration looks correct. |
 
-For a VPS that already runs DeskcommCRM, use the existing Caddy extension and Docker network
+For a VPS that already runs ARCANEX CRM, use the existing Caddy extension and Docker network
 alias. A loopback address in one container points into that container. Check the actual network
 with `docker network ls | grep _caddy-sites$`. See [co-hosting guidance](../../../docs/guides/na-mesma-vps-do-crm.md).
 

@@ -146,7 +146,7 @@ the same provider, after the call, through its text API (`/chat/completions` on 
 ticked (unticked by default) receives, after each call, the outcome, the summary and the analysis; it does not
 receive the caller's phone number, the transcript or the recording. But the summary and the analysis tell what
 was said: if the caller spoke a number or other data aloud, it goes along. What leaves is not deleted at the
-destination when the caller asks for erasure. Since 0.57.0, with "Send the call summary to the CRM" on (off by default), the connector's DeskcommCRM
+destination when the caller asks for erasure. Since 0.57.0, with "Send the call summary to the CRM" on (off by default), the connected ARCANEX CRM
 receives, after each call with a summary, the phone number on the other end (the caller, or whoever received the call the agent made), the direction, the time, the duration and
 the summary, as an internal note; it does not receive the transcript or the recording, and the note is not
 deleted in the CRM either when that person asks for erasure here.

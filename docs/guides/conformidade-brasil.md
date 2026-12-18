@@ -101,7 +101,7 @@ paths and dates:
 | `simulated` calls | The same server | Engine code |
 | Phone call audio | Your SIP trunk carrier | Trunk configuration |
 | QR-paired WhatsApp messages (WAHA) | Meta's WhatsApp servers. The WAHA service itself runs on your VPS | WhatsApp settings |
-| DeskcommCRM or operator webhook connector messages | The configured address and any onward recipients of that system | WhatsApp settings |
+| ARCANEX CRM or operator webhook connector messages | The configured address and any onward recipients of that system | WhatsApp settings |
 | Data from `call_webhook` or webhook notifications | Addresses in the allowed webhooks list | Allowed webhook settings |
 | Database, transcripts, and enabled recordings | Your VPS in its contracted country | Installation |
 

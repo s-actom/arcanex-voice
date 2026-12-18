@@ -11,7 +11,7 @@
 Arcanex Voice is an open source phone system run by AI agents on the operator's VPS. An agent answers
 calls, uses tools during the conversation, alerts a person or requests approval, transfers calls
 when needed, and starts tasks that continue after hang-up. Arcanex Voice is MIT-licensed, has no paid
-edition, and is a sibling project of DeskcommCRM. See the [project vision](VISION.md).
+edition, and is a sibling project of ARCANEX CRM. See the [project vision](VISION.md).
 
 Arcanex Voice ships as source code, and operators install it on their own VPS. A change that works
 locally but fails on a fresh install is a product defect. Operators must be able to use features

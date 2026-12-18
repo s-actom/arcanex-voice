@@ -1,0 +1,9 @@
+# Fallback licence texts for WaCalls Go modules whose module tree yields no
+# matching licence file during the offline image build.
+# One tab-separated row per file. Columns:
+# module	version	file	upstream_path	source_url	source_ref	archive_url	retrieved	sha256
+# The source URL was verified against the module proxy archive at archive_url on
+# the retrieval date. The file column is relative to this directory.
+github.com/agnivade/levenshtein	v1.2.1	github.com/agnivade/levenshtein@v1.2.1/License.txt	License.txt	https://raw.githubusercontent.com/agnivade/levenshtein/v1.2.1/License.txt	v1.2.1	https://proxy.golang.org/github.com/agnivade/levenshtein/@v/v1.2.1.zip	2026-12-18	911d0fb30ff3345e4df60da21c2f2340a69bd98c0e3d1e79d27ae6177ebeb617
+github.com/kr/pretty	v0.3.1	github.com/kr/pretty@v0.3.1/License	License	https://raw.githubusercontent.com/kr/pretty/v0.3.1/License	v0.3.1	https://proxy.golang.org/github.com/kr/pretty/@v/v0.3.1.zip	2026-12-18	283c28b781bc7487bd7bcaf453cbd811f5ee8d7ce625cfcf8dcacae6ba1f4bb5
+github.com/kr/text	v0.2.0	github.com/kr/text@v0.2.0/License	License	https://raw.githubusercontent.com/kr/text/v0.2.0/License	v0.2.0	https://proxy.golang.org/github.com/kr/text/@v/v0.2.0.zip	2026-12-18	283c28b781bc7487bd7bcaf453cbd811f5ee8d7ce625cfcf8dcacae6ba1f4bb5

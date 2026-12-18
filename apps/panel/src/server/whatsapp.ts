@@ -320,6 +320,6 @@ export async function sendTest(deps: ServerDeps, session: Session, to: string | 
 export async function checkCrm(deps: ServerDeps, session: Session): Promise<DeskcommCheck> {
   const connector = await withOrg(deps.db, session.organizationId, (q) => loadWhatsAppConnector(q, deps.secretKey));
   if (connector === null || connector.type !== "deskcomm" || connector.crmUrl === undefined)
-    throw new ApiError(409, "deskcomm_crm_not_configured", "Save the DeskcommCRM connector with the CRM address first.");
+    throw new ApiError(409, "deskcomm_crm_not_configured", "Save the ARCANEX CRM connector with the CRM address first.");
   return checkDeskcomm({ crmUrl: connector.crmUrl, token: connector.token }, { fetch: deps.fetch, lookup: deps.lookup });
 }

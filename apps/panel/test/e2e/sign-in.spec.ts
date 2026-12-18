@@ -37,8 +37,8 @@ test.describe("a browser configured for Portuguese", () => {
 
   test("starts in English and retains the selected dashboard language across reloads", async ({ page }) => {
     await page.goto("/login");
-    await expect(page).toHaveTitle("Arcanex Voice");
-    await expect(page.getByText("Arcanex Voice", { exact: true })).toBeVisible();
+    await expect(page).toHaveTitle("ARCANEX Voice");
+    await expect(page.getByText("ARCANEX Voice", { exact: true })).toBeVisible();
     const root = page.locator("html");
     await expect(root).toHaveAttribute("lang", "en");
     await expect(page.getByRole("heading", { name: login.title, exact: true })).toBeVisible();

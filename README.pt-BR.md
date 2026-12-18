@@ -1,11 +1,18 @@
 <div align="center">
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/brand/arcanex-voice-hero-dark.svg">
-  <img src="docs/assets/brand/arcanex-voice-hero-light.svg" alt="Arcanex Voice" width="100%">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/brand/arcanex-monogram-gold-512.png">
+  <img src="docs/assets/brand/arcanex-monogram-burgundy-512.png" alt="ARCANEX" width="72" height="41">
 </picture>
 
-<h1>Arcanex Voice</h1>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/brand/arcanex-voice-hero-dark.svg">
+  <img src="docs/assets/brand/arcanex-voice-hero-light.svg" alt="ARCANEX Voice" width="100%">
+</picture>
+
+<h1>ARCANEX Voice</h1>
+
+**Mantido e desenvolvido pela ARCANEX.**
 
 **Infraestrutura de código aberto para agentes de voz inteligentes.**
 
@@ -19,7 +26,7 @@ Atenda ligações SIP, execute ferramentas durante a conversa e peça ajuda a um
 
 ## Veja em funcionamento
 
-![Painel de chamadas do Arcanex Voice com atividade simulada](docs/assets/screenshots/call-dashboard.webp)
+![Painel de chamadas do ARCANEX Voice com atividade simulada](docs/assets/screenshots/call-dashboard.webp)
 
 O Asterisk recebe a ligação e inicia uma sessão de voz. O agente pode executar ferramentas, aguardar uma decisão ou transferir a chamada. A linha do tempo mostra o que aconteceu, e um processo separado executa as tarefas após o desligamento.
 
@@ -37,7 +44,7 @@ O Asterisk recebe a ligação e inicia uma sessão de voz. O agente pode executa
 
 ## Arquitetura
 
-![Diagrama da arquitetura do Arcanex Voice](docs/assets/diagrams/arcanex-voice-architecture.svg)
+![Diagrama da arquitetura do ARCANEX Voice](docs/assets/diagrams/arcanex-voice-architecture.svg)
 
 O Asterisk entrega o controle e o áudio ao serviço de voz. O serviço seleciona o provedor e grava eventos no PostgreSQL. O painel Next.js exibe os eventos e recebe decisões de aprovação. Outro processo trata as tarefas enfileiradas.
 
@@ -76,8 +83,10 @@ Use o seu próprio computador em vez de um servidor: [macOS, Windows e Linux des
 - [Instalação e operação](install/README.md) e [referência de implantação](docs/guides/deployment-reference.md)
 - [Arquitetura](ARCHITECTURE.md) e [ciclo da chamada](docs/architecture/call-lifecycle.md)
 - [Segurança](SECURITY.md), [contribuição](CONTRIBUTING.md) e [regras do projeto](AGENTS.md)
-- [Avisos legais e procedência](CREDITS.md)
+- [Avisos legais e procedência](CREDITS.md) e [inventário de licenças de terceiros](THIRD_PARTY_NOTICES.md)
+- [Listas de materiais de software (SBOM)](docs/sbom.md)
+- [Política de manutenção e upstream](MAINTENANCE.md)
 
 **Stack** · TypeScript · Node.js · Next.js · PostgreSQL · Asterisk · Docker
 
-O Arcanex Voice é um projeto independente de código aberto mantido pela [ARCANEX](https://github.com/s-actom) e distribuído sob a [licença MIT](LICENSE), que preserva o aviso de copyright original.
+O ARCANEX Voice é um projeto independente de código aberto. É mantido e desenvolvido pela ARCANEX e distribuído sob a [licença MIT](LICENSE), que preserva o aviso de copyright original e o aviso da ARCANEX.
