@@ -117,7 +117,7 @@ const settings: SettingsDictionary = {
   whatsappLead: "Alternativa al número conectado por código QR: el agente envía los mensajes y los avisos por un sistema tuyo. Sin número conectado y sin conector, dice en la llamada que no pudo enviar.",
   connectorIsWaha: "El envío sale por un número de WhatsApp conectado por código QR. Para usar un conector externo, un dueño o administrador desconecta el número antes.",
   connectorType: "Tipo",
-  typeDeskcomm: "DeskcommCRM",
+  typeDeskcomm: "ARCANEX CRM",
   typeWebhook: "Webhook propio",
   url: "Dirección",
   token: "Token",

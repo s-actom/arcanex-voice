@@ -23,7 +23,7 @@ export interface Fragment {
 export class InvalidFragment extends Error {}
 
 const ATTENTION_HEADING = /^##\s+(?:Action required|Requer atenção)\s*$/i;
-const CREDIT = /(?:Credit|Crédito):\s*@[\w-]+/;
+const CREDIT = /(?:Credit|Crédito):\s*(?:Gonçalo Ferro|ARCANEX)/;
 const FIELDS = ["impact", "section", "title"];
 
 function oneOf<T extends string>(field: string, value: string | undefined, allowed: readonly T[]): T {
@@ -72,7 +72,7 @@ export function parseFragment(file: string, text: string): Fragment {
   const body = bodyLines.join("\n").trim();
   if (!body) throw new InvalidFragment("empty body. Describe what the installation owner needs to know before updating.");
   if (/\n\s*\n/.test(body)) throw new InvalidFragment("the body must be a single paragraph. Put implementation details in the pull request.");
-  if (!CREDIT.test(body)) throw new InvalidFragment("missing author credit. End the body with `Credit: @username.`");
+  if (!CREDIT.test(body)) throw new InvalidFragment("missing author credit. End the body with `Credit: Gonçalo Ferro.`");
 
   const attention = attentionLines.join("\n").trim() || null;
   if (impact === "operator_action" && !attention) {

@@ -238,7 +238,7 @@ const timeline: TimelineDictionary = {
       erased: "La llamada se borró a pedido de quien llamó. No se envió nada.",
       no_number: "La llamada no tiene el número de quien llamó, o terminó sin resumen. No se envió nada.",
     } as Record<string, string>,
-    crm_note_skipped: "Resumen de la llamada no enviado al CRM. El conector de WhatsApp ya no apunta a DeskcommCRM, y la opción queda sin efecto hasta que vuelva, en Configuración → WhatsApp.",
+    crm_note_skipped: "Resumen de la llamada no enviado al CRM. El conector de WhatsApp ya no apunta a ARCANEX CRM, y la opción queda sin efecto hasta que vuelva, en Configuración → WhatsApp.",
     crm_note_failed_retrying: "Intento {attempt}. Viene otro intento a continuación.",
     crm_note_failed_gave_up: "Intento {attempt}, el último. Revise el conector en Configuración → WhatsApp.",
     transcript_purged: "Texto borrado por el plazo de conservación de la transcripción.",

@@ -1,4 +1,4 @@
-// dono: @s-actom
+// dono: Gonçalo Ferro
 // motivo: An MCP server exposes tools to the engine as `<slug>__<nome>`. A built-in tool that
 //   uses `__` could collide with a registered server's tool and leave the model unable to choose.
 //   Limit: the check requires a literal `name: "…"` so it can inspect every tool name.

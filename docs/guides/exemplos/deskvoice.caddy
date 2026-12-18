@@ -1,4 +1,4 @@
-# Example: expose the Arcanex Voice dashboard through DeskcommCRM's Caddy.
+# Example: expose the Arcanex Voice dashboard through ARCANEX CRM's Caddy.
 # Copy this file to a new .caddy file in the CRM checkout's caddy-sites/ directory.
 # Leave the tracked caddy-sites/README.caddy untouched so the CRM updater can run.
 # See docs/guides/na-mesma-vps-do-crm.md for the full setup.

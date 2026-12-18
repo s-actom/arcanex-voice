@@ -1,4 +1,4 @@
-// dono: @s-actom
+// dono: Gonçalo Ferro
 // motivo: Installation and runtime entry points must work without the former maintainers' infrastructure.
 // revisar em: 2027-06-06
 import { describe, expect, it } from "vitest";
@@ -33,8 +33,8 @@ describe("independent installation and runtime", () => {
   });
 
   it("detects the former repository and registry paths", () => {
-    expect(formerHosts.test("https://api.github.com/repos/DeskLabs-OpenSource/DeskVoice/releases")).toBe(true);
-    expect(formerHosts.test("https://raw.githubusercontent.com/DeskLabs-OpenSource/DeskVoice/main/install/get.sh")).toBe(true);
+    expect(formerHosts.test("https://api.github.com/repos/DeskLabs-OpenSource/ARCANEX Voice/releases")).toBe(true);
+    expect(formerHosts.test("https://raw.githubusercontent.com/DeskLabs-OpenSource/ARCANEX Voice/main/install/get.sh")).toBe(true);
     expect(formerHosts.test("ghcr.io/desklabs-opensource/wacalls")).toBe(true);
     expect(formerHosts.test("ghcr.io/s-actom/deskvoice-panel")).toBe(false);
   });

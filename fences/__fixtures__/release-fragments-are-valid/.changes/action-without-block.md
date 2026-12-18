@@ -4,4 +4,4 @@ section: changed
 title: Pede ação e não diz qual
 ---
 
-Texto. Crédito: @alguem.
+Texto. Crédito: Gonçalo Ferro.

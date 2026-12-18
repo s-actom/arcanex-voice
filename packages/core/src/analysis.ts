@@ -3,7 +3,7 @@ import { z } from "zod";
 /**
  * Post-call analysis (design `docs/specs/2026-11-13-analise-da-ligacao.md`, sections 3.2 to 3.4).
  * Lives in `core` because three consumers cannot import the voice engine: cleanup
- * (`purgeTranscripts`), the panel, and later delivery to Deskcomm. The model reports how the agent
+ * (`purgeTranscripts`), the panel, and later delivery to ARCANEX CRM. The model reports how the agent
  * did on each criterion, and `scoreOf` computes the score.
  */
 

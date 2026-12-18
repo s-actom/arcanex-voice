@@ -15,7 +15,7 @@
 If updates require terminal use, operators without infrastructure experience may postpone them
 and continue running code with known defects.
 
-DeskcommCRM's dashboard updater had four observed failures: an update took an installation
+ARCANEX CRM's dashboard updater had four observed failures: an update took an installation
 offline without rollback, an accepted request never completed and blocked later requests, the
 panel reported a version that was not running for days, and the update button disappeared
 without explaining an agent failure.

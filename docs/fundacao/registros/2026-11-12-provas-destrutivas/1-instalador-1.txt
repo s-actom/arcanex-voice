@@ -9,7 +9,7 @@
 
 ▶ 2 de 5 · Conferindo a rede (é aqui que ligação fica muda)
   ✓ IP público <IP-da-VPS>, direto na placa de rede desta máquina
-  ✓ Portas de telefonia: já estão com o Asterisk do DeskVoice (instalação anterior)
+  ✓ Portas de telefonia: já estão com o Asterisk do ARCANEX Voice (instalação anterior)
   ✓ Portas 80 e 443 disponíveis (o painel só as usa com domínio, para o HTTPS)
   O que foi conferido é esta máquina. Não dá para provar daqui que o provedor deixa o áudio (UDP)
   passar: a prova final é a primeira ligação, pelo teste que fica na tela Linha do painel.
@@ -29,7 +29,7 @@
  Image caddy:2.11.9-alpine@sha256:0bbb055bda6793c999bde78b1b5ce3e89f829fb031af2cf50056ea1246559fee Pulled 
  Image andrius/asterisk@sha256:927d4c98777149c3380c4f8d0e82b1b1ba9e7b38528f86c1e1593d5a25032f27 Pulled 
  Image postgres:17.11-alpine@sha256:e5d2edd28b1f8d40a0a6c0c9cdc545b19b56a0d5d88f94bc11a97d970d4700d0 Pulled 
-  ✓ Imagens do DeskVoice 0.4.0 baixadas
+  ✓ Imagens do ARCANEX Voice 0.4.0 baixadas
   Subindo o banco...
  Container deskvoice-postgres-1 Running 
  Container deskvoice-postgres-1 Waiting 

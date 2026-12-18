@@ -1,4 +1,4 @@
-// dono: @s-actom
+// dono: Gonçalo Ferro
 // motivo: Rule 10 in AGENTS.md requires tests to bind to port 0. A new `listen(3000)` could
 //   slip through and cause tests or CI runs on the same host to compete for a port.
 // revisar em: 2027-05-10

@@ -1,6 +1,6 @@
 /**
  * Agent vocabulary: names and terms the agent should expect to hear on a call. The API and panel
- * use one validation rule. DeskVoice sets the limits because Gemini Live and OpenAI Realtime do not
+ * use one validation rule. ARCANEX Voice sets the limits because Gemini Live and OpenAI Realtime do not
  * publish their own (design `docs/specs/2026-11-13-ouvido-vocabulario-e-diagnostico.md`). No
  * database dependency: importing `@deskvoice/core/vocabulary` keeps the rest of the package,
  * including `pg`, out of the browser.

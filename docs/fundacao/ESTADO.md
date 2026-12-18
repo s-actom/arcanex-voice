@@ -1,6 +1,6 @@
 # Upstream foundation status
 
-This is a historical record of the DeskVoice foundation review. The initial snapshot was
+This is a historical record of the ARCANEX Voice foundation review. The initial snapshot was
 November 11, 2026 at `f018499`. The upstream maintenance session revisited phases 6, 8, 9, and 10
 on November 16 at `5c98a0c` (0.19.2), and reviewers revisited phase 7 on November 26 at
 `v0.50.0`. Phases 1–5 still reflect the initial snapshot.

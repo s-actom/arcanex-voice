@@ -220,7 +220,7 @@ class Session {
     const { result, sessionId } = await this.request("initialize", {
       protocolVersion: MCP_PROTOCOL_VERSIONS[0],
       capabilities: {},
-      clientInfo: { name: "DeskVoice", version: "1" },
+      clientInfo: { name: "ARCANEX Voice", version: "1" },
     });
     const init = initializeResultSchema.safeParse(result);
     if (!init.success) throw new McpProtocolError("MCP initialize result is out of the protocol (or the protocol version is not supported)");

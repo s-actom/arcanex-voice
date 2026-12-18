@@ -59,7 +59,7 @@ official social media account, or serving as a designated representative at an o
 
 ## Reporting and enforcement
 
-The ARCANEX maintainers, [@s-actom](https://github.com/s-actom), handle conduct reports. To request
+The ARCANEX maintainers, [Gonçalo Ferro](https://github.com/s-actom), handle conduct reports. To request
 a private reporting channel, [open an issue](https://github.com/s-actom/arcanex-voice/issues/new)
 titled `Code of Conduct contact request` and tag the maintainers. Keep names and case details
 out of the issue. Community leaders review reports promptly and fairly.

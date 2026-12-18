@@ -334,7 +334,7 @@ test without an account.
 
 **Decision.** The project owner chose A on November 24, 2026 at 09:21 (DESA-62).
 
-**Unmeasured at decision time.** Platform share among DeskVoice operators, terms of service for all
+**Unmeasured at decision time.** Platform share among ARCANEX Voice operators, terms of service for all
 three platforms, and whether a guest can join a meeting from a personal Meet account without a
 Google account.
 

@@ -1,4 +1,4 @@
-// dono: @s-actom
+// dono: Gonçalo Ferro
 // motivo: Voicemail notices, agent handoff greetings and scheduling prompts each copied a
 //   three-value language map with a manual pt-BR fallback. This caused an agent configured for
 //   `en-US` to use Portuguese during handoffs and scheduling (#348).

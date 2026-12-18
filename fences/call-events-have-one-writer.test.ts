@@ -1,4 +1,4 @@
-// dono: @s-actom
+// dono: Gonçalo Ferro
 // motivo: Rule 8 in AGENTS.md requires call events to use a known type in `call_events`. Only
 //   `recordEvent` validates that type. A direct insert can create events the timeline cannot display.
 //   Limit: detects unqualified `insert into call_events` under `apps/` and `packages/`. Review

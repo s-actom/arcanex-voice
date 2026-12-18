@@ -1,4 +1,4 @@
-// dono: @s-actom
+// dono: Gonçalo Ferro
 // motivo: Without explicit `permissions`, a workflow inherits repository defaults, which
 //   may grant broad write access. A compromised step or malicious PR could acquire the ability
 //   to publish images and push code.

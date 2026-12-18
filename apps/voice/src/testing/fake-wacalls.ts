@@ -63,7 +63,7 @@ export interface FakeCall {
 
 /**
  * WaCalls falso em porta 0, com os formatos lidos no código do ramo `develop` (`d16a076`) e nas
- * lições do DeskcommCRM:
+ * lições do ARCANEX CRM:
  *
  * - toda rota `/api` exige `Authorization: Bearer <token>`; `/healthz` é aberta;
  * - `POST /api/sessions` já inicia o pareamento, e o primeiro QR Code sai no SSE ANTES da resposta

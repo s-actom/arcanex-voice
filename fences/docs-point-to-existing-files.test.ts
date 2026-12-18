@@ -1,5 +1,5 @@
-// dono: @s-actom
-// motivo: Deskcomm guides and skills referred to files after they were renamed or removed,
+// dono: Gonçalo Ferro
+// motivo: ARCANEX CRM guides and skills referred to files after they were renamed or removed,
 //   leaving coding assistants with references they could no longer read.
 // revisar em: 2027-05-10
 import path from "node:path";

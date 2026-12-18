@@ -1,6 +1,6 @@
 <a name="conformidade-do-deskvoice-com-a-fábrica-desklabs"></a>
 
-# DeskVoice conformance with the DeskLabs Factory checklist
+# ARCANEX Voice conformance with the DeskLabs Factory checklist
 
 - **Assessment date:** 2026-11-11
 - **Commit assessed:** `f018499` (branch `develop`). Its tree matches `main` at `fb50506`
@@ -188,7 +188,7 @@ freshly created server.
 | 3.2 | The system starts without third-party service accounts | Conforming | `install/_common.sh:101-128` generates every value without third-party credentials. The owner reported installing on 11/11 without a provider key (PR #3). The machine was shared and was not a clean server. | — |
 | 3.3 | Third-party dependencies use pinned versions | Nonconforming | `deploy/docker-compose.yml:24` (`postgres:17-alpine`) and `:117` (`caddy:2-alpine`) use mutable tags. Asterisk is pinned by digest (`:91`). Installs on different dates can use different versions. | Pin both images to exact versions or digests, as for Asterisk. |
 | 3.4 | Idle memory and disk usage recorded | Nonconforming | The repository had no record and neither value was measured. It was unknown whether the system fit the partner's smallest VPS. | Measure idle usage on the live VPS with `docker stats` and `df` and record it in `docs/fundacao/instalacao-real.md`. |
-| 3.5 | The highest-risk component ran first | Conforming | `docs/decisions/0002-asterisk-e-audiosocket.md:31` notes that the AudioSocket bridge came from DeskcommCRM. Attribution is in `CREDITS.md:15-16`. | — |
+| 3.5 | The highest-risk component ran first | Conforming | `docs/decisions/0002-asterisk-e-audiosocket.md:31` notes that the AudioSocket bridge came from ARCANEX CRM. Attribution is in `CREDITS.md:15-16`. | — |
 
 ## 4. Design system
 
@@ -218,7 +218,7 @@ freshly created server.
 | 5.8 | Every environment variable has a default | Conforming | `fences/env-vars-have-defaults.test.ts` and `fences/env-allowlist.ts` | — |
 | 5.9 | Every repository check records an owner, reason, and review date | Conforming | `fences/fences-have-owner-and-review-date.test.ts`; all 15 files start with those three fields. | — |
 | 5.10 | Each repository check enforces what its documentation claims | Nonconforming | `fences/no-raw-sql-outside-core.test.ts:8-9` rejects `import pg` and `.query(`. Broader claims appear in `docs/doctrine/isolamento.md:38` ("Não se escreve SQL fora de `packages/core`"), `:61`, `docs/doctrine/cercas.md:77`, and `AGENTS.md:162`. Searching `apps` and `packages/tools` outside tests found SQL in 49 files. `SECURITY.md:83-85` describes the check accurately. Also, `cercas.md:81` claims "documento não aponta para arquivo que não existe", but `docs-point-to-existing-files.test.ts:14-18` skips `install/README.md` and `.changes/`. Finally, `cercas.md:72-87` lists 14 checks when there are 15, omitting `system-access-is-allowlisted`. | Change the four claims to cover direct database connections and add the 15th check to the table. |
-| 5.11 | One required aggregate check | Conforming | `gh api repos/DeskLabs-OpenSource/DeskVoice/rulesets/27031185`: `required_status_checks: [{"context":"ready"}]`; `.github/workflows/ci.yml:336-360` | — |
+| 5.11 | One required aggregate check | Conforming | `gh api repos/s-actom/ARCANEX Voice/rulesets/27031185`: `required_status_checks: [{"context":"ready"}]`; `.github/workflows/ci.yml:336-360` | — |
 | 5.12 | Contribution checks cover the paths changed by the contribution | Conforming | `.github/workflows/ci.yml:32-82` selects checks by changed path. Expired checks only warn on PRs (`fences/fences-have-owner-and-review-date.test.ts:47-52`). | — |
 | 5.13 | Each job indicates the source of a failure | Nonconforming | Seven jobs have the explanation step (`ci.yml:98,152,193,222,252,279,326`), but `changes` (`:32-82`) does not. `images` and `install` omit `setup-outcome` so they always blame "esta mudança". If `changes` fails, `ready` links to an unexplained job failure. | Add the `explain-failure` step to `changes`. |
 | 5.14 | CI tests a fresh install | Conforming | `ci.yml:134-135`: "Instalação nova (todas as migrations num banco vazio)". Run `ci push main success fb50506`. | — |
@@ -310,7 +310,7 @@ freshly created server.
 
 | No. | Requirement | Result | Evidence | Smallest fix |
 |---|---|---|---|---|
-| 10.1 | Repository hosted under an organization | Conforming | `gh api repos/DeskLabs-OpenSource/DeskVoice`: `owner_type: Organization` | — |
+| 10.1 | Repository hosted under an organization | Conforming | `gh api repos/s-actom/ARCANEX Voice`: `owner_type: Organization` | — |
 | 10.2 | The five project documents | Conforming | Opened all five files: `CONTRIBUTING.md`, `GOVERNANCE.md`, `CREDITS.md`, `SECURITY.md`, and `CODE_OF_CONDUCT.md`. | — |
 | 10.3 | Product rules explain their rationale | Nonconforming | `GOVERNANCE.md:25-26` says each rule has a rationale. Rules 1, 2, 3, and 7 give one or refer to a doctrine. Rules 4 (`:60-64`), 5 (`:66-69`), and 6 (`:71-74`) do not. | Add one sentence of rationale to each of the three rules. |
 | 10.4 | The decision request format includes a default and a deadline | Conforming | `GOVERNANCE.md:86-115` | — |
@@ -330,7 +330,7 @@ freshly created server.
 | No. | Requirement | Result | Evidence | Smallest fix |
 |---|---|---|---|---|
 | 11.1 | One-line installation on a newly provisioned server | Unverified | The one-liner ran once on a shared machine. No clean server was tested. | — |
-| 11.2 | No step asks the operator to edit a file | Conforming | The real installation used environment variables for answers and generated three environment files (`install/_common.sh:101-128`). When another proxy owns ports 80/443, it asks for one line in that proxy's configuration (`install/install.sh:351-364`), outside DeskVoice. | — |
+| 11.2 | No step asks the operator to edit a file | Conforming | The real installation used environment variables for answers and generated three environment files (`install/_common.sh:101-128`). When another proxy owns ports 80/443, it asks for one line in that proxy's configuration (`install/install.sh:351-364`), outside ARCANEX Voice. | — |
 | 11.3 | Running the installer again changes nothing | Unverified | The test covers only secrets (`install/test/02-env-and-templates.sh:30-31`). No test ran `install.sh` outside the mock. A comparison of two runs on a real installation was missing. | — |
 | 11.4 | Dry run and unattended modes | Conforming | `bash install/install.sh --dry-run --yes` exited 0 with an empty target directory. `install/test/04-dry-run.sh` passed 42 checks. | — |
 | 11.5 | Scripts verify success through the user-facing path before claiming it | Nonconforming | `install/install.sh:335-350` waits for health and prints the URL. The probe runs inside the containers (`install/healthcheck.sh:61,75`, `http://127.0.0.1:3000` and `:8090`). It does not check the public URL, Caddy, or its certificate, so it can print "Painel: https://..." while the domain is unreachable. | Request the public URL at the end and show a clear warning if it does not respond. |
@@ -379,7 +379,7 @@ freshly created server.
 | 13.3 | Independent review was completed and its report retained | Nonconforming | `fences/system-access-is-allowlisted.test.ts:3-4` cites "achado da revisão fria de 2026-11-11", establishing that it happened. The repository has no copy of the report. | Save the report in `docs/fundacao/revisao-fria.md`. |
 | 13.4 | Each resolved blocker points to its fix | Nonconforming | Without a report, there is no list. Traces remain in the check above and in `docs/decisions/0007`. | Include a blocker-to-commit table alongside the report. |
 | 13.5 | Real installation preceded publication | Nonconforming | The repository became public at 2026-11-11T12:09Z (the `created_at` from `gh api`). PR #3 fixed the installation defect at 13:47Z. The installation record was created only during this audit. | Record the owner's written acceptance of the historical deviation and apply the rule to the next project. |
-| 13.6 | Lessons shared back with DeskLabs Factory | Conforming | The Factory at `30797dc` contains DeskVoice lessons E7–E11 and K1–K15 (`licoes.md:74-78,141-155`). | — |
+| 13.6 | Lessons shared back with DeskLabs Factory | Conforming | The Factory at `30797dc` contains ARCANEX Voice lessons E7–E11 and K1–K15 (`licoes.md:74-78,141-155`). | — |
 | 13.7 | One end-to-end pass through real entry points before and after independent review | Nonconforming | No record. The team had a voice conversation with a real engine through a test client. They did not exercise a browser or carrier call. | Make a call through the actual browser and retain the output. |
 | 13.8 | The owner used the product and recorded what they could not do | Nonconforming | The file was absent at the assessed commit. This audit drafted `docs/fundacao/uso-pelo-dono.md` without committing. | Commit the file. |
 | 13.9 | Inventory of configured but untested capabilities | Nonconforming | The assessed commit did not include this file. The list existed only in the Factory's `referencia.md`. This audit drafted `docs/fundacao/nao-exercitado.md` without committing. | Commit the file. |
@@ -388,7 +388,7 @@ freshly created server.
 
 <a name="o-que-referenciamd-afirma-sobre-o-deskvoice-conferido"></a>
 
-## Verification of DeskVoice claims in `referencia.md`
+## Verification of ARCANEX Voice claims in `referencia.md`
 
 <a name="configurado-e-ainda-não-exercitado"></a>
 
@@ -443,14 +443,14 @@ and 13.9.
   wording in the overview block, requirements table, cost guide, and installer output. Check instead
   that each mention clearly identifies the partnership.
 - **2.10.** "Todo custo de provedor" includes carrier and VPS invoices the product cannot measure.
-  DeskVoice measures AI use and explains that scope. Suggested wording: "custo que o produto origina
+  ARCANEX Voice measures AI use and explains that scope. Suggested wording: "custo que o produto origina
   e consegue medir".
 - **2.14 and 2.15.** "Primeiro uso real" needs a definition. It is unclear whether a test
   installation or a test-client conversation qualifies.
 - **5.13.** Clarify whether "Cada job" includes the path selection job and aggregator.
 - **5.14.** "O CI instala do zero" could refer to the full product. The chapter 05 table describes
   database setup.
-- **5.15.** The suggested evidence is "o comando de demonstração". DeskVoice CI runs the main
+- **5.15.** The suggested evidence is "o comando de demonstração". ARCANEX Voice CI runs the main
   workflow test. The separate `pnpm demo` command is not part of CI.
 - **7.9.** An internal API between product services takes the organization from the body and
   authenticates a shared secret that does not scope the organization. Clarify whether "nunca do
@@ -487,7 +487,7 @@ and 13.9.
 
 ### Deviations with a rationale worth keeping
 
-- **6.14.** The checklist says "manter o último valor bom". DeskVoice reads each value on use and
+- **6.14.** The checklist says "manter o último valor bom". ARCANEX Voice reads each value on use and
   fails the operation if reading fails. There is no cached value to become stale and no permissive
   fallback. This was marked conforming for the result. Rewrite the item in terms of the intended
   result.
@@ -515,4 +515,4 @@ and 13.9.
 - **The secret scan hook is optional.** Item 5.17 passes if a hook exists, but it works only in a
   clone initialized with `arm-hooks.sh`.
 - **9.9 checks names only.** Chapter 09 lists packaging and paired verification as inherited
-  doctrines. DeskVoice lacks both and no item requires their existence.
+  doctrines. ARCANEX Voice lacks both and no item requires their existence.

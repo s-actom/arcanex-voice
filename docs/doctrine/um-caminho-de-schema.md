@@ -16,7 +16,7 @@ Both take the same migration path so they reach the same result.
 
 ## Why this rule exists
 
-DeskcommCRM maintained migrations for development and a baseline file for installation. Database
+ARCANEX CRM maintained migrations for development and a baseline file for installation. Database
 changes had to land in both. The two paths drifted, and a migration missing from the baseline
 never reached new VPS installs. Each path passed its tests in isolation.
 

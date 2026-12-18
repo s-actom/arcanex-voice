@@ -18,7 +18,7 @@ title: Agents can transfer calls to a human
 ---
 
 The agent can transfer a call to the number configured in the dashboard under Agents. Existing
-installations need no changes. Credit: @username.
+installations need no changes. Credit: Gonçalo Ferro.
 ```
 
 | Field | Accepted values | Purpose |
@@ -27,8 +27,8 @@ installations need no changes. Credit: @username.
 | `section` | `added`, `changed`, `fixed` | Places the entry in the release notes |
 | `title` | One sentence | Explains what changed and becomes the bold text at the beginning of the entry |
 
-Write the body as a single paragraph for someone who operates DeskVoice. End it with
-`Credit: @username.`. Keep headings and file lists out of the paragraph.
+Write the body as a single paragraph for someone who operates ARCANEX Voice. End it with
+`Credit: Gonçalo Ferro.`. Keep headings and file lists out of the paragraph.
 
 <a name="quando-o-operador-precisa-agir"></a>
 
@@ -43,7 +43,7 @@ section: changed
 title: Call audio uses a new port range
 ---
 
-The new audio port range supports more concurrent calls. Credit: @username.
+The new audio port range supports more concurrent calls. Credit: Gonçalo Ferro.
 
 ## Action required
 

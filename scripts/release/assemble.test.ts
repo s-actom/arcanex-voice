@@ -7,7 +7,7 @@ const fragment = (overrides: Partial<Fragment>): Fragment => ({
   impact: "nothing_changes",
   section: "fixed",
   title: "Título",
-  body: "Corpo. Crédito: @maria.",
+  body: "Corpo. Crédito: Gonçalo Ferro.",
   attention: null,
   ...overrides,
 });
@@ -17,7 +17,7 @@ describe("assembleSection", () => {
     const section = assembleSection(
       [
         fragment({ file: "c.md", title: "Conserto" }),
-        fragment({ file: "b.md", section: "changed", impact: "operator_action", title: "Porta nova", body: "Mudou.\nCrédito: @joao.", attention: "Libere a 9093.\nDepois reinicie." }),
+        fragment({ file: "b.md", section: "changed", impact: "operator_action", title: "Porta nova", body: "Mudou.\nCrédito: Gonçalo Ferro.", attention: "Libere a 9093.\nDepois reinicie." }),
         fragment({ file: "a.md", section: "added", impact: "new_capability", title: "Transferência" }),
       ],
       "0.2.0",
@@ -29,18 +29,18 @@ describe("assembleSection", () => {
         "### Action required",
         "- **Porta nova** Libere a 9093.\n  Depois reinicie.",
         "### Added",
-        "- **Transferência** Corpo. Crédito: @maria.",
+        "- **Transferência** Corpo. Crédito: Gonçalo Ferro.",
         "### Changed",
-        "- **Porta nova** Mudou.\n  Crédito: @joao.",
+        "- **Porta nova** Mudou.\n  Crédito: Gonçalo Ferro.",
         "### Fixed",
-        "- **Conserto** Corpo. Crédito: @maria.",
+        "- **Conserto** Corpo. Crédito: Gonçalo Ferro.",
       ].join("\n\n"),
     );
   });
 
   it("omits empty sections and omits the notice when no action is required", () => {
     const section = assembleSection([fragment({})], "0.1.1", "2026-11-10");
-    expect(section).toBe("## [0.1.1] - 2026-11-10\n\n### Fixed\n\n- **Título** Corpo. Crédito: @maria.");
+    expect(section).toBe("## [0.1.1] - 2026-11-10\n\n### Fixed\n\n- **Título** Corpo. Crédito: Gonçalo Ferro.");
   });
 
   it("requires a fragment to assemble the section", () => {

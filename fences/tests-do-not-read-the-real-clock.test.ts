@@ -1,4 +1,4 @@
-// dono: @s-actom
+// dono: Gonçalo Ferro
 // motivo: Rule 10 in AGENTS.md calls for an injected `Clock`. Four test lines already read
 //   the host clock, including a comparison of `run_at` to `Date.now()` whose assumptions degrade
 //   as CI runs on later dates.

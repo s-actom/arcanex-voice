@@ -125,7 +125,7 @@ async function rejeita(promise: Promise<unknown>, kind: AgendaErrorKind, refusal
   return error as AgendaError;
 }
 
-describe("DeskcommCRM scheduling client", () => {
+describe("ARCANEX CRM scheduling client", () => {
   describe("available slots", () => {
     it("finds the event type by name, requests days covering the window, and returns only matching slots", async () => {
       const crm = crmFalso();

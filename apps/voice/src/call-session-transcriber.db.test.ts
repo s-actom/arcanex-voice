@@ -155,11 +155,11 @@ describe("with the simulated transcriber", { timeout: 120_000 }, () => {
   it("sends each caller audio chunk to the engine first and then to the component configured with the agent's language and vocabulary", async () => {
     const manual = manualEngine({ keyless: true });
     const { transcriber, sessions, connects } = watchedTranscriber({ script: [], keyless: true });
-    const { callId, transport, start } = await scene("transcriber-both", { engine: "manual", vocabulary: ["Ana Ribeiro", "DeskVoice"] }, { manual, transcribers: [transcriber] });
+    const { callId, transport, start } = await scene("transcriber-both", { engine: "manual", vocabulary: ["Ana Ribeiro", "ARCANEX Voice"] }, { manual, transcribers: [transcriber] });
     const session = start("simulated");
     await answered(callId);
     const stream = await opened(sessions);
-    expect(connects).toEqual([{ config: { language: "pt-BR", vocabulary: ["Ana Ribeiro", "DeskVoice"] }, apiKey: "" }]);
+    expect(connects).toEqual([{ config: { language: "pt-BR", vocabulary: ["Ana Ribeiro", "ARCANEX Voice"] }, apiKey: "" }]);
 
     // The engine gets each chunk before the transcription component and never waits for it.
     const engineBytesAtPiece: number[] = [];

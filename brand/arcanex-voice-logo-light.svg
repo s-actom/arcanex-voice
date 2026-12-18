@@ -1,1 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 266 48" role="img" aria-label="Arcanex Voice"><title>Arcanex Voice</title><g fill="#0b715c" transform="translate(0 0) scale(1.5)"><path d="M8 16h4v8H8zm6-5h4v13h-4zm6-5h4v18h-4z"/></g><text x="54" y="33" fill="#142b30" font-family="system-ui, sans-serif" font-weight="700" font-size="26">Arcanex Voice</text></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 260" role="img" aria-label="ARCANEX Voice">
+<title>ARCANEX Voice</title>
+<image href="arcanex-monogram-burgundy-512.png" x="0" y="42" width="236" height="134" />
+<text x="274" y="142" font-family="Atkinson Hyperlegible, ui-sans-serif, sans-serif" font-size="92" font-weight="700" letter-spacing="3" fill="#2b1018">ARCANEX</text>
+<text x="280" y="210" font-family="IBM Plex Mono, ui-monospace, monospace" font-size="38" font-weight="500" letter-spacing="14" fill="#7a2038">VOICE</text>
+</svg>

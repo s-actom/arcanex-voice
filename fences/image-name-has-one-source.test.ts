@@ -1,4 +1,4 @@
-// dono: @s-actom
+// dono: Gonçalo Ferro
 // motivo: The publishing workflow, installer and Compose each declared image addresses. CI used
 //   X.Y.Z where the updater expected vX.Y.Z, so updates missed published images and built on
 //   the VPS. The installer also recorded the `stable` channel instead of a version number.

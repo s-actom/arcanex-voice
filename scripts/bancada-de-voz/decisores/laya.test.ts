@@ -26,7 +26,7 @@ describe("medirLaya", () => {
       const resultados = entrada.pedidos.map((p, i) => {
         const respostas: Record<string, unknown> = {};
         for (const [nome, q] of Object.entries(p.perguntas)) {
-          if (q.type === "choice") respostas[nome] = { type: "choice", choice: "Melgaço", confidence: 0.9, answer_confidence: 0.9, probabilities: {} };
+          if (q.type === "choice") respostas[nome] = { type: "choice", choice: "Mendonça", confidence: 0.9, answer_confidence: 0.9, probabilities: {} };
           else respostas[nome] = { type: "noul", noul: 0.9, confidence: 0.9 };
         }
         return { i, ms: 40, respostas };
@@ -92,7 +92,7 @@ describe("medirLaya through the service (slice 8a)", () => {
     return { buscar, chamadas };
   }
   const certo = (corpo: { questions: Record<string, { type: string }> }) =>
-    Response.json({ model: "m", answers: Object.fromEntries(Object.entries(corpo.questions).map(([nome, q]) => [nome, q.type === "choice" ? { type: "choice", choice: "Melgaço", confidence: 0.9 } : { type: "noul", noul: 0.9 }])) });
+    Response.json({ model: "m", answers: Object.fromEntries(Object.entries(corpo.questions).map(([nome, q]) => [nome, q.type === "choice" ? { type: "choice", choice: "Mendonça", confidence: 0.9 } : { type: "noul", noul: 0.9 }])) });
 
   it("sends the same requests as Jev to /v1/decide and returns the worker’s report format", async () => {
     const { buscar, chamadas } = servicoFalso(certo);

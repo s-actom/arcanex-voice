@@ -11,7 +11,7 @@ afterAll(async () => {
   await owner.close();
 });
 
-const input = () => ({ email: `dono-${randomUUID()}@example.com`, name: "Rafa", organization: "Clínica Aurora", password: "senha-bem-longa" });
+const input = () => ({ email: `dono-${randomUUID()}@example.com`, name: "Miguel", organization: "Clínica Aurora", password: "senha-bem-longa" });
 const countUsers = async (email: string): Promise<number> => (await withSystem(app, (q) => q.many("select 1 from users where email = $1", [email]))).length;
 
 describe("createOwner", () => {
@@ -36,7 +36,7 @@ describe("createOwner", () => {
     expect(row).toMatchObject({
       organization: "Clínica Aurora",
       user_id: result.userId,
-      name: "Rafa",
+      name: "Miguel",
       role: "owner",
       kind: "member",
       account_email: data.email,

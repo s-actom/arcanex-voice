@@ -1,4 +1,4 @@
-// dono: @s-actom
+// dono: Gonçalo Ferro
 // motivo: CI runs the root `pnpm typecheck`, but the root `tsconfig.json` excludes `apps/panel`.
 //   `next build` uses `tsconfig.build.json`, which excludes tests. Consequently, main passed with a
 //   type error in `apps/panel/src/ui/timeline-webhook.test.ts` (DESA-389). Checking the script text

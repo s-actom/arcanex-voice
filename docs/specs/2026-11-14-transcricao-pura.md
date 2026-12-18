@@ -4,7 +4,7 @@
 
 > November roadmap item R12 (DESA-25). Architect's design, November 14, 2026.
 > The project owner on November 13: "fazer com que a inteligência artificial entenda da forma mais pura
-> possível o que a pessoa falou". On computer dictation: "Eu quero essa pureza no DeskVoice."
+> possível o que a pessoa falou". On computer dictation: "Eu quero essa pureza no ARCANEX Voice."
 > This design shares the audio path with recognition improvements (#160, R3, DESA-10) and Noisy mode
 > (#182, R11, DESA-24). See Dependencies for the overlap.
 >
@@ -53,7 +53,7 @@ Deliver the three parts in this order.
 - `RecordingTranscriber` (`packages/voice-engine/src/types.ts`, `transcription.ts`) transcribes
   recordings after calls through the agent's engine. The pipeline component could serve that later
   (see Out of scope).
-- DeskVoice has no decision-model calls at this revision.
+- ARCANEX Voice has no decision-model calls at this revision.
 
 <a name="parte-1-a-medida"></a>
 
@@ -70,7 +70,7 @@ outside the repository. Keep audio out of version control.
 | Case | Example synthetic sentences | Measure |
 |---|---|---|
 | Proper names | "Aqui é o João Silva", "Falo com a Doutora Iracema Tupinambá?" | Exact name spelling |
-| Companies and products | "Sou cliente da DeskVoice", "comprei pela Magazine Ipiranga" | Exact term match |
+| Companies and products | "Sou cliente da ARCANEX Voice", "comprei pela Magazine Ipiranga" | Exact term match |
 | Numbers | "meu CPF termina em quatro sete dois", "o pedido é o 10.348", "às três e quinze" | Normalized number match |
 | Places | "moro em Itaquaquecetuba", "a entrega é em Mossoró" | Exact term match |
 | Voice | Same sentences in different synthetic voices | Word error rate by voice |
@@ -100,7 +100,7 @@ Report by service, line quality, and case.
   forms of numbers alike. Keep normalization in one benchmark file and record the rule in the
   results.
 - **Exact name recognition.** Count the share of sentences with every marked term spelled exactly,
-  including diacritics. “Melgaco” is wrong for “Melgaço.” Match the expectations of computer
+  including diacritics. “Mendonca” is wrong for “Mendonça.” Match the expectations of computer
   dictation.
 - **First partial latency.** From synthetic speech onset to first partial transcript.
 - **Final transcript latency.** From the end of synthetic speech to that segment's final transcript.
@@ -177,7 +177,7 @@ recording the results.
 
 ## Measurements
 
-> Round 1 for part 1 ([#201](https://github.com/DeskLabs-OpenSource/DeskVoice/pull/201), merged at
+> Round 1 for part 1 ([#201](https://github.com/s-actom/arcanex-voice/pull/201), merged at
 > `115d2e5`). This is an English rendering of the original PR evidence. The round's unmeasured items
 > appear at the end.
 
@@ -251,7 +251,7 @@ How to interpret these results
 
 ### Round 2. External transcribers and Jev (part 1b)
 
-> From part 1b ([#262](https://github.com/DeskLabs-OpenSource/DeskVoice/pull/262), merged at
+> From part 1b ([#262](https://github.com/s-actom/arcanex-voice/pull/262), merged at
 > `4377efb`). The original figures are in the PR body.
 
 **Runs:** November 15, 2026 at 15:05Z (`63b48d5`) and 16:02Z (`4c1f6f7`), on the same VPS with
@@ -288,7 +288,7 @@ three. See #262.
   from the VPS to the US). Laya passes at one call (405 ms p95) and misses at three (1,114 ms p95).
   Jev is faster, while Laya keeps text on the VPS.
 - **No accuracy conclusion yet.** The 100% reading result used input that already had the right
-  wording. The meaningful case is a recognition error such as "meu gasto" for "Melgaço", which was
+  wording. The meaningful case is a recognition error such as "meu dom" for "Mendonça", which was
   unmeasured. Background and completion labels were undefined for the corpus. Averages of 0.87 and
   0.75 on phrases that were all complete and from the caller give scores, not accuracy.
 - Run part 1c before 6 and decision 3. Add expected answers and misrecognized readings, then run
@@ -298,7 +298,7 @@ three. See #262.
 
 ### Round 3. Filter cases with expected answers (part 1c)
 
-> From part 1c ([#281](https://github.com/DeskLabs-OpenSource/DeskVoice/pull/281), at `ce63acf`,
+> From part 1c ([#281](https://github.com/s-actom/arcanex-voice/pull/281), at `ce63acf`,
 > approved by the verifier and not yet merged at the time). Figures are from the PR body.
 
 **November 15, 2026 run** on the same VPS (4 AMD EPYC 9J45 vCPUs). Use synthetic text only: 86
@@ -455,8 +455,8 @@ it to the existing engine cost. This is why it starts disabled.
 
 ### Decision-model capabilities
 
-The source was DeskcommCRM's `docs/research/2026-09-19-jev-system-one-no-deskcomm.md` and provider
-pages referenced there. Jev claims originate with the provider. DeskcommCRM had not measured its
+The source was ARCANEX CRM's `docs/research/2026-09-19-jev-system-one-no-deskcomm.md` and provider
+pages referenced there. Jev claims originate with the provider. ARCANEX CRM had not measured its
 real API before the report.
 
 - **Jev (TypeSafe AI).** Closed API at `POST https://api.typesafe.ai/v1/systemone` with
@@ -490,7 +490,7 @@ turn end.
 |---|---|---|---|
 | Is the speech from the caller or the background? | `noul` | The agent's last turns and the new segment | Mark text unrelated to the agent's previous speech, such as television or another person. |
 | Did the caller finish a thought or pause? | `noul` | The full current segment | Signal to the DESA-24 guard and pipeline that they can respond. |
-| Which reading best matches what was said? | `choice` | The segment, its transcriber `alternatives`, and similar vocabulary terms | Suggest “Melgaço” for “meu gasto” when that name appears in the vocabulary. |
+| Which reading best matches what was said? | `choice` | The segment, its transcriber `alternatives`, and similar vocabulary terms | Suggest “Mendonça” for “meu dom” when that name appears in the vocabulary. |
 
 The background question is the highest risk. With text only, unrelated speech can be a caller
 changing topics. Use the rule below.
@@ -509,7 +509,7 @@ timeline.
   deadline. It cannot extend it.
 - **Likely reading.** Preserve original transcript text. On November 16 the project owner said "o filtro só
   marca e sugere". A vocabulary choice at confidence **≥ 0.8** (round 3 threshold) becomes a
-  suggestion on that segment, for example “likely reading: Melgaço, 0.91”. Show the original and
+  suggestion on that segment, for example “likely reading: Mendonça, 0.91”. Show the original and
   suggested reading to the brain and timeline. Below threshold, attach nothing.
 
 <a name="a-regra-que-impede-o-atraso"></a>
@@ -692,7 +692,7 @@ Research reviewed on November 14, 2026
   public streaming API in either to transcribe another person's calls. The University of Illinois
   Speech Accessibility Project collects US English atypical speech and shares it with research
   sponsors.
-- Personalized models need prior samples. DeskVoice answers first-time callers without those
+- Personalized models need prior samples. ARCANEX Voice answers first-time callers without those
   samples.
 - Measure the available consented atypical-speech corpus if possible. Vocabulary helps with names.
   The filter keeps difficult speech available even with low confidence. The DESA-24 guard asks for
@@ -732,7 +732,7 @@ Acceptance checks
   document's Measurements section in the part 1 PR.
 - Prove 20 ms pacing with an injected clock.
 
-Acceptance fails for throughput masquerading as latency, accepting “Melgaco” as an exact name match,
+Acceptance fails for throughput masquerading as latency, accepting “Mendonca” as an exact name match,
 or labeling altered synthetic voices as atypical speech.
 
 <a name="fatia-1b-a-bancada-mede-os-externos-e-o-jev"></a>
@@ -770,7 +770,7 @@ answers for each question, to inform decision 3 and part 6 with accuracy and lat
 
 Use invented text, never from calls. The decision models consume text and need no audio.
 - **Misrecognized reading.** Include at least one plausible error for each vocabulary term, such as
-  “meu gasto” for “Melgaço,” with the expected reading. Also include sentences with no target term
+  “meu dom” for “Mendonça,” with the expected reading. Also include sentences with no target term
   and an expected answer of no change.
 - **Background.** Include labeled caller speech and background text from TV, a person in the room,
   or an announcement.
@@ -796,7 +796,7 @@ Acceptance checks
 - Add the table and unmeasured items to Measurements, following rounds 1 and 2.
 
 Reject a benchmark that labels every background case negative, uses only trivial recognition errors
-such as "Melgaco", or gives the models different corpora.
+such as "Mendonca", or gives the models different corpora.
 
 <a name="fatia-2-o-contrato-e-o-transcritor-simulado"></a>
 
@@ -1309,7 +1309,7 @@ this decision.** Part 8. Parts 6 and 7 can proceed.
 - **A.** Define `deploy/laya/Dockerfile` here and publish Laya with the other three through
   `publish-image.yml` every release, initially pinned in Compose by digest. The owner changes the
   workflow, and each release builds a large CPU PyTorch image with weights.
-- **B.** Create `DeskLabs-OpenSource/deskvoice-laya` with its own workflow like the WaCalls fork.
+- **B.** Create `s-actom/deskvoice-laya` with its own workflow like the WaCalls fork.
   Pin its digest in Compose. This adds a repository to maintain and gives Laya an independent
   version.
 - **C.** Build on the operator's VPS on enable with `docker compose build`. Each installation

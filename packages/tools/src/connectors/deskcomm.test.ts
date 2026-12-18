@@ -38,7 +38,7 @@ describe("conector HTTP", () => {
     expect(semChave.net.requests[0]?.headers).not.toHaveProperty("idempotency-key");
   });
 
-  it("the webhook connector uses the same payload format as Deskcomm", async () => {
+  it("the webhook connector uses the same payload format as ARCANEX CRM", async () => {
     const comChave = enviar(WEBHOOK, { to: "+5511900000000", text: "Oi", idempotencyKey: "8a7b6c5d-0000-4000-8000-000000000002" });
     await comChave.run;
 
@@ -55,7 +55,7 @@ describe("conector HTTP", () => {
   });
 });
 
-describe("Deskcomm connector with the CRM address (CRM contract, #330 slice 2)", () => {
+describe("ARCANEX CRM connector with the CRM address (CRM contract, #330 slice 2)", () => {
   const CRM = "https://crm.exemplo.com";
   const CANAL = "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c77";
   const CONVERSA = "d1e2f3a4-b5c6-4d7e-8f9a-0b1c2d3e4f55";

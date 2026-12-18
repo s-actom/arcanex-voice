@@ -71,7 +71,7 @@ export const wahaFromEnv = (): WahaOptions => ({ apiKey: process.env.WAHA_API_KE
 /** The WAHA session name comes solely from the organization ID, without names or phone numbers. */
 export const wahaSessionName = (organizationId: string): string => `dv_${organizationId.replaceAll("-", "")}`;
 
-// Conversation types DeskVoice does not read. These settings prevent WAHA from processing and
+// Conversation types ARCANEX Voice does not read. These settings prevent WAHA from processing and
 // storing statuses, groups, channels, and broadcast lists for the connected number.
 const IGNORE = { status: true, groups: true, channels: true, broadcast: true } as const;
 
@@ -129,7 +129,7 @@ async function call<T>(options: WahaOptions, path: string, schema: z.ZodType<T>,
 
 const sessionPath = (name: string): string => `/api/sessions/${encodeURIComponent(name)}`;
 // Some versions respond with 409 or 422 when starting an already running session or stopping an
-// already stopped one (observed in DeskcommCRM). The caller only needs the resulting state.
+// already stopped one (observed in ARCANEX CRM). The caller only needs the resulting state.
 const ALREADY = [409, 422];
 
 /** Session status, or `null` if WAHA does not recognize it. */

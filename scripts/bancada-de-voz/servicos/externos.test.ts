@@ -15,7 +15,7 @@ import { criarSoniox } from "./soniox";
 import type { EventosDaSessao, ServicoMedido } from "./tipos";
 
 const CHAVE = "chave-falsa-0123456789abcdef";
-const VOCABULARIO = ["Melgaço", "DeskVoice"];
+const VOCABULARIO = ["Mendonça", "ARCANEX Voice"];
 
 interface ServidorFalso {
   url: string;
@@ -106,12 +106,12 @@ describe("deepgram", () => {
 
     for (let i = 0; i < 3; i++) sessao.enviar(Buffer.alloc(320));
     await ate(() => s.binarios === 3);
-    s.mandar(resultado("Rafael Mel", false));
+    s.mandar(resultado("Miguel Men", false));
     s.mandar(resultado("", false));
-    s.mandar(resultado("Rafael Melgaço.", true));
+    s.mandar(resultado("Miguel Mendonça.", true));
     await ate(() => eventos.finais.length === 1);
-    expect(eventos.parciais).toEqual(["Rafael Mel"]);
-    expect(eventos.finais).toEqual(["Rafael Melgaço."]);
+    expect(eventos.parciais).toEqual(["Miguel Men"]);
+    expect(eventos.finais).toEqual(["Miguel Mendonça."]);
 
     expect(await sessao.fechar()).toEqual({ custoUsd: null });
     expect(JSON.parse(s.textos.at(-1) ?? "{}")).toEqual({ type: "CloseStream" });
@@ -177,12 +177,12 @@ describe("assemblyai", () => {
     s.mandar({ type: "Begin", id: "x", expires_at: 1, configuration: { model: "universal-streaming-multilingual" } });
     sessao.enviar(Buffer.alloc(320));
     await ate(() => s.binarios === 1);
-    s.mandar(turno("", false, false, [{ text: "rafael" }]));
-    s.mandar(turno("rafael melgaço", true, false));
-    s.mandar(turno("Rafael Melgaço.", true, true));
+    s.mandar(turno("", false, false, [{ text: "miguel" }]));
+    s.mandar(turno("miguel mendonça", true, false));
+    s.mandar(turno("Miguel Mendonça.", true, true));
     await ate(() => eventos.finais.length === 1);
-    expect(eventos.parciais).toEqual(["rafael"]);
-    expect(eventos.finais).toEqual(["Rafael Melgaço."]);
+    expect(eventos.parciais).toEqual(["miguel"]);
+    expect(eventos.finais).toEqual(["Miguel Mendonça."]);
 
     const { custoUsd } = await sessao.fechar();
     expect(custoUsd).toBeCloseTo((36 / 3600) * 0.15, 10);
@@ -232,19 +232,19 @@ describe("soniox", () => {
 
     sessao.enviar(Buffer.alloc(320));
     await ate(() => s.binarios === 1);
-    s.mandar({ tokens: [{ text: "Ra", is_final: false }], final_audio_proc_ms: 0, total_audio_proc_ms: 100 });
-    s.mandar({ tokens: [{ text: "Rafael", is_final: true }, { text: " Mel", is_final: false }] });
-    s.mandar({ tokens: [{ text: " Mel", is_final: true }, { text: "gaço", is_final: true }, { text: "<end>", is_final: true }] });
+    s.mandar({ tokens: [{ text: "Mi", is_final: false }], final_audio_proc_ms: 0, total_audio_proc_ms: 100 });
+    s.mandar({ tokens: [{ text: "Miguel", is_final: true }, { text: " Men", is_final: false }] });
+    s.mandar({ tokens: [{ text: " Men", is_final: true }, { text: "donça", is_final: true }, { text: "<end>", is_final: true }] });
     s.mandar({ tokens: [{ text: " tudo", is_final: true }] });
     await ate(() => eventos.finais.length === 1 && eventos.parciais.length === 3);
     // Emit the full transcript at <end> so words split between tokens are joined.
-    expect(eventos.finais).toEqual(["Rafael Melgaço"]);
-    expect(eventos.parciais).toEqual(["Ra", "Rafael Mel", "tudo"]);
+    expect(eventos.finais).toEqual(["Miguel Mendonça"]);
+    expect(eventos.parciais).toEqual(["Mi", "Miguel Men", "tudo"]);
 
     expect(await sessao.fechar()).toEqual({ custoUsd: null });
     // An empty text frame closes the connection and flushes final text that has no <end> token.
     expect(s.textos.at(-1)).toBe("");
-    expect(eventos.finais).toEqual(["Rafael Melgaço", "tudo"]);
+    expect(eventos.finais).toEqual(["Miguel Mendonça", "tudo"]);
     expect(eventos.erros).toEqual([]);
   });
 

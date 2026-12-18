@@ -1,0 +1,12 @@
+# Only the pinned image build inputs and the notices belong in the Laya build context.
+*
+!Dockerfile
+!requirements-torch.txt
+!requirements.txt
+!weights.sha256
+!server.py
+!collect-python-licenses.py
+!LICENSE
+!LICENSE-ARCANEX
+!LICENSE-LAYA-APACHE-2.0
+!THIRD_PARTY_NOTICES.md

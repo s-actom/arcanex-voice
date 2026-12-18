@@ -9,7 +9,7 @@ outside contributor runs them.
 
 ## Why this rule exists
 
-Coding agents built much of DeskcommCRM in parallel. In one incident, an agent deleted the main
+Coding agents built much of ARCANEX CRM in parallel. In one incident, an agent deleted the main
 checkout. The command was correct for the directory it expected but ran in a different one.
 The rules below address failures that occurred in practice.
 

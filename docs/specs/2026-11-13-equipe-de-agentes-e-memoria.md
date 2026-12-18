@@ -25,7 +25,7 @@ Updates between #114 and the first memory part
   - Notes first exist in part 3, so the 90-day default applies to the first note. There is no
     transition from option B to option A as described in section 8.
   - Option 4B adds part 6. On November 16, 2026 the owner revised its second condition in
-    [#272](https://github.com/DeskLabs-OpenSource/DeskVoice/issues/272). The setting applies in both
+    [#272](https://github.com/s-actom/arcanex-voice/issues/272). The setting applies in both
     directions. With it turned off, outbound calls also receive no memory (0020, item 4).
 - Part 1 shipped in #115 with follow-ups, `personalTextArgs` in `create_task`, and
   `notifications.follow_up_id`.
@@ -36,7 +36,7 @@ Updates between #114 and the first memory part
 - Part 3 split in two (section 7). Part 3a adds retention, export, and data subject erasure for
   notes. Part 3b adds Delete note and Forget this number with `caller_notes_deleted`.
 - Simulated calls do not contribute to notification counts or content
-  ([#291](https://github.com/DeskLabs-OpenSource/DeskVoice/issues/291)). Their notes and follow-ups
+  ([#291](https://github.com/s-actom/arcanex-voice/issues/291)). Their notes and follow-ups
   appear with a Simulated label in This number. `transfer_to_human` and `notify_human` exclude them
   (section 7, part 3a).
 - Part 4 shipped in four pieces. 4a adds handoff in the voice process. 4b adds Can hand the call off
@@ -56,7 +56,7 @@ Updates between #114 and the first memory part
 
 ## 0. Overview
 
-A call starts a piece of work ([`VISION.md`](../../VISION.md)). At present, DeskVoice answers, uses
+A call starts a piece of work ([`VISION.md`](../../VISION.md)). At present, ARCANEX Voice answers, uses
 tools, alerts a teammate, and transfers calls. Carrying out what was agreed after hang-up still
 relies on people remembering. `create_task` currently adds a bell notification without an owner,
 enforced deadline, or closure. Marking it read does not record whether the follow-up happened.
@@ -226,7 +226,7 @@ For agent-visible memory, the owner chose 4B. Decision 0020 takes precedence ove
   spoofed and the agent may repeat what it knows to an impostor. Record `caller_memory_changed`.
 - The setting also applies to system-originated calls (`direction = 'outbound'`). The original
   design proposed always sending outbound memory following the `send_whatsapp` rationale. The owner
-  revised that in [#272](https://github.com/DeskLabs-OpenSource/DeskVoice/issues/272) on November
+  revised that in [#272](https://github.com/s-actom/arcanex-voice/issues/272) on November
   16, 2026 (0020, item 4). Turned off, no call loads memory.
 - The cross-call memory block provides notes and open follow-up titles without summary or
   transcript.
@@ -339,7 +339,7 @@ A follow-up never dials. A person calls back, or the system uses an outbound cal
 
 ### 4.1 Agent roles and configuration
 
-| Role | Meaning in DeskVoice | Existing capability | Required work |
+| Role | Meaning in ARCANEX Voice | Existing capability | Required work |
 |---|---|---|---|
 | Receptionist | The number's answering agent understands the request and hands it off to the right agent. | Instructions and `role_label` | Agent-to-agent handoff (4.2) |
 | Qualifier | An agent asks the right questions and records the answers. | Instructions, `create_task`, and `call_webhook` | Notes (2.2) and handoff (4.2) |
@@ -563,7 +563,7 @@ On November 15, 2026 this split into two independently reviewable parts.
 
 Simulated calls can use a customer's number, and the simulation route has no role requirement. Apply
 the following rules to tasks and notes from simulation
-([#291](https://github.com/DeskLabs-OpenSource/DeskVoice/issues/291)).
+([#291](https://github.com/s-actom/arcanex-voice/issues/291)).
 
 - Content created in `channel = 'simulated'` appears in This number with a Simulated label, like the
   call itself.
@@ -652,7 +652,7 @@ cannot prove that the model will keep notes private or ignore their content in a
 **November 15, 2026 decisions: 1A, 2A, 3A, 4B, and 5A**, recorded in
 [`0020`](../decisions/0020-memoria-entre-ligacoes-e-equipe-de-agentes.md). On November 16, the owner
 revised the original 4B wording, which always enabled memory for outbound calls, in
-[#272](https://github.com/DeskLabs-OpenSource/DeskVoice/issues/272). The switch applies to both
+[#272](https://github.com/s-actom/arcanex-voice/issues/272). The switch applies to both
 directions. The original options follow.
 
 Requests follow [`GOVERNANCE.md`](../../GOVERNANCE.md). Part 1 can proceed. Parts 2 and 3 can be

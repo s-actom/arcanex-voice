@@ -1,4 +1,4 @@
-// dono: @s-actom
+// dono: Gonçalo Ferro
 // motivo: Codex uses each skill's `agents/openai.yaml` for its display name, summary, sample
 //   prompt and automatic selection setting. A missing manifest can leave a new skill undiscoverable.
 // revisar em: 2027-05-16

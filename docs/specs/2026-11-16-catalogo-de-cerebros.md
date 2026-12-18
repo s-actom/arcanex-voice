@@ -7,13 +7,13 @@
   implementation and includes corrections made along the way.
 - **Data:** 2026-11-16
 - **Request.** In November roadmap item R4, the owner requested a configurable reasoning model for
-  agent responses, with access to current models from the providers used by Deskcomm. Original
+  agent responses, with access to current models from the providers used by ARCANEX CRM. Original
   wording: "Adicionar modelos de IA pro cérebro de resposta do agente (os mesmos que tem no
-  Deskcomm): Gemini, Anthropic, OpenAI, DeepSeek, OpenRouter etc. [...] Seria interessante podermos
+  ARCANEX CRM): Gemini, Anthropic, OpenAI, DeepSeek, OpenRouter etc. [...] Seria interessante podermos
   configurar o modelo de IA, com os mais atualizados disponíveis."
 - **Reviewed revision.** The function, key, and event names below were checked against `origin/main`
   at `3c520ff`, except those marked **new**.
-- **Reference.** DeskcommCRM (MIT) at `9dea1ee`, read on 2026-11-16.
+- **Reference.** ARCANEX CRM (MIT) at `9dea1ee`, read on 2026-11-16.
   Files reviewed include `app/api/v1/ai/credentials/route.ts`,
   `app/api/v1/ai/providers/[provider]/models/route.ts`,
   `app/api/v1/cron/sync-model-catalog/route.ts`, `ModelPicker.tsx`, `lib/ai/provider-validators.ts`,
@@ -26,7 +26,7 @@
 ## 1. Problem
 
 At the time of this design, the agent's **voice engine** handles the only text model request after a
-DeskVoice call, which classifies the outcome and produces the analysis (`classify_call_outcome`,
+ARCANEX Voice call, which classifies the outcome and produces the analysis (`classify_call_outcome`,
 R1). The engine files hardcode `gpt-5-nano` for OpenAI Realtime and `gemini-3.5-flash-lite` for
 Gemini Live. An operator can select another model through `engine.<id>.classify_target` (an
 OpenAI-compatible endpoint). The price is unknown, so the usage ledger records zero.
@@ -45,7 +45,7 @@ pipeline engine (R5) and live analysts (R6) have no text model to use.
    runtime registry, with a test to keep the three in sync.
 2. **A brain handles text only.** The voice engine handles real-time voice and uses its own key.
    Each brain has a separate key (section 3.3).
-3. **Fetch the organization’s model list from the provider API using its own key.** DeskVoice has no
+3. **Fetch the organization’s model list from the provider API using its own key.** ARCANEX Voice has no
    cron, and a global catalog can show models that the organization's key cannot access (finding 5
    in the reference review). Cache the list and refetch it when the operator saves the key, selects
    Refresh, or opens the page with a list older than 24 hours.

@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 640" width="1280" height="640" role="img" aria-labelledby="title description">
-<title id="title">Arcanex Voice</title><desc id="description">Voice infrastructure for self-hosted AI agents</desc>
+<title id="title">ARCANEX Voice</title><desc id="description">Voice infrastructure for self-hosted AI agents</desc>
 <defs><linearGradient id="background" x2="1" y2="1" gradientUnits="objectBoundingBox"><stop stop-color="#fbf5ef"/><stop offset="1" stop-color="#ead8cc"/></linearGradient>
 <pattern id="grid" width="34" height="34" patternUnits="userSpaceOnUse"><path d="M34 0H0V34" fill="none" stroke="#d2b7ae" stroke-opacity=".35"/></pattern></defs>
 <rect width="1280" height="640" fill="url(#background)"/>
@@ -11,11 +11,9 @@
 <g fill="#654d56" font-family="DejaVu Sans Mono, monospace" font-size="14" text-anchor="middle">
 <text x="798" y="512">SIP</text><text x="956" y="512">VOICE ENGINE</text><text x="1127" y="512">APPROVAL</text>
 </g>
-<rect x="75" y="91" width="62" height="62" rx="14" fill="none" stroke="#8e3c54" stroke-width="2"/>
-<path d="M91 125h6v12h-6zm12-9h6v21h-6zm12-10h6v31h-6z" fill="#835425"/>
 <g font-family="DejaVu Sans, sans-serif">
-<text x="73" y="302" font-size="79" font-weight="700" fill="#31202a">Arcanex</text>
-<text x="73" y="400" font-size="100" font-weight="700" fill="#31202a">Voice</text>
+<text x="73" y="302" font-size="79" font-weight="700" fill="#31202a">ARCANEX</text>
+<text x="73" y="400" font-size="100" font-weight="700" fill="#31202a">VOICE</text>
 <text x="77" y="465" font-size="22" fill="#654d56">Open-source voice infrastructure</text>
 <text x="77" y="502" font-size="22" fill="#654d56">for AI agents</text>
 </g>

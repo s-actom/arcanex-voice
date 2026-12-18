@@ -1,6 +1,6 @@
 /**
  * Minimal client for Asterisk REST Interface (ARI), limited to what the voice process uses.
- * Protocol and prior lessons come from the DeskcommCRM voice module (lib/voip/ariClient.ts, MIT,
+ * Protocol and prior lessons come from the ARCANEX CRM voice module (lib/voip/ariClient.ts, MIT,
  * same author, see CREDITS.md). ARI controls the channel. The dialplan carries audio over
  * AudioSocket because bridge + externalMedia failed to return injected audio to the trunk. The
  * outbound caller chooses the channel ID up front so the call can be recorded when the channel is

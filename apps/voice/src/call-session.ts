@@ -2205,7 +2205,7 @@ export function startCallSession(deps: CallSessionDeps, input: CallSessionInput)
         first,
         composeInstructions(baseInstructions, targets, undefined, memory?.items),
         // Engines speak their opening on connect, so prepend the recording notice to the greeting.
-        // As observed in DeskcommCRM, on an inbound call our agent speaks first. On an outbound
+        // As observed in ARCANEX CRM, on an inbound call our agent speaks first. On an outbound
         // call the recipient says hello and the agent responds. Skip the outbound greeting and
         // speak the notice via `say` as soon as the recipient answers.
         call.direction === "inbound" ? inboundOpening(recordingNotice, first.greeting) : undefined,

@@ -1,4 +1,4 @@
-// dono: @s-actom
+// dono: Gonçalo Ferro
 // motivo: A PR opened before a release can restore a fragment that the release already
 //   consumed and removed. This almost happened in #511 and #538 and would have repeated the
 //   entry in the next release notes.

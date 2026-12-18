@@ -1,6 +1,6 @@
 <a name="visão-do-deskvoice"></a>
 
-# Arcanex Voice vision
+# ARCANEX Voice vision
 
 > **An open source phone system run by AI agents on your own VPS.**
 > This document defines the project's positioning for the README, website, descriptions, and videos.
@@ -23,8 +23,8 @@ needed, transfer calls, and let tasks continue after the caller hangs up.
 
 ## The name
 
-**Desk** is the workspace Arcanex Voice shares in name with DeskcommCRM. **Voice** is the channel.
-Calls come to a desk where people and agents work together and leave with a next step.
+ARCANEX is the project identity. **Voice** is the channel. Calls reach a workspace where people
+and agents work together and leave with a next step.
 
 <a name="a-palavra-central-autonomia"></a>
 
@@ -46,7 +46,7 @@ The limits give an agent room to act while keeping people in control.
 
 ## System integration
 
-Arcanex Voice inherits the living-system doctrine from DeskcommCRM. Its creator describes it this
+Arcanex Voice inherits the living-system doctrine from ARCANEX CRM. Its creator describes it this
 way:
 
 > **Tudo tem um porquê.** Nenhuma peça entra porque "pode ser útil".
@@ -98,10 +98,16 @@ principles into questions every PR must answer.
 
 <a name="relação-com-o-deskcommcrm"></a>
 
-## Relationship with DeskcommCRM
+## Relationship with ARCANEX CRM
 
-DeskcommCRM has an AI telephony module, which remains available. Arcanex Voice is an independent
-system built around telephony. The project plans to turn the DeskcommCRM module into a Arcanex Voice connector.
+ARCANEX CRM retains its AI telephony module. ARCANEX Voice is an independent system built around
+telephony and a companion project to ARCANEX CRM. The integration between them is the CRM connector,
+not a move of the CRM telephony module.
+
+Arcanex Voice's CRM connector keeps the retained ARCANEX CRM connector protocol (`deskcomm`
+identifiers and setting keys). ARCANEX CRM exposes the same MCP contract (`/api/mcp` with the
+`crm_*` tools) and `dsk_` REST token surface, so the connector can point at ARCANEX CRM. A live
+end-to-end installation of both products has not been tested.
 
 The projects share parts of their technical history, development principles, and contribution workflow. Each runs with
 its own database and installation and has no dependency on the other.

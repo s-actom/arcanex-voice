@@ -11,8 +11,8 @@ describe("vocabularyLines", () => {
   });
 
   it("splits on any line break and ignores only trailing blank lines", () => {
-    expect(vocabularyLines("Melgaço\r\nArcanex Voice\rPix\n\n")).toEqual(["Melgaço", "Arcanex Voice", "Pix"]);
-    expect(vocabularyLines("Melgaço\n\nPix")).toEqual(["Melgaço", "", "Pix"]);
+    expect(vocabularyLines("Mendonça\r\nArcanex Voice\rPix\n\n")).toEqual(["Mendonça", "Arcanex Voice", "Pix"]);
+    expect(vocabularyLines("Mendonça\n\nPix")).toEqual(["Mendonça", "", "Pix"]);
   });
 });
 
@@ -22,11 +22,11 @@ describe("readVocabulary", () => {
   });
 
   it("apara cada termo, como a API", () => {
-    expect(readVocabulary("  Melgaço \nArcanex Voice\n")).toEqual({ count: 2, result: { ok: true, terms: ["Melgaço", "Arcanex Voice"] } });
+    expect(readVocabulary("  Mendonça \nArcanex Voice\n")).toEqual({ count: 2, result: { ok: true, terms: ["Mendonça", "Arcanex Voice"] } });
   });
 
   it("a blank line in the middle is an empty term, as in the API", () => {
-    expect(readVocabulary("Melgaço\n \nPix").result).toMatchObject({ ok: false, problem: { kind: "empty", position: 2 } });
+    expect(readVocabulary("Mendonça\n \nPix").result).toMatchObject({ ok: false, problem: { kind: "empty", position: 2 } });
   });
 
   it("Counts the entered terms even above the limit", () => {
@@ -39,7 +39,7 @@ describe("readVocabulary", () => {
 
 describe("vocabularyErrorText", () => {
   const cases: [string, string][] = [
-    ["Melgaço\nmelgaço", 'A linha 2 repete "melgaço". Maiúscula e minúscula contam como o mesmo termo.'],
+    ["Mendonça\nmendonça", 'A linha 2 repete "mendonça". Maiúscula e minúscula contam como o mesmo termo.'],
     ["<b>", "A linha 1 tem < ou > ou um caractere de controle, como tabulação. Tire esse caractere."],
     ["com\ttab", "A linha 1 tem < ou > ou um caractere de controle, como tabulação. Tire esse caractere."],
     [`ok\n${"ç".repeat(61)}`, "A linha 2 tem 61 caracteres. O limite é 60 por termo."],

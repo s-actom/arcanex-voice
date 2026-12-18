@@ -1,4 +1,4 @@
-// dono: @s-actom
+// dono: Gonçalo Ferro
 // motivo: hardcoded component text bypasses the selected dashboard language.
 // revisar em: 2027-05-10
 import ts from "typescript";
@@ -8,7 +8,7 @@ import { REPO_ROOT, expectClean, fixture, listFiles, read } from "./_lib";
 const TEXT_ATTRIBUTES = new Set(["placeholder", "title", "alt", "aria-label", "aria-description", "aria-valuetext", "label"]);
 const WORD = /\p{L}{2,}/u;
 // The product name and protocol abbreviation are the same in every supported locale.
-const ALLOWED_TEXT = new Set(["Arcanex Voice", "· HTTP"]);
+const ALLOWED_TEXT = new Set(["Arcanex Voice", "ARCANEX Voice", "· HTTP"]);
 
 function check(root: string): string[] {
   const violations: string[] = [];

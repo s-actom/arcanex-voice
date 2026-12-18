@@ -1,13 +1,18 @@
 <a name="instalar-o-deskvoice-na-mesma-vps-do-deskcommcrm"></a>
 
-# Install Arcanex Voice on the DeskcommCRM VPS
+# Install Arcanex Voice on the ARCANEX CRM VPS
 
-If DeskcommCRM's Caddy already listens on ports 80 and 443, Arcanex Voice binds its dashboard
+If ARCANEX CRM's Caddy already listens on ports 80 and 443, Arcanex Voice binds its dashboard
 locally at `127.0.0.1:3080`. The CRM's Caddy handles public HTTPS. The proxy runs in a container,
 so its loopback interface is separate from the host's.
 
 Install Arcanex Voice, attach its Caddy to the CRM's extension network through the installer,
 add a `.caddy` file, and reload the CRM's Caddy. The declared network survives updates.
+
+Arcanex Voice's CRM connector keeps the retained ARCANEX CRM connector protocol (`deskcomm`
+identifiers and setting keys). ARCANEX CRM exposes the same MCP contract (`/api/mcp` with the
+`crm_*` tools) and `dsk_` REST token surface, so the connector can point at it; no live
+end-to-end installation of both products is recorded yet.
 
 <a name="como-fica-o-desenho"></a>
 
@@ -32,7 +37,7 @@ ports 80 and 443.
 
 ## Prerequisites
 
-1. **DeskcommCRM with the Caddy extension point.** In the CRM checkout, run:
+1. **ARCANEX CRM with the Caddy extension point.** In the CRM checkout, run:
 
    ```bash
    ls caddy-sites/
@@ -88,7 +93,7 @@ docker network ls --format '{{.Name}}' | grep '_caddy-sites$'
 docker network inspect NETWORK --format '{{range .Containers}}{{.Name}} {{end}}'
 ```
 
-Replace `NETWORK` with the printed name, for example `deskcommcrm_caddy-sites`. The prefix is
+Replace `NETWORK` with the printed name, for example `arcanex-crm_caddy-sites`. The prefix is
 the Compose project name and depends on the checkout directory. Verify that CRM Caddy is in the
 network. Use the `caddy-sites` network for this extension and leave the CRM's `_internal`
 network for its internal services.
@@ -236,7 +241,7 @@ The original comparison on November 14, 2026 found:
 
 - Arcanex Voice listens on `5060/udp` for SIP and `10000-10200/udp` for audio. SIP has no port
   variable. See `bind=0.0.0.0:5060` in `deploy/asterisk/pjsip.conf.base`.
-- DeskcommCRM publishes `5060:5060/udp` and `10000-10200:10000-10200/udp` when its `asterisk`
+- ARCANEX CRM publishes `5060:5060/udp` and `10000-10200:10000-10200/udp` when its `asterisk`
   service is enabled with `COMPOSE_PROFILES=telefonia`. Without that profile, the container is
   absent and leaves the ports free.
 
@@ -249,6 +254,6 @@ host for the second Asterisk until SIP can use a different port.
 ## Related deployment topics
 
 This guide covers the dashboard proxy. For the integration itself, see the
-[DeskcommCRM connector decision](../decisions/0022-conector-com-o-deskcomm-pelo-mcp.md).
+[ARCANEX CRM connector decision](../decisions/0022-conector-com-o-deskcomm-pelo-mcp.md).
 WhatsApp messaging uses an optional service. See the [WhatsApp setup guide](whatsapp-por-qr-code.md)
 before pairing a number used by another service.

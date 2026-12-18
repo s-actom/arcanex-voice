@@ -4,8 +4,8 @@
 
 - **Status:** Proposed on November 14, 2026, to take effect when the PR merged. Supersedes [0013](0013-imagens-so-amd64.md).
 - **Decision maker:** Maintainers, who decide the release architectures and publication workflow
-  under [governance](../../GOVERNANCE.md). @webtecnica proposed the change in upstream PR #228
-  after [issue #120](https://github.com/DeskLabs-OpenSource/DeskVoice/issues/120). Review added the
+  under [governance](../../GOVERNANCE.md). um contribuidor proposed the change in upstream PR #228
+  after [issue #120](https://github.com/s-actom/arcanex-voice/issues/120). Review added the
   installer check for the ARM manifest before pulling.
 
 <a name="contexto"></a>
@@ -14,7 +14,7 @@
 
 Decision 0013 limited images to `linux/amd64` until an arm64 request and a free native ARM runner
 became available. Issue #120 described an Oracle Cloud Ampere A1 VM (aarch64, 2 OCPUs, 12 GB, free
-plan) running DeskcommCRM from published arm64 images. The phone system needed `--build` on that
+plan) running ARCANEX CRM from published arm64 images. The phone system needed `--build` on that
 host. Voice and routines images were about 940 MB each in the [real installation record](../fundacao/instalacao-real.md).
 Build time and memory on ARM were unmeasured, and the request sought to keep that build off a production CRM host.
 

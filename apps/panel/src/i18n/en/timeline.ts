@@ -236,7 +236,7 @@ const timeline = {
       erased: "The call was erased at the caller's request. Nothing was sent.",
       no_number: "The call has no caller number, or it ended without a summary. Nothing was sent.",
     } as Record<string, string>,
-    crm_note_skipped: "Call summary not sent to the CRM. The WhatsApp connector no longer points to DeskcommCRM, and the option has no effect until it comes back, in Settings → WhatsApp.",
+    crm_note_skipped: "Call summary not sent to the CRM. The WhatsApp connector no longer points to ARCANEX CRM, and the option has no effect until it comes back, in Settings → WhatsApp.",
     crm_note_failed_retrying: "Attempt {attempt}. Another attempt follows.",
     crm_note_failed_gave_up: "Attempt {attempt}, the last one. Check the connector in Settings → WhatsApp.",
     transcript_purged: "Text deleted by the transcript retention period.",

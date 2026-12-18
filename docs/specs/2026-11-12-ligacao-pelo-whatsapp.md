@@ -25,7 +25,7 @@ internal Docker network, converts 16 kHz to the system's 8 kHz, and sends audio 
 `startCallSession`, as with AudioSocket and browser WebSocket.
 
 The WebRTC peer and WaCalls share an internal network and the WhatsApp leg connects outbound, so the
-design requires no new internet-facing port. DeskcommCRM publishes a UDP port to reach the
+design requires no new internet-facing port. ARCANEX CRM publishes a UDP port to reach the
 operator's browser peer. This audio path has no browser. This was inferred from code and had yet to
 be verified (section 4.2).
 
@@ -68,7 +68,7 @@ on the latter.
 | Outbound | `POST /api/sessions/{sid}/calls` with `{ phone }`. Build the destination directly from the digits with `types.NewJID`, without a lookup. | `internal/app/session/commands.go:27-42` |
 | Caller identity | The peer arrives as a JID. For `@lid` (hidden number), WaCalls looks up the phone number in its local store. Without a match, it keeps `@lid`. | `internal/app/session/contacts.go:54-63` |
 | Cap | `-max-calls-per-session`, default 8 | `cmd/server/main.go:26` |
-| Pair again | `POST /sessions/{sid}/pair` replaces the WhatsApp client, but the call subsystem still uses the old client. DeskcommCRM measured this defect (section 7). | `session.go:335-340` |
+| Pair again | `POST /sessions/{sid}/pair` replaces the WhatsApp client, but the call subsystem still uses the old client. ARCANEX CRM measured this defect (section 7). | `session.go:335-340` |
 
 <a name="22-o-que-só-o-readme-afirma"></a>
 
@@ -90,7 +90,7 @@ on the latter.
 | Item | Finding | Verification source |
 |---|---|---|
 | Image | `ghcr.io/jotadev66/wacalls:develop` index `sha256:9ff52ef9455cf42125a911c38bb8c855f0cc205516cada2054e5c05546909022`, amd64 and arm64. Built July 27, 2026 from `d16a076` according to label `org.opencontainers.image.revision`. This image uses a native codec (cgo). The `develop-pure` digest is `sha256:a71693da089968950c574a8c80a99220df496de27a4cfda4f29c2457e29bb29a`. | Registry API, without pulling the image. |
-| Same image as DeskcommCRM | Yes. Same digest on DeskcommCRM `main` when reviewed (`docker-compose.prod.yml`, `wacalls` service). | File fetched with `gh api` |
+| Same image as ARCANEX CRM | Yes. Same digest on ARCANEX CRM `main` when reviewed (`docker-compose.prod.yml`, `wacalls` service). | File fetched with `gh api` |
 | License | MIT. The bundled MLow codec retains its original MIT license. | `LICENSE`; `internal/voip/codec/mlow/LICENSE` |
 | Maintainers | JotaDev66 (owner) and Joseph Fernandes (`jobasfernandes`), who authored most of `develop`. | `git log` |
 | Activity | Most recent code commit in `develop` was July 27, 2026. After that, only Dependabot PRs. The repository last received a push October 7, 2026. At review time, 316 stars, 150 forks, and 9 open issues. | GitHub API |
@@ -126,7 +126,7 @@ The existing `call_events` events appear in parentheses. This flow needs no new 
    linked devices can still ring. Declining on one linked device might end it everywhere. The design
    did not measure that behavior.
 4. **Answer.** Open WebRTC with `POST .../calls/{id}/webrtc` and a call-specific `X-Client-Id`, then
-   send `POST .../accept`. The WaCalls client and DeskcommCRM exchange SDP before accepting (spec
+   send `POST .../accept`. The WaCalls client and ARCANEX CRM exchange SDP before accepting (spec
    18, section 5.3).
 5. **Conversation.** Run `startCallSession` with the WhatsApp transport: recording notice and
    greeting (`call_started`, `call_answered`, `recording_notice`), transcripts (`transcript_user`,
@@ -221,7 +221,7 @@ point. Part 2 uses contract tests to choose.
   cost. The query in `inbound.ts:78-81` already counts calls with `to_e164` set. Update its comment
   and panel copy to include carrier and WhatsApp calls.
 - **WaCalls cap.** Set `-max-calls-per-session=50`, matching the upper bound in `inboundLimitSchema`
-  (1 to 50). Retain DeskVoice's policy and use WaCalls as a second check.
+  (1 to 50). Retain ARCANEX Voice's policy and use WaCalls as a second check.
 - Reuse call cost and duration limits from `call-session.ts`. In this design, WhatsApp contributes
   no per-minute charge. Measure the engine cost as usual.
 
@@ -237,7 +237,7 @@ panel and show a health warning.
 
 ### 5.3 Caller identity and do-not-call
 
-- Read the phone number from the JID (`55319…@s.whatsapp.net`) and call `toE164`. DeskcommCRM
+- Read the phone number from the JID (`55319…@s.whatsapp.net`) and call `toE164`. ARCANEX CRM
   measured Brazilian mobile numbers registered in WhatsApp without the ninth digit (spec 18, section
   4.1). Store the number WhatsApp reports and compare both forms for contacts and do-not-call. Keep
   that equivalence in one place in `packages/core`, near `toE164`.
@@ -294,7 +294,7 @@ disabled by default and require `checkOutboundAllowed` with `lineE164` set to th
 Enforce enabled policy, calling window, do-not-call, daily limit, and attempts per contact.
 `outbound-requires-policy` already rejects alternate origination paths. Dial the address WhatsApp
 registered, accounting for the optional ninth digit. For an organization with WAHA connected, reuse
-its `check-exists` lookup as DeskcommCRM does.
+its `check-exists` lookup as ARCANEX CRM does.
 
 <a name="6-instalação-pela-tela"></a>
 
@@ -321,7 +321,7 @@ Follow the WAHA installation flow ([decision 0010](../decisions/0010-atualizar-p
 
 **Resources.** The compressed image was 18.5 MB (registry, November 12, 2026). Idle and connected
 memory and on-disk size were unmeasured. Part 1 records measured values in the decision record and
-panel as for WAHA. DeskcommCRM's `mem_limit: 256m` is a configured ceiling.
+panel as for WAHA. ARCANEX CRM's `mem_limit: 256m` is a configured ceiling.
 
 Backups exclude `wacalls-data` for the same reason as `waha-sessions`: it stores live device
 credentials.
@@ -342,10 +342,10 @@ that limitation.
 > WaCalls rang only on the phone and stopped ringing in WhatsApp Web. The earlier assumption about
 > up to four devices is unreliable. The primary phone may count, or Business accounts may follow a
 > different rule. The cause was unconfirmed. The screen and guide advise using at most two other
-> linked devices alongside DeskVoice. Health shows OK only after a WhatsApp call has been received
+> linked devices alongside ARCANEX Voice. Health shows OK only after a WhatsApp call has been received
 > since connection.
 
-DeskcommCRM allows both on the same number (spec 18, section 1.2, item 1). It measured calling on a
+ARCANEX CRM allows both on the same number (spec 18, section 1.2, item 1). It measured calling on a
 VPS on September 15, 2026 with WAHA active for the same organization (spec 18, section 4.1). It did
 not publish a measurement of blocked numbers under that configuration.
 
@@ -362,14 +362,14 @@ identify the service already using it.
 
 <a name="8-o-que-vem-do-deskcommcrm"></a>
 
-## 8. Lessons from DeskcommCRM
+## 8. Lessons from ARCANEX CRM
 
-Reviewed `~/DeskcommCRM-curso` at `07238b65c8` from October 26, 2026. On November 12, DeskcommCRM
+Reviewed `~/ARCANEX CRM-curso` at `07238b65c8` from October 26, 2026. On November 12, ARCANEX CRM
 `main` had the same image digest. The only later change to `lib/wacalls/` was `a2eb56fb6f` (October
 29, added contact number).
 
-DeskcommCRM operators answer WaCalls from a browser. Its attempt to bridge `pcm` to OpenAI Realtime
-via the browser, PR #1544, closed without merge on September 23, 2026. DeskVoice would be the first
+ARCANEX CRM operators answer WaCalls from a browser. Its attempt to bridge `pcm` to OpenAI Realtime
+via the browser, PR #1544, closed without merge on September 23, 2026. ARCANEX Voice would be the first
 of the two to handle calls with an agent on the server.
 
 <a name="lições-sem-código"></a>
@@ -407,7 +407,7 @@ of the two to handle calls with an agent on the server.
   while the call is active.
 
 In part 1, add WaCalls to the external software credits in `CREDITS.md` (MIT, image referenced and
-not republished, unaffiliated with WhatsApp). Credit these lessons under DeskcommCRM.
+not republished, unaffiliated with WhatsApp). Credit these lessons under ARCANEX CRM.
 
 <a name="9-riscos-e-o-que-não-se-sabe"></a>
 
@@ -424,7 +424,7 @@ not republished, unaffiliated with WhatsApp). Credit these lessons under Deskcom
 | **Pacing** | WaCalls discards buffered audio above 240 ms. | Pace the transport at 20 ms per frame and test with an injected clock. |
 | **Agent answers before staff** | If the agent answers in under one second, the office phone may briefly ring and stop. | Section 10, item 4. |
 | **Declining from a linked device** | It is unknown whether declining ends the call on every device. | The design does not decline (section 3, step 3). |
-| **8 kHz audio** | WaCalls delivers 16 kHz, and DeskVoice uses 8 kHz throughout. This gives fixed-line telephone voice quality. | Accepted for this capability. Changing the `VoiceEngine` audio format is separate work. |
+| **8 kHz audio** | WaCalls delivers 16 kHz, and ARCANEX Voice uses 8 kHz throughout. This gives fixed-line telephone voice quality. | Accepted for this capability. Changing the `VoiceEngine` audio format is separate work. |
 | **Memory and disk use** | Unmeasured. | Part 1 |
 | **Pairing volume on restore** | Excluded from backup, like WAHA. | Ask the user to scan the QR code again. |
 | **More than four linked devices** | Under the original assumption, calls ring on the primary phone only. | Explain in the panel. |
@@ -500,7 +500,7 @@ seguir sua recomendação nas decisões em aberto".
 <a name="recomendação-1"></a>
 
 #### Recommendation
-Recommend A because customers know one number and call that number. This matches DeskcommCRM.
+Recommend A because customers know one number and call that number. This matches ARCANEX CRM.
 
 <a name="se-ninguém-responder-em-14-dias-vale-a"></a>
 
@@ -582,7 +582,7 @@ stop ringing (`48d04ac`). This was unverified.
 
 <a name="decisão-de-qual-imagem-do-wacalls-o-deskvoice-depende"></a>
 
-### Decision: which WaCalls image should DeskVoice use?
+### Decision: which WaCalls image should ARCANEX Voice use?
 
 **November 12, 2026 owner response: A, pin the authors' `develop` image by digest.** Original reply:
 "Pode seguir sua recomendação nas decisões em aberto".
@@ -592,9 +592,9 @@ stop ringing (`48d04ac`). This was unverified.
 <a name="opções-4"></a>
 
 #### Options
-- **A.** Use the authors' `develop` image by digest, as DeskcommCRM does. It depends on a test
+- **A.** Use the authors' `develop` image by digest, as ARCANEX CRM does. It depends on a test
   channel last updated July 27. Update the digest when the authors publish a new image.
-- **B.** Build and publish a DeskVoice image from a pinned WaCalls commit as MIT permits, updating
+- **B.** Build and publish a ARCANEX Voice image from a pinned WaCalls commit as MIT permits, updating
   `whatsmeow` when needed. The project would maintain the Go build and respond to WhatsApp changes.
 - **C.** Wait for a published release from the authors. The feature remains pending with no
   deadline.
@@ -709,7 +709,7 @@ Implementation changes (November 12, 2026, branch `feat/ligacao-whatsapp-fatia-2
   paths with the same transaction and lock.
 - Compose sets the WaCalls limit `-max-calls-per-session=50`. Above it, WaCalls declines calls in
   WhatsApp (`internal/voip/call/client.go:100-102`), including unanswered ringing calls in the
-  count. The default 8 would decline call nine even with a higher DeskVoice cap.
+  count. The default 8 would decline call nine even with a higher ARCANEX Voice cap.
 - **Answer failure.** If WaCalls refuses SDP or answer, nothing was answered. Close the record as
   `failed`/`whatsapp_answer_failed`, notify the panel, and let the phone keep ringing. A mid-call
   WebRTC disconnection ends the conversation and hangs up in WaCalls, which would otherwise wait 30

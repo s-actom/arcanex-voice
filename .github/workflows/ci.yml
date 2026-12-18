@@ -129,7 +129,7 @@ jobs:
         id: setup
       - name: Fresh install (all migrations on an empty database)
         run: pnpm test:db
-      - name: Upgrade from the latest release or verified DeskVoice migrations
+      - name: Upgrade from the latest release or verified ARCANEX Voice migrations
         run: |
           set -euo pipefail
           previous="${RUNNER_TEMP}/previous"

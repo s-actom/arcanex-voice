@@ -1,12 +1,12 @@
 /**
  * Shared filter dataset and scoring for Jev and Laya (R12, slice 1c). The manifest
  * (`conjunto/filtro-pt-br.json`) supplies the expected result for each of the three questions: the
- * intended term in a misheard transcript (“meu gasto” for “Melgaço”) or no term (“nenhum”), caller
+ * intended term in a misheard transcript (“meu dom” for “Mendonça”) or no term (“nenhum”), caller
  * speech or background speech, and complete thought or pause. Both models receive invented text
  * without audio. Build the state and questions here. Jev sends them over the network, and
  * `laya_local.py` executes the same requests. Reject fixtures that would distort accuracy: only one
  * answer for background or completion (a model could always choose the same answer and score 100
- * %), a misspelling as trivial as “Melgaco”, a vocabulary term without a misheard case, or a
+ * %), a misspelling as trivial as “Mendonca”, a vocabulary term without a misheard case, or a
  * dataset with no case that should remain unchanged.
  */
 import { readFileSync } from "node:fs";
@@ -34,7 +34,7 @@ export interface ConjuntoDoFiltro {
   itens: ItemDoFiltro[];
 }
 
-/** Remove accents, case, spaces, and punctuation. For example, “Mel gás só” becomes “melgasso”. */
+/** Remove accents, case, spaces, and punctuation. For example, “Meu dom” becomes “meudom”. */
 export function compactar(texto: string): string {
   return texto.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^a-z0-9]/g, "");
 }
@@ -131,7 +131,7 @@ export function semelhanca(a: string, b: string): number {
 }
 
 /**
- * Maximum number of consecutive words a term may be misheard as, such as “meu gasto” or “ita quá
+ * Maximum number of consecutive words a term may be misheard as, such as “meu dom” or “ita quá
  * quá setuba”.
  */
 const MAIOR_JANELA = 4;
@@ -140,7 +140,7 @@ const OPCOES = 4;
 /**
  * Return up to 4 vocabulary terms most similar to part of the excerpt, plus “nenhum”. Compare 1 to
  * 4 consecutive words without accents, spaces, or punctuation. A misheard term can span multiple
- * words, as in “meu gasto”.
+ * words, as in “meu dom”.
  */
 export function opcoesDaLeitura(trecho: string, vocabulario: readonly string[]): string[] {
   const palavras = trecho.split(/\s+/).map(compactar).filter(Boolean);

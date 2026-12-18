@@ -3,7 +3,7 @@ import { speechFilterQuestions } from "../speech-filter";
 import jev, { estimatedInputTokens, JEV_PRICING } from "./jev";
 
 const KEY = "jev-test-key-que-nunca-aparece";
-const input = { state: "Agent: Em que cidade?\nCaller: moro em meu gasto", questions: speechFilterQuestions("moro em meu gasto", ["Melgaço", "Betim"]) };
+const input = { state: "Agent: Em que cidade?\nCaller: moro em meu dom", questions: speechFilterQuestions("moro em meu dom", ["Mendonça", "Betim"]) };
 
 interface Sent {
   url: string;
@@ -37,7 +37,7 @@ const okBody = {
   answers: {
     background: { type: "noul", noul: 0.97 },
     finished: { type: "noul", noul: 0.4 },
-    reading: { type: "choice", choice: "Melgaço", confidence: 0.91, probabilities: { Melgaço: 0.91, Betim: 0.02, nenhum: 0.07 } },
+    reading: { type: "choice", choice: "Mendonça", confidence: 0.91, probabilities: { Mendonça: 0.91, Betim: 0.02, nenhum: 0.07 } },
   },
   usage: { input_tokens: 512, output_tokens: 3 },
 };
@@ -64,7 +64,7 @@ describe("Jev request", () => {
       answers: {
         background: { kind: "noul", value: 0.97 },
         finished: { kind: "noul", value: 0.4 },
-        reading: { kind: "choice", choice: "Melgaço", confidence: 0.91 },
+        reading: { kind: "choice", choice: "Mendonça", confidence: 0.91 },
       },
     });
   });
@@ -79,7 +79,7 @@ describe("Jev request", () => {
   });
 
   it("uses the selected option’s probability if confidence is missing", async () => {
-    const body = { ...okBody, answers: { ...okBody.answers, reading: { type: "choice", choice: "Melgaço", probabilities: { Melgaço: 0.83, nenhum: 0.17 } } } };
+    const body = { ...okBody, answers: { ...okBody.answers, reading: { type: "choice", choice: "Mendonça", probabilities: { Mendonça: 0.83, nenhum: 0.17 } } } };
     const result = await jev.decide(KEY, input, { fetch: fakeFetch({ status: 200, body }).fetch });
     expect(result.ok && result.answers.reading).toMatchObject({ kind: "choice", confidence: 0.83 });
   });

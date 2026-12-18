@@ -5,3 +5,8 @@
 !go.mod
 !go.sum
 !package-lock.json
+!collect-go-licenses.sh
+!go-license-fallbacks
+!go-license-fallbacks/**
+!THIRD_PARTY_NOTICES.md
+!MPL-2.0.txt

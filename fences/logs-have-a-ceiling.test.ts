@@ -1,4 +1,4 @@
-// dono: @s-actom
+// dono: Gonçalo Ferro
 // motivo: Asterisk wrote to the image's default `/var/log/asterisk/messages.log` without
 //   rotation or a size limit. One test installation reached 20 GB and 97% disk usage in two
 //   weeks, and another reached 9.7 GB. Compose's `logging` limit applies to container output.

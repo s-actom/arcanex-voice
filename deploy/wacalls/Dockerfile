@@ -11,8 +11,12 @@ RUN npm ci --no-audit --no-fund && npm run build
 FROM --platform=$BUILDPLATFORM golang:1.26-alpine@sha256:ecb67f987aa1a57794c91d19ade7ae0209f2f0f5496aaef9e6ae85ddf92d02ab AS build
 ENV CGO_ENABLED=0 GOTOOLCHAIN=local
 WORKDIR /src
+COPY collect-go-licenses.sh /usr/local/bin/collect-go-licenses.sh
+COPY go-license-fallbacks /usr/local/share/wacalls/go-license-fallbacks
 COPY go.mod go.sum ./
-RUN go mod download && go mod verify
+RUN go mod download && go mod verify \
+    && go mod download all \
+    && sh /usr/local/bin/collect-go-licenses.sh /out/go-licenses /usr/local/share/wacalls/go-license-fallbacks
 COPY --from=source /src/cmd ./cmd
 COPY --from=source /src/internal ./internal
 COPY --from=web /src/client/dist ./internal/app/webui/dist
@@ -29,6 +33,8 @@ COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certifica
 COPY --from=build /out/wacalls /usr/local/bin/wacalls
 COPY --from=source /src/LICENSE /usr/share/licenses/wacalls/LICENSE
 COPY --from=source /src/internal/voip/codec/mlow/LICENSE /usr/share/licenses/wacalls/mlow/LICENSE
+COPY --from=build /out/go-licenses /usr/share/licenses/wacalls/go
+COPY THIRD_PARTY_NOTICES.md MPL-2.0.txt /usr/share/licenses/wacalls/
 WORKDIR /app
 USER app
 EXPOSE 8080

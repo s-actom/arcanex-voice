@@ -4,7 +4,7 @@ import { lstatSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-// SHA-256 of the sorted migration checksums from DeskVoice v0.59.0 (70f42276f4836307f91e0795d8bbb8e71cec0a62).
+// SHA-256 of the sorted migration checksums from ARCANEX Voice v0.59.0 (70f42276f4836307f91e0795d8bbb8e71cec0a62).
 const MANIFEST = ".github/scripts/deskvoice-v0.59.0.sha256";
 const MANIFEST_SHA256 = "c40dd267fdf9222a2ecbba7703de1c75bd82784ca9325cd44deb5294faf70a7f";
 // Arcanex Voice releases start at v1.0.0. Ignore inherited v0 tags and prereleases.
@@ -48,7 +48,7 @@ export function migrationBaseline(root: string, destination?: string): { label: 
     return readFileSync(full);
   };
   const manifest = read(MANIFEST);
-  if (sha256(manifest) !== MANIFEST_SHA256) throw new Error(`Invalid DeskVoice migration manifest: ${MANIFEST}`);
+  if (sha256(manifest) !== MANIFEST_SHA256) throw new Error(`Invalid ARCANEX Voice migration manifest: ${MANIFEST}`);
   const published = new Map<string, Buffer>();
   for (const line of manifest.toString().trimEnd().split("\n")) {
     const [hash, name] = line.split("  ");
@@ -90,7 +90,7 @@ export function migrationBaseline(root: string, destination?: string): { label: 
     mkdirSync(destination);
     for (const [file, bytes] of published) writeFileSync(path.join(destination, path.basename(file)), bytes, { flag: "wx" });
   }
-  return { label: tag ?? "DeskVoice v0.59.0", files: [...published.keys()] };
+  return { label: tag ?? "ARCANEX Voice v0.59.0", files: [...published.keys()] };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

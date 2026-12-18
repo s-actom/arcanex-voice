@@ -7,5 +7,9 @@ deploy/asterisk/generated
 backups
 docs
 *.md
+!CREDITS.md
+!THIRD_PARTY_NOTICES.md
+# Fallback Node.js license texts include .md files and must reach the image notice generator.
+!licenses/npm-resolved/**
 deploy/app.env
 deploy/migrate.env

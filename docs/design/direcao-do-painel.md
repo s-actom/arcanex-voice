@@ -11,7 +11,7 @@ symbol, and logo.
 ## Visual direction
 
 The panel uses a neutral base and reserves copper for activity and primary actions. The original
-foundation records the relationship to DeskcommCRM in its [design decisions](../specs/2026-11-10-fundacao-design.md).
+foundation records the relationship to ARCANEX CRM in its [design decisions](../specs/2026-11-10-fundacao-design.md).
 
 <a name="do-que-ela-é-feita"></a>
 

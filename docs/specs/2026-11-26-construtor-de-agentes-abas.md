@@ -115,7 +115,7 @@ Agent tests live at `/agents/[id]/tests` (`tests/page.tsx`, 260 lines, part 7c).
 Reuse a tab per function, three equal-weight component cards, and side-panel editing that keeps
 users on the same page.
 
-Omit the unmeasured reference metrics. They appear in that product before any call. DeskVoice has no
+Omit the unmeasured reference metrics. They appear in that product before any call. ARCANEX Voice has no
 corresponding data (section 5.2), and `AGENTS.md` requires measurements for reported figures.
 
 <a name="3-as-regras-de-produto-conferidas-em-governancemd-de-originmain"></a>
@@ -419,7 +419,7 @@ Any of the following reference features requires a separate design.
 - Fallback voice and transcription.
 - Per-agent privacy and webhook settings. These apply to the organization, and Advanced links to the
   existing settings.
-- Voice speed, background audio, and pronunciation dictionaries in the Voice panel. DeskVoice does
+- Voice speed, background audio, and pronunciation dictionaries in the Voice panel. ARCANEX Voice does
   not currently have these capabilities.
 - US healthcare compliance.
 - An instructions editor with variables and formatting.

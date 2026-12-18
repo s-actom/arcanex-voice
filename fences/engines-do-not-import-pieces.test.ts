@@ -1,4 +1,4 @@
-// dono: @s-actom
+// dono: Gonçalo Ferro
 // motivo: The pipeline engine (R5) composes a transcriber, model and voice. The engine receives
 //   components through their interfaces so an agent can use a different model or voice with no
 //   engine change. During review of #566 (DESA-417), a failing control that imported a transcriber

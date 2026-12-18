@@ -38,8 +38,8 @@ describe("a parameter the database cannot store", () => {
   });
 
   it("keeps text[] values in order when removing U+0000 from an item", async () => {
-    const id = await agentWith("Vocabulário", ["Ana\u0000 Lima", "DeskVoice", "\u0000"]);
-    expect(await agentRow(id)).toEqual({ name: "Vocabulário", vocabulary: ["Ana Lima", "DeskVoice", ""], n: 3 });
+    const id = await agentWith("Vocabulário", ["Ana\u0000 Lima", "ARCANEX Voice", "\u0000"]);
+    expect(await agentRow(id)).toEqual({ name: "Vocabulário", vocabulary: ["Ana Lima", "ARCANEX Voice", ""], n: 3 });
   });
 
   it("o texto literal \\u0000 (seis caracteres), o acento e o emoji passam intactos, na coluna text e no text[]", async () => {

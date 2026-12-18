@@ -3,9 +3,9 @@ import type { DecideInput, DecideResult, DecisionAnswer } from "../../packages/v
 import type { ItemDoFiltro } from "./filtro";
 import { piorCaso, rodar, tabela, type Decidir } from "./filtro-na-chamada";
 
-const vocabulario = ["Melgaço", "Betim"];
+const vocabulario = ["Mendonça", "Betim"];
 const itens: ItemDoFiltro[] = [
-  { id: "l1", tipo: "leitura", agente: "Cidade?", trecho: "moro em meu gasto", errado: "meu gasto", esperado: "Melgaço" },
+  { id: "l1", tipo: "leitura", agente: "Cidade?", trecho: "moro em meu dom", errado: "meu dom", esperado: "Mendonça" },
   { id: "l2", tipo: "leitura", agente: "Cidade?", trecho: "moro em bet in", errado: "bet in", esperado: "Betim" },
   { id: "l3", tipo: "leitura", agente: "Cidade?", trecho: "moro em belo horizonte", esperado: "nenhum" },
   { id: "f1", tipo: "fundo", agente: "Cidade?", trecho: "em Betim", esperado: "pessoa" },
@@ -20,7 +20,7 @@ const noul = (value: number): DecisionAnswer => ({ kind: "noul", value });
 /** The fake picks terms below the threshold and misclassifies one caller utterance as background speech. */
 const falso: Decidir = async (input: DecideInput) => {
   const trecho = input.state.split("Caller: ")[1] ?? "";
-  if (trecho === "moro em meu gasto") return ok({ background: noul(1), finished: noul(1), reading: choice("Melgaço", 0.9) });
+  if (trecho === "moro em meu dom") return ok({ background: noul(1), finished: noul(1), reading: choice("Mendonça", 0.9) });
   if (trecho === "moro em bet in") return ok({ background: noul(1), finished: noul(1), reading: choice("Betim", 0.7999) });
   if (trecho === "moro em belo horizonte") return ok({ background: noul(1), finished: noul(1), reading: choice("Betim", 0.5) });
   if (trecho === "em Betim") return ok({ background: noul(0.1), finished: noul(1), reading: choice("nenhum", 1) });
@@ -42,7 +42,7 @@ describe("production speech filter benchmark", () => {
   });
 
   it("stops before exceeding the budget", async () => {
-    const um = piorCaso({ state: "Agent: Cidade?\nCaller: moro em meu gasto", questions: {} });
+    const um = piorCaso({ state: "Agent: Cidade?\nCaller: moro em meu dom", questions: {} });
     expect(um).toBeGreaterThan(0);
     const { registros, parou } = await rodar(itens, vocabulario, falso, 1, { microcents: 1, gasto: 0 });
     expect(registros).toEqual([]);

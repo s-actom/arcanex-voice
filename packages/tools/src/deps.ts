@@ -7,7 +7,7 @@ export interface ToolDeps extends WhatsAppDeps {
   /** Key for decrypting secrets in `settings`. Defaults to the process configuration. */
   secretKey?: () => Buffer;
   /**
-   * Calendar client. Without it, calendar tools refuse aloud and write nothing. DeskcommCRM uses
+   * Calendar client. Without it, calendar tools refuse aloud and write nothing. ARCANEX CRM uses
    * `createDeskcommAgendaClient`. The panel and session wiring are in slice 1b of #330.
    */
   agenda?: AgendaClient;

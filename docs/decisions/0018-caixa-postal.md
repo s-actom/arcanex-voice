@@ -12,7 +12,7 @@
 ## Context
 
 Inbound calls went unanswered when the number had no agent or its agent was disabled. The system
-refused the call and lost the message. @webtecnica proposed voicemail and four decisions in
+refused the call and lost the message. um contribuidor proposed voicemail and four decisions in
 issue #172. Review added a fifth. PR #184 implemented the session that plays a notice, records,
 and hangs up, without routing calls to it. PR #231 added `inbound.ts` handling, the voicemail
 session, the recordings directory, and the panel. It initially played only a beep and used a
@@ -55,7 +55,7 @@ previously refused without charge.
 Review of PR #231 added a panel notice for a new message, a call answered without a message, or
 a recording failure. It also queues the summary used for WhatsApp notification to the owner.
 Review of PR #184 named the duration `recordedSeconds`, which includes silence. The routing,
-session, and panel were contributed by @webtecnica in PR #231, following issue #172 and PR #184.
+session, and panel were contributed by um contribuidor in PR #231, following issue #172 and PR #184.
 
 <a name="alternativas"></a>
 

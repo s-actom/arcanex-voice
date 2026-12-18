@@ -1,4 +1,4 @@
-// dono: @s-actom
+// dono: Gonçalo Ferro
 // motivo: Translated READMEs fell 15 table rows behind the main README. This check compares
 //   headings, tables, and table row counts. Reviewers check the accuracy of translations.
 // revisar em: 2027-05-21

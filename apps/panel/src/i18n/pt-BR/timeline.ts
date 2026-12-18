@@ -243,7 +243,7 @@ const timeline: TimelineDictionary = {
       erased: "A ligação foi apagada a pedido de quem ligou. Nada foi enviado.",
       no_number: "A ligação não tem o número de quem ligou, ou ficou sem resumo. Nada foi enviado.",
     } as Record<string, string>,
-    crm_note_skipped: "Resumo da ligação não enviado ao CRM. O conector do WhatsApp não aponta mais para o DeskcommCRM, e a opção fica sem efeito até ele voltar, em Configurações → WhatsApp.",
+    crm_note_skipped: "Resumo da ligação não enviado ao CRM. O conector do WhatsApp não aponta mais para o ARCANEX CRM, e a opção fica sem efeito até ele voltar, em Configurações → WhatsApp.",
     crm_note_failed_retrying: "Tentativa {attempt}. Uma nova tentativa vem em seguida.",
     crm_note_failed_gave_up: "Tentativa {attempt}, a última. Confira o conector em Configurações → WhatsApp.",
     transcript_purged: "Texto apagado pelo prazo de guarda da transcrição.",

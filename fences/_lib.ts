@@ -41,7 +41,7 @@ export function exists(root: string, file: string): boolean {
   return fs.existsSync(path.join(root, file));
 }
 
-export const UPSTREAM_CHANGELOG = "docs/history/deskvoice-changelog.pt-BR.md";
+export const UPSTREAM_CHANGELOG = "docs/history/historico-de-releases.pt-BR.md";
 
 export function readReleaseHistory(root: string): string {
   return ["CHANGELOG.md", UPSTREAM_CHANGELOG]

@@ -256,7 +256,7 @@ const crmCallNote: Setting = {
     const stored = await q.one<{ value: unknown }>("select value from settings where key = 'whatsapp.connector'");
     const connector = storedConnectorView.safeParse(stored?.value);
     if (!connector.success || connector.data.type !== "deskcomm" || connector.data.crmUrl === undefined) {
-      throw new ApiError(409, "crm_connector_required", "Connect the DeskcommCRM connector with the CRM address before sending call summaries to it.");
+      throw new ApiError(409, "crm_connector_required", "Connect the ARCANEX CRM connector with the CRM address before sending call summaries to it.");
     }
   },
 };

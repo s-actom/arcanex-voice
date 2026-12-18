@@ -123,6 +123,11 @@ jobs:
                 sleep 1
               done
               exit 1'
+      - name: Verify WaCalls licence notices on this architecture
+        run: |
+          set -euo pipefail
+          source install/_common.sh
+          bash scripts/licenses/check-image-notices.sh "$(wacalls_image_ref)" wacalls
       - name: Resolve image names through the installer helper
         id: image
         env:
@@ -188,6 +193,111 @@ jobs:
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
             org.opencontainers.image.version=${{ needs.probe.outputs.version }}
             org.opencontainers.image.revision=${{ github.sha }}
+      - name: Verify licence notices in the built application and Laya images
+        env:
+          VOICE_DIGEST: ${{ steps.voice.outputs.digest }}
+          ROUTINES_DIGEST: ${{ steps.routines.outputs.digest }}
+          PANEL_DIGEST: ${{ steps.panel.outputs.digest }}
+          LAYA_DIGEST: ${{ steps.laya.outputs.digest }}
+          VERSION: ${{ needs.probe.outputs.version }}
+        run: |
+          set -euo pipefail
+          source install/_common.sh
+          for pair in "voice:${VOICE_DIGEST}" "routines:${ROUTINES_DIGEST}" "panel:${PANEL_DIGEST}" "laya:${LAYA_DIGEST}"; do
+            process="${pair%%:*}"
+            digest="${pair#*:}"
+            ref="$(image_ref "${process}" "${VERSION}")"
+            image="${ref%:*}@${digest}"
+            docker pull "$image"
+            bash scripts/licenses/check-image-notices.sh "$image" "${process}"
+          done
+      - name: Install pinned Trivy release
+        env:
+          TRIVY_VERSION: "0.70.0"
+          TRIVY_SHA256_LINUX_X64: 8b4376d5d6befe5c24d503f10ff136d9e0c49f9127a4279fd110b727929a5aa9
+          TRIVY_SHA256_LINUX_ARM64: 2f6bb988b553a1bbac6bdd1ce890f5e412439564e17522b88a4541b4f364fc8d
+        run: |
+          set -euo pipefail
+          case "${RUNNER_ARCH}" in
+            X64)
+              trivy_arch="Linux-64bit"
+              trivy_sha="${TRIVY_SHA256_LINUX_X64}"
+              ;;
+            ARM64)
+              trivy_arch="Linux-ARM64"
+              trivy_sha="${TRIVY_SHA256_LINUX_ARM64}"
+              ;;
+            *)
+              echo "::error::Unsupported runner architecture: ${RUNNER_ARCH}"
+              exit 1
+              ;;
+          esac
+          archive="trivy_${TRIVY_VERSION}_${trivy_arch}.tar.gz"
+          curl -fsSL -o "${RUNNER_TEMP}/${archive}" \
+            "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/${archive}"
+          echo "${trivy_sha}  ${RUNNER_TEMP}/${archive}" | sha256sum --check --strict
+          mkdir -p "${RUNNER_TEMP}/trivy-bin"
+          tar -xzf "${RUNNER_TEMP}/${archive}" -C "${RUNNER_TEMP}/trivy-bin" trivy
+          echo "${RUNNER_TEMP}/trivy-bin" >> "${GITHUB_PATH}"
+      - name: Generate complete CycloneDX SBOMs for this architecture
+        env:
+          VERSION: ${{ needs.probe.outputs.version }}
+          ARCH: ${{ matrix.arch }}
+          VOICE_REPO: ${{ steps.image.outputs.voice_repo }}
+          ROUTINES_REPO: ${{ steps.image.outputs.routines_repo }}
+          PANEL_REPO: ${{ steps.image.outputs.panel_repo }}
+          LAYA_REPO: ${{ steps.image.outputs.laya_repo }}
+          VOICE_DIGEST: ${{ steps.voice.outputs.digest }}
+          ROUTINES_DIGEST: ${{ steps.routines.outputs.digest }}
+          PANEL_DIGEST: ${{ steps.panel.outputs.digest }}
+          LAYA_DIGEST: ${{ steps.laya.outputs.digest }}
+          TRIVY_USERNAME: ${{ github.actor }}
+          TRIVY_PASSWORD: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          source install/_common.sh
+          rm -rf "${RUNNER_TEMP}/sboms"
+          mkdir -p "${RUNNER_TEMP}/sboms"
+          for pair in \
+            "panel:${PANEL_REPO}:${PANEL_DIGEST}" \
+            "voice:${VOICE_REPO}:${VOICE_DIGEST}" \
+            "routines:${ROUTINES_REPO}:${ROUTINES_DIGEST}" \
+            "laya:${LAYA_REPO}:${LAYA_DIGEST}"; do
+            process="${pair%%:*}"
+            rest="${pair#*:}"
+            repo="${rest%:*}"
+            digest="${rest##*:}"
+            if [ -z "${repo}" ] || [ -z "${digest}" ]; then
+              echo "::error::Missing image reference or digest for ${process} (${ARCH})"
+              exit 1
+            fi
+            out="${RUNNER_TEMP}/sboms/sbom-deskvoice-${process}-${VERSION}-linux-${ARCH}.cdx.json"
+            trivy image --image-src remote --skip-version-check --timeout 15m \
+              --format cyclonedx --output "${out}" "${repo}@${digest}"
+            case "${process}" in
+              panel|voice|routines)
+                node scripts/licenses/validate-sbom.mjs --require-purl pkg:npm/ --require-os "${out}" ;;
+              laya)
+                node scripts/licenses/validate-sbom.mjs --require-purl pkg:pypi/ --require-os "${out}" ;;
+            esac
+          done
+          wacalls="$(wacalls_image_ref)"
+          if [ -z "${wacalls}" ]; then
+            echo "::error::Could not resolve the local WaCalls image"
+            exit 1
+          fi
+          wacalls_out="${RUNNER_TEMP}/sboms/sbom-deskvoice-wacalls-${VERSION}-linux-${ARCH}.cdx.json"
+          trivy image --image-src docker --skip-version-check --timeout 15m \
+            --format cyclonedx --output "${wacalls_out}" "${wacalls}"
+          node scripts/licenses/validate-sbom.mjs --require-purl pkg:golang/ --require-os "${wacalls_out}"
+          echo "SBOMs (${ARCH}):"
+          ls -1 "${RUNNER_TEMP}/sboms"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sboms-${{ matrix.arch }}
+          path: ${{ runner.temp }}/sboms
+          retention-days: 1
+          if-no-files-found: error
       - name: Collect image digests for merging
         env:
           VOICE: ${{ steps.voice.outputs.digest }}
@@ -355,6 +465,18 @@ jobs:
           ref="$(image_ref laya "${VERSION}")"
           docker pull --platform linux/amd64 "${ref}"
           docker pull --platform linux/arm64 "${ref}"
+      - name: Licence notices and dependency inventories are present in the application and Laya images
+        if: needs.probe.outputs.ensaio != 'true'
+        env:
+          VERSION: ${{ needs.probe.outputs.version }}
+        run: |
+          set -euo pipefail
+          source install/_common.sh
+          for process in panel voice routines laya; do
+            ref="$(image_ref "${process}" "${VERSION}")"
+            docker pull --platform linux/amd64 "${ref}"
+            bash scripts/licenses/check-image-notices.sh "${ref}" "${process}"
+          done
       # Warn if voice and routines do not share their base layers. Duplicate layers take disk space
       # without preventing installation. Compare amd64 with amd64 and arm64 with arm64.
       - name: Check that voice and routines share their base layers
@@ -393,12 +515,48 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: write # Publish the GitHub release.
+      actions: read # Download the per-architecture SBOM artifacts from the build jobs.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
-      - name: Publish the release with its notes
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: sboms-*
+          path: ${{ runner.temp }}/sboms
+          merge-multiple: true
+      - name: Validate complete CycloneDX SBOMs for every image and architecture
+        env:
+          VERSION: ${{ needs.probe.outputs.version }}
+        run: |
+          set -euo pipefail
+          expected=0
+          for arch in amd64 arm64; do
+            for process in panel voice routines laya wacalls; do
+              file="${RUNNER_TEMP}/sboms/sbom-deskvoice-${process}-${VERSION}-linux-${arch}.cdx.json"
+              if [ ! -s "${file}" ]; then
+                echo "::error::Missing SBOM for deskvoice-${process} linux/${arch}: ${file}"
+                exit 1
+              fi
+              case "${process}" in
+                panel|voice|routines)
+                  node scripts/licenses/validate-sbom.mjs --require-purl pkg:npm/ --require-os "${file}" ;;
+                laya)
+                  node scripts/licenses/validate-sbom.mjs --require-purl pkg:pypi/ --require-os "${file}" ;;
+                wacalls)
+                  node scripts/licenses/validate-sbom.mjs --require-purl pkg:golang/ --require-os "${file}" ;;
+              esac
+              expected=$((expected + 1))
+            done
+          done
+          count=$(find "${RUNNER_TEMP}/sboms" -maxdepth 1 -type f -name 'sbom-deskvoice-*.cdx.json' | wc -l | tr -d ' ')
+          if [ "${count}" -ne "${expected}" ]; then
+            echo "::error::Expected ${expected} complete SBOMs (5 images x 2 architectures), found ${count}."
+            exit 1
+          fi
+          echo "Validated ${count} complete SBOMs (5 images x 2 architectures)."
+      - name: Publish the release with its notes and complete SBOMs
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.probe.outputs.version }}
@@ -408,6 +566,9 @@ jobs:
             echo "Release v${VERSION} already exists." | tee -a "${GITHUB_STEP_SUMMARY}"
             exit 0
           fi
+          pnpm exec node scripts/licenses/inventory.mjs --version "${VERSION}" \
+            --sbom "${RUNNER_TEMP}/sbom-node-source-${VERSION}.cdx.json" \
+            --notices "${RUNNER_TEMP}/THIRD_PARTY_LICENSES.txt"
           pnpm exec tsx scripts/release.ts notes "${VERSION}" > "${RUNNER_TEMP}/notes.md"
           title="v${VERSION}"
           # An action requirement is separate from the version number and appears in the release title.
@@ -415,4 +576,7 @@ jobs:
           prerelease=""
           case "${VERSION}" in *-*) prerelease="--prerelease" ;; esac
           # shellcheck disable=SC2086
-          gh release create "v${VERSION}" --verify-tag ${prerelease} --title "${title}" --notes-file "${RUNNER_TEMP}/notes.md"
+          gh release create "v${VERSION}" --verify-tag ${prerelease} --title "${title}" --notes-file "${RUNNER_TEMP}/notes.md" \
+            "${RUNNER_TEMP}/THIRD_PARTY_LICENSES.txt" \
+            "${RUNNER_TEMP}/sbom-node-source-${VERSION}.cdx.json" \
+            "${RUNNER_TEMP}"/sboms/sbom-deskvoice-*.cdx.json

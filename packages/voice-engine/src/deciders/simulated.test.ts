@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { speechFilterQuestions } from "../speech-filter";
 import simulated, { createSimulatedDecider } from "./simulated";
 
-const input = { state: "Caller: alô", questions: speechFilterQuestions("alô", ["Melgaço"]) };
+const input = { state: "Caller: alô", questions: speechFilterQuestions("alô", ["Mendonça"]) };
 
 describe("stub decision model", () => {
   it("defaults to neutral answers at no cost: caller speech and no reading substitution", async () => {

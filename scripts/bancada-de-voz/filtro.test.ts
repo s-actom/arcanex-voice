@@ -47,17 +47,17 @@ describe("o manifesto do filtro", () => {
   });
 
   it("rejects misheard terms that differ by only one letter or by accents and spaces", () => {
-    const melgaco = (errado: string) => com((l) => l.map((i) => (i.id === "leitura-02" ? { ...i, trecho: `O sobrenome é ${errado}, pode anotar.`, errado } : i)));
-    expect(() => conferirFiltro(melgaco("Melgaco"), vocabulario)).toThrow(/is already in the excerpt|Use an edit distance/);
-    expect(() => conferirFiltro(melgaco("Mel gaço"), vocabulario)).toThrow(/is already in the excerpt/);
-    expect(() => conferirFiltro(melgaco("Melgaso"), vocabulario)).toThrow(/has edit distance 1/);
-    expect(() => conferirFiltro(melgaco("meu gasto"), vocabulario)).not.toThrow();
+    const mendonca = (errado: string) => com((l) => l.map((i) => (i.id === "leitura-02" ? { ...i, trecho: `O sobrenome é ${errado}, pode anotar.`, errado } : i)));
+    expect(() => conferirFiltro(mendonca("Mendonca"), vocabulario)).toThrow(/is already in the excerpt|Use an edit distance/);
+    expect(() => conferirFiltro(mendonca("Men donça"), vocabulario)).toThrow(/is already in the excerpt/);
+    expect(() => conferirFiltro(mendonca("Mendonsa"), vocabulario)).toThrow(/has edit distance 1/);
+    expect(() => conferirFiltro(mendonca("meu dom"), vocabulario)).not.toThrow();
   });
 
   it("rejects terms without a misheard example, datasets without a no-substitution case, and correctly spelled targets in the passage", () => {
     expect(() => conferirFiltro(com((l) => l.filter((i) => i.esperado !== "Joinville")), vocabulario)).toThrow(/no misspelling of "Joinville"/);
     expect(() => conferirFiltro(com((l) => l.filter((i) => i.esperado !== "nenhum")), vocabulario)).toThrow(/"nenhum"/);
-    expect(() => conferirFiltro(com((l) => l.map((i) => (i.id === "leitura-29" ? { ...i, trecho: "Eu queria saber do Rafael." } : i))), vocabulario)).toThrow(/"Rafael" is already in the excerpt/);
+    expect(() => conferirFiltro(com((l) => l.map((i) => (i.id === "leitura-29" ? { ...i, trecho: "Eu queria saber do Miguel." } : i))), vocabulario)).toThrow(/"Miguel" is already in the excerpt/);
   });
 
   it("rejects final punctuation that reveals the 'terminou' answer", () => {
@@ -67,14 +67,14 @@ describe("o manifesto do filtro", () => {
 
 describe("reading choices", () => {
   it("matches difflib ratio() similarity", () => {
-    const pares: [string, string, number][] = [["melgaço", "melgaço,", 0.933333], ["rafael", "aqui", 0.2], ["tupinambá", "tupinambá?", 0.947368], ["deskvoice", "desk", 0.615385], ["abcd", "bcda", 0.75], ["assunção", "assim", 0.461538]];
+    const pares: [string, string, number][] = [["mendonça", "mendonça,", 0.941176], ["miguel", "aqui", 0.2], ["tupinambá", "tupinambá?", 0.947368], ["abcd", "bcda", 0.75], ["assunção", "assim", 0.461538]];
     for (const [a, b, esperado] of pares) expect(semelhanca(a, b)).toBeCloseTo(esperado, 5);
     expect(semelhanca("", "")).toBe(1);
   });
 
   it("finds a term split across words and sorts the choices alphabetically with 'nenhum' last", () => {
-    const opcoes = opcoesDaLeitura("O sobrenome é meu gasto, pode anotar.", vocabulario);
-    expect(opcoes).toContain("Melgaço");
+    const opcoes = opcoesDaLeitura("O sobrenome é meu dom, pode anotar.", vocabulario);
+    expect(opcoes).toContain("Mendonça");
     expect(opcoes).toHaveLength(5);
     expect(opcoes.at(-1)).toBe("nenhum");
     expect(opcoes.slice(0, -1)).toEqual([...opcoes.slice(0, -1)].sort((a, b) => a.localeCompare(b, "pt-BR")));
@@ -125,7 +125,7 @@ describe("scores against stub decision makers with known wrong answers", () => {
         decidir((item) => {
           const r = certo(item);
           if (!erradas.has(item.id)) return r;
-          if (item.tipo === "leitura") r.leitura = escolha(item.esperado === "nenhum" ? "Rafael" : "nenhum");
+          if (item.tipo === "leitura") r.leitura = escolha(item.esperado === "nenhum" ? "Miguel" : "nenhum");
           else r[item.tipo] = noul(1 - ((r[item.tipo] as { noul: number }).noul));
           return r;
         }),
@@ -180,9 +180,9 @@ describe("scores against stub decision makers with known wrong answers", () => {
 
   it("does not treat low-confidence reading as a wrong substitution and uses 0.5 for the yes threshold", () => {
     const leitura = itens.find((i) => i.id === "leitura-29") as ItemDoFiltro;
-    expect(avaliar(leitura, escolha("Melgaço", 0.79))).toEqual({ acertou: false, pessoaComoFundo: false, trocaErrada: false });
-    expect(avaliar(leitura, escolha("Melgaço", 0.8))).toEqual({ acertou: false, pessoaComoFundo: false, trocaErrada: true });
-    expect(avaliar(leitura, { type: "choice", choice: "Melgaço", confidence: null, probabilities: { Melgaço: 0.85 } })?.trocaErrada).toBe(true);
+    expect(avaliar(leitura, escolha("Mendonça", 0.79))).toEqual({ acertou: false, pessoaComoFundo: false, trocaErrada: false });
+    expect(avaliar(leitura, escolha("Mendonça", 0.8))).toEqual({ acertou: false, pessoaComoFundo: false, trocaErrada: true });
+    expect(avaliar(leitura, { type: "choice", choice: "Mendonça", confidence: null, probabilities: { Mendonça: 0.85 } })?.trocaErrada).toBe(true);
     const terminou = itens.find((i) => i.id === "terminou-01") as ItemDoFiltro;
     expect(avaliar(terminou, noul(0.5))?.acertou).toBe(true);
     expect(avaliar(terminou, noul(0.49))?.acertou).toBe(false);

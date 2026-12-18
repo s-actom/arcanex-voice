@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { speechFilterQuestions } from "../speech-filter";
 import laya from "./laya";
 
-const input = { state: "Agent: Em que cidade?\nCaller: moro em meu gasto", questions: speechFilterQuestions("moro em meu gasto", ["Melgaço", "Betim"]) };
+const input = { state: "Agent: Em que cidade?\nCaller: moro em meu dom", questions: speechFilterQuestions("moro em meu dom", ["Mendonça", "Betim"]) };
 
 interface Sent {
   url: string;
@@ -36,7 +36,7 @@ const okBody = {
   answers: {
     background: { type: "noul", noul: 0.95 },
     finished: { type: "noul", noul: 0.81 },
-    reading: { type: "choice", choice: "Melgaço", confidence: 0.17, probabilities: { Melgaço: 0.74, Betim: 0.1, nenhum: 0.16 } },
+    reading: { type: "choice", choice: "Mendonça", confidence: 0.17, probabilities: { Mendonça: 0.74, Betim: 0.1, nenhum: 0.16 } },
   },
 };
 
@@ -86,16 +86,16 @@ describe("Laya response", () => {
       answers: {
         background: { kind: "noul", value: 0.95 },
         finished: { kind: "noul", value: 0.81 },
-        reading: { kind: "choice", choice: "Melgaço", confidence: 0.17, probabilities: { Melgaço: 0.74, Betim: 0.1, nenhum: 0.16 } },
+        reading: { kind: "choice", choice: "Mendonça", confidence: 0.17, probabilities: { Mendonça: 0.74, Betim: 0.1, nenhum: 0.16 } },
       },
     });
     expect(result.costEstimated).toBeUndefined();
   });
 
   it("uses the selected option’s probability when confidence is missing", async () => {
-    const body = { ...okBody, answers: { ...okBody.answers, reading: { type: "choice", choice: "Betim", probabilities: { Betim: 0.6, Melgaço: 0.4 } } } };
+    const body = { ...okBody, answers: { ...okBody.answers, reading: { type: "choice", choice: "Betim", probabilities: { Betim: 0.6, Mendonça: 0.4 } } } };
     const result = await laya.decide("", input, { fetch: fakeFetch({ status: 200, body }).fetch });
-    expect(result.ok && result.answers.reading).toEqual({ kind: "choice", choice: "Betim", probabilities: { Betim: 0.6, Melgaço: 0.4 }, confidence: 0.6 });
+    expect(result.ok && result.answers.reading).toEqual({ kind: "choice", choice: "Betim", probabilities: { Betim: 0.6, Mendonça: 0.4 }, confidence: 0.6 });
   });
 
   it.each([

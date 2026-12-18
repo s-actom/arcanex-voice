@@ -1,10 +1,8 @@
 # Product walkthrough
 
-These screenshots come from the running Arcanex Voice panel in a disposable, offline installation. The organization, agent and caller are synthetic. The built-in simulated engine produced the call events, and the dashboard recorded a human approval.
+These screenshots come from the running ARCANEX Voice panel in a disposable, offline installation. The organization, agent and caller are synthetic. The built-in simulated engine produced the call events, and the dashboard recorded a human approval.
 
 ![Dashboard with active and previous simulated calls](../assets/screenshots/call-dashboard.webp)
-
-[Watch the short visual walkthrough](../assets/demos/simulated-call-walkthrough.gif)
 
 ## Configure the agent
 
@@ -20,9 +18,9 @@ The timeline shows when the call started, what the agent said and what tools it 
 
 ## Review the installation
 
-The same panel shows phone-line settings, cost and usage, and a mobile layout. Usage in this demo was zero because it ran locally with the simulator.
+The same panel shows phone-line settings, cost and usage. Usage in this demo was zero because it ran locally with the simulator.
 
-[Phone line](../assets/screenshots/telephony-settings.webp) · [Usage and costs](../assets/screenshots/usage-and-costs.webp) · [Mobile dashboard](../assets/screenshots/mobile-call-dashboard.webp)
+[Phone line](../assets/screenshots/telephony-settings.webp) · [Usage and costs](../assets/screenshots/usage-and-costs.webp)
 
 The [browser conversation screen](../assets/screenshots/browser-conversation.webp) is a real entry point. This capture shows it before starting a voice-provider session. The walkthrough does not verify live browser audio against a paid provider or a carrier.
 

@@ -10,7 +10,7 @@ import { messageOf, silentLogger, type Logger } from "./log";
  * configurable address could send the token elsewhere. `baseUrl` is a stub override for tests.
  * ALWAYS send the token in `Authorization`. WaCalls also accepts `?access_token=`, which this
  * client avoids because URLs are logged by proxies and servers. Contract read from `develop` at
- * pinned image commit `d16a076` on 12/11/2026, supplemented by DeskcommCRM on the same image. See
+ * pinned image commit `d16a076` on 12/11/2026, supplemented by ARCANEX CRM on the same image. See
  * `docs/specs/2026-11-12-ligacao-pelo-whatsapp.md`, sections 2 and 8. This initial review did not
  * use a running WaCalls instance.
  */
@@ -53,7 +53,7 @@ export const wacallsFromEnv = (): WacallsOptions => ({ token: process.env.WACALL
 
 /**
  * WaCalls session name contains the FULL organization ID. The first QR Code can arrive over SSE
- * before creation returns an ID, so identify it by name. DeskcommCRM observed two organizations
+ * before creation returns an ID, so identify it by name. ARCANEX CRM observed two organizations
  * with a shared ID prefix seeing the same code when the short ID was used.
  */
 export const wacallsSessionName = (organizationId: string): string => `deskvoice_${organizationId}`;
@@ -85,7 +85,7 @@ const anything = z.unknown();
 export const phoneOfJid = phoneOfWhatsAppId;
 
 /**
- * A connected session is paired. DeskcommCRM observed `paired` can lag behind JID arrival. After
+ * A connected session is paired. ARCANEX CRM observed `paired` can lag behind JID arrival. After
  * `logged_out`, a remaining JID no longer counts.
  */
 export const isPaired = (session: WacallsSession): boolean => session.paired === true || (Boolean(session.jid) && session.state !== "logged_out");
@@ -147,7 +147,7 @@ export async function wacallsListSessions(options: WacallsOptions): Promise<Waca
 /**
  * Creates a session and starts pairing immediately. QR Code can arrive through SSE before this
  * response. Omit `POST /api/sessions/{id}/pair`: it replaced the WhatsApp client and stranded the
- * call subsystem on the old client in DeskcommCRM on 15/09/2026, where only container restart
+ * call subsystem on the old client in ARCANEX CRM on 15/09/2026, where only container restart
  * recovered it. Re-pair by deleting and recreating.
  */
 export async function wacallsCreateSession(options: WacallsOptions, name: string): Promise<string> {

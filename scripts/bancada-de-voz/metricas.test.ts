@@ -7,8 +7,8 @@ const ENVIO_NO_RITMO = { bytes: 32000, duracaoMs: 1000, atrasoMs: 0, atrasoMaxPe
 
 describe("normalizar", () => {
   it("lowercases and removes punctuation while retaining accents and cedillas", () => {
-    expect(normalizar("Aqui é o Rafael Melgaço!")).toEqual(["aqui", "é", "o", "rafael", "melgaço"]);
-    expect(normalizar("melgaco")).not.toEqual(normalizar("Melgaço"));
+    expect(normalizar("Aqui é o Miguel Mendonça!")).toEqual(["aqui", "é", "o", "miguel", "mendonça"]);
+    expect(normalizar("mendonca")).not.toEqual(normalizar("Mendonça"));
   });
 
   it("treats numbers written in words and digits as equivalent", () => {
@@ -24,16 +24,16 @@ describe("normalizar", () => {
 
 describe("acerto em nomes", () => {
   it("requires exact spelling and rejects missing accents or cedillas", () => {
-    expect(termoExato("aqui é o Rafael Melgaço.", "Melgaço")).toBe(true);
-    expect(termoExato("aqui é o Rafael Melgaco.", "Melgaço")).toBe(false);
-    expect(termoExato("aqui é o Rafael meu gasso", "Melgaço")).toBe(false);
-    expect(termoExato("Rafael Melgaçoso", "Melgaço")).toBe(false);
-    expect(termoExato("sou cliente da Desk Voice", "DeskVoice")).toBe(false);
+    expect(termoExato("aqui é o Miguel Mendonça.", "Mendonça")).toBe(true);
+    expect(termoExato("aqui é o Miguel Mendonca.", "Mendonça")).toBe(false);
+    expect(termoExato("aqui é o Miguel meu dom", "Mendonça")).toBe(false);
+    expect(termoExato("Miguel Mendonçaso", "Mendonça")).toBe(false);
+    expect(termoExato("sou cliente da Desk Voice", "ARCANEX Voice")).toBe(false);
   });
 
   it("requires exact case for names", () => {
-    expect(termoExato("aqui é o rafael melgaço", "Melgaço")).toBe(false);
-    expect(termoExato("sou cliente da Deskvoice", "DeskVoice")).toBe(false);
+    expect(termoExato("aqui é o miguel mendonça", "Mendonça")).toBe(false);
+    expect(termoExato("sou cliente da Deskvoice", "ARCANEX Voice")).toBe(false);
   });
 
   it("compares numbers after normalization", () => {
@@ -88,7 +88,7 @@ describe("conjunto", () => {
   });
 
   it("rejects absent terms and unknown cases", () => {
-    const frase = { id: "a", texto: "Aqui é o Rafael", casos: ["nomes"], termos: ["Melgaço"], numeros: [] };
+    const frase = { id: "a", texto: "Aqui é o Miguel", casos: ["nomes"], termos: ["Mendonça"], numeros: [] };
     expect(() => conferirConjunto({ versao: 1, idioma: "pt-BR", frases: [frase] })).toThrow(/is absent/);
     expect(() => conferirConjunto({ versao: 1, idioma: "pt-BR", frases: [{ ...frase, termos: [], casos: ["fala-atipica"] }] })).toThrow(/casos/);
   });

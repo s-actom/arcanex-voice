@@ -7,7 +7,7 @@
   that implementation.
 - **Date.** 2026-11-13.
 - **Request.** In roadmap item R1, the owner wanted an AI analyst to "traga uma análise completa"
-  after each call. Live analysis is R6 and delivery to Deskcomm is R7.
+  after each call. Live analysis is R6 and delivery to ARCANEX CRM is R7.
 - **Measured revision.** `origin/main` at `92d76be`. The author checked all existing function,
   table, key, and event names at that revision. Proposed additions carry a **new** label.
 
@@ -195,7 +195,7 @@ The original pt-BR examples are "Ligação analisada: nota 7 de 10" and "Ligaç�
 <motivo legível>". The `cost_ceiling` explanation is "o teto de custo do agente já tinha sido atingido".
 
 R7 can use `call_analyzed` as the point at which a valid analysis is available for delivery to
-Deskcomm. This work queues no delivery. The WhatsApp end-of-call notice (`notifyOwner` in
+ARCANEX CRM. This work queues no delivery. The WhatsApp end-of-call notice (`notifyOwner` in
 `summarize_call`) still uses the fixed transcript-free `OWNER_NOTICE_BODY` and goes out before
 analysis exists. R7 decides if and how to send analysis in that notice.
 
@@ -292,7 +292,7 @@ because the columns start at `null` and the setting defaults to off.
 
 - Live call analysis (R6).
 - Selecting another model for analysis (R4). The design uses each engine's `OUTCOME_MODEL`.
-- Delivery to Deskcomm or a webhook (R7). This design stores and validates the analysis and
+- Delivery to ARCANEX CRM or a webhook (R7). This design stores and validates the analysis and
   records `call_analyzed`.
 - Operator-configurable rubrics, criteria by industry, and individual criterion weights.
 - Analyzing older calls or reanalyzing a call.

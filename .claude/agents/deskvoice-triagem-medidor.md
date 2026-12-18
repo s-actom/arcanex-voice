@@ -70,7 +70,7 @@ for file contents. Leave PR downloads to the coordinator. Report conflicts with 
    `impact` reflects the effect on existing installations. If missing, note that the maintainers
    write the fragment for external PRs, per "Contributing from a fork" in `CONTRIBUTING.md`.
    Flag manual changes to `CHANGELOG.md`.
-7. **Credit.** Check the fragment ends in `Credit: @<login>.` per `.changes/README.md`,
+7. **Credit.** Check the fragment ends in `Credit: Gonçalo Ferro.` per `.changes/README.md`,
    including its rules for historical markers such as `Crédito:`. Verify that the login is
    the PR author's or names the source of the idea with a reference. Code or text from another
    project requires a `CREDITS.md` change in the same diff (antipattern 12).

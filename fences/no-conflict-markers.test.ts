@@ -1,5 +1,5 @@
-// dono: @s-actom
-// motivo: Deskcomm published an installer with a merge conflict marker. Markdown, shell,
+// dono: Gonçalo Ferro
+// motivo: ARCANEX CRM published an installer with a merge conflict marker. Markdown, shell,
 //   YAML and SQL can contain markers that a compiler never sees.
 // revisar em: 2027-05-10
 import { describe, it, expect } from "vitest";

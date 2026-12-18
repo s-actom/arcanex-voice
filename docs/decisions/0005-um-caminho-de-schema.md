@@ -4,13 +4,13 @@
 
 - **Status:** Accepted
 - **Date:** November 10, 2026
-- **Decision maker:** Foundation author, based on a failure observed in DeskcommCRM
+- **Decision maker:** Foundation author, based on a failure observed in ARCANEX CRM
 
 <a name="contexto"></a>
 
 ## Context
 
-DeskcommCRM maintained migrations and a baseline file. VPS installations applied only the
+ARCANEX CRM maintained migrations and a baseline file. VPS installations applied only the
 baseline, even though database changes needed both files. Without a test comparing their schemas,
 the baseline drifted. Some changes reached development without reaching new VPS installations.
 Concurrent PRs also collided when they chose the same sequential migration number.
@@ -30,7 +30,7 @@ applied migrations. See the [schema rule](../doctrine/um-caminho-de-schema.md).
 
 | Alternative | Reason for declining |
 |---|---|
-| Baseline and migrations | The two descriptions drifted in DeskcommCRM |
+| Baseline and migrations | The two descriptions drifted in ARCANEX CRM |
 | Generated baseline | Generation avoids manual updates, but installation and update would still use different paths |
 | Sequential filenames | Parallel PRs can pick the same number |
 | Declarative schema | Adds a separate tool and model for contributors. SQL files use tools they already know |

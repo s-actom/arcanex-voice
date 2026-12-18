@@ -109,13 +109,13 @@ describe("call timeline", () => {
 
     it("marks alternative wording as a suggestion and keeps the original transcript visible", () => {
       const html = render([
-        { id: "1", kind: "transcript_user", payload: { text: "quero falar com o meu gasto", read: { background: { confidence: 0.82 }, suggestion: { term: "Melgaço", confidence: 0.91 } } } },
+        { id: "1", kind: "transcript_user", payload: { text: "quero falar com o meu dom", read: { background: { confidence: 0.82 }, suggestion: { term: "Mendonça", confidence: 0.91 } } } },
         { id: "2", kind: "caller_speech_read", payload: { onTime: true, marked: true, background: 0.82, reading: { confidence: 0.91, suggested: true }, finished: null } },
       ]);
       // Preserve the spoken text as recorded. Show the likely reading beside it.
-      expect(html).toContain("quero falar com o meu gasto");
+      expect(html).toContain("quero falar com o meu dom");
       expect(html).toContain("Pode ser fala de fundo (confiança 0,82)");
-      expect(html).toContain("Leitura provável: Melgaço (confiança 0,91)");
+      expect(html).toContain("Leitura provável: Mendonça (confiança 0,91)");
       expect(html).toContain(ptBR.events.speech_marks.note);
       // An on-time reading without a note does not add another timeline row.
       expect(html).not.toContain(ptBR.events.unknown);

@@ -6,8 +6,8 @@
   ✓ restaurado num banco de rascunho: 20 tabelas contadas
 
 ▶ Guardando a configuração
-  ✓ Backup concluído e conferido: /root/DeskVoice/backups/20261112-130816
-/root/DeskVoice/backups/20261112-130816
+  ✓ Backup concluído e conferido: /root/ARCANEX Voice/backups/20261112-130816
+/root/ARCANEX Voice/backups/20261112-130816
 
 ▶ Trocando para a versão 0.5.0
   ✓ Imagens da versão 0.5.0 baixadas
@@ -118,7 +118,7 @@ dependency failed to start: container deskvoice-panel-1 exited (143)
   ✓ Restaurado: o banco agora é o do backup de 2026-11-12T16:08:17Z, com as contagens conferidas.
   Confira o sistema com: bash install/healthcheck.sh
 
-✗ A atualização para 0.5.0 não deu certo e foi desfeita: você está de volta na versão 0.4.0, com o banco do backup de antes da atualização (/root/DeskVoice/backups/20261112-130816) e tudo respondendo.
+✗ A atualização para 0.5.0 não deu certo e foi desfeita: você está de volta na versão 0.4.0, com o banco do backup de antes da atualização (/root/ARCANEX Voice/backups/20261112-130816) e tudo respondendo.
   O que fazer: Nada se perdeu além do que entrou durante a tentativa. Rode bash install/diagnose.sh e abra uma issue com o arquivo, dizendo que a atualização para 0.5.0 voltou.
   Se precisar de ajuda, rode: bash install/diagnose.sh
 saída: 1

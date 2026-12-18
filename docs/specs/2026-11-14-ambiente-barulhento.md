@@ -206,7 +206,7 @@ label in all three dictionaries (`apps/panel/src/i18n/*/timeline.ts`).
 ### 4. Handling false interruptions by engine
 
 - **OpenAI.** The provider interrupts using `interrupt_response: true`. In Noisy, the `semantic_vad`
-  and `noise_reduction` settings influence the decision. DeskVoice does not hold `interrupted`: the
+  and `noise_reduction` settings influence the decision. ARCANEX Voice does not hold `interrupted`: the
   caller's transcript arrives after the turn ends, so waiting for text would delay genuine
   interruptions.
 - **Gemini.** In Noisy use `START_SENSITIVITY_LOW` and `prefixPaddingMs: 300`. Genuine interruptions
@@ -537,7 +537,7 @@ frames, and whether measured loss affects provider comprehension (part 5). The m
   needs its own roadmap item.
 - Enabling local noise suppression in the product. Part 4b measured it and all candidates failed
   (see Part 4b measurement and decision).
-- Replacing provider detection with DeskVoice detection (`automaticActivityDetection.disabled`,
+- Replacing provider detection with ARCANEX Voice detection (`automaticActivityDetection.disabled`,
   `turn_detection: null`). That belongs to pipeline R5.
 - Guard deadlines configurable from the panel. Keep constants until measurements show whether agents
   need different values.

@@ -2,7 +2,7 @@
 
 Release notes are generated from `.changes/` and describe what operators need to know before updating.
 
-This changelog records the independent Arcanex Voice release series. The [historical release archive](docs/history/deskvoice-changelog.pt-BR.md) preserves earlier version history in Brazilian Portuguese.
+This changelog records the independent Arcanex Voice release series. The [historical release archive](docs/history/historico-de-releases.pt-BR.md) preserves earlier version history in Brazilian Portuguese.
 
 ## [1.0.0] - 2026-12-06
 

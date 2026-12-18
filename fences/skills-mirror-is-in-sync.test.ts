@@ -1,4 +1,4 @@
-// dono: @s-actom
+// dono: Gonçalo Ferro
 // motivo: Skill authors edit `.agents/skills` and Claude Code reads `.claude/skills`. A stale
 //   mirror gives assistants old instructions. A skill also needs an index entry so it can be found.
 // revisar em: 2027-05-10

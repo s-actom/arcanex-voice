@@ -1,5 +1,5 @@
 /**
- * Asterisk AudioSocket server over TCP. Protocol and pacing notes come from DeskcommCRM's
+ * Asterisk AudioSocket server over TCP. Protocol and pacing notes come from ARCANEX CRM's
  * workers/voice-agent/audioSocketBridge.ts (MIT, same author, see CREDITS.md). A frame is
  * `[tipo:1][tamanho:2 big-endian][dados]` (type, size, payload). Asterisk connects through dialplan
  * `AudioSocket()` and sends the call UUID as the first frame. The protocol has no timestamps, so

@@ -1,6 +1,6 @@
 <a name="revisão-fria-do-deskvoice-v0500"></a>
 
-# Independent review of DeskVoice v0.50.0
+# Independent review of ARCANEX Voice v0.50.0
 
 The project maintainer asked a new agent without implementation context to review against phase 7 of
 the Factory method and `conformidade.md`. It read a clean checkout of `v0.50.0`, commit `b11dea1b`
@@ -303,11 +303,11 @@ kit's mocked Docker tests do not expose this behavior.
 
 <a name="38-se-as-imagens-não-baixam-nada-foi-alterado-só-vale-para-as-três-imagens-do-deskvoice"></a>
 
-### 3.8 "Se as imagens não baixam, nada foi alterado" covers only the three DeskVoice images
+### 3.8 "Se as imagens não baixam, nada foi alterado" covers only the three ARCANEX Voice images
 
 **Finding**
 
-`update.sh` pulls DeskVoice images and enabled WhatsApp images first. New pinned PostgreSQL,
+`update.sh` pulls ARCANEX Voice images and enabled WhatsApp images first. New pinned PostgreSQL,
 Asterisk, or Caddy images are pulled on `up` after migrations. A network failure then triggers full
 rollback with database restore. This conflicts with two statements in `install/README.md`:
 
@@ -335,7 +335,7 @@ Updates that change a third-party image.
 ## 4. Minor findings
 
 1. **The second README installation command stops on a normal clone.**
-   - `README.md:60` says "O mesmo resultado, passo a passo: git clone ... && cd DeskVoice && bash
+   - `README.md:60` says "O mesmo resultado, passo a passo: git clone ... && cd ARCANEX Voice && bash
      install/install.sh". A regular clone checks out `main`.
    - `install/install.sh:246-250` stops unless the checkout is at the latest tag.
    - The error gives the correct `git checkout` and `get.sh` handles it automatically. After `main`
@@ -350,7 +350,7 @@ Updates that change a third-party image.
      setting.
    - Dashboard text is at `apps/panel/src/i18n/pt-BR/agents.ts:61`.
 3. **The cost guide omits the monthly spending cap and non-voice costs.**
-   - "Como o DeskVoice limita" in `docs/guides/custos.md:130-153` lists only agent limits,
+   - "Como o ARCANEX Voice limita" in `docs/guides/custos.md:130-153` lists only agent limits,
      concurrency, and the outbound daily cap.
    - No guide in `docs/guides/` mentions the monthly cap.
    - It also omits brain providers, ElevenLabs, TypeSafe, analysis, transcription, and agent tests.
@@ -512,7 +512,7 @@ No `*.db.test.ts` ran because they require Docker.
 - full Gemini Live engine implementation;
 - tools in `packages/tools` other than approval;
 - routines other than those cited;
-- DeskcommCRM connector (0.49.0);
+- ARCANEX CRM connector (0.49.0);
 - Laya;
 - `docs/specs` beyond selected excerpts;
 - English and Spanish READMEs beyond the pipeline row;

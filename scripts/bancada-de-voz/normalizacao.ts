@@ -3,7 +3,7 @@
  * (`REGRA_DE_NORMALIZACAO`). Change the rule identifier when changing its behavior.
  *
  * For word error rate (WER), apply these steps to the reference and the transcript:
- *   1. Lowercase the text and retain accents and cedillas. “melgaço” and “melgaco” are different.
+ *   1. Lowercase the text and retain accents and cedillas. “mendonça” and “mendonca” are different.
  *   2. Replace punctuation with spaces. Remove thousands separators (“10.348”) and time separators
  *      (“3:15”, “3h15”) between digits instead.
  *   3. Replace number words with digits. For instance, “dez mil trezentos e quarenta e oito” becomes
@@ -13,7 +13,7 @@
  *      matches words with digits without guessing how the speaker grouped them.
  *
  * Names require exact matching in `termoExato`, including case, accents, cedillas, and word
- * boundaries. “Melgaco” is wrong. As the design specifies, only the manifest’s `numeros` entries
+ * boundaries. “Mendonca” is wrong. As the design specifies, only the manifest’s `numeros` entries
  * use normalized comparisons.
  */
 

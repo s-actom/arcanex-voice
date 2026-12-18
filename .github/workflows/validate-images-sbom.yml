@@ -1,0 +1,155 @@
+name: validate-images-sbom
+
+# Validate the final image recipes (including notice gates) and produce one
+# complete CycloneDX SBOM per image and architecture. This workflow never pushes
+# images and never creates tags or releases; publication remains a separate,
+# explicitly authorized decision. Push is used because the workflow must be
+# able to run before it exists on the default branch.
+
+on:
+  push:
+    paths:
+      - ".github/workflows/validate-images-sbom.yml"
+      - "Dockerfile"
+      - "deploy/**"
+      - "licenses/**"
+      - "scripts/licenses/**"
+      - "THIRD_PARTY_NOTICES.md"
+      - "CREDITS.md"
+      - "LICENSE"
+      - "package.json"
+      - "pnpm-lock.yaml"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  image:
+    name: ${{ matrix.image }} (${{ matrix.arch }})
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
+        image:
+          - deskvoice-panel
+          - deskvoice-voice
+          - deskvoice-routines
+          - deskvoice-laya
+          - deskvoice-wacalls
+        include:
+          - image: deskvoice-panel
+            variant: panel
+            file: Dockerfile
+            context: .
+            target: panel
+            purl: pkg:npm/
+          - image: deskvoice-voice
+            variant: voice
+            file: Dockerfile
+            context: .
+            target: voice
+            purl: pkg:npm/
+          - image: deskvoice-routines
+            variant: routines
+            file: Dockerfile
+            context: .
+            target: routines
+            purl: pkg:npm/
+          - image: deskvoice-laya
+            variant: laya
+            file: deploy/laya/Dockerfile
+            context: deploy/laya
+            target: laya
+            purl: pkg:pypi/
+          - image: deskvoice-wacalls
+            variant: wacalls
+            file: deploy/wacalls/Dockerfile
+            context: deploy/wacalls
+            target: ""
+            purl: pkg:golang/
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build image without publishing
+        env:
+          IMAGE: ${{ matrix.image }}:validation-${{ matrix.arch }}
+          PLATFORM: linux/${{ matrix.arch }}
+          FILE: ${{ matrix.file }}
+          CONTEXT: ${{ matrix.context }}
+          TARGET: ${{ matrix.target }}
+          VERSION: "1.1.0"
+        run: |
+          set -euo pipefail
+          target_args=()
+          if [ -n "$TARGET" ]; then target_args=(--target "$TARGET"); fi
+          docker buildx build --platform "$PLATFORM" --load \
+            --file "$FILE" "${target_args[@]}" \
+            --build-arg "APP_VERSION=$VERSION" \
+            --tag "$IMAGE" "$CONTEXT"
+
+      - name: Verify project and dependency licence notices
+        env:
+          IMAGE: ${{ matrix.image }}:validation-${{ matrix.arch }}
+          VARIANT: ${{ matrix.variant }}
+        run: bash scripts/licenses/check-image-notices.sh "$IMAGE" "$VARIANT"
+
+      - name: Install pinned Trivy release
+        env:
+          TRIVY_VERSION: "0.70.0"
+          TRIVY_SHA256_LINUX_X64: 8b4376d5d6befe5c24d503f10ff136d9e0c49f9127a4279fd110b727929a5aa9
+          TRIVY_SHA256_LINUX_ARM64: 2f6bb988b553a1bbac6bdd1ce890f5e412439564e17522b88a4541b4f364fc8d
+        run: |
+          set -euo pipefail
+          case "${RUNNER_ARCH}" in
+            X64)
+              trivy_arch="Linux-64bit"
+              trivy_sha="${TRIVY_SHA256_LINUX_X64}"
+              ;;
+            ARM64)
+              trivy_arch="Linux-ARM64"
+              trivy_sha="${TRIVY_SHA256_LINUX_ARM64}"
+              ;;
+            *)
+              echo "::error::Unsupported runner architecture: ${RUNNER_ARCH}"
+              exit 1
+              ;;
+          esac
+          archive="trivy_${TRIVY_VERSION}_${trivy_arch}.tar.gz"
+          curl -fsSL -o "${RUNNER_TEMP}/${archive}" \
+            "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/${archive}"
+          echo "${trivy_sha}  ${RUNNER_TEMP}/${archive}" | sha256sum --check --strict
+          mkdir -p "${RUNNER_TEMP}/trivy-bin"
+          tar -xzf "${RUNNER_TEMP}/${archive}" -C "${RUNNER_TEMP}/trivy-bin" trivy
+          echo "${RUNNER_TEMP}/trivy-bin" >> "${GITHUB_PATH}"
+
+      - name: Generate and validate CycloneDX SBOM
+        env:
+          IMAGE: ${{ matrix.image }}:validation-${{ matrix.arch }}
+          NAME: ${{ matrix.image }}
+          PURL: ${{ matrix.purl }}
+          ARCH: ${{ matrix.arch }}
+          VERSION: "1.1.0"
+        run: |
+          set -euo pipefail
+          mkdir -p "${RUNNER_TEMP}/sboms"
+          out="${RUNNER_TEMP}/sboms/sbom-${NAME}-${VERSION}-linux-${ARCH}.cdx.json"
+          trivy image --image-src docker --skip-version-check --timeout 15m \
+            --format cyclonedx --output "$out" "$IMAGE"
+          node scripts/licenses/validate-sbom.mjs --require-purl "$PURL" --require-os "$out"
+          echo "validated $out"
+
+      - name: Upload SBOM
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom-${{ matrix.image }}-${{ matrix.arch }}
+          path: ${{ runner.temp }}/sboms/sbom-${{ matrix.image }}-1.1.0-linux-${{ matrix.arch }}.cdx.json
+          retention-days: 30
+          if-no-files-found: error

@@ -1,4 +1,4 @@
-// dono: @s-actom
+// dono: Gonçalo Ferro
 // motivo: every stored call refusal or end code needs a readable English timeline message.
 // The scan recognizes literal codes. Codes assembled at runtime require review.
 // revisar em: 2027-05-14

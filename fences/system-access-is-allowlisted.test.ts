@@ -1,4 +1,4 @@
-// dono: @s-actom
+// dono: Gonçalo Ferro
 // motivo: The raw SQL check blocked `pg` and `.query(`, so a new route using `withSystem`
 //   could read and write across organizations and pass all checks (independent review, November
 //   11, 2026). Cross-organization access requires a file entry with a reason.

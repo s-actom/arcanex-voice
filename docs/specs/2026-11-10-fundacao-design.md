@@ -14,7 +14,7 @@ The project began as an open source phone system run by AI agents on the operato
 agent answers calls, runs tools during the conversation, alerts someone or asks for approval,
 transfers a call when needed, and queues work that continues after hang-up.
 
-The project shares technical history with DeskcommCRM. It reused its skill-guided contribution
+The project shares technical history with ARCANEX CRM. It reused its skill-guided contribution
 workflow, CI, fragment-based releases, and installer structure, while addressing earlier
 operational problems.
 
@@ -22,7 +22,7 @@ operational problems.
 
 ## Motivation
 
-DeskcommCRM already supported AI telephony as a module. It did not return the call outcome to
+ARCANEX CRM already supported AI telephony as a module. It did not return the call outcome to
 other parts of the system, configuring a trunk required an SSH file edit, and calls did not
 count toward its spending limit. Users asked for those capabilities in a standalone system.
 
@@ -30,10 +30,10 @@ count toward its spending limit. Users asked for those capabilities in a standal
 
 ## Owner decisions
 
-1. **Project boundary [owner].** Build a standalone system. Keep DeskcommCRM's calls module and
+1. **Project boundary [owner].** Build a standalone system. Keep ARCANEX CRM's calls module and
    later turn it into a thin connector to the new system.
 2. **Voice engine [owner].** Use Asterisk at the telephony edge and the AudioSocket bridge
-   tested in DeskcommCRM. Put direct voice models behind one interface. Prefer models with good
+   tested in ARCANEX CRM. Put direct voice models behind one interface. Prefer models with good
    Brazilian Portuguese speech.
 3. **Repository [owner].** The original project used the DeskLabs Open Source organization.
    See [Governance](../../GOVERNANCE.md) for current ownership and [provenance](../../CREDITS.md)
@@ -143,7 +143,7 @@ interfaces, events, routes, and variables.
 
 <a name="erros-do-deskcomm-que-esta-fundação-fecha"></a>
 
-## Failures carried forward from DeskcommCRM
+## Failures carried forward from ARCANEX CRM
 
 | Observed failure | Foundation response |
 |---|---|

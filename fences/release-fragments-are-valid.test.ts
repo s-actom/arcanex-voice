@@ -1,4 +1,4 @@
-// dono: @s-actom
+// dono: Gonçalo Ferro
 // motivo: Validate operator-facing release notes before the release is cut, while contributors
 //   still have the context to fix malformed fragments.
 // revisar em: 2027-05-10

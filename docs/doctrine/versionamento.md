@@ -44,7 +44,7 @@ Before choosing an impact, write the sentence an operator will read before updat
 ### Bug fixes and capabilities
 
 A bug fix changes behavior by definition. Treating every behavior change as a capability would
-make the release number useless for distinguishing fixes from new features. DeskcommCRM ran into
+make the release number useless for distinguishing fixes from new features. ARCANEX CRM ran into
 this and adopted the operator's question as the test.
 
 <a name="exige-ação-do-operador-é-campo-separado-do-número"></a>
@@ -86,7 +86,7 @@ title: The agent can transfer a call to a person
 ---
 
 During a call, the agent can transfer to the number configured in the Agents screen.
-Existing installations require no additional setup. Credit: @your-username.
+Existing installations require no additional setup. Credit: Gonçalo Ferro.
 ```
 
 | Field | Values | Purpose |
@@ -106,7 +106,7 @@ one fragment per change avoids conflicts on the same changelog. See the [one-fil
 2. Write the title in English for the operator. "The timeline shows each tool's cost" tells the reader what changed.
 3. Choose impact based on the effect on an existing installation.
 4. Let the release tool calculate the version from the fragments.
-5. End the fragment paragraph with `Credit: @username.` to name the contributor.
+5. End the fragment paragraph with `Credit: Gonçalo Ferro.` to name the contributor.
 
 See the [fragment format and commands](../../.changes/README.md). The `release-fragments-are-valid`
 check rejects malformed fragments. `pnpm release:check` prints the version the current fragments

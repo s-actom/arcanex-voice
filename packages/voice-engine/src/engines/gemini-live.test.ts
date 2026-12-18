@@ -58,15 +58,15 @@ describe("gemini-live contract against a stub server", () => {
   });
 
   it("puts vocabulary in transcription customVocabulary and the instructions before the language prompt", async () => {
-    const { setup } = await openSession({ vocabulary: ["Melgaço", "DeskVoice"] });
+    const { setup } = await openSession({ vocabulary: ["Mendonça", "ARCANEX Voice"] });
     expect(setup).toMatchObject({
       setup: {
         systemInstruction: {
-          parts: [{ text: "Você atende a clínica.\n\nNames and terms that may come up in this call, spelled as written: Melgaço; DeskVoice.\n\nSpeak only in pt-BR." }],
+          parts: [{ text: "Você atende a clínica.\n\nNames and terms that may come up in this call, spelled as written: Mendonça; ARCANEX Voice.\n\nSpeak only in pt-BR." }],
         },
       },
     });
-    expect((setup.setup as Record<string, unknown>).inputAudioTranscription).toEqual({ languageCodes: ["pt-BR"], customVocabulary: ["Melgaço", "DeskVoice"] });
+    expect((setup.setup as Record<string, unknown>).inputAudioTranscription).toEqual({ languageCodes: ["pt-BR"], customVocabulary: ["Mendonça", "ARCANEX Voice"] });
   });
 
   it.each([["ausente", undefined], ["normal", "normal" as const]])("environment %s preserves the previous setup byte for byte", async (_, listeningEnvironment) => {

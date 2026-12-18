@@ -34,13 +34,13 @@ Container deskvoice-panel-1 Healthy
 ✓ Agente de atualização agendado (systemd: deskvoice-agent.timer, a cada minuto, como root)
 ✓ Atualizado para 0.5.0, com todas as peças essenciais respondendo.
 ✓ O painel responde pela porta publicada (http://127.0.0.1:3080)
-✓ Imagens de versões antigas do DeskVoice removidas, para liberar disco:
+✓ Imagens de versões antigas do ARCANEX Voice removidas, para liberar disco:
 ghcr.io/desklabs-opensource/deskvoice-panel:0.3.0
 ghcr.io/desklabs-opensource/deskvoice-voice:0.3.0
 ghcr.io/desklabs-opensource/deskvoice-routines:0.3.0
 A imagem da versão 0.4.0 fica, para voltar a ela sem internet.
 O atualizador da versão 0.5.0 assumiu a atualização a partir da 0.4.0.
-Backup de antes da atualização: /root/DeskVoice/backups/20261112-130407
+Backup de antes da atualização: /root/ARCANEX Voice/backups/20261112-130407
 Relatório completo: bash install/healthcheck.sh
 
 Este servidor está na versão publicada mais recente.
