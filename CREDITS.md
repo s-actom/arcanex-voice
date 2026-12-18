@@ -3,7 +3,7 @@
 # Third-party notices and provenance
 
 ARCANEX Voice is an independent open-source project maintained and developed by ARCANEX and
-distributed under the MIT License. The inherited and current copyright notices are reproduced in
+distributed under the MIT License. The current copyright notice is reproduced in
 [`LICENSE`](LICENSE); [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) records the
 third-party dependency inventory, licence texts and source references. Each future release attaches
 complete CycloneDX image SBOMs per image and architecture, generated with Trivy from the published
@@ -12,10 +12,8 @@ runner platform. See [`docs/sbom.md`](docs/sbom.md).
 
 ## Copyright and license
 
-- **Inherited code (original work):** Licensed under the MIT License; the original copyright and
-  permission notice are retained in [`LICENSE`](LICENSE).
-- **Contributions and modifications:** Copyright (c) 2026 Gonçalo Ferro. Licensed under the
-  MIT License.
+- **Project copyright:** Copyright (c) 2026 Gonçalo Ferro. Licensed under the MIT License; the
+  copyright and permission notice are reproduced in [`LICENSE`](LICENSE).
 - **Historical release notes:** the [historical release archive](docs/history/historico-de-releases.pt-BR.md)
   preserves the original release notes.
 

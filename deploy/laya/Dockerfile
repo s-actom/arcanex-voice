@@ -44,7 +44,7 @@ COPY collect-python-licenses.py /usr/local/bin/collect-python-licenses.py
 RUN python -I /usr/local/bin/collect-python-licenses.py --system --output-dir /usr/share/licenses/arcanex-voice/python
 
 # The combined repository MIT license is a synchronized copy of the root LICENSE and preserves
-# both the inherited and current copyright notices. Keep LICENSE-ARCANEX in sync.
+# the current copyright notice. Keep LICENSE-ARCANEX in sync.
 COPY LICENSE-ARCANEX /usr/share/licenses/arcanex-voice/LICENSE
 COPY THIRD_PARTY_NOTICES.md /usr/share/licenses/arcanex-voice/THIRD_PARTY_NOTICES.md
 # Convai Innovations licenses the pinned model weights under Apache 2.0 in the model card.
