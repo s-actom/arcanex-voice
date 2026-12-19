@@ -11,8 +11,8 @@
     "@deskvoice/core": "workspace:^",
     "@deskvoice/tools": "workspace:^",
     "@deskvoice/voice-engine": "workspace:^",
-    "werift": "0.29.3",
-    "ws": "^8.23.1",
+    "werift": "0.29.4",
+    "ws": "^8.23.2",
     "zod": "^4.6.7"
   }
 }
